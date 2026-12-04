@@ -1,0 +1,19 @@
+name: Design change
+description: Propose an interface or interaction change
+type: Feature
+labels: [design]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the affected journeys and the intended outcome. Link relevant specifications or public examples.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification
+      description: Explain what to check on the affected screens or interactions.
+    validations:
+      required: true

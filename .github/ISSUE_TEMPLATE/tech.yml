@@ -1,0 +1,18 @@
+name: Technical change
+description: Propose a maintenance or implementation change
+type: Tech
+body:
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Describe the problem and the affected component.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification
+      description: Explain how to verify the change.
+    validations:
+      required: true

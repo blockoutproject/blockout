@@ -1,0 +1,199 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, "release/*"]
+  push:
+    branches: [main, "release/*"]
+
+permissions:
+  contents: read
+
+# Only superseded PR revisions cancel one another; integration pushes remain independent.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CI: "true"
+  NX_DAEMON: "false"
+  SONAR_MAIN_PUSH: ${{ github.repository == 'blockoutproject/blockout' && github.event_name == 'push' && !github.event.deleted && github.ref == 'refs/heads/main' }}
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require an integration or release branch
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          release_branch='^release/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          [[ "$TARGET_BRANCH" == main || "$TARGET_BRANCH" =~ $release_branch ]]
+
+      - name: Check out the exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use the workspace Node.js version
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Use the workspace npm version
+        run: npm install --global npm@12.0.1
+
+      - name: Install locked workspace dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Check repository formatting
+        run: npm run format:check
+
+  pull_request_checks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the exact revision and its comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
+
+      - name: Report mobile API compatibility changes
+        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
+        with:
+          base: "${{ github.event.pull_request.base.sha }}:contracts/http/mobile/openapi.yaml"
+          revision: "HEAD:contracts/http/mobile/openapi.yaml"
+          review: "false"
+
+      - name: Report legacy mobile API compatibility changes
+        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
+        with:
+          base: "${{ github.event.pull_request.base.sha }}:contracts/http/legacy-mobile/openapi.yaml"
+          revision: "HEAD:contracts/http/legacy-mobile/openapi.yaml"
+          review: "false"
+
+  applications:
+    needs: quality
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.event.repository.private && 30 || 20 }}
+    env:
+      MAVEN_ARGS: ${{ matrix.mavenArgs }}
+      NX_PARALLEL: ${{ github.event.repository.private && matrix.project == 'mobile' && '1' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Keep search API integration tests in the general partition to balance runtime.
+          - project: backend
+            name: backend (search application and infrastructure)
+            coverage: backend-search
+            mavenArgs: ${{ github.event.repository.private && '-Dbackend.integration.forks=1' || '-Dbackend.integration.forks=2' }} -Dit.test=com/blockout/backend/search/application/**/*IntegrationTest.java,com/blockout/backend/search/application/**/*JpaTest.java,com/blockout/backend/search/infrastructure/**/*IntegrationTest.java,com/blockout/backend/search/infrastructure/**/*JpaTest.java
+          - project: backend
+            name: backend (remaining integration tests)
+            coverage: backend-remaining
+            mavenArgs: -Dbackend.integration.forks=2 -Dit.test=**/*IntegrationTest.java,**/*JpaTest.java,!com/blockout/backend/search/application/**,!com/blockout/backend/search/infrastructure/**
+          - project: collector
+            name: collector
+            coverage: collector-main
+            mavenArgs: ""
+          - project: mobile
+            name: mobile
+            mavenArgs: ""
+    steps:
+      - name: Check out the exact revision and its comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Use the workspace Node.js version
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Use the workspace npm version
+        run: npm install --global npm@12.0.1
+
+      - name: Use Temurin Java 25
+        if: matrix.project != 'mobile'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+          cache-dependency-path: |
+            pom.xml
+            apps/${{ matrix.project }}/pom.xml
+            .mvn/wrapper/maven-wrapper.properties
+
+      - name: Install locked workspace dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify the affected application and its contract dependencies
+        if: github.event_name == 'pull_request'
+        env:
+          PROJECT: ${{ matrix.project }}
+          NX_BASE: ${{ github.event.pull_request.base.sha }}
+          NX_HEAD: ${{ github.sha }}
+        # Nx's documented project patterns intersect affected projects with this matrix entry.
+        run: npx nx affected -t verify --exclude="*,!$PROJECT" --output-style=static
+
+      - name: Verify the complete application on integration pushes
+        if: github.event_name != 'pull_request'
+        env:
+          PROJECT: ${{ matrix.project }}
+          MAVEN_ARGS: ${{ matrix.mavenArgs }} ${{ env.SONAR_MAIN_PUSH == 'true' && matrix.coverage && '-Pcoverage' || '' }}
+        run: npx nx run "$PROJECT:verify" --output-style=static
+
+      - name: Upload JaCoCo execution data
+        if: env.SONAR_MAIN_PUSH == 'true' && matrix.coverage
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: java-coverage-${{ matrix.coverage }}
+          path: apps/${{ matrix.project }}/target/jacoco.exec
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  verify:
+    name: verify
+    if: ${{ always() }}
+    needs: [quality, pull_request_checks, applications]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require the applicable verification jobs to succeed
+        env:
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          PR_CHECKS_RESULT: ${{ needs.pull_request_checks.result }}
+          EXPECTED_PR_CHECKS_RESULT: ${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}
+          APPLICATIONS_RESULT: ${{ needs.applications.result }}
+        run: |
+          test "$QUALITY_RESULT" = success
+          test "$PR_CHECKS_RESULT" = "$EXPECTED_PR_CHECKS_RESULT"
+          test "$APPLICATIONS_RESULT" = success
+
+  sonar:
+    needs: verify
+    # The PR-only checks are skipped on pushes, so depend on the aggregate verdict.
+    if: >-
+      ${{ !cancelled() && needs.verify.result == 'success'
+      && github.repository == 'blockoutproject/blockout'
+      && github.event_name == 'push' && !github.event.deleted
+      && github.ref == 'refs/heads/main' }}
+    uses: ./.github/workflows/sonar.yml
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

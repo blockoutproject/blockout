@@ -1,0 +1,34 @@
+Category:
+  name: category
+  in: query
+  required: true
+  description: Calendar presentation category.
+  schema:
+    $ref: ./schemas.yaml#/CalendarCategoryEnum
+TimeZone:
+  name: timeZone
+  in: query
+  required: true
+  description: Valid IANA zone for grouping instants; date-only matches keep their sporting date.
+  schema:
+    type: string
+    description: IANA zone.
+    example: Europe/Paris
+NextDay:
+  name: nextDay
+  in: query
+  required: false
+  description: Exclusive day boundary returned by the preceding response; omit to start or refresh.
+  schema:
+    type: string
+    description: Display-day boundary.
+    format: date
+LogoVersion:
+  name: v
+  in: query
+  required: false
+  description: Artwork version supplied by the backend URL. A version other than the current selection returns not found.
+  schema:
+    type: string
+    description: Lowercase SHA-256 digest of the selected image.
+    pattern: "^[a-f0-9]{64}$"

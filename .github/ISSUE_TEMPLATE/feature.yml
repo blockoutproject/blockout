@@ -1,0 +1,18 @@
+name: Feature
+description: Propose a change to product behavior
+type: Feature
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: Describe the intended behavior. Link the relevant specification if one exists.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance
+      description: Describe how to tell that the feature works.
+    validations:
+      required: true

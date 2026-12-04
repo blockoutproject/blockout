@@ -1,0 +1,91 @@
+name: SonarQube Cloud
+
+on:
+  workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    concurrency:
+      group: sonar-main
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use the workspace Node.js version
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Use the workspace npm version
+        run: npm install --global npm@12.0.1
+
+      - name: Use Temurin Java 25
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+          cache-dependency-path: |
+            pom.xml
+            apps/*/pom.xml
+            .mvn/wrapper/maven-wrapper.properties
+
+      - name: Install locked root dependencies
+        run: npm ci --workspaces=false --no-audit --no-fund
+
+      - name: Bundle the OpenAPI contracts used by Maven
+        run: npm run bundle:contracts
+
+      - name: Download verification coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: java-coverage-*
+          path: target/sonar-coverage
+
+      - name: Build the Java classes and generate JaCoCo XML reports
+        # Merge execution data before reporting so both backend partitions contribute branch coverage.
+        run: |
+          test -s target/sonar-coverage/java-coverage-backend-search/jacoco.exec
+          test -s target/sonar-coverage/java-coverage-backend-remaining/jacoco.exec
+          test -s target/sonar-coverage/java-coverage-collector-main/jacoco.exec
+          ./mvnw -B -ntp -Pcoverage -Dmaven.test.skip=true install jacoco:merge@merge-coverage jacoco:report@coverage-xml
+          test -s apps/backend/target/site/jacoco/jacoco.xml
+          test -s apps/collector/target/site/jacoco/jacoco.xml
+
+      - name: Analyze application source code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        # A queued or rerun analysis can outlive the head it was created for.
+        run: |
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "Skipping an older main revision."
+            exit 0
+          fi
+          # Send only production Java and omit Git author metadata.
+          ./mvnw -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar \
+            -Dsonar.organization=blockoutproject \
+            -Dsonar.projectKey=blockoutproject_blockout \
+            -Dsonar.branch.name=main \
+            -Dsonar.qualitygate.wait=true \
+            -Dsonar.java.jdkHome="$JAVA_HOME" \
+            -Dsonar.inclusions='src/main/java/**/*.java,apps/backend/src/main/java/**/*.java,apps/collector/src/main/java/**/*.java' \
+            -Dsonar.exclusions='**/legal/**,**/legals/**,**/target/**,**/generated/**,**/fixtures/**,**/*Fixture.java' \
+            -Dsonar.test.exclusions='**/*' \
+            -Dsonar.scm.disabled=true \
+            -Dsonar.scm.revision="$GITHUB_SHA" \
+            -Dsonar.sca.enabled=false \
+            -Dsonar.text.inclusions.activate=false
