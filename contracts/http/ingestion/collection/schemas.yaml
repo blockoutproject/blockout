@@ -222,8 +222,10 @@ CollectionCycleInternalResponse:
       format: date-time
     completedAt:
       type: string
-      description: Known terminal completion time; absent otherwise.
+      description: Known terminal time for completion or explicit interruption; absent otherwise.
       format: date-time
+    interruptionReason:
+      $ref: "#/CollectionInterruptionReasonEnum"
     candidate:
       $ref: "#/SourceValidationWorkInternalResponse"
   required:
@@ -445,6 +447,32 @@ CompleteCollectionCycleInternalRequest:
       format: date-time
   required:
     - completedAt
+InterruptCollectionCycleInternalRequest:
+  title: InterruptCollectionCycleInternalRequest
+  type: object
+  description: Record why admitted work could not finish in the active runtime incarnation.
+  additionalProperties: false
+  properties:
+    incarnationId:
+      type: string
+      description: Current startup UUID that admitted the cycle.
+      format: uuid
+    interruptedAt:
+      type: string
+      description: Actual time of interruption, truncated to microseconds for terminal identity.
+      format: date-time
+    interruptionReason:
+      $ref: "#/CollectionInterruptionReasonEnum"
+  required:
+    - incarnationId
+    - interruptedAt
+    - interruptionReason
+CollectionInterruptionReasonEnum:
+  title: CollectionInterruptionReasonEnum
+  type: string
+  description: Safe reason for an explicit interruption. Absent for completion or inferred obsolescence.
+  enum:
+    - execution-failed
 SubmitSourceValidationInternalRequest:
   title: SubmitSourceValidationInternalRequest
   type: object

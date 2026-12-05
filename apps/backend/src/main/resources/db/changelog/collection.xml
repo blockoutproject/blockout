@@ -140,4 +140,9 @@
     <insert tableName="collection_control"><column name="id" value="00000000-0000-4000-8000-000000000001"/><column name="family" value="CLUB_SHEETS"/><column name="enabled" valueBoolean="false"/></insert>
     <insert tableName="collection_control"><column name="id" value="00000000-0000-4000-8000-000000000002"/><column name="family" value="GEOCODING"/><column name="enabled" valueBoolean="false"/></insert>
   </changeSet>
+  <changeSet id="collection-cycle-interruption" author="blockout">
+    <addColumn tableName="collection_cycle">
+      <column name="interruption_reason" type="VARCHAR(255)"/>
+    </addColumn>
+  </changeSet>
 </databaseChangeLog>

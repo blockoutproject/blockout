@@ -8,6 +8,7 @@ import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.model.InitialCoverage;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
@@ -247,6 +248,17 @@ class JpaCollectionStore implements CollectionStore {
         && results.successful(cycle.controlId(), cycle.id(), cycle.cycleOrder())) {
       controls.recordSuccess(cycle.controlId(), completedAt);
     }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public CollectionState.Cycle interrupt(
+      CollectionState.Cycle cycle, Instant interruptedAt, CollectionInterruptionReasonEnum reason) {
+    CollectionCycleEntity entity = cycles.findById(cycle.id()).orElseThrow();
+    entity.setCompletedAt(interruptedAt);
+    entity.setInterruptionReason(reason);
+    return mapper.toView(entity, cycle.incarnationId());
   }
 
   /** {@inheritDoc} */

@@ -1,6 +1,7 @@
 package com.blockout.backend.collection.infrastructure.persistence;
 
 import com.blockout.backend.collection.application.model.CollectionState;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import jakarta.persistence.Column;
@@ -47,6 +48,11 @@ class CollectionCycleEntity {
 
   private Instant startedAt;
   @Setter private Instant completedAt;
+
+  @Setter
+  @Enumerated(EnumType.STRING)
+  private CollectionInterruptionReasonEnum interruptionReason;
+
   private String candidateUrl;
   private String seasonLabel;
 
