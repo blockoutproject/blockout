@@ -2,6 +2,11 @@ package com.blockout.backend.collection.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.exception.CollectionNotFoundException;
@@ -11,6 +16,7 @@ import com.blockout.backend.collection.application.model.CollectionState.StartCy
 import com.blockout.backend.collection.application.model.RecordCollectionResult;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
+import com.blockout.backend.collection.application.service.CloseCollectionSeason;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess;
 import com.blockout.backend.collection.application.service.CollectorRuntimeAccess;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
@@ -62,13 +68,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -77,6 +87,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /** Real PostgreSQL admission, frozen-target and transaction-fence contracts. */
 @Import({PostgresTestConfiguration.class, SportingIdentityFixture.class})
 @SpringBootTest
+@AutoConfigureMockMvc
 @DisplayName("Collector admission and transaction-held incarnation fence")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CollectionAdmissionIntegrationTest {
@@ -96,9 +107,11 @@ class CollectionAdmissionIntegrationTest {
   @Autowired private AdmitCollectionCycle cycles;
   @Autowired private CollectionCycleAccess cycleAccess;
   @Autowired private RecordCollectionResults results;
+  @Autowired private CloseCollectionSeason closure;
 
   @Autowired private ChangeCollectionSeasons seasons;
   @Autowired private JdbcTemplate sql;
+  @Autowired private MockMvc mvc;
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private EntityManagerFactory entityManagerFactory;
   @MockitoSpyBean private CollectionStore store;
@@ -115,7 +128,7 @@ class CollectionAdmissionIntegrationTest {
                 "harmless-migration");
         Statement cleanup = connection.createStatement()) {
       cleanup.execute(
-          "TRUNCATE collection_control, collection_source_binding, collection_cycle, sporting_season, sporting_club, sporting_division CASCADE");
+          "TRUNCATE collection_control, collection_source_binding, collection_cycle, sporting_season, sporting_club, sporting_division, account CASCADE");
     } catch (SQLException exception) {
       throw new IllegalStateException(exception);
     }
@@ -199,7 +212,7 @@ class CollectionAdmissionIntegrationTest {
 
   @Test
   @DisplayName("Admits the exact pending candidate without granting sporting-write permission")
-  void isolatesCandidatePurpose() {
+  void isolatesCandidatePurpose() throws Exception {
     // Given
     sql.update(
         "UPDATE collection_source_binding SET locked = FALSE, launched = FALSE, validation_state = 'PENDING' WHERE id = ?",
@@ -210,6 +223,7 @@ class CollectionAdmissionIntegrationTest {
 
     // Then
     assertThat(admitted.cycle().mode()).isNull();
+    getTargets(CYCLE).andExpect(status().isConflict());
     assertThat(admitted.cycle().candidate().candidateUrl())
         .isEqualTo("https://www.ffvb.org/source");
     assertThat(
@@ -239,7 +253,7 @@ class CollectionAdmissionIntegrationTest {
   @Test
   @DisplayName(
       "A replacement admits a later logical cycle without retaining old context as history")
-  void replacesObsoleteCycle() {
+  void replacesObsoleteCycle() throws Exception {
     // Given
     Admission first = cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
     runtimes.register(1, REPLACEMENT);
@@ -250,6 +264,7 @@ class CollectionAdmissionIntegrationTest {
 
     // Then
     assertThat(second.cycle().cycleOrder()).isGreaterThan(first.cycle().cycleOrder());
+    getTargets(CYCLE).andExpect(status().isNotFound());
     assertThatThrownBy(() -> collectionWork.get(CYCLE))
         .isInstanceOf(CollectionNotFoundException.class);
     assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class))
@@ -284,6 +299,159 @@ class CollectionAdmissionIntegrationTest {
         .singleElement()
         .satisfies(item -> assertThat(item.target().scopeId()).isEqualTo(SOURCE));
     assertThat(second.hasNext()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Reads the frozen FFVB targets during an LNV admission in the same season")
+  void readsTargetsDuringOtherFamilyAdmission() {
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    UUID otherControl = UUID.fromString("00000000-0000-4000-8000-000000000160");
+    UUID otherCycle = UUID.fromString("00000000-0000-4000-8000-000000000161");
+    sql.update(
+        "INSERT INTO collection_control(id, season_id, family, enabled) VALUES (?, ?, 'LNV', TRUE)",
+        otherControl,
+        season);
+    sql.update(
+        "INSERT INTO collection_source_binding(id, season_id, provider, organizer_reference, candidate_url, accepted_url, validation_state, locked, launched) VALUES (?, ?, 'LNV', 'LM', 'https://lnv.example.invalid/source', 'https://lnv.example.invalid/source', 'QUALIFIED', TRUE, TRUE)",
+        UUID.fromString("00000000-0000-4000-8000-000000000163"),
+        season);
+    assertFrozenDiscoveryDuring(
+        () ->
+            assertThat(
+                    cycles
+                        .admit(new StartCycle(otherCycle, STARTUP, otherControl, null, 0, null))
+                        .created())
+                .isTrue());
+  }
+
+  @Test
+  @DisplayName("Reads the admitted frozen snapshot during and after season closure")
+  void readsAdmittedTargetsAcrossClosure() throws Exception {
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    UUID operator = UUID.fromString("00000000-0000-4000-8000-000000000162");
+    sql.update(
+        "INSERT INTO account(id, issuer, subject, username, email) VALUES (?, 'https://identity.example.invalid/', 'operator-162', 'Operator_162', 'operator@example.invalid')",
+        operator);
+    sql.update(
+        "INSERT INTO account_permission(account_id, permission) VALUES (?, 'collection.manage')",
+        operator);
+
+    assertFrozenDiscoveryDuring(
+        () ->
+            assertThat(closure.close(operator, season, "2026/2027").collectionState())
+                .isEqualTo(CollectionSeasonStateEnum.CLOSED));
+
+    assertFrozenDiscovery();
+  }
+
+  @ParameterizedTest(name = "replaces runtime: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Exact-cycle completion and runtime replacement wait for the frozen target read")
+  void holdsTargetReadFences(boolean replaceRuntime) throws Exception {
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    CompletableFuture<Integer> writerPid = new CompletableFuture<>();
+
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      Future<?> mutation =
+          transaction.execute(
+              read -> {
+                assertDoesNotThrow(() -> assertFrozenDiscovery());
+                Future<?> writer =
+                    worker.submit(
+                        () ->
+                            transaction.executeWithoutResult(
+                                write -> {
+                                  writerPid.complete(
+                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                                  if (replaceRuntime) {
+                                    runtimes.register(1, REPLACEMENT);
+                                  } else {
+                                    results.complete(CYCLE, NOW.plusSeconds(1));
+                                  }
+                                }));
+                PostgresTestDatabase.awaitBlocked(sql, writerPid);
+                return writer;
+              });
+      mutation.get(10, TimeUnit.SECONDS);
+    }
+
+    assertInvalidTargetRead(getTargets(CYCLE));
+  }
+
+  @Test
+  @DisplayName("A target read waiting on exact-cycle completion observes the terminal state")
+  void rejectsTargetReadQueuedBehindCompletion() throws Exception {
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    CompletableFuture<Integer> readerPid = new CompletableFuture<>();
+
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      Future<ResultActions> targets =
+          transaction.execute(
+              completion -> {
+                results.complete(CYCLE, NOW.plusSeconds(1));
+                Future<ResultActions> read =
+                    worker.submit(
+                        () ->
+                            transaction.execute(
+                                request -> {
+                                  readerPid.complete(
+                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                                  ResultActions response =
+                                      assertDoesNotThrow(() -> getTargets(CYCLE));
+                                  request.setRollbackOnly();
+                                  return response;
+                                }));
+                PostgresTestDatabase.awaitBlocked(sql, readerPid);
+                return read;
+              });
+      assertInvalidTargetRead(targets.get(10, TimeUnit.SECONDS));
+    }
+  }
+
+  private void assertInvalidTargetRead(ResultActions response) throws Exception {
+    response
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.type").value("urn:blockout:problem:invalid-cycle-context"));
+  }
+
+  /** Requires the authenticated GET to finish on another connection before the write commits. */
+  private void assertFrozenDiscoveryDuring(Runnable mutation) {
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      transaction.executeWithoutResult(
+          write -> {
+            mutation.run();
+            Future<?> page =
+                worker.submit(
+                    () ->
+                        transaction.executeWithoutResult(
+                            read -> {
+                              sql.execute("SET LOCAL lock_timeout = '2s'");
+                              assertDoesNotThrow(() -> assertFrozenDiscovery());
+                            }));
+            assertDoesNotThrow(() -> page.get(10, TimeUnit.SECONDS));
+          });
+    }
+  }
+
+  private void assertFrozenDiscovery() throws Exception {
+    getTargets(CYCLE)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].scopeId").value(SOURCE.toString()))
+        .andExpect(jsonPath("$.items[0].kind").value("discovery"))
+        .andExpect(jsonPath("$.items[0].url").value("https://www.ffvb.org/source"));
+  }
+
+  private ResultActions getTargets(UUID cycle) throws Exception {
+    return mvc.perform(
+        get("/ingestion/collection-cycles/{id}/targets", cycle)
+            .with(
+                jwt()
+                    .jwt(token -> token.claim("azp", "collector-test"))
+                    .authorities(new SimpleGrantedAuthority("SCOPE_sporting:ingest"))));
   }
 
   @Test
