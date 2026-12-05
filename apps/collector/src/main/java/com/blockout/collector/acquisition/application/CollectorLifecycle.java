@@ -3,6 +3,7 @@ package com.blockout.collector.acquisition.application;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -195,6 +196,12 @@ public class CollectorLifecycle {
       throw new IllegalArgumentException("Control completion requires a control passage");
     }
     backend.complete(context.getCycle().id(), completedAt);
+  }
+
+  /** Reads the start of the exact cycle before forming its recovery intent. */
+  Optional<Instant> runningCycleStartedAt(UUID cycleId) {
+    requireActive();
+    return backend.runningCycleStartedAt(cycleId, incarnationId);
   }
 
   /** Records the exact abandoned cycle seen running on an ordinary work poll. */

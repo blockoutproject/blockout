@@ -14,6 +14,7 @@ import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnu
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.Builder;
 
@@ -66,6 +67,15 @@ public interface CollectionBackend {
    * @return current backend-selected control and validation work
    */
   Work work(UUID incarnationId);
+
+  /**
+   * Reads the persisted start only for the exact running cycle in this incarnation.
+   *
+   * @param cycleId retained cycle seen running on an ordinary work poll
+   * @param incarnationId current collector incarnation
+   * @return the backend start when the retained cycle still matches
+   */
+  Optional<Instant> runningCycleStartedAt(UUID cycleId, UUID incarnationId);
 
   /** Current registration, including explicit absence before the first process starts. */
   record Runtime(long revision, UUID incarnationId) {}

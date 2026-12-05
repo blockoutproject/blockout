@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
@@ -127,8 +128,16 @@ public class AcquisitionScheduler {
   }
 
   private void interrupt(UUID cycleId) {
-    Instant time =
-        unconfirmedInterruptions.computeIfAbsent(cycleId, id -> timer.getClock().instant());
+    Instant time = unconfirmedInterruptions.get(cycleId);
+    if (time == null) {
+      Optional<Instant> startedAt = lifecycle.runningCycleStartedAt(cycleId);
+      if (startedAt.isEmpty()) {
+        return;
+      }
+      Instant observedAt = timer.getClock().instant();
+      time = observedAt.isBefore(startedAt.get()) ? startedAt.get() : observedAt;
+      unconfirmedInterruptions.put(cycleId, time);
+    }
     try {
       lifecycle.interrupt(cycleId, time);
       unconfirmedInterruptions.remove(cycleId);

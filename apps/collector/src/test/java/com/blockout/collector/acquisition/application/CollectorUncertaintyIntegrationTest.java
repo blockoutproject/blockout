@@ -44,6 +44,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -437,10 +438,15 @@ class CollectorUncertaintyIntegrationTest {
   @DisplayName(
       "A backend outage leaves the exact interruption retryable and other work independent")
   void reconcilesAfterBackendOutage() throws Exception {
-    Ticks ticks = ticks(completingPassages());
+    Ticks ticks =
+        ticks(
+            completingPassages(),
+            mock(QualifySource.class),
+            Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     lose(ADMISSION, true);
     ticks.competition().run();
     UUID abandoned = cycleId(received(ADMISSION).getFirst());
+    String cyclePath = ADMISSION + "/" + abandoned;
     String interruption = interruption(abandoned);
     UUID incarnation = lifecycle.getIncarnationId();
     int startupRequests = received("/ingestion/collector-runtime").size();
@@ -450,6 +456,7 @@ class CollectorUncertaintyIntegrationTest {
     unavailable = WORK::equals;
     ticks.minute().run();
     assertThat(received(interruption)).isEmpty();
+    assertThat(received(cyclePath)).isEmpty();
     assertThat(completed(abandoned)).isFalse();
     assertThat(received(ADMISSION)).hasSize(1);
     unavailable = interruption::equals;
@@ -470,6 +477,13 @@ class CollectorUncertaintyIntegrationTest {
     assertInterrupted(abandoned);
     ticks.minute().run();
 
+    assertThat(received(cyclePath)).singleElement().extracting(Exchange::status).isEqualTo(200);
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT completed_at = started_at FROM collection_cycle WHERE id=?",
+                Boolean.class,
+                abandoned))
+        .isTrue();
     List<Exchange> interruptions = received(interruption);
     assertThat(interruptions).hasSize(2);
     Exchange committed = interruptions.getLast();
@@ -733,8 +747,12 @@ class CollectorUncertaintyIntegrationTest {
   }
 
   private Ticks ticks(CollectPassage passages, QualifySource qualification) {
+    return ticks(passages, qualification, Clock.systemUTC());
+  }
+
+  private Ticks ticks(CollectPassage passages, QualifySource qualification, Clock clock) {
     TaskScheduler timer = mock(TaskScheduler.class);
-    when(timer.getClock()).thenReturn(Clock.systemUTC());
+    when(timer.getClock()).thenReturn(clock);
     new AcquisitionScheduler(
             timer,
             new SyncTaskExecutor(),
