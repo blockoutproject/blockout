@@ -170,7 +170,7 @@ public interface CollectionStore {
   /**
    * Holds cycle completion stable through caller commit.
    *
-   * @param id current cycle after runtime/season locks
+   * @param id current cycle after the runtime fence and any required season lock
    * @return context held under a shared cycle lock until caller commit
    */
   CollectionState.Cycle lockCycle(UUID id);

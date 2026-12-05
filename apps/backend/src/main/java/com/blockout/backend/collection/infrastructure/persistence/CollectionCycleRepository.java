@@ -26,7 +26,7 @@ interface CollectionCycleRepository extends JpaRepository<CollectionCycleEntity,
   /**
    * Holds completion stable through the caller transaction.
    *
-   * @param id cycle after its runtime and season locks
+   * @param id cycle after the runtime fence and any required season lock
    * @return current completion state held through the caller transaction
    */
   @Lock(LockModeType.PESSIMISTIC_READ)
