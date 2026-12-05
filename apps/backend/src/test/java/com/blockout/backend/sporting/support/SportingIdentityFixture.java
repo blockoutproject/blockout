@@ -8,6 +8,7 @@ import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import com.blockout.backend.sporting.application.service.EstablishMatchIdentity;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,7 +56,8 @@ public class SportingIdentityFixture {
       UUID poolId, String reference, TeamCandidate home, TeamCandidate away) {
     store.lockPoolSeason(poolId);
     roots.lockDivisionForPool(poolId);
-    store.match(poolId, reference).ifPresent(match -> store.lockMatch(match.id()));
-    return identities.identifyMatch(poolId, reference, home, away);
+    Optional<MatchView> existing = store.match(poolId, reference);
+    existing.ifPresent(match -> store.lockMatch(match.id()));
+    return identities.identifyMatch(poolId, reference, home, away, existing.orElse(null)).match();
   }
 }

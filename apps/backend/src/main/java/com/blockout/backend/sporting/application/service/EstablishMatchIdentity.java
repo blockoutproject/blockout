@@ -34,13 +34,14 @@ public class EstablishMatchIdentity {
    * @param reference native match reference, independent of date and participant pair
    * @param home identified home participant; null represents no identifiable encounter
    * @param away identified away participant; null represents no identifiable encounter
-   * @return stable match identity
+   * @param existing retained match for this pool and reference, or null on first discovery
+   * @return stable match identity and whether participant source labels changed
    * @throws UnresolvedSportingIdentityException if the pool lacks a classification or the
    *     observation cannot establish two distinct compatible participants
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public MatchView identifyMatch(
-      UUID poolId, String reference, TeamCandidate home, TeamCandidate away) {
+  public IdentifiedMatch identifyMatch(
+      UUID poolId, String reference, TeamCandidate home, TeamCandidate away, MatchView existing) {
     if (home == null || away == null) {
       throw new UnresolvedSportingIdentityException(
           "A future place or bye is not an identified encounter");
@@ -49,20 +50,24 @@ public class EstablishMatchIdentity {
     if (pool.classification() == null) {
       throw new UnresolvedSportingIdentityException("Pool has no accepted classification");
     }
-    MatchView existing = store.match(poolId, reference).orElse(null);
     TeamView homeTeam = resolveTeam(pool, home, existing == null ? null : existing.homeTeamId());
     TeamView awayTeam = resolveTeam(pool, away, existing == null ? null : existing.awayTeamId());
     if (homeTeam.id().equals(awayTeam.id())) {
       throw new UnresolvedSportingIdentityException("An encounter needs two distinct teams");
     }
-    store.updateTeamSourceName(homeTeam.id(), home.sourceName());
-    store.updateTeamSourceName(awayTeam.id(), away.sourceName());
+    boolean homeNameChanged = store.updateTeamSourceName(homeTeam.id(), home.sourceName());
+    boolean awayNameChanged = store.updateTeamSourceName(awayTeam.id(), away.sourceName());
     store.participate(homeTeam.id(), poolId);
     store.participate(awayTeam.id(), poolId);
-    return existing == null
-        ? store.createMatch(poolId, reference, homeTeam.id(), awayTeam.id())
-        : existing;
+    MatchView match =
+        existing == null
+            ? store.createMatch(poolId, reference, homeTeam.id(), awayTeam.id())
+            : existing;
+    return new IdentifiedMatch(match, homeNameChanged || awayNameChanged);
   }
+
+  /** Stable match identity and the source-label effects of participant resolution. */
+  public record IdentifiedMatch(MatchView match, boolean namesChanged) {}
 
   private TeamView resolveTeam(PoolView pool, TeamCandidate candidate, UUID expectedTeam) {
     String comparisonName = new TeamName(candidate.sourceName()).comparisonKey();

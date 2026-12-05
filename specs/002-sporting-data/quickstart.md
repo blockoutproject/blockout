@@ -34,6 +34,20 @@ Use the [result announcement transaction cases](#result-announcement-transaction
 
 Carry supplied and omitted `providerPublishedAt` through the actual generated collector/backend boundary, including image metadata. Verify retained fact groups keep their own timestamps, newly accepted facts without a publication time remain unknown, and source publication time cannot overturn the logical token.
 
+### Calendar SQL profile
+
+Bundle the contracts with `npm run bundle:contracts`, then run the opt-in fixture with Docker available. To measure a baseline, copy only `CalendarObservationProfileIntegrationTest.java` to the same test path in a separate checkout at the base revision. Run the same command with the same toolchain in each checkout.
+
+```sh
+./mvnw -B -ntp -pl apps/backend verify \
+  -Dtest=ResultAnnouncementTest -Dit.test=CalendarObservationProfileIntegrationTest \
+  -Dblockout.profile-calendar=true
+```
+
+The fixture imports 40 synthetic matches through the F02 application command on Testcontainers PostgreSQL. It submits the same facts on a fresh ordinal and then supplies one new final score on another fresh ordinal. Compare the Hibernate transaction and prepared-statement deltas per import and the median elapsed time after discarding the first repetition. Elapsed time varies with the local environment. Expect a completed calendar in both cases and refreshed schedule attribution for the unchanged facts.
+
+Run `CalendarAcceptanceIntegrationTest`, `SportingIdentityIntegrationTest`, `MatchDetailsAndStandingsIntegrationTest` and `SportingVisibilityIntegrationTest` through the same Maven target to exercise partial and refused items, ordered detail and calendar concurrency, retained participation and restoration. Run the [result announcement transaction](#result-announcement-transaction) cases for F07 effects.
+
 ### Collector-to-sporting boundary
 
 This opt-in Failsafe suite launches a separately packaged backend and synthetic supplier and token peers. Use an **isolated, disposable PostgreSQL database**: fixtures truncate sporting and source data between cases. Export the [local S3Mock fixture settings](../003-shared-quality/quickstart.md#local-image-testing) in the Maven shell. The backend runs as the restricted application role, and the migration role resets fixtures.

@@ -311,8 +311,9 @@ public interface SportingStore {
    *
    * @param id existing team
    * @param sourceName current attributable label; never a manual presentation value
+   * @return whether the source label changed
    */
-  void updateTeamSourceName(UUID id, String sourceName);
+  boolean updateTeamSourceName(UUID id, String sourceName);
 
   /**
    * Retains one unique compatible team/pool relation.
@@ -536,11 +537,10 @@ public interface SportingStore {
   /**
    * Reads accepted match order before any identity or fact mutation.
    *
-   * @param poolId contextual owner
-   * @param reference native match reference
+   * @param matchId retained match identity
    * @return accepted order, or null before first acceptance
    */
-  ObservationOrder matchOrder(UUID poolId, String reference);
+  ObservationOrder matchOrder(UUID matchId);
 
   /** Locks the match row after the caller has acquired its preceding sporting locks. */
   void lockMatch(UUID matchId);
