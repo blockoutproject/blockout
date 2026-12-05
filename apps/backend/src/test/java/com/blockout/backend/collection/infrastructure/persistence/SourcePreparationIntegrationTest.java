@@ -374,9 +374,11 @@ class SourcePreparationIntegrationTest {
     // Given
     Source pending = preparation.requestValidation(ACCOUNT, SOURCE);
     cycles.admit(new StartCycle(CYCLE, STARTUP, null, SOURCE, pending.revision(), null));
+    assertThat(collectionWork.work(STARTUP).runningValidationCycleIds()).containsExactly(CYCLE);
     preparation.setCandidate(ACCOUNT, SOURCE, URI.create(URL + "&saison=2026/2027"));
 
     // When / Then
+    assertThat(collectionWork.work(STARTUP).runningValidationCycleIds()).isEmpty();
     assertThatThrownBy(
             () ->
                 sourceValidation.submitValidation(
@@ -403,6 +405,7 @@ class SourcePreparationIntegrationTest {
     sql.update("UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?", season);
 
     // When / Then
+    assertThat(collectionWork.work(STARTUP).runningValidationCycleIds()).containsExactly(CYCLE);
     assertThatThrownBy(
             () ->
                 sourceValidation.submitValidation(
@@ -485,6 +488,7 @@ class SourcePreparationIntegrationTest {
                 SOURCE))
         .isEqualTo("PENDING");
     assertThat(collectionWork.work(replacement).validations()).isEmpty();
+    assertThat(collectionWork.work(replacement).runningValidationCycleIds()).isEmpty();
     Source renewed = preparation.requestValidation(ACCOUNT, SOURCE);
     assertThat(renewed.revision()).isGreaterThan(pending.revision());
     assertThat(collectionWork.work(replacement).validations()).hasSize(1);

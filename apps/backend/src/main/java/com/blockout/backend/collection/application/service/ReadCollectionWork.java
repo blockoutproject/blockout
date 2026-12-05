@@ -126,7 +126,7 @@ public class ReadCollectionWork {
                         != CollectionSeasonStateEnum.CLOSED)
             .map(source -> mapper.toCandidate(source, seasonStates.get(source.seasonId())))
             .toList();
-    return new Work(controls, candidates);
+    return new Work(controls, candidates, store.runningValidationCycleIds(incarnationId));
   }
 
   /**

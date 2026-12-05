@@ -299,6 +299,14 @@ public interface CollectionStore {
   List<Source> pendingValidations();
 
   /**
+   * Projects exact active validation identities independently of pending intent.
+   *
+   * @param incarnationId current runtime held by the work read
+   * @return running validation cycle IDs
+   */
+  List<UUID> runningValidationCycleIds(UUID incarnationId);
+
+  /**
    * Reads retained current context without a history guarantee.
    *
    * @param id cycle identity

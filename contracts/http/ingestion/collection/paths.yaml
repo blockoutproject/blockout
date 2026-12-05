@@ -72,12 +72,12 @@ Work:
       - CollectorOperations
     summary: Read current scheduling context
     description:
-      Requires the current incarnation and collector credential. Returns current controls and
-      pending historical reference validations; obsolete unfinished validation is not requeued.
-      Enabled preparing-season controls can refresh the catalogue. This read neither claims nor starts work.
+      Requires the current incarnation and collector credential. Returns current controls,
+      pending reference validations and running validation cycle IDs of that incarnation.
+      Enabled preparing-season controls can refresh the catalogue. The read has no execution effects.
     responses:
       "200":
-        description: Current controls and pending candidate validations; no work started.
+        description: Current scheduling context and running cycle identities.
         headers:
           Cache-Control:
             $ref: ../../common/headers.yaml#/NoStore

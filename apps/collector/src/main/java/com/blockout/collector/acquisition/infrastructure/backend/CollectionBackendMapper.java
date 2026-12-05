@@ -6,6 +6,7 @@ import com.blockout.collector.generated.ingestion.model.CollectionCycleInternalR
 import com.blockout.collector.generated.ingestion.model.CollectionTargetInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetPageInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectorRuntimeInternalResponse;
+import com.blockout.collector.generated.ingestion.model.InterruptCollectionCycleInternalRequest;
 import com.blockout.collector.generated.ingestion.model.ObserveSeasonSourceInternalRequest;
 import com.blockout.collector.generated.ingestion.model.RecordCollectionResultInternalRequest;
 import com.blockout.collector.generated.ingestion.model.SourceValidationWorkInternalResponse;
@@ -13,6 +14,7 @@ import com.blockout.collector.generated.ingestion.model.StartCollectionCycleInte
 import com.blockout.collector.generated.ingestion.model.SubmitSourceValidationInternalRequest;
 import com.blockout.collector.shared.mapping.TemporalMapping;
 import java.time.Instant;
+import java.util.UUID;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -38,6 +40,16 @@ public interface CollectionBackendMapper {
   @Mapping(target = "completedAt", source = "completedAt")
   com.blockout.collector.generated.ingestion.model.CompleteCollectionCycleInternalRequest toDto(
       Instant completedAt);
+
+  /**
+   * Maps the collector's explicit execution failure to its generated terminal request.
+   *
+   * @param incarnationId exact live runtime
+   * @param interruptedAt original interruption observation time
+   * @return generated interruption request
+   */
+  @Mapping(target = "interruptionReason", constant = "EXECUTION_FAILED")
+  InterruptCollectionCycleInternalRequest toInterruption(UUID incarnationId, Instant interruptedAt);
 
   /**
    * Maps current intent only, with no admission or retained fallback.

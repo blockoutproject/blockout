@@ -461,6 +461,12 @@ class JpaCollectionStore implements CollectionStore {
 
   /** {@inheritDoc} */
   @Override
+  public List<UUID> runningValidationCycleIds(UUID incarnationId) {
+    return cycles.runningValidationCycleIds(incarnationId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Optional<CollectionState.Cycle> cycle(UUID id) {
     UUID current = runtime().incarnationId();
     return cycles.findById(id).map(cycle -> mapper.toView(cycle, current));
