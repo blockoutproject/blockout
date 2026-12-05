@@ -71,15 +71,16 @@ spans either HTTP operation. Shutdown/rejection discards only transient work. Th
 are implementation limits, not a capacity promise or recovery mechanism. A worker preparation
 failure counts captured device attempts in the unsent batch. An unexpected exception from the
 provider boundary leaves the outcome unknown and counts the messages submitted for sending or the
-ticket IDs submitted for observation. HTTP transmission remains unconfirmed. The Expo adapter owns
-returned ticket and receipt evidence, including partial and unknown responses. Use the
+ticket IDs submitted for observation. HTTP transmission remains unconfirmed. The Expo adapter decodes
+ticket and receipt evidence, including partial and unknown responses. Use the
 [backend environment example](../../apps/backend/.env.example) for server inputs.
 
 The `sporting_push` diagnostic reports `stage=preparation`, `stage=transport` or `stage=receipt`.
 An unexpected exception at the provider boundary reports `outcome=unknown`.
 The bounded `affected_count` represents captured device attempts before transport, messages passed to send,
-or ticket IDs passed to the receipt lookup, respectively. `expo_push_evidence` reports returned ticket and
-receipt outcomes. `sporting_push_configuration` reports activation or credential/project status. These
+or ticket IDs passed to the receipt lookup, respectively. `expo_push_evidence` counts returned ticket
+outcomes per batch, sporting match and notification family. The Expo adapter reports receipt outcomes
+in aggregate. `sporting_push_configuration` reports activation or credential/project status. These
 diagnostics exclude account, destination and ticket identities, content, raw provider errors and secrets.
 
 ## Transactional inbox and approximate start-time announcements
