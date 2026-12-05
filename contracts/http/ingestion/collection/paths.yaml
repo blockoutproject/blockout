@@ -355,6 +355,61 @@ Completion:
         application/json:
           schema:
             $ref: ./schemas.yaml#/CompleteCollectionCycleInternalRequest
+Interruption:
+  put:
+    operationId: interruptCollectionCycle
+    tags:
+      - CollectorOperations
+    summary: Interrupt an admitted cycle
+    description:
+      Ends the exact running control passage or source-validation cycle for the supplied current
+      incarnation. Already admitted cycles can be interrupted after season closure. Recorded evidence
+      and accepted integration are retained. An identical interruption for the retained cycle and
+      current incarnation returns the stored terminal context. A different terminal intent or an
+      obsolete incarnation returns 409. Interruption supplies no successful completion or qualification.
+    responses:
+      "200":
+        description: Cycle interrupted or identical retained interruption acknowledged.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/CollectionCycleInternalResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "409":
+        $ref: ../../common/problems.yaml#/responses/Conflict
+      "413":
+        $ref: ../../common/problems.yaml#/responses/ContentTooLarge
+      "415":
+        $ref: ../../common/problems.yaml#/responses/UnsupportedMediaType
+      "422":
+        $ref: ../../common/problems.yaml#/responses/UnprocessableContent
+      "503":
+        $ref: ../../common/problems.yaml#/responses/ServiceUnavailable
+    parameters:
+      - name: cycleId
+        in: path
+        required: true
+        description: Stable resource identity.
+        schema:
+          type: string
+          description: Stable resource identity.
+          format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas.yaml#/InterruptCollectionCycleInternalRequest
 Validation:
   put:
     operationId: submitCollectionSourceValidation

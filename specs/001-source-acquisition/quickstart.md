@@ -233,6 +233,25 @@ For every case, retain the original cycle/candidate identity privately, check ac
 
 Use the [operational diagnostics below](#operational-diagnostics) to inspect current state after the integrated fault cases. Keep accepted facts and uncertain outcomes distinct. When a controlled case requires an explicit restart, restart the same task-owned collector using the [local application commands](../../README.md#application-processes). Use the owner's private operations guide for hosted inspection and restart. Separately use [F13 hosted qualification](../003-shared-quality/quickstart.md#hosted-preproduction) to observe one registration attempt before scheduling in each failed process, at most three native restarts ten seconds apart and explicit intervention after exhaustion. This platform observation does not replace the controlled incarnation/admission proofs or permit fault injection into V1/production.
 
+## Explicit cycle interruption
+
+Use synthetic data and a disposable migrated PostgreSQL instance. Run the generated HTTP binding checks and real database integration tests with Docker running.
+
+```sh
+npm run bundle:contracts
+./mvnw -B -ntp -pl apps/backend verify \
+  -Dtest=CollectionContractWebMvcTest \
+  -Dit.test=CollectionInterruptionIntegrationTest,InitialReconstructionIntegrationTest,SourcePreparationIntegrationTest
+```
+
+Run the generated ingestion checks through [repository verification](../../README.md#verification).
+
+1. Admit periodic and manual control passages. Commit a usable sporting write and attributable evidence before interruption. Verify the HTTP binding separately, including the required incarnation, terminal time and supported reason. In the PostgreSQL case, pass those same values to the interruption use case. Verify the retained interruption and one unchanged result for an identical repeat. Check refused stale-incarnation, pre-start, conflicting terminal and late write requests. Verify that accepted facts, result evidence and the previous last-success time survive, and that another scope can continue.
+2. Hold real PostgreSQL transactions on the same cycle. Verify a write ordered before interruption can commit, while a write ordered after interruption cannot. Check completion ordering in both directions and the separate startup replacement fence. Replacement invalidates old running capabilities without supplying explicit terminal evidence. An interrupted cycle already admitted before season closure can record its end while the season refuses new work.
+3. Interrupt an initial import after recording some coverage. Verify retained obtained and rejected evidence and unavailable outstanding requested coverage. Interrupt an admitted historical candidate validation and refuse a later positive validation result. Confirm the candidate remains unqualified and requires a fresh explicit validation request in an eligible season.
+
+These cases qualify the backend and generated contract with local inputs. Existing collector behavior after an uncertain response is exercised separately in the [ordered uncertainty cases](#ordered-uncertainty-cases).
+
 ## Operational diagnostics
 
 Run the [workspace verification](../../README.md#verification). For a focused current-entry check, use `./mvnw -B -ntp -pl apps/collector verify -Dit.test=CurrentEntryOperationalEvidenceIntegrationTest`.

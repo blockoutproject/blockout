@@ -19,6 +19,7 @@ import com.blockout.backend.collection.application.model.RecordCollectionResult;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.collection.application.service.AcceptSourceValidation;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
+import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
 import com.blockout.backend.collection.application.service.PrepareCollectionSources;
 import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
@@ -27,6 +28,7 @@ import com.blockout.backend.collection.application.service.RecordCollectionResul
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
@@ -100,6 +102,7 @@ class SourcePreparationIntegrationTest {
   private static final Instant NOW = Instant.parse("2026-10-20T09:00:00Z");
   @Autowired private PrepareCollectionSources preparation;
   @Autowired private AcceptSourceValidation sourceValidation;
+  @Autowired private InterruptCollectionCycle interruption;
   @Autowired private ReadCollectionConfiguration configurationReads;
 
   @Autowired private ObserveCollectionSource discovery;
@@ -379,6 +382,14 @@ class SourcePreparationIntegrationTest {
                 sourceValidation.submitValidation(
                     SOURCE, result(SourceValidationStateEnum.QUALIFIED, "2026/2027", null)))
         .isInstanceOf(CollectionConflictException.class);
+    assertThatThrownBy(
+            () ->
+                interruption.interrupt(
+                    CYCLE,
+                    STARTUP,
+                    NOW.plusSeconds(1),
+                    CollectionInterruptionReasonEnum.EXECUTION_FAILED))
+        .isInstanceOf(CollectionConflictException.class);
     assertThat(configurationReads.source(ACCOUNT, SOURCE).validationState())
         .isEqualTo(SourceValidationStateEnum.UNVALIDATED);
   }
@@ -477,6 +488,39 @@ class SourcePreparationIntegrationTest {
     Source renewed = preparation.requestValidation(ACCOUNT, SOURCE);
     assertThat(renewed.revision()).isGreaterThan(pending.revision());
     assertThat(collectionWork.work(replacement).validations()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Explicitly interrupted validation requires fresh intent and cannot qualify the candidate")
+  void explicitlyInterruptsValidation() {
+    // Given
+    Source pending = preparation.requestValidation(ACCOUNT, SOURCE);
+    cycles.admit(new StartCycle(CYCLE, STARTUP, null, SOURCE, pending.revision(), null));
+    SourceValidation qualified = result(SourceValidationStateEnum.QUALIFIED, "2026/2027", null);
+
+    // When
+    Cycle terminal =
+        interruption.interrupt(
+            CYCLE,
+            STARTUP,
+            qualified.observedAt(),
+            CollectionInterruptionReasonEnum.EXECUTION_FAILED);
+
+    // Then
+    assertThat(terminal.state()).isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
+    assertThat(collectionWork.get(CYCLE)).isEqualTo(terminal);
+    assertThatThrownBy(() -> sourceValidation.submitValidation(SOURCE, qualified))
+        .isInstanceOf(CollectionConflictException.class);
+    Source source = configurationReads.source(ACCOUNT, SOURCE);
+    assertThat(source.validationState()).isEqualTo(SourceValidationStateEnum.UNVALIDATED);
+    assertThat(source.validatedAt()).isNull();
+    assertThat(source.acceptedUrl()).isNull();
+    assertThat(collectionWork.work(STARTUP).validations()).isEmpty();
+    Source renewed = preparation.requestValidation(ACCOUNT, SOURCE);
+    assertThat(renewed.currentCycleId()).isNull();
+    assertThat(renewed.revision()).isGreaterThan(pending.revision());
+    assertThat(collectionWork.work(STARTUP).validations()).hasSize(1);
   }
 
   @Test
