@@ -155,6 +155,7 @@ logging:
         - cycleId
         - traceId
         - match_id
+        - notification_family
         - team_id
         - http_method
         - http_route

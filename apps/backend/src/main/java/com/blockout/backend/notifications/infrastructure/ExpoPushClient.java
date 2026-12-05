@@ -38,12 +38,9 @@ public class ExpoPushClient implements PushProvider {
       for (int i = 0; i < messages.size(); i++) {
         outcomes.add(ticket(tickets != null && i < tickets.size() ? tickets.get(i) : null));
       }
-      report(outcomes, "ticket");
       return List.copyOf(outcomes);
     } catch (IOException failure) {
-      List<Outcome> outcomes = java.util.Collections.nCopies(messages.size(), failed(failure));
-      report(outcomes, "ticket");
-      return outcomes;
+      return java.util.Collections.nCopies(messages.size(), failed(failure));
     }
   }
 
@@ -65,7 +62,7 @@ public class ExpoPushClient implements PushProvider {
         outcomes.put(id, unavailable);
       }
     }
-    report(List.copyOf(outcomes.values()), "receipt");
+    reportReceipts(List.copyOf(outcomes.values()));
     return Map.copyOf(outcomes);
   }
 
@@ -139,18 +136,17 @@ public class ExpoPushClient implements PushProvider {
   }
 
   /**
-   * Exposes safe outcome counts only; neither SDK success nor a receipt proves phone receipt.
+   * Exposes aggregate receipt outcomes at the APNs/FCM boundary.
    *
    * @param outcomes bounded application evidence without raw SDK diagnostics
-   * @param stage ticket or receipt boundary
    */
-  private void report(List<Outcome> outcomes, String stage) {
+  private void reportReceipts(List<Outcome> outcomes) {
     for (Status status : Status.values()) {
       long count = outcomes.stream().filter(value -> value.status() == status).count();
       if (count > 0) {
         log.atInfo()
             .addKeyValue("operation", "expo_push_evidence")
-            .addKeyValue("stage", stage)
+            .addKeyValue("stage", "receipt")
             .addKeyValue("provider", "expo")
             .addKeyValue("outcome", status.name().toLowerCase(java.util.Locale.ROOT))
             .addKeyValue("affected_count", count)

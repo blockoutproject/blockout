@@ -5,12 +5,15 @@ import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Outcome;
 import com.blockout.backend.notifications.application.PushProvider.Status;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
+import com.blockout.backend.notifications.domain.NotificationFamily;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.stream.Gatherers;
 import lombok.RequiredArgsConstructor;
@@ -69,14 +72,17 @@ public class DeliverPush {
    * @param attempts at most 100 immutable original targets
    */
   public void deliver(List<Attempt> attempts) {
-    List<Message> messages = new ArrayList<>();
+    List<PreparedPush> prepared = new ArrayList<>();
     try {
       // One worker and at least 200 ms between batches cap this project's rate below 600/s.
       Thread.sleep(Duration.ofMillis(200));
       for (Attempt attempt : attempts) {
-        eligibility.current(attempt.entry(), attempt.target()).ifPresent(messages::add);
+        eligibility
+            .current(attempt.entry(), attempt.target())
+            .ifPresent(
+                message -> prepared.add(new PreparedPush(message, attempt.entry().family())));
       }
-      if (messages.isEmpty() || !admission.allowsHandoff()) {
+      if (prepared.isEmpty() || !admission.allowsHandoff()) {
         return;
       }
     } catch (InterruptedException interrupted) {
@@ -88,6 +94,7 @@ public class DeliverPush {
       return;
     }
 
+    List<Message> messages = prepared.stream().map(PreparedPush::message).toList();
     List<Outcome> outcomes;
     try {
       outcomes = provider.send(messages);
@@ -96,6 +103,7 @@ public class DeliverPush {
       return;
     }
 
+    reportTickets(prepared, outcomes);
     Map<String, Target> tickets = new LinkedHashMap<>();
     for (int i = 0; i < messages.size(); i++) {
       Outcome outcome = outcomes.get(i);
@@ -110,6 +118,28 @@ public class DeliverPush {
     if (!tickets.isEmpty()) {
       scheduleReceipts(Map.copyOf(tickets));
     }
+  }
+
+  private void reportTickets(List<PreparedPush> prepared, List<Outcome> outcomes) {
+    Map<TicketEvidence, Integer> counts = new LinkedHashMap<>();
+    for (int i = 0; i < prepared.size(); i++) {
+      PreparedPush push = prepared.get(i);
+      TicketEvidence evidence =
+          new TicketEvidence(push.message().matchId(), push.family(), outcomes.get(i).status());
+      counts.merge(evidence, 1, Integer::sum);
+    }
+    counts.forEach(
+        (evidence, count) ->
+            log.atInfo()
+                .addKeyValue("operation", "expo_push_evidence")
+                .addKeyValue("stage", "ticket")
+                .addKeyValue("provider", "expo")
+                .addKeyValue("outcome", evidence.status().name().toLowerCase(Locale.ROOT))
+                .addKeyValue("affected_count", count)
+                .addKeyValue("match_id", evidence.matchId())
+                .addKeyValue(
+                    "notification_family", evidence.family().name().toLowerCase(Locale.ROOT))
+                .log("Push ticket outcomes by match"));
   }
 
   /**
@@ -214,4 +244,8 @@ public class DeliverPush {
 
   /** One original allocation and selected association; never a durable job. */
   public record Attempt(Entry entry, Target target) {}
+
+  private record PreparedPush(Message message, NotificationFamily family) {}
+
+  private record TicketEvidence(UUID matchId, NotificationFamily family, Status status) {}
 }

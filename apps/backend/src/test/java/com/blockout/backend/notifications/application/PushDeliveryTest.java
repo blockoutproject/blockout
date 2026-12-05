@@ -20,7 +20,9 @@ import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Outcome;
 import com.blockout.backend.notifications.application.PushProvider.Status;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
+import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.notifications.domain.NotificationMessage;
+import com.blockout.backend.notifications.domain.NotificationVariant;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -35,6 +37,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.KeyValuePair;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -70,8 +73,8 @@ class PushDeliveryTest {
           NOTIFICATION_ID,
           OWNER,
           MATCH_ID,
-          com.blockout.backend.notifications.domain.NotificationFamily.PLAIN_RESULT,
-          com.blockout.backend.notifications.domain.NotificationVariant.FIRST,
+          NotificationFamily.PLAIN_RESULT,
+          NotificationVariant.FIRST,
           NOW);
   private final Message message =
       new Message(
@@ -208,8 +211,8 @@ class PushDeliveryTest {
   }
 
   @Nested
-  @DisplayName("Worker failure diagnostics")
-  class FailureDiagnostics {
+  @DisplayName("Worker diagnostics")
+  class Diagnostics {
     private final Logger logger = (Logger) LoggerFactory.getLogger(DeliverPush.class);
     private final ListAppender<ILoggingEvent> events = new ListAppender<>();
     private final Target secondTarget =
@@ -226,6 +229,98 @@ class PushDeliveryTest {
     void releaseDiagnostics() {
       logger.detachAppender(events);
       events.stop();
+    }
+
+    @Test
+    @DisplayName("Aggregates Expo tickets by match, family and status with safe fields")
+    void reportsCorrelatedTickets() {
+      // Given
+      UUID otherMatch = UUID.fromString("00000000-0000-4000-8000-000000002825");
+      Entry live =
+          new Entry(
+              UUID.fromString("00000000-0000-4000-8000-000000002826"),
+              OWNER,
+              MATCH_ID,
+              NotificationFamily.LIVE_LINK,
+              NotificationVariant.FIRST,
+              NOW);
+      Entry otherResult =
+          new Entry(
+              UUID.fromString("00000000-0000-4000-8000-000000002827"),
+              OWNER,
+              otherMatch,
+              NotificationFamily.PLAIN_RESULT,
+              NotificationVariant.FIRST,
+              NOW);
+      Target thirdTarget =
+          new Target(
+              UUID.fromString("00000000-0000-4000-8000-000000002828"),
+              3,
+              "ExponentPushToken[synthetic-third]");
+      Message secondMessage = messageFor(created, secondTarget);
+      Message thirdMessage = messageFor(created, thirdTarget);
+      Message liveMessage = messageFor(live, target);
+      Message otherMessage = messageFor(otherResult, target);
+      when(eligibility.current(created, target)).thenReturn(Optional.of(message));
+      when(eligibility.current(created, secondTarget)).thenReturn(Optional.of(secondMessage));
+      when(eligibility.current(created, thirdTarget)).thenReturn(Optional.of(thirdMessage));
+      when(eligibility.current(live, target)).thenReturn(Optional.of(liveMessage));
+      when(eligibility.current(otherResult, target)).thenReturn(Optional.of(otherMessage));
+      when(admission.allowsHandoff()).thenReturn(true);
+      when(provider.send(List.of(message, secondMessage, thirdMessage, liveMessage, otherMessage)))
+          .thenReturn(
+              List.of(
+                  new Outcome(Status.ACCEPTED, "synthetic-ticket-1"),
+                  new Outcome(Status.ACCEPTED, "synthetic-ticket-2"),
+                  new Outcome(Status.REJECTED, null),
+                  new Outcome(Status.ACCEPTED, "synthetic-ticket-3"),
+                  new Outcome(Status.ACCEPTED, "synthetic-ticket-4")));
+
+      // When
+      delivery.deliver(
+          List.of(
+              new DeliverPush.Attempt(created, target),
+              new DeliverPush.Attempt(created, secondTarget),
+              new DeliverPush.Attempt(created, thirdTarget),
+              new DeliverPush.Attempt(live, target),
+              new DeliverPush.Attempt(otherResult, target)));
+
+      // Then
+      assertThat(events.list)
+          .allSatisfy(
+              event -> {
+                assertThat(event.getThrowableProxy()).isNull();
+                assertThat(event.getFormattedMessage())
+                    .doesNotContain(
+                        OWNER.toString(),
+                        NOTIFICATION_ID.toString(),
+                        target.address(),
+                        message.text().body(),
+                        "synthetic-ticket-");
+                assertThat(event.getKeyValuePairs())
+                    .extracting(pair -> pair.key)
+                    .containsExactlyInAnyOrder(
+                        "operation",
+                        "provider",
+                        "stage",
+                        "match_id",
+                        "notification_family",
+                        "outcome",
+                        "affected_count");
+                assertThat(field(event, "operation")).isEqualTo("expo_push_evidence");
+                assertThat(field(event, "provider")).isEqualTo("expo");
+                assertThat(field(event, "stage")).isEqualTo("ticket");
+              })
+          .extracting(
+              event -> field(event, "match_id"),
+              event -> field(event, "notification_family"),
+              event -> field(event, "outcome"),
+              event -> field(event, "affected_count"))
+          .containsExactlyInAnyOrder(
+              tuple(MATCH_ID, "plain_result", "accepted", 2),
+              tuple(MATCH_ID, "plain_result", "rejected", 1),
+              tuple(MATCH_ID, "live_link", "accepted", 1),
+              tuple(otherMatch, "plain_result", "accepted", 1));
     }
 
     @Test
@@ -268,6 +363,8 @@ class PushDeliveryTest {
       verifyNoMoreInteractions(provider);
       verifyNoInteractions(scheduler, subscriptions);
       assertDiagnostic("transport", "unknown", "handoff_uncertain", 1);
+      assertThat(events.list)
+          .noneMatch(event -> "expo_push_evidence".equals(field(event, "operation")));
     }
 
     @Test
@@ -298,6 +395,7 @@ class PushDeliveryTest {
 
     private void assertDiagnostic(String stage, String outcome, String reason, int affectedCount) {
       assertThat(events.list)
+          .filteredOn(event -> "sporting_push".equals(field(event, "operation")))
           .singleElement()
           .satisfies(
               event -> {
@@ -318,6 +416,23 @@ class PushDeliveryTest {
                         tuple("reason", reason),
                         tuple("affected_count", affectedCount));
               });
+    }
+
+    private Message messageFor(Entry entry, Target destination) {
+      return new Message(
+          destination, entry.accountId(), entry.id(), entry.matchId(), message.text());
+    }
+
+    private Object field(ILoggingEvent event, String key) {
+      List<KeyValuePair> pairs = event.getKeyValuePairs();
+      if (pairs == null) {
+        return null;
+      }
+      return pairs.stream()
+          .filter(pair -> key.equals(pair.key))
+          .map(pair -> pair.value)
+          .findFirst()
+          .orElse(null);
     }
   }
 }
