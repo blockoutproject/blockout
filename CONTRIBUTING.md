@@ -31,4 +31,8 @@ If the branch already exists, confirm the deployed commit is an ancestor. Before
 
 Maintainers check `verify` and the release qualification for the exact commit on `main` or the maintenance branch. For a version that will be maintained on its own line, create its release branch from the verified release commit while preparing that release.
 
-Create a signed version tag on the qualified commit, such as `v2.0.1`, and use the existing tag when publishing notes in [GitHub Releases](https://github.com/blockoutproject/blockout/releases). Deployment is a separate operation.
+Create a signed version tag on the qualified commit, such as `2.0.1`. Publish a [GitHub Release](https://github.com/blockoutproject/blockout/releases) with notes for each public version tag. Select the signed tag when drafting the release. Deployment is a separate operation.
+
+Summarize what changed for users and operators. Group significant changes into features, fixes, and other changes as needed. Call out any breaking changes or migration steps and link relevant public pull requests or issues.
+
+Compare with the previous published version. For a maintenance release, use the previous tag in that series. [GitHub's generated notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes) can supply pull request links and a full comparison. Check the draft against the diff before publishing. For the first release in the repository, describe what the initial version contains.
