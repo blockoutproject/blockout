@@ -35,7 +35,7 @@ Confirm admission before provider work and allocate ordinals before reads. A los
 
 Run `./mvnw -B -ntp -pl apps/collector verify -Dit.test=FfvbDiscoveryIntegrationTest,FfvbObservationReaderIntegrationTest` after bundling the HTTP contracts. Count physical requests at the loopback FFVB peer for a menu linked both through a redirect and directly. The redirected response supplies the exact final URI. Verify that a complete read covers the duplicate link in that walk, that a partial or failed read still allows the direct link, and that a later walk reads the menu again.
 
-Hold a current-entry organizer menu open and collect a previously admitted calendar. Compare the one- and four-connection profiles with the same held response and enough configured permits to isolate the connection wait. Then hold bound catalogue discovery open in the same passage with four connections. Compare the time to the accepted calendar and count its HTML and export exchanges. Use the [collector-to-sporting boundary](../002-sporting-data/quickstart.md#collector-to-sporting-boundary) for the actual initial catalogue, partial addition, unavailable read and complete removal transactions.
+For safe catalogue addition and removal, use the [collector-to-sporting boundary](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). The [FFVB scheduling issue](https://github.com/blockoutproject/blockout/issues/9) tracks waiting for slow discovery or routine work.
 
 ### Passage order and publisher selection
 
