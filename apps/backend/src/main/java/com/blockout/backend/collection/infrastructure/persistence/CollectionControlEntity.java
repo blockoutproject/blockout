@@ -53,6 +53,7 @@ class CollectionControlEntity {
   private CollectionModeEnum requestedMode;
 
   @Setter private UUID currentCycleId;
+  @Setter private UUID currentFastCycleId;
   @Setter private Instant lastStartedAt;
 
   // Only the monotonic freshness queries write these fields, without advancing admission revision.

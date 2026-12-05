@@ -332,7 +332,7 @@ class RecordCollectionResultsTest {
 
   private CollectionState.Control control(UUID seasonId, CollectionFamilyEnum family) {
     return new CollectionState.Control(
-        CONTROL, seasonId, family, 0, true, null, null, CYCLE, FIRST, null, null, Set.of(),
+        CONTROL, seasonId, family, 0, true, null, null, CYCLE, null, FIRST, null, null, Set.of(),
         Set.of());
   }
 

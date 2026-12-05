@@ -209,6 +209,8 @@ interface CollectionResultRepository
       SELECT CASE WHEN COUNT(c) > 0 THEN TRUE ELSE FALSE END
       FROM CollectionCycleEntity c
       WHERE c.id = :cycleId AND c.controlId = :controlId
+        AND EXISTS (SELECT 1 FROM CollectionControlEntity owner
+          WHERE owner.id = :controlId AND owner.currentCycleId = :cycleId)
         AND EXISTS (SELECT 1 FROM CollectionTargetEntity t WHERE t.cycleId = c.id)
         AND NOT EXISTS (SELECT 1 FROM CollectionResultEntity r
           WHERE r.controlId = :controlId AND r.cycleOrder = :cycleOrder

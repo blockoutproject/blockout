@@ -101,7 +101,11 @@ CollectionControlInternalResponse:
       $ref: ../../common/collection-enums.yaml#/CollectionModeEnum
     runningCycleId:
       type: string
-      description: Current running cycle, absent when none.
+      description: Current running main cycle, absent when none.
+      format: uuid
+    runningFastCycleId:
+      type: string
+      description: Current running fast-only FFVB follow-up, absent when none.
       format: uuid
     lastStartedAt:
       type: string

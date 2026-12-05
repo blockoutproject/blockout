@@ -204,6 +204,7 @@ public final class CollectionState {
       UUID requestId,
       CollectionModeEnum requestedMode,
       UUID currentCycleId,
+      UUID currentFastCycleId,
       Instant lastStartedAt,
       Instant lastAttemptAt,
       Instant lastSuccessAt,
@@ -228,7 +229,8 @@ public final class CollectionState {
      * @param enabled desired periodic eligibility
      * @param requestId pending explicit request, when present
      * @param requestedMode pending explicit collection mode
-     * @param currentCycleId most recent admitted cycle, when present
+     * @param currentCycleId retained primary cycle, when present
+     * @param currentFastCycleId retained FFVB follow-up, when present
      * @param lastStartedAt most recent admitted start, when known
      * @param lastAttemptAt most recent observed attempt, when known
      * @param lastSuccessAt most recent successful observation, when known
@@ -263,6 +265,9 @@ public final class CollectionState {
     }
   }
 
+  /** The frozen identity and publication of an unfinished FFVB role. */
+  public record UnfinishedFfvbTarget(UUID scopeId, CollectionTargetKindEnum kind, String url) {}
+
   /** Scheduling context hides obsolete running cycles without updating their persisted history. */
   public record ControlWork(
       UUID id,
@@ -274,6 +279,7 @@ public final class CollectionState {
       UUID requestId,
       CollectionModeEnum requestedMode,
       UUID runningCycleId,
+      UUID runningFastCycleId,
       Instant lastStartedAt) {}
 
   /** Frozen acquisition identity/configuration; personal locality is deliberately absent. */

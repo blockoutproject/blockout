@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -90,7 +91,8 @@ public class ReadCollectionWork {
     Map<UUID, Cycle> contexts =
         store.cycles(
             configuration.stream()
-                .map(Control::currentCycleId)
+                .flatMap(
+                    control -> Stream.of(control.currentCycleId(), control.currentFastCycleId()))
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList());
@@ -110,13 +112,12 @@ public class ReadCollectionWork {
           control.seasonId() == null
               ? null
               : seasonStates.get(control.seasonId()).collectionState();
-      Cycle context =
-          control.currentCycleId() == null ? null : contexts.get(control.currentCycleId());
-      UUID running =
-          context != null && context.state() == CollectionCycleStateEnum.RUNNING
-              ? context.id()
-              : null;
-      controls.add(mapper.toView(control, state, running));
+      controls.add(
+          mapper.toView(
+              control,
+              state,
+              runningId(contexts, control.currentCycleId()),
+              runningId(contexts, control.currentFastCycleId())));
     }
     List<Candidate> candidates =
         pending.stream()
@@ -127,6 +128,11 @@ public class ReadCollectionWork {
             .map(source -> mapper.toCandidate(source, seasonStates.get(source.seasonId())))
             .toList();
     return new Work(controls, candidates, store.runningValidationCycleIds(incarnationId));
+  }
+
+  private UUID runningId(Map<UUID, Cycle> contexts, UUID cycleId) {
+    Cycle cycle = cycleId == null ? null : contexts.get(cycleId);
+    return cycle != null && cycle.state() == CollectionCycleStateEnum.RUNNING ? cycle.id() : null;
   }
 
   /**

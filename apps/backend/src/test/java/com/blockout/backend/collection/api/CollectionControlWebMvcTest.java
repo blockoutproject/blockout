@@ -191,6 +191,7 @@ class CollectionControlWebMvcTest {
             null,
             null,
             null,
+            null,
             Set.of(),
             Set.of()),
         cycle);

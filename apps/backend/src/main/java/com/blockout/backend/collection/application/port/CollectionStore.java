@@ -342,6 +342,14 @@ public interface CollectionStore {
   void startControl(Control control, Cycle cycle);
 
   /**
+   * Publishes the admitted FFVB follow-up alongside the primary.
+   *
+   * @param control locked current FFVB owner
+   * @param cycle new follow-up
+   */
+  void startFastControl(Control control, Cycle cycle);
+
+  /**
    * Links the exact candidate without changing its collector revision.
    *
    * @param source locked candidate
@@ -373,6 +381,14 @@ public interface CollectionStore {
    * @return a native bounded slice in stable kind/scope order
    */
   CollectionState.SnapshotPage targets(UUID cycleId, int page, int size);
+
+  /**
+   * Identifies primary FFVB roles that still require their publication or catalogue scope.
+   *
+   * @param cycle running FFVB primary held by the current season and control locks
+   * @return unfinished frozen roles without terminal evidence from this or a later cycle
+   */
+  List<CollectionState.UnfinishedFfvbTarget> unfinishedFfvbTargets(Cycle cycle);
 
   /**
    * Resolves one retained parent with the required acquisition role in a bounded query.

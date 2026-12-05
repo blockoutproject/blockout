@@ -509,11 +509,21 @@ class JpaCollectionStore implements CollectionStore {
   public void startControl(CollectionState.Control control, CollectionState.Cycle cycle) {
     CollectionControlEntity entity = controls.findById(control.id()).orElseThrow();
     entity.setCurrentCycleId(cycle.id());
+    entity.setCurrentFastCycleId(null);
     entity.setLastStartedAt(cycle.startedAt());
     entity.setRequestId(null);
     entity.setRequestedMode(null);
     entity.getSourceBindingIds().clear();
     entity.getScopeIds().clear();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void startFastControl(CollectionState.Control control, CollectionState.Cycle cycle) {
+    CollectionControlEntity entity = controls.findById(control.id()).orElseThrow();
+    entity.setCurrentFastCycleId(cycle.id());
+    entity.setLastStartedAt(cycle.startedAt());
   }
 
   /** {@inheritDoc} */
@@ -559,6 +569,20 @@ class JpaCollectionStore implements CollectionStore {
         targets.findByCycleIdOrderByKindAscScopeIdAsc(cycleId, PageRequest.of(page, size));
     return new CollectionState.SnapshotPage(
         slice.getContent().stream().map(mapper::toView).toList(), slice.hasNext());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<CollectionState.UnfinishedFfvbTarget> unfinishedFfvbTargets(
+      CollectionState.Cycle cycle) {
+    return targets.unfinishedFfvbTargets(cycle.id(), cycle.controlId(), cycle.cycleOrder()).stream()
+        .map(
+            target ->
+                new CollectionState.UnfinishedFfvbTarget(
+                    target.getScopeId(),
+                    CollectionTargetKindEnum.valueOf(target.getKind()),
+                    target.getUrl()))
+        .toList();
   }
 
   /** {@inheritDoc} */

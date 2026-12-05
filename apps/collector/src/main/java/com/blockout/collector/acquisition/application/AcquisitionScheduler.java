@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.application;
 
+import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
 import java.time.Instant;
@@ -91,7 +92,10 @@ public class AcquisitionScheduler {
       if (minuteWork != requests) {
         continue;
       }
-      if (control.runningCycleId() != null) {
+      UUID runningFast = control.runningFastCycleId();
+      UUID runningPrimary = control.runningCycleId();
+      if (runningFast != null
+          || (runningPrimary != null && !eligibleForFollowUp(control, requests))) {
         if (!requests) {
           log.atInfo()
               .addKeyValue("operation", "collection_schedule")
@@ -99,7 +103,7 @@ public class AcquisitionScheduler {
               .addKeyValue("reason", "running_passage")
               .addKeyValue("provider", control.family().getValue())
               .addKeyValue("collection_control", control.id())
-              .addKeyValue("cycleId", control.runningCycleId())
+              .addKeyValue("cycleId", runningFast == null ? runningPrimary : runningFast)
               .log("Competition tick skipped while its passage is active");
         }
         continue;
@@ -111,11 +115,21 @@ public class AcquisitionScheduler {
     }
   }
 
+  private boolean eligibleForFollowUp(CollectionBackend.ControlWork control, boolean requests) {
+    return !requests
+        && control.family() == CollectionFamilyEnum.FFVB
+        && control.seasonState() == CollectionSeasonStateEnum.ACTIVE
+        && lifecycle.ownsCycle(control.runningCycleId());
+  }
+
   private void reconcile(CollectionBackend.Work work) {
     Set<UUID> running = new LinkedHashSet<>(work.runningValidationCycleIds());
     for (CollectionBackend.ControlWork control : work.controls()) {
       if (control.runningCycleId() != null) {
         running.add(control.runningCycleId());
+      }
+      if (control.runningFastCycleId() != null) {
+        running.add(control.runningFastCycleId());
       }
     }
     unconfirmedInterruptions.keySet().retainAll(running);
@@ -150,7 +164,7 @@ public class AcquisitionScheduler {
   }
 
   /**
-   * Submits one opportunity; the backend alone serializes admitted work for its scope.
+   * Submits one opportunity; the backend alone decides whether it can admit work.
    *
    * @param controlId exact control, absent for validation
    * @param sourceBindingId exact candidate, absent for collection

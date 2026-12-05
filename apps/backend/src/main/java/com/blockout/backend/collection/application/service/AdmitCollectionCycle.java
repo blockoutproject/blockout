@@ -9,6 +9,7 @@ import com.blockout.backend.collection.application.model.CollectionState.StartCy
 import com.blockout.backend.collection.application.model.CollectionWorkMapper;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.SourceValidationStateEnum;
@@ -110,7 +111,7 @@ public class AdmitCollectionCycle {
     CollectionModeEnum mode =
         control.requestId() == null ? CollectionModeEnum.PERIODIC : control.requestedMode();
     if (mode == null
-        || isRunning(control.currentCycleId())
+        || runningCycle(control.currentFastCycleId()).isPresent()
         || (season != null && season.collectionState() == CollectionSeasonStateEnum.CLOSED)
         || (mode != CollectionModeEnum.INITIAL_IMPORT && !control.enabled())
         || (mode == CollectionModeEnum.MANUAL && !CollectionLifecycle.activeOrSeasonless(season))
@@ -121,6 +122,21 @@ public class AdmitCollectionCycle {
       throw CollectionConflictException.invalidContext();
     }
     CollectionRevision.requireAdvance(control.revision());
+    Cycle primary = runningCycle(control.currentCycleId()).orElse(null);
+    if (primary != null) {
+      if (mode != CollectionModeEnum.PERIODIC
+          || primary.mode() != CollectionModeEnum.PERIODIC
+          || control.family() != CollectionFamilyEnum.FFVB
+          || season == null
+          || season.collectionState() != CollectionSeasonStateEnum.ACTIVE) {
+        throw CollectionConflictException.invalidContext();
+      }
+      Cycle cycle = store.createCycle(command, mode, null, clock.instant());
+      selection.freezeFastFfvb(cycle, control, season, primary);
+      store.startFastControl(control, cycle);
+      store.discardCycle(control.currentFastCycleId());
+      return new Admission(cycle, true);
+    }
     Cycle cycle = store.createCycle(command, mode, null, clock.instant());
     selection.freeze(cycle, control, season);
     if (mode == CollectionModeEnum.INITIAL_IMPORT && !control.scopeIds().isEmpty()) {
@@ -139,6 +155,7 @@ public class AdmitCollectionCycle {
     }
     store.startControl(control, cycle);
     store.discardCycle(control.currentCycleId());
+    store.discardCycle(control.currentFastCycleId());
     return new Admission(cycle, true);
   }
 
@@ -146,13 +163,11 @@ public class AdmitCollectionCycle {
    * Checks whether the retained cycle still owns current work.
    *
    * @param id previous current cycle, or null
-   * @return whether its retained state is still running
+   * @return running cycle of the current incarnation, when present
    */
-  private boolean isRunning(UUID id) {
-    return id != null
-        && store
-            .cycle(id)
-            .map(cycle -> cycle.state() == CollectionCycleStateEnum.RUNNING)
-            .orElse(false);
+  private Optional<Cycle> runningCycle(UUID id) {
+    return id == null
+        ? Optional.empty()
+        : store.cycle(id).filter(cycle -> cycle.state() == CollectionCycleStateEnum.RUNNING);
   }
 }

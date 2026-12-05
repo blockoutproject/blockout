@@ -145,4 +145,9 @@
       <column name="interruption_reason" type="VARCHAR(255)"/>
     </addColumn>
   </changeSet>
+  <changeSet id="collection-fast-cycle" author="blockout">
+    <addColumn tableName="collection_control">
+      <column name="current_fast_cycle_id" type="UUID"/>
+    </addColumn>
+  </changeSet>
 </databaseChangeLog>

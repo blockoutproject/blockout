@@ -30,7 +30,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,11 +56,7 @@ public class ReadCollectionConfiguration {
       readOnly = true,
       propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
   ControlView controlView(Control control) {
-    Cycle cycle =
-        control.currentCycleId() == null
-            ? null
-            : store.cycle(control.currentCycleId()).orElse(null);
-    return new ControlView(control, cycle);
+    return controlView(control, id -> store.cycle(id).orElse(null));
   }
 
   /**
@@ -91,7 +89,8 @@ public class ReadCollectionConfiguration {
     Map<UUID, Cycle> cycles =
         store.cycles(
             controls.stream()
-                .map(Control::currentCycleId)
+                .flatMap(
+                    control -> Stream.of(control.currentCycleId(), control.currentFastCycleId()))
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList());
@@ -99,12 +98,23 @@ public class ReadCollectionConfiguration {
         .sorted(
             Comparator.comparing((Control control) -> control.family().getValue())
                 .thenComparing(Control::id))
-        .map(
-            control ->
-                new ControlView(
-                    control,
-                    control.currentCycleId() == null ? null : cycles.get(control.currentCycleId())))
+        .map(control -> controlView(control, cycles::get))
         .toList();
+  }
+
+  private ControlView controlView(Control control, Function<UUID, Cycle> lookup) {
+    Cycle primary =
+        control.currentCycleId() == null ? null : lookup.apply(control.currentCycleId());
+    if (control.currentFastCycleId() != null
+        && (primary == null || primary.state() != CollectionCycleStateEnum.RUNNING)) {
+      Cycle fast = lookup.apply(control.currentFastCycleId());
+      if (fast != null
+          && (fast.state() == CollectionCycleStateEnum.RUNNING
+              || fast.state() == CollectionCycleStateEnum.INTERRUPTED)) {
+        return new ControlView(control, fast);
+      }
+    }
+    return new ControlView(control, primary);
   }
 
   /**
