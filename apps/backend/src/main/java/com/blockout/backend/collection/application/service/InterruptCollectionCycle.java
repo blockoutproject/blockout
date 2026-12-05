@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class InterruptCollectionCycle {
   private final CollectionCycleAccess cycleAccess;
   private final CollectionStore store;
+  private final ChangeCollectionSourceState sourceChanges;
 
   /**
    * Records the actual end under the same fence as admitted writes, even after season closure.
@@ -57,6 +58,8 @@ public class InterruptCollectionCycle {
           || source.locked()) {
         throw CollectionConflictException.invalidContext();
       }
+      sourceChanges.save(
+          source.toBuilder().validationState(SourceValidationStateEnum.UNVALIDATED).build());
     }
     return store.interrupt(cycle, endedAt, reason);
   }

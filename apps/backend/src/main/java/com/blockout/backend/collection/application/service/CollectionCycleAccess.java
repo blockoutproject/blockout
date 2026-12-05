@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Checks exact admitted scopes under runtime, season and cycle locks retained by the caller. */
+/** Checks exact admitted scopes under transaction locks retained by the caller. */
 @Service
 @RequiredArgsConstructor
 public class CollectionCycleAccess {
@@ -155,12 +155,9 @@ public class CollectionCycleAccess {
 
   /** Fences the current runtime before acquiring the competition season, when present. */
   private ControlScope lockRuntimeAndSeason(UUID id) {
-    CycleScope scope = store.cycleScope(id);
-    runtimeAccess.requireCurrent(scope.incarnationId());
-    if (scope.controlId() == null) {
-      throw CollectionConflictException.invalidContext();
-    }
-    return lockControlSeason(scope.controlId());
+    ControlScope control = requireCurrentControlScope(id);
+    lockControlSeason(control);
+    return control;
   }
 
   /**
@@ -180,21 +177,39 @@ public class CollectionCycleAccess {
     if (scope.controlId() == null) {
       seasons.lockCollectionState(store.sourceSeason(scope.sourceBindingId()));
     } else {
-      lockControlSeason(scope.controlId());
+      lockControlSeason(store.controlScope(scope.controlId()));
     }
     return store.lockCycleForUpdate(id);
   }
 
-  private ControlScope lockControlSeason(UUID controlId) {
-    ControlScope control = store.controlScope(controlId);
+  private void lockControlSeason(ControlScope control) {
     if (control.seasonId() != null) {
       seasons.lockCollectionState(control.seasonId());
     }
-    return control;
+  }
+
+  private ControlScope requireCurrentControlScope(UUID id) {
+    CycleScope scope = store.cycleScope(id);
+    runtimeAccess.requireCurrent(scope.incarnationId());
+    if (scope.controlId() == null) {
+      throw CollectionConflictException.invalidContext();
+    }
+    return store.controlScope(scope.controlId());
   }
 
   /**
-   * Supplies a transaction-held running capability for sporting writes and target reads.
+   * Protects a frozen target read with the runtime and exact cycle locks.
+   *
+   * @param id admitted control cycle whose targets remain readable after season closure
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  void requireReadableTargets(UUID id) {
+    requireCurrentControlScope(id);
+    lockRunningCycle(id);
+  }
+
+  /**
+   * Supplies a transaction-held running capability for sporting writes.
    *
    * @param id admitted cycle; caller must invoke this before taking domain/account locks
    * @return running control context; validation contexts cannot authorize sporting writes
@@ -204,6 +219,10 @@ public class CollectionCycleAccess {
   @Transactional(propagation = Propagation.MANDATORY)
   public Cycle requireRunningControl(UUID id) {
     lockRuntimeAndSeason(id);
+    return lockRunningCycle(id);
+  }
+
+  private Cycle lockRunningCycle(UUID id) {
     Cycle cycle = store.lockCycle(id);
     if (cycle.state() != CollectionCycleStateEnum.RUNNING) {
       throw CollectionConflictException.invalidContext();

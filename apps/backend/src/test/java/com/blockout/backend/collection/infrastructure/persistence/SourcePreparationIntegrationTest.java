@@ -510,6 +510,16 @@ class SourcePreparationIntegrationTest {
     // Then
     assertThat(terminal.state()).isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
     assertThat(collectionWork.get(CYCLE)).isEqualTo(terminal);
+    assertThat(
+            interruption.interrupt(
+                CYCLE,
+                STARTUP,
+                qualified.observedAt(),
+                CollectionInterruptionReasonEnum.EXECUTION_FAILED))
+        .isEqualTo(terminal);
+    Source retained = store.source(SOURCE).orElseThrow();
+    assertThat(retained.validationState()).isEqualTo(SourceValidationStateEnum.UNVALIDATED);
+    assertThat(retained.currentCycleId()).isEqualTo(CYCLE);
     assertThatThrownBy(() -> sourceValidation.submitValidation(SOURCE, qualified))
         .isInstanceOf(CollectionConflictException.class);
     Source source = configurationReads.source(ACCOUNT, SOURCE);
