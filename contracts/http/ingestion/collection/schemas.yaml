@@ -43,8 +43,8 @@ CollectionWorkInternalResponse:
   title: CollectionWorkInternalResponse
   type: object
   description:
-    Current controls and pending source validations, no durable execution queue. Initial mode
-    is supplied by the backend only.
+    Current controls, pending source validations and identities of running validations.
+    Initial mode is supplied by the backend only.
   additionalProperties: true
   properties:
     controls:
@@ -57,6 +57,12 @@ CollectionWorkInternalResponse:
       description: Unstarted validation candidates.
       items:
         $ref: "#/SourceValidationWorkInternalResponse"
+    runningValidationCycleIds:
+      type: array
+      description: Exact running validation cycles of the requested current incarnation.
+      items:
+        type: string
+        format: uuid
   required:
     - controls
     - validations
@@ -222,8 +228,10 @@ CollectionCycleInternalResponse:
       format: date-time
     completedAt:
       type: string
-      description: Known terminal completion time; absent otherwise.
+      description: Known terminal time for completion or explicit interruption; absent otherwise.
       format: date-time
+    interruptionReason:
+      $ref: "#/CollectionInterruptionReasonEnum"
     candidate:
       $ref: "#/SourceValidationWorkInternalResponse"
   required:
@@ -445,6 +453,32 @@ CompleteCollectionCycleInternalRequest:
       format: date-time
   required:
     - completedAt
+InterruptCollectionCycleInternalRequest:
+  title: InterruptCollectionCycleInternalRequest
+  type: object
+  description: Record why admitted work could not finish in the active runtime incarnation.
+  additionalProperties: false
+  properties:
+    incarnationId:
+      type: string
+      description: Current startup UUID that admitted the cycle.
+      format: uuid
+    interruptedAt:
+      type: string
+      description: Actual time of interruption, truncated to microseconds for terminal identity.
+      format: date-time
+    interruptionReason:
+      $ref: "#/CollectionInterruptionReasonEnum"
+  required:
+    - incarnationId
+    - interruptedAt
+    - interruptionReason
+CollectionInterruptionReasonEnum:
+  title: CollectionInterruptionReasonEnum
+  type: string
+  description: Safe reason for an explicit interruption. Absent for completion or inferred obsolescence.
+  enum:
+    - execution-failed
 SubmitSourceValidationInternalRequest:
   title: SubmitSourceValidationInternalRequest
   type: object

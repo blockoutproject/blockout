@@ -8,6 +8,7 @@ import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.model.InitialCoverage;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
@@ -26,6 +27,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.Session;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.PageRequest;
@@ -42,6 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 @RequiredArgsConstructor
 class JpaCollectionStore implements CollectionStore {
+  private static final int TARGET_INSERT_BATCH_SIZE = 32;
+
   private final EntityManager entityManager;
   private final CollectorRuntimeRepository runtimes;
   private final CollectionControlRepository controls;
@@ -249,6 +253,17 @@ class JpaCollectionStore implements CollectionStore {
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
+  public CollectionState.Cycle interrupt(
+      CollectionState.Cycle cycle, Instant interruptedAt, CollectionInterruptionReasonEnum reason) {
+    CollectionCycleEntity entity = cycles.findById(cycle.id()).orElseThrow();
+    entity.setCompletedAt(interruptedAt);
+    entity.setInterruptionReason(reason);
+    return mapper.toView(entity, cycle.incarnationId());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
   public CollectionState.Source lockAcceptedSource(CollectionState.Source source) {
     return saveSource(source.toBuilder().locked(true).acceptedUrl(source.candidateUrl()).build());
   }
@@ -446,6 +461,12 @@ class JpaCollectionStore implements CollectionStore {
 
   /** {@inheritDoc} */
   @Override
+  public List<UUID> runningValidationCycleIds(UUID incarnationId) {
+    return cycles.runningValidationCycleIds(incarnationId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Optional<CollectionState.Cycle> cycle(UUID id) {
     UUID current = runtime().incarnationId();
     return cycles.findById(id).map(cycle -> mapper.toView(cycle, current));
@@ -515,6 +536,11 @@ class JpaCollectionStore implements CollectionStore {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void addTargets(UUID cycleId, List<CollectionState.Target> values) {
+    if (values.isEmpty()) {
+      return;
+    }
+    // Snapshot inserts are queued until flush in the admission session.
+    entityManager.unwrap(Session.class).setJdbcBatchSize(TARGET_INSERT_BATCH_SIZE);
     for (CollectionState.Target value : values) {
       CollectionTargetEntity row = mapper.toEntity(value);
       row.setCycleId(cycleId);

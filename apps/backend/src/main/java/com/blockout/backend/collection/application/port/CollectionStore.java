@@ -12,6 +12,7 @@ import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.StartCycle;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.model.InitialCoverage;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
@@ -170,7 +171,7 @@ public interface CollectionStore {
   /**
    * Holds cycle completion stable through caller commit.
    *
-   * @param id current cycle after runtime/season locks
+   * @param id current cycle after the runtime fence and any required season lock
    * @return context held under a shared cycle lock until caller commit
    */
   CollectionState.Cycle lockCycle(UUID id);
@@ -296,6 +297,14 @@ public interface CollectionStore {
    * @return pending candidates with no admitted cycle, ordered by identity
    */
   List<Source> pendingValidations();
+
+  /**
+   * Projects exact active validation identities independently of pending intent.
+   *
+   * @param incarnationId current runtime held by the work read
+   * @return running validation cycle IDs
+   */
+  List<UUID> runningValidationCycleIds(UUID incarnationId);
 
   /**
    * Reads retained current context without a history guarantee.
@@ -425,6 +434,16 @@ public interface CollectionStore {
    * @param completedAt actual end of selected work
    */
   void complete(Cycle cycle, Instant completedAt);
+
+  /**
+   * Records interruption on the exclusively locked cycle.
+   *
+   * @param cycle exact retained context
+   * @param interruptedAt time execution ended
+   * @param reason reason execution could not finish
+   * @return the interrupted context
+   */
+  Cycle interrupt(Cycle cycle, Instant interruptedAt, CollectionInterruptionReasonEnum reason);
 
   /**
    * Reads one exact admitted role in a transaction already holding its runtime fence.

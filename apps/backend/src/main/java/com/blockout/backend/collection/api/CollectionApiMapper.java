@@ -103,10 +103,10 @@ public interface CollectionApiMapper {
       CollectionState.ControlView source);
 
   /**
-   * Projects one retained control cycle, including interrupted work after replacement.
+   * Projects one retained control cycle, including explicit or inferred interruption.
    *
    * @param source retained current cycle
-   * @return summary; completion is absent until confirmed
+   * @return summary with the terminal time when known
    */
   @Mapping(target = "additionalProperties", ignore = true)
   com.blockout.backend.generated.mobile.model.CollectionCycleSummaryResponse toSummary(

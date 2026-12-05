@@ -253,8 +253,11 @@ public class JpaSportingStore implements SportingStore {
 
   /** {@inheritDoc} */
   @Override
-  public List<AcquisitionReference> acquisitionDetails(UUID poolId, Instant now, int page) {
-    return matches.acquisitionDetails(poolId, PageRequest.of(page, 200)).stream()
+  public List<AcquisitionReference> acquisitionDetails(
+      Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId) {
+    return matches
+        .acquisitionDetails(poolIds, afterPoolId, afterMatchId, PageRequest.of(0, 200))
+        .stream()
         .map(
             match -> {
               Instant start = match.getReliableStart();

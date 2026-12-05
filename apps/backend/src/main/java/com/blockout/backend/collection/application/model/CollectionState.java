@@ -2,6 +2,7 @@ package com.blockout.backend.collection.application.model;
 
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
@@ -119,6 +120,7 @@ public final class CollectionState {
       CollectionCycleStateEnum state,
       Instant startedAt,
       Instant completedAt,
+      CollectionInterruptionReasonEnum interruptionReason,
       long revision,
       UUID requestId,
       Candidate candidate) {}
@@ -243,16 +245,21 @@ public final class CollectionState {
   public record ControlView(Control control, Cycle cycle) {}
 
   /** Read-only work projection; its construction never claims work. */
-  public record Work(List<ControlWork> controls, List<Candidate> validations) {
+  public record Work(
+      List<ControlWork> controls,
+      List<Candidate> validations,
+      List<UUID> runningValidationCycleIds) {
     /**
      * Detaches the complete, configuration-bounded lists.
      *
      * @param controls current independent scheduling contexts
      * @param validations candidates awaiting validation
+     * @param runningValidationCycleIds running validations of the current incarnation
      */
     public Work {
       controls = List.copyOf(controls);
       validations = List.copyOf(validations);
+      runningValidationCycleIds = List.copyOf(runningValidationCycleIds);
     }
   }
 

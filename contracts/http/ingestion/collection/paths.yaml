@@ -72,12 +72,12 @@ Work:
       - CollectorOperations
     summary: Read current scheduling context
     description:
-      Requires the current incarnation and collector credential. Returns current controls and
-      pending historical reference validations; obsolete unfinished validation is not requeued.
-      Enabled preparing-season controls can refresh the catalogue. This read neither claims nor starts work.
+      Requires the current incarnation and collector credential. Returns current controls,
+      pending reference validations and running validation cycle IDs of that incarnation.
+      Enabled preparing-season controls can refresh the catalogue. The read has no execution effects.
     responses:
       "200":
-        description: Current controls and pending candidate validations; no work started.
+        description: Current scheduling context and running cycle identities.
         headers:
           Cache-Control:
             $ref: ../../common/headers.yaml#/NoStore
@@ -212,9 +212,11 @@ Targets:
       - CollectorOperations
     summary: Read admitted acquisition targets
     description:
-      Requires the current collector and a running cycle. Frozen authorized references and
-      classification govern reads; current restrictions still govern integration. Details newly identified
-      within an authorized calendar may use its resulting match identity.
+      Requires the current collector incarnation and the exact running control cycle. Its target
+      page remains readable during admission of another family in the same season and after season
+      closure. Frozen authorized references and classification govern reads. Current restrictions still
+      govern integration. Details newly identified within an authorized calendar may use its
+      resulting match identity.
     responses:
       "200":
         description: Authorized targets selected at admission.
@@ -355,6 +357,61 @@ Completion:
         application/json:
           schema:
             $ref: ./schemas.yaml#/CompleteCollectionCycleInternalRequest
+Interruption:
+  put:
+    operationId: interruptCollectionCycle
+    tags:
+      - CollectorOperations
+    summary: Interrupt an admitted cycle
+    description:
+      Ends the exact running control passage or source-validation cycle for the supplied current
+      incarnation. Already admitted cycles can be interrupted after season closure. Recorded evidence
+      and accepted integration are retained. An identical interruption for the retained cycle and
+      current incarnation returns the stored terminal context. A different terminal intent or an
+      obsolete incarnation returns 409. Interruption supplies no successful completion or qualification.
+    responses:
+      "200":
+        description: Cycle interrupted or identical retained interruption acknowledged.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/CollectionCycleInternalResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "409":
+        $ref: ../../common/problems.yaml#/responses/Conflict
+      "413":
+        $ref: ../../common/problems.yaml#/responses/ContentTooLarge
+      "415":
+        $ref: ../../common/problems.yaml#/responses/UnsupportedMediaType
+      "422":
+        $ref: ../../common/problems.yaml#/responses/UnprocessableContent
+      "503":
+        $ref: ../../common/problems.yaml#/responses/ServiceUnavailable
+    parameters:
+      - name: cycleId
+        in: path
+        required: true
+        description: Stable resource identity.
+        schema:
+          type: string
+          description: Stable resource identity.
+          format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas.yaml#/InterruptCollectionCycleInternalRequest
 Validation:
   put:
     operationId: submitCollectionSourceValidation

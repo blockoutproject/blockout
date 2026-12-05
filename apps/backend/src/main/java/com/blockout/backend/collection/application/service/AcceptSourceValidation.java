@@ -7,6 +7,7 @@ import com.blockout.backend.collection.application.model.CollectionState.Cycle;
 import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.SourceValidation;
 import com.blockout.backend.collection.application.port.CollectionStore;
+import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.backend.generated.ingestion.model.SourceValidationStateEnum;
 import com.blockout.backend.sporting.application.model.SportingViews.CollectionSeasonView;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
@@ -54,7 +55,7 @@ public class AcceptSourceValidation {
       throw CollectionConflictException.invalidContext();
     }
     Instant observedAt = result.observedAt().truncatedTo(ChronoUnit.MICROS);
-    if (cycle.completedAt() != null) {
+    if (cycle.state() == CollectionCycleStateEnum.COMPLETED) {
       SourceValidationStateEnum acceptedState =
           source.seasonConfirmed()
               ? SourceValidationStateEnum.CONFIRMATION_REQUIRED
@@ -68,7 +69,8 @@ public class AcceptSourceValidation {
       }
       return source;
     }
-    if (source.locked()
+    if (cycle.state() != CollectionCycleStateEnum.RUNNING
+        || source.locked()
         || source.validationState() != SourceValidationStateEnum.PENDING
         || source.revision() != cycle.revision()
         || observedAt.isBefore(cycle.startedAt())) {

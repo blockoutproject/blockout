@@ -19,6 +19,7 @@ import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.ChangeCollectionControls;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
 import com.blockout.backend.collection.application.service.InitialReconstructionService;
+import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
 import com.blockout.backend.collection.application.service.PrepareCollectionSources;
 import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
@@ -26,6 +27,7 @@ import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
@@ -130,6 +132,7 @@ class InitialReconstructionIntegrationTest {
   @Autowired private ReadCollectionWork work;
   @Autowired private AcceptSourceValidation validation;
   @Autowired private RecordCollectionResults results;
+  @Autowired private InterruptCollectionCycle interruption;
   @Autowired private CloseCollectionSeason closure;
   @Autowired private ChangeCollectionControls controls;
   @Autowired private ReadCollectionConfiguration configuration;
@@ -954,6 +957,95 @@ class InitialReconstructionIntegrationTest {
               assertThat(item.status()).isEqualTo(InitialCoverage.Status.UNAVAILABLE);
             });
     assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_request_source", Long.class))
+        .isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Explicit interruption retains initial evidence and reports unobserved scopes as unavailable")
+  void explicitlyInterruptsInitialCoverage() {
+    // Given
+    Source source = qualified(2023, "ABCCS");
+    UUID pool = pool(source, "P1");
+    Cycle cycle = admit(request(source, Set.of()));
+    results.record(
+        cycle.id(),
+        evidence(
+            pool,
+            CollectionStageEnum.CALENDAR,
+            CollectionPhaseEnum.ACQUISITION,
+            CollectionOutcomeEnum.SUCCESS,
+            1,
+            2L));
+    results.record(
+        cycle.id(),
+        new RecordCollectionResult(
+            pool,
+            CollectionStageEnum.CALENDAR,
+            CollectionPhaseEnum.INTEGRATION,
+            1,
+            NOW,
+            CollectionOutcomeEnum.FAILED,
+            URI.create("urn:blockout:problem:unprocessable-content"),
+            null,
+            0L,
+            1L));
+    Instant endedAt = NOW.plusSeconds(5);
+
+    // When
+    Cycle terminal =
+        interruption.interrupt(
+            cycle.id(), STARTUP, endedAt, CollectionInterruptionReasonEnum.EXECUTION_FAILED);
+
+    // Then
+    assertThat(terminal.mode()).isEqualTo(CollectionModeEnum.INITIAL_IMPORT);
+    assertThat(terminal.state()).isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
+    assertThat(configuration.control(OPERATOR, cycle.controlId()).control().lastSuccessAt())
+        .isNull();
+    assertThatThrownBy(() -> results.complete(cycle.id(), endedAt))
+        .isInstanceOf(CollectionConflictException.class);
+    List<InitialCoverage> coverage =
+        reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200).items();
+    assertThat(coverage)
+        .filteredOn(row -> row.status() == InitialCoverage.Status.OBTAINED)
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.cycleId()).isEqualTo(cycle.id());
+              assertThat(row.scopeId()).isEqualTo(pool);
+              assertThat(row.stage()).isEqualTo(CollectionStageEnum.CALENDAR);
+              assertThat(row.phase()).isEqualTo(CollectionPhaseEnum.ACQUISITION);
+              assertThat(row.obtainedCount()).isEqualTo(2);
+            });
+    assertThat(coverage)
+        .filteredOn(
+            row ->
+                row.scopeId().equals(pool)
+                    && row.stage() == CollectionStageEnum.CALENDAR
+                    && row.phase() == CollectionPhaseEnum.INTEGRATION)
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.status()).isEqualTo(InitialCoverage.Status.REJECTED);
+              assertThat(row.rejectedCount()).isEqualTo(1);
+            });
+    assertThat(coverage)
+        .filteredOn(
+            row ->
+                row.scopeId().equals(source.id())
+                    && row.stage() == CollectionStageEnum.DISCOVERY
+                    && row.phase() == CollectionPhaseEnum.INTEGRATION)
+        .singleElement()
+        .satisfies(
+            row -> {
+              assertThat(row.status()).isEqualTo(InitialCoverage.Status.UNAVAILABLE);
+              assertThat(row.obtainedCount()).isNull();
+            });
+    assertThat(
+            sql.queryForObject(
+                "SELECT COUNT(*) FROM collection_initial_coverage WHERE cycle_id=? AND status='UNAVAILABLE'",
+                Long.class,
+                cycle.id()))
         .isZero();
   }
 

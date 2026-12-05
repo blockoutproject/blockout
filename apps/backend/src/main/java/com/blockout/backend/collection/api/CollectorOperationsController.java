@@ -3,6 +3,7 @@ package com.blockout.backend.collection.api;
 import com.blockout.backend.collection.application.model.CollectionState.Admission;
 import com.blockout.backend.collection.application.service.AcceptSourceValidation;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
+import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
@@ -14,6 +15,7 @@ import com.blockout.backend.generated.ingestion.model.CollectionTargetPageIntern
 import com.blockout.backend.generated.ingestion.model.CollectionWorkInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectorRuntimeInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CompleteCollectionCycleInternalRequest;
+import com.blockout.backend.generated.ingestion.model.InterruptCollectionCycleInternalRequest;
 import com.blockout.backend.generated.ingestion.model.ObserveSeasonSourceInternalRequest;
 import com.blockout.backend.generated.ingestion.model.RecordCollectionResultInternalRequest;
 import com.blockout.backend.generated.ingestion.model.RegisterCollectorRuntimeInternalRequest;
@@ -38,6 +40,7 @@ public class CollectorOperationsController implements CollectorOperationsApi, Co
   private final ReadCollectionWork collectionWork;
   private final AdmitCollectionCycle cycles;
   private final RecordCollectionResults results;
+  private final InterruptCollectionCycle interruptions;
   private final AcceptSourceValidation sourceValidation;
   private final CollectionApiMapper mapper;
 
@@ -79,6 +82,21 @@ public class CollectorOperationsController implements CollectorOperationsApi, Co
         .body(
             mapper.toDto(
                 results.complete(cycleId, TemporalMapping.toInstant(request.getCompletedAt()))));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public ResponseEntity<CollectionCycleInternalResponse> interruptCollectionCycle(
+      UUID cycleId, InterruptCollectionCycleInternalRequest request) {
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(
+            mapper.toDto(
+                interruptions.interrupt(
+                    cycleId,
+                    request.getIncarnationId(),
+                    TemporalMapping.toInstant(request.getInterruptedAt()),
+                    request.getInterruptionReason())));
   }
 
   /** {@inheritDoc} */

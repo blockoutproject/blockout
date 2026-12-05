@@ -14,22 +14,34 @@ import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnu
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.Builder;
 
 /** Backend admission boundary; only it can authorize provider work, never a remembered fallback. */
 public interface CollectionBackend {
   /** Current read-only intent; polling never admits work or refreshes a remembered fallback. */
-  record Work(List<ControlWork> controls, List<ValidationWork> validations) {
+  record Work(
+      List<ControlWork> controls,
+      List<ValidationWork> validations,
+      List<UUID> runningValidationCycleIds) {
     /**
      * Detaches the complete current configuration lists.
      *
      * @param controls current independent scheduling contexts
      * @param validations candidates awaiting admission
+     * @param runningValidationCycleIds reported running validations, if supplied
      */
     public Work {
       controls = List.copyOf(controls);
       validations = List.copyOf(validations);
+      runningValidationCycleIds =
+          runningValidationCycleIds == null ? List.of() : List.copyOf(runningValidationCycleIds);
+    }
+
+    /** A work response with no running validations. */
+    public Work(List<ControlWork> controls, List<ValidationWork> validations) {
+      this(controls, validations, List.of());
     }
   }
 
@@ -55,6 +67,15 @@ public interface CollectionBackend {
    * @return current backend-selected control and validation work
    */
   Work work(UUID incarnationId);
+
+  /**
+   * Reads the persisted start only for the exact running cycle in this incarnation.
+   *
+   * @param cycleId retained cycle seen running on an ordinary work poll
+   * @param incarnationId current collector incarnation
+   * @return the backend start when the retained cycle still matches
+   */
+  Optional<Instant> runningCycleStartedAt(UUID cycleId, UUID incarnationId);
 
   /** Current registration, including explicit absence before the first process starts. */
   record Runtime(long revision, UUID incarnationId) {}
@@ -237,6 +258,15 @@ public interface CollectionBackend {
    * @throws CollectionBackendFailure if the exchange is refused or unconfirmed
    */
   void complete(UUID cycleId, Instant completedAt);
+
+  /**
+   * Records an execution interruption for the exact admitted cycle and current incarnation.
+   *
+   * @param cycleId admitted control or candidate cycle
+   * @param incarnationId runtime that admitted it
+   * @param interruptedAt time the collector observed that execution had ended
+   */
+  void interrupt(UUID cycleId, UUID incarnationId, Instant interruptedAt);
 
   /**
    * Submits candidate evidence once through its separate terminal operation.

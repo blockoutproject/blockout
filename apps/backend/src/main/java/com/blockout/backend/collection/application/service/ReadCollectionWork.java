@@ -63,7 +63,7 @@ public class ReadCollectionWork {
    */
   @Transactional
   public TargetPage targets(UUID cycleId, long page, int size) {
-    cycleAccess.requireRunningControl(cycleId);
+    cycleAccess.requireReadableTargets(cycleId);
     if (page > PageOffset.maxPage(size)) {
       return new TargetPage(List.of(), List.of(), page, false);
     }
@@ -126,7 +126,7 @@ public class ReadCollectionWork {
                         != CollectionSeasonStateEnum.CLOSED)
             .map(source -> mapper.toCandidate(source, seasonStates.get(source.seasonId())))
             .toList();
-    return new Work(controls, candidates);
+    return new Work(controls, candidates, store.runningValidationCycleIds(incarnationId));
   }
 
   /**

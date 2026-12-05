@@ -3,8 +3,12 @@ package com.blockout.collector.acquisition.application;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +24,7 @@ import org.springframework.stereotype.Service;
 public class CollectorLifecycle {
   private static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
   private final CollectionBackend backend;
+  private final Set<UUID> ownedCycles = ConcurrentHashMap.newKeySet();
   @Getter private final UUID incarnationId = UUID.randomUUID();
   private boolean registrationAttempted;
   @Getter private volatile boolean active;
@@ -59,7 +64,7 @@ public class CollectorLifecycle {
 
   /**
    * Allocates one cycle UUID and attempts admission once. Only its successful response permits
-   * provider reads; a failed attempt ends and the next ordinary poll reads backend eligibility.
+   * provider reads.
    *
    * @param controlId selected control, absent for validation
    * @param sourceBindingId selected candidate, absent for collection
@@ -68,13 +73,58 @@ public class CollectorLifecycle {
    * @return runnable current capability, never an unconfirmed admission
    */
   public AdmittedCycle admit(UUID controlId, UUID sourceBindingId, long revision, UUID requestId) {
+    return admit(newAdmission(controlId, sourceBindingId, revision, requestId));
+  }
+
+  /**
+   * Owns one cycle from before sending admission until the worker has finished its last operation.
+   *
+   * @param controlId selected control, absent for validation
+   * @param sourceBindingId selected candidate, absent for collection
+   * @param revision current control or candidate revision
+   * @param requestId exact pending intent, otherwise absent
+   * @param execute worker for the confirmed capability
+   */
+  void runCycle(
+      UUID controlId,
+      UUID sourceBindingId,
+      long revision,
+      UUID requestId,
+      Consumer<AdmittedCycle> execute) {
+    CollectionBackend.StartCycle command =
+        newAdmission(controlId, sourceBindingId, revision, requestId);
+    ownedCycles.add(command.cycleId());
+    try {
+      AdmittedCycle context;
+      try {
+        context = admit(command);
+      } catch (CollectionBackendFailure alreadyReported) {
+        return;
+      }
+      execute.accept(context);
+    } finally {
+      ownedCycles.remove(command.cycleId());
+    }
+  }
+
+  boolean ownsCycle(UUID cycleId) {
+    return ownedCycles.contains(cycleId);
+  }
+
+  private CollectionBackend.StartCycle newAdmission(
+      UUID controlId, UUID sourceBindingId, long revision, UUID requestId) {
     requireActive();
     if ((controlId == null) == (sourceBindingId == null)) {
       throw new IllegalArgumentException("Exactly one collection purpose is required");
     }
-    CollectionBackend.StartCycle command =
-        new CollectionBackend.StartCycle(
-            UUID.randomUUID(), incarnationId, controlId, sourceBindingId, revision, requestId);
+    return new CollectionBackend.StartCycle(
+        UUID.randomUUID(), incarnationId, controlId, sourceBindingId, revision, requestId);
+  }
+
+  private AdmittedCycle admit(CollectionBackend.StartCycle command) {
+    requireActive();
+    UUID controlId = command.controlId();
+    UUID sourceBindingId = command.sourceBindingId();
     CollectionBackend.Cycle cycle;
     try {
       cycle = backend.admit(command);
@@ -88,8 +138,7 @@ public class CollectorLifecycle {
       inspectConflict(failure);
       throw failure;
     }
-    if (!incarnationId.equals(cycle.incarnationId())
-        || cycle.state() == CollectionCycleStateEnum.INTERRUPTED) {
+    if (!incarnationId.equals(cycle.incarnationId())) {
       stop();
     }
     requireActive();
@@ -147,6 +196,23 @@ public class CollectorLifecycle {
       throw new IllegalArgumentException("Control completion requires a control passage");
     }
     backend.complete(context.getCycle().id(), completedAt);
+  }
+
+  /** Reads the start of the exact cycle before forming its recovery intent. */
+  Optional<Instant> runningCycleStartedAt(UUID cycleId) {
+    requireActive();
+    return backend.runningCycleStartedAt(cycleId, incarnationId);
+  }
+
+  /** Records the exact abandoned cycle seen running on an ordinary work poll. */
+  void interrupt(UUID cycleId, Instant interruptedAt) {
+    requireActive();
+    try {
+      backend.interrupt(cycleId, incarnationId, interruptedAt);
+    } catch (CollectionBackendFailure failure) {
+      inspectConflict(failure);
+      throw failure;
+    }
   }
 
   /**

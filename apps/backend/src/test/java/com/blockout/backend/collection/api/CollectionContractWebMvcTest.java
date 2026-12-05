@@ -13,13 +13,16 @@ import com.blockout.backend.collection.application.exception.CollectionConflictE
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.service.AcceptSourceValidation;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
+import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.config.HttpConfiguration;
 import com.blockout.backend.config.SecurityConfiguration;
+import com.blockout.backend.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
@@ -59,6 +62,17 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 @DisplayName("Generated collector operations HTTP contract")
 @MockitoBean(types = com.blockout.backend.access.application.MaintenanceAdmission.class)
 class CollectionContractWebMvcTest {
+  private static final UUID INTERRUPTED_CYCLE =
+      UUID.fromString("00000000-0000-4000-8000-000000000311");
+  private static final UUID INCARNATION = UUID.fromString("00000000-0000-4000-8000-000000000312");
+  private static final UUID CONTROL = UUID.fromString("00000000-0000-4000-8000-000000000313");
+  private static final Instant STARTED = Instant.parse("2026-10-19T10:00:00Z");
+  private static final Instant INTERRUPTED = STARTED.plusSeconds(5);
+  private static final String INTERRUPTION_CONTEXT =
+      "\"incarnationId\":\"%s\",\"interruptedAt\":\"%s\"".formatted(INCARNATION, INTERRUPTED);
+  private static final String INTERRUPTION_BODY =
+      "{" + INTERRUPTION_CONTEXT + ",\"interruptionReason\":\"execution-failed\"}";
+
   @Autowired private MockMvc mvc;
 
   @MockitoBean private ObserveCollectionSource sources;
@@ -150,6 +164,7 @@ class CollectionContractWebMvcTest {
   @MockitoBean private AdmitCollectionCycle cycles;
 
   @MockitoBean private RecordCollectionResults results;
+  @MockitoBean private InterruptCollectionCycle interruptions;
 
   @Test
   @DisplayName("Returns required explicit null before registration with no-store")
@@ -234,6 +249,7 @@ class CollectionContractWebMvcTest {
                     CollectionCycleStateEnum.RUNNING,
                     Instant.parse("2026-10-19T10:00:00Z"),
                     null,
+                    null,
                     0,
                     null,
                     null),
@@ -259,6 +275,114 @@ class CollectionContractWebMvcTest {
         .andExpect(jsonPath("$.mode").value("periodic"))
         .andExpect(jsonPath("$.candidate").doesNotExist())
         .andExpect(jsonPath("$.sourceBindingId").doesNotExist());
+  }
+
+  @Test
+  @DisplayName(
+      "The generated interruption route requires the exact runtime and returns terminal evidence")
+  void acceptsInterruption() throws Exception {
+    // Given
+    CollectionInterruptionReasonEnum reason = CollectionInterruptionReasonEnum.EXECUTION_FAILED;
+    when(interruptions.interrupt(INTERRUPTED_CYCLE, INCARNATION, INTERRUPTED, reason))
+        .thenReturn(interruptedCycle(INTERRUPTED, reason));
+
+    // When
+    ResultActions response =
+        mvc.perform(
+            put(CollectorOperationsApi.PATH_INTERRUPT_COLLECTION_CYCLE, INTERRUPTED_CYCLE)
+                .with(collector())
+                .contentType("application/json")
+                .content(INTERRUPTION_BODY));
+
+    // Then
+    response
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.id").value(INTERRUPTED_CYCLE.toString()))
+        .andExpect(jsonPath("$.incarnationId").value(INCARNATION.toString()))
+        .andExpect(jsonPath("$.state").value("interrupted"))
+        .andExpect(jsonPath("$.completedAt").value(INTERRUPTED.toString()))
+        .andExpect(jsonPath("$.interruptionReason").value("execution-failed"));
+  }
+
+  @Test
+  @DisplayName("Reading a superseded cycle leaves unknown interruption details absent")
+  void omitsInferredInterruptionDetails() throws Exception {
+    // Given
+    when(collectionWork.get(INTERRUPTED_CYCLE)).thenReturn(interruptedCycle(null, null));
+
+    // When
+    ResultActions response =
+        mvc.perform(
+            get(CollectorOperationsApi.PATH_GET_COLLECTION_CYCLE, INTERRUPTED_CYCLE)
+                .with(collector()));
+
+    // Then
+    response
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("interrupted"))
+        .andExpect(jsonPath("$.completedAt").doesNotExist())
+        .andExpect(jsonPath("$.interruptionReason").doesNotExist());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", ",\"interruptionReason\":\"unsupported\""})
+  @DisplayName("A missing or invalid reason is refused before application effects")
+  void rejectsInvalidInterruptionReason(String reasonProperty) throws Exception {
+    // Given
+    String body = "{" + INTERRUPTION_CONTEXT + reasonProperty + "}";
+
+    // When
+    ResultActions response =
+        mvc.perform(
+            put(CollectorOperationsApi.PATH_INTERRUPT_COLLECTION_CYCLE, INTERRUPTED_CYCLE)
+                .with(collector())
+                .contentType("application/json")
+                .content(body));
+
+    // Then
+    response.andExpect(status().isBadRequest());
+    verifyNoInteractions(interruptions);
+  }
+
+  @Test
+  @DisplayName("An interruption requires the collector identity even with the ingestion scope")
+  void refusesMobileInterruption() throws Exception {
+    // Given
+    RequestPostProcessor mobile =
+        jwt()
+            .jwt(token -> token.claim("azp", "mobile-test"))
+            .authorities(new SimpleGrantedAuthority("SCOPE_sporting:ingest"));
+
+    // When
+    ResultActions response =
+        mvc.perform(
+            put(CollectorOperationsApi.PATH_INTERRUPT_COLLECTION_CYCLE, INTERRUPTED_CYCLE)
+                .with(mobile)
+                .contentType("application/json")
+                .content(INTERRUPTION_BODY));
+
+    // Then
+    response.andExpect(status().isForbidden());
+    verifyNoInteractions(interruptions);
+  }
+
+  private CollectionState.Cycle interruptedCycle(
+      Instant terminalAt, CollectionInterruptionReasonEnum reason) {
+    return new CollectionState.Cycle(
+        INTERRUPTED_CYCLE,
+        INCARNATION,
+        CONTROL,
+        null,
+        1,
+        CollectionModeEnum.PERIODIC,
+        CollectionCycleStateEnum.INTERRUPTED,
+        STARTED,
+        terminalAt,
+        reason,
+        0,
+        null,
+        null);
   }
 
   @ParameterizedTest

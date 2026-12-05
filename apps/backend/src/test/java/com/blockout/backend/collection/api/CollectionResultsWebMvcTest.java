@@ -19,6 +19,7 @@ import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.service.AcceptSourceValidation;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
+import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
 import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
@@ -70,6 +71,7 @@ class CollectionResultsWebMvcTest {
   @MockitoBean private ObserveCollectionSource sources;
 
   @MockitoBean private RecordCollectionResults results;
+  @MockitoBean private InterruptCollectionCycle interruptions;
   @MockitoBean private ReadCollectionConfiguration configurationReads;
   @MockitoBean private AdmitCollectionCycle cycles;
   @MockitoBean private RegisterCollectorRuntime runtimes;

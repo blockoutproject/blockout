@@ -88,12 +88,14 @@ public interface SportingStore {
   /**
    * Reads qualified detail references in bounded owner pages.
    *
-   * @param poolId already eligible contextual pool
+   * @param poolIds bounded set of already eligible contextual pools
    * @param now admission instant
-   * @param page bounded match page
+   * @param afterPoolId pool identity of the last visited match, or null to start
+   * @param afterMatchId last visited match identity within that pool, or null to start
    * @return current professional detail references
    */
-  List<AcquisitionReference> acquisitionDetails(UUID poolId, Instant now, int page);
+  List<AcquisitionReference> acquisitionDetails(
+      Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId);
 
   /**
    * Reads seasonless identities without personal locality.

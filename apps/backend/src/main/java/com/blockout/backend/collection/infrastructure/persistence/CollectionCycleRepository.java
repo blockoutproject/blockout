@@ -26,7 +26,7 @@ interface CollectionCycleRepository extends JpaRepository<CollectionCycleEntity,
   /**
    * Holds completion stable through the caller transaction.
    *
-   * @param id cycle after its runtime and season locks
+   * @param id cycle after the runtime fence and any required season lock
    * @return current completion state held through the caller transaction
    */
   @Lock(LockModeType.PESSIMISTIC_READ)
@@ -58,6 +58,24 @@ interface CollectionCycleRepository extends JpaRepository<CollectionCycleEntity,
    * @return existing contexts only; callers restore their configuration order by identity
    */
   List<CollectionCycleEntity> findByIdIn(List<UUID> ids);
+
+  /**
+   * Reads running validation identities, including admitted cycles absent from pending work.
+   *
+   * @param incarnationId runtime held by the work read
+   * @return running validation cycle IDs in admission order
+   */
+  @Query(
+      """
+      SELECT c.id FROM CollectionCycleEntity c
+      JOIN SourceBindingEntity s ON s.id = c.sourceBindingId AND s.currentCycleId = c.id
+      WHERE c.incarnationId = :incarnationId
+        AND c.completedAt IS NULL AND c.interruptionReason IS NULL
+        AND s.revision = c.revision AND s.locked = false
+        AND s.validationState = com.blockout.backend.generated.ingestion.model.SourceValidationStateEnum.PENDING
+      ORDER BY c.cycleOrder
+      """)
+  List<UUID> runningValidationCycleIds(UUID incarnationId);
 
   /**
    * Deletes superseded context by its external UUID.
