@@ -132,13 +132,14 @@ public class RecordCollectionResults {
     AdmittedScope<ControlScope> passage = cycleAccess.lockControlPassage(cycleId);
     CollectionState.Cycle cycle = passage.cycle();
     completedAt = completedAt.truncatedTo(ChronoUnit.MICROS);
-    if (cycle.completedAt() != null) {
+    if (cycle.state() == CollectionCycleStateEnum.COMPLETED) {
       if (!cycle.completedAt().equals(completedAt)) {
         throw CollectionConflictException.invalidContext();
       }
       return cycle;
     }
-    if (completedAt.isBefore(cycle.startedAt())) {
+    if (cycle.state() != CollectionCycleStateEnum.RUNNING
+        || completedAt.isBefore(cycle.startedAt())) {
       throw CollectionConflictException.invalidContext();
     }
     if (cycle.mode() == CollectionModeEnum.INITIAL_IMPORT) {

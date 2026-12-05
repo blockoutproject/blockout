@@ -363,6 +363,7 @@ class RecordCollectionResultsTest {
         CollectionCycleStateEnum.RUNNING,
         FIRST,
         null,
+        null,
         0,
         null,
         null);

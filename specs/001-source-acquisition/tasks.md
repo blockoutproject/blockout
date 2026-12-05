@@ -8,7 +8,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Prerequisites**: Current accepted owning artifacts, [constitution](../../.specify/memory/constitution.md) and [agent guidance](../../AGENTS.md), including the F13 native UI foundation. Provider access, reconstruction and production operations require their actual prerequisites and authorization.
 
-**Tests**: The specification explicitly requests A01–A45 and SC-001–009 qualification. Write automated tests before the implementation they protect and observe meaningful failures. Use sanitized or synthetic fixtures, identifying which cases are observed versus synthetic; never put personal provider payloads in Git. Prepare manual/native/provider cases before execution, which requires actual prerequisites and its own authorization. Documentary checks and samples do not establish full source coverage or reconstruction readiness.
+**Tests**: The specification explicitly requests A01–A46 and SC-001–009 qualification. Write automated tests before the implementation they protect and observe meaningful failures. Use sanitized or synthetic fixtures, identifying which cases are observed versus synthetic; never put personal provider payloads in Git. Prepare manual/native/provider cases before execution, which requires actual prerequisites and its own authorization. Documentary checks and samples do not establish full source coverage or reconstruction readiness.
 
 **Organization**: Setup/foundation precede US1, US2, US3 and US5 (P1), then US4, US6 and US7 (P2), preserving the specification's story IDs. Controlled inputs allow local development; integrated acceptance waits for the named real owners.
 
@@ -142,9 +142,15 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Goal**: Use native bounded scheduling and current operator intent, preserving skip-on-overrun, independent pauses, exact terminal closure and honest outcomes.
 
-**Scope**: A23–A28, A37, A40, A43–A45; FR-007/030–039/050–055; SC-004/005/009.
+**Scope**: A23–A28, A37, A40, A43–A46; FR-007/030–039/050–056; SC-004/005/009.
 
 **Independent Test**: A controllable clock proves cadence without catch-up; pending requests differ from RUNNING, pause cancels only unstarted intent and drains admitted work, and current grants/typed closure prevent unauthorized effects. Refresh remains read-only.
+
+### Explicit cycle interruption
+
+- [x] T246 [US5] Define the additive terminal interruption operation in `contracts/http/ingestion/collection/paths.yaml` and `contracts/http/ingestion/collection/schemas.yaml`. Compile the generated server and collector interfaces and verify validation, authentication and response shape through `apps/backend/src/test/java/com/blockout/backend/collection/api/` (FR-056).
+- [x] T247 [US5] After T246, persist [Cycle.completedAt and Cycle.interruptionReason](data-model.md#collector-runtime-and-cycle) under the existing runtime, season and cycle ordering in `apps/backend/src/main/java/com/blockout/backend/collection/` and `apps/backend/src/main/resources/db/changelog/`. Preserve completion/replacement behavior and cover exact repetition, late writes, ordinary/manual/initial eligibility, coverage and historical candidate validation with real PostgreSQL suites under `apps/backend/src/test/java/com/blockout/backend/collection/`, including `CollectionInterruptionIntegrationTest` (A46, FR-056, SC-005).
+- [x] T248 [US5] After T247, run the [explicit interruption cases](quickstart.md#explicit-cycle-interruption) and applicable generated-contract/backend/collector checks in `README.md`. Record the two delivery review passes and executed limits on the pull request (A46, SC-005).
 
 ### Tests for User Story 5
 
@@ -317,6 +323,7 @@ US3 adapter → T019 provider composition
 T021 catalogue and activation + T093/T094 provider shell and Bilan → US1 mobile (T016, T022)
 Actual F02 + T019 → US1 T023; actual F02 transactions → US2 T032
 US1/US2 → US5 T041–T049 → actual PostgreSQL/native owners → T050/T051
+US5 control and terminal boundaries + US7 coverage → T246 → T247 → T248
 US5 scheduling + F02 current locality → US4 T052–T057 → authorized provider proof T058
 Current scoped results + F13 observability → US6 T059–T063
 US1/US2/US5 + actual F07 → US7 T064–T068 → authorized isolated F14 rehearsal T069
