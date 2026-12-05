@@ -118,6 +118,12 @@ The collector polls pending operator commands every minute. Request acceptance i
 
 **Qualification limits**: The [quickstart](quickstart.md) defines Java/generator, PostgreSQL and bounded initial-import validation scenarios. Actual provider structures across the supported inventory and native operator journeys retain their separate qualifications. Local diagnostic checks establish no external alert evaluation or notification delivery. Public reads and library documentation prove only their inspected boundaries.
 
+## Admission persistence
+
+Read LNV detail candidates and their attempts across each bounded page of eligible pools. The detail query advances in PostgreSQL's pool and match UUID order. Persist assigned snapshot keys with a Hibernate JDBC batch of 32 for the admission session.
+
+Reading details and attempts together by page replaces repeated per-pool queries, including per-pool end-of-page reads. Filtering on the match's pool foreign key in pool and match order lets PostgreSQL use the existing pool-leading index when eligible pools cover a small part of the catalogue. The existing Java rules remain the authority for first attempts, exact cadence, shared publications and fast windows. On a synthetic PostgreSQL catalogue, the grouped reads reduced both statements and buffer accesses for sparse and dense admissions. Session batching reduced lock-held time when hundreds of targets were due. It uses the existing target mapping, flush and season transaction and requires no schema or datasource change. [PostgreSQL 18 query ordering](https://www.postgresql.org/docs/18/queries-limit.html), [PostgreSQL 18 statement statistics](https://www.postgresql.org/docs/18/pgstatstatements.html), [Hibernate ORM 7.4.5 JDBC batching](https://github.com/hibernate/hibernate-orm/blob/7.4.5/documentation/src/main/asciidoc/userguide/chapters/batch/Batching.adoc).
+
 ## Historical parent-pool retry
 
 **Decision**: Recover an identified initial-import team-logo failure by explicitly selecting an eligible parent pool UUID beneath the same source binding. Use the ordinary frozen calendar/standings selection and LNV calendar interpretation. The failed team-level LOGO coverage qualifies that selection even when the pool’s sporting coverage succeeded. Keep per-team image results and all observation, incarnation, permission and terminal-closure checks.

@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.Session;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.PageRequest;
@@ -42,6 +43,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 @RequiredArgsConstructor
 class JpaCollectionStore implements CollectionStore {
+  private static final int TARGET_INSERT_BATCH_SIZE = 32;
+
   private final EntityManager entityManager;
   private final CollectorRuntimeRepository runtimes;
   private final CollectionControlRepository controls;
@@ -515,6 +518,11 @@ class JpaCollectionStore implements CollectionStore {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void addTargets(UUID cycleId, List<CollectionState.Target> values) {
+    if (values.isEmpty()) {
+      return;
+    }
+    // Snapshot inserts are queued until flush in the admission session.
+    entityManager.unwrap(Session.class).setJdbcBatchSize(TARGET_INSERT_BATCH_SIZE);
     for (CollectionState.Target value : values) {
       CollectionTargetEntity row = mapper.toEntity(value);
       row.setCycleId(cycleId);
