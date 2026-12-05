@@ -2,6 +2,11 @@ package com.blockout.collector.acquisition.application;
 
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -21,6 +26,8 @@ public class AcquisitionScheduler {
   private final DiscoverSeasonSources discovery;
   private final CollectPassage passages;
   private final QualifySource qualification;
+  // Only the minute trigger reconciles, and it schedules its next firing after it returns.
+  private final Map<UUID, Instant> unconfirmedInterruptions = new HashMap<>();
 
   /**
    * Wires managed native scheduling and bounded execution, without starting provider work.
@@ -98,6 +105,39 @@ public class AcquisitionScheduler {
       }
       schedule(control.id(), null, control.revision(), control.requestId());
     }
+    if (requests) {
+      reconcile(work);
+    }
+  }
+
+  private void reconcile(CollectionBackend.Work work) {
+    Set<UUID> running = new LinkedHashSet<>(work.runningValidationCycleIds());
+    for (CollectionBackend.ControlWork control : work.controls()) {
+      if (control.runningCycleId() != null) {
+        running.add(control.runningCycleId());
+      }
+    }
+    unconfirmedInterruptions.keySet().retainAll(running);
+    for (UUID cycleId : running) {
+      // The UUID was owned before its POST could commit and can never acquire a new worker.
+      if (!lifecycle.ownsCycle(cycleId)) {
+        safely(() -> interrupt(cycleId));
+      }
+    }
+  }
+
+  private void interrupt(UUID cycleId) {
+    Instant time =
+        unconfirmedInterruptions.computeIfAbsent(cycleId, id -> timer.getClock().instant());
+    try {
+      lifecycle.interrupt(cycleId, time);
+      unconfirmedInterruptions.remove(cycleId);
+    } catch (CollectionBackendFailure failure) {
+      if (failure.getKind() != CollectionBackendFailure.Kind.UNCONFIRMED) {
+        unconfirmedInterruptions.remove(cycleId);
+      }
+      throw failure;
+    }
   }
 
   /**
@@ -111,26 +151,20 @@ public class AcquisitionScheduler {
   private void schedule(UUID controlId, UUID sourceBindingId, long revision, UUID requestId) {
     try {
       executor.execute(
-          () -> safely(() -> admitAndRun(controlId, sourceBindingId, revision, requestId)));
+          () ->
+              safely(
+                  () ->
+                      lifecycle.runCycle(
+                          controlId,
+                          sourceBindingId,
+                          revision,
+                          requestId,
+                          sourceBindingId == null ? passages::execute : qualification::execute)));
     } catch (TaskRejectedException saturated) {
       log.atWarn()
           .addKeyValue("operation", "collection_schedule")
           .addKeyValue("outcome", "saturated")
           .log("Acquisition capacity is full; this opportunity was skipped");
-    }
-  }
-
-  private void admitAndRun(UUID controlId, UUID sourceBindingId, long revision, UUID requestId) {
-    CollectorLifecycle.AdmittedCycle context;
-    try {
-      context = lifecycle.admit(controlId, sourceBindingId, revision, requestId);
-    } catch (CollectionBackendFailure alreadyReported) {
-      return;
-    }
-    if (sourceBindingId == null) {
-      passages.execute(context);
-    } else {
-      qualification.execute(context);
     }
   }
 

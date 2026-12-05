@@ -43,8 +43,8 @@ CollectionWorkInternalResponse:
   title: CollectionWorkInternalResponse
   type: object
   description:
-    Current controls and pending source validations, no durable execution queue. Initial mode
-    is supplied by the backend only.
+    Current controls, pending source validations and identities of running validations.
+    Initial mode is supplied by the backend only.
   additionalProperties: true
   properties:
     controls:
@@ -57,6 +57,12 @@ CollectionWorkInternalResponse:
       description: Unstarted validation candidates.
       items:
         $ref: "#/SourceValidationWorkInternalResponse"
+    runningValidationCycleIds:
+      type: array
+      description: Exact running validation cycles of the requested current incarnation.
+      items:
+        type: string
+        format: uuid
   required:
     - controls
     - validations

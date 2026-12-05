@@ -72,6 +72,15 @@ public class CollectionBackendClient implements CollectionBackend {
 
   /** {@inheritDoc} */
   @Override
+  public void interrupt(UUID cycleId, UUID incarnationId, Instant interruptedAt) {
+    BackendExchange.once(
+        () ->
+            api.interruptCollectionCycle(
+                cycleId, mapper.toInterruption(incarnationId, interruptedAt)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public void validate(UUID sourceBindingId, Validation result) {
     BackendExchange.once(
         () -> api.submitCollectionSourceValidation(sourceBindingId, mapper.toDto(result)));
