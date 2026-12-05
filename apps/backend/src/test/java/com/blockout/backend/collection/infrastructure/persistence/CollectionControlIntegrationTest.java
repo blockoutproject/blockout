@@ -37,6 +37,7 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -665,7 +666,8 @@ class CollectionControlIntegrationTest {
     Instant now = start.plusSeconds(offset);
 
     // When
-    List<AcquisitionReference> details = acquisitionReads.acquisitionDetails(pool, now, 0);
+    List<AcquisitionReference> details =
+        acquisitionReads.acquisitionDetails(Set.of(pool), now, null, null);
     List<AcquisitionReference> pools =
         acquisitionReads.acquisitionPools(
             season, CollectionProviderEnum.LNV, "LNV", false, now, null);
@@ -688,12 +690,14 @@ class CollectionControlIntegrationTest {
     sql.update("UPDATE sporting_match SET reliable_start=NULL WHERE pool_id=?", pool);
 
     // When
-    List<AcquisitionReference> unknownDetails = acquisitionReads.acquisitionDetails(pool, now, 0);
+    List<AcquisitionReference> unknownDetails =
+        acquisitionReads.acquisitionDetails(Set.of(pool), now, null, null);
     sql.update(
         "UPDATE sporting_match SET reliable_start=? WHERE pool_id=?",
         Timestamp.from(now.plusSeconds(7200)),
         pool);
-    List<AcquisitionReference> correctedDetails = acquisitionReads.acquisitionDetails(pool, now, 0);
+    List<AcquisitionReference> correctedDetails =
+        acquisitionReads.acquisitionDetails(Set.of(pool), now, null, null);
     List<AcquisitionReference> correctedPools =
         acquisitionReads.acquisitionPools(
             season, CollectionProviderEnum.LNV, "LNV", false, now, null);

@@ -9,9 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Transaction-held runtime fence shared by admitted writes; never registers a replacement process.
- */
+/** Transaction-held fence for the current collector incarnation. */
 @Service
 @RequiredArgsConstructor
 public class CollectorRuntimeAccess {

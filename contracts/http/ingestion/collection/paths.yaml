@@ -212,9 +212,11 @@ Targets:
       - CollectorOperations
     summary: Read admitted acquisition targets
     description:
-      Requires the current collector and a running cycle. Frozen authorized references and
-      classification govern reads; current restrictions still govern integration. Details newly identified
-      within an authorized calendar may use its resulting match identity.
+      Requires the current collector incarnation and the exact running control cycle. Its target
+      page remains readable during admission of another family in the same season and after season
+      closure. Frozen authorized references and classification govern reads. Current restrictions still
+      govern integration. Details newly identified within an authorized calendar may use its
+      resulting match identity.
     responses:
       "200":
         description: Authorized targets selected at admission.

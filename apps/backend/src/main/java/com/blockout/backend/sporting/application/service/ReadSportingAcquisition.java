@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -100,13 +101,15 @@ public class ReadSportingAcquisition {
   /**
    * Reads qualified detail references in bounded owner pages.
    *
-   * @param poolId eligible admitted pool
+   * @param poolIds bounded set of eligible admitted pools
    * @param now admission instant
-   * @param page bounded detail page
+   * @param afterPoolId pool identity of the last visited match, or null to start
+   * @param afterMatchId last visited match identity within that pool, or null to start
    * @return qualified LNV detail references
    */
-  public List<AcquisitionReference> acquisitionDetails(UUID poolId, Instant now, int page) {
-    return store.acquisitionDetails(poolId, now, page);
+  public List<AcquisitionReference> acquisitionDetails(
+      Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId) {
+    return store.acquisitionDetails(poolIds, now, afterPoolId, afterMatchId);
   }
 
   /**
