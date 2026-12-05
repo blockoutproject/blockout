@@ -25,10 +25,15 @@ public interface CollectionWorkMapper {
    *
    * @param source current non-null control
    * @param seasonState current season state, null for seasonless families
-   * @param runningCycleId confirmed current cycle, null when none is running
+   * @param runningCycleId current main cycle, null when none is running
+   * @param runningFastCycleId current FFVB follow-up, null when none is running
    * @return current scheduling projection without admitting work
    */
-  ControlWork toView(Control source, CollectionSeasonStateEnum seasonState, UUID runningCycleId);
+  ControlWork toView(
+      Control source,
+      CollectionSeasonStateEnum seasonState,
+      UUID runningCycleId,
+      UUID runningFastCycleId);
 
   /**
    * Freezes the exact candidate and already selected canonical season.

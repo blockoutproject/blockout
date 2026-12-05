@@ -55,7 +55,8 @@ public interface CollectionBackend {
       CollectionSeasonStateEnum seasonState,
       UUID requestId,
       CollectionModeEnum requestedMode,
-      UUID runningCycleId) {}
+      UUID runningCycleId,
+      UUID runningFastCycleId) {}
 
   /** One current candidate awaiting admission; admission freezes its provider configuration. */
   record ValidationWork(UUID sourceBindingId, long revision) {}

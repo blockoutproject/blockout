@@ -35,7 +35,7 @@ Confirm admission before provider work and allocate ordinals before reads. A los
 
 Run `./mvnw -B -ntp -pl apps/collector verify -Dit.test=FfvbDiscoveryIntegrationTest,FfvbObservationReaderIntegrationTest` after bundling the HTTP contracts. Count physical requests at the loopback FFVB peer for a menu linked both through a redirect and directly. The redirected response supplies the exact final URI. Verify that a complete read covers the duplicate link in that walk, that a partial or failed read still allows the direct link, and that a later walk reads the menu again.
 
-For safe catalogue addition and removal, use the [collector-to-sporting boundary](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). The [FFVB scheduling issue](https://github.com/blockoutproject/blockout/issues/9) tracks waiting for slow discovery or routine work.
+For safe catalogue addition and removal, use the [collector-to-sporting boundary](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). Use the [fast FFVB cases below](#fast-ffvb-check-during-routine-collection) to check scheduling during catalog and routine work.
 
 ### Passage order and publisher selection
 
@@ -50,6 +50,14 @@ Exercise LNV calendar, standings, detail and document outcomes in one passage, i
 For LNV, accept two changed final scores in one pool and count supplier reads across the calendar, match details and official standings. Verify one standings read after both changes. Count an ordinary read there once. If the standings page was already fetched before the last change, verify one fresh read with a later ordinal. Repeat with an unchanged or provisional score, a pool without an admitted standings source, and a failed standings read. Check the score and eligible notification independently of the official table.
 
 Exercise consecutive quiet, fast and quiet periodic passages with the same controlled FFVB peer. Observe the shared nominal pace of one exchange per second at rest and five during a passage with a fast calendar. Overlap two qualifying seasons and close one unsuccessfully. The transport returns to the ordinary pace when the last qualifying passage exits. Publish a final score just after an FFVB export and change an upcoming LNV match time outside its fast window. Check per-pool export intervals, score availability, the next ordinary LNV read, ordinary FFVB coverage over the six phases and skipped opportunities. Count physical response statuses independently from terminal logical reads, including a recovered retry and independent current-entry discovery.
+
+### Fast FFVB check during routine collection
+
+Use the packaged backend and disposable PostgreSQL from the [collector-to-sporting setup](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). Set `-Dit.test=FfvbUrgentOverlapIntegrationTest` in the Maven command. The regression invokes the actual competition callback with first-read evidence in an earlier cadence slot.
+
+Use synthetic publications and the ordinary competition tick on an active FFVB season. Start a mixed passage, accept its first fast calendar, and hold slow routine replies while a score changes on the fast publication. Advance the test clock to the next five-minute opportunity. Record missed opportunities and the time from the changed score to its acceptance, along with physical HTTP requests, the highest number in flight globally and for one publication, and completed and failed routine work. Use the same peers and workload for the reference and the candidate. Verify that the new score reaches F02 while routine work is still in progress when shared provider capacity is available.
+
+Include a second fast candidate sharing an unfinished routine publication. Keep the existing single reader for it and allow an independent publication to proceed. Hold every shared connection and observe the wait for capacity. A new ordinary passage waits for a follow-up that is still active after the primary ends. Close the season with both cycles running, then verify admitted work can finish and no new publication starts. Replace a runtime with a reply outstanding and check the exact previous cycles cannot commit new evidence. Fail an independent routine read and check the other results and accepted catalogue remain available. Synthetic qualification covers the application and controlled transport boundaries.
 
 ### Shared publication decoding
 

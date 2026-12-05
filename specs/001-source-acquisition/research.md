@@ -52,6 +52,10 @@ Representative current exports included ABCCS/EFA (132 rows), LIRA/PMA (110), PT
 
 **Alternatives rejected**: Hard-coded pool inventories, universal code-prefix grouping, CSV string splitting and current-season fallback for absent history lose necessary source meaning. French Cups were inspected for comparison only: their differing grouping does not authorize scope expansion or a progression engine.
 
+### FFVB fast checks during a routine overrun
+
+Keeping fast groups first in a mixed passage does not release the control for the next tick. Ending the routine part early can defer eligible work and still waits for the reads already in flight. A single fast-only follow-up uses spare provider capacity and keeps the existing routine passage intact. Gate it on settled primary discovery, disjoint current publication ownership and current seasonal and operator eligibility. The shared connection pool remains the capacity bound when slow ordinary responses occupy every connection. See the [controlled workload](quickstart.md#fast-ffvb-check-during-routine-collection) and [Blockout #9](https://github.com/blockoutproject/blockout/issues/9).
+
 ## LNV coverage, time and images
 
 **Decision**: Use the official [women's first division](https://www.lnv.fr/competitions/saforelle-volstar), [men's first division](https://www.lnv.fr/competitions/alterna-volstar) and [men's second division](https://www.lnv.fr/competitions/volstar-masculine-2) entries and their published DataProject phase links, without XML or FFVB fallback for sporting facts. The document-only exception in [F03 research](../007-sporting-consultation/research.md) adds qualified information-sheet codes and published PDF references without another sporting authority.

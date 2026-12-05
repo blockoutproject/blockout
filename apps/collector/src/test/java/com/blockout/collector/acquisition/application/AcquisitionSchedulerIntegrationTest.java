@@ -82,6 +82,7 @@ class AcquisitionSchedulerIntegrationTest {
                           CollectionSeasonStateEnum.ACTIVE,
                           null,
                           null,
+                          null,
                           null)),
                   List.of()));
 

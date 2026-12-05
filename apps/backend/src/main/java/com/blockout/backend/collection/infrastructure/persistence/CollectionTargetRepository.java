@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 /** Stable database pagination of immutable acquisition snapshots. */
 interface CollectionTargetRepository
@@ -18,6 +19,39 @@ interface CollectionTargetRepository
    * @return stable kind/scope order without a count query
    */
   Slice<CollectionTargetEntity> findByCycleIdOrderByKindAscScopeIdAsc(UUID cycleId, Pageable page);
+
+  /**
+   * Finds unreleased roles under the primary's season lock. Later evidence proves prior release
+   * even when a follow-up overwrote only one phase before it ended.
+   *
+   * @param cycleId primary FFVB cycle
+   * @param controlId its immutable control
+   * @param cycleOrder its logical order
+   * @return roles without any evidence that ends their work
+   */
+  @Query(
+      """
+      SELECT t.scopeId AS scopeId, CAST(t.kind AS String) AS kind, t.url AS url
+      FROM CollectionTargetEntity t
+      WHERE t.cycleId = :cycleId AND t.kind IN (DISCOVERY, CALENDAR, STANDINGS)
+        AND NOT EXISTS (SELECT 1 FROM CollectionResultEntity r
+          WHERE r.controlId = :controlId AND r.scopeId = t.scopeId AND r.stage = t.kind
+            AND (r.cycleOrder > :cycleOrder
+              OR (r.cycleOrder = :cycleOrder
+                AND (r.phase = CollectionPhaseEnum.INTEGRATION
+                  OR (r.phase = CollectionPhaseEnum.ACQUISITION
+                    AND r.outcome = CollectionOutcomeEnum.FAILED)))))
+      """)
+  List<UnfinishedFfvbRole> unfinishedFfvbTargets(UUID cycleId, UUID controlId, long cycleOrder);
+
+  /** Narrow projection for publication exclusion during a follow-up admission. */
+  interface UnfinishedFfvbRole {
+    UUID getScopeId();
+
+    String getKind();
+
+    String getUrl();
+  }
 
   /** Scheduled and conditional standings grant the same exact pool role. */
   Optional<CollectionTargetEntity> findByCycleIdAndScopeIdAndKindIn(

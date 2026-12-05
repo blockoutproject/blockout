@@ -17,13 +17,18 @@ import com.blockout.backend.collection.application.model.CollectionState.StartCy
 import com.blockout.backend.collection.application.model.RecordCollectionResult;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
+import com.blockout.backend.collection.application.service.ChangeCollectionControls;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess;
 import com.blockout.backend.collection.application.service.CollectorRuntimeAccess;
+import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
+import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
+import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
@@ -50,6 +55,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -58,6 +64,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
@@ -113,6 +120,9 @@ class CollectionAdmissionIntegrationTest {
   @Autowired private CollectionCycleAccess cycleAccess;
   @Autowired private RecordCollectionResults results;
   @Autowired private CloseCollectionSeason closure;
+  @Autowired private ChangeCollectionControls controlChanges;
+  @Autowired private ReadCollectionConfiguration configuration;
+  @Autowired private InterruptCollectionCycle interruption;
 
   @Autowired private ChangeCollectionSeasons seasons;
   @Autowired private JdbcTemplate sql;
@@ -304,6 +314,318 @@ class CollectionAdmissionIntegrationTest {
         .singleElement()
         .satisfies(item -> assertThat(item.target().scopeId()).isEqualTo(SOURCE));
     assertThat(second.hasNext()).isFalse();
+  }
+
+  private MixedFfvb mixedFfvb() {
+    return mixedFfvb(true);
+  }
+
+  private MixedFfvb mixedFfvb(boolean completePriority) {
+    String fastUrl = "https://www.ffvb.org/synthetic/fast?calend=COMPLET";
+    String routineUrl = "https://www.ffvb.org/synthetic/routine?calend=COMPLET";
+    createSyntheticDivision();
+    UUID fast = classifiedPool("FAST", fastUrl);
+    UUID fastSibling = classifiedPool("SIBLING", fastUrl);
+    UUID routine = classifiedPool("ROUTINE", routineUrl);
+    UUID blockedCandidate = classifiedPool("BLOCKED", routineUrl.replace("COMPLET", "RECENT"));
+    reliableStart(fast, NOW.plusSeconds(600));
+    reliableStart(fastSibling, NOW.plusSeconds(3900));
+    reliableStart(blockedCandidate, NOW.plusSeconds(3900));
+    previousAttempt(blockedCandidate, CollectionStageEnum.CALENDAR);
+
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    Instant observedAt = NOW.plusSeconds(1);
+    if (completePriority) {
+      recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, observedAt);
+      recordObserved(CYCLE, fast, CollectionStageEnum.CALENDAR, 2, observedAt);
+      recordObserved(CYCLE, fastSibling, CollectionStageEnum.CALENDAR, 2, observedAt);
+    }
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+    return new MixedFfvb(fast, fastSibling, routine, blockedCandidate, fastUrl);
+  }
+
+  private void reliableStart(UUID pool, Instant start) {
+    UUID match =
+        identities
+            .identifyMatch(
+                pool,
+                "M1",
+                new TeamCandidate(null, "Synthetic home", "99990", null),
+                new TeamCandidate(null, "Synthetic away", "99991", null))
+            .id();
+    sql.update(
+        "UPDATE sporting_match SET reliable_start = ? WHERE id = ?", Timestamp.from(start), match);
+  }
+
+  private List<CollectionState.Target> targets(UUID cycleId) {
+    return collectionWork.targets(cycleId, 0, 50).items().stream()
+        .map(CollectionState.ServedTarget::target)
+        .toList();
+  }
+
+  private void recordObserved(
+      UUID cycleId, UUID scope, CollectionStageEnum stage, long ordinal, Instant observedAt) {
+    for (CollectionPhaseEnum phase : CollectionPhaseEnum.values()) {
+      recordPhase(cycleId, scope, stage, phase, ordinal, observedAt);
+    }
+  }
+
+  private void recordPhase(
+      UUID cycleId,
+      UUID scope,
+      CollectionStageEnum stage,
+      CollectionPhaseEnum phase,
+      long ordinal,
+      Instant observedAt) {
+    results.record(
+        cycleId,
+        new RecordCollectionResult(
+            scope,
+            stage,
+            phase,
+            ordinal,
+            observedAt,
+            CollectionOutcomeEnum.SUCCESS,
+            null,
+            null,
+            null,
+            null));
+  }
+
+  private record MixedFfvb(
+      UUID fast, UUID fastSibling, UUID routine, UUID blockedCandidate, String fastUrl) {}
+
+  @Test
+  @DisplayName("Rechecks a finished fast publication while the ordinary publication drains")
+  void rechecksFastFfvbDuringRoutineWork() {
+    MixedFfvb mixed = mixedFfvb();
+    UUID fastCycle = UUID.randomUUID();
+
+    assertThat(targets(CYCLE))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(SOURCE, mixed.fast(), mixed.fastSibling(), mixed.routine());
+    assertThat(activeFfvbCycles(STARTUP)).containsExactly(CYCLE);
+    reliableStart(mixed.routine(), NOW.plusSeconds(3900));
+    sql.update(
+        "UPDATE sporting_pool SET calendar_url = ? WHERE id = ?",
+        "https://www.ffvb.org/synthetic/moved?calend=COMPLET",
+        mixed.routine());
+
+    assertThat(admitFfvb(fastCycle).created()).isTrue();
+    assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, fastCycle);
+    assertThat(targets(fastCycle))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
+    assertThat(targets(fastCycle))
+        .allSatisfy(
+            target -> {
+              assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR);
+              assertThat(target.url()).isEqualTo(mixed.fastUrl());
+              assertThat(target.fastWindowEndsAt()).isNotNull();
+            });
+    assertThatThrownBy(
+            () ->
+                recordObserved(
+                    fastCycle,
+                    mixed.routine(),
+                    CollectionStageEnum.CALENDAR,
+                    1,
+                    NOW.plusSeconds(301)))
+        .isInstanceOf(CollectionConflictException.class);
+
+    Instant thirdTick = NOW.plusSeconds(600);
+    Mockito.when(clock.instant()).thenReturn(thirdTick);
+    assertThatThrownBy(() -> admitFfvb(UUID.randomUUID()))
+        .isInstanceOf(CollectionConflictException.class);
+    recordObserved(fastCycle, mixed.fast(), CollectionStageEnum.CALENDAR, 1, NOW.plusSeconds(301));
+    recordObserved(
+        fastCycle, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 1, NOW.plusSeconds(301));
+    results.complete(fastCycle, thirdTick);
+    assertThat(activeFfvbCycles(STARTUP)).containsExactly(CYCLE);
+    assertThat(lastWholePassSuccess()).isNull();
+
+    UUID nextFastCycle = UUID.randomUUID();
+    assertThat(admitFfvb(nextFastCycle).created()).isTrue();
+    assertThat(targets(nextFastCycle))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
+    results.complete(nextFastCycle, thirdTick.plusSeconds(1));
+    recordObserved(
+        CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, thirdTick.plusSeconds(2));
+    results.complete(CYCLE, thirdTick.plusSeconds(3));
+    assertThat(activeFfvbCycles(STARTUP)).isEmpty();
+    assertThat(lastWholePassSuccess()).isNull();
+  }
+
+  @Test
+  @DisplayName("A fast follow-up waits for discovery and every prior scope of the publication")
+  void waitsForIntegratedDiscoveryAndPublication() {
+    MixedFfvb mixed = mixedFfvb(false);
+    UUID fastCycle = UUID.randomUUID();
+
+    recordPriorityPhase(
+        mixed.fast(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION);
+    recordPriorityPhase(
+        mixed.fastSibling(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION);
+    assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
+    recordPriorityPhase(SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION);
+    assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
+    recordPriorityPhase(SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.INTEGRATION);
+
+    assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
+    recordPriorityPhase(
+        mixed.fast(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.INTEGRATION);
+    assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
+    recordPriorityPhase(
+        mixed.fastSibling(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.INTEGRATION);
+
+    assertThat(admitFfvb(fastCycle).created()).isTrue();
+    assertThat(targets(fastCycle))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("A follow-up still owns the control when the primary passage ends first")
+  void preservesFastFfvbAfterPrimaryEnds(boolean interrupted) {
+    MixedFfvb mixed = mixedFfvb();
+    UUID fastCycle = UUID.randomUUID();
+    admitFfvb(fastCycle);
+    Instant observedAt = NOW.plusSeconds(301);
+    recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, observedAt);
+    Instant primaryEndedAt = observedAt.plusSeconds(1);
+    if (interrupted) {
+      interruption.interrupt(
+          CYCLE, STARTUP, primaryEndedAt, CollectionInterruptionReasonEnum.EXECUTION_FAILED);
+    } else {
+      results.complete(CYCLE, primaryEndedAt);
+    }
+
+    assertThat(activeFfvbCycles(STARTUP)).containsExactly(fastCycle);
+    assertThatThrownBy(() -> admitFfvb(UUID.randomUUID()))
+        .isInstanceOf(CollectionConflictException.class);
+    UUID operator = collectionOperator();
+    ChangeCollectionControls.RequestOutcome request = controlChanges.request(operator, CONTROL);
+    assertThat(request.running()).isTrue();
+    assertThat(request.view().cycle().id()).isEqualTo(fastCycle);
+    assertThat(request.view().control().requestId()).isNull();
+
+    recordObserved(fastCycle, mixed.fast(), CollectionStageEnum.CALENDAR, 1, observedAt);
+    recordObserved(fastCycle, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 1, observedAt);
+    results.complete(fastCycle, observedAt.plusSeconds(2));
+    assertThat(activeFfvbCycles(STARTUP)).isEmpty();
+    CollectionState.Cycle primary = configuration.control(operator, CONTROL).cycle();
+    assertThat(primary.id()).isEqualTo(CYCLE);
+    assertThat(primary.state())
+        .isEqualTo(
+            interrupted
+                ? CollectionCycleStateEnum.INTERRUPTED
+                : CollectionCycleStateEnum.COMPLETED);
+    assertThat(lastWholePassSuccess())
+        .isEqualTo(interrupted ? null : Timestamp.from(primaryEndedAt));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Pause or closure prevents new FFVB work while both admitted cycles finish")
+  void fencesNewFfvbWorkWhenPausedOrClosed(boolean closeSeason) {
+    MixedFfvb mixed = mixedFfvb();
+    UUID fastCycle = UUID.randomUUID();
+    admitFfvb(fastCycle);
+    assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, fastCycle);
+
+    UUID operator = collectionOperator();
+    if (closeSeason) {
+      assertThat(closure.close(operator, season, "2026/2027").collectionState())
+          .isEqualTo(CollectionSeasonStateEnum.CLOSED);
+    } else {
+      assertThat(controlChanges.setActivity(operator, CONTROL, false).control().enabled())
+          .isFalse();
+    }
+
+    assertThatThrownBy(() -> admitFfvb(UUID.randomUUID()))
+        .isInstanceOf(CollectionConflictException.class);
+    Instant observedAt = NOW.plusSeconds(301);
+    recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, observedAt);
+    Instant completedAt = observedAt.plusSeconds(1);
+    results.complete(CYCLE, completedAt);
+    recordObserved(fastCycle, mixed.fast(), CollectionStageEnum.CALENDAR, 1, observedAt);
+    recordObserved(fastCycle, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 1, observedAt);
+    results.complete(fastCycle, completedAt.plusSeconds(1));
+
+    assertThat(activeFfvbCycles(STARTUP)).isEmpty();
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(completedAt));
+    assertThatThrownBy(() -> admitFfvb(UUID.randomUUID()))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("Replacement fences both active FFVB cycles and releases their publications")
+  void fencesBothFfvbCyclesOnReplacement() {
+    MixedFfvb mixed = mixedFfvb();
+    UUID fastCycle = UUID.randomUUID();
+    admitFfvb(fastCycle);
+    assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, fastCycle);
+
+    runtimes.register(1, REPLACEMENT);
+
+    assertThat(activeFfvbCycles(REPLACEMENT)).isEmpty();
+    assertThat(collectionWork.get(CYCLE).state()).isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
+    assertThat(collectionWork.get(fastCycle).state())
+        .isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
+    Instant observedAt = NOW.plusSeconds(301);
+    assertThatThrownBy(
+            () ->
+                recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, observedAt))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThatThrownBy(
+            () ->
+                recordObserved(
+                    fastCycle, mixed.fast(), CollectionStageEnum.CALENDAR, 1, observedAt))
+        .isInstanceOf(CollectionConflictException.class);
+
+    UUID nextCycle = UUID.randomUUID();
+    long revision = collectionWork.work(REPLACEMENT).controls().getFirst().revision();
+    cycles.admit(new StartCycle(nextCycle, REPLACEMENT, CONTROL, null, revision, null));
+    assertThat(activeFfvbCycles(REPLACEMENT)).containsExactly(nextCycle);
+    assertThat(targets(nextCycle))
+        .extracting(CollectionState.Target::scopeId)
+        .contains(mixed.routine(), mixed.fast(), mixed.fastSibling(), mixed.blockedCandidate());
+  }
+
+  private void recordPriorityPhase(
+      UUID scope, CollectionStageEnum stage, CollectionPhaseEnum phase) {
+    long ordinal = stage == CollectionStageEnum.DISCOVERY ? 1 : 2;
+    recordPhase(CYCLE, scope, stage, phase, ordinal, NOW.plusSeconds(1));
+  }
+
+  private Admission admitFfvb(UUID id) {
+    long revision = collectionWork.work(STARTUP).controls().getFirst().revision();
+    return cycles.admit(new StartCycle(id, STARTUP, CONTROL, null, revision, null));
+  }
+
+  private List<UUID> activeFfvbCycles(UUID incarnation) {
+    CollectionState.ControlWork work = collectionWork.work(incarnation).controls().getFirst();
+    return Stream.of(work.runningCycleId(), work.runningFastCycleId())
+        .filter(Objects::nonNull)
+        .toList();
+  }
+
+  private UUID collectionOperator() {
+    UUID accountId = UUID.randomUUID();
+    sql.update(
+        "INSERT INTO account(id, issuer, subject, username, email) VALUES (?, 'https://identity.example.invalid/', 'ffvb-operator', 'FfvbOperator', 'ffvb-operator@example.invalid')",
+        accountId);
+    sql.update(
+        "INSERT INTO account_permission(account_id, permission) VALUES (?, 'collection.manage')",
+        accountId);
+    return accountId;
+  }
+
+  private Timestamp lastWholePassSuccess() {
+    return sql.queryForObject(
+        "SELECT last_success_at FROM collection_control WHERE id = ?", Timestamp.class, CONTROL);
   }
 
   @Test
@@ -1450,10 +1772,19 @@ class CollectionAdmissionIntegrationTest {
    * @return persisted pool eligible for the scenario's acquisition selection
    */
   private UUID classifiedPool() {
+    createSyntheticDivision();
+    return classifiedPool("P1", "https://www.ffvb.org/calendar");
+  }
+
+  private void createSyntheticDivision() {
     sql.update(
         "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Synthetic division',TRUE,'#112233')",
         DIVISION);
-    PoolKey key = new PoolKey(CollectionProviderEnum.FFVB, season, "ABCCS", "N2", null, null, "P1");
+  }
+
+  private UUID classifiedPool(String poolReference, String calendarUrl) {
+    PoolKey key =
+        new PoolKey(CollectionProviderEnum.FFVB, season, "ABCCS", "N2", null, null, poolReference);
     UUID pool =
         identities
             .createPool(
@@ -1463,8 +1794,9 @@ class CollectionAdmissionIntegrationTest {
                 new SportingClassification(DIVISION, SportFormatEnum._6X6, SportGenderEnum.MALE))
             .id();
     sql.update(
-        "UPDATE sporting_pool SET setting_division_id = ?, setting_format = '_6X6', setting_gender = 'MALE', calendar_url = 'https://www.ffvb.org/calendar' WHERE id = ?",
+        "UPDATE sporting_pool SET setting_division_id = ?, setting_format = '_6X6', setting_gender = 'MALE', calendar_url = ? WHERE id = ?",
         DIVISION,
+        calendarUrl,
         pool);
     return pool;
   }

@@ -23,6 +23,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -82,6 +83,7 @@ class AcquisitionSchedulerTest {
                         CollectionSeasonStateEnum.ACTIVE,
                         REQUEST,
                         CollectionModeEnum.MANUAL,
+                        null,
                         null)),
             validation ? List.of(new CollectionBackend.ValidationWork(CONTROL, 0)) : List.of());
     when(backend.work(lifecycle.getIncarnationId())).thenReturn(work);
@@ -167,6 +169,7 @@ class AcquisitionSchedulerTest {
                         CollectionSeasonStateEnum.ACTIVE,
                         REQUEST,
                         CollectionModeEnum.MANUAL,
+                        null,
                         null)),
             validation ? List.of(new CollectionBackend.ValidationWork(CONTROL, 0)) : List.of());
     when(backend.work(lifecycle.getIncarnationId())).thenReturn(work);
@@ -222,10 +225,28 @@ class AcquisitionSchedulerTest {
                         && "0 */5 * * * *".equals(cron.getExpression())));
     CollectionBackend.ControlWork running =
         new CollectionBackend.ControlWork(
-            CONTROL, CollectionFamilyEnum.FFVB, SEASON, 3, true, seasonState, null, null, REQUEST);
+            CONTROL,
+            CollectionFamilyEnum.FFVB,
+            SEASON,
+            3,
+            true,
+            seasonState,
+            null,
+            null,
+            REQUEST,
+            null);
     CollectionBackend.ControlWork eligible =
         new CollectionBackend.ControlWork(
-            CONTROL, CollectionFamilyEnum.FFVB, SEASON, 4, true, seasonState, null, null, null);
+            CONTROL,
+            CollectionFamilyEnum.FFVB,
+            SEASON,
+            4,
+            true,
+            seasonState,
+            null,
+            null,
+            null,
+            null);
     when(backend.work(lifecycle.getIncarnationId()))
         .thenReturn(
             new CollectionBackend.Work(List.of(running), List.of()),
@@ -290,6 +311,7 @@ class AcquisitionSchedulerTest {
                         CollectionSeasonStateEnum.ACTIVE,
                         REQUEST,
                         CollectionModeEnum.MANUAL,
+                        null,
                         null),
                     new CollectionBackend.ControlWork(
                         clubs,
@@ -297,6 +319,7 @@ class AcquisitionSchedulerTest {
                         null,
                         0,
                         true,
+                        null,
                         null,
                         null,
                         null,
@@ -348,6 +371,7 @@ class AcquisitionSchedulerTest {
                         CollectionSeasonStateEnum.ACTIVE,
                         null,
                         null,
+                        null,
                         null)),
                 List.of()));
     doThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null))
@@ -361,6 +385,49 @@ class AcquisitionSchedulerTest {
     // Then: backend work, not client acknowledgement memory, owns eligibility.
     verify(backend, times(2)).admit(any());
     verify(passages, times(2)).execute(any());
+  }
+
+  @Test
+  @DisplayName("Reconciles both exact running cycles of one FFVB control")
+  void reconcilesPrimaryAndFastCycles() {
+    UUID fast = UUID.fromString("00000000-0000-4000-8000-000000000186");
+    Instant now = Instant.parse("2026-12-05T16:05:00Z");
+    UUID incarnation = lifecycle.getIncarnationId();
+    when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
+    when(backend.register(0, incarnation))
+        .thenReturn(new CollectionBackend.Runtime(1, incarnation));
+    lifecycle.start();
+    when(timer.getClock()).thenReturn(Clock.fixed(now, ZoneOffset.UTC));
+    Instant fastStartedAt = now.plusSeconds(1);
+    when(backend.runningCycleStartedAt(REQUEST, incarnation)).thenReturn(Optional.of(now));
+    when(backend.runningCycleStartedAt(fast, incarnation)).thenReturn(Optional.of(fastStartedAt));
+    when(backend.work(incarnation))
+        .thenReturn(
+            new CollectionBackend.Work(
+                List.of(
+                    new CollectionBackend.ControlWork(
+                        CONTROL,
+                        CollectionFamilyEnum.FFVB,
+                        SEASON,
+                        4,
+                        true,
+                        CollectionSeasonStateEnum.ACTIVE,
+                        null,
+                        null,
+                        REQUEST,
+                        fast)),
+                List.of()));
+    new AcquisitionScheduler(
+            timer, new SyncTaskExecutor(), lifecycle, discovery, passages, qualification)
+        .start();
+    var scheduled = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+    verify(timer, times(3)).schedule(scheduled.capture(), any(Trigger.class));
+
+    scheduled.getAllValues().get(2).run();
+
+    verify(backend).interrupt(REQUEST, incarnation, now);
+    verify(backend).interrupt(fast, incarnation, fastStartedAt);
+    verify(backend, never()).admit(any());
   }
 
   @Test

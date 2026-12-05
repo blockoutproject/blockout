@@ -102,6 +102,7 @@ class InitialReconstructionTest {
                 null,
                 null,
                 null,
+                null,
                 Set.of(),
                 Set.of()));
 
@@ -187,6 +188,7 @@ class InitialReconstructionTest {
         false,
         UUID.fromString("00000000-0000-4000-8000-000000000262"),
         CollectionModeEnum.INITIAL_IMPORT,
+        null,
         null,
         null,
         null,

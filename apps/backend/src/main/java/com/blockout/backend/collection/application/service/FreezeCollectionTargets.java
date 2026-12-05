@@ -7,6 +7,7 @@ import com.blockout.backend.collection.application.model.CollectionState.Control
 import com.blockout.backend.collection.application.model.CollectionState.Cycle;
 import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
+import com.blockout.backend.collection.application.model.CollectionState.UnfinishedFfvbTarget;
 import com.blockout.backend.collection.application.model.CollectionWorkMapper;
 import com.blockout.backend.collection.application.model.InitialCoverage;
 import com.blockout.backend.collection.application.port.CollectionStore;
@@ -19,6 +20,8 @@ import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
 import com.blockout.backend.sporting.application.model.SportingViews.CollectionSeasonView;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
@@ -27,8 +30,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.apache.hc.core5.net.URIBuilder;
 import org.springframework.stereotype.Service;
 
 /**
@@ -74,6 +79,51 @@ public class FreezeCollectionTargets {
       }
       return;
     }
+    freezeCompetition(cycle, control, season, null);
+  }
+
+  /**
+   * Freezes only due FFVB roles that can run alongside the existing periodic passage.
+   *
+   * @param cycle new periodic follow-up
+   * @param control current authorized FFVB control
+   * @param season locked active season
+   * @param primary existing running periodic passage
+   */
+  @org.springframework.transaction.annotation.Transactional(
+      propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  public void freezeFastFfvb(
+      Cycle cycle, Control control, CollectionSeasonView season, Cycle primary) {
+    Set<URI> publications = new HashSet<>();
+    Set<AttemptKey> scopes = new HashSet<>();
+    for (UnfinishedFfvbTarget target : store.unfinishedFfvbTargets(primary)) {
+      if (target.kind() == CollectionTargetKindEnum.DISCOVERY) {
+        throw invalid();
+      }
+      publications.add(ffvbPublication(target.url()));
+      scopes.add(new AttemptKey(target.scopeId(), stages.toStage(target.kind())));
+    }
+    Predicate<Target> fast =
+        target ->
+            target.fastWindowEndsAt() != null
+                && !scopes.contains(new AttemptKey(target.scopeId(), stages.toStage(target.kind())))
+                && !publications.contains(ffvbPublication(target.url()));
+    if (freezeCompetition(cycle, control, season, fast) == 0) {
+      throw invalid();
+    }
+  }
+
+  private URI ffvbPublication(String url) {
+    try {
+      // Match the complete-calendar URI used by the FFVB collector for publication sharing.
+      return new URIBuilder(url).setParameter("calend", "COMPLET").build();
+    } catch (URISyntaxException invalidUrl) {
+      throw invalid();
+    }
+  }
+
+  private int freezeCompetition(
+      Cycle cycle, Control control, CollectionSeasonView season, Predicate<Target> fastSelection) {
     CollectionProviderEnum provider = control.competitionProvider();
     if (provider == null) {
       throw invalid();
@@ -90,6 +140,7 @@ public class FreezeCollectionTargets {
         || (initialImport && sources.size() != control.sourceBindingIds().size())) {
       throw invalid();
     }
+    int selected = 0;
     for (Source candidate : sources) {
       Source source;
       if (!candidate.hasQualifiedReference()) {
@@ -101,8 +152,10 @@ public class FreezeCollectionTargets {
       } else {
         source = candidate;
       }
-      retainScheduled(
-          cycle, withAttempts(control, List.of(mapper.toDiscoveryTarget(source, season))));
+      if (fastSelection == null) {
+        retainScheduled(
+            cycle, withAttempts(control, List.of(mapper.toDiscoveryTarget(source, season))));
+      }
       if (!initialImport && !CollectionLifecycle.activeOrSeasonless(season)) {
         continue;
       }
@@ -125,7 +178,11 @@ public class FreezeCollectionTargets {
                 references.stream()
                     .map(reference -> mapper.toTarget(reference, source, season))
                     .toList());
+        if (fastSelection != null) {
+          pools = pools.stream().filter(fastSelection).toList();
+        }
         List<Target> scheduled = retainScheduled(cycle, pools);
+        selected += scheduled.size();
         if (provider == CollectionProviderEnum.LNV) {
           Set<UUID> scorePools = new HashSet<>();
           scheduled.stream()
@@ -171,6 +228,7 @@ public class FreezeCollectionTargets {
         afterPool = references.getLast().poolId();
       }
     }
+    return selected;
   }
 
   /** Applies the control's exact selection and attaches evidence used for scheduling. */
