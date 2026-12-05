@@ -156,10 +156,36 @@ public class CollectionCycleAccess {
   /** Fences the current runtime before acquiring the competition season, when present. */
   private ControlScope lockRuntimeAndSeason(UUID id) {
     ControlScope control = requireCurrentControlScope(id);
+    lockControlSeason(control);
+    return control;
+  }
+
+  /**
+   * Exclusively locks either admitted purpose under its exact current runtime and season.
+   *
+   * @param id retained cycle
+   * @param incarnationId runtime supplied by the caller
+   * @return the locked control or validation context, including a recorded terminal outcome
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Cycle lockForInterruption(UUID id, UUID incarnationId) {
+    runtimeAccess.requireCurrent(incarnationId);
+    CycleScope scope = store.cycleScope(id);
+    if (!incarnationId.equals(scope.incarnationId())) {
+      throw CollectionConflictException.invalidContext();
+    }
+    if (scope.controlId() == null) {
+      seasons.lockCollectionState(store.sourceSeason(scope.sourceBindingId()));
+    } else {
+      lockControlSeason(store.controlScope(scope.controlId()));
+    }
+    return store.lockCycleForUpdate(id);
+  }
+
+  private void lockControlSeason(ControlScope control) {
     if (control.seasonId() != null) {
       seasons.lockCollectionState(control.seasonId());
     }
-    return control;
   }
 
   private ControlScope requireCurrentControlScope(UUID id) {

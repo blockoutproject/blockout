@@ -2,6 +2,7 @@ package com.blockout.backend.collection.application.model;
 
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
@@ -119,6 +120,7 @@ public final class CollectionState {
       CollectionCycleStateEnum state,
       Instant startedAt,
       Instant completedAt,
+      CollectionInterruptionReasonEnum interruptionReason,
       long revision,
       UUID requestId,
       Candidate candidate) {}

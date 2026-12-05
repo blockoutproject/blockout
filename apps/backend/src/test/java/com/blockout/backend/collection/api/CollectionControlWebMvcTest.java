@@ -101,6 +101,7 @@ class CollectionControlWebMvcTest {
             CollectionCycleStateEnum.RUNNING,
             Instant.parse("2026-10-25T12:00:00Z"),
             null,
+            null,
             0,
             null,
             null);
