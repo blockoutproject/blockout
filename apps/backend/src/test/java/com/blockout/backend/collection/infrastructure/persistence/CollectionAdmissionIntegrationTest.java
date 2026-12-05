@@ -2,6 +2,7 @@ package com.blockout.backend.collection.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -492,33 +493,9 @@ class CollectionAdmissionIntegrationTest {
   @DisplayName("Off-cadence LNV standings are available only for pools with an admitted score read")
   void selectsStandingsForAdmittedScoreRead(boolean calendarDue, boolean detailDue, int expected) {
     // Given
-    sql.update("UPDATE collection_control SET family='LNV' WHERE id=?", CONTROL);
-    sql.update(
-        "UPDATE collection_source_binding SET provider='LNV', organizer_reference='LM', accepted_url='https://lnv.example.invalid/source' WHERE id=?",
-        SOURCE);
-    sql.update(
-        "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Synthetic division',TRUE,'#112233')",
-        DIVISION);
-    UUID pool =
-        identities
-            .createPool(
-                new PoolKey(CollectionProviderEnum.LNV, season, "LM", "LM", null, "7", "A"),
-                "LM",
-                "Synthetic group",
-                new SportingClassification(DIVISION, SportFormatEnum._6X6, SportGenderEnum.MALE))
-            .id();
-    UUID match =
-        identities
-            .identifyMatch(
-                pool,
-                "M1",
-                new TeamCandidate("H", "Home", null, null),
-                new TeamCandidate("A", "Away", null, null))
-            .id();
-    sql.update(
-        "UPDATE sporting_pool SET setting_division_id=?, setting_format='_6X6', setting_gender='MALE', calendar_url='https://lnv.example.invalid/calendar', standings_url='https://lnv.example.invalid/standings' WHERE id=?",
-        DIVISION,
-        pool);
+    prepareLnvSource();
+    UUID pool = qualifiedLnvPool("A");
+    UUID match = lnvMatch(pool);
     sql.update(
         "UPDATE sporting_match SET detail_url='https://lnv.example.invalid/match' WHERE id=?",
         match);
@@ -555,6 +532,148 @@ class CollectionAdmissionIntegrationTest {
         scope,
         stage.name(),
         Timestamp.from(NOW));
+  }
+
+  @Test
+  @DisplayName("Freezes ordered due LNV details across bounded acquisition pages")
+  void freezesLnvDetailsAcrossAcquisitionPages() {
+    // Given
+    prepareLnvSource();
+    UUID firstPool = qualifiedLnvPool("A");
+    UUID fastPool = qualifiedLnvPool("B");
+    UUID offCadencePool = qualifiedLnvPool("C");
+    UUID seedMatch = lnvMatch(firstPool);
+    UUID firstMatch = UUID.fromString("00000000-0000-4000-8000-000000002606");
+    UUID fastMatch = UUID.fromString("00000000-0000-4000-8000-000000002607");
+    UUID sameSlotMatch = UUID.fromString("00000000-0000-4000-8000-000000002608");
+    Instant admittedAt = NOW.plusSeconds(300);
+    Instant fastStart = admittedAt.plusSeconds(3600);
+    Mockito.when(clock.instant()).thenReturn(admittedAt);
+    sql.update(
+        """
+        INSERT INTO sporting_match(id, pool_id, reference, home_team_id, away_team_id, detail_url)
+        SELECT ('00000000-0000-4000-8000-' || lpad((2000 + n)::text, 12, '0'))::uuid,
+               CASE n % 3 WHEN 0 THEN seed.pool_id WHEN 1 THEN ? ELSE ? END,
+               'D' || n, seed.home_team_id, seed.away_team_id, 'https://lnv.example.invalid/match/' || n
+        FROM sporting_match seed CROSS JOIN generate_series(1, 609) n
+        WHERE seed.id = ?
+        """,
+        fastPool, offCadencePool, seedMatch);
+    sql.update(
+        "UPDATE sporting_match SET reliable_start = ? WHERE id IN (?, ?)",
+        Timestamp.from(fastStart),
+        fastMatch,
+        sameSlotMatch);
+    sql.update(
+        """
+        INSERT INTO collection_result(control_id, scope_id, stage, phase, last_attempt_at,
+                                      last_success_at, cycle_order, read_ordinal, outcome)
+        SELECT ?, id, 'DETAILS', 'ACQUISITION',
+               CASE WHEN id = ? THEN CAST(? AS timestamptz) ELSE ? END, ?, 1, 1, 'SUCCESS'
+        FROM sporting_match WHERE detail_url IS NOT NULL AND id <> ?
+        """,
+        CONTROL,
+        sameSlotMatch,
+        Timestamp.from(admittedAt),
+        Timestamp.from(NOW),
+        Timestamp.from(NOW),
+        firstMatch);
+    sql.update(
+        """
+        INSERT INTO collection_result(control_id, scope_id, stage, phase, last_attempt_at,
+                                      cycle_order, read_ordinal, outcome)
+        SELECT ?, p.id, stage, 'ACQUISITION', ?, 1, 1, 'SUCCESS'
+        FROM sporting_pool p CROSS JOIN (VALUES ('CALENDAR'), ('STANDINGS')) cadence(stage)
+        """,
+        CONTROL,
+        Timestamp.from(admittedAt));
+    previousAttempt(SOURCE, CollectionStageEnum.DISCOVERY);
+
+    // When
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    sql.update(
+        "UPDATE sporting_match SET detail_url = NULL, reliable_start = NULL WHERE id = ?",
+        fastMatch);
+    CollectionState.TargetPage page = collectionWork.targets(CYCLE, 0, 50);
+
+    // Then
+    assertThat(page.hasNext()).isFalse();
+    assertThat(page.items())
+        .extracting(CollectionState.ServedTarget::target)
+        .allSatisfy(
+            target -> {
+              assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.DETAILS);
+              assertThat(target.matchId()).isEqualTo(target.scopeId());
+              assertThat(target.sourceBindingId()).isEqualTo(SOURCE);
+              assertThat(target.divisionId()).isEqualTo(DIVISION);
+            })
+        .extracting(
+            CollectionState.Target::scopeId,
+            CollectionState.Target::poolId,
+            CollectionState.Target::nativeMatchReference,
+            CollectionState.Target::url,
+            CollectionState.Target::lastAttemptAt,
+            CollectionState.Target::lastSuccessAt,
+            CollectionState.Target::fastWindowEndsAt)
+        .containsExactly(
+            tuple(
+                firstMatch,
+                firstPool,
+                "D606",
+                "https://lnv.example.invalid/match/606",
+                null,
+                null,
+                null),
+            tuple(
+                fastMatch,
+                fastPool,
+                "D607",
+                "https://lnv.example.invalid/match/607",
+                NOW,
+                NOW,
+                fastStart.plusSeconds(14400)));
+    assertThat(page.afterFinalScoreStandings())
+        .extracting(CollectionState.ServedTarget::target)
+        .allSatisfy(
+            target -> assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.STANDINGS))
+        .extracting(CollectionState.Target::poolId)
+        .containsExactlyInAnyOrder(firstPool, fastPool);
+  }
+
+  private void prepareLnvSource() {
+    sql.update("UPDATE collection_control SET family='LNV' WHERE id=?", CONTROL);
+    sql.update(
+        "UPDATE collection_source_binding SET provider='LNV', organizer_reference='LM', accepted_url='https://lnv.example.invalid/source' WHERE id=?",
+        SOURCE);
+    sql.update(
+        "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Synthetic division',TRUE,'#112233')",
+        DIVISION);
+  }
+
+  private UUID qualifiedLnvPool(String group) {
+    UUID pool =
+        identities
+            .createPool(
+                new PoolKey(CollectionProviderEnum.LNV, season, "LM", "LM", null, "7", group),
+                "LM",
+                "Synthetic group",
+                new SportingClassification(DIVISION, SportFormatEnum._6X6, SportGenderEnum.MALE))
+            .id();
+    sql.update(
+        "UPDATE sporting_pool SET setting_division_id=?, setting_format='_6X6', setting_gender='MALE', calendar_url='https://lnv.example.invalid/calendar', standings_url='https://lnv.example.invalid/standings' WHERE id=?",
+        DIVISION,
+        pool);
+    return pool;
+  }
+
+  private UUID lnvMatch(UUID pool) {
+    return identities
+        .identifyMatch(
+            pool,
+            "M1",
+            new TeamCandidate("H", "Home", null, null),
+            new TeamCandidate("A", "Away", null, null))
+        .id();
   }
 
   @Test
@@ -742,7 +861,7 @@ class CollectionAdmissionIntegrationTest {
       long statements = statistics.getPrepareStatementCount() - before;
 
       // Then
-      assertThat(statements).isLessThanOrEqualTo(targets.size());
+      assertThat(statements).isOne();
       assertThat(collectionWork.targets(CYCLE, 0, 50).items())
           .filteredOn(item -> item.target().kind() == CollectionTargetKindEnum.CALENDAR)
           .extracting(item -> item.target().scopeId())
