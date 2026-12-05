@@ -265,6 +265,10 @@ public class FreezeCollectionTargets {
             || target.kind() == CollectionTargetKindEnum.STANDINGS)) {
       // The qualified calendar and standings URI is the shared resource key, including for rounds.
       phase = Math.floorMod(target.url().hashCode(), opportunities);
+    } else if (target.provider() == CollectionProviderEnum.LNV
+        && target.kind() == CollectionTargetKindEnum.DETAILS
+        && target.fastWindowEndsAt() == null) {
+      phase = Math.floorMod(target.scopeId().hashCode(), opportunities);
     }
     long opportunity = Math.floorDiv(now.getEpochSecond(), opportunitySeconds);
     long lastAttempt = Math.floorDiv(target.lastAttemptAt().getEpochSecond(), opportunitySeconds);
