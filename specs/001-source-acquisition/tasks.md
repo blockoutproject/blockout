@@ -8,7 +8,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Prerequisites**: Current accepted owning artifacts, [constitution](../../.specify/memory/constitution.md) and [agent guidance](../../AGENTS.md), including the F13 native UI foundation. Provider access, reconstruction and production operations require their actual prerequisites and authorization.
 
-**Tests**: The specification explicitly requests A01–A45 and SC-001–009 qualification. Write automated tests before the implementation they protect and observe meaningful failures. Use sanitized or synthetic fixtures, identifying which cases are observed versus synthetic; never put personal provider payloads in Git. Prepare manual/native/provider cases before execution, which requires actual prerequisites and its own authorization. Documentary checks and samples do not establish full source coverage or reconstruction readiness.
+**Tests**: The specification explicitly requests A01–A46 and SC-001–009 qualification. Write automated tests before the implementation they protect and observe meaningful failures. Use sanitized or synthetic fixtures, identifying which cases are observed versus synthetic; never put personal provider payloads in Git. Prepare manual/native/provider cases before execution, which requires actual prerequisites and its own authorization. Documentary checks and samples do not establish full source coverage or reconstruction readiness.
 
 **Organization**: Setup/foundation precede US1, US2, US3 and US5 (P1), then US4, US6 and US7 (P2), preserving the specification's story IDs. Controlled inputs allow local development; integrated acceptance waits for the named real owners.
 
@@ -142,9 +142,15 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Goal**: Use native bounded scheduling and current operator intent, preserving skip-on-overrun, independent pauses, exact terminal closure and honest outcomes.
 
-**Scope**: A23–A28, A37, A40, A43–A45; FR-007/030–039/050–055; SC-004/005/009.
+**Scope**: A23–A28, A37, A40, A43–A46; FR-007/030–039/050–056; SC-004/005/009.
 
 **Independent Test**: A controllable clock proves cadence without catch-up; pending requests differ from RUNNING, pause cancels only unstarted intent and drains admitted work, and current grants/typed closure prevent unauthorized effects. Refresh remains read-only.
+
+### Explicit cycle interruption
+
+- [x] T246 [US5] Define the additive terminal interruption operation in `contracts/http/ingestion/collection/paths.yaml` and `contracts/http/ingestion/collection/schemas.yaml`. Compile the generated server and collector interfaces and verify validation, authentication and response shape through `apps/backend/src/test/java/com/blockout/backend/collection/api/` (FR-056).
+- [x] T247 [US5] After T246, persist [Cycle.completedAt and Cycle.interruptionReason](data-model.md#collector-runtime-and-cycle) under the existing runtime, season and cycle ordering in `apps/backend/src/main/java/com/blockout/backend/collection/` and `apps/backend/src/main/resources/db/changelog/`. Preserve completion/replacement behavior and cover exact repetition, late writes, ordinary/manual/initial eligibility, coverage and historical candidate validation with real PostgreSQL suites under `apps/backend/src/test/java/com/blockout/backend/collection/`, including `CollectionInterruptionIntegrationTest` (A46, FR-056, SC-005).
+- [x] T248 [US5] After T247, run the [explicit interruption cases](quickstart.md#explicit-cycle-interruption) and applicable generated-contract/backend/collector checks in `README.md`. Record the two delivery review passes and executed limits on the pull request (A46, SC-005).
 
 ### Tests for User Story 5
 
@@ -152,6 +158,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T042 [P] [US5] Write failing PostgreSQL/MVC command cases in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionControlIntegrationTest.java` and `apps/backend/src/test/java/com/blockout/backend/collection/api/CollectionControlWebMvcTest.java`. Cover one pending request, repeated pending/running response, activity checks before duplicate return, pause cancellation/drain, resume without replay, independent scopes, current grant withdrawal and admission/closure races. Exact canonical label and current authorization/eligibility are mandatory; closed seasons reject every new operation while an already RUNNING cycle may finish once.
 - [x] T043 [P] [US5] Write failing native operator tests in `apps/mobile/src/features/collection/__tests__/collection-dashboard.test.tsx` and `close-season.test.tsx`: desired activity, pending/running, attempts/success/partial/unconfirmed states, season/provider versus two seasonless controls, unavailable diagnostics, read-only refresh and preserved input/selection. Cover the exact A25/A27 season/provider messages once on the applicable write acknowledgements, including pending 202 versus existing cycle 200 and no green confirmation on reads, seasonless controls or errors. Cover current business refusals and failed/lost responses with retained input, ordinary feedback and explicit manual retry, exact typed closure on an ordinary screen and cancel/back without effects, closed read-only navigation, current permissions and old-session rejection; no automatic mutation retry or classification shortcut. Cover landing seasons success → final full-read failure → card-only body with header/Back → explicit active seasons-only Retry → restored menu, retaining authorized cache without visible Competitions/Clubs content or competing pull. Cover direct pause/resume, result-only failure with Pause available and result Retry sending only its GET, a current technical read failure after a refusal without restored data/commands, and accepted ACK followed by failed GET; closure read failure hides its whole editor while preserving typed input.
 - [x] T044 [P] [US5] Prepare isolated failure-order cases in `specs/001-source-acquisition/quickstart.md` for lost admission, sporting-write, completion and validation responses before/after commit. Distinguish backend RUNNING from committed terminal state, no confirmation/replay protocol, safe diagnostics and replacement during held SQL work. T050 owns full integrated qualification.
+
+- [x] T243 [US5] Reproduce A26 in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java`. Read the original target page through the backend against isolated PostgreSQL while a different family's admission transaction holds the same season lock. Exercise closure, terminal and superseded cycles, and concurrent writes that affect target readability.
 
 ### Implementation and qualification for User Story 5
 
@@ -169,6 +177,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [ ] T238 [US5] After T237, qualify the preparing, active and closed season states, native sheet dismissal and selection, and both confirmations through `specs/001-source-acquisition/quickstart.md#sources-and-season-activation` on iOS and Android.
 - [x] T090 [US5] Remove manual editing-revision inputs and stale-editor branches from `contracts/http/mobile/collection/`, `apps/backend/src/main/java/com/blockout/backend/collection/`, the operator reconstruction commands and `apps/mobile/src/features/collection/`. Regenerate affected consumers together. Qualify current-state pause/resume/manual requests, typed closure and controlled historical preparation with existing owner suites and representative compatible native routes. Retain current grants, eligibility, source locks, exact confirmation, candidate matching, collector admission/runtime/order and closed-season refusals; an older valid manual command needs no Relire. Preserve mounted drafts/files/target after failed or lost responses and accepted ACK after failed read. Follow `quickstart.md#contract-and-native-validation`; unrelated qualification tasks retain their scope.
 - [x] T093 [US5] Compose the FFVB and LNV Suivi/Sources entry and Suivi summary in `apps/mobile/src/features/collection/` and the Collection routes. Use the shared provider/season PageHeader. Reuse the scoped control list for selected control status and command acknowledgment, and read whole-control result totals and their feedback independently. Give confirmed-empty Suivi the shared reload of that same controls query and use its common Retry card after failure (A37, FR-039). Retain seasonless Club sheets and Geocoding, independently authorized commands and the existing A25/A27 ActionFeedback acknowledgment behavior. Verify the changed read and write scopes in the existing Collection tests.
+
+- [x] T244 [US5] After T243 reproduces the block, decouple target reads from the season lock in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/CollectionCycleAccess.java` and `ReadCollectionWork.java`. Retain the shared runtime and exact-cycle locks, running control validation, frozen target selection and current locality projection. Re-run T243 and verify the ingestion contract.
 
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 
@@ -313,6 +323,7 @@ US3 adapter → T019 provider composition
 T021 catalogue and activation + T093/T094 provider shell and Bilan → US1 mobile (T016, T022)
 Actual F02 + T019 → US1 T023; actual F02 transactions → US2 T032
 US1/US2 → US5 T041–T049 → actual PostgreSQL/native owners → T050/T051
+US5 control and terminal boundaries + US7 coverage → T246 → T247 → T248
 US5 scheduling + F02 current locality → US4 T052–T057 → authorized provider proof T058
 Current scoped results + F13 observability → US6 T059–T063
 US1/US2/US5 + actual F07 → US7 T064–T068 → authorized isolated F14 rehearsal T069

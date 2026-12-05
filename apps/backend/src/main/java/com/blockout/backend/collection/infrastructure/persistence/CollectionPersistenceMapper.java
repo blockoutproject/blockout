@@ -18,7 +18,7 @@ import org.mapstruct.MappingTarget;
 import org.mapstruct.Named;
 import org.mapstruct.ValueMapping;
 
-/** Mechanical persistence projections; interrupted state derives from the current runtime only. */
+/** Mechanical persistence projections, including explicit and runtime-derived interruption. */
 @Mapper(config = MappingConfiguration.class, uses = UriMapping.class)
 interface CollectionPersistenceMapper {
   /**
@@ -151,14 +151,17 @@ interface CollectionPersistenceMapper {
   }
 
   /**
-   * Derives interruption while preserving accepted completion.
+   * Resolves the terminal outcome before comparing the current runtime.
    *
    * @param source retained context
    * @param current current startup
-   * @return accepted completion survives replacement; unfinished old work is interrupted
+   * @return recorded terminal outcome, or interruption for unfinished old work
    */
   @Named("cycleState")
   default CollectionCycleStateEnum state(CollectionCycleEntity source, @Context UUID current) {
+    if (source.getInterruptionReason() != null) {
+      return CollectionCycleStateEnum.INTERRUPTED;
+    }
     if (source.getCompletedAt() != null) {
       return CollectionCycleStateEnum.COMPLETED;
     }

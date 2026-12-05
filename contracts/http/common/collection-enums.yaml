@@ -43,7 +43,7 @@ SourceValidationStateEnum:
 CollectionCycleStateEnum:
   title: CollectionCycleStateEnum
   type: string
-  description: Execution state; an obsolete incarnation interrupts unfinished work.
+  description: Execution state; explicit interruption or an obsolete incarnation ends unfinished work.
   enum:
     - running
     - completed

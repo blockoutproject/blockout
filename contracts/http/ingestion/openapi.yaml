@@ -35,6 +35,8 @@ paths:
     $ref: ./collection/paths.yaml#/Results
   /ingestion/collection-cycles/{cycleId}/completion:
     $ref: ./collection/paths.yaml#/Completion
+  /ingestion/collection-cycles/{cycleId}/interruption:
+    $ref: ./collection/paths.yaml#/Interruption
   /ingestion/source-bindings/{sourceBindingId}/validation:
     $ref: ./collection/paths.yaml#/Validation
   /ingestion/season-source-observations:
