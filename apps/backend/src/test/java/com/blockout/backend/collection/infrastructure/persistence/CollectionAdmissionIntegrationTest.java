@@ -486,9 +486,9 @@ class CollectionAdmissionIntegrationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  @DisplayName("A follow-up still owns the control when the primary passage ends first")
-  void preservesFastFfvbAfterPrimaryEnds(boolean interrupted) {
+  @CsvSource({"false,false", "true,false", "false,true"})
+  @DisplayName("A follow-up owns the control while running and its interruption remains visible")
+  void preservesFastFfvbAfterPrimaryEnds(boolean interrupted, boolean fastInterrupted) {
     MixedFfvb mixed = mixedFfvb();
     UUID fastCycle = UUID.randomUUID();
     admitFfvb(fastCycle);
@@ -513,13 +513,21 @@ class CollectionAdmissionIntegrationTest {
 
     recordObserved(fastCycle, mixed.fast(), CollectionStageEnum.CALENDAR, 1, observedAt);
     recordObserved(fastCycle, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 1, observedAt);
-    results.complete(fastCycle, observedAt.plusSeconds(2));
+    if (fastInterrupted) {
+      interruption.interrupt(
+          fastCycle,
+          STARTUP,
+          observedAt.plusSeconds(2),
+          CollectionInterruptionReasonEnum.EXECUTION_FAILED);
+    } else {
+      results.complete(fastCycle, observedAt.plusSeconds(2));
+    }
     assertThat(activeFfvbCycles(STARTUP)).isEmpty();
-    CollectionState.Cycle primary = configuration.control(operator, CONTROL).cycle();
-    assertThat(primary.id()).isEqualTo(CYCLE);
-    assertThat(primary.state())
+    CollectionState.Cycle shown = configuration.control(operator, CONTROL).cycle();
+    assertThat(shown.id()).isEqualTo(fastInterrupted ? fastCycle : CYCLE);
+    assertThat(shown.state())
         .isEqualTo(
-            interrupted
+            interrupted || fastInterrupted
                 ? CollectionCycleStateEnum.INTERRUPTED
                 : CollectionCycleStateEnum.COMPLETED);
     assertThat(lastWholePassSuccess())

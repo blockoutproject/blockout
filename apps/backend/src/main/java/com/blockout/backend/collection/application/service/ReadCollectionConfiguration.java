@@ -108,7 +108,9 @@ public class ReadCollectionConfiguration {
     if (control.currentFastCycleId() != null
         && (primary == null || primary.state() != CollectionCycleStateEnum.RUNNING)) {
       Cycle fast = lookup.apply(control.currentFastCycleId());
-      if (fast != null && fast.state() == CollectionCycleStateEnum.RUNNING) {
+      if (fast != null
+          && (fast.state() == CollectionCycleStateEnum.RUNNING
+              || fast.state() == CollectionCycleStateEnum.INTERRUPTED)) {
         return new ControlView(control, fast);
       }
     }

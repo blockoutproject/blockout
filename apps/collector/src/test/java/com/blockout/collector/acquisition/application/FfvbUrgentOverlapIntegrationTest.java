@@ -76,6 +76,8 @@ class FfvbUrgentOverlapIntegrationTest {
   private final CountDownLatch releaseRoutine = new CountDownLatch(1);
   private final AtomicBoolean scorePublished = new AtomicBoolean();
   private final AtomicInteger catalogueReads = new AtomicInteger();
+  private final AtomicInteger fastReads = new AtomicInteger();
+  private final AtomicInteger routineReads = new AtomicInteger();
   private final AtomicInteger fastExports = new AtomicInteger();
   private final AtomicInteger routineExports = new AtomicInteger();
   private String html;
@@ -203,6 +205,8 @@ class FfvbUrgentOverlapIntegrationTest {
         await().atMost(WAIT).until(() -> Objects.equals(homeSets(runtime, ROUTINE_POOL), 3));
         await().atMost(WAIT).until(() -> calls.getActiveCount() == 0);
         assertThat(catalogueReads).hasValue(1);
+        assertThat(fastReads).hasValue(2);
+        assertThat(routineReads).hasValue(1);
         assertThat(routineExports).hasValue(1);
         assertThat(acceptedBeforeRelease)
             .as("The next competition tick accepts the urgent score while routine is held")
@@ -327,10 +331,14 @@ class FfvbUrgentOverlapIntegrationTest {
         return;
       }
       boolean fast = path.startsWith("/fast/");
+      if (!fast && !path.startsWith("/routine/")) {
+        throw new IOException("Unexpected synthetic publication request");
+      }
       String pool = fast ? "FAST" : "ROUT";
       ZonedDateTime matchStart = fast ? kickoff : kickoff.plusDays(2);
       String time = matchStart.format(LOCAL_TIME);
       if ("GET".equals(exchange.getRequestMethod())) {
+        (fast ? fastReads : routineReads).incrementAndGet();
         if (!fast) {
           routineHeld.countDown();
           try {

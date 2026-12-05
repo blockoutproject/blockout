@@ -173,14 +173,13 @@ public class FreezeCollectionTargets {
           break;
         }
         List<Target> pools =
-            withAttempts(
-                control,
-                references.stream()
-                    .map(reference -> mapper.toTarget(reference, source, season))
-                    .toList());
+            references.stream()
+                .map(reference -> mapper.toTarget(reference, source, season))
+                .toList();
         if (fastSelection != null) {
           pools = pools.stream().filter(fastSelection).toList();
         }
+        pools = withAttempts(control, pools);
         List<Target> scheduled = retainScheduled(cycle, pools);
         selected += scheduled.size();
         if (provider == CollectionProviderEnum.LNV) {
