@@ -58,8 +58,10 @@ public class InterruptCollectionCycle {
           || source.locked()) {
         throw CollectionConflictException.invalidContext();
       }
-      sourceChanges.save(
-          source.toBuilder().validationState(SourceValidationStateEnum.UNVALIDATED).build());
+      if (source.revision() < CollectionRevision.MAX_SAFE_INTEGER) {
+        sourceChanges.save(
+            source.toBuilder().validationState(SourceValidationStateEnum.UNVALIDATED).build());
+      }
     }
     return store.interrupt(cycle, endedAt, reason);
   }

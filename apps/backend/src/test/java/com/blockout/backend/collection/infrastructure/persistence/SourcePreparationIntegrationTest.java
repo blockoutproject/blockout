@@ -534,6 +534,29 @@ class SourcePreparationIntegrationTest {
   }
 
   @Test
+  @DisplayName("A validation at the revision ceiling can still record its interruption")
+  void interruptsValidationAtRevisionCeiling() {
+    // Given
+    long revision = 9_007_199_254_740_991L;
+    preparation.requestValidation(ACCOUNT, SOURCE);
+    sql.update("UPDATE collection_source_binding SET revision=? WHERE id=?", revision, SOURCE);
+    cycles.admit(new StartCycle(CYCLE, STARTUP, null, SOURCE, revision, null));
+
+    // When
+    Cycle terminal =
+        interruption.interrupt(
+            CYCLE, STARTUP, NOW.plusSeconds(1), CollectionInterruptionReasonEnum.EXECUTION_FAILED);
+
+    // Then
+    assertThat(collectionWork.get(CYCLE)).isEqualTo(terminal);
+    assertThat(terminal.state()).isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
+    assertThat(store.source(SOURCE).orElseThrow().revision()).isEqualTo(revision);
+    assertThat(configurationReads.source(ACCOUNT, SOURCE).validationState())
+        .isEqualTo(SourceValidationStateEnum.UNVALIDATED);
+    assertThat(collectionWork.work(STARTUP).validations()).isEmpty();
+  }
+
+  @Test
   @DisplayName("A source read remains available when renewal removes its loaded cycle")
   void readsSourceAfterCycleReplacement() {
     // Given
