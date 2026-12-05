@@ -6,6 +6,7 @@ import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -17,6 +18,9 @@ class CollectionCadenceTest {
   private static final String FFVB_CALENDAR =
       "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027"
           + "&codent=ABCD&poule=001&calend=COMPLET";
+
+  private static final UUID LNV_MATCH_AT_HOUR =
+      UUID.fromString("00000000-0000-4000-8000-000000000004");
 
   @Test
   @DisplayName(
@@ -93,6 +97,7 @@ class CollectionCadenceTest {
         Target.builder()
             .kind(kind)
             .provider(CollectionProviderEnum.LNV)
+            .scopeId(LNV_MATCH_AT_HOUR)
             .lastAttemptAt(tick.plusSeconds(1))
             .fastWindowEndsAt(fast ? tick.plusSeconds(14400) : null)
             .build();
@@ -117,7 +122,13 @@ class CollectionCadenceTest {
   void skipsMissedSlowOpportunity(
       CollectionTargetKindEnum kind, String observedAt, String nextScheduledAt) {
     // Given
-    Target target = Target.builder().kind(kind).lastAttemptAt(Instant.parse(observedAt)).build();
+    Target target =
+        Target.builder()
+            .kind(kind)
+            .provider(CollectionProviderEnum.LNV)
+            .scopeId(LNV_MATCH_AT_HOUR)
+            .lastAttemptAt(Instant.parse(observedAt))
+            .build();
 
     // When
     boolean delayedPoll =
