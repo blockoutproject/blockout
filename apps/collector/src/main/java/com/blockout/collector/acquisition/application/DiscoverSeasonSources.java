@@ -256,6 +256,7 @@ public class DiscoverSeasonSources {
     ArrayDeque<URI> pending = new ArrayDeque<>(List.of(root));
     Set<URI> visited = new LinkedHashSet<>();
     List<SportingObservation.Pool> pools = new ArrayList<>();
+    int navigationReads = 0;
     boolean recognized = false;
     RuntimeException firstFailure = null;
     Instant observedAt = clock.instant();
@@ -264,7 +265,7 @@ public class DiscoverSeasonSources {
       if (!visited.add(url)) {
         continue;
       }
-      if (visited.size() > 512) {
+      if (++navigationReads > 512) {
         throw new FfvbAcquisitionException("FFVB discovery exceeds bounded navigation");
       }
       lifecycle.requireActive();
@@ -287,6 +288,9 @@ public class DiscoverSeasonSources {
           }
           pools.addAll(found.pools());
           pending.addAll(ffvb.roundLinks(page, season, organizer));
+          if (found.complete()) {
+            visited.add(read.url());
+          }
         } catch (FfvbAcquisitionException unsupported) {
           List<NavigationLink> links = ffvb.publishedNavigation(page);
           if (links.isEmpty()) {

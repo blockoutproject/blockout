@@ -9,6 +9,8 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -32,6 +34,7 @@ import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
+import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.tracing.Tracer;
@@ -47,6 +50,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -265,6 +269,140 @@ class CollectorSportingBoundaryIntegrationTest {
                 season))
         .containsExactlyInAnyOrder("911", "912", "913");
     verifyNoInteractions(ffvb, lnv);
+  }
+
+  @Test
+  @DisplayName("Only a complete accepted FFVB catalog stops collection through an omitted pool")
+  void preservesKnownPoolUntilCompleteFfvbOmission() {
+    URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/");
+    String roundLink =
+        "<option value='vbspo_calendrier.php?saison=2026/2027&codent=SYNTHETIC&division=YOUTH&tour=01'>Round</option>";
+    ProviderPages http = mock(ProviderPages.class);
+    when(http.page(any()))
+        .thenThrow(new UncheckedIOException(new IOException("Unavailable synthetic FFVB page")));
+    doReturn(ffvbMenu(root, "POOL", "Accepted pool", "")).when(http).page(root);
+    DiscoverSeasonSources discovery =
+        new DiscoverSeasonSources(
+            http,
+            http,
+            new FfvbDiscovery(),
+            new LnvDiscovery(),
+            backend,
+            lifecycle,
+            Clock.systemUTC());
+    FfvbAcquisition collector = mock(FfvbAcquisition.class);
+    FfvbAcquisition.Resource publication = mock(FfvbAcquisition.Resource.class);
+    when(collector.resourceUrl(any()))
+        .thenAnswer(call -> call.<CollectionBackend.Target>getArgument(0).url());
+    when(collector.read(any())).thenReturn(publication);
+    when(publication.calendar(any()))
+        .thenReturn(new ProviderObservation<>(calendar("M1", LocalDate.of(2026, 10, 24)), NOW));
+    when(publication.standings(any()))
+        .thenReturn(
+            new ProviderObservation<>(
+                new SportingObservation.Standings(
+                    StandingsPublicationStateEnum.NOT_PUBLISHED, List.of(), List.of()),
+                NOW));
+    CollectPassage passage = passage(collector, discovery);
+
+    passage.execute(admitManualCatalogue());
+    Map<String, Object> initialCatalog = retainedCatalogue();
+    assertThat(initialCatalog).containsEntry("complete", true);
+    assertThat(discoveryAcquisitionOutcome()).isEqualTo("SUCCESS");
+    assertThat(knownPool())
+        .containsEntry("catalog_eligible", true)
+        .containsEntry("source_name", "Accepted pool");
+    UUID match =
+        runtime.sql.queryForObject(
+            "SELECT id FROM sporting_match WHERE pool_id=?", UUID.class, POOL);
+    assertThat(match).isNotNull();
+
+    doReturn(ffvbMenu(root, "NEW", "New pool", roundLink)).when(http).page(root);
+    passage.execute(admitManualCatalogue());
+    assertThat(discoveryAcquisitionOutcome()).isEqualTo("PARTIAL");
+    assertThat(retainedCatalogue())
+        .containsEntry("complete", false)
+        .containsEntry("last_complete_read_at", initialCatalog.get("last_complete_read_at"));
+    assertThat(knownPool())
+        .containsEntry("catalog_eligible", true)
+        .containsEntry("source_name", "Accepted pool");
+    assertThat(
+            runtime.sql.queryForMap(
+                "SELECT catalog_eligible, setting_division_id FROM sporting_pool WHERE reference='NEW'"))
+        .containsEntry("catalog_eligible", true)
+        .containsEntry("setting_division_id", null);
+
+    doThrow(new UncheckedIOException(new IOException("Unavailable synthetic FFVB root")))
+        .when(http)
+        .page(root);
+    passage.execute(admitManualCatalogue());
+    assertThat(discoveryAcquisitionOutcome()).isEqualTo("FAILED");
+    assertThat(retainedCatalogue())
+        .containsEntry("complete", false)
+        .containsEntry("last_complete_read_at", initialCatalog.get("last_complete_read_at"));
+    assertThat(knownPool()).containsEntry("catalog_eligible", true);
+    verify(collector, times(3)).read(any());
+
+    doReturn(ffvbMenu(root, "NEW", "New pool", "")).when(http).page(root);
+    CollectorLifecycle.AdmittedCycle removal = admitManualCatalogue();
+    assertThat(backend.targets(removal.getCycle().id(), 0).items())
+        .anyMatch(
+            target ->
+                POOL.equals(target.poolId()) && target.kind() == CollectionTargetKindEnum.CALENDAR);
+    passage.execute(removal);
+    assertThat(discoveryAcquisitionOutcome()).isEqualTo("SUCCESS");
+    assertThat(retainedCatalogue()).containsEntry("complete", true);
+    assertThat(knownPool()).containsEntry("catalog_eligible", false);
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT id FROM sporting_match WHERE pool_id=?", UUID.class, POOL))
+        .isEqualTo(match);
+    verify(collector, times(3)).read(any());
+
+    CollectorLifecycle.AdmittedCycle next = admitManualCatalogue();
+    assertThat(backend.targets(next.getCycle().id(), 0).items())
+        .noneMatch(target -> POOL.equals(target.poolId()));
+    passage.execute(next);
+  }
+
+  private ProviderResponse ffvbMenu(URI root, String pool, String label, String extraOption) {
+    return providerPage(
+        root,
+        """
+        <span>PACK</span><select>
+          <option value='vbspo_calendrier.php?saison=2026/2027&codent=SYNTHETIC&coddiv=COMP&poule=%s'>%s</option>
+          %s
+        </select>
+        """
+            .formatted(pool, label, extraOption));
+  }
+
+  private CollectorLifecycle.AdmittedCycle admitManualCatalogue() {
+    UUID request = UUID.randomUUID();
+    long revision =
+        runtime.sql.queryForObject(
+            "UPDATE collection_control SET request_id=?,requested_mode='MANUAL',revision=revision+1 WHERE id=? RETURNING revision",
+            Long.class,
+            request,
+            CONTROL);
+    return lifecycle.admit(CONTROL, null, revision, request);
+  }
+
+  private Map<String, Object> retainedCatalogue() {
+    return runtime.sql.queryForMap(
+        "SELECT complete,last_complete_read_at FROM sporting_catalog WHERE source_id=?", SOURCE);
+  }
+
+  private Map<String, Object> knownPool() {
+    return runtime.sql.queryForMap(
+        "SELECT catalog_eligible,source_name FROM sporting_pool WHERE id=?", POOL);
+  }
+
+  private String discoveryAcquisitionOutcome() {
+    return runtime.sql.queryForObject(
+        "SELECT outcome FROM collection_result WHERE scope_id=? AND stage='DISCOVERY' AND phase='ACQUISITION'",
+        String.class,
+        SOURCE);
   }
 
   private void lnvCurrentEntry(
@@ -1095,6 +1233,10 @@ class CollectorSportingBoundaryIntegrationTest {
     DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
     when(discovery.catalog(any(), anyBoolean(), any(), any()))
         .thenThrow(new FfvbAcquisitionException("Synthetic unavailable discovery"));
+    return passage(provider, discovery);
+  }
+
+  private CollectPassage passage(FfvbAcquisition provider, DiscoverSeasonSources discovery) {
     return new CollectPassage(
         backend,
         sporting,
