@@ -180,6 +180,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 - [x] T244 [US5] After T243 reproduces the block, decouple target reads from the season lock in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/CollectionCycleAccess.java` and `ReadCollectionWork.java`. Retain the shared runtime and exact-cycle locks, running control validation, frozen target selection and current locality projection. Re-run T243 and verify the ingestion contract.
 
+- [x] T245 [US5] Profile sparse and dense PostgreSQL admission and bound LNV detail reads by pool and match identity in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/FreezeCollectionTargets.java` and the sporting acquisition queries. Batch snapshot inserts within the admission session in `apps/backend/src/main/java/com/blockout/backend/collection/infrastructure/persistence/JpaCollectionStore.java`. Exercise first attempts, fast windows, an empty due page before retained targets, conditional standings, immutable target order and concurrent season and scope fences in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java` and `CollectionControlIntegrationTest.java`.
+
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 
 ---

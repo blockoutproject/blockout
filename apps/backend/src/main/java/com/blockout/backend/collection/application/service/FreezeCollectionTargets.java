@@ -132,24 +132,29 @@ public class FreezeCollectionTargets {
               .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
               .map(Target::poolId)
               .forEach(scorePools::add);
-          for (UUID poolId :
-              references.stream().map(AcquisitionReference::poolId).distinct().toList()) {
-            for (int detailPage = 0; ; detailPage++) {
-              List<AcquisitionReference> details =
-                  acquisitionReads.acquisitionDetails(poolId, cycle.startedAt(), detailPage);
-              if (details.isEmpty()) {
-                break;
-              }
-              List<Target> detailTargets =
-                  withAttempts(
-                      control,
-                      details.stream()
-                          .map(reference -> mapper.toTarget(reference, source, season))
-                          .toList());
-              if (!retainScheduled(cycle, detailTargets).isEmpty()) {
-                scorePools.add(poolId);
-              }
+          Set<UUID> poolIds =
+              references.stream().map(AcquisitionReference::poolId).collect(Collectors.toSet());
+          UUID afterDetailPool = null;
+          UUID afterMatch = null;
+          while (true) {
+            List<AcquisitionReference> details =
+                acquisitionReads.acquisitionDetails(
+                    poolIds, cycle.startedAt(), afterDetailPool, afterMatch);
+            if (details.isEmpty()) {
+              break;
             }
+            List<Target> detailTargets =
+                withAttempts(
+                    control,
+                    details.stream()
+                        .map(reference -> mapper.toTarget(reference, source, season))
+                        .toList());
+            retainScheduled(cycle, detailTargets).stream()
+                .map(Target::poolId)
+                .forEach(scorePools::add);
+            AcquisitionReference lastMatch = details.getLast();
+            afterDetailPool = lastMatch.poolId();
+            afterMatch = lastMatch.matchId();
           }
           if (cycle.mode() == CollectionModeEnum.PERIODIC) {
             store.addTargets(
