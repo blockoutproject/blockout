@@ -22,6 +22,7 @@ import com.blockout.backend.sporting.application.model.ObservationOutcome;
 import com.blockout.backend.sporting.application.model.SportingClassification;
 import com.blockout.backend.sporting.application.model.SportingViews;
 import com.blockout.backend.sporting.application.port.SportingStore;
+import com.blockout.backend.sporting.application.service.EstablishMatchIdentity.IdentifiedMatch;
 import com.blockout.backend.sporting.domain.MatchFacts;
 import com.blockout.backend.sporting.domain.SportingReferences;
 import java.net.URI;
@@ -105,7 +106,9 @@ public class AcceptMatchObservation {
     if (!expected.equals(state.current())) {
       return ObservationOutcome.refused(candidate.nativeMatchReference(), true);
     }
-    ObservationOrder previous = store.matchOrder(poolId, candidate.nativeMatchReference());
+    SportingViews.MatchView existing =
+        store.match(poolId, candidate.nativeMatchReference()).orElse(null);
+    ObservationOrder previous = existing == null ? null : store.matchOrder(existing.id());
     if (previous != null && expected.compareTo(previous) < 0) {
       return ObservationOutcome.refused(candidate.nativeMatchReference(), true);
     }
@@ -116,8 +119,7 @@ public class AcceptMatchObservation {
       return ObservationOutcome.refused(candidate.nativeMatchReference(), false);
     }
     if (previous != null && expected.equals(previous)) {
-      return success(
-          store.match(poolId, candidate.nativeMatchReference()).orElseThrow(), false, null, false);
+      return success(existing, false, null, false);
     }
     if (store.pool(poolId).orElseThrow().classification() == null) {
       store.correctClassification(
@@ -126,22 +128,12 @@ public class AcceptMatchObservation {
           new SportingClassification(target.divisionId(), target.format(), target.gender()));
     }
     contributionContext.lockDivisionForPool(poolId);
-    SportingViews.MatchView existing =
-        store.match(poolId, candidate.nativeMatchReference()).orElse(null);
     boolean created = existing == null;
-    boolean namesChanged = false;
-    MatchSchedule schedule = null;
-    if (existing != null) {
-      schedule = store.lockMatchSchedule(existing.id());
-      SportingViews.TeamView home = store.team(existing.homeTeamId()).orElseThrow();
-      SportingViews.TeamView away = store.team(existing.awayTeamId()).orElseThrow();
-      namesChanged =
-          !home.sourceName().equals(candidate.home().sourceName())
-              || !away.sourceName().equals(candidate.away().sourceName());
-    }
-    SportingViews.MatchView match =
+    MatchSchedule schedule = created ? null : store.lockMatchSchedule(existing.id());
+    IdentifiedMatch identity =
         identities.identifyMatch(
-            poolId, candidate.nativeMatchReference(), candidate.home(), candidate.away());
+            poolId, candidate.nativeMatchReference(), candidate.home(), candidate.away(), existing);
+    SportingViews.MatchView match = identity.match();
     if (created) {
       schedule = store.lockMatchSchedule(match.id());
     }
@@ -154,7 +146,7 @@ public class AcceptMatchObservation {
         candidate.facts(),
         created,
         admission,
-        created || namesChanged || restored || scheduleChanged);
+        created || identity.namesChanged() || restored || scheduleChanged);
   }
 
   /**
@@ -319,7 +311,7 @@ public class AcceptMatchObservation {
         store.match(observation.matchId()).orElseThrow(SportingResourceNotFoundException::new);
     ObservationOrder expected = observation.context().order(admission.cycle().cycleOrder());
     ObservationOrder current = store.calendarState(match.poolId()).current();
-    ObservationOrder previous = store.matchOrder(match.poolId(), match.reference());
+    ObservationOrder previous = store.matchOrder(match.id());
     if ((current != null && expected.compareTo(current) < 0)
         || (previous != null && expected.compareTo(previous) < 0)) {
       return ObservationOutcome.refused(match.reference(), true);

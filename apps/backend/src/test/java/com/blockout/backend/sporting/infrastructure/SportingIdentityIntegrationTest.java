@@ -108,7 +108,7 @@ class SportingIdentityIntegrationTest {
     assertThatThrownBy(
             () ->
                 identityParticipant.identifyMatch(
-                    pool.id(), "M1", ffvb("Home", "0001"), ffvb("Away", "0002")))
+                    pool.id(), "M1", ffvb("Home", "0001"), ffvb("Away", "0002"), null))
         .isInstanceOf(IllegalTransactionStateException.class);
     assertThat(sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Long.class)).isZero();
   }

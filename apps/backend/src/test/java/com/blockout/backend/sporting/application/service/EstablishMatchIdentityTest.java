@@ -24,7 +24,7 @@ class EstablishMatchIdentityTest {
     TeamCandidate away = new TeamCandidate(null, "Synthetic visitor", "0002", null);
 
     // When / Then
-    assertThatThrownBy(() -> service.identifyMatch(pool, "M1", null, away))
+    assertThatThrownBy(() -> service.identifyMatch(pool, "M1", null, away, null))
         .isInstanceOf(UnresolvedSportingIdentityException.class);
     verifyNoInteractions(store);
   }

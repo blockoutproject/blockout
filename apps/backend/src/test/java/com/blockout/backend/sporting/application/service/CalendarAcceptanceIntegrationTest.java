@@ -12,6 +12,7 @@ import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.sporting.application.exception.SportingConflictException;
 import com.blockout.backend.sporting.application.model.CalendarObservation;
@@ -38,6 +39,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -500,19 +503,24 @@ class CalendarAcceptanceIntegrationTest {
     }
   }
 
-  @Test
-  @DisplayName("A concurrent older detail cannot overwrite the newer committed observation")
-  void preservesNewerConcurrentDetail() throws Exception {
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = CollectionTargetKindEnum.class,
+      names = {"CALENDAR", "DETAILS"})
+  @DisplayName("An older match observation preserves newer detail and calendar absence")
+  void preservesNewerConcurrentDetail(CollectionTargetKindEnum olderKind) throws Exception {
     // Given
     calendars.accept(
         pool, calendar(1, List.of(candidate("M1", "Home", LocalDate.of(2026, 10, 1)))));
+    assertThat(calendars.accept(pool, calendar(2, List.of())).absenceReconciled()).isTrue();
     UUID id = sql.queryForObject("SELECT id FROM sporting_match WHERE reference='M1'", UUID.class);
+    MatchObservation.Context olderContext = context(3);
+    CalendarObservation.Match older = candidate("M1", "Home", LocalDate.of(2026, 10, 3));
+    ObservationOrder calendarOrder =
+        olderKind == CollectionTargetKindEnum.CALENDAR ? matches.begin(pool, olderContext) : null;
     MatchObservation newer =
         new MatchObservation(
-            id, context(3), candidate("M1", "Home", LocalDate.of(2026, 10, 3)).facts());
-    MatchObservation older =
-        new MatchObservation(
-            id, context(2), candidate("M1", "Home", LocalDate.of(2026, 10, 2)).facts());
+            id, context(4), candidate("M1", "Home", LocalDate.of(2026, 10, 4)).facts());
     TransactionTemplate transaction = new TransactionTemplate(transactions);
     CountDownLatch newerWritten = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
@@ -540,7 +548,9 @@ class CalendarAcceptanceIntegrationTest {
                       status -> {
                         olderPid.complete(
                             sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                        return matches.detail(older);
+                        return calendarOrder == null
+                            ? matches.detail(new MatchObservation(id, olderContext, older.facts()))
+                            : matches.accept(pool, olderContext, calendarOrder, older);
                       }));
 
       // When
@@ -554,11 +564,21 @@ class CalendarAcceptanceIntegrationTest {
 
       // Then
       assertThat(outcome.outcome()).isEqualTo(ObservationOutcomeEnum.STALE);
-      assertThat(date("M1")).isEqualTo(LocalDate.of(2026, 10, 3));
+      assertThat(date("M1")).isEqualTo(LocalDate.of(2026, 10, 4));
       assertThat(
               sql.queryForObject(
                   "SELECT accepted_read_ordinal FROM sporting_match WHERE id=?", Long.class, id))
-          .isEqualTo(3);
+          .isEqualTo(4);
+      assertThat(
+              sql.queryForObject(
+                  "SELECT present FROM sporting_match WHERE id=?", Boolean.class, id))
+          .isFalse();
+      assertThat(
+              sql.queryForObject(
+                  "SELECT COUNT(*) FROM sporting_participation WHERE pool_id=? AND current",
+                  Integer.class,
+                  pool))
+          .isZero();
     }
   }
 
