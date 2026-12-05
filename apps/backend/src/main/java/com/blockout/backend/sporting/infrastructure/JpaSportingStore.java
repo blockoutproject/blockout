@@ -549,12 +549,14 @@ public class JpaSportingStore implements SportingStore {
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public void updateTeamSourceName(UUID id, String sourceName) {
+  public boolean updateTeamSourceName(UUID id, String sourceName) {
     TeamEntity team = teams.findById(id).orElseThrow();
-    if (!Objects.equals(team.getSourceName(), sourceName)) {
-      team.setSourceName(sourceName);
-      changes.submit(Kind.TEAM, id);
+    if (Objects.equals(team.getSourceName(), sourceName)) {
+      return false;
     }
+    team.setSourceName(sourceName);
+    changes.submit(Kind.TEAM, id);
+    return true;
   }
 
   /** {@inheritDoc} */
@@ -840,9 +842,9 @@ public class JpaSportingStore implements SportingStore {
 
   /** {@inheritDoc} */
   @Override
-  public ObservationOrder matchOrder(UUID poolId, String reference) {
+  public ObservationOrder matchOrder(UUID matchId) {
     return matches
-        .findByPoolIdAndReference(poolId, reference)
+        .findById(matchId)
         .map(match -> mapper.toOrder(match.getAcceptedCycleOrder(), match.getAcceptedReadOrdinal()))
         .orElse(null);
   }
