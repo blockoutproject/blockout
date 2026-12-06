@@ -271,9 +271,21 @@ public class JpaSportingStore implements SportingStore {
   /** {@inheritDoc} */
   @Override
   public List<AcquisitionReference> acquisitionDetails(
-      Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId) {
+      Set<UUID> poolIds,
+      Instant now,
+      UUID afterPoolId,
+      UUID afterMatchId,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough) {
     return matches
-        .acquisitionDetails(poolIds, afterPoolId, afterMatchId, PageRequest.of(0, 200))
+        .acquisitionDetails(
+            poolIds,
+            afterPoolId,
+            afterMatchId,
+            missingPointsAfter != null,
+            missingPointsAfter,
+            missingPointsThrough,
+            PageRequest.of(0, 200))
         .stream()
         .map(
             match -> {

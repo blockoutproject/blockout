@@ -79,6 +79,7 @@ class FfvbPublicationLatencyIntegrationTest {
   private static final UUID SOURCE = UUID.fromString("00000000-0000-4000-8000-000000000196");
   private static final UUID FIRST_GROUP = UUID.fromString("00000000-0000-4000-8000-000000000198");
   private static final UUID SECOND_GROUP = UUID.fromString("00000000-0000-4000-8000-000000000199");
+  private static final UUID SHARES_HELD = UUID.fromString("00000000-0000-4000-8000-000000000201");
   private static final UUID CONTROL = UUID.fromString("00000000-0000-4000-8000-000000000197");
   private static final UUID LAST_ROUTINE_POOL =
       UUID.fromString("00000000-0000-4000-8000-000000000200");
@@ -107,6 +108,7 @@ class FfvbPublicationLatencyIntegrationTest {
 
   private enum Scenario {
     BASELINE,
+    NEXT_TICK,
     DELAYED_POINTS,
     DISCOVERY_REUSE,
     OVERLAPPING_READ,
@@ -118,6 +120,11 @@ class FfvbPublicationLatencyIntegrationTest {
   void publishesIndependentResultsWhileAnotherPublicationIsHeld(boolean heldIsFast)
       throws Exception {
     runWithProvider(Scenario.BASELINE, heldIsFast);
+  }
+
+  @Test
+  void admitsNewlyEligibleGroupsInTheNextPeriodicTick() throws Exception {
+    runWithProvider(Scenario.NEXT_TICK);
   }
 
   @Test
@@ -162,7 +169,8 @@ class FfvbPublicationLatencyIntegrationTest {
   }
 
   private void runTick(URI origin, boolean heldIsFast) throws Exception {
-    boolean delayedPoints = scenario != Scenario.BASELINE;
+    boolean nextTick = scenario == Scenario.NEXT_TICK;
+    boolean delayedPoints = delayedPointsScenario();
     List<String> origins = List.of(origin.toString());
     var limits =
         new AcquisitionProperties(
@@ -182,6 +190,9 @@ class FfvbPublicationLatencyIntegrationTest {
       String shared = origin.resolve("/shared/" + CALENDAR + roundQuery).toString();
       String sharedUrl = delayedPoints ? offCadence(shared) : shared;
       seed(runtime, origin, routineUrl, sharedUrl);
+      if (nextTick) {
+        seedLateScopes(runtime);
+      }
       ProviderPages discoveryPages =
           scenario == Scenario.DISCOVERY_REUSE ? roundDiscoveryPages(http, origin) : http;
       Clock providerClock = Clock.systemUTC();
@@ -220,7 +231,7 @@ class FfvbPublicationLatencyIntegrationTest {
       factory.setReadTimeout(Duration.ofSeconds(3));
       var reads = RestClient.builder().baseUrl(runtime.baseUrl()).requestFactory(factory).build();
       var json = api.getJsonMapper();
-      for (UUID pool : LABELS.keySet()) {
+      for (UUID pool : nextTick ? List.of(ROUTINE_POOL) : LABELS.keySet()) {
         assertThat(list(reads, json, pool)).isEmpty();
       }
 
@@ -238,6 +249,50 @@ class FfvbPublicationLatencyIntegrationTest {
       }
       mark("due tick");
       tick.run();
+      if (nextTick) {
+        assertThat(routineHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(
+                runtime.sql.queryForList(
+                    """
+                    SELECT target.scope_id FROM collection_control AS control
+                    JOIN collection_target AS target ON target.cycle_id=control.current_cycle_id
+                    WHERE control.id=? AND target.kind='CALENDAR'
+                    """,
+                    UUID.class,
+                    CONTROL))
+            .containsExactly(ROUTINE_POOL);
+        runtime.sql.update(
+            "UPDATE sporting_pool SET catalog_eligible=TRUE WHERE id IN (?,?,?)",
+            FIRST_GROUP,
+            SECOND_GROUP,
+            SHARES_HELD);
+        mark("next tick");
+        tick.run();
+        await()
+            .pollInterval(Duration.ofMillis(100))
+            .atMost(WAIT)
+            .until(
+                () -> {
+                  sample(reads, json, FIRST_GROUP);
+                  sample(reads, json, SECOND_GROUP);
+                  return events.containsKey("routine released") || bothGroupsHavePoints();
+                });
+        assertThat(bothGroupsHavePoints())
+            .as(
+                "The next callback collected both newly eligible groups while A was held, requests %s",
+                requests)
+            .isTrue();
+        assertThat(
+                runtime.sql.queryForList(
+                    """
+                    SELECT target.scope_id FROM collection_control AS control
+                    JOIN collection_target AS target ON target.cycle_id=control.current_fast_cycle_id
+                    WHERE control.id=? AND target.kind='CALENDAR'
+                    """,
+                    UUID.class,
+                    CONTROL))
+            .containsExactlyInAnyOrder(FIRST_GROUP, SECOND_GROUP);
+      }
       await()
           .pollInSameThread()
           .pollInterval(Duration.ofMillis(100))
@@ -247,7 +302,9 @@ class FfvbPublicationLatencyIntegrationTest {
                 sample(reads, json, ROUTINE_POOL);
                 sample(reads, json, FIRST_GROUP);
                 sample(reads, json, SECOND_GROUP);
-                return events.containsKey("passage completed")
+                return (nextTick
+                        ? primaryCompleted(runtime)
+                        : events.containsKey("passage completed"))
                     && LABELS.values().stream()
                         .allMatch(label -> events.containsKey(label + " public sets"));
               });
@@ -322,7 +379,9 @@ class FfvbPublicationLatencyIntegrationTest {
       }
       log.info(
           "FFVB qualification held fast={}, physical exchanges={}", heldIsFast, requests.size());
-      assertThat(events.get("passage completed")).isAfter(release);
+      if (!nextTick) {
+        assertThat(events.get("passage completed")).isAfter(release);
+      }
       for (String label : List.of("group-a", "group-b")) {
         assertThat(events.get(label + " public result"))
             .as("%s public result while the independent response is held", label)
@@ -336,6 +395,23 @@ class FfvbPublicationLatencyIntegrationTest {
     } finally {
       meters.close();
     }
+  }
+
+  private boolean bothGroupsHavePoints() {
+    return events.containsKey("group-a public sets") && events.containsKey("group-b public sets");
+  }
+
+  private boolean primaryCompleted(CollectorSportingRuntime runtime) {
+    return Boolean.TRUE.equals(
+        runtime.sql.queryForObject(
+            """
+            SELECT cycle.completed_at IS NOT NULL AND cycle.interruption_reason IS NULL
+            FROM collection_control AS control
+            JOIN collection_cycle AS cycle ON cycle.id=control.current_cycle_id
+            WHERE control.id=?
+            """,
+            Boolean.class,
+            CONTROL));
   }
 
   private static ZonedDateTime reliableKickoff() {
@@ -796,7 +872,7 @@ class FfvbPublicationLatencyIntegrationTest {
                     throw new IOException("Controlled provider release timed out");
                   }
                 } else {
-                  Thread.sleep(HOLD);
+                  Thread.sleep(scenario == Scenario.NEXT_TICK ? Duration.ofSeconds(5) : HOLD);
                 }
               } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
@@ -807,7 +883,7 @@ class FfvbPublicationLatencyIntegrationTest {
             }
             case "POST /routine/" + EXPORT -> fixture("calendar.csv");
             case "GET /shared/" + CALENDAR -> {
-              if (scenario == Scenario.BASELINE) {
+              if (!delayedPointsScenario()) {
                 try {
                   if (!routineHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)) {
                     throw new IOException("Controlled ordinary request did not arrive");
@@ -827,6 +903,27 @@ class FfvbPublicationLatencyIntegrationTest {
       exchange.sendResponseHeaders(200, body.length);
       exchange.getResponseBody().write(body);
     }
+  }
+
+  private static void seedLateScopes(CollectorSportingRuntime runtime) {
+    runtime.sql.update(
+        """
+        INSERT INTO sporting_pool (
+          id, season_id, pack_id, provider, organizer_reference, competition_reference, reference,
+          source_name, division_id, format, gender, setting_division_id, setting_format,
+          setting_gender, calendar_url, catalog_eligible
+        )
+        SELECT ?, season_id, pack_id, provider, organizer_reference, competition_reference, 'HELD2',
+          'Synthetic pool on held publication', division_id, format, gender, setting_division_id,
+          setting_format, setting_gender, calendar_url, FALSE
+        FROM sporting_pool WHERE id=?
+        """,
+        SHARES_HELD,
+        ROUTINE_POOL);
+    runtime.sql.update(
+        "UPDATE sporting_pool SET catalog_eligible=FALSE WHERE id IN (?,?)",
+        FIRST_GROUP,
+        SECOND_GROUP);
   }
 
   private String catalogue() {
@@ -882,7 +979,7 @@ class FfvbPublicationLatencyIntegrationTest {
             System.getProperty("qualification.migration-password"))) {
       ScriptUtils.executeSqlScript(migration, new ClassPathResource("collector-sporting.sql"));
     }
-    if (scenario == Scenario.BASELINE) {
+    if (!delayedPointsScenario()) {
       runtime.sql.update("UPDATE sporting_season SET start_year=?, label=?", seasonYear, season);
     }
     runtime.sql.update(
@@ -920,7 +1017,7 @@ class FfvbPublicationLatencyIntegrationTest {
     String content =
         new ClassPathResource("acquisition/ffvb/" + name)
             .getContentAsString(StandardCharsets.UTF_8);
-    return scenario == Scenario.BASELINE
+    return !delayedPointsScenario()
         ? content
             .replace("2026/2027", season)
             .replace("01/10/26", kickoff.format(DateTimeFormatter.ofPattern("dd/MM/yy")))
@@ -929,6 +1026,10 @@ class FfvbPublicationLatencyIntegrationTest {
   }
 
   private String fixtureSeason() {
-    return scenario == Scenario.BASELINE ? season : "2026/2027";
+    return delayedPointsScenario() ? "2026/2027" : season;
+  }
+
+  private boolean delayedPointsScenario() {
+    return scenario != Scenario.BASELINE && scenario != Scenario.NEXT_TICK;
   }
 }

@@ -239,7 +239,7 @@ public final class CollectionState {
      * @param requestId pending explicit request, when present
      * @param requestedMode pending explicit collection mode
      * @param currentCycleId retained primary cycle, when present
-     * @param currentFastCycleId retained FFVB follow-up, when present
+     * @param currentFastCycleId retained publication follow-up, when present
      * @param lastStartedAt most recent admitted start, when known
      * @param lastAttemptAt most recent observed attempt, when known
      * @param lastSuccessAt most recent successful observation, when known
@@ -274,8 +274,12 @@ public final class CollectionState {
     }
   }
 
-  /** The frozen identity and publication of an unfinished FFVB role. */
-  public record UnfinishedFfvbTarget(UUID scopeId, CollectionTargetKindEnum kind, String url) {}
+  /** The frozen identity and publication of an unfinished calendar or catalogue role. */
+  public record UnfinishedPublicationTarget(
+      UUID scopeId, CollectionTargetKindEnum kind, String url) {}
+
+  /** The owning pool and supplier URL of a retained LNV work item. */
+  public record LnvReservation(UUID poolId, String url) {}
 
   /** Scheduling context hides obsolete running cycles without updating their persisted history. */
   public record ControlWork(

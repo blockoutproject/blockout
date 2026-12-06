@@ -96,10 +96,17 @@ public interface SportingStore {
    * @param now admission instant
    * @param afterPoolId pool identity of the last visited match, or null to start
    * @param afterMatchId last visited match identity within that pool, or null to start
+   * @param missingPointsAfter exclusive lower bound for a points-only read, or null
+   * @param missingPointsThrough inclusive upper bound for a points-only read, or null
    * @return current professional detail references
    */
   List<AcquisitionReference> acquisitionDetails(
-      Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId);
+      Set<UUID> poolIds,
+      Instant now,
+      UUID afterPoolId,
+      UUID afterMatchId,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough);
 
   /**
    * Reads seasonless identities without personal locality.

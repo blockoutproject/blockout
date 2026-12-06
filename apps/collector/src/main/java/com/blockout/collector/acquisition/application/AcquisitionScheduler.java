@@ -117,7 +117,8 @@ public class AcquisitionScheduler {
 
   private boolean eligibleForFollowUp(CollectionBackend.ControlWork control, boolean requests) {
     return !requests
-        && control.family() == CollectionFamilyEnum.FFVB
+        && (control.family() == CollectionFamilyEnum.FFVB
+            || control.family() == CollectionFamilyEnum.LNV)
         && control.seasonState() == CollectionSeasonStateEnum.ACTIVE
         && lifecycle.ownsCycle(control.runningCycleId());
   }

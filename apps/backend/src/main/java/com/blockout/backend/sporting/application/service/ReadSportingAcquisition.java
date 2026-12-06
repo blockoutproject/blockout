@@ -109,7 +109,19 @@ public class ReadSportingAcquisition {
    */
   public List<AcquisitionReference> acquisitionDetails(
       Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId) {
-    return store.acquisitionDetails(poolIds, now, afterPoolId, afterMatchId);
+    return store.acquisitionDetails(poolIds, now, afterPoolId, afterMatchId, null, null);
+  }
+
+  /** Limits a points-only pass to present matches with recent missing set points. */
+  public List<AcquisitionReference> acquisitionDetails(
+      Set<UUID> poolIds,
+      Instant now,
+      UUID afterPoolId,
+      UUID afterMatchId,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough) {
+    return store.acquisitionDetails(
+        poolIds, now, afterPoolId, afterMatchId, missingPointsAfter, missingPointsThrough);
   }
 
   /**

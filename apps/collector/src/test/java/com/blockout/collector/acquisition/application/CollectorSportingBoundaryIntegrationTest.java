@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -564,7 +565,9 @@ class CollectorSportingBoundaryIntegrationTest {
     boolean directDetail = scorePath == FinalScorePath.DIRECT_DETAIL;
     boolean detailDue = directDetail || scorePath == FinalScorePath.CALENDAR_WITH_DUE_DETAIL;
     boolean overrun = scorePath == FinalScorePath.CALENDAR_WITH_OVERRUN;
-    boolean delayedPoints = overrun || scorePath == FinalScorePath.CALENDAR_WITH_DELAYED_POINTS;
+    boolean pointsOverlap = scorePath == FinalScorePath.CALENDAR_WITH_INDEPENDENT_PASSAGE;
+    boolean delayedPoints =
+        overrun || pointsOverlap || scorePath == FinalScorePath.CALENDAR_WITH_DELAYED_POINTS;
     URI root = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
     URI phase = root.resolve("CompetitionMatches.aspx?ID=901&PID=902");
     URI table = root.resolve("CompetitionStandings.aspx?ID=901&PID=902");
@@ -575,7 +578,8 @@ class CollectorSportingBoundaryIntegrationTest {
     // Model elapsed supplier time independently of admission and completion in the live backend.
     Instant totalObservedAt =
         clock.instant().minus(Duration.ofMinutes(overrun ? 16 : 6)).truncatedTo(ChronoUnit.SECONDS);
-    Instant pointsPublishedAt = totalObservedAt.plus(Duration.ofMinutes(overrun ? 3 : 4));
+    Instant pointsPublishedAt =
+        totalObservedAt.plus(Duration.ofMinutes(overrun || pointsOverlap ? 3 : 4));
     var supplierTime = new AtomicReference<>(totalObservedAt);
     Clock observations = delayedPoints ? mock(Clock.class) : clock;
     if (delayedPoints) {
@@ -689,7 +693,7 @@ class CollectorSportingBoundaryIntegrationTest {
         });
     var routineStarted = new CountDownLatch(1);
     var releaseRoutine = new CountDownLatch(1);
-    if (overrun) {
+    if (overrun || pointsOverlap) {
       when(http.page(unchanged))
           .thenAnswer(
               request -> {
@@ -764,20 +768,99 @@ class CollectorSportingBoundaryIntegrationTest {
           .isEqualTo(totalObservedAt.toString());
       assertThat(totalOnly.has("sets")).isFalse();
 
-      supplierTime.set(clock.instant());
-      long admissions = count(HttpMethod.POST, "/ingestion/collection-cycles");
-      competitionTick.run();
-      assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles")).isEqualTo(admissions + 1);
-      verify(http, times(2)).page(changed);
-      assertLnvPoints(changedMatch);
-      competitionTick.run();
+      if (pointsOverlap) {
+        // Freeze the held detail before the other pool becomes eligible for this callback.
+        runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=FALSE WHERE id=?", POOL);
+        runtime.sql.update("UPDATE sporting_pool SET standings_url=NULL WHERE id=?", other);
+        runtime.sql.update(
+            """
+            UPDATE collection_result SET last_attempt_at=?
+            WHERE control_id=? AND scope_id IN (?,?) AND stage IN ('CALENDAR','STANDINGS')
+              AND phase='ACQUISITION'
+            """,
+            Timestamp.from(clock.instant().plus(Duration.ofMinutes(5))),
+            CONTROL,
+            POOL,
+            other);
+        runtime.sql.update(
+            "DELETE FROM collection_result WHERE control_id=? AND scope_id=? AND stage='DETAILS'",
+            CONTROL,
+            unchangedMatch);
+        var current =
+            lifecycle.work().controls().stream()
+                .filter(work -> work.id().equals(CONTROL))
+                .findFirst()
+                .orElseThrow();
+        try (var worker = Executors.newSingleThreadExecutor()) {
+          Future<?> primary =
+              worker.submit(
+                  () ->
+                      lifecycle.runCycle(
+                          CONTROL,
+                          null,
+                          current.revision(),
+                          null,
+                          owned -> {
+                            assertThat(backend.targets(owned.getCycle().id(), 0).items())
+                                .extracting(CollectionBackend.Target::scopeId)
+                                .containsExactly(unchangedMatch);
+                            passage.execute(owned);
+                          }));
+          try {
+            assertThat(routineStarted.await(15, TimeUnit.SECONDS)).isTrue();
+            runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=TRUE WHERE id=?", POOL);
+            supplierTime.set(pointsPublishedAt);
+            int exchangesWhileHeld = mockingDetails(http).getInvocations().size();
+            assertThat(Duration.between(totalObservedAt, clock.instant()))
+                .isBetween(Duration.ofMinutes(5), Duration.ofMinutes(10));
+            supplierTime.set(clock.instant());
+            competitionTick.run();
+            assertLnvPoints(changedMatch);
+            assertThat(primary.isDone()).isFalse();
+            assertThat(mockingDetails(http).getInvocations()).hasSize(exchangesWhileHeld + 1);
+            var work =
+                lifecycle.work().controls().stream()
+                    .filter(item -> item.id().equals(CONTROL))
+                    .findFirst()
+                    .orElseThrow();
+            assertThat(work.runningCycleId()).isNotNull();
+            assertThat(work.runningFastCycleId()).isNull();
+            assertThat(
+                    runtime.sql.queryForList(
+                        """
+                        SELECT target.kind || ':' || target.scope_id::text || ':' || target.points_follow_up::text
+                        FROM collection_control AS control
+                        JOIN collection_target AS target ON target.cycle_id = control.current_fast_cycle_id
+                        WHERE control.id=? ORDER BY target.kind
+                        """,
+                        String.class,
+                        CONTROL))
+                .containsExactly(
+                    "DETAILS:" + changedMatch + ":true",
+                    "STANDINGS_AFTER_FINAL_SCORE:" + POOL + ":false");
+            competitionTick.run();
+            assertThat(mockingDetails(http).getInvocations()).hasSize(exchangesWhileHeld + 1);
+          } finally {
+            releaseRoutine.countDown();
+          }
+          primary.get(20, TimeUnit.SECONDS);
+        }
+      } else {
+        supplierTime.set(clock.instant());
+        long admissions = count(HttpMethod.POST, "/ingestion/collection-cycles");
+        competitionTick.run();
+        assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles"))
+            .isEqualTo(admissions + 1);
+        assertLnvPoints(changedMatch);
+        competitionTick.run();
+      }
       verify(http, times(2)).page(changed);
       verify(http, never()).postPage(eq(changed), any(), eq(StandardCharsets.UTF_8));
     }
     assertLnvPoints(changedMatch);
     JsonNode retained = lnvPublicRead("/matches/" + unchangedMatch);
     assertThat(retained.at("/match/result/awaySets").asInt()).isEqualTo(3);
-    assertThat(retained.has("sets")).isEqualTo(overrun);
+    assertThat(retained.has("sets")).isEqualTo(overrun || pointsOverlap);
     assertThat(
             runtime.sql.queryForList(
                 "SELECT family FROM notification WHERE account_id=? AND match_id=?",
@@ -815,10 +898,11 @@ class CollectorSportingBoundaryIntegrationTest {
     assertThat(publicMatch.at("/sets/items/3/away").asInt()).isEqualTo(25);
   }
 
-  @Test
+  @ParameterizedTest(name = "The second phase becomes eligible on the next callback: {0}")
+  @ValueSource(booleans = {false, true})
   @DisplayName(
       "An admitted LNV phase publishes its score and points while other calendars can be held")
-  void publishesIndependentLnvPhaseWhileCalendarResponseIsHeld() throws Exception {
+  void publishesIndependentLnvPhaseWhileCalendarResponseIsHeld(boolean nextTick) throws Exception {
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     URI origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
     String phaseA = "/CompetitionMatches.aspx?ID=901&PID=902";
@@ -837,14 +921,16 @@ class CollectorSportingBoundaryIntegrationTest {
     runtime.sql.update(
         "UPDATE sporting_pool SET reference='905', calendar_url=?, standings_url=? WHERE id=?",
         origin.resolve(phaseB).toString(),
-        origin.resolve(tableB).toString(),
+        nextTick ? null : origin.resolve(tableB).toString(),
         other);
     UUID third = UUID.fromString("00000000-0000-4000-8000-000000000199");
-    addLnvPool(third, "907");
-    runtime.sql.update(
-        "UPDATE sporting_pool SET reference='906', calendar_url=? WHERE id=?",
-        origin.resolve(phaseC).toString(),
-        third);
+    if (!nextTick) {
+      addLnvPool(third, "907");
+      runtime.sql.update(
+          "UPDATE sporting_pool SET reference='906', calendar_url=? WHERE id=?",
+          origin.resolve(phaseC).toString(),
+          third);
+    }
     String calendar =
         "<title>Alterna VOLSTAR 2026/2027</title>"
             + new ClassPathResource("acquisition/lnv/calendar.html")
@@ -879,8 +965,11 @@ class CollectorSportingBoundaryIntegrationTest {
     UUID matchB = accepted.outcomes().getFirst().resourceId();
     // Keep the known match and its table outside their regular read opportunities.
     Instant recentAttempt = clock.instant().plus(Duration.ofMinutes(5));
-    for (CollectionStageEnum stage :
-        List.of(CollectionStageEnum.DETAILS, CollectionStageEnum.STANDINGS)) {
+    List<CollectionStageEnum> roles =
+        nextTick
+            ? List.of(CollectionStageEnum.DETAILS)
+            : List.of(CollectionStageEnum.DETAILS, CollectionStageEnum.STANDINGS);
+    for (CollectionStageEnum stage : roles) {
       backend.record(
           seed.getCycle().id(),
           new CollectionBackend.Result(
@@ -909,6 +998,9 @@ class CollectorSportingBoundaryIntegrationTest {
             3L,
             0L));
     lifecycle.complete(seed, Instant.now());
+    if (nextTick) {
+      runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=FALSE WHERE id=?", other);
+    }
 
     UUID follower = UUID.fromString("00000000-0000-4000-8000-000000000210");
     runtime.sql.update("DELETE FROM account WHERE id=?", follower);
@@ -1025,8 +1117,24 @@ class CollectorSportingBoundaryIntegrationTest {
                   (Trigger trigger) ->
                       trigger instanceof CronTrigger cron
                           && "0 */5 * * * *".equals(cron.getExpression())));
-      Instant started = clock.instant();
+      Instant primaryTick = clock.instant();
       callback.getValue().run();
+      assertThat(held.await(15, TimeUnit.SECONDS)).isTrue();
+      Instant started = nextTick ? clock.instant() : primaryTick;
+      if (nextTick) {
+        assertThat(
+                runtime.sql.queryForList(
+                    """
+                    SELECT target.scope_id FROM collection_control AS control
+                    JOIN collection_target AS target ON target.cycle_id=control.current_cycle_id
+                    WHERE control.id=? AND target.kind='CALENDAR'
+                    """,
+                    UUID.class,
+                    CONTROL))
+            .containsExactly(POOL);
+        runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=TRUE WHERE id=?", other);
+        callback.getValue().run();
+      }
       var visible = new AtomicReference<Instant>();
       Runnable observeB =
           () -> {
@@ -1036,7 +1144,6 @@ class CollectorSportingBoundaryIntegrationTest {
           };
       Instant released;
       try {
-        assertThat(held.await(15, TimeUnit.SECONDS)).isTrue();
         await().atMost(Duration.ofSeconds(6)).untilAsserted(observeB::run);
       } catch (ConditionTimeoutException pendingDetails) {
         // Release both responses so the reference run still measures every exchange.
@@ -1050,7 +1157,9 @@ class CollectorSportingBoundaryIntegrationTest {
               () -> {
                 observeB.run();
                 assertPublicLnvScore(POOL, 3, 1);
-                assertPublicLnvScore(third, 3, 1);
+                if (!nextTick) {
+                  assertPublicLnvScore(third, 3, 1);
+                }
                 assertThat(
                         runtime.sql.queryForObject(
                             """
@@ -1065,13 +1174,28 @@ class CollectorSportingBoundaryIntegrationTest {
                             CONTROL))
                     .isTrue();
               });
-      assertThat(exchanges)
-          .containsExactlyInAnyOrder(phaseA, phaseB, phaseC, detailA, detailB, detailC, tableB);
-      assertThat(
-              lnvPublicRead("/pools/" + other + "/standings")
-                  .at("/rows/0/statistics/Points")
-                  .asString())
-          .isEqualTo("7");
+      if (nextTick) {
+        assertThat(exchanges).containsExactlyInAnyOrder(phaseA, phaseB, detailA, detailB);
+        assertThat(
+                runtime.sql.queryForList(
+                    """
+                    SELECT target.scope_id FROM collection_control AS control
+                    JOIN collection_target AS target ON target.cycle_id=control.current_fast_cycle_id
+                    WHERE control.id=? AND target.kind='CALENDAR'
+                    """,
+                    UUID.class,
+                    CONTROL))
+            .containsExactly(other);
+      } else {
+        assertThat(exchanges)
+            .containsExactlyInAnyOrder(phaseA, phaseB, phaseC, detailA, detailB, detailC, tableB)
+            .containsSubsequence(phaseB, detailB, phaseC, tableB);
+        assertThat(
+                lnvPublicRead("/pools/" + other + "/standings")
+                    .at("/rows/0/statistics/Points")
+                    .asString())
+            .isEqualTo("7");
+      }
       assertThat(
               runtime.sql.queryForList(
                   "SELECT family FROM notification WHERE account_id=? AND match_id=?",
@@ -1093,7 +1217,6 @@ class CollectorSportingBoundaryIntegrationTest {
       assertThat(visible.get())
           .as("B publishes points before the held GETs are released")
           .isBefore(released);
-      assertThat(exchanges).containsSubsequence(phaseB, detailB, phaseC, tableB);
       assertThat(peak).hasValue(2);
     } finally {
       server.stop(0);
@@ -2123,6 +2246,7 @@ class CollectorSportingBoundaryIntegrationTest {
     CALENDAR_OFF_CADENCE,
     CALENDAR_WITH_DELAYED_POINTS,
     CALENDAR_WITH_DUE_DETAIL,
+    CALENDAR_WITH_INDEPENDENT_PASSAGE,
     CALENDAR_WITH_OVERRUN,
     DIRECT_DETAIL
   }

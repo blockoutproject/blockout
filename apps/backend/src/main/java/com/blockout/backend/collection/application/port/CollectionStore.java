@@ -346,9 +346,9 @@ public interface CollectionStore {
   void startControl(Control control, Cycle cycle);
 
   /**
-   * Publishes the admitted FFVB follow-up alongside the primary.
+   * Publishes the admitted publication follow-up alongside the primary.
    *
-   * @param control locked current FFVB owner
+   * @param control locked current competition owner
    * @param cycle new follow-up
    */
   void startFastControl(Control control, Cycle cycle);
@@ -387,12 +387,15 @@ public interface CollectionStore {
   CollectionState.SnapshotPage targets(UUID cycleId, int page, int size);
 
   /**
-   * Identifies primary FFVB roles that still require their publication or catalogue scope.
+   * Identifies primary calendar and catalogue roles that still require their publication or scope.
    *
-   * @param cycle running FFVB primary held by the current season and control locks
+   * @param cycle running primary under the current season and control locks
    * @return unfinished frozen roles without terminal evidence from this or a later cycle
    */
-  List<CollectionState.UnfinishedFfvbTarget> unfinishedFfvbTargets(Cycle cycle);
+  List<CollectionState.UnfinishedPublicationTarget> unfinishedPublicationTargets(Cycle cycle);
+
+  /** Reads the LNV pools and supplier URLs reserved for the lifetime of the primary passage. */
+  List<CollectionState.LnvReservation> lnvReservations(UUID cycleId);
 
   /**
    * Resolves one retained parent with the required acquisition role in a bounded query.

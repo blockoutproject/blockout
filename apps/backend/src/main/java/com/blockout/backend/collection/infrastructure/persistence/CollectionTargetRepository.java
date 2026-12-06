@@ -24,7 +24,7 @@ interface CollectionTargetRepository
    * Finds unreleased roles under the primary's season lock. Later evidence proves prior release
    * even when a follow-up overwrote only one phase before it ended.
    *
-   * @param cycleId primary FFVB cycle
+   * @param cycleId primary competition cycle
    * @param controlId its immutable control
    * @param cycleOrder its logical order
    * @return roles without any evidence that ends their work
@@ -42,13 +42,29 @@ interface CollectionTargetRepository
                   OR (r.phase = CollectionPhaseEnum.ACQUISITION
                     AND r.outcome = CollectionOutcomeEnum.FAILED)))))
       """)
-  List<UnfinishedFfvbRole> unfinishedFfvbTargets(UUID cycleId, UUID controlId, long cycleOrder);
+  List<UnfinishedPublicationRole> unfinishedPublicationTargets(
+      UUID cycleId, UUID controlId, long cycleOrder);
 
   /** Narrow projection for publication exclusion during a follow-up admission. */
-  interface UnfinishedFfvbRole {
+  interface UnfinishedPublicationRole {
     UUID getScopeId();
 
     String getKind();
+
+    String getUrl();
+  }
+
+  @Query(
+      """
+      SELECT DISTINCT t.poolId AS poolId, t.url AS url
+      FROM CollectionTargetEntity t
+      WHERE t.cycleId = :cycleId AND t.poolId IS NOT NULL
+      """)
+  List<LnvReservation> lnvReservations(UUID cycleId);
+
+  /** Exact pool and supplier URL of a scheduled or conditional LNV role. */
+  interface LnvReservation {
+    UUID getPoolId();
 
     String getUrl();
   }

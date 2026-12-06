@@ -10,7 +10,6 @@ import com.blockout.backend.collection.application.model.CollectionState.StartCy
 import com.blockout.backend.collection.application.model.CollectionWorkMapper;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
-import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.SourceValidationStateEnum;
@@ -150,7 +149,7 @@ public class AdmitCollectionCycle {
     if (overlapping
         && (mode != CollectionModeEnum.PERIODIC
             || previous.mode() != CollectionModeEnum.PERIODIC
-            || control.family() != CollectionFamilyEnum.FFVB
+            || control.competitionProvider() == null
             || season == null
             || season.collectionState() != CollectionSeasonStateEnum.ACTIVE)) {
       throw CollectionConflictException.invalidContext();
@@ -160,7 +159,7 @@ public class AdmitCollectionCycle {
     timeTargetPreparation(guards.family);
     Cycle cycle = store.createCycle(command, mode, null, clock.instant());
     if (overlapping) {
-      selection.freezeFastFfvb(cycle, control, season, previous);
+      selection.freezeFollowUp(cycle, control, season, previous);
       store.startFastControl(control, cycle);
       store.discardCycle(control.currentFastCycleId());
       return new Admission(cycle, true);

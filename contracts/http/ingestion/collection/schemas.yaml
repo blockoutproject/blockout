@@ -105,7 +105,7 @@ CollectionControlInternalResponse:
       format: uuid
     runningFastCycleId:
       type: string
-      description: Current running fast-only FFVB follow-up, absent when none.
+      description: Current running periodic publication follow-up, absent when none.
       format: uuid
     lastStartedAt:
       type: string

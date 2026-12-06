@@ -27,6 +27,9 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
    * @param poolIds bounded set of eligible LNV pools
    * @param afterPoolId pool identity of the last visited match, or null to start
    * @param afterMatchId last visited match identity within that pool, or null to start
+   * @param pointsOnly limits the page to active missing-points opportunities
+   * @param missingPointsAfter exclusive lower bound for a points-only read, or null
+   * @param missingPointsThrough inclusive upper bound for a points-only read, or null
    * @param page first page limiting the next batch
    * @return current qualified detail references in pool and match identity order
    */
@@ -34,13 +37,22 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
       """
       SELECT m FROM MatchEntity m JOIN FETCH m.pool p JOIN FETCH p.pack
       WHERE fk(m.pool) IN :poolIds AND m.detailUrl IS NOT NULL
+        AND (:pointsOnly = FALSE OR (m.present = TRUE
+          AND m.missingSetPointsSince > :missingPointsAfter
+          AND m.missingSetPointsSince <= :missingPointsThrough))
         AND (:afterPoolId IS NULL OR (
           fk(m.pool) >= :afterPoolId
           AND (fk(m.pool) > :afterPoolId OR m.id > :afterMatchId)))
       ORDER BY fk(m.pool), m.id
       """)
   List<MatchEntity> acquisitionDetails(
-      Set<UUID> poolIds, UUID afterPoolId, UUID afterMatchId, Pageable page);
+      Set<UUID> poolIds,
+      UUID afterPoolId,
+      UUID afterMatchId,
+      boolean pointsOnly,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough,
+      Pageable page);
 
   /**
    * Aggregates reliable fast windows from present matches for a bounded pool selection.
