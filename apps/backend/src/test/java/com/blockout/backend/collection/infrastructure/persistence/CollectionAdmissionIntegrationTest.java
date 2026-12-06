@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.exception.CollectionNotFoundException;
 import com.blockout.backend.collection.application.model.CollectionState;
@@ -50,6 +51,7 @@ import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.service.AcceptCalendar;
 import com.blockout.backend.sporting.application.service.AcceptCatalog;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
+import com.blockout.backend.sporting.application.service.ChangeSportingClassification;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
@@ -146,6 +148,7 @@ class CollectionAdmissionIntegrationTest {
   @Autowired private ChangeCollectionSeasons seasons;
   @Autowired private AcceptCalendar calendars;
   @Autowired private AcceptCatalog catalogs;
+  @Autowired private ChangeSportingClassification classifications;
   @Autowired private JdbcTemplate sql;
   @Autowired private MeterRegistry meters;
   @Autowired private MockMvc mvc;
@@ -520,6 +523,82 @@ class CollectionAdmissionIntegrationTest {
         .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
   }
 
+  @Test
+  @DisplayName("An open catalogue blocks its binding while an independent publication progresses")
+  void admitsIndependentFfvbPublicationDuringDiscovery() {
+    UUID otherSource = UUID.randomUUID();
+    sql.update(
+        """
+        INSERT INTO collection_source_binding(id,season_id,provider,organizer_reference,candidate_url,accepted_url,revision,validation_state,locked,launched)
+        VALUES (?,?,'FFVB','OTHER','https://www.ffvb.org/other','https://www.ffvb.org/other',0,'QUALIFIED',TRUE,TRUE)
+        """,
+        otherSource,
+        season);
+    createSyntheticDivision();
+    String sharedUrl = "https://www.ffvb.org/synthetic/shared?calend=COMPLET";
+    String alternateSharedUrl = sharedUrl.replace("COMPLET", "RECENT");
+    String independentUrl = "https://www.ffvb.org/synthetic/independent?calend=COMPLET";
+    String reclassifiedUrl = "https://www.ffvb.org/synthetic/reclassified?calend=COMPLET";
+    UUID ordinary = classifiedPool("ROUTINE", sharedUrl);
+    sql.update(
+        "UPDATE sporting_pool SET calendar_url = NULL, standings_url = ? WHERE id = ?",
+        sharedUrl,
+        ordinary);
+    UUID sameBinding = classifiedPool("SAME", "https://www.ffvb.org/synthetic/same");
+    UUID independent = classifiedPool("OTHER", "FAST", independentUrl);
+    UUID shared = classifiedPool("OTHER", "SHARED", alternateSharedUrl);
+    UUID removed = classifiedPool("OTHER", "REMOVED", "https://www.ffvb.org/synthetic/removed");
+    UUID reclassified = classifiedPool("OTHER", "RECLASSIFIED", reclassifiedUrl);
+    for (UUID pool : List.of(sameBinding, independent, shared, removed, reclassified)) {
+      reliableStart(pool, NOW.plusSeconds(3900));
+      previousAttempt(pool, CollectionStageEnum.CALENDAR);
+    }
+
+    assertThat(admitFfvb(CYCLE).created()).isTrue();
+    assertThat(targets(CYCLE))
+        .extracting(CollectionState.Target::scopeId, CollectionState.Target::kind)
+        .containsExactlyInAnyOrder(
+            tuple(SOURCE, CollectionTargetKindEnum.DISCOVERY),
+            tuple(otherSource, CollectionTargetKindEnum.DISCOVERY),
+            tuple(ordinary, CollectionTargetKindEnum.STANDINGS));
+    Instant observedAt = NOW.plusSeconds(1);
+    assertThat(
+            catalogs
+                .accept(
+                    otherSource,
+                    new CatalogObservation(
+                        new MatchObservation.Context(CYCLE, 1, observedAt, null),
+                        true,
+                        List.of(
+                            catalogPool("FAST", independentUrl),
+                            catalogPool("SHARED", alternateSharedUrl),
+                            catalogPool("RECLASSIFIED", reclassifiedUrl))))
+                .absenceReconciled())
+        .isTrue();
+    recordObserved(CYCLE, otherSource, CollectionStageEnum.DISCOVERY, 1, observedAt);
+    UUID operator = operatorWithPermission(Permission.MANAGE_SPORTING_CLASSIFICATION);
+    assertThat(classifications.setPool(operator, reclassified, null).effective()).isNull();
+
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+    UUID fastCycle = UUID.randomUUID();
+    assertThat(admitFfvb(fastCycle).created()).isTrue();
+    assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, fastCycle);
+    assertThat(targets(fastCycle))
+        .extracting(CollectionState.Target::scopeId, CollectionState.Target::kind)
+        .containsExactly(tuple(independent, CollectionTargetKindEnum.CALENDAR));
+
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 2, NOW.plusSeconds(301));
+    recordObserved(CYCLE, ordinary, CollectionStageEnum.STANDINGS, 3, NOW.plusSeconds(302));
+    assertThat(results.complete(CYCLE, NOW.plusSeconds(303)).state())
+        .isEqualTo(CollectionCycleStateEnum.COMPLETED);
+    assertThat(activeFfvbCycles(STARTUP)).containsExactly(fastCycle);
+  }
+
+  private static CatalogObservation.Pool catalogPool(String reference, String calendarUrl) {
+    return new CatalogObservation.Pool(
+        "PACK", "N2", reference, null, null, URI.create(calendarUrl), null, "Synthetic pool");
+  }
+
   @ParameterizedTest
   @CsvSource({"false,false", "true,false", "false,true"})
   @DisplayName("A follow-up owns the control while running and its interruption remains visible")
@@ -656,13 +735,18 @@ class CollectionAdmissionIntegrationTest {
   }
 
   private UUID collectionOperator() {
+    return operatorWithPermission(Permission.MANAGE_COLLECTION);
+  }
+
+  private UUID operatorWithPermission(Permission permission) {
     UUID accountId = UUID.randomUUID();
     sql.update(
         "INSERT INTO account(id, issuer, subject, username, email) VALUES (?, 'https://identity.example.invalid/', 'ffvb-operator', 'FfvbOperator', 'ffvb-operator@example.invalid')",
         accountId);
     sql.update(
-        "INSERT INTO account_permission(account_id, permission) VALUES (?, 'collection.manage')",
-        accountId);
+        "INSERT INTO account_permission(account_id, permission) VALUES (?, ?)",
+        accountId,
+        permission.getValue());
     return accountId;
   }
 
@@ -2026,8 +2110,13 @@ class CollectionAdmissionIntegrationTest {
   }
 
   private UUID classifiedPool(String poolReference, String calendarUrl) {
+    return classifiedPool("ABCCS", poolReference, calendarUrl);
+  }
+
+  private UUID classifiedPool(String organizer, String poolReference, String calendarUrl) {
     PoolKey key =
-        new PoolKey(CollectionProviderEnum.FFVB, season, "ABCCS", "N2", null, null, poolReference);
+        new PoolKey(
+            CollectionProviderEnum.FFVB, season, organizer, "N2", null, null, poolReference);
     UUID pool =
         identities
             .createPool(

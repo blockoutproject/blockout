@@ -29,6 +29,7 @@ import io.micrometer.tracing.Tracer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.sql.DriverManager;
 import java.time.Clock;
@@ -46,45 +47,59 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.awaitility.core.ConditionTimeoutException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mockito.ArgumentCaptor;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.Trigger;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.support.CronTrigger;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
 
-/** One real scheduled overlap against a packaged backend and a controlled FFVB HTTP peer. */
+/** Real scheduled overlaps against a packaged backend and a controlled FFVB HTTP peer. */
 @EnabledIfSystemProperty(named = "blockout.qualify-collector-sporting", matches = "true")
 class FfvbUrgentOverlapIntegrationTest {
   private static final UUID FAST_POOL = UUID.fromString("00000000-0000-4000-8000-000000000195");
   private static final UUID SOURCE = UUID.fromString("00000000-0000-4000-8000-000000000196");
   private static final UUID CONTROL = UUID.fromString("00000000-0000-4000-8000-000000000197");
   private static final UUID ROUTINE_POOL = UUID.fromString("00000000-0000-4000-8000-000000000198");
+  private static final UUID HELD_SOURCE = UUID.fromString("00000000-0000-4000-8000-000000000199");
   private static final Duration WAIT = Duration.ofSeconds(15);
-  private static final Duration ROUTINE_TIMEOUT = Duration.ofSeconds(25);
+  private static final Duration PEER_TIMEOUT = Duration.ofSeconds(25);
   private static final DateTimeFormatter LOCAL_TIME = DateTimeFormatter.ofPattern("HH:mm");
 
   private final ZonedDateTime kickoff = recentReliableKickoff();
   private final int seasonYear = kickoff.getYear() - (kickoff.getMonthValue() < 7 ? 1 : 0);
   private final String season = seasonYear + "/" + (seasonYear + 1);
-  private final CountDownLatch routineHeld = new CountDownLatch(1);
-  private final CountDownLatch releaseRoutine = new CountDownLatch(1);
+  private final CountDownLatch primaryHeld = new CountDownLatch(1);
+  private final CountDownLatch releasePrimary = new CountDownLatch(1);
   private final AtomicBoolean scorePublished = new AtomicBoolean();
   private final AtomicInteger catalogueReads = new AtomicInteger();
   private final AtomicInteger fastReads = new AtomicInteger();
   private final AtomicInteger routineReads = new AtomicInteger();
   private final AtomicInteger fastExports = new AtomicInteger();
   private final AtomicInteger routineExports = new AtomicInteger();
+  private boolean holdCatalogue;
   private String html;
   private String csv;
 
   @Test
   void integratesUrgentScoreWhileAnAdmittedRoutineResponseIsHeld() throws Exception {
+    verifyUrgentOverlap();
+  }
+
+  @Test
+  void publishesUrgentScoreWhileAnotherBindingCatalogueIsHeld() throws Exception {
+    holdCatalogue = true;
+    verifyUrgentOverlap();
+  }
+
+  private void verifyUrgentOverlap() throws Exception {
     html = fixture("calendar.html");
     csv = fixture("calendar.csv");
     HttpServer peer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -102,7 +117,7 @@ class FfvbUrgentOverlapIntegrationTest {
       URI origin = URI.create("http://127.0.0.1:" + peer.getAddress().getPort());
       Clock clock = Clock.systemUTC();
       Clock observations = mock(Clock.class);
-      // Keep only the first provider evidence in an earlier five-minute bucket.
+      // Keep the first publication in an earlier five-minute bucket.
       when(observations.instant())
           .thenAnswer(
               call -> scorePublished.get() ? clock.instant() : clock.instant().minusSeconds(600));
@@ -113,7 +128,7 @@ class FfvbUrgentOverlapIntegrationTest {
               origins,
               origins,
               origins,
-              ROUTINE_TIMEOUT,
+              PEER_TIMEOUT,
               16384,
               1,
               null,
@@ -123,6 +138,7 @@ class FfvbUrgentOverlapIntegrationTest {
               WAIT,
               List.of());
       try (var runtime = new CollectorSportingRuntime();
+          var publicHttp = HttpClient.newHttpClient();
           var http = new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity);
           var transport =
               runtime.connect((request, body, execution) -> execution.execute(request, body))) {
@@ -139,10 +155,21 @@ class FfvbUrgentOverlapIntegrationTest {
                 new SportingApi(api), new SportingObservationMapperImpl());
         var lifecycle = new CollectorLifecycle(backend);
         lifecycle.start();
-        seedReliableStart(lifecycle, sporting);
+        UUID match = seedReliableStart(lifecycle, sporting);
+        RestClient publicReads =
+            RestClient.builder()
+                .baseUrl(runtime.baseUrl())
+                .requestFactory(new JdkClientHttpRequestFactory(publicHttp))
+                .build();
         var discovery =
             new DiscoverSeasonSources(
-                http, http, new FfvbDiscovery(), new LnvDiscovery(), backend, lifecycle, clock);
+                http,
+                http,
+                new FfvbDiscovery(),
+                new LnvDiscovery(),
+                backend,
+                lifecycle,
+                observations);
         var ffvb =
             new FfvbObservationReader(
                 http, new FfvbCalendarParser(), new FfvbStandingsParser(), observations);
@@ -175,42 +202,62 @@ class FfvbUrgentOverlapIntegrationTest {
                             && "0 */5 * * * *".equals(cron.getExpression())));
         Runnable competitionTick = trigger.getValue();
 
-        competitionTick.run();
-        assertThat(routineHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
-        assertThat(fastExports).hasValue(1);
-        assertThat(
-                runtime.sql.queryForObject(
-                    """
-                SELECT COUNT(*) FROM collection_target AS target
-                  JOIN collection_cycle AS cycle ON cycle.id=target.cycle_id
-                WHERE cycle.completed_at IS NULL AND target.scope_id=?
-                  AND target.kind='CALENDAR' AND target.fast_window_ends_at IS NOT NULL
-                """,
-                    Integer.class,
-                    FAST_POOL))
-            .isEqualTo(1);
-        assertThat(homeSets(runtime, FAST_POOL)).isNull();
+        String matchPath = "/matches/" + match;
+        String standingsPath = "/pools/" + FAST_POOL + "/standings";
 
-        scorePublished.set(true);
         competitionTick.run();
-        boolean acceptedBeforeRelease = true;
         try {
-          await().atMost(WAIT).until(() -> Objects.equals(homeSets(runtime, FAST_POOL), 3));
-        } catch (ConditionTimeoutException waitingForUrgentScore) {
-          acceptedBeforeRelease = false;
-        }
-        assertThat(routineExports).hasValue(0);
+          assertThat(primaryHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+          assertThat(fastExports).hasValue(1);
+          assertThat(
+                  runtime.sql.queryForObject(
+                      """
+                      SELECT COUNT(*) FROM collection_target AS target
+                        JOIN collection_cycle AS cycle ON cycle.id=target.cycle_id
+                      WHERE cycle.completed_at IS NULL AND target.scope_id=?
+                        AND target.kind='CALENDAR' AND target.fast_window_ends_at IS NOT NULL
+                      """,
+                      Integer.class,
+                      FAST_POOL))
+              .isEqualTo(1);
+          assertThat(publicRead(publicReads, matchPath).at("/match/result").has("homeSets"))
+              .isFalse();
+          assertThat(
+                  publicRead(publicReads, standingsPath).at("/rows/0/statistics/Points").asString())
+              .isEqualTo("9");
 
-        releaseRoutine.countDown();
+          scorePublished.set(true);
+          competitionTick.run();
+          await("Urgent score and standings publicly readable before the primary response")
+              .atMost(WAIT)
+              .untilAsserted(
+                  () -> {
+                    JsonNode result = publicRead(publicReads, matchPath).at("/match/result");
+                    JsonNode standings = publicRead(publicReads, standingsPath);
+                    assertThat(result.path("homeSets").asInt(-1)).isEqualTo(3);
+                    assertThat(standings.at("/rows/0/statistics/Points").asString())
+                        .isEqualTo("10");
+                    assertThat(Instant.parse(standings.get("observedAt").asString()))
+                        .isBefore(Instant.parse(result.get("observedAt").asString()));
+                  });
+          assertThat(routineExports).hasValue(0);
+        } finally {
+          releasePrimary.countDown();
+        }
         await().atMost(WAIT).until(() -> Objects.equals(homeSets(runtime, ROUTINE_POOL), 3));
         await().atMost(WAIT).until(() -> calls.getActiveCount() == 0);
+        if (holdCatalogue) {
+          assertThat(
+                  runtime.sql.queryForObject(
+                      "SELECT complete FROM sporting_catalog WHERE source_id=?",
+                      Boolean.class,
+                      HELD_SOURCE))
+              .isTrue();
+        }
         assertThat(catalogueReads).hasValue(1);
         assertThat(fastReads).hasValue(2);
         assertThat(routineReads).hasValue(1);
         assertThat(routineExports).hasValue(1);
-        assertThat(acceptedBeforeRelease)
-            .as("The next competition tick accepts the urgent score while routine is held")
-            .isTrue();
         assertThat(fastExports).hasValue(2);
         assertThat(
                 meters
@@ -224,7 +271,7 @@ class FfvbUrgentOverlapIntegrationTest {
             .isEqualTo(7.0);
       }
     } finally {
-      releaseRoutine.countDown();
+      releasePrimary.countDown();
       calls.shutdown();
       peer.stop(0);
       peerThreads.close();
@@ -250,14 +297,35 @@ class FfvbUrgentOverlapIntegrationTest {
       ScriptUtils.executeSqlScript(migration, new ClassPathResource("collector-sporting.sql"));
     }
     runtime.sql.update("UPDATE sporting_season SET start_year=?, label=?", seasonYear, season);
+    String fastUrl = origin.resolve("/fast/vbspo_calendrier.php?calend=COMPLET").toString();
+    String catalogueUrl = origin.resolve("/catalogue").toString();
     runtime.sql.update(
         "UPDATE collection_source_binding SET organizer_reference='ABCCS', accepted_url=? WHERE id=?",
-        origin.resolve("/catalogue").toString(),
+        holdCatalogue ? fastUrl : catalogueUrl,
         SOURCE);
+    if (holdCatalogue) {
+      // The first binding shares a publication with its own discovery before this one is read.
+      runtime.sql.update(
+          """
+          INSERT INTO collection_source_binding (
+            id, season_id, provider, organizer_reference, accepted_url, validation_state, locked,
+            launched
+          )
+          SELECT ?, season_id, provider, 'OTHER', ?, validation_state, locked, launched
+          FROM collection_source_binding WHERE id=?
+          """,
+          HELD_SOURCE,
+          catalogueUrl,
+          SOURCE);
+    }
     runtime.sql.update("UPDATE sporting_pack SET organizer_reference='ABCCS'");
     runtime.sql.update(
-        "UPDATE sporting_pool SET organizer_reference='ABCCS', reference='FAST', calendar_url=? WHERE id=?",
-        origin.resolve("/fast/vbspo_calendrier.php?calend=COMPLET").toString(),
+        """
+        UPDATE sporting_pool SET organizer_reference='ABCCS', reference='FAST',
+          calendar_url=?, standings_url=? WHERE id=?
+        """,
+        fastUrl,
+        fastUrl,
         FAST_POOL);
     runtime.sql.update(
         """
@@ -276,7 +344,7 @@ class FfvbUrgentOverlapIntegrationTest {
         FAST_POOL);
   }
 
-  private void seedReliableStart(CollectorLifecycle lifecycle, SportingBackend sporting) {
+  private UUID seedReliableStart(CollectorLifecycle lifecycle, SportingBackend sporting) {
     long revision =
         lifecycle.work().controls().stream()
             .filter(control -> control.id().equals(CONTROL))
@@ -295,16 +363,19 @@ class FfvbUrgentOverlapIntegrationTest {
                 .timeZone("Europe/Paris")
                 .build(),
             null);
-    assertThat(
-            sporting
-                .calendar(
-                    FAST_POOL,
-                    new SportingObservation.Context(
-                        cycle.getCycle().id(), cycle.nextReadOrdinal(), Instant.now(), null),
-                    new SportingObservation.Calendar(true, List.of(match), List.of(), List.of()))
-                .acceptedCount())
-        .isEqualTo(1);
+    var seeded =
+        sporting.calendar(
+            FAST_POOL,
+            new SportingObservation.Context(
+                cycle.getCycle().id(), cycle.nextReadOrdinal(), Instant.now(), null),
+            new SportingObservation.Calendar(true, List.of(match), List.of(), List.of()));
+    assertThat(seeded.acceptedCount()).isEqualTo(1);
     lifecycle.complete(cycle, Instant.now());
+    return seeded.outcomes().getFirst().resourceId();
+  }
+
+  private static JsonNode publicRead(RestClient reads, String path) {
+    return reads.get().uri(path).retrieve().body(JsonNode.class);
   }
 
   private static Integer homeSets(CollectorSportingRuntime runtime, UUID pool) {
@@ -319,6 +390,13 @@ class FfvbUrgentOverlapIntegrationTest {
       String path = exchange.getRequestURI().getPath();
       if (path.equals("/catalogue")) {
         catalogueReads.incrementAndGet();
+        if (holdCatalogue) {
+          holdPrimaryResponse();
+          send(
+              exchange,
+              "<input name=saison value='" + season + "'><div id=menu>Compétitions</div>");
+          return;
+        }
         send(
             exchange,
             """
@@ -339,23 +417,17 @@ class FfvbUrgentOverlapIntegrationTest {
       String time = matchStart.format(LOCAL_TIME);
       if ("GET".equals(exchange.getRequestMethod())) {
         (fast ? fastReads : routineReads).incrementAndGet();
-        if (!fast) {
-          routineHeld.countDown();
-          try {
-            if (!releaseRoutine.await(ROUTINE_TIMEOUT.toSeconds(), TimeUnit.SECONDS)) {
-              throw new IOException("Synthetic routine release timed out");
-            }
-          } catch (InterruptedException stopped) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Synthetic routine peer interrupted", stopped);
-          }
+        if (!fast && !holdCatalogue) {
+          holdPrimaryResponse();
         }
         send(
             exchange,
             html.replace("TST", pool)
                 .replace("2026/2027", season)
                 .replace("01/10/26", matchStart.format(DateTimeFormatter.ofPattern("dd/MM/yy")))
-                .replace("20:00", time));
+                .replace("20:00", time)
+                .replace(
+                    "<td>9</td>", fast && scorePublished.get() ? "<td>10</td>" : "<td>9</td>"));
       } else {
         (fast ? fastExports : routineExports).incrementAndGet();
         String export =
@@ -367,6 +439,18 @@ class FfvbUrgentOverlapIntegrationTest {
         }
         send(exchange, export);
       }
+    }
+  }
+
+  private void holdPrimaryResponse() throws IOException {
+    primaryHeld.countDown();
+    try {
+      if (!releasePrimary.await(PEER_TIMEOUT.toSeconds(), TimeUnit.SECONDS)) {
+        throw new IOException("Synthetic primary release timed out");
+      }
+    } catch (InterruptedException stopped) {
+      Thread.currentThread().interrupt();
+      throw new IOException("Synthetic peer interrupted", stopped);
     }
   }
 
