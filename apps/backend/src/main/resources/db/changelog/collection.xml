@@ -156,6 +156,7 @@
       <column name="scope_id" type="UUID"><constraints nullable="false"/></column>
       <column name="stage" type="VARCHAR(255)"><constraints nullable="false"/></column>
       <column name="phase" type="VARCHAR(255)"><constraints nullable="false"/></column>
+      <column name="read_ordinal" type="BIGINT"><constraints nullable="false"/></column>
       <column name="outcome" type="VARCHAR(255)"><constraints nullable="false"/></column>
     </createTable>
     <addPrimaryKey tableName="collection_completion_evidence" columnNames="cycle_id,scope_id,stage,phase" constraintName="pk_collection_completion_evidence"/>

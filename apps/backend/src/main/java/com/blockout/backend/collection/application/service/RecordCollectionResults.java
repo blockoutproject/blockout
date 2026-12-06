@@ -33,11 +33,11 @@ public class RecordCollectionResults {
   private final ApplicationEventPublisher events;
 
   /**
-   * Accepts only newer evidence for this scope/stage/phase without replaying any sporting write.
+   * Accepts scoped evidence for the current projection and the exact passage's completion.
    *
    * @param cycleId admitted control passage
    * @param command validated operational evidence
-   * @return the still-running context; stale evidence is ignored
+   * @return the still-running context
    * @throws CollectionConflictException if the scope or passage is not authorized
    */
   @Transactional
@@ -53,11 +53,15 @@ public class RecordCollectionResults {
         store
             .result(cycle.controlId(), command.scopeId(), command.stage(), command.phase())
             .orElse(null);
-    if (previous != null
-        && (previous.cycleOrder() > cycle.cycleOrder()
-            || (previous.cycleOrder() == cycle.cycleOrder()
-                && previous.readOrdinal() >= command.readOrdinal()))) {
-      return cycle;
+    if (previous != null) {
+      if (previous.cycleOrder() > cycle.cycleOrder()) {
+        store.retainCompletionEvidence(cycle, command);
+        return cycle;
+      }
+      if (previous.cycleOrder() == cycle.cycleOrder()
+          && previous.readOrdinal() >= command.readOrdinal()) {
+        return cycle;
+      }
     }
     Instant lastSuccessAt =
         command.outcome() == CollectionOutcomeEnum.SUCCESS
