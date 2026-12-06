@@ -1136,6 +1136,42 @@ class CollectionAdmissionIntegrationTest {
     results.complete(later, poll);
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "900,900,true",
+    "960,961,true",
+    "960,1200,true",
+    "960,1500,false",
+    "1790,1799,true",
+    "1790,1800,false"
+  })
+  @DisplayName(
+      "An overrun leaves a single LNV opportunity in the release slots within thirty minutes")
+  void boundsLnvPointsOpportunityAfterOverrun(long releaseSeconds, long pollSeconds, boolean due) {
+    prepareLnvSource();
+    UUID match = UUID.fromString("00000000-0000-4000-8000-00000000000b");
+    lnvMatch(qualifiedLnvPool("A"), "M1", match);
+    UUID primary = admitLnvAt(STARTUP, NOW);
+    var finalScore = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null);
+    assertThat(observeLnvDetail(primary, match, 1, NOW, finalScore, null).finalResultChanged())
+        .isTrue();
+    assertThatThrownBy(() -> admitLnvAt(STARTUP, NOW.plus(Duration.ofMinutes(15))))
+        .isInstanceOf(CollectionConflictException.class);
+
+    results.complete(primary, NOW.plusSeconds(releaseSeconds));
+    Instant poll = NOW.plusSeconds(pollSeconds);
+    UUID replacement = admitLnvAt(STARTUP, poll);
+    assertThat(lnvDetailTargets(replacement))
+        .extracting(CollectionState.Target::matchId, CollectionState.Target::pointsFollowUp)
+        .containsExactlyElementsOf(due ? List.of(tuple(match, true)) : List.of());
+    // Complete the replacement without an actual detail attempt to isolate the passage limit.
+    results.complete(replacement, poll);
+    Instant nextPoll = poll.plus(Duration.ofMinutes(5));
+    UUID later = admitLnvAt(STARTUP, nextPoll);
+    assertThat(lnvDetailTargets(later)).noneMatch(CollectionState.Target::pointsFollowUp);
+    results.complete(later, nextPoll);
+  }
+
   @Test
   @DisplayName(
       "An ordinary read consumes the follow-up after replacement and a correction reopens it")
@@ -1210,6 +1246,83 @@ class CollectionAdmissionIntegrationTest {
     UUID completed = admitLnvAt(REPLACEMENT, afterCompletion);
     assertThat(lnvDetailTargets(completed)).isEmpty();
     results.complete(completed, afterCompletion);
+  }
+
+  @Test
+  @DisplayName(
+      "A corrected result removes incompatible retained points without another announcement")
+  void replacesRetainedLnvPointsAfterScoreCorrection() {
+    prepareLnvSource();
+    UUID pool = qualifiedLnvPool("A");
+    UUID match = LNV_MATCH_AT_FIVE;
+    lnvMatch(pool, "M1", match);
+    sql.update("UPDATE sporting_match SET local_date=DATE '2026-10-19' WHERE id=?", match);
+    UUID follower = UUID.randomUUID();
+    sql.update(
+        "INSERT INTO account(id,issuer,subject,username,email) VALUES (?, 'https://identity.example.invalid/', 'correction-follower', 'CorrectionFollower', 'correction-follower@example.invalid')",
+        follower);
+    sql.update(
+        "INSERT INTO pool_follow(id,account_id,pool_id) VALUES (?,?,?)",
+        UUID.randomUUID(),
+        follower,
+        pool);
+    String inbox = "SELECT id FROM notification WHERE account_id=? AND match_id=?";
+    String playedSets = "SELECT COUNT(*) FROM sporting_match_set WHERE match_id=?";
+    var initialScore = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null);
+    List<SetScore> initialPoints =
+        List.of(
+            new SetScore(25, 21), new SetScore(25, 21), new SetScore(20, 25), new SetScore(25, 21));
+    UUID initial = admitLnvAt(STARTUP, NOW);
+    assertThat(
+            observeLnvDetail(initial, match, 1, NOW, initialScore, initialPoints)
+                .finalResultChanged())
+        .isTrue();
+    assertThat(sql.queryForObject(playedSets, Long.class, match)).isEqualTo(4L);
+    UUID notification = sql.queryForObject(inbox, UUID.class, follower, match);
+    assertThat(notification).isNotNull();
+    results.complete(initial, NOW);
+
+    Instant correctionAt = NOW.plus(Duration.ofMinutes(5));
+    UUID correctionRead = admitLnvAt(STARTUP, correctionAt);
+    var correctedScore = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 2, null);
+    assertThat(
+            observeLnvDetail(correctionRead, match, 1, correctionAt, correctedScore, null)
+                .finalResultChanged())
+        .isTrue();
+    assertThat(
+            sql.queryForMap(
+                "SELECT home_sets, away_sets, sets_available FROM sporting_match WHERE id=?",
+                match))
+        .containsEntry("home_sets", 3)
+        .containsEntry("away_sets", 2)
+        .containsEntry("sets_available", false);
+    assertThat(sql.queryForObject(playedSets, Long.class, match)).isZero();
+    assertThat(sql.queryForList(inbox, UUID.class, follower, match)).containsExactly(notification);
+    results.complete(correctionRead, correctionAt);
+
+    Instant followUpAt = correctionAt.plus(Duration.ofMinutes(5));
+    UUID followUp = admitLnvAt(STARTUP, followUpAt);
+    assertThat(lnvDetailTargets(followUp))
+        .extracting(CollectionState.Target::matchId, CollectionState.Target::pointsFollowUp)
+        .containsExactly(tuple(match, true));
+    List<SetScore> correctedPoints =
+        List.of(
+            new SetScore(25, 21),
+            new SetScore(25, 21),
+            new SetScore(20, 25),
+            new SetScore(20, 25),
+            new SetScore(15, 11));
+    assertThat(
+            observeLnvDetail(followUp, match, 1, followUpAt, correctedScore, correctedPoints)
+                .outcome())
+        .isEqualTo(ObservationOutcomeEnum.ACCEPTED);
+    assertThat(sql.queryForObject(playedSets, Long.class, match)).isEqualTo(5L);
+    assertThat(sql.queryForList(inbox, UUID.class, follower, match)).containsExactly(notification);
+    results.complete(followUp, followUpAt);
+    Instant nextPoll = followUpAt.plus(Duration.ofMinutes(5));
+    UUID complete = admitLnvAt(STARTUP, nextPoll);
+    assertThat(lnvDetailTargets(complete)).isEmpty();
+    results.complete(complete, nextPoll);
   }
 
   @Test

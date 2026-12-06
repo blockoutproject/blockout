@@ -121,11 +121,13 @@ public class CollectPassage {
 
   private record FfvbPublication(URI url, List<CollectionBackend.Target> scopes) {}
 
-  /** Groups only frozen scopes. Discovery supplies the shared response for immediate use. */
+  /** Groups only frozen scopes and reuses their qualified discovery responses. */
   private final class SeasonalResources {
     private final CollectorLifecycle.AdmittedCycle context;
     private final Map<UUID, Set<UUID>> reconciledPools = new LinkedHashMap<>();
     private final Map<URI, List<CollectionBackend.Target>> ffvbGroups = new LinkedHashMap<>();
+    private final Map<URI, DiscoverSeasonSources.PageRead> deferredFfvbPages =
+        new LinkedHashMap<>();
     private final Map<URI, List<CollectionBackend.Target>> lnvGroups = new LinkedHashMap<>();
     private final Map<UUID, CollectionBackend.Target> lnvStandings = new LinkedHashMap<>();
     private final LnvEnrichment enrichment;
@@ -218,12 +220,17 @@ public class CollectPassage {
       URI url = page.url();
       switch (provider) {
         case FFVB -> {
-          List<CollectionBackend.Target> scopes = ffvbGroups.remove(url);
+          List<CollectionBackend.Target> scopes = ffvbGroups.get(url);
           if (scopes != null) {
-            FfvbAcquisition.Resource resource =
-                ffvb.fromPage(page.document(), url, page.observedAt());
-            prepareFfvb(resource, scopes);
-            consumeFfvb(context, scopes, resource, page.ordinal());
+            if (onlyPointsFollowUps(scopes)) {
+              deferredFfvbPages.putIfAbsent(url, page);
+            } else {
+              ffvbGroups.remove(url);
+              FfvbAcquisition.Resource resource =
+                  ffvb.fromPage(page.document(), url, page.observedAt());
+              prepareFfvb(resource, scopes);
+              consumeFfvb(context, scopes, resource, page.ordinal());
+            }
           }
         }
         case LNV -> {
@@ -252,7 +259,7 @@ public class CollectPassage {
               FfvbPublication publication = new FfvbPublication(url, scopes);
               if (scopes.stream().anyMatch(CollectPassage::isFastCalendar)) {
                 fast.add(publication);
-              } else if (scopes.stream().allMatch(CollectionBackend.Target::pointsFollowUp)) {
+              } else if (onlyPointsFollowUps(scopes)) {
                 followUps.add(publication);
               } else {
                 ordinary.add(publication);
@@ -273,6 +280,10 @@ public class CollectPassage {
           readLnv(group.getKey(), scopes);
         }
       }
+    }
+
+    private boolean onlyPointsFollowUps(List<CollectionBackend.Target> scopes) {
+      return scopes.stream().allMatch(CollectionBackend.Target::pointsFollowUp);
     }
 
     /** Reads each remaining official page once, after all admitted match changes. */
@@ -338,10 +349,14 @@ public class CollectPassage {
 
     /** Captures the read or failure for this publication under its original pre-read order. */
     private Runnable readFfvb(FfvbPublication publication) {
-      long ordinal = context.nextReadOrdinal();
+      DiscoverSeasonSources.PageRead shared = deferredFfvbPages.get(publication.url());
+      long ordinal = shared == null ? context.nextReadOrdinal() : shared.ordinal();
       FfvbAcquisition.Resource resource;
       try {
-        resource = ffvb.read(publication.url());
+        resource =
+            shared == null
+                ? ffvb.read(publication.url())
+                : ffvb.fromPage(shared.document(), publication.url(), shared.observedAt());
       } catch (RuntimeException failure) {
         return () -> {
           lifecycle.requireActive();

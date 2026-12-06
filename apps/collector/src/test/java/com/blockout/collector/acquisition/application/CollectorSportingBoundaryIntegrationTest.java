@@ -53,6 +53,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -68,6 +69,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.hc.core5.http.NameValuePair;
 import org.jsoup.Jsoup;
 import org.junit.jupiter.api.AfterAll;
@@ -532,10 +534,11 @@ class CollectorSportingBoundaryIntegrationTest {
   @ParameterizedTest
   @EnumSource(FinalScorePath.class)
   @DisplayName("A new LNV final score advances sporting reads independently of documents")
-  void advancesLnvPointsAfterNewFinal(FinalScorePath scorePath) throws IOException {
+  void advancesLnvPointsAfterNewFinal(FinalScorePath scorePath) throws Exception {
     boolean directDetail = scorePath == FinalScorePath.DIRECT_DETAIL;
     boolean detailDue = directDetail || scorePath == FinalScorePath.CALENDAR_WITH_DUE_DETAIL;
-    boolean delayedPoints = scorePath == FinalScorePath.CALENDAR_WITH_DELAYED_POINTS;
+    boolean overrun = scorePath == FinalScorePath.CALENDAR_WITH_OVERRUN;
+    boolean delayedPoints = overrun || scorePath == FinalScorePath.CALENDAR_WITH_DELAYED_POINTS;
     URI root = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
     URI phase = root.resolve("CompetitionMatches.aspx?ID=901&PID=902");
     URI table = root.resolve("CompetitionStandings.aspx?ID=901&PID=902");
@@ -545,11 +548,12 @@ class CollectorSportingBoundaryIntegrationTest {
     Clock clock = Clock.systemUTC();
     // Model elapsed supplier time independently of admission and completion in the live backend.
     Instant totalObservedAt =
-        clock.instant().minus(Duration.ofMinutes(6)).truncatedTo(ChronoUnit.SECONDS);
-    Instant pointsPublishedAt = totalObservedAt.plus(Duration.ofMinutes(4));
+        clock.instant().minus(Duration.ofMinutes(overrun ? 16 : 6)).truncatedTo(ChronoUnit.SECONDS);
+    Instant pointsPublishedAt = totalObservedAt.plus(Duration.ofMinutes(overrun ? 3 : 4));
+    var supplierTime = new AtomicReference<>(totalObservedAt);
     Clock observations = delayedPoints ? mock(Clock.class) : clock;
     if (delayedPoints) {
-      when(observations.instant()).thenReturn(totalObservedAt);
+      when(observations.instant()).thenAnswer(read -> supplierTime.get());
     }
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     LnvObservationReader reader = lnvReader(http, observations);
@@ -593,7 +597,9 @@ class CollectorSportingBoundaryIntegrationTest {
     UUID unchangedMatch = matches.getLast();
     // Keep the cadence fixture independent of a five-minute poll boundary during admission.
     Instant recentAttempt = clock.instant().plus(Duration.ofMinutes(5));
-    for (UUID match : detailDue ? List.of(unchangedMatch) : matches) {
+    List<UUID> offCadence =
+        overrun ? List.of(changedMatch) : detailDue ? List.of(unchangedMatch) : matches;
+    for (UUID match : offCadence) {
       backend.record(
           seed.getCycle().id(),
           new CollectionBackend.Result(
@@ -655,6 +661,16 @@ class CollectorSportingBoundaryIntegrationTest {
                   : fullDetail;
           return providerPage(changed, page);
         });
+    var routineStarted = new CountDownLatch(1);
+    var releaseRoutine = new CountDownLatch(1);
+    if (overrun) {
+      when(http.page(unchanged))
+          .thenAnswer(
+              request -> {
+                holdOptional(routineStarted, releaseRoutine);
+                return providerPage(unchanged, lnvDetailHtml(false));
+              });
+    }
     if (detailDue) {
       when(http.postPage(eq(changed), any(), eq(StandardCharsets.UTF_8)))
           .thenAnswer(
@@ -674,18 +690,46 @@ class CollectorSportingBoundaryIntegrationTest {
             .findFirst()
             .orElseThrow();
     var cycle = lifecycle.admit(CONTROL, null, control.revision(), null);
+    if (overrun) {
+      // Model the occupied interval without making the qualification wait for a real overrun.
+      runtime.sql.update(
+          "UPDATE collection_cycle SET started_at=? WHERE id=?",
+          Timestamp.from(totalObservedAt.minusSeconds(1)),
+          cycle.getCycle().id());
+    }
     assertThat(
             backend.targets(cycle.getCycle().id(), 0).items().stream()
                 .filter(target -> target.kind() == CollectionTargetKindEnum.DETAILS)
                 .map(CollectionBackend.Target::matchId)
                 .toList())
-        .containsExactlyElementsOf(detailDue ? List.of(changedMatch) : List.of());
+        .containsExactlyElementsOf(
+            overrun ? List.of(unchangedMatch) : detailDue ? List.of(changedMatch) : List.of());
 
     var passage = passage(mock(FfvbAcquisition.class), reader);
-    passage.execute(cycle);
+    Runnable competitionTick = competitionTick(passage);
+    if (overrun) {
+      try (var worker = Executors.newSingleThreadExecutor()) {
+        Future<?> primary = worker.submit(() -> passage.execute(cycle));
+        try {
+          assertThat(routineStarted.await(20, TimeUnit.SECONDS)).isTrue();
+          supplierTime.set(pointsPublishedAt);
+          long admissions = count(HttpMethod.POST, "/ingestion/collection-cycles");
+          competitionTick.run();
+          assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles")).isEqualTo(admissions);
+          verify(http).page(changed);
+          assertThat(lnvPublicRead("/matches/" + changedMatch).has("sets")).isFalse();
+        } finally {
+          supplierTime.set(clock.instant());
+          releaseRoutine.countDown();
+        }
+        primary.get(20, TimeUnit.SECONDS);
+      }
+    } else {
+      passage.execute(cycle);
+    }
 
     verify(http, times(directDetail ? 2 : 1)).page(changed);
-    verify(http, never()).page(unchanged);
+    verify(http, times(overrun ? 1 : 0)).page(unchanged);
     verify(http, times(detailDue ? 1 : 0)).postPage(eq(changed), any(), eq(StandardCharsets.UTF_8));
     verify(http).page(table);
     if (delayedPoints) {
@@ -694,9 +738,10 @@ class CollectorSportingBoundaryIntegrationTest {
           .isEqualTo(totalObservedAt.toString());
       assertThat(totalOnly.has("sets")).isFalse();
 
-      when(observations.instant()).thenAnswer(read -> clock.instant());
-      Runnable competitionTick = competitionTick(passage);
+      supplierTime.set(clock.instant());
+      long admissions = count(HttpMethod.POST, "/ingestion/collection-cycles");
       competitionTick.run();
+      assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles")).isEqualTo(admissions + 1);
       verify(http, times(2)).page(changed);
       assertLnvPoints(changedMatch);
       competitionTick.run();
@@ -706,7 +751,7 @@ class CollectorSportingBoundaryIntegrationTest {
     assertLnvPoints(changedMatch);
     JsonNode retained = lnvPublicRead("/matches/" + unchangedMatch);
     assertThat(retained.at("/match/result/awaySets").asInt()).isEqualTo(3);
-    assertThat(retained.has("sets")).isFalse();
+    assertThat(retained.has("sets")).isEqualTo(overrun);
     assertThat(
             runtime.sql.queryForList(
                 "SELECT family FROM notification WHERE account_id=? AND match_id=?",
@@ -1745,6 +1790,7 @@ class CollectorSportingBoundaryIntegrationTest {
     CALENDAR_OFF_CADENCE,
     CALENDAR_WITH_DELAYED_POINTS,
     CALENDAR_WITH_DUE_DETAIL,
+    CALENDAR_WITH_OVERRUN,
     DIRECT_DETAIL
   }
 

@@ -24,6 +24,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -47,6 +48,7 @@ public class FreezeCollectionTargets {
   private static final Duration COMPETITION_TICK = Duration.ofMinutes(5);
   private static final Duration SET_POINTS_WAIT = Duration.ofMinutes(5);
   private static final Duration SET_POINTS_WINDOW = Duration.ofMinutes(15);
+  private static final Duration SET_POINTS_OVERRUN_CAP = Duration.ofMinutes(30);
 
   private final CollectionStore store;
   private final CollectionWorkMapper mapper;
@@ -62,11 +64,18 @@ public class FreezeCollectionTargets {
    * @param cycle current admitted context, not yet returned to the collector
    * @param control locked family and exact pending selections
    * @param season locked canonical season, absent for the two seasonless families
+   * @param previous previous primary passage, when present
+   * @param previousFast previous overlapping FFVB passage, when present
    * @throws CollectionConflictException when the selected family or source configuration is invalid
    */
   @org.springframework.transaction.annotation.Transactional(
       propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
-  public void freeze(Cycle cycle, Control control, CollectionSeasonView season) {
+  public void freeze(
+      Cycle cycle,
+      Control control,
+      CollectionSeasonView season,
+      Cycle previous,
+      Cycle previousFast) {
     if (season == null) {
       if (control.family() != CollectionFamilyEnum.CLUB_SHEETS
           && control.family() != CollectionFamilyEnum.GEOCODING) {
@@ -84,11 +93,12 @@ public class FreezeCollectionTargets {
       }
       return;
     }
-    freezeCompetition(cycle, control, season, null);
+    freezeCompetition(
+        cycle, control, season, null, missingPointsAfter(cycle, previous, previousFast));
   }
 
   /**
-   * Freezes only due FFVB roles that can run alongside the existing periodic passage.
+   * Freezes fast and missing-point FFVB reads that can run alongside the existing passage.
    *
    * @param cycle new periodic follow-up
    * @param control current authorized FFVB control
@@ -111,13 +121,14 @@ public class FreezeCollectionTargets {
         scopes.add(new AttemptKey(target.scopeId(), stages.toStage(target.kind())));
       }
     }
-    Predicate<Target> fast =
+    Predicate<Target> unclaimed =
         target ->
-            target.fastWindowEndsAt() != null
-                && !discoveringBindings.contains(target.sourceBindingId())
+            !discoveringBindings.contains(target.sourceBindingId())
                 && !scopes.contains(new AttemptKey(target.scopeId(), stages.toStage(target.kind())))
                 && !publications.contains(ffvbPublication(target.url()));
-    if (freezeCompetition(cycle, control, season, fast) == 0) {
+    if (freezeCompetition(
+            cycle, control, season, unclaimed, cycle.startedAt().minus(SET_POINTS_WINDOW))
+        == 0) {
       throw invalid();
     }
   }
@@ -132,7 +143,11 @@ public class FreezeCollectionTargets {
   }
 
   private int freezeCompetition(
-      Cycle cycle, Control control, CollectionSeasonView season, Predicate<Target> fastSelection) {
+      Cycle cycle,
+      Control control,
+      CollectionSeasonView season,
+      Predicate<Target> overlappingSelection,
+      Instant missingPointsAfter) {
     CollectionProviderEnum provider = control.competitionProvider();
     if (provider == null) {
       throw invalid();
@@ -149,12 +164,8 @@ public class FreezeCollectionTargets {
         || (initialImport && sources.size() != control.sourceBindingIds().size())) {
       throw invalid();
     }
-    boolean includePointsFollowUps =
-        cycle.mode() == CollectionModeEnum.PERIODIC && fastSelection == null;
-    Instant missingPointsAfter =
-        includePointsFollowUps ? cycle.startedAt().minus(SET_POINTS_WINDOW) : null;
     Instant missingPointsThrough =
-        includePointsFollowUps ? cycle.startedAt().minus(SET_POINTS_WAIT) : null;
+        missingPointsAfter == null ? null : cycle.startedAt().minus(SET_POINTS_WAIT);
     int selected = 0;
     for (Source candidate : sources) {
       Source source;
@@ -167,7 +178,7 @@ public class FreezeCollectionTargets {
       } else {
         source = candidate;
       }
-      if (fastSelection == null) {
+      if (overlappingSelection == null) {
         retainScheduled(
             cycle, withAttempts(control, List.of(mapper.toDiscoveryTarget(source, season))));
       }
@@ -193,11 +204,17 @@ public class FreezeCollectionTargets {
             references.stream()
                 .map(reference -> mapper.toTarget(reference, source, season))
                 .toList();
-        if (fastSelection != null) {
-          pools = pools.stream().filter(fastSelection).toList();
+        if (overlappingSelection != null) {
+          pools = pools.stream().filter(overlappingSelection).toList();
         }
         pools = withAttempts(control, pools);
-        List<Target> scheduled = retainScheduled(cycle, pools, missingPointsSince(references));
+        List<Target> scheduled =
+            retainScheduled(
+                cycle,
+                pools,
+                missingPointsSince(references),
+                missingPointsAfter,
+                overlappingSelection != null);
         selected += scheduled.size();
         if (provider == CollectionProviderEnum.LNV) {
           Set<UUID> scorePools = new HashSet<>();
@@ -222,7 +239,9 @@ public class FreezeCollectionTargets {
                     details.stream()
                         .map(reference -> mapper.toTarget(reference, source, season))
                         .toList());
-            retainScheduled(cycle, detailTargets, missingPointsSince(details)).stream()
+            retainScheduled(
+                    cycle, detailTargets, missingPointsSince(details), missingPointsAfter, false)
+                .stream()
                 .map(Target::poolId)
                 .forEach(scorePools::add);
             AcquisitionReference lastMatch = details.getLast();
@@ -284,18 +303,27 @@ public class FreezeCollectionTargets {
   }
 
   private List<Target> retainScheduled(Cycle cycle, List<Target> targets) {
-    return retainScheduled(cycle, targets, Map.of());
+    return retainScheduled(cycle, targets, Map.of(), null, false);
   }
 
   /** Persists the selected work and its initial-import coverage. */
   private List<Target> retainScheduled(
-      Cycle cycle, List<Target> targets, Map<UUID, Instant> missingPointsSince) {
+      Cycle cycle,
+      List<Target> targets,
+      Map<UUID, Instant> missingPointsSince,
+      Instant missingPointsAfter,
+      boolean overlapping) {
     List<Target> selected = new ArrayList<>();
     for (Target target : targets) {
-      if (cycle.mode() != CollectionModeEnum.PERIODIC || due(target, cycle.startedAt())) {
+      if (cycle.mode() != CollectionModeEnum.PERIODIC
+          || ((!overlapping || target.fastWindowEndsAt() != null)
+              && due(target, cycle.startedAt()))) {
         selected.add(target);
       } else if (dueForMissingPoints(
-          target, missingPointsSince.get(target.scopeId()), cycle.startedAt())) {
+          target,
+          missingPointsSince.get(target.scopeId()),
+          missingPointsAfter,
+          cycle.startedAt())) {
         selected.add(target.toBuilder().pointsFollowUp(true).build());
       }
     }
@@ -321,12 +349,40 @@ public class FreezeCollectionTargets {
     return selected;
   }
 
-  /** A qualified attempt after the wait consumes this result's one extra opportunity. */
-  private boolean dueForMissingPoints(Target target, Instant missingSince, Instant now) {
+  /** The retained passage can contribute a grace period only to its first replacement. */
+  private Instant missingPointsAfter(Cycle cycle, Cycle previous, Cycle previousFast) {
+    if (cycle.mode() != CollectionModeEnum.PERIODIC) {
+      return null;
+    }
+    Instant now = cycle.startedAt();
+    Instant ordinary = now.minus(SET_POINTS_WINDOW);
+    if (previous == null
+        || previous.mode() != CollectionModeEnum.PERIODIC
+        || previous.completedAt() == null
+        || previous.startedAt().isAfter(ordinary)
+        || (previousFast != null && previousFast.completedAt() == null)) {
+      return ordinary;
+    }
+    Instant releasedAt = previous.completedAt();
+    if (previousFast != null && previousFast.completedAt().isAfter(releasedAt)) {
+      releasedAt = previousFast.completedAt();
+    }
+    if (competitionOpportunity(now) > competitionOpportunity(releasedAt) + 1) {
+      return ordinary;
+    }
+    Instant sincePassageStart = previous.startedAt().minus(1, ChronoUnit.MICROS);
+    Instant capped = now.minus(SET_POINTS_OVERRUN_CAP);
+    return sincePassageStart.isBefore(capped) ? capped : sincePassageStart;
+  }
+
+  /** A recorded sporting attempt after the wait consumes this result's one extra opportunity. */
+  private boolean dueForMissingPoints(
+      Target target, Instant missingSince, Instant missingPointsAfter, Instant now) {
     if (missingSince == null
+        || missingPointsAfter == null
+        || !missingSince.isAfter(missingPointsAfter)
         || (target.kind() != CollectionTargetKindEnum.CALENDAR
-            && target.kind() != CollectionTargetKindEnum.DETAILS)
-        || !now.isBefore(missingSince.plus(SET_POINTS_WINDOW))) {
+            && target.kind() != CollectionTargetKindEnum.DETAILS)) {
       return false;
     }
     Instant eligibleAt = missingSince.plus(SET_POINTS_WAIT);
