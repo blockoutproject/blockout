@@ -205,6 +205,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 - [x] T276 [US5] Qualify A55 through `CollectionAdmissionIntegrationTest.java`, the FFVB publication test and the LNV collector-to-sporting test. Reuse the current follow-up slot for independently due publications in `FreezeCollectionTargets.java`, `AdmitCollectionCycle.java` and `AcquisitionScheduler.java`. Preserve publication reservation, exact role evidence, one primary and one follow-up, current season eligibility, and shared transport budget.
 
+- [x] T275 [US5] Qualify A54 in `CollectionAdmissionIntegrationTest.java`. Retain the running primary's displaced outcomes in the collection persistence adapter with an additive Liquibase changeset. Qualify complete and incomplete primary evidence, newer Bilan results, exact completion acknowledgement and existing LNV conditional standings with the [local checks](quickstart.md#whole-control-success-during-overlapping-passages) (FR-035, FR-039).
+
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 
 ---

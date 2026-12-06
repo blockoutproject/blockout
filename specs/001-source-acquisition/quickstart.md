@@ -65,6 +65,12 @@ For A50, hold the catalogue response of one qualified binding and advance to a d
 
 On a retained local database, apply the additive collection changeset before starting the matching backend. For a coordinated rollback, stop the collector and let its requests finish, start the previous backend on the upgraded schema, then start the previous collector. Check that its new incarnation interrupts any still-running retained cycle, refuses their late writes and admits fresh ordinary work while retaining accepted evidence.
 
+### Whole-control success during overlapping passages
+
+Run `CollectionAdmissionIntegrationTest`, `CollectionResultIntegrationTest` and `CollectionInterruptionIntegrationTest` on disposable PostgreSQL. Complete a primary after a fast follow-up replaces some of its current results with successful or failed outcomes. Verify Suivi advances to the primary completion time and Bilan retains the newer observation and its own useful success. Repeat with a partial or interrupted primary. Check that completing the smaller follow-up cannot change the whole-control timestamp. Exercise LNV conditional standings with no evidence, one phase and both phases. Repeat the exact primary completion and check the same terminal date. Use the [ordered uncertainty cases](#ordered-uncertainty-cases) for a lost acknowledgement at the transport boundary.
+
+Apply the additive completion-evidence changeset to a database already migrated to the preceding revision. Confirm that existing current results and whole-control dates survive. Resume collection with the matching backend and a fresh collector incarnation.
+
 ### Shared publication decoding
 
 Compare controlled 8- and 24-group selections with the same bodies, target order and clock. Run the admitted passage and count actual HTTP requests, additional attempts, distinct successful decoded bodies, HTML parser calls and full CSV traversals independently. Compare contextual facts, partial evidence, order and observation times. Include a transient response that triggers a native retry and a refused FFVB export that leaves usable standings. Put a CSV-wide anomaly and a malformed row for one group in the same export to verify their different scopes.

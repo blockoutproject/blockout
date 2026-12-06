@@ -150,4 +150,15 @@
       <column name="current_fast_cycle_id" type="UUID"/>
     </addColumn>
   </changeSet>
+  <changeSet id="collection-completion-evidence" author="blockout">
+    <createTable tableName="collection_completion_evidence">
+      <column name="cycle_id" type="UUID"><constraints nullable="false"/></column>
+      <column name="scope_id" type="UUID"><constraints nullable="false"/></column>
+      <column name="stage" type="VARCHAR(255)"><constraints nullable="false"/></column>
+      <column name="phase" type="VARCHAR(255)"><constraints nullable="false"/></column>
+      <column name="outcome" type="VARCHAR(255)"><constraints nullable="false"/></column>
+    </createTable>
+    <addPrimaryKey tableName="collection_completion_evidence" columnNames="cycle_id,scope_id,stage,phase" constraintName="pk_collection_completion_evidence"/>
+    <addForeignKeyConstraint baseTableName="collection_completion_evidence" baseColumnNames="cycle_id" referencedTableName="collection_cycle" referencedColumnNames="id" constraintName="fk_collection_completion_evidence_cycle" onDelete="CASCADE"/>
+  </changeSet>
 </databaseChangeLog>
