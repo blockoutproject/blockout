@@ -401,19 +401,21 @@ class CollectionAdmissionIntegrationTest {
       CollectionPhaseEnum phase,
       long ordinal,
       Instant observedAt) {
+    recordPhase(cycleId, scope, stage, phase, ordinal, observedAt, CollectionOutcomeEnum.SUCCESS);
+  }
+
+  private void recordPhase(
+      UUID cycleId,
+      UUID scope,
+      CollectionStageEnum stage,
+      CollectionPhaseEnum phase,
+      long ordinal,
+      Instant observedAt,
+      CollectionOutcomeEnum outcome) {
     results.record(
         cycleId,
         new RecordCollectionResult(
-            scope,
-            stage,
-            phase,
-            ordinal,
-            observedAt,
-            CollectionOutcomeEnum.SUCCESS,
-            null,
-            null,
-            null,
-            null));
+            scope, stage, phase, ordinal, observedAt, outcome, null, null, null, null));
   }
 
   private record MixedFfvb(
@@ -478,7 +480,89 @@ class CollectionAdmissionIntegrationTest {
         CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, thirdTick.plusSeconds(2));
     results.complete(CYCLE, thirdTick.plusSeconds(3));
     assertThat(activeFfvbCycles(STARTUP)).isEmpty();
-    assertThat(lastWholePassSuccess()).isNull();
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(thirdTick.plusSeconds(3)));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"SUCCESS,FAILED,false", "PARTIAL,SUCCESS,false", "SUCCESS,SUCCESS,true"})
+  @DisplayName(
+      "Current follow-up evidence and the primary's whole-control success stay independent")
+  void keepsPrimaryCompletionEvidence(
+      CollectionOutcomeEnum primaryOutcome,
+      CollectionOutcomeEnum followUpOutcome,
+      boolean interrupted) {
+    Instant previousSuccess = NOW.minusSeconds(1);
+    sql.update(
+        "UPDATE collection_control SET last_success_at = ? WHERE id = ?",
+        Timestamp.from(previousSuccess),
+        CONTROL);
+    MixedFfvb mixed = mixedFfvb();
+    Instant primaryObserved = NOW.plusSeconds(2);
+    recordPhase(
+        CYCLE,
+        mixed.fast(),
+        CollectionStageEnum.CALENDAR,
+        CollectionPhaseEnum.INTEGRATION,
+        3,
+        primaryObserved,
+        primaryOutcome);
+    UUID followUp = UUID.randomUUID();
+    Admission admitted = admitFfvb(followUp);
+    Instant followUpObserved = NOW.plusSeconds(301);
+    recordPhase(
+        followUp,
+        mixed.fast(),
+        CollectionStageEnum.CALENDAR,
+        CollectionPhaseEnum.ACQUISITION,
+        1,
+        followUpObserved,
+        followUpOutcome);
+    if (followUpOutcome == CollectionOutcomeEnum.SUCCESS) {
+      recordPhase(
+          followUp,
+          mixed.fast(),
+          CollectionStageEnum.CALENDAR,
+          CollectionPhaseEnum.INTEGRATION,
+          1,
+          followUpObserved);
+    }
+    recordObserved(
+        followUp, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 1, followUpObserved);
+    results.complete(followUp, followUpObserved.plusSeconds(1));
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(previousSuccess));
+
+    recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 4, followUpObserved);
+    Instant primaryEndedAt = followUpObserved.plusSeconds(2);
+    if (interrupted) {
+      interruption.interrupt(
+          CYCLE, STARTUP, primaryEndedAt, CollectionInterruptionReasonEnum.EXECUTION_FAILED);
+    } else {
+      assertThat(results.complete(CYCLE, primaryEndedAt).completedAt()).isEqualTo(primaryEndedAt);
+      assertThat(results.complete(CYCLE, primaryEndedAt).completedAt()).isEqualTo(primaryEndedAt);
+    }
+
+    assertThat(configuration.control(collectionOperator(), CONTROL).control().lastSuccessAt())
+        .isEqualTo(
+            !interrupted && primaryOutcome == CollectionOutcomeEnum.SUCCESS
+                ? primaryEndedAt
+                : previousSuccess);
+    assertThat(
+            store.result(
+                CONTROL,
+                mixed.fast(),
+                CollectionStageEnum.CALENDAR,
+                CollectionPhaseEnum.ACQUISITION))
+        .hasValueSatisfying(
+            current -> {
+              assertThat(current.outcome()).isEqualTo(followUpOutcome);
+              assertThat(current.observedAt()).isEqualTo(followUpObserved);
+              assertThat(current.cycleOrder()).isEqualTo(admitted.cycle().cycleOrder());
+              assertThat(current.lastSuccessAt())
+                  .isEqualTo(
+                      followUpOutcome == CollectionOutcomeEnum.SUCCESS
+                          ? followUpObserved
+                          : NOW.plusSeconds(1));
+            });
   }
 
   @Test

@@ -184,6 +184,19 @@ class JpaCollectionStore implements CollectionStore {
     if (entity == null) {
       entityManager.persist(mapper.toEntity(controlId, result));
     } else {
+      if (entity.getCycleOrder() < result.cycleOrder()) {
+        // The result writer already holds the control row through commit.
+        CollectionControlEntity owner = controls.getReferenceById(controlId);
+        if (owner.getCurrentFastCycleId() != null) {
+          results.retainDisplacedCompletionEvidence(
+              owner.getCurrentCycleId(),
+              entity.getCycleOrder(),
+              result.scopeId(),
+              result.stage().name(),
+              result.phase().name(),
+              entity.getOutcome().name());
+        }
+      }
       mapper.update(result, entity);
     }
     if (result.phase() == CollectionPhaseEnum.ACQUISITION) {

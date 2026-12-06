@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 /** Current result reads for collector decisions and operator evidence. */
@@ -194,36 +195,56 @@ interface CollectionResultRepository
     String getPhaseReference();
   }
 
+  /** Preserves the outcome removed from current evidence only while its primary can complete. */
+  @Modifying
+  @Query(
+      value =
+          """
+          INSERT INTO collection_completion_evidence (cycle_id, scope_id, stage, phase, outcome)
+          SELECT id, :scopeId, :stage, :phase, :outcome
+          FROM collection_cycle
+          WHERE id = :primaryId AND cycle_order = :displacedOrder AND completed_at IS NULL
+          """,
+      nativeQuery = true)
+  void retainDisplacedCompletionEvidence(
+      UUID primaryId,
+      long displacedOrder,
+      UUID scopeId,
+      String stage,
+      String phase,
+      String outcome);
+
   /**
-   * Qualifies success from both phases of every selected target and any additional child results.
-   * The known control keeps evidence lookups within the leading key of the current-result index.
-   * Each role has two phases. Conditional standings may also have zero recorded phases.
-   *
-   * @param controlId immutable owner of the retained cycle
-   * @param cycleId frozen nonempty selection
-   * @param cycleOrder current logical passage
-   * @return true only when no selected role is missing and no current result failed
+   * Qualifies success from the primary's own evidence, including evidence displaced by follow-ups.
+   * Each selected role requires both phases. Conditional standings can have zero recorded phases.
    */
   @Query(
-      """
-      SELECT CASE WHEN COUNT(c) > 0 THEN TRUE ELSE FALSE END
-      FROM CollectionCycleEntity c
-      WHERE c.id = :cycleId AND c.controlId = :controlId
-        AND EXISTS (SELECT 1 FROM CollectionControlEntity owner
-          WHERE owner.id = :controlId AND owner.currentCycleId = :cycleId)
-        AND EXISTS (SELECT 1 FROM CollectionTargetEntity t WHERE t.cycleId = c.id)
-        AND NOT EXISTS (SELECT 1 FROM CollectionResultEntity r
-          WHERE r.controlId = :controlId AND r.cycleOrder = :cycleOrder
-            AND r.outcome <> CollectionOutcomeEnum.SUCCESS)
-        AND NOT EXISTS (
-          SELECT t.scopeId FROM CollectionTargetEntity t
-          LEFT JOIN CollectionResultEntity r ON r.controlId = :controlId AND r.cycleOrder = :cycleOrder
-            AND r.scopeId = t.scopeId AND (r.stage = t.kind
-              OR (t.kind = 'STANDINGS_AFTER_FINAL_SCORE' AND r.stage = CollectionStageEnum.STANDINGS))
-          WHERE t.cycleId = c.id
-          GROUP BY t.scopeId, t.kind
-          HAVING COUNT(r.scopeId) = 1
-            OR (COUNT(r.scopeId) = 0 AND t.kind <> 'STANDINGS_AFTER_FINAL_SCORE'))
-      """)
+      value =
+          """
+          WITH evidence AS (
+            SELECT scope_id, stage, phase, outcome
+            FROM collection_result
+            WHERE control_id = :controlId AND cycle_order = :cycleOrder
+            UNION ALL
+            SELECT scope_id, stage, phase, outcome
+            FROM collection_completion_evidence
+            WHERE cycle_id = :cycleId
+          )
+          SELECT EXISTS (
+            SELECT 1 FROM collection_control
+            WHERE id = :controlId AND current_cycle_id = :cycleId
+              AND EXISTS (SELECT 1 FROM collection_target WHERE cycle_id = :cycleId)
+              AND NOT EXISTS (SELECT 1 FROM evidence WHERE outcome <> 'SUCCESS')
+              AND NOT EXISTS (
+                SELECT t.scope_id FROM collection_target t
+                LEFT JOIN evidence r ON r.scope_id = t.scope_id AND (r.stage = t.kind
+                  OR (t.kind = 'STANDINGS_AFTER_FINAL_SCORE' AND r.stage = 'STANDINGS'))
+                WHERE t.cycle_id = :cycleId
+                GROUP BY t.scope_id, t.kind
+                HAVING COUNT(r.phase) = 1
+                  OR (COUNT(r.phase) = 0 AND t.kind <> 'STANDINGS_AFTER_FINAL_SCORE'))
+          )
+          """,
+      nativeQuery = true)
   boolean successful(UUID controlId, UUID cycleId, long cycleOrder);
 }

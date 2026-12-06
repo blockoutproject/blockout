@@ -197,6 +197,8 @@ As an operator preparing V2, I want one controlled initial reconstruction faithf
 
 - **A51 / US3, FR-030** — For a known LNV match, accept an initial or corrected final 1–3 with missing points. In the same passage, read the four compatible sets once after the change and make them public before any document request. Exercise an off-cadence calendar change, a detail already due after the calendar change and a change first observed on the detail page. Keep one eligible announcement and the existing post-change standings read. An unchanged partial result creates no extra immediate request.
 
+- **A54 / US5, FR-035, FR-039** — Complete a primary passage after an overlapping follow-up has replaced some of its results in Bilan. Suivi records the primary completion time when its own evidence is fully successful. Bilan continues to show the newer outcomes and their retained useful success. Repeat with failed follow-up evidence, a partial or interrupted primary and an acknowledged or lost completion response. A follow-up alone does not establish a fully successful pass.
+
 <a id="requirements-mandatory"></a>
 
 ## Requirements
@@ -267,6 +269,8 @@ All requirements below express V2 behavior approved by the product owner. V1 evi
 #### Incidents and history
 
 - **FR-039**: Each competition provider in a selected season MUST offer Suivi and Sources. Suivi, Sources, source detail and the dedicated Bilan MUST identify the provider and season in the shared contextual heading. Bilan retains the contextual Support action. Suivi MUST separate activation, execution and observed outcomes. It MUST distinguish never collected, paused, pending and running work, and show the last attempt and last fully successful pass when known. Suivi MUST count successful, partial, failed and unconfirmed current results across both phases of the selected authorized control, independently of Bilan criteria and page. Commands retain their own authorization, prerequisites and FR-033/FR-036 acknowledgment feedback. Club sheets and geocoding use the same Suivi and dedicated Bilan for their independent seasonless controls. Their contextual headings show the family, and Back from Bilan returns to the same Suivi. Catalogue consultation and season activation follow FR-050–FR-051. Closure follows FR-055. F02 owns separate mapping administration. Collection screens expose neither mapping readiness nor navigation to it.
+
+  Whole-control success MUST reflect the primary passage's own complete evidence even when a follow-up supersedes some of those results in Bilan. An interrupted or incompletely evidenced primary preserves the previous known complete success. Follow-up completion and subsequently accepted observations update their affected scopes without advancing the whole-control success date.
 
   When a successful controls read finds no control for the selected scope, Suivi MUST offer the shared Actualiser action. It rereads the controls for the same selection. A failed controls read uses the scoped [F13 card and explicit Retry progress](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity).
 
