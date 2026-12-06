@@ -14,8 +14,10 @@ import io.micrometer.tracing.Tracer;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -69,9 +71,9 @@ public class CollectPassage {
   }
 
   /**
-   * Executes supported stages from the frozen selection and attempts ordinary completion. Only
-   * target metadata is grouped across pages; provider reads stay bounded while each selected
-   * publication is consumed. An acknowledged closure can include partial or failed target results.
+   * Executes supported stages from the frozen selection and attempts ordinary completion. Provider
+   * pages are consumed in scope. LNV optional requests keep only interpreted inputs and detached
+   * forms. An acknowledged closure can include partial or failed target results.
    *
    * @param context backend-confirmed control capability; source validation has a separate owner
    */
@@ -154,6 +156,7 @@ public class CollectPassage {
         }
       }
       collectRemainingStandings();
+      enrichment.collectOptional();
       for (CollectionBackend.Target target : selected) {
         if ((target.kind() == CollectionTargetKindEnum.CLUB_SHEET
                 || target.kind() == CollectionTargetKindEnum.GEOCODING)
@@ -771,11 +774,12 @@ public class CollectPassage {
         .orElse(null);
   }
 
-  /** Optional LNV work shares deduplication, document indexes and evidence for one passage. */
+  /** Owns LNV sporting reads, optional requests and evidence for one passage. */
   private final class LnvEnrichment {
     private final CollectorLifecycle.AdmittedCycle context;
     private final Set<UUID> readTeams = new LinkedHashSet<>();
     private final Set<UUID> readMatches = new LinkedHashSet<>();
+    private final Deque<Runnable> optional = new ArrayDeque<>();
     private final Map<UUID, Long> standingsAfter = new LinkedHashMap<>();
     private final Map<UUID, Map<CollectionPhaseEnum, DetailTotal>> totals = new LinkedHashMap<>();
     private LnvAcquisition.DocumentIndexes indexes;
@@ -842,10 +846,25 @@ public class CollectPassage {
                   .url(match.detailUrl())
                   .build());
         }
-        image(item.homeTeamId(), read.logos().get(match.home().nativeTeamReference()));
-        image(item.awayTeamId(), read.logos().get(match.away().nativeTeamReference()));
+        deferImage(item.homeTeamId(), read.logos().get(match.home().nativeTeamReference()));
+        deferImage(item.awayTeamId(), read.logos().get(match.away().nativeTeamReference()));
       }
-      informationSheets(target, read, outcome);
+      if (read.documentCompetition() != null) {
+        optional.addLast(() -> informationSheets(target, read, outcome));
+      }
+    }
+
+    private void deferImage(UUID team, URI url) {
+      if (team != null && url != null && readTeams.add(team)) {
+        optional.addLast(() -> image(team, url));
+      }
+    }
+
+    private void collectOptional() {
+      while (!optional.isEmpty()) {
+        lifecycle.requireActive();
+        optional.removeFirst().run();
+      }
     }
 
     /**
@@ -922,54 +941,66 @@ public class CollectPassage {
       try {
         resource = lnv.read(target.url());
       } catch (RuntimeException failure) {
-        addEvidence(
-            target.matchId(),
-            ordinal,
-            CollectionPhaseEnum.ACQUISITION,
-            CollectionOutcomeEnum.FAILED,
-            clock.instant(),
-            AcquisitionFailure.reasonType(failure),
-            AcquisitionFailure.diagnostic(failure));
+        detailAcquisitionFailed(target, ordinal, failure);
         return;
       }
-      for (int part = 0; part < 3; part++) {
-        if (part > 0) {
-          ordinal = context.nextReadOrdinal();
-        }
-        LnvAcquisition.Detail read;
-        try {
-          read =
-              switch (part) {
-                case 0 -> resource.detail(target);
-                case 1 -> resource.document(target, "Scoresheet");
-                default -> resource.document(target, "DataVolley");
-              };
-        } catch (RuntimeException failure) {
-          addEvidence(
-              target.matchId(),
-              ordinal,
-              CollectionPhaseEnum.ACQUISITION,
-              CollectionOutcomeEnum.FAILED,
-              clock.instant(),
-              AcquisitionFailure.reasonType(failure),
-              AcquisitionFailure.diagnostic(failure));
-          continue;
-        }
-        if (read == null) {
-          continue;
-        }
-        addEvidence(
-            target.matchId(),
-            ordinal,
-            CollectionPhaseEnum.ACQUISITION,
-            read.complete() ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.PARTIAL,
-            read.observedAt(),
-            read.complete() ? null : URI.create("urn:blockout:acquisition:structure"),
-            read.complete() ? null : "Invalid independent detail fields");
-        if (submitDetail(target.matchId(), ordinal, read.observedAt(), read.observation(), "")) {
-          standingsAfter.put(target.poolId(), ordinal);
-        }
+      if (collectMatchPart(target, ordinal, () -> resource.detail(target))) {
+        standingsAfter.put(target.poolId(), ordinal);
       }
+      deferDocument(target, resource, ordinal, "Scoresheet");
+      deferDocument(target, resource, ordinal, "DataVolley");
+    }
+
+    private void deferDocument(
+        CollectionBackend.Target target,
+        LnvAcquisition.Resource resource,
+        long pageOrdinal,
+        String label) {
+      Supplier<LnvAcquisition.Detail> submission;
+      try {
+        submission = resource.prepareDocument(target, label);
+      } catch (RuntimeException failure) {
+        detailAcquisitionFailed(target, pageOrdinal, failure);
+        return;
+      }
+      if (submission != null) {
+        optional.addLast(() -> collectMatchPart(target, context.nextReadOrdinal(), submission));
+      }
+    }
+
+    private boolean collectMatchPart(
+        CollectionBackend.Target target, long ordinal, Supplier<LnvAcquisition.Detail> readPart) {
+      LnvAcquisition.Detail read;
+      try {
+        read = readPart.get();
+      } catch (RuntimeException failure) {
+        detailAcquisitionFailed(target, ordinal, failure);
+        return false;
+      }
+      if (read == null) {
+        return false;
+      }
+      addEvidence(
+          target.matchId(),
+          ordinal,
+          CollectionPhaseEnum.ACQUISITION,
+          read.complete() ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.PARTIAL,
+          read.observedAt(),
+          read.complete() ? null : URI.create("urn:blockout:acquisition:structure"),
+          read.complete() ? null : "Invalid independent detail fields");
+      return submitDetail(target.matchId(), ordinal, read.observedAt(), read.observation(), "");
+    }
+
+    private void detailAcquisitionFailed(
+        CollectionBackend.Target target, long ordinal, RuntimeException failure) {
+      addEvidence(
+          target.matchId(),
+          ordinal,
+          CollectionPhaseEnum.ACQUISITION,
+          CollectionOutcomeEnum.FAILED,
+          clock.instant(),
+          AcquisitionFailure.reasonType(failure),
+          AcquisitionFailure.diagnostic(failure));
     }
 
     /** Records one detail write and reports whether F02 accepted a changed final score. */
@@ -1044,7 +1075,7 @@ public class CollectPassage {
         }
       }
       total.unconfirmed |= outcome == CollectionOutcomeEnum.UNCONFIRMED;
-      if (ordinal >= total.readOrdinal) {
+      if (ordinal > total.readOrdinal) {
         total.readOrdinal = ordinal;
         total.observedAt = observedAt;
       }
@@ -1082,13 +1113,10 @@ public class CollectPassage {
     /**
      * Uploads only a new supplier image read, using its original bounded bytes directly.
      *
-     * @param team backend-resolved team, absent on rejected identity
-     * @param url published native image, absent when unpublished
+     * @param team backend-resolved team selected once for this passage
+     * @param url published native image
      */
     private void image(UUID team, URI url) {
-      if (team == null || url == null || !readTeams.add(team)) {
-        return;
-      }
       long ordinal = context.nextReadOrdinal();
       ProviderObservation<byte[]> read;
       try {

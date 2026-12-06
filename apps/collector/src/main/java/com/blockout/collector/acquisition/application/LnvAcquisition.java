@@ -5,6 +5,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import org.jsoup.nodes.Document;
 
 /** Explicit professional-page boundary, with independent sporting and media observations. */
@@ -39,15 +40,16 @@ public interface LnvAcquisition {
     Detail detail(CollectionBackend.Target target);
 
     /**
-     * Resolves a published document tab only within the admitted match context.
+     * Prepares a published document tab from this match page without another source request.
      *
      * @param target admitted match and championship context
      * @param label published Scoresheet or DataVolley tab
-     * @return document-only facts, or null when unpublished or explicitly unavailable; absence
-     *     supplies no withdrawal of an accepted reference
-     * @throws RuntimeException when the source contradicts the admitted context or cannot be read
+     * @return a detached form submission for this passage, or null when unpublished. The submission
+     *     returns document-only facts or null when explicitly unavailable. Either absence leaves
+     *     previously accepted references intact.
+     * @throws RuntimeException when the page or form contradicts the admitted context or is invalid
      */
-    Detail document(CollectionBackend.Target target, String label);
+    Supplier<Detail> prepareDocument(CollectionBackend.Target target, String label);
   }
 
   /**
