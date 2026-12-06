@@ -253,7 +253,8 @@ public class CollectPassage {
       collectPublications(
           ffvbPublications,
           periodic ? FfvbPassageActivity.MAX_CONCURRENT_READS : 1,
-          publication -> () -> readFfvb(publication));
+          publication -> () -> readFfvb(publication),
+          true);
       List<Publication> lnvCalendars = new ArrayList<>();
       Iterator<Map.Entry<URI, List<CollectionBackend.Target>>> pending =
           lnvGroups.entrySet().iterator();
@@ -267,7 +268,8 @@ public class CollectPassage {
         }
       }
       int lnvReaders = periodic && independentPools(lnvCalendars) ? 2 : 1;
-      collectPublications(lnvCalendars, lnvReaders, this::prepareLnvRead);
+      // Consuming an LNV calendar may immediately need the available connection for a detail.
+      collectPublications(lnvCalendars, lnvReaders, this::prepareLnvRead, false);
     }
 
     /** Keeps a table shared with another calendar page in that pool's existing read order. */
@@ -315,7 +317,8 @@ public class CollectPassage {
     private void collectPublications(
         List<Publication> publications,
         int width,
-        Function<Publication, Supplier<Runnable>> prepareRead) {
+        Function<Publication, Supplier<Runnable>> prepareRead,
+        boolean refillBeforeSubmitting) {
       if (width == 1 || publications.size() <= 1) {
         publications.forEach(publication -> prepareRead.apply(publication).get().run());
         return;
@@ -325,6 +328,12 @@ public class CollectPassage {
         Consumer<Publication> schedule =
             publication -> completed.submit(prepareRead.apply(publication)::get);
         Iterator<Publication> pending = publications.iterator();
+        Runnable refill =
+            () -> {
+              if (pending.hasNext()) {
+                schedule.accept(pending.next());
+              }
+            };
         try {
           for (int i = 0; i < width && pending.hasNext(); i++) {
             schedule.accept(pending.next());
@@ -332,10 +341,13 @@ public class CollectPassage {
           for (int i = 0; i < publications.size(); i++) {
             Runnable submit = completed.take().get();
             lifecycle.requireActive();
-            if (pending.hasNext()) {
-              schedule.accept(pending.next());
+            if (refillBeforeSubmitting) {
+              refill.run();
             }
             submit.run();
+            if (!refillBeforeSubmitting) {
+              refill.run();
+            }
           }
         } finally {
           readers.shutdownNow();
