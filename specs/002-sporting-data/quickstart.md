@@ -24,6 +24,8 @@ Submit 100 matches with one local failure. Expect 99 successful updates retained
 
 ## Ordering and transactions
 
+Use the [F01 provider concurrency fixture](../001-source-acquisition/quickstart.md#provider-concurrency-and-season-closure) to verify that qualified LNV catalog acceptance commits while an unrelated FFVB transaction remains in progress in the same season. Run `CalendarAcceptanceIntegrationTest`, `MatchDetailsAndStandingsIntegrationTest` and `ContributionSportingLocksIntegrationTest` against disposable PostgreSQL to exercise the sporting transaction guards.
+
 Delay an older calendar and detail response until after a newer observation. Expect complete rejection of old match facts and no stale participation restoration or absence finalization. Admit a newer calendar while an older request is between match transactions; only the current successful complete calendar may reconcile absence.
 
 Race classification correction with match integration and test a shared-participation collision. Expect all-or-nothing administrative correction, stable identities and preserved customizations. Test division deactivation and source withdrawal as independent reasons; ordinary collection cannot lift them.

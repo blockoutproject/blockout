@@ -38,8 +38,8 @@ public class CollectionCycleAccess {
 
   /**
    * Authorizes source artwork only through an existing admitted calendar membership. The sporting
-   * owner supplies retained pool identities; this method acquires the runtime/season/cycle fence
-   * before any sporting root or account lock, and holds it through the caller's commit. Parent
+   * owner supplies retained pool identities; this method acquires the runtime, season, control and
+   * cycle locks before any sporting root or account lock, and holds them through commit. Parent
    * resolution shares the result-recording query and does not load one target per pool.
    *
    * @param id current cycle
@@ -73,7 +73,7 @@ public class CollectionCycleAccess {
   }
 
   /**
-   * Resolves an admitted catalog's canonical source after its runtime and season are fenced.
+   * Resolves an admitted catalog's canonical source under the admitted write fence.
    *
    * @param id current control cycle
    * @param sourceId exact source-season binding
@@ -91,8 +91,7 @@ public class CollectionCycleAccess {
   }
 
   /**
-   * Authorizes one exact sporting role while retaining runtime, season and cycle locks through
-   * commit.
+   * Authorizes one exact sporting role under the admitted write fence through commit.
    *
    * @param id current control cycle
    * @param scopeId addressed source or pool identity
@@ -149,14 +148,14 @@ public class CollectionCycleAccess {
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public AdmittedScope<ControlScope> lockControlPassage(UUID id) {
-    ControlScope control = lockRuntimeAndSeason(id);
+    UUID controlId = requireCurrentControlCycle(id).controlId();
+    ControlScope control = lockControlForCycle(controlId);
     return new AdmittedScope<>(store.lockCycleForUpdate(id), control);
   }
 
-  /** Fences the current runtime before acquiring the competition season, when present. */
-  private ControlScope lockRuntimeAndSeason(UUID id) {
-    ControlScope control = requireCurrentControlScope(id);
-    lockControlSeason(control);
+  private ControlScope lockControlForCycle(UUID controlId) {
+    ControlScope control = lockControlSeason(controlId);
+    store.lockControlRow(controlId);
     return control;
   }
 
@@ -177,24 +176,26 @@ public class CollectionCycleAccess {
     if (scope.controlId() == null) {
       seasons.lockCollectionState(store.sourceSeason(scope.sourceBindingId()));
     } else {
-      lockControlSeason(store.controlScope(scope.controlId()));
+      lockControlForCycle(scope.controlId());
     }
     return store.lockCycleForUpdate(id);
   }
 
-  private void lockControlSeason(ControlScope control) {
+  private ControlScope lockControlSeason(UUID controlId) {
+    ControlScope control = store.controlScope(controlId);
     if (control.seasonId() != null) {
-      seasons.lockCollectionState(control.seasonId());
+      seasons.lockShared(control.seasonId());
     }
+    return control;
   }
 
-  private ControlScope requireCurrentControlScope(UUID id) {
+  private CycleScope requireCurrentControlCycle(UUID id) {
     CycleScope scope = store.cycleScope(id);
     runtimeAccess.requireCurrent(scope.incarnationId());
     if (scope.controlId() == null) {
       throw CollectionConflictException.invalidContext();
     }
-    return store.controlScope(scope.controlId());
+    return scope;
   }
 
   /**
@@ -204,7 +205,7 @@ public class CollectionCycleAccess {
    */
   @Transactional(propagation = Propagation.MANDATORY)
   void requireReadableTargets(UUID id) {
-    requireCurrentControlScope(id);
+    store.controlScope(requireCurrentControlCycle(id).controlId());
     lockRunningCycle(id);
   }
 
@@ -218,7 +219,10 @@ public class CollectionCycleAccess {
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public Cycle requireRunningControl(UUID id) {
-    lockRuntimeAndSeason(id);
+    UUID controlId = requireCurrentControlCycle(id).controlId();
+    if (lockControlSeason(controlId).seasonId() != null) {
+      store.lockControlRow(controlId);
+    }
     return lockRunningCycle(id);
   }
 

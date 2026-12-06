@@ -29,10 +29,10 @@ interface CollectionControlRepository extends JpaRepository<CollectionControlEnt
   Optional<CollectionState.ControlScope> controlScope(UUID id);
 
   /**
-   * Holds the current control through admission commit.
+   * Holds the current control through the caller's commit.
    *
-   * @param id control whose canonical season is already locked
-   * @return current control held through admission
+   * @param id control whose canonical season is already locked, when present
+   * @return current control held exclusively
    */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("SELECT c FROM CollectionControlEntity c WHERE c.id = :id")

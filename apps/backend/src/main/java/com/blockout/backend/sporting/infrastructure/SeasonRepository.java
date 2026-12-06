@@ -35,4 +35,8 @@ interface SeasonRepository extends JpaRepository<SeasonEntity, UUID> {
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("SELECT s FROM SeasonEntity s WHERE s.id = :id")
   Optional<SeasonEntity> findByIdForUpdate(UUID id);
+
+  @Lock(LockModeType.PESSIMISTIC_READ)
+  @Query("SELECT s FROM SeasonEntity s WHERE s.id = :id")
+  Optional<SeasonEntity> findByIdForShare(UUID id);
 }

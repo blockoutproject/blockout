@@ -186,6 +186,9 @@ public interface SportingStore {
    */
   void lockSeason(UUID id);
 
+  /** Holds the season stable against lifecycle and classification changes through commit. */
+  void lockSeasonForShare(UUID id);
+
   /**
    * Locks the pool's canonical season before loading mutable sporting state.
    *

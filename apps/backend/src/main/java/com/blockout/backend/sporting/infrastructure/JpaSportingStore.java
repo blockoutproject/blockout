@@ -406,6 +406,15 @@ public class JpaSportingStore implements SportingStore {
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
+  public void lockSeasonForShare(UUID id) {
+    seasons
+        .findByIdForShare(id)
+        .orElseThrow(() -> new UnresolvedSportingIdentityException("Unknown canonical season"));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
   public void lockPoolSeason(UUID poolId) {
     lockSeason(
         pools.findSeasonId(poolId).orElseThrow(() -> new SportingResourceNotFoundException()));
