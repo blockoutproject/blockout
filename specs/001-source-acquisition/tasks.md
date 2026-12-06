@@ -108,6 +108,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T031 [US2] Implement bounded passage execution in `apps/collector/src/main/java/com/blockout/collector/acquisition/application/CollectPassage.java`, composing current admitted targets, explicit provider adapters, T028 and separate result recording. Allocate ordinals before reads, download independent FFVB publications concurrently during result windows, consume ready groups serially, retain independent successful pools/stages and attempt normal completion even after partial failures. Verify inline shared-page submissions, remaining target selection after catalogue reconciliation and independent phase evidence through the [passage scenarios](quickstart.md#passage-order-and-publisher-selection). Reuse decoded publications within the owning resource and compare acquisition outcomes through the [shared publication checks](quickstart.md#shared-publication-decoding). After an uncertain sporting write, report it without replay; after uncertain completion or candidate-result submission, propagate the ordinary failure without a confirmation read and let backend current state own eligibility at the next poll. Empty target selections and unread fields create no observation/freshness/recovery; no completion loop or checkpoint resumption.
 - [x] T032 [US2] Qualify actual F01/F02 consumer transactions in `specs/001-source-acquisition/quickstart.md`, after [F02 US3/US5](../002-sporting-data/tasks.md) bind T008's fence. Exercise per-match partial success, whole-table standings (including the full FFVB/LNV sequence with partial or absent printed ranks through `CollectorSportingReadIntegrationTest`), fully successful calendar reconciliation, stale delayed writes, wrong context, repeated contextual pool codes, seasonal team identities and true current empty/reappearance versus preserved closed/historical data. Verify every match transaction and final absence reconciliation hold the runtime fence; no source-format fixture alone proves integration.
 
+- [x] T269 [US2] Isolate malformed FFVB set points in `apps/collector/src/main/java/com/blockout/collector/acquisition/ffvb/FfvbCalendarParser.java` and preserve partial acquisition evidence in `CollectPassage.java`. Verify explicit field diagnostics and distinct complete match coverage through `FfvbObservationsTest.java` and the [collector-to-sporting cases](quickstart.md#collector-partial-success-and-absence), including incomplete or contradictory identity evidence.
+
 **Checkpoint**: Acquisition and integration evidence are separate and preserve independent successes. Professional observations join through US3; real F02 transaction evidence remains required before claiming sporting effects.
 
 ---
@@ -266,6 +268,10 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T257 [US6] Instrument the existing admission phases in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/AdmitCollectionCycle.java` and run the [focused admission and diagnostics checks](quickstart.md#admission-timing) and applicable repository verification for T256 (FR-023, SC-006).
 
 **Checkpoint**: Projections remain current and scope-specific; diagnostics retain their committed observation facts and time. No separate incident registry or exact-once notification/recovery promise is introduced.
+
+### Publication read qualification
+
+- [x] T258 [US6] Add the [controlled publication qualification](quickstart.md#publication-read-qualification) in `apps/collector/src/test/java/com/blockout/collector/acquisition/application/FfvbPublicationLatencyIntegrationTest.java`. Record admission, supplier reads, sporting acceptance, first public totals and compatible set points, and routine progress at a fixed provider budget. Verify physical request counts and publication reuse across two admitted groups.
 
 ---
 

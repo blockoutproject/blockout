@@ -1,0 +1,3 @@
+Entité;Jo;Match;Date;Heure;EQA_no;EQA_nom;EQB_no;EQB_nom;Set;Score;Total;Salle;Arb1;Arb2;
+ABCCS;02;ONE001;2026-10-01;20:00;0010001;Team One;0010002;Team Two;3/0;25-22,25-18,25-16;75-56;Synthetic hall;;;
+ABCCS;02;TWO001;2026-10-01;20:00;0010003;Team Three;0010004;Team Four;0/3;22-25,18-25,16-25;56-75;Synthetic hall;;;

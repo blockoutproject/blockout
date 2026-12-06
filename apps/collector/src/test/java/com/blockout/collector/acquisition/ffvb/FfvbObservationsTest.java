@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -456,6 +457,65 @@ class FfvbObservationsTest {
               assertThat(match.facts().timeZone()).isNull();
             });
     assertThat(result.failures()).hasSize(1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "unreadable"})
+  @DisplayName("Unavailable set points leave the official result and match coverage usable")
+  void keepsCoverageWithUnavailablePoints(String points) throws IOException {
+    String csv = fixture("calendar.csv").replace("25-22,25-18,25-16", points);
+
+    SportingObservation.Calendar result =
+        calendars.parse(bytes(csv), page(fixture("calendar.html")));
+
+    assertThat(result.complete()).isTrue();
+    assertThat(result.matches())
+        .singleElement()
+        .satisfies(
+            match -> {
+              assertThat(match.facts().result().get())
+                  .isEqualTo(new SportingObservation.Result(ResultStateEnum.FINAL, 3, 0, null));
+              assertThat(match.facts().sets()).isNull();
+            });
+    assertThat(result.failures())
+        .extracting(SportingObservation.Failure::reasonType)
+        .containsExactlyElementsOf(
+            points.isEmpty()
+                ? List.of()
+                : List.of(URI.create("urn:blockout:acquisition:invalid-sets")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1000, 1001})
+  @DisplayName("Only submitted calendar entries count against the observation limit")
+  void boundsSubmittedEntries(int entries) throws IOException {
+    StringBuilder export =
+        new StringBuilder(fixture("calendar.csv").replace("25-22,25-18,25-16", "unreadable"));
+    StringBuilder rows = new StringBuilder();
+    for (int index = 2; index < entries; index++) {
+      String reference = "SYN" + index;
+      rows.append(
+          "<tr><td>%s</td><td></td><td></td><td>A</td><td></td><td>B</td></tr>"
+              .formatted(reference));
+      export.append(
+          "ABCCS;01;%s;2026-10-01;20:00;0012345;A;0098765;B;;;;;;;\n".formatted(reference));
+    }
+    String html =
+        fixture("calendar.html")
+            .replace("</body>", "<table><tr><td>Journée 02</td></tr>" + rows + "</table></body>");
+    FfvbPage pool = page(html);
+    byte[] csv = bytes(export.toString());
+
+    if (entries == 1000) {
+      SportingObservation.Calendar result = calendars.parse(csv, pool);
+      assertThat(result.complete()).isTrue();
+      assertThat(result.matches()).hasSize(999);
+      assertThat(result.contextSlots()).hasSize(1);
+    } else {
+      assertThatThrownBy(() -> calendars.parse(csv, pool))
+          .isInstanceOf(FfvbAcquisitionException.class)
+          .hasMessage("FFVB calendar exceeds the observation item bound");
+    }
   }
 
   @Test

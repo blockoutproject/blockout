@@ -9,12 +9,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
+import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
 import com.blockout.collector.acquisition.ffvb.FfvbPage;
 import com.blockout.collector.acquisition.ffvb.FfvbScope;
+import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
 import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
 import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
 import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
+import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.api.SportingApi;
@@ -535,6 +538,120 @@ class CollectorPartialSuccessIntegrationTest {
   }
 
   @Test
+  @DisplayName("Malformed FFVB set points leave calendar coverage intact and acquisition partial")
+  void reconcilesKnownCalendarWithMalformedSetPoints() throws IOException {
+    // Given
+    runtime.sql.update(
+        "UPDATE collection_control SET last_success_at=TIMESTAMPTZ '2026-10-24 11:59:00Z' WHERE id=?",
+        CONTROL);
+    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    sporting.calendar(
+        POOL,
+        context(cycle),
+        complete(ffvbMatch("POOL001", ORIGINAL_DATE), ffvbMatch("RETAINED", ORIGINAL_DATE)));
+    Charset charset = Charset.forName("windows-1252");
+    byte[] page =
+        new ClassPathResource("acquisition/ffvb/calendar.html")
+            .getContentAsString(StandardCharsets.UTF_8)
+            .replace("ABCCS", "SYNTHETIC")
+            .replace("TST", "POOL")
+            .replace("xxxxx", "Home")
+            .getBytes(charset);
+    byte[] export =
+        """
+        Entité;Jo;Match;Date;Heure;EQA_no;EQA_nom;EQB_no;EQB_nom;Set;Score;Total;Salle;Arb1;Arb2;
+        SYNTHETIC;01;POOL001;2026-10-24;20:00;000192;Home;000193;Away;3/0;25-22,invalid,25-16;;;;;
+        SYNTHETIC;02;POOL002;2026-10-25;20:00;000193;Away;000192;Home;3/0;25-22,25-18,25-16;;;;;
+        """
+            .getBytes(charset);
+    URI calendarUrl = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php");
+    ProviderHttpClient http = mock(ProviderHttpClient.class);
+    when(http.page(any()))
+        .thenAnswer(call -> new ProviderResponse(page, call.getArgument(0), true));
+    when(http.post(any(), any(), any())).thenReturn(export);
+    FfvbAcquisition provider =
+        new FfvbObservationReader(
+            http, new FfvbCalendarParser(), new FfvbStandingsParser(), Clock.systemUTC());
+    DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
+    when(discovery.catalog(any(), anyBoolean(), any(), any()))
+        .thenReturn(
+            new DiscoverSeasonSources.Read(
+                new SportingObservation.Catalog(
+                    true,
+                    List.of(
+                        new SportingObservation.Pool(
+                            "PACK",
+                            "COMP",
+                            "POOL",
+                            null,
+                            null,
+                            calendarUrl,
+                            null,
+                            "Synthetic pool"))),
+                NOW,
+                null,
+                null));
+
+    // When
+    passage(provider, discovery).execute(cycle);
+
+    // Then
+    assertThat(
+            runtime.sql.queryForList(
+                "SELECT reference FROM sporting_match WHERE present=TRUE ORDER BY reference",
+                String.class))
+        .containsExactly("POOL001", "POOL002");
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT present FROM sporting_match WHERE reference='RETAINED'", Boolean.class))
+        .isFalse();
+    assertThat(result(POOL, "CALENDAR", "ACQUISITION")).isEqualTo("PARTIAL");
+    assertThat(
+            runtime.sql.queryForMap(
+                "SELECT obtained_count,rejected_count,reason_type,reason FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='ACQUISITION'",
+                POOL))
+        .containsEntry("obtained_count", 2L)
+        .containsEntry("rejected_count", 1L)
+        .containsEntry("reason_type", "urn:blockout:acquisition:partial")
+        .containsEntry("reason", "urn:blockout:acquisition:invalid-sets");
+    assertThat(
+            runtime.sql.queryForList(
+                "SELECT reference FROM sporting_match WHERE result_state='FINAL' AND home_sets=3 AND away_sets=0 ORDER BY reference",
+                String.class))
+        .containsExactly("POOL001", "POOL002");
+    assertThat(
+            runtime.sql.queryForList(
+                """
+                SELECT m.reference || ':' || s.home || '-' || s.away
+                FROM sporting_match_set s JOIN sporting_match m ON m.id=s.match_id
+                ORDER BY m.reference, s.set_index
+                """,
+                String.class))
+        .containsExactly("POOL002:25-22", "POOL002:25-18", "POOL002:25-16");
+    assertThat(result(POOL, "CALENDAR", "INTEGRATION")).isEqualTo("SUCCESS");
+    assertThat(
+            runtime.sql.queryForMap(
+                "SELECT obtained_count,rejected_count FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='INTEGRATION'",
+                POOL))
+        .containsEntry("obtained_count", 2L)
+        .containsEntry("rejected_count", 0L);
+    assertThat(result(SOURCE, "DISCOVERY", "ACQUISITION")).isEqualTo("SUCCESS");
+    assertThat(result(SOURCE, "DISCOVERY", "INTEGRATION")).isEqualTo("SUCCESS");
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT completed_at IS NOT NULL FROM collection_cycle WHERE id=?",
+                Boolean.class,
+                cycle.getCycle().id()))
+        .isTrue();
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT last_success_at FROM collection_control WHERE id=?",
+                Instant.class,
+                CONTROL))
+        .isEqualTo(NOW.minusSeconds(60));
+  }
+
+  @Test
   @DisplayName("A qualified empty calendar reports success and correlates committed visibility")
   void recordsQualifiedEmptySuccess(CapturedOutput output) throws IOException {
     // Given
@@ -790,6 +907,10 @@ class CollectorPartialSuccessIntegrationTest {
     DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
     when(discovery.catalog(any(), anyBoolean(), any(), any()))
         .thenThrow(new FfvbAcquisitionException("Synthetic unavailable discovery"));
+    return passage(provider, discovery);
+  }
+
+  private CollectPassage passage(FfvbAcquisition provider, DiscoverSeasonSources discovery) {
     return new CollectPassage(
         backend,
         sporting,

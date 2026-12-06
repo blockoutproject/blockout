@@ -368,8 +368,8 @@ CalendarObservationInternalRequest:
     complete:
       type: boolean
       description:
-        All expected source sections were read and qualified, including any explicit local
-        failures. True alone does not authorize absence reconciliation.
+        All expected source sections were read and their calendar membership established.
+        Absence reconciliation also requires successful integration.
     matches:
       type: array
       description: Attributable match candidates.
@@ -384,7 +384,7 @@ CalendarObservationInternalRequest:
       maxItems: 1000
     failures:
       type: array
-      description: Explicit local acquisition failures; any entry prevents absence reconciliation.
+      description: Local acquisition failures that prevent calendar coverage. Any entry prevents absence reconciliation.
       items:
         $ref: "#/AcquisitionFailureInternalRequest"
       maxItems: 1000
