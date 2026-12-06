@@ -94,18 +94,22 @@ public class FreezeCollectionTargets {
       propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
   public void freezeFastFfvb(
       Cycle cycle, Control control, CollectionSeasonView season, Cycle primary) {
+    Set<UUID> discoveringBindings = new HashSet<>();
     Set<URI> publications = new HashSet<>();
     Set<AttemptKey> scopes = new HashSet<>();
     for (UnfinishedFfvbTarget target : store.unfinishedFfvbTargets(primary)) {
       if (target.kind() == CollectionTargetKindEnum.DISCOVERY) {
-        throw invalid();
+        // Discovery uses the source binding as its scope.
+        discoveringBindings.add(target.scopeId());
+      } else {
+        publications.add(ffvbPublication(target.url()));
+        scopes.add(new AttemptKey(target.scopeId(), stages.toStage(target.kind())));
       }
-      publications.add(ffvbPublication(target.url()));
-      scopes.add(new AttemptKey(target.scopeId(), stages.toStage(target.kind())));
     }
     Predicate<Target> fast =
         target ->
             target.fastWindowEndsAt() != null
+                && !discoveringBindings.contains(target.sourceBindingId())
                 && !scopes.contains(new AttemptKey(target.scopeId(), stages.toStage(target.kind())))
                 && !publications.contains(ffvbPublication(target.url()));
     if (freezeCompetition(cycle, control, season, fast) == 0) {
