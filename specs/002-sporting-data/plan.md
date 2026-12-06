@@ -91,7 +91,7 @@ The operator read passes its authorized source binding to F02. FFVB projects pac
 
 ## Results and dependent transitions
 
-[F02 FR-024](spec.md) and [research](research.md#score-sets-and-notifications) define collection-order precedence and its supplier-publication limit.
+[F02 FR-024](spec.md) and [research](research.md#score-sets-and-notifications) define collection-order precedence and its supplier-publication limit. Decide eligibility from the committed result and the final compatible set list after applying ordinary acceptance, including invalidation of retained sets after an incompatible correction. F02 hands off the decision through the [F01 follow-up capability](../001-source-acquisition/plan.md#passage-execution).
 
 The [data model](data-model.md#results-and-temporal-precision) defines result/set compatibility, independent freshness and unresolved dates. Apply these rules before accepting a match transition. Its [current provenance and standings state](data-model.md#retained-relational-concepts) also preserve supplied publication timestamps and qualified non-publication through the existing ingestion operations; F01 supplies those observations and F03 consumes the accepted distinction. An accepted table replaces the ordered rows atomically even when only the published sequence changed. F03 derives its display numbers from the ordered response under [FR-020](../007-sporting-consultation/spec.md#results-standings-and-maps).
 

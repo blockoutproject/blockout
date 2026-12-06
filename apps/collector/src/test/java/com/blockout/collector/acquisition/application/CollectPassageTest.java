@@ -569,6 +569,7 @@ class CollectPassageTest {
             .kind(CollectionTargetKindEnum.DETAILS)
             .scopeId(detailMatch)
             .matchId(detailMatch)
+            .nativeMatchReference("2")
             .url(calendar.url().resolve("MatchStatistics.aspx?ID=901&mID=2"))
             .build();
     private final CollectionBackend.Target table =
@@ -729,6 +730,149 @@ class CollectPassageTest {
       order.verify(lnv).read(calendar.url());
       order.verify(sporting).standings(eq(POOL), any(), eq(standings));
       verify(lnv, times(2)).read(calendar.url());
+    }
+
+    @Test
+    @DisplayName("The changed calendar advances its due detail before the next pool")
+    void advancesFrozenDetailBeforeTheNextPool() {
+      // Given
+      CollectionBackend.Target due = detail.toBuilder().fastWindow(true).build();
+      CollectionBackend.Target otherCalendar =
+          calendar.toBuilder()
+              .scopeId(CONTROL)
+              .poolId(CONTROL)
+              .url(calendar.url().resolve("CompetitionMatches.aspx?ID=901&PID=903"))
+              .build();
+      CollectorLifecycle.AdmittedCycle cycle =
+          admit(List.of(calendar, otherCalendar, due), List.of());
+      SportingObservation.Match match =
+          new SportingObservation.Match(
+              "2",
+              new SportingObservation.Team("Home", "A", null, null),
+              new SportingObservation.Team("Away", "B", null, null),
+              finalScore(1, 3),
+              due.url());
+      SportingObservation.Calendar rows =
+          new SportingObservation.Calendar(true, List.of(match), List.of(), List.of());
+      SportingObservation.Calendar empty =
+          new SportingObservation.Calendar(true, List.of(), List.of(), List.of());
+      LnvAcquisition.Resource otherPage = mock(LnvAcquisition.Resource.class);
+      LnvAcquisition.Resource detailPage = mock(LnvAcquisition.Resource.class);
+      when(lnv.read(calendar.url())).thenReturn(calendarPage);
+      when(lnv.read(otherCalendar.url())).thenReturn(otherPage);
+      when(lnv.read(due.url())).thenReturn(detailPage);
+      when(calendarPage.calendar(calendar))
+          .thenReturn(new LnvAcquisition.Calendar(rows, Map.of(), NOW, null));
+      when(otherPage.calendar(otherCalendar))
+          .thenReturn(new LnvAcquisition.Calendar(empty, Map.of(), NOW, null));
+      when(sporting.calendar(eq(POOL), any(), eq(rows)))
+          .thenReturn(
+              new SportingObservation.CalendarOutcome(
+                  List.of(followUp(due, false)), 1, 0, 0, 0, true));
+      when(sporting.calendar(eq(CONTROL), any(), eq(empty)))
+          .thenReturn(new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, true));
+      SportingObservation.Facts points =
+          SportingObservation.Facts.builder()
+              .sets(
+                  JsonNullable.of(
+                      List.of(
+                          new SportingObservation.SetScore(25, 20),
+                          new SportingObservation.SetScore(22, 25),
+                          new SportingObservation.SetScore(19, 25),
+                          new SportingObservation.SetScore(21, 25))))
+              .build();
+      when(detailPage.detail(due)).thenReturn(new LnvAcquisition.Detail(points, NOW));
+      when(sporting.detail(eq(detailMatch), any(), eq(points)))
+          .thenReturn(
+              new SportingObservation.Outcome(
+                  "2", ObservationOutcomeEnum.ACCEPTED, detailMatch, null, null, null));
+
+      // When
+      passage.execute(cycle);
+
+      // Then
+      InOrder order = inOrder(sporting, lnv, detailPage);
+      order.verify(sporting).calendar(eq(POOL), any(), eq(rows));
+      order.verify(lnv).read(due.url());
+      order.verify(detailPage).detail(due);
+      order.verify(sporting).detail(eq(detailMatch), any(), eq(points));
+      order.verify(lnv).read(otherCalendar.url());
+      verify(lnv).read(due.url());
+    }
+
+    @Test
+    @DisplayName("A direct partial score gets one later sporting read before standings")
+    void limitsDirectScoreFollowUpAndKeepsDocumentsFromTheDueRead() {
+      // Given
+      CollectorLifecycle.AdmittedCycle cycle = admit(List.of(detail), List.of(table));
+      LnvAcquisition.Resource first = mock(LnvAcquisition.Resource.class);
+      LnvAcquisition.Resource second = mock(LnvAcquisition.Resource.class);
+      SportingObservation.Facts initial = finalScore(1, 3);
+      SportingObservation.Facts corrected = finalScore(2, 3);
+      SportingObservation.Facts scoresheet =
+          SportingObservation.Facts.builder()
+              .scoresheetUrl(JsonNullable.of(detail.url().resolve("Scoresheet.pdf")))
+              .build();
+      when(lnv.read(detail.url())).thenReturn(first, second);
+      when(first.detail(detail)).thenReturn(new LnvAcquisition.Detail(initial, NOW));
+      when(second.detail(detail)).thenReturn(new LnvAcquisition.Detail(corrected, NOW));
+      when(first.prepareDocument(detail, "Scoresheet"))
+          .thenReturn(() -> new LnvAcquisition.Detail(scoresheet, NOW));
+      when(sporting.detail(eq(detailMatch), any(), eq(initial))).thenReturn(followUp(detail, null));
+      when(sporting.detail(eq(detailMatch), any(), eq(corrected)))
+          .thenReturn(followUp(detail, null));
+      when(sporting.detail(eq(detailMatch), any(), eq(scoresheet)))
+          .thenReturn(
+              new SportingObservation.Outcome(
+                  "2", ObservationOutcomeEnum.ACCEPTED, detailMatch, null, null, null));
+      when(lnv.read(table.url())).thenReturn(tablePage);
+      provideTable(tablePage, table);
+
+      // When
+      passage.execute(cycle);
+
+      // Then
+      ArgumentCaptor<SportingObservation.Context> firstRead =
+          ArgumentCaptor.forClass(SportingObservation.Context.class);
+      ArgumentCaptor<SportingObservation.Context> laterRead =
+          ArgumentCaptor.forClass(SportingObservation.Context.class);
+      InOrder order = inOrder(sporting, lnv);
+      order.verify(lnv).read(detail.url());
+      order.verify(sporting).detail(eq(detailMatch), firstRead.capture(), eq(initial));
+      order.verify(lnv).read(detail.url());
+      order.verify(sporting).detail(eq(detailMatch), laterRead.capture(), eq(corrected));
+      order.verify(lnv).read(table.url());
+      order.verify(sporting).standings(eq(POOL), any(), eq(standings));
+      order.verify(sporting).detail(eq(detailMatch), any(), eq(scoresheet));
+      assertThat(laterRead.getValue().readOrdinal())
+          .isGreaterThan(firstRead.getValue().readOrdinal());
+      verify(lnv, times(2)).read(detail.url());
+      verify(lnv).read(table.url());
+      verify(first).prepareDocument(detail, "Scoresheet");
+      verify(first).prepareDocument(detail, "DataVolley");
+      verify(second, never()).prepareDocument(any(), any());
+      verify(sporting).detail(eq(detailMatch), any(), eq(scoresheet));
+    }
+
+    private SportingObservation.Outcome followUp(CollectionBackend.Target target, Boolean created) {
+      return new SportingObservation.Outcome(
+          "2",
+          ObservationOutcomeEnum.ACCEPTED,
+          detailMatch,
+          null,
+          null,
+          null,
+          created,
+          true,
+          target.url());
+    }
+
+    private SportingObservation.Facts finalScore(int home, int away) {
+      return SportingObservation.Facts.builder()
+          .result(
+              JsonNullable.of(
+                  new SportingObservation.Result(ResultStateEnum.FINAL, home, away, null)))
+          .build();
     }
 
     private CollectorLifecycle.AdmittedCycle admit(

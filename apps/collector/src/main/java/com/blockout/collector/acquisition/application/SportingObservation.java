@@ -192,7 +192,30 @@ public final class SportingObservation {
       UUID homeTeamId,
       UUID awayTeamId,
       Boolean created,
-      boolean finalResultChanged) {
+      boolean finalResultChanged,
+      URI sportingDetailFollowUpUrl) {
+    /** Represents an outcome with no additional sporting read authorized. */
+    public Outcome(
+        String sourceReference,
+        ObservationOutcomeEnum outcome,
+        UUID resourceId,
+        URI reasonType,
+        UUID homeTeamId,
+        UUID awayTeamId,
+        Boolean created,
+        boolean finalResultChanged) {
+      this(
+          sourceReference,
+          outcome,
+          resourceId,
+          reasonType,
+          homeTeamId,
+          awayTeamId,
+          created,
+          finalResultChanged,
+          null);
+    }
+
     /**
      * Represents outcomes without a calendar-creation assertion.
      *

@@ -10,6 +10,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -74,6 +77,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.core.io.ClassPathResource;
@@ -538,6 +542,161 @@ class CollectorSportingBoundaryIntegrationTest {
     assertThat(heldExchanges).startsWith(sportingReads.toArray(String[]::new));
   }
 
+  @ParameterizedTest
+  @EnumSource(FinalScorePath.class)
+  @DisplayName("A new LNV final score brings forward one sporting read independently of documents")
+  void advancesLnvPointsAfterNewFinal(FinalScorePath scorePath) throws IOException {
+    boolean detailDue = scorePath != FinalScorePath.CALENDAR_OFF_CADENCE;
+    boolean directDetail = scorePath == FinalScorePath.DIRECT_DETAIL;
+    URI root = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
+    URI phase = root.resolve("CompetitionMatches.aspx?ID=901&PID=902");
+    URI table = root.resolve("CompetitionStandings.aspx?ID=901&PID=902");
+    URI changed = root.resolve("MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902");
+    URI unchanged = root.resolve("MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902");
+    UUID other = setupLnvPools(root, phase, table);
+    Clock clock = Clock.systemUTC();
+    ProviderHttpClient http = mock(ProviderHttpClient.class);
+    LnvObservationReader reader = lnvReader(http, clock);
+    var calendar = Jsoup.parse(lnvSharedPage(table, 9), phase.toString());
+    calendar.select("[id$=_LB_SetCasa]").forEach(score -> score.text("1"));
+    calendar.select("[id$=_LB_SetOspiti]").forEach(score -> score.text("3"));
+    String finalCalendar = calendar.outerHtml();
+    calendar
+        .select("#Content_Main_903 [id$=_LB_SetCasa], #Content_Main_903 [id$=_LB_SetOspiti]")
+        .remove();
+
+    var seed = lifecycle.admit(CONTROL, null, 0, null);
+    var earlier = reader.fromPage(calendar, phase, clock.instant());
+    var earlierTargets = backend.targets(seed.getCycle().id(), 0).items();
+    List<UUID> matches = new ArrayList<>();
+    for (UUID pool : List.of(POOL, other)) {
+      var target =
+          earlierTargets.stream()
+              .filter(
+                  item ->
+                      item.kind() == CollectionTargetKindEnum.CALENDAR
+                          && pool.equals(item.poolId()))
+              .findFirst()
+              .orElseThrow();
+      var accepted =
+          sporting.calendar(
+              pool, context(seed, seed.nextReadOrdinal()), earlier.calendar(target).observation());
+      assertThat(accepted.acceptedCount()).isEqualTo(1);
+      matches.add(accepted.outcomes().getFirst().resourceId());
+    }
+    UUID changedMatch = matches.getFirst();
+    UUID unchangedMatch = matches.getLast();
+    // Keep the cadence fixture independent of a five-minute poll boundary during admission.
+    Instant recentAttempt = clock.instant().plus(Duration.ofMinutes(5));
+    for (UUID match : detailDue ? List.of(unchangedMatch) : matches) {
+      backend.record(
+          seed.getCycle().id(),
+          new CollectionBackend.Result(
+              match,
+              CollectionStageEnum.DETAILS,
+              CollectionPhaseEnum.ACQUISITION,
+              seed.nextReadOrdinal(),
+              recentAttempt,
+              CollectionOutcomeEnum.SUCCESS,
+              null,
+              null,
+              null,
+              null));
+    }
+    lifecycle.complete(seed, clock.instant());
+
+    UUID follower = UUID.fromString("00000000-0000-4000-8000-000000000209");
+    runtime.sql.update("DELETE FROM account WHERE id=?", follower);
+    runtime.sql.update(
+        "INSERT INTO account(id,issuer,subject,username,email) VALUES (?,?,?,?,?)",
+        follower,
+        runtime.issuer(),
+        "score-follower",
+        "Score_Follower",
+        "score-follower@example.invalid");
+    runtime.sql.update(
+        "INSERT INTO pool_follow(id,account_id,pool_id) VALUES (?,?,?)",
+        UUID.randomUUID(),
+        follower,
+        POOL);
+
+    when(http.page(phase))
+        .thenReturn(providerPage(phase, directDetail ? calendar.outerHtml() : finalCalendar));
+    when(http.page(table))
+        .thenReturn(providerPage(table, lnvTableGroup("903") + lnvTableGroup("904")));
+    var matchRead = when(http.page(changed));
+    if (directDetail) {
+      var firstDetail = Jsoup.parse(lnvDetailHtml(true));
+      firstDetail.getElementById("Content_Main_LB_SetsPartials").remove();
+      matchRead =
+          matchRead.thenAnswer(
+              request -> {
+                assertThat(lnvPublicRead("/matches/" + changedMatch).at("/match").has("result"))
+                    .isFalse();
+                return providerPage(changed, firstDetail.outerHtml());
+              });
+    }
+    matchRead.thenAnswer(
+        request -> {
+          JsonNode publicMatch = lnvPublicRead("/matches/" + changedMatch);
+          assertThat(publicMatch.at("/match/result/state").asString()).isEqualTo("final");
+          assertThat(publicMatch.at("/match/result/homeSets").asInt()).isEqualTo(1);
+          assertThat(publicMatch.at("/match/result/awaySets").asInt()).isEqualTo(3);
+          assertThat(publicMatch.has("sets")).isFalse();
+          return providerPage(changed, lnvDetailHtml(true));
+        });
+    if (detailDue) {
+      when(http.postPage(eq(changed), any(), eq(StandardCharsets.UTF_8)))
+          .thenAnswer(
+              request -> {
+                assertLnvPoints(changedMatch);
+                throw new UncheckedIOException(new IOException("Synthetic unavailable document"));
+              });
+    }
+    when(http.get(any()))
+        .thenThrow(new UncheckedIOException(new IOException("Synthetic unavailable team image")));
+    when(http.page(URI.create("https://www.lnv.fr/xml/calendrier-LAM.xml")))
+        .thenThrow(new UncheckedIOException(new IOException("Synthetic unavailable index")));
+
+    var control =
+        lifecycle.work().controls().stream()
+            .filter(work -> work.id().equals(CONTROL))
+            .findFirst()
+            .orElseThrow();
+    var cycle = lifecycle.admit(CONTROL, null, control.revision(), null);
+    assertThat(
+            backend.targets(cycle.getCycle().id(), 0).items().stream()
+                .filter(target -> target.kind() == CollectionTargetKindEnum.DETAILS)
+                .map(CollectionBackend.Target::matchId)
+                .toList())
+        .containsExactlyElementsOf(detailDue ? List.of(changedMatch) : List.of());
+
+    passage(mock(FfvbAcquisition.class), reader).execute(cycle);
+
+    verify(http, times(directDetail ? 2 : 1)).page(changed);
+    verify(http, never()).page(unchanged);
+    verify(http, times(detailDue ? 1 : 0)).postPage(eq(changed), any(), eq(StandardCharsets.UTF_8));
+    verify(http).page(table);
+    assertLnvPoints(changedMatch);
+    JsonNode retained = lnvPublicRead("/matches/" + unchangedMatch);
+    assertThat(retained.at("/match/result/awaySets").asInt()).isEqualTo(3);
+    assertThat(retained.has("sets")).isFalse();
+    assertThat(
+            runtime.sql.queryForList(
+                "SELECT family FROM notification WHERE account_id=? AND match_id=?",
+                String.class,
+                follower,
+                changedMatch))
+        .containsExactly("PLAIN_RESULT");
+  }
+
+  private void assertLnvPoints(UUID match) {
+    JsonNode publicMatch = lnvPublicRead("/matches/" + match);
+    assertThat(publicMatch.at("/sets/items").size()).isEqualTo(4);
+    assertThat(publicMatch.at("/sets/items/0/home").asInt()).isEqualTo(25);
+    assertThat(publicMatch.at("/sets/items/3/away").asInt()).isEqualTo(25);
+  }
+
   private UUID setupLnvPools(URI root, URI phase, URI table) {
     UUID second = UUID.fromString("00000000-0000-4000-8000-000000000198");
     runtime.sql.update(
@@ -615,6 +774,10 @@ class CollectorSportingBoundaryIntegrationTest {
     }
     fixture.body().appendElement("a").attr("href", table.toString()).text("Standings");
     return fixture.outerHtml();
+  }
+
+  private String lnvTableGroup(String group) {
+    return "<div id=Content_Main_" + group + ">" + lnvTable(7) + "</div>";
   }
 
   private String lnvTable(int points) {
@@ -1460,6 +1623,10 @@ class CollectorSportingBoundaryIntegrationTest {
    * @return production passage with real admission, sporting and completion clients
    */
   private CollectPassage passage(FfvbAcquisition provider) {
+    return passage(provider, mock(LnvAcquisition.class));
+  }
+
+  private CollectPassage passage(FfvbAcquisition provider, LnvAcquisition lnv) {
     DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
     when(discovery.catalog(any(), anyBoolean(), any(), any()))
         .thenThrow(new FfvbAcquisitionException("Synthetic unavailable discovery"));
@@ -1467,7 +1634,7 @@ class CollectorSportingBoundaryIntegrationTest {
         backend,
         sporting,
         provider,
-        mock(LnvAcquisition.class),
+        lnv,
         mock(ClubSheets.class),
         mock(ClubGeocoder.class),
         discovery,
@@ -1534,5 +1701,11 @@ class CollectorSportingBoundaryIntegrationTest {
    * @param path canonical resource path, without credentials
    * @param body synthetic request bytes supplied by the native interceptor
    */
+  private enum FinalScorePath {
+    CALENDAR_OFF_CADENCE,
+    CALENDAR_WITH_DUE_DETAIL,
+    DIRECT_DETAIL
+  }
+
   private record Request(HttpMethod method, String path, byte[] body) {}
 }
