@@ -89,7 +89,20 @@ public final class CollectionState {
   public record SeasonScope(UUID seasonId) {}
 
   /** Immutable control fields used for season locking and diagnostics. */
-  public record ControlScope(UUID seasonId, CollectionFamilyEnum family) {}
+  public record ControlScope(UUID seasonId, CollectionFamilyEnum family) {
+    /** Seasonless families have no competition provider. */
+    public CollectionProviderEnum competitionProvider() {
+      return CollectionState.competitionProvider(family);
+    }
+  }
+
+  private static CollectionProviderEnum competitionProvider(CollectionFamilyEnum family) {
+    return switch (family) {
+      case FFVB -> CollectionProviderEnum.FFVB;
+      case LNV -> CollectionProviderEnum.LNV;
+      case CLUB_SHEETS, GEOCODING -> null;
+    };
+  }
 
   /**
    * Immutable cycle owner used to acquire the runtime and season before locking its mutable
@@ -212,11 +225,7 @@ public final class CollectionState {
       Set<UUID> scopeIds) {
     /** Seasonless families have no competition provider. */
     public CollectionProviderEnum competitionProvider() {
-      return switch (family) {
-        case FFVB -> CollectionProviderEnum.FFVB;
-        case LNV -> CollectionProviderEnum.LNV;
-        case CLUB_SHEETS, GEOCODING -> null;
-      };
+      return CollectionState.competitionProvider(family);
     }
 
     /**

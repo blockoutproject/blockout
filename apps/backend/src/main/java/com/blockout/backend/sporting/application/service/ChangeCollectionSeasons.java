@@ -25,6 +25,23 @@ public class ChangeCollectionSeasons {
   @Transactional(propagation = Propagation.MANDATORY)
   public SportingViews.CollectionSeasonView lockCollectionState(UUID id) {
     store.lockSeason(id);
+    return collectionState(id);
+  }
+
+  /** Holds the current lifecycle for admission under a shared season lock. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public SportingViews.CollectionSeasonView lockCollectionStateForShare(UUID id) {
+    lockShared(id);
+    return collectionState(id);
+  }
+
+  /** Guards an admitted write against season-wide changes without checking its lifecycle. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void lockShared(UUID id) {
+    store.lockSeasonForShare(id);
+  }
+
+  private SportingViews.CollectionSeasonView collectionState(UUID id) {
     return store.collectionSeason(id).orElseThrow(SportingResourceNotFoundException::new);
   }
 

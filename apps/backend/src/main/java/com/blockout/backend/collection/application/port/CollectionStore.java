@@ -192,6 +192,9 @@ public interface CollectionStore {
    */
   Control lockControl(UUID id);
 
+  /** Locks the control before its cycle without reading pending selections. */
+  void lockControlRow(UUID id);
+
   /**
    * Changes authorized activity and pending intent under the already locked control.
    *

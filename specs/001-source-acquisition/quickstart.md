@@ -250,6 +250,17 @@ For every case, retain the original cycle/candidate identity privately, check ac
 
 Use the [operational diagnostics below](#operational-diagnostics) to inspect current state after the integrated fault cases. Keep accepted facts and uncertain outcomes distinct. Exercise actual process replacement separately using the [local application commands](../../README.md#application-processes) for the task-owned collector. Use the owner's private operations guide for hosted inspection and restart. Separately use [F13 hosted qualification](../003-shared-quality/quickstart.md#hosted-preproduction) to observe one registration attempt before scheduling in each failed process, at most three native restarts ten seconds apart and explicit intervention after exhaustion. This platform observation does not replace the controlled incarnation/admission proofs or permit fault injection into V1/production.
 
+## Provider concurrency and season closure
+
+After `npm run bundle:contracts`, run the existing admission and controls suites against disposable PostgreSQL:
+
+```sh
+./mvnw -B -ntp -pl apps/backend verify \
+  -Dit.test=CollectionAdmissionIntegrationTest,CollectionControlIntegrationTest
+```
+
+Use eligible FFVB and LNV controls in a synthetic active season. Hold the first ordinary transaction in the fixture until the other operation finishes. Verify that FFVB can admit while LNV admission is held and that LNV can admit while FFVB admission or a seasonal write is held. During held FFVB completion, verify LNV evidence and completion commits. Keep the existing same-control exclusion, eligible FFVB fast follow-up, frozen target reads and runtime replacement checks. Exercise closure first and admission first. Closure first refuses the new cycle. Admission first leaves the selected work able to finish once and a subsequent cycle remains refused. See the [sporting integration checks](../002-sporting-data/quickstart.md#ordering-and-transactions) for current classification, sporting roots and observation ordering.
+
 ## Explicit cycle interruption
 
 Use synthetic data and a disposable migrated PostgreSQL instance. Run the generated HTTP binding checks and real database integration tests with Docker running.

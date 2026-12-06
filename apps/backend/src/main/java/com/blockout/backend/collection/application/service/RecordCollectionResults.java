@@ -3,7 +3,6 @@ package com.blockout.backend.collection.application.service;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
-import com.blockout.backend.collection.application.model.CollectionState.Control;
 import com.blockout.backend.collection.application.model.CollectionState.ControlScope;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.model.InitialCoverage;
@@ -43,12 +42,13 @@ public class RecordCollectionResults {
    */
   @Transactional
   public CollectionState.Cycle record(UUID cycleId, RecordCollectionResult command) {
-    CollectionState.Cycle cycle = cycleAccess.lockControlPassage(cycleId).cycle();
+    AdmittedScope<ControlScope> passage = cycleAccess.lockControlPassage(cycleId);
+    CollectionState.Cycle cycle = passage.cycle();
     if (cycle.state() != CollectionCycleStateEnum.RUNNING) {
       throw CollectionConflictException.invalidContext();
     }
     Target target = cycleAccess.resultTarget(cycle, command.scopeId(), command.stage());
-    Control control = store.lockControl(cycle.controlId());
+    ControlScope control = passage.scope();
     CollectionResult previous =
         store
             .result(cycle.controlId(), command.scopeId(), command.stage(), command.phase())

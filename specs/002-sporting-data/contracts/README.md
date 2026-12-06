@@ -40,7 +40,7 @@ No bulk job resource, generic alias editor, professional club-association route 
 
 ## Ingestion
 
-The canonical operations above define request/response fields and errors. The [plan](../plan.md#acceptance-and-concurrency) defines transaction boundaries, observation ordering and absence-finalization guarantees.
+The canonical operations above define request/response fields and errors. The [plan](../plan.md#acceptance-and-concurrency) defines transaction boundaries, observation ordering and absence-finalization guarantees. Sporting submissions use the admitted scope even after closure, subject to current sporting guards and the [F01 admission and terminal rules](../../001-source-acquisition/contracts/README.md#collector-interface-and-integration).
 
 A calendar contains normalized attributable match candidates, recognized context-only slots and bounded local acquisition failures. Required envelope/context shape errors reject the request before writing. Invalid supplier secondary fields are omitted from their proposal with a filtered reason, not silently converted to null; supplier-level invalid rows remain explicit failures. Business acceptance errors are per match.
 

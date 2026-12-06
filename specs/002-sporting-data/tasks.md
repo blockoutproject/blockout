@@ -8,7 +8,7 @@ description: "Implementation tasks for F02 sporting identity, integration and li
 
 **Prerequisites**: Accepted owning artifacts and [constitution](../../.specify/memory/constitution.md). [F13 tasks](../003-shared-quality/tasks.md) own workspace, generation, transport, schema lifecycle and shared controls.
 
-**Tests**: The specification requests A01–A39 and SC-001–SC-007 qualification. Write the included automated tests first and demonstrate meaningful failures before the associated implementation. Prepare manual/native cases before running them with their actual authorized inputs. Test doubles establish only their controlled boundary.
+**Tests**: The specification requests A01–A40 and SC-001–SC-007 qualification. Write the included automated tests first and demonstrate meaningful failures before the associated implementation. Prepare manual/native cases before running them with their actual authorized inputs. Test doubles establish only their controlled boundary.
 
 **Organization**: Setup and the bounded foundation precede six specification story phases, US1–US5 at P1 and US6 at P2. F02 owns accepted sporting truth and its editors; acquisition, public consultation, discovery, personal relationships, notifications, moderation, permissions and transition retain their owners.
 
@@ -104,7 +104,7 @@ The quoted data-model constraints below remain literal. Concrete Java classes gr
 
 **Goal**: Accept useful matches independently and refuse stale/global-invalid work without converting failure into absence.
 
-**Independent Test**: A11–A15 / SC-003 preserve 99 usable matches out of 100, leave the failed match unchanged, reject wrong global context and old whole observations, and reconcile no absence from partial processing.
+**Independent Test**: A11–A15 / SC-003 preserve 99 usable matches out of 100, leave the failed match unchanged, reject wrong global context and old whole observations, and reconcile no absence from partial processing. A40 exercises independent sporting acceptance across providers.
 
 ### Tests for User Story 3
 
@@ -123,6 +123,8 @@ The quoted data-model constraints below remain literal. Concrete Java classes gr
 - [x] T026 [US3] Qualify the F01 collector-to-F02 application boundary through `specs/002-sporting-data/quickstart.md#identities-and-useful-partial-success` and `#ordering-and-transactions`; verify admitted order allocation before reads, trusted initial-import context, no write after incarnation replacement and uncertain-response handling with the real F01 implementation. Log only safe source/season/pool/match scope, time, outcomes and reasons through F13; acquisition success is not complete integration.
 
 - [x] T095 [US3] Reuse the retained match and validated participant reads inside the match transaction in `apps/backend/src/main/java/com/blockout/backend/sporting/application/service/AcceptMatchObservation.java` and `EstablishMatchIdentity.java`. Keep acquisition and participant validation, match order and provenance, presence and independent commit effects. Run the [calendar profile and regression cases](quickstart.md#calendar-sql-profile) and record the before/after comparison in the pull request.
+
+- [x] T096 [US3] Supply the shared season guard for F01 T255 in `apps/backend/src/main/java/com/blockout/backend/sporting/infrastructure/SeasonRepository.java` under the [F01 transaction order](../001-source-acquisition/plan.md#admission-transactions-and-failure-handling). Keep exclusive season guards for lifecycle/classification and preserve per-match commits, stale guards and division/match/club ordering. Verify A40 and the existing sporting lock, calendar acceptance and detail/standings cases through [the PostgreSQL transaction checks](quickstart.md#ordering-and-transactions).
 
 **Checkpoint**: Useful partial success and stale-work protection have database evidence. F01 integration and US5 absence effects remain explicit dependencies of the full acceptance, not permission to install permissive production doubles.
 

@@ -102,7 +102,8 @@ public class AdmitCollectionCycle {
    */
   private Admission admitControl(StartCycle command) {
     UUID seasonId = store.controlSeason(command.controlId());
-    CollectionSeasonView season = seasonId == null ? null : seasons.lockCollectionState(seasonId);
+    CollectionSeasonView season =
+        seasonId == null ? null : seasons.lockCollectionStateForShare(seasonId);
     Control control = store.lockControl(command.controlId());
     CollectionRevision.requireRevision(command.revision(), control.revision());
     if (!Objects.equals(command.requestId(), control.requestId())) {

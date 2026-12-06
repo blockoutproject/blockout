@@ -46,7 +46,7 @@ The backend does not infer an immediate crash from missing work. After replaceme
 
 ## Lock order and revisions
 
-When needed, acquire runtime, season, collection control/current cycle, then F02 sporting roots in their existing order, then account locks in sorted UUID order. Never acquire an earlier kind after a later one. Club-only integration needs the runtime and club roots, not an invented season. Grant assignment locks the account only; runtime replacement locks the runtime only. Provider calls never occur inside these transactions.
+Ordinary seasonal admissions and admitted writes share the canonical season lock and take the exclusive provider control before the cycle. Lifecycle, historical candidate validation and classification keep the season lock exclusive. Acquire the runtime first, then the season, control, cycle, F02 sporting roots and sorted account UUIDs as required. Seasonless evidence and terminal writes take the control before the cycle. Club-only sporting integration takes the runtime and cycle before the club roots. Frozen target reads use the runtime and exact cycle. Grant assignment locks the account only. Runtime replacement locks the runtime only. Provider calls never occur inside these transactions.
 
 Typed mobile closure keeps one route-local editable baseline beside RHF under [F13’s form composition](../003-shared-quality/plan.md#frontend-form-conventions). Catalogues and their official references are read-only. Season activation, closure and control writes apply to their exact targets and current permission and lifecycle. Internal control, historical candidate and runtime revisions remain with collector admission, validation and order checks.
 

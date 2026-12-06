@@ -385,6 +385,13 @@ class JpaCollectionStore implements CollectionStore {
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
+  public void lockControlRow(UUID id) {
+    controls.findByIdForUpdate(id).orElseThrow(CollectionNotFoundException::new);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
   public CollectionState.Control setControlIntent(
       UUID id, boolean enabled, UUID requestId, CollectionModeEnum mode) {
     CollectionControlEntity entity =

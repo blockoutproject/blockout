@@ -25,7 +25,6 @@ import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -62,7 +61,6 @@ class RecordCollectionResultsTest {
   @DisplayName("Requests committed diagnostics on the first competition failure")
   void reportsFirstCompetitionFailure() {
     // Given
-    when(store.lockControl(CONTROL)).thenReturn(control(SEASON, CollectionFamilyEnum.FFVB));
     CollectionState.Cycle admitted = cycle(2);
     when(cycleAccess.lockControlPassage(CYCLE)).thenReturn(competitionPassage(admitted));
     when(cycleAccess.resultTarget(admitted, SCOPE, CollectionStageEnum.CALENDAR))
@@ -103,7 +101,6 @@ class RecordCollectionResultsTest {
         stage == CollectionStageEnum.CLUB_SHEET
             ? CollectionFamilyEnum.CLUB_SHEETS
             : CollectionFamilyEnum.GEOCODING;
-    when(store.lockControl(CONTROL)).thenReturn(control(null, family));
     CollectionState.Cycle admitted = cycle(3);
     when(cycleAccess.lockControlPassage(CYCLE))
         .thenReturn(new AdmittedScope<>(admitted, new ControlScope(null, family)));
@@ -133,7 +130,6 @@ class RecordCollectionResultsTest {
   @DisplayName("Requests recovery evidence from the previous outcome without an outage clock")
   void reportsRecoveryFromPreviousOutcome() {
     // Given
-    when(store.lockControl(CONTROL)).thenReturn(control(SEASON, CollectionFamilyEnum.FFVB));
     CollectionState.Cycle admitted = cycle(3);
     when(cycleAccess.lockControlPassage(CYCLE)).thenReturn(competitionPassage(admitted));
     when(cycleAccess.resultTarget(admitted, SCOPE, CollectionStageEnum.CALENDAR))
@@ -211,7 +207,6 @@ class RecordCollectionResultsTest {
   @DisplayName("Recovers only the exact phase with a new usable observation")
   void recoversExactPhase(CollectionPhaseEnum phase) {
     // Given
-    when(store.lockControl(CONTROL)).thenReturn(control(null, CollectionFamilyEnum.GEOCODING));
     CollectionState.Cycle admitted = cycle(3);
     when(cycleAccess.lockControlPassage(CYCLE))
         .thenReturn(
@@ -284,7 +279,6 @@ class RecordCollectionResultsTest {
   @DisplayName("Requests a classification report for accepted catalog integration")
   void reportsAcceptedCatalog(CollectionOutcomeEnum outcome) {
     // Given
-    when(store.lockControl(CONTROL)).thenReturn(control(SEASON, CollectionFamilyEnum.FFVB));
     CollectionState.Cycle admitted = cycle(2);
     when(cycleAccess.lockControlPassage(CYCLE)).thenReturn(competitionPassage(admitted));
     when(cycleAccess.resultTarget(admitted, SCOPE, CollectionStageEnum.DISCOVERY))
@@ -310,7 +304,6 @@ class RecordCollectionResultsTest {
   @DisplayName("Requests no classification report for rejected catalog integration")
   void ignoresRejectedCatalog(CollectionOutcomeEnum outcome) {
     // Given
-    when(store.lockControl(CONTROL)).thenReturn(control(SEASON, CollectionFamilyEnum.FFVB));
     CollectionState.Cycle admitted = cycle(2);
     when(cycleAccess.lockControlPassage(CYCLE)).thenReturn(competitionPassage(admitted));
     when(cycleAccess.resultTarget(admitted, SCOPE, CollectionStageEnum.DISCOVERY))
@@ -328,12 +321,6 @@ class RecordCollectionResultsTest {
 
   private AdmittedScope<ControlScope> competitionPassage(CollectionState.Cycle cycle) {
     return new AdmittedScope<>(cycle, new ControlScope(SEASON, CollectionFamilyEnum.FFVB));
-  }
-
-  private CollectionState.Control control(UUID seasonId, CollectionFamilyEnum family) {
-    return new CollectionState.Control(
-        CONTROL, seasonId, family, 0, true, null, null, CYCLE, null, FIRST, null, null, Set.of(),
-        Set.of());
   }
 
   /**

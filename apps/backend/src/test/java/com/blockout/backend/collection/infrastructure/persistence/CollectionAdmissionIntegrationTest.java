@@ -36,16 +36,22 @@ import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
 import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
+import com.blockout.backend.sporting.application.model.CatalogObservation;
+import com.blockout.backend.sporting.application.model.MatchObservation;
+import com.blockout.backend.sporting.application.model.ObservationOutcome;
 import com.blockout.backend.sporting.application.model.PoolKey;
 import com.blockout.backend.sporting.application.model.SportingClassification;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
+import com.blockout.backend.sporting.application.service.AcceptCatalog;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
 import jakarta.persistence.EntityManagerFactory;
+import java.net.URI;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -108,6 +114,9 @@ class CollectionAdmissionIntegrationTest {
   private static final UUID CYCLE = UUID.fromString("00000000-0000-4000-8000-000000000153");
   private static final Instant NOW = Instant.parse("2026-10-19T10:00:00Z");
   private static final UUID DIVISION = UUID.fromString("00000000-0000-4000-8000-000000000154");
+  private static final UUID LNV_CONTROL = UUID.fromString("00000000-0000-4000-8000-000000000160");
+  private static final UUID LNV_CYCLE = UUID.fromString("00000000-0000-4000-8000-000000000161");
+  private static final UUID LNV_SOURCE = UUID.fromString("00000000-0000-4000-8000-000000000163");
   private static final UUID LNV_MATCH_AT_FIVE =
       UUID.fromString("00000000-0000-4000-8000-000000000005");
 
@@ -125,6 +134,7 @@ class CollectionAdmissionIntegrationTest {
   @Autowired private InterruptCollectionCycle interruption;
 
   @Autowired private ChangeCollectionSeasons seasons;
+  @Autowired private AcceptCatalog catalogs;
   @Autowired private JdbcTemplate sql;
   @Autowired private MockMvc mvc;
   @Autowired private PlatformTransactionManager transactions;
@@ -640,23 +650,111 @@ class CollectionAdmissionIntegrationTest {
   @DisplayName("Reads the frozen FFVB targets during an LNV admission in the same season")
   void readsTargetsDuringOtherFamilyAdmission() {
     cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
-    UUID otherControl = UUID.fromString("00000000-0000-4000-8000-000000000160");
-    UUID otherCycle = UUID.fromString("00000000-0000-4000-8000-000000000161");
+    StartCycle lnv = prepareLnvCycle();
+    assertFrozenDiscoveryDuring(() -> assertThat(cycles.admit(lnv).created()).isTrue());
+  }
+
+  @ParameterizedTest(name = "{0} admitted first")
+  @EnumSource(
+      value = CollectionFamilyEnum.class,
+      names = {"FFVB", "LNV"})
+  @DisplayName("Both providers can admit while the other transaction remains open")
+  void admitsDifferentFamiliesConcurrently(CollectionFamilyEnum firstFamily) {
+    StartCycle ffvb = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
+    StartCycle lnv = prepareLnvCycle();
+    StartCycle first = firstFamily == CollectionFamilyEnum.FFVB ? ffvb : lnv;
+    StartCycle second = firstFamily == CollectionFamilyEnum.FFVB ? lnv : ffvb;
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              assertThat(cycles.admit(first).created()).isTrue();
+              independently(() -> assertThat(cycles.admit(second).created()).isTrue());
+            });
+
+    assertThat(sql.queryForList("SELECT id FROM collection_cycle", UUID.class))
+        .containsExactlyInAnyOrder(CYCLE, LNV_CYCLE);
+  }
+
+  @Test
+  @DisplayName("LNV admits, writes and completes while FFVB finishes in an open transaction")
+  void lnvCommitsWhileFfvbWrites() {
+    StartCycle lnv = prepareLnvCycle();
+    assertThat(cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null)).created())
+        .isTrue();
+    Instant observedAt = NOW.plusSeconds(1);
+    Instant completedAt = NOW.plusSeconds(2);
+    CatalogObservation observation =
+        new CatalogObservation(
+            new MatchObservation.Context(LNV_CYCLE, 1, observedAt, null),
+            true,
+            List.of(
+                new CatalogObservation.Pool(
+                    "LM",
+                    "LM",
+                    "1",
+                    null,
+                    "2",
+                    URI.create("https://lnv.example.invalid/calendar"),
+                    null,
+                    "Synthetic LNV pool")));
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, observedAt);
+              results.complete(CYCLE, completedAt);
+
+              independently(() -> assertThat(cycles.admit(lnv).created()).isTrue());
+              independently(
+                  () ->
+                      assertThat(catalogs.accept(LNV_SOURCE, observation).outcomes())
+                          .extracting(ObservationOutcome::outcome)
+                          .containsExactly(ObservationOutcomeEnum.ACCEPTED));
+              independently(
+                  () ->
+                      recordObserved(
+                          LNV_CYCLE, LNV_SOURCE, CollectionStageEnum.DISCOVERY, 1, observedAt));
+              independently(() -> results.complete(LNV_CYCLE, completedAt));
+            });
+
+    assertThat(
+            sql.queryForList(
+                "SELECT source_name FROM sporting_pool WHERE provider = 'LNV'", String.class))
+        .containsExactly("Synthetic LNV pool");
+    assertThat(
+            sql.queryForList(
+                "SELECT outcome FROM collection_result WHERE control_id = ? AND scope_id = ? AND"
+                    + " stage = 'DISCOVERY'",
+                String.class,
+                LNV_CONTROL,
+                LNV_SOURCE))
+        .containsExactly("SUCCESS", "SUCCESS");
+    assertThat(collectionWork.get(CYCLE).state()).isEqualTo(CollectionCycleStateEnum.COMPLETED);
+    assertThat(collectionWork.get(LNV_CYCLE).state()).isEqualTo(CollectionCycleStateEnum.COMPLETED);
+  }
+
+  private StartCycle prepareLnvCycle() {
     sql.update(
         "INSERT INTO collection_control(id, season_id, family, enabled) VALUES (?, ?, 'LNV', TRUE)",
-        otherControl,
+        LNV_CONTROL,
         season);
     sql.update(
         "INSERT INTO collection_source_binding(id, season_id, provider, organizer_reference, candidate_url, accepted_url, validation_state, locked, launched) VALUES (?, ?, 'LNV', 'LM', 'https://lnv.example.invalid/source', 'https://lnv.example.invalid/source', 'QUALIFIED', TRUE, TRUE)",
-        UUID.fromString("00000000-0000-4000-8000-000000000163"),
+        LNV_SOURCE,
         season);
-    assertFrozenDiscoveryDuring(
-        () ->
-            assertThat(
-                    cycles
-                        .admit(new StartCycle(otherCycle, STARTUP, otherControl, null, 0, null))
-                        .created())
-                .isTrue());
+    return new StartCycle(LNV_CYCLE, STARTUP, LNV_CONTROL, null, 0, null);
+  }
+
+  /** Requires the action to commit on another connection before the caller's transaction ends. */
+  private void independently(Runnable action) {
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    transaction.executeWithoutResult(
+        status -> {
+          sql.execute("SET LOCAL lock_timeout = '2s'");
+          action.run();
+        });
   }
 
   @Test
