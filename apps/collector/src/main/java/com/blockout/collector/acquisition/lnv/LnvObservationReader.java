@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.parser.Parser;
@@ -118,7 +119,7 @@ public class LnvObservationReader implements LnvAcquisition {
 
       /** {@inheritDoc} */
       @Override
-      public Detail document(CollectionBackend.Target target, String label) {
+      public Supplier<Detail> prepareDocument(CollectionBackend.Target target, String label) {
         requireSeason(seasonHeading.value(), target);
         requireMatch(url, target);
         LnvDocumentReferences.Form form = documents.form(page, url, label);
@@ -126,23 +127,31 @@ public class LnvObservationReader implements LnvAcquisition {
           return null;
         }
         requireMatch(form.action(), target);
-        ProviderResponse document = http.postPage(form.action(), form.fields(), LnvPage.CHARSET);
-        requireMatch(document.url(), target);
-        Document published = LnvPage.parse(document.body(), document.url());
-        requireSeason(LnvPage.seasonHeading(published), target);
-        URI pdf = documents.publishedPdf(published);
-        if (pdf == null && documents.unavailableFile(published)) {
-          return null;
-        }
-        if (pdf == null) {
-          throw LnvPage.invalid();
-        }
-        SportingObservation.Facts facts =
-            label.equals("Scoresheet")
-                ? SportingObservation.Facts.builder().scoresheetUrl(JsonNullable.of(pdf)).build()
-                : SportingObservation.Facts.builder().statisticsUrl(JsonNullable.of(pdf)).build();
-        return new Detail(facts, clock.instant());
+        return documentSubmission(target, label, form);
       }
+    };
+  }
+
+  /** Detaches execution from the resource so queued work never holds the match DOM. */
+  private Supplier<Detail> documentSubmission(
+      CollectionBackend.Target target, String label, LnvDocumentReferences.Form form) {
+    return () -> {
+      ProviderResponse document = http.postPage(form.action(), form.fields(), LnvPage.CHARSET);
+      requireMatch(document.url(), target);
+      Document published = LnvPage.parse(document.body(), document.url());
+      requireSeason(LnvPage.seasonHeading(published), target);
+      URI pdf = documents.publishedPdf(published);
+      if (pdf == null && documents.unavailableFile(published)) {
+        return null;
+      }
+      if (pdf == null) {
+        throw LnvPage.invalid();
+      }
+      SportingObservation.Facts facts =
+          label.equals("Scoresheet")
+              ? SportingObservation.Facts.builder().scoresheetUrl(JsonNullable.of(pdf)).build()
+              : SportingObservation.Facts.builder().statisticsUrl(JsonNullable.of(pdf)).build();
+      return new Detail(facts, clock.instant());
     };
   }
 

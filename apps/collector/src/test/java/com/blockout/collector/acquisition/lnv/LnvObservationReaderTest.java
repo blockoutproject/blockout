@@ -83,7 +83,9 @@ class LnvObservationReaderTest {
         .postPage(any(), any(), eq(StandardCharsets.UTF_8));
 
     // When
-    LnvAcquisition.Detail read = resource.document(target, label);
+    var submission = resource.prepareDocument(target, label);
+    verifyNoInteractions(http);
+    LnvAcquisition.Detail read = submission.get();
 
     // Then
     assertThat(read).isNull();
@@ -229,7 +231,7 @@ class LnvObservationReaderTest {
         reader.fromPage(LnvPage.parse(new byte[0], page), page, Instant.EPOCH);
 
     // When / Then
-    assertThatThrownBy(() -> resource.document(target, "Scoresheet"))
+    assertThatThrownBy(() -> resource.prepareDocument(target, "Scoresheet"))
         .isInstanceOf(LnvAcquisitionException.class);
     verifyNoInteractions(http);
   }
@@ -301,7 +303,7 @@ class LnvObservationReaderTest {
             LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page), page, Instant.EPOCH);
 
     // When / Then
-    assertThatThrownBy(() -> resource.document(target, "Scoresheet"))
+    assertThatThrownBy(() -> resource.prepareDocument(target, "Scoresheet"))
         .isInstanceOf(LnvAcquisitionException.class);
     verifyNoInteractions(http);
   }
@@ -346,8 +348,8 @@ class LnvObservationReaderTest {
         .postPage(any(), any(), eq(StandardCharsets.UTF_8));
 
     // When / Then
-    assertThatThrownBy(() -> resource.document(target, "Scoresheet"))
-        .isInstanceOf(LnvAcquisitionException.class);
+    var submission = resource.prepareDocument(target, "Scoresheet");
+    assertThatThrownBy(submission::get).isInstanceOf(LnvAcquisitionException.class);
     verify(http).postPage(any(), any(), eq(StandardCharsets.UTF_8));
     verifyNoMoreInteractions(http);
   }
