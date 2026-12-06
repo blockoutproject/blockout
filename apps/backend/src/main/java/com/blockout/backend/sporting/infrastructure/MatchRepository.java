@@ -43,7 +43,7 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
       Set<UUID> poolIds, UUID afterPoolId, UUID afterMatchId, Pageable page);
 
   /**
-   * Aggregates current reliable fast windows for a bounded pool selection.
+   * Aggregates reliable fast windows from present matches for a bounded pool selection.
    *
    * @param poolIds bounded selected pool identities
    * @param earliest earliest reliable start still in H+4
@@ -54,7 +54,8 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
       """
       SELECT m.pool.id AS poolId, MAX(m.reliableStart) AS latestStart
       FROM MatchEntity m
-      WHERE m.pool.id IN :poolIds AND m.reliableStart BETWEEN :earliest AND :latest
+      WHERE m.pool.id IN :poolIds AND m.present = TRUE
+        AND m.reliableStart BETWEEN :earliest AND :latest
       GROUP BY m.pool.id
       """)
   List<PoolMatchStart> findLatestMatchStartsInWindow(

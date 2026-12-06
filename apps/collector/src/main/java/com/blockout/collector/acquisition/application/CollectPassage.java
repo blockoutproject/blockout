@@ -86,14 +86,15 @@ public class CollectPassage {
     try {
       SeasonalResources resources = new SeasonalResources(context);
       List<CollectionBackend.Target> selected = resources.frozenSelection();
+      boolean periodic = context.getCycle().mode() == CollectionModeEnum.PERIODIC;
       boolean fastFfvb =
-          context.getCycle().mode() == CollectionModeEnum.PERIODIC
+          periodic
               && selected.stream()
                   .anyMatch(
                       target ->
                           target.provider() == CollectionProviderEnum.FFVB
                               && isFastCalendar(target));
-      ffvbActivity.run(fastFfvb, () -> resources.collect(selected, fastFfvb));
+      ffvbActivity.run(fastFfvb, () -> resources.collect(selected, periodic));
       outcome = PassageOutcome.COMPLETED;
     } catch (CollectionBackendFailure failure) {
       outcome =
@@ -119,7 +120,7 @@ public class CollectPassage {
     }
   }
 
-  private record FfvbPublication(URI url, List<CollectionBackend.Target> scopes) {}
+  private record Publication(URI url, List<CollectionBackend.Target> scopes) {}
 
   /** Groups only frozen scopes and reuses their qualified discovery responses. */
   private final class SeasonalResources {
@@ -137,7 +138,7 @@ public class CollectPassage {
       enrichment = new LnvEnrichment(context);
     }
 
-    private void collect(List<CollectionBackend.Target> selected, boolean fastFfvb) {
+    private void collect(List<CollectionBackend.Target> selected, boolean periodic) {
       for (CollectionBackend.Target target : selected) {
         if (target.kind() == CollectionTargetKindEnum.DISCOVERY) {
           // A shared page can submit sporting data before either catalogue phase is recorded.
@@ -149,7 +150,7 @@ public class CollectPassage {
           }
         }
       }
-      collectRemaining(fastFfvb ? FfvbPassageActivity.MAX_CONCURRENT_READS : 1);
+      collectRemaining(periodic);
       collectLnvDetails(selected, false);
       collectLnvDetails(selected, true);
       collectRemainingStandings();
@@ -248,17 +249,17 @@ public class CollectPassage {
       }
     }
 
-    private void collectRemaining(int ffvbReaders) {
-      List<FfvbPublication> fast = new ArrayList<>();
-      List<FfvbPublication> ordinary = new ArrayList<>();
-      List<FfvbPublication> followUps = new ArrayList<>();
+    private void collectRemaining(boolean periodic) {
+      List<Publication> ffvbPublications = new ArrayList<>();
+      List<Publication> ordinary = new ArrayList<>();
+      List<Publication> followUps = new ArrayList<>();
       ffvbGroups.forEach(
           (url, targets) -> {
             List<CollectionBackend.Target> scopes = stillPresent(targets);
             if (!scopes.isEmpty()) {
-              FfvbPublication publication = new FfvbPublication(url, scopes);
+              Publication publication = new Publication(url, scopes);
               if (scopes.stream().anyMatch(CollectPassage::isFastCalendar)) {
-                fast.add(publication);
+                ffvbPublications.add(publication);
               } else if (onlyPointsFollowUps(scopes)) {
                 followUps.add(publication);
               } else {
@@ -266,9 +267,13 @@ public class CollectPassage {
               }
             }
           });
-      collectFfvb(fast, ffvbReaders);
-      collectFfvb(ordinary, ffvbReaders);
-      collectFfvb(followUps, ffvbReaders);
+      ffvbPublications.addAll(ordinary);
+      int ffvbReaders = periodic ? FfvbPassageActivity.MAX_CONCURRENT_READS : 1;
+      Function<Publication, Supplier<Runnable>> ffvbRead =
+          publication -> () -> readFfvb(publication);
+      collectPublications(ffvbPublications, ffvbReaders, ffvbRead, true);
+      collectPublications(followUps, ffvbReaders, ffvbRead, true);
+      List<Publication> lnvCalendars = new ArrayList<>();
       Iterator<Map.Entry<URI, List<CollectionBackend.Target>>> pending =
           lnvGroups.entrySet().iterator();
       while (pending.hasNext()) {
@@ -277,9 +282,26 @@ public class CollectPassage {
         if (scopes.stream()
             .anyMatch(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)) {
           pending.remove();
-          readLnv(group.getKey(), scopes);
+          lnvCalendars.add(new Publication(group.getKey(), scopes));
         }
       }
+      int lnvReaders = periodic && independentPools(lnvCalendars) ? 2 : 1;
+      // Consuming an LNV calendar may immediately need the available connection for a detail.
+      collectPublications(lnvCalendars, lnvReaders, this::prepareLnvRead, false);
+    }
+
+    /** Keeps a table shared with another calendar page in that pool's existing read order. */
+    private static boolean independentPools(List<Publication> publications) {
+      Set<UUID> seen = new LinkedHashSet<>();
+      for (Publication publication : publications) {
+        List<UUID> pools =
+            publication.scopes().stream().map(CollectionBackend.Target::poolId).toList();
+        if (pools.stream().anyMatch(seen::contains)) {
+          return false;
+        }
+        seen.addAll(pools);
+      }
+      return true;
     }
 
     private boolean onlyPointsFollowUps(List<CollectionBackend.Target> scopes) {
@@ -301,7 +323,7 @@ public class CollectPassage {
       for (Map.Entry<URI, List<CollectionBackend.Target>> entry : lnvGroups.entrySet()) {
         List<CollectionBackend.Target> scopes = stillPresent(entry.getValue());
         if (!scopes.isEmpty()) {
-          readLnv(entry.getKey(), scopes);
+          prepareLnvRead(new Publication(entry.getKey(), scopes)).get().run();
         }
       }
     }
@@ -314,16 +336,26 @@ public class CollectPassage {
      * Keeps a bounded number of independent publications in flight. Only the passage thread submits
      * results. A failed submission closes the readers before the passage can finish.
      */
-    private void collectFfvb(List<FfvbPublication> publications, int width) {
+    private void collectPublications(
+        List<Publication> publications,
+        int width,
+        Function<Publication, Supplier<Runnable>> prepareRead,
+        boolean refillBeforeSubmitting) {
       if (width == 1 || publications.size() <= 1) {
-        publications.forEach(publication -> readFfvb(publication).run());
+        publications.forEach(publication -> prepareRead.apply(publication).get().run());
         return;
       }
       try (ExecutorService readers = Executors.newVirtualThreadPerTaskExecutor()) {
         ExecutorCompletionService<Runnable> completed = new ExecutorCompletionService<>(readers);
-        Consumer<FfvbPublication> schedule =
-            publication -> completed.submit(() -> readFfvb(publication));
-        Iterator<FfvbPublication> pending = publications.iterator();
+        Consumer<Publication> schedule =
+            publication -> completed.submit(prepareRead.apply(publication)::get);
+        Iterator<Publication> pending = publications.iterator();
+        Runnable refill =
+            () -> {
+              if (pending.hasNext()) {
+                schedule.accept(pending.next());
+              }
+            };
         try {
           for (int i = 0; i < width && pending.hasNext(); i++) {
             schedule.accept(pending.next());
@@ -331,24 +363,27 @@ public class CollectPassage {
           for (int i = 0; i < publications.size(); i++) {
             Runnable submit = completed.take().get();
             lifecycle.requireActive();
-            if (pending.hasNext()) {
-              schedule.accept(pending.next());
+            if (refillBeforeSubmitting) {
+              refill.run();
             }
             submit.run();
+            if (!refillBeforeSubmitting) {
+              refill.run();
+            }
           }
         } finally {
           readers.shutdownNow();
         }
       } catch (InterruptedException stopped) {
         Thread.currentThread().interrupt();
-        throw new IllegalStateException("FFVB passage interrupted", stopped);
+        throw new IllegalStateException("Publication collection interrupted", stopped);
       } catch (ExecutionException failed) {
-        throw new IllegalStateException("FFVB reader failed", failed.getCause());
+        throw new IllegalStateException("Publication reader failed", failed.getCause());
       }
     }
 
     /** Captures the read or failure for this publication under its original pre-read order. */
-    private Runnable readFfvb(FfvbPublication publication) {
+    private Runnable readFfvb(Publication publication) {
       DiscoverSeasonSources.PageRead shared = deferredFfvbPages.get(publication.url());
       long ordinal = shared == null ? context.nextReadOrdinal() : shared.ordinal();
       FfvbAcquisition.Resource resource;
@@ -378,17 +413,23 @@ public class CollectPassage {
       resource.prepareExport(scopes);
     }
 
-    private void readLnv(URI url, List<CollectionBackend.Target> scopes) {
+    private Supplier<Runnable> prepareLnvRead(Publication publication) {
       long ordinal = context.nextReadOrdinal();
-      enrichment.standingsAttempted(scopes, ordinal);
+      enrichment.standingsAttempted(publication.scopes(), ordinal);
+      return () -> readLnv(publication, ordinal);
+    }
+
+    private Runnable readLnv(Publication publication, long ordinal) {
       LnvAcquisition.Resource resource;
       try {
-        resource = lnv.read(url);
+        resource = lnv.read(publication.url());
       } catch (RuntimeException failure) {
-        scopes.forEach(target -> acquisitionFailed(context, target, ordinal, failure));
-        return;
+        return () ->
+            publication
+                .scopes()
+                .forEach(target -> acquisitionFailed(context, target, ordinal, failure));
       }
-      consumeLnv(context, scopes, resource, ordinal, enrichment);
+      return () -> consumeLnv(context, publication.scopes(), resource, ordinal, enrichment);
     }
   }
 

@@ -208,6 +208,19 @@ class FfvbUrgentOverlapIntegrationTest {
         competitionTick.run();
         try {
           assertThat(primaryHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+          await("The first fast calendar and standings integration are recorded")
+              .atMost(WAIT)
+              .untilAsserted(
+                  () ->
+                      assertThat(
+                              runtime.sql.queryForList(
+                                  """
+                                  SELECT stage FROM collection_result
+                                  WHERE scope_id=? AND phase='INTEGRATION'
+                                  """,
+                                  String.class,
+                                  FAST_POOL))
+                          .containsExactlyInAnyOrder("CALENDAR", "STANDINGS"));
           assertThat(fastExports).hasValue(1);
           assertThat(
                   runtime.sql.queryForObject(
@@ -232,9 +245,11 @@ class FfvbUrgentOverlapIntegrationTest {
               .atMost(WAIT)
               .untilAsserted(
                   () -> {
-                    JsonNode result = publicRead(publicReads, matchPath).at("/match/result");
+                    JsonNode matchDetail = publicRead(publicReads, matchPath);
+                    JsonNode result = matchDetail.at("/match/result");
                     JsonNode standings = publicRead(publicReads, standingsPath);
                     assertThat(result.path("homeSets").asInt(-1)).isEqualTo(3);
+                    assertThat(matchDetail.at("/sets/items").size()).isEqualTo(3);
                     assertThat(standings.at("/rows/0/statistics/Points").asString())
                         .isEqualTo("10");
                     assertThat(Instant.parse(standings.get("observedAt").asString()))
