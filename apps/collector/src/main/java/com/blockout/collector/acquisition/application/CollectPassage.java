@@ -152,7 +152,7 @@ public class CollectPassage {
         if (target.provider() == CollectionProviderEnum.LNV
             && target.kind() == CollectionTargetKindEnum.DETAILS
             && remainsPresent(target, reconciledPools)) {
-          enrichment.collectDetailOnce(target);
+          enrichment.collectScheduledDetail(target);
         }
       }
       collectRemainingStandings();
@@ -184,6 +184,10 @@ public class CollectPassage {
     }
 
     private void addOrdinary(CollectionBackend.Target target) {
+      if (target.kind() == CollectionTargetKindEnum.DETAILS
+          && target.provider() == CollectionProviderEnum.LNV) {
+        enrichment.scheduledDetails.put(target.matchId(), target);
+      }
       if (target.kind() != CollectionTargetKindEnum.CALENDAR
           && target.kind() != CollectionTargetKindEnum.STANDINGS) {
         return;
@@ -779,6 +783,7 @@ public class CollectPassage {
     private final CollectorLifecycle.AdmittedCycle context;
     private final Set<UUID> readTeams = new LinkedHashSet<>();
     private final Set<UUID> readMatches = new LinkedHashSet<>();
+    private final Map<UUID, CollectionBackend.Target> scheduledDetails = new LinkedHashMap<>();
     private final Deque<Runnable> optional = new ArrayDeque<>();
     private final Map<UUID, Long> standingsAfter = new LinkedHashMap<>();
     private final Map<UUID, Map<CollectionPhaseEnum, DetailTotal>> totals = new LinkedHashMap<>();
@@ -834,17 +839,23 @@ public class CollectPassage {
         if (match == null) {
           continue;
         }
-        if (Boolean.TRUE.equals(item.created())
-            && item.resourceId() != null
-            && match.detailUrl() != null) {
-          collectDetailOnce(
-              target.toBuilder()
-                  .scopeId(item.resourceId())
-                  .matchId(item.resourceId())
-                  .kind(CollectionTargetKindEnum.DETAILS)
-                  .nativeMatchReference(match.nativeMatchReference())
-                  .url(match.detailUrl())
-                  .build());
+        boolean first = Boolean.TRUE.equals(item.created());
+        URI detailUrl = first ? match.detailUrl() : item.sportingDetailFollowUpUrl();
+        if (item.resourceId() != null && detailUrl != null) {
+          CollectionBackend.Target scheduled = scheduledDetails.get(item.resourceId());
+          if (scheduled != null) {
+            collectDetailOnce(scheduled, true);
+          } else {
+            collectDetailOnce(
+                target.toBuilder()
+                    .scopeId(item.resourceId())
+                    .matchId(item.resourceId())
+                    .kind(CollectionTargetKindEnum.DETAILS)
+                    .nativeMatchReference(match.nativeMatchReference())
+                    .url(detailUrl)
+                    .build(),
+                first);
+          }
         }
         deferImage(item.homeTeamId(), read.logos().get(match.home().nativeTeamReference()));
         deferImage(item.awayTeamId(), read.logos().get(match.away().nativeTeamReference()));
@@ -927,28 +938,43 @@ public class CollectPassage {
       }
     }
 
-    /**
-     * Acquires a known match independently from calendar or standings success.
-     *
-     * @param target selected or newly resolved professional match
-     */
-    private void collectDetailOnce(CollectionBackend.Target target) {
-      if (!readMatches.add(target.matchId())) {
-        return;
+    /** A direct detail can discover a new total. Give it one later sporting-only read. */
+    private void collectScheduledDetail(CollectionBackend.Target target) {
+      SportingObservation.Outcome outcome = collectDetailOnce(target, true);
+      if (outcome != null && outcome.sportingDetailFollowUpUrl() != null) {
+        collectSportingDetail(
+            target.toBuilder().url(outcome.sportingDetailFollowUpUrl()).build(), false);
       }
+    }
+
+    private SportingObservation.Outcome collectDetailOnce(
+        CollectionBackend.Target target, boolean includeDocuments) {
+      return readMatches.add(target.matchId())
+          ? collectSportingDetail(target, includeDocuments)
+          : null;
+    }
+
+    private SportingObservation.Outcome collectSportingDetail(
+        CollectionBackend.Target target, boolean includeDocuments) {
+      lifecycle.requireActive();
       long ordinal = context.nextReadOrdinal();
       LnvAcquisition.Resource resource;
       try {
         resource = lnv.read(target.url());
       } catch (RuntimeException failure) {
         detailAcquisitionFailed(target, ordinal, failure);
-        return;
+        return null;
       }
-      if (collectMatchPart(target, ordinal, () -> resource.detail(target))) {
+      SportingObservation.Outcome outcome =
+          collectMatchPart(target, ordinal, () -> resource.detail(target));
+      if (outcome != null && outcome.finalResultChanged()) {
         standingsAfter.put(target.poolId(), ordinal);
       }
-      deferDocument(target, resource, ordinal, "Scoresheet");
-      deferDocument(target, resource, ordinal, "DataVolley");
+      if (includeDocuments) {
+        deferDocument(target, resource, ordinal, "Scoresheet");
+        deferDocument(target, resource, ordinal, "DataVolley");
+      }
+      return outcome;
     }
 
     private void deferDocument(
@@ -968,17 +994,17 @@ public class CollectPassage {
       }
     }
 
-    private boolean collectMatchPart(
+    private SportingObservation.Outcome collectMatchPart(
         CollectionBackend.Target target, long ordinal, Supplier<LnvAcquisition.Detail> readPart) {
       LnvAcquisition.Detail read;
       try {
         read = readPart.get();
       } catch (RuntimeException failure) {
         detailAcquisitionFailed(target, ordinal, failure);
-        return false;
+        return null;
       }
       if (read == null) {
-        return false;
+        return null;
       }
       addEvidence(
           target.matchId(),
@@ -1003,8 +1029,8 @@ public class CollectPassage {
           AcquisitionFailure.diagnostic(failure));
     }
 
-    /** Records one detail write and reports whether F02 accepted a changed final score. */
-    private boolean submitDetail(
+    /** Records one detail write and retains its acknowledged sporting outcome. */
+    private SportingObservation.Outcome submitDetail(
         UUID match,
         long ordinal,
         Instant observedAt,
@@ -1027,7 +1053,7 @@ public class CollectPassage {
             clock.instant(),
             reasonType,
             reason);
-        return outcome.finalResultChanged();
+        return outcome;
       } catch (CollectionBackendFailure failure) {
         addEvidence(
             match,
@@ -1037,7 +1063,7 @@ public class CollectPassage {
             clock.instant(),
             null,
             diagnosticPrefix + AcquisitionFailure.diagnostic(failure));
-        return false;
+        return null;
       }
     }
 

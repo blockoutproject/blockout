@@ -10,10 +10,13 @@ import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
+import java.net.URI;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -70,6 +73,31 @@ public class CollectionCycleAccess {
   public AdmittedScope<Target> requireDetail(UUID id, UUID matchId, UUID poolId) {
     Cycle cycle = requireRunningControl(id);
     return new AdmittedScope<>(cycle, detailTarget(id, matchId, () -> Optional.of(poolId)));
+  }
+
+  /**
+   * Grants one sporting read of the accepted match reference in the current transaction's cycle.
+   * The acknowledgement carries the grant without changing the frozen selection.
+   *
+   * @param admission context already locked for the committed sporting change
+   * @param matchId accepted match identity
+   * @param poolId accepted match's owning pool
+   * @param qualifiedUrl accepted match detail reference
+   * @return the admitted reference, or null outside applicable LNV collection
+   */
+  public URI admitLnvSportingFollowUp(
+      AdmittedScope<Target> admission, UUID matchId, UUID poolId, URI qualifiedUrl) {
+    Target scope = admission.scope();
+    if (admission.cycle().mode() == CollectionModeEnum.INITIAL_IMPORT
+        || scope.provider() != CollectionProviderEnum.LNV
+        || !poolId.equals(scope.poolId())) {
+      return null;
+    }
+    return switch (scope.kind()) {
+      case CALENDAR -> qualifiedUrl;
+      case DETAILS -> matchId.equals(scope.matchId()) ? URI.create(scope.url()) : null;
+      default -> null;
+    };
   }
 
   /**

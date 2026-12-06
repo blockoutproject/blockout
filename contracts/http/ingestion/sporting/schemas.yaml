@@ -84,6 +84,13 @@ ObservationOutcomeInternalResponse:
         True when this match transaction committed a new or corrected final overall result.
         Calendar items and match detail observations report the same transition. Omission or
         false indicates no such change.
+    sportingDetailFollowUpUrl:
+      type: string
+      format: uri
+      description: >-
+        Qualified LNV match detail admitted for one sporting attempt in this cycle after
+        an accepted final score change left expected set points unavailable. When absent,
+        this outcome does not admit a follow-up.
     awayTeamId:
       type: string
       description: Resolved away team for a successful calendar match.

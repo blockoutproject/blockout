@@ -119,7 +119,7 @@ public class AcceptMatchObservation {
       return ObservationOutcome.refused(candidate.nativeMatchReference(), false);
     }
     if (previous != null && expected.equals(previous)) {
-      return success(existing, false, null, false);
+      return success(existing, false, null, false, null);
     }
     if (store.pool(poolId).orElseThrow().classification() == null) {
       store.correctClassification(
@@ -145,6 +145,7 @@ public class AcceptMatchObservation {
         context,
         candidate.facts(),
         created,
+        candidate.detailUrl() == null ? schedule.detailUrl() : candidate.detailUrl().toString(),
         admission,
         created || identity.namesChanged() || restored || scheduleChanged);
   }
@@ -227,10 +228,15 @@ public class AcceptMatchObservation {
    * @param changed whether owned state changed
    * @param created whether calendar identification created the match, absent for detail or replay
    * @param finalResultChanged whether this transaction accepted a new or corrected final result
+   * @param sportingDetailFollowUpUrl exact same-cycle capability, if granted
    * @return successful contract-shaped application outcome
    */
   private ObservationOutcome success(
-      SportingViews.MatchView match, boolean changed, Boolean created, boolean finalResultChanged) {
+      SportingViews.MatchView match,
+      boolean changed,
+      Boolean created,
+      boolean finalResultChanged,
+      URI sportingDetailFollowUpUrl) {
     return new ObservationOutcome(
         match.reference(),
         changed ? ObservationOutcomeEnum.ACCEPTED : ObservationOutcomeEnum.UNCHANGED,
@@ -239,7 +245,8 @@ public class AcceptMatchObservation {
         match.homeTeamId(),
         match.awayTeamId(),
         created,
-        finalResultChanged);
+        finalResultChanged,
+        sportingDetailFollowUpUrl);
   }
 
   /**
@@ -320,18 +327,20 @@ public class AcceptMatchObservation {
       return ObservationOutcome.refused(match.reference(), false);
     }
     if (expected.equals(previous)) {
-      return success(match, false, null, false);
+      return success(match, false, null, false, null);
     }
     contributionContext.lockDivisionForPool(match.poolId());
+    MatchSchedule schedule = store.lockMatchSchedule(match.id());
     boolean scheduleChanged =
-        acceptSchedule(
-            store.lockMatchSchedule(match.id()),
-            expected,
-            observation.context(),
-            observation.facts(),
-            null);
+        acceptSchedule(schedule, expected, observation.context(), observation.facts(), null);
     return acceptDetails(
-        match, observation.context(), observation.facts(), null, admission, scheduleChanged);
+        match,
+        observation.context(),
+        observation.facts(),
+        null,
+        schedule.detailUrl(),
+        admission,
+        scheduleChanged);
   }
 
   /**
@@ -342,6 +351,7 @@ public class AcceptMatchObservation {
    * @param context source attribution, never precedence
    * @param created whether this calendar item identified the encounter, absent on a detail read
    * @param facts supplied proposals with native presence semantics
+   * @param detailUrl accepted match detail reference
    * @param admission frozen source and cycle mode controlling result announcements
    * @param changed whether identity, calendar presence or schedule already changed
    * @return the accepted match outcome, independently of refreshed provenance
@@ -351,6 +361,7 @@ public class AcceptMatchObservation {
       MatchObservation.Context context,
       MatchObservation.Facts facts,
       Boolean created,
+      String detailUrl,
       AdmittedScope<CollectionState.Target> admission,
       boolean changed) {
     UUID matchId = match.id();
@@ -487,7 +498,17 @@ public class AcceptMatchObservation {
           new FinalResultCommitted(
               matchId, match.poolId(), admission.scope().provider(), context, previousFinal));
     }
-    return success(match, changed, created, finalResultChanged);
+    URI followUp = null;
+    if (finalResultChanged
+        && !Boolean.TRUE.equals(created)
+        && sets == null
+        && result.specialLabel() == null
+        && (result.homeSets() > 0 || result.awaySets() > 0)) {
+      followUp =
+          cycleAccess.admitLnvSportingFollowUp(
+              admission, matchId, match.poolId(), detailUrl == null ? null : URI.create(detailUrl));
+    }
+    return success(match, changed, created, finalResultChanged, followUp);
   }
 
   /**
