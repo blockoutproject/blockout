@@ -412,6 +412,18 @@ public class AcceptMatchObservation {
     }
     changed |= !Objects.equals(previous.sets(), sets);
     next.sets(sets);
+    boolean reconstruction = admission.cycle().mode() == CollectionModeEnum.INITIAL_IMPORT;
+    boolean missingSetPoints =
+        sets == null
+            && Result.isFinal(result)
+            && result.specialLabel() == null
+            && MatchFacts.usableResult(result.homeSets(), result.awaySets(), null)
+            && (result.homeSets() > 0 || result.awaySets() > 0);
+    if (!missingSetPoints) {
+      next.missingSetPointsSince(null);
+    } else if (finalResultChanged) {
+      next.missingSetPointsSince(reconstruction ? null : observed);
+    }
     if (facts.venueName().isPresent() || facts.venueAddress().isPresent()) {
       String name = facts.venueName().isPresent() ? facts.venueName().get() : previous.venueName();
       String address =
@@ -480,7 +492,6 @@ public class AcceptMatchObservation {
     }
     store.saveMatchDetails(next.build());
     boolean previousFinal = Result.isFinal(previous.result());
-    boolean reconstruction = admission.cycle().mode() == CollectionModeEnum.INITIAL_IMPORT;
     // An earlier final still needs F07 processing when it is withdrawn or replaced.
     if (previousFinal || Result.isFinal(result)) {
       handoff.submit(
@@ -499,11 +510,7 @@ public class AcceptMatchObservation {
               matchId, match.poolId(), admission.scope().provider(), context, previousFinal));
     }
     URI followUp = null;
-    if (finalResultChanged
-        && !Boolean.TRUE.equals(created)
-        && sets == null
-        && result.specialLabel() == null
-        && (result.homeSets() > 0 || result.awaySets() > 0)) {
+    if (finalResultChanged && !Boolean.TRUE.equals(created) && missingSetPoints) {
       followUp =
           cycleAccess.admitLnvSportingFollowUp(
               admission, matchId, match.poolId(), detailUrl == null ? null : URI.create(detailUrl));

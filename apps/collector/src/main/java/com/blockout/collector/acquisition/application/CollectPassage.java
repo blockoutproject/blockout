@@ -148,13 +148,8 @@ public class CollectPassage {
         }
       }
       collectRemaining(fastFfvb ? FfvbPassageActivity.MAX_CONCURRENT_READS : 1);
-      for (CollectionBackend.Target target : selected) {
-        if (target.provider() == CollectionProviderEnum.LNV
-            && target.kind() == CollectionTargetKindEnum.DETAILS
-            && remainsPresent(target, reconciledPools)) {
-          enrichment.collectScheduledDetail(target);
-        }
-      }
+      collectLnvDetails(selected, false);
+      collectLnvDetails(selected, true);
       collectRemainingStandings();
       enrichment.collectOptional();
       for (CollectionBackend.Target target : selected) {
@@ -166,6 +161,18 @@ public class CollectPassage {
       }
       enrichment.flushEvidence();
       lifecycle.complete(context, clock.instant());
+    }
+
+    private void collectLnvDetails(
+        List<CollectionBackend.Target> selected, boolean pointsFollowUp) {
+      for (CollectionBackend.Target target : selected) {
+        if (target.provider() == CollectionProviderEnum.LNV
+            && target.kind() == CollectionTargetKindEnum.DETAILS
+            && target.pointsFollowUp() == pointsFollowUp
+            && remainsPresent(target, reconciledPools)) {
+          enrichment.collectScheduledDetail(target);
+        }
+      }
     }
 
     private List<CollectionBackend.Target> frozenSelection() {
@@ -237,17 +244,24 @@ public class CollectPassage {
     private void collectRemaining(int ffvbReaders) {
       List<FfvbPublication> fast = new ArrayList<>();
       List<FfvbPublication> ordinary = new ArrayList<>();
+      List<FfvbPublication> followUps = new ArrayList<>();
       ffvbGroups.forEach(
           (url, targets) -> {
             List<CollectionBackend.Target> scopes = stillPresent(targets);
             if (!scopes.isEmpty()) {
-              List<FfvbPublication> priority =
-                  scopes.stream().anyMatch(CollectPassage::isFastCalendar) ? fast : ordinary;
-              priority.add(new FfvbPublication(url, scopes));
+              FfvbPublication publication = new FfvbPublication(url, scopes);
+              if (scopes.stream().anyMatch(CollectPassage::isFastCalendar)) {
+                fast.add(publication);
+              } else if (scopes.stream().allMatch(CollectionBackend.Target::pointsFollowUp)) {
+                followUps.add(publication);
+              } else {
+                ordinary.add(publication);
+              }
             }
           });
       collectFfvb(fast, ffvbReaders);
       collectFfvb(ordinary, ffvbReaders);
+      collectFfvb(followUps, ffvbReaders);
       Iterator<Map.Entry<URI, List<CollectionBackend.Target>>> pending =
           lnvGroups.entrySet().iterator();
       while (pending.hasNext()) {
@@ -844,7 +858,7 @@ public class CollectPassage {
         if (item.resourceId() != null && detailUrl != null) {
           CollectionBackend.Target scheduled = scheduledDetails.get(item.resourceId());
           if (scheduled != null) {
-            collectDetailOnce(scheduled, true);
+            collectDetailOnce(scheduled, !scheduled.pointsFollowUp());
           } else {
             collectDetailOnce(
                 target.toBuilder()
@@ -940,7 +954,7 @@ public class CollectPassage {
 
     /** A direct detail can discover a new total. Give it one later sporting-only read. */
     private void collectScheduledDetail(CollectionBackend.Target target) {
-      SportingObservation.Outcome outcome = collectDetailOnce(target, true);
+      SportingObservation.Outcome outcome = collectDetailOnce(target, !target.pointsFollowUp());
       if (outcome != null && outcome.sportingDetailFollowUpUrl() != null) {
         collectSportingDetail(
             target.toBuilder().url(outcome.sportingDetailFollowUpUrl()).build(), false);
@@ -962,11 +976,11 @@ public class CollectPassage {
       try {
         resource = lnv.read(target.url());
       } catch (RuntimeException failure) {
-        detailAcquisitionFailed(target, ordinal, failure);
+        detailAcquisitionFailed(target, ordinal, failure, true);
         return null;
       }
       SportingObservation.Outcome outcome =
-          collectMatchPart(target, ordinal, () -> resource.detail(target));
+          collectMatchPart(target, ordinal, () -> resource.detail(target), true);
       if (outcome != null && outcome.finalResultChanged()) {
         standingsAfter.put(target.poolId(), ordinal);
       }
@@ -986,47 +1000,63 @@ public class CollectPassage {
       try {
         submission = resource.prepareDocument(target, label);
       } catch (RuntimeException failure) {
-        detailAcquisitionFailed(target, pageOrdinal, failure);
+        detailAcquisitionFailed(target, pageOrdinal, failure, false);
         return;
       }
       if (submission != null) {
-        optional.addLast(() -> collectMatchPart(target, context.nextReadOrdinal(), submission));
+        optional.addLast(
+            () -> collectMatchPart(target, context.nextReadOrdinal(), submission, false));
       }
     }
 
     private SportingObservation.Outcome collectMatchPart(
-        CollectionBackend.Target target, long ordinal, Supplier<LnvAcquisition.Detail> readPart) {
+        CollectionBackend.Target target,
+        long ordinal,
+        Supplier<LnvAcquisition.Detail> readPart,
+        boolean sportingRead) {
       LnvAcquisition.Detail read;
       try {
         read = readPart.get();
       } catch (RuntimeException failure) {
-        detailAcquisitionFailed(target, ordinal, failure);
+        detailAcquisitionFailed(target, ordinal, failure, sportingRead);
         return null;
       }
       if (read == null) {
         return null;
       }
-      addEvidence(
-          target.matchId(),
-          ordinal,
-          CollectionPhaseEnum.ACQUISITION,
-          read.complete() ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.PARTIAL,
-          read.observedAt(),
-          read.complete() ? null : URI.create("urn:blockout:acquisition:structure"),
-          read.complete() ? null : "Invalid independent detail fields");
+      DetailTotal total =
+          addEvidence(
+              target.matchId(),
+              ordinal,
+              CollectionPhaseEnum.ACQUISITION,
+              read.complete() ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.PARTIAL,
+              read.observedAt(),
+              read.complete() ? null : URI.create("urn:blockout:acquisition:structure"),
+              read.complete() ? null : "Invalid independent detail fields");
+      if (sportingRead) {
+        total.sportingDetailAttemptedAt = read.observedAt();
+      }
       return submitDetail(target.matchId(), ordinal, read.observedAt(), read.observation(), "");
     }
 
     private void detailAcquisitionFailed(
-        CollectionBackend.Target target, long ordinal, RuntimeException failure) {
-      addEvidence(
-          target.matchId(),
-          ordinal,
-          CollectionPhaseEnum.ACQUISITION,
-          CollectionOutcomeEnum.FAILED,
-          clock.instant(),
-          AcquisitionFailure.reasonType(failure),
-          AcquisitionFailure.diagnostic(failure));
+        CollectionBackend.Target target,
+        long ordinal,
+        RuntimeException failure,
+        boolean sportingRead) {
+      Instant attemptedAt = clock.instant();
+      DetailTotal total =
+          addEvidence(
+              target.matchId(),
+              ordinal,
+              CollectionPhaseEnum.ACQUISITION,
+              CollectionOutcomeEnum.FAILED,
+              attemptedAt,
+              AcquisitionFailure.reasonType(failure),
+              AcquisitionFailure.diagnostic(failure));
+      if (sportingRead) {
+        total.sportingDetailAttemptedAt = attemptedAt;
+      }
     }
 
     /** Records one detail write and retains its acknowledged sporting outcome. */
@@ -1077,8 +1107,9 @@ public class CollectPassage {
      * @param observedAt original observation or integration completion time
      * @param reasonType original typed refusal, absent for unclassified failures
      * @param reason safe failure diagnostic, retained across later successes
+     * @return the aggregate for the addressed match and phase
      */
-    private void addEvidence(
+    private DetailTotal addEvidence(
         UUID match,
         long ordinal,
         CollectionPhaseEnum phase,
@@ -1105,6 +1136,7 @@ public class CollectPassage {
         total.readOrdinal = ordinal;
         total.observedAt = observedAt;
       }
+      return total;
     }
 
     /**
@@ -1131,7 +1163,8 @@ public class CollectPassage {
                   total.reasonType,
                   total.reason,
                   total.obtained,
-                  total.rejected));
+                  total.rejected,
+                  total.sportingDetailAttemptedAt));
         }
       }
     }
@@ -1204,6 +1237,7 @@ public class CollectPassage {
   private static final class DetailTotal {
     private long readOrdinal;
     private Instant observedAt;
+    private Instant sportingDetailAttemptedAt;
     private long obtained;
     private long rejected;
     private boolean unconfirmed;

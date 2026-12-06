@@ -362,6 +362,7 @@ interface SportingPersistenceMapper {
   @Mapping(target = "statisticsUrl", source = "statisticsUrl")
   @Mapping(target = "resultObservedAt", source = "resultObservedAt")
   @Mapping(target = "resultPublishedAt", source = "resultPublishedAt")
+  @Mapping(target = "missingSetPointsSince", source = "missingSetPointsSince")
   @Mapping(target = "setsObservedAt", source = "setsObservedAt")
   @Mapping(target = "setsPublishedAt", source = "setsPublishedAt")
   @Mapping(target = "venueObservedAt", source = "venueObservedAt")

@@ -118,7 +118,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Goal**: Follow official LNV entries and phase links, parse their own sporting facts and acquire only the narrowly authorized auxiliary document references.
 
-**Scope**: A16–A18, A39, A43; FR-002–003/018/021/030/040/052; SC-003.
+**Scope**: A16–A18, A39, A43, A54; FR-002–003/018/021/030/040/052; SC-003.
 
 **Independent Test**: Representative current/historical phase fixtures change IDs without breaking contextual discovery, distinguish missing from broken standings and normalize independently qualified calendar/detail times. No XML/FFVB sporting fallback or mandatory club association is introduced.
 
@@ -147,7 +147,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Goal**: Use native bounded scheduling and current operator intent, preserving skip-on-overrun, independent pauses, exact terminal closure and honest outcomes.
 
-**Scope**: A23–A28, A37, A40, A43–A48; FR-007/030–039/050–056; SC-004/005/009.
+**Scope**: A23–A28, A37, A40, A43–A48, A54; FR-007/030–039/050–056; SC-004/005/009.
 
 **Independent Test**: A controllable clock proves cadence without catch-up; pending requests differ from RUNNING, pause cancels only unstarted intent and drains admitted work, and current grants/typed closure prevent unauthorized effects. Refresh remains read-only.
 
@@ -201,6 +201,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 - [x] T270 [US5] Reproduce A50 through the ordinary competition callback and public sporting reads in `apps/collector/src/test/java/com/blockout/collector/acquisition/application/FfvbUrgentOverlapIntegrationTest.java`. Count provider page and export requests and qualify per-group attribution in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/FfvbObservationReaderIntegrationTest.java`. Use `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java` to check same-binding exclusion, whole-publication reservation, current eligibility, closure and interruption. Follow [the controlled workload](quickstart.md#fast-ffvb-check-during-routine-collection).
 - [x] T271 [US5] Scope the discovery exclusion to the unfinished source binding in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/FreezeCollectionTargets.java` using the existing unfinished-target query. Preserve physical publication and role reservations, current catalogue and classification, and the existing guards and supplier budget. Re-run T270 (FR-030, FR-031, FR-034, FR-035, FR-037, FR-055, SC-005).
+- [x] T275 [US5] Qualify and implement A54 with current F02 result facts and F01 acquisition attempts in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/FreezeCollectionTargets.java` and `apps/collector/src/main/java/com/blockout/collector/acquisition/application/CollectPassage.java`. Exercise controlled acceptance, expiry and restart in `CollectionAdmissionIntegrationTest.java`, and the two public-HTTP delayed-publication cases in `CollectorSportingBoundaryIntegrationTest.java` and `FfvbPublicationLatencyIntegrationTest.java`.
 
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 

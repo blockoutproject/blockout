@@ -176,6 +176,7 @@
       <column name="document_match_code" type="TEXT"/>
       <column name="result_observed_at" type="TIMESTAMP WITH TIME ZONE"/>
       <column name="result_published_at" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="missing_set_points_since" type="TIMESTAMP WITH TIME ZONE"/>
       <column name="sets_observed_at" type="TIMESTAMP WITH TIME ZONE"/>
       <column name="sets_published_at" type="TIMESTAMP WITH TIME ZONE"/>
       <column name="venue_observed_at" type="TIMESTAMP WITH TIME ZONE"/>

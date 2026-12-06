@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -79,11 +80,15 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.Trigger;
+import org.springframework.scheduling.support.CronTrigger;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 
@@ -526,10 +531,11 @@ class CollectorSportingBoundaryIntegrationTest {
 
   @ParameterizedTest
   @EnumSource(FinalScorePath.class)
-  @DisplayName("A new LNV final score brings forward one sporting read independently of documents")
+  @DisplayName("A new LNV final score advances sporting reads independently of documents")
   void advancesLnvPointsAfterNewFinal(FinalScorePath scorePath) throws IOException {
-    boolean detailDue = scorePath != FinalScorePath.CALENDAR_OFF_CADENCE;
     boolean directDetail = scorePath == FinalScorePath.DIRECT_DETAIL;
+    boolean detailDue = directDetail || scorePath == FinalScorePath.CALENDAR_WITH_DUE_DETAIL;
+    boolean delayedPoints = scorePath == FinalScorePath.CALENDAR_WITH_DELAYED_POINTS;
     URI root = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
     URI phase = root.resolve("CompetitionMatches.aspx?ID=901&PID=902");
     URI table = root.resolve("CompetitionStandings.aspx?ID=901&PID=902");
@@ -537,8 +543,16 @@ class CollectorSportingBoundaryIntegrationTest {
     URI unchanged = root.resolve("MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902");
     UUID other = setupLnvPools(root, phase, table);
     Clock clock = Clock.systemUTC();
+    // Model elapsed supplier time independently of admission and completion in the live backend.
+    Instant totalObservedAt =
+        clock.instant().minus(Duration.ofMinutes(6)).truncatedTo(ChronoUnit.SECONDS);
+    Instant pointsPublishedAt = totalObservedAt.plus(Duration.ofMinutes(4));
+    Clock observations = delayedPoints ? mock(Clock.class) : clock;
+    if (delayedPoints) {
+      when(observations.instant()).thenReturn(totalObservedAt);
+    }
     ProviderHttpClient http = mock(ProviderHttpClient.class);
-    LnvObservationReader reader = lnvReader(http, clock);
+    LnvObservationReader reader = lnvReader(http, observations);
     var calendar = Jsoup.parse(lnvSharedPage(table), phase.toString());
     calendar.select("[id$=_LB_SetCasa]").forEach(score -> score.text("1"));
     calendar.select("[id$=_LB_SetOspiti]").forEach(score -> score.text("3"));
@@ -564,7 +578,16 @@ class CollectorSportingBoundaryIntegrationTest {
           sporting.calendar(
               pool, context(seed, seed.nextReadOrdinal()), earlier.calendar(target).observation());
       assertThat(accepted.acceptedCount()).isEqualTo(1);
-      matches.add(accepted.outcomes().getFirst().resourceId());
+      UUID match = accepted.outcomes().getFirst().resourceId();
+      if (delayedPoints && pool.equals(POOL)) {
+        // Keep the later poll outside this match's regular hourly opportunity.
+        long currentSlot =
+            Math.floorDiv(clock.instant().getEpochSecond(), Duration.ofMinutes(5).toSeconds());
+        UUID offCadence = new UUID(0, Math.floorMod(currentSlot + 6, 12));
+        runtime.sql.update("UPDATE sporting_match SET id=? WHERE id=?", offCadence, match);
+        match = offCadence;
+      }
+      matches.add(match);
     }
     UUID changedMatch = matches.getFirst();
     UUID unchangedMatch = matches.getLast();
@@ -606,16 +629,17 @@ class CollectorSportingBoundaryIntegrationTest {
         .thenReturn(providerPage(phase, directDetail ? calendar.outerHtml() : finalCalendar));
     when(http.page(table))
         .thenReturn(providerPage(table, lnvTableGroup("903") + lnvTableGroup("904")));
+    String fullDetail = lnvDetailHtml(true);
+    var partialDetail = Jsoup.parse(fullDetail);
+    partialDetail.getElementById("Content_Main_LB_SetsPartials").remove();
     var matchRead = when(http.page(changed));
     if (directDetail) {
-      var firstDetail = Jsoup.parse(lnvDetailHtml(true));
-      firstDetail.getElementById("Content_Main_LB_SetsPartials").remove();
       matchRead =
           matchRead.thenAnswer(
               request -> {
                 assertThat(lnvPublicRead("/matches/" + changedMatch).at("/match").has("result"))
                     .isFalse();
-                return providerPage(changed, firstDetail.outerHtml());
+                return providerPage(changed, partialDetail.outerHtml());
               });
     }
     matchRead.thenAnswer(
@@ -625,7 +649,11 @@ class CollectorSportingBoundaryIntegrationTest {
           assertThat(publicMatch.at("/match/result/homeSets").asInt()).isEqualTo(1);
           assertThat(publicMatch.at("/match/result/awaySets").asInt()).isEqualTo(3);
           assertThat(publicMatch.has("sets")).isFalse();
-          return providerPage(changed, lnvDetailHtml(true));
+          String page =
+              delayedPoints && observations.instant().isBefore(pointsPublishedAt)
+                  ? partialDetail.outerHtml()
+                  : fullDetail;
+          return providerPage(changed, page);
         });
     if (detailDue) {
       when(http.postPage(eq(changed), any(), eq(StandardCharsets.UTF_8)))
@@ -653,12 +681,28 @@ class CollectorSportingBoundaryIntegrationTest {
                 .toList())
         .containsExactlyElementsOf(detailDue ? List.of(changedMatch) : List.of());
 
-    passage(mock(FfvbAcquisition.class), reader).execute(cycle);
+    var passage = passage(mock(FfvbAcquisition.class), reader);
+    passage.execute(cycle);
 
     verify(http, times(directDetail ? 2 : 1)).page(changed);
     verify(http, never()).page(unchanged);
     verify(http, times(detailDue ? 1 : 0)).postPage(eq(changed), any(), eq(StandardCharsets.UTF_8));
     verify(http).page(table);
+    if (delayedPoints) {
+      JsonNode totalOnly = lnvPublicRead("/matches/" + changedMatch);
+      assertThat(totalOnly.at("/match/result/observedAt").asString())
+          .isEqualTo(totalObservedAt.toString());
+      assertThat(totalOnly.has("sets")).isFalse();
+
+      when(observations.instant()).thenAnswer(read -> clock.instant());
+      Runnable competitionTick = competitionTick(passage);
+      competitionTick.run();
+      verify(http, times(2)).page(changed);
+      assertLnvPoints(changedMatch);
+      competitionTick.run();
+      verify(http, times(2)).page(changed);
+      verify(http, never()).postPage(eq(changed), any(), eq(StandardCharsets.UTF_8));
+    }
     assertLnvPoints(changedMatch);
     JsonNode retained = lnvPublicRead("/matches/" + unchangedMatch);
     assertThat(retained.at("/match/result/awaySets").asInt()).isEqualTo(3);
@@ -670,6 +714,27 @@ class CollectorSportingBoundaryIntegrationTest {
                 follower,
                 changedMatch))
         .containsExactly("PLAIN_RESULT");
+  }
+
+  private Runnable competitionTick(CollectPassage passage) {
+    var timer = mock(TaskScheduler.class);
+    new AcquisitionScheduler(
+            timer,
+            Runnable::run,
+            lifecycle,
+            mock(DiscoverSeasonSources.class),
+            passage,
+            mock(QualifySource.class))
+        .start();
+    ArgumentCaptor<Runnable> trigger = ArgumentCaptor.forClass(Runnable.class);
+    verify(timer)
+        .schedule(
+            trigger.capture(),
+            argThat(
+                (Trigger candidate) ->
+                    candidate instanceof CronTrigger cron
+                        && "0 */5 * * * *".equals(cron.getExpression())));
+    return trigger.getValue();
   }
 
   private void assertLnvPoints(UUID match) {
@@ -1678,6 +1743,7 @@ class CollectorSportingBoundaryIntegrationTest {
    */
   private enum FinalScorePath {
     CALENDAR_OFF_CADENCE,
+    CALENDAR_WITH_DELAYED_POINTS,
     CALENDAR_WITH_DUE_DETAIL,
     DIRECT_DETAIL
   }

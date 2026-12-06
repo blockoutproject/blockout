@@ -133,7 +133,8 @@ public interface CollectionBackend {
       String municipality,
       String postalCode,
       String address,
-      boolean fastWindow) {}
+      boolean fastWindow,
+      boolean pointsFollowUp) {}
 
   /** Bounded snapshot page, without a persistent checkpoint or total count. */
   record TargetPage(
@@ -169,7 +170,34 @@ public interface CollectionBackend {
       URI reasonType,
       String reason,
       Long obtainedCount,
-      Long rejectedCount) {}
+      Long rejectedCount,
+      Instant sportingDetailAttemptedAt) {
+    /** Records evidence without a separate LNV sporting detail attempt. */
+    public Result(
+        UUID scopeId,
+        CollectionStageEnum stage,
+        CollectionPhaseEnum phase,
+        long readOrdinal,
+        Instant observedAt,
+        CollectionOutcomeEnum outcome,
+        URI reasonType,
+        String reason,
+        Long obtainedCount,
+        Long rejectedCount) {
+      this(
+          scopeId,
+          stage,
+          phase,
+          readOrdinal,
+          observedAt,
+          outcome,
+          reasonType,
+          reason,
+          obtainedCount,
+          rejectedCount,
+          null);
+    }
+  }
 
   /** Qualified entry proposal; it never authorizes launch, classification or replacement. */
   record SourceProposal(

@@ -93,6 +93,7 @@
       <column name="last_attempt_at" type="TIMESTAMP WITH TIME ZONE"></column>
       <column name="last_success_at" type="TIMESTAMP WITH TIME ZONE"></column>
       <column name="fast_window_ends_at" type="TIMESTAMP WITH TIME ZONE"></column>
+      <column name="points_follow_up" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
       <column name="provider" type="VARCHAR(255)"></column>
       <column name="organizer_reference" type="TEXT"></column>
       <column name="native_match_reference" type="TEXT"></column>
@@ -119,6 +120,7 @@
       <column name="rejected_count" type="BIGINT"/>
       <column name="last_attempt_at" type="TIMESTAMP WITH TIME ZONE"/>
       <column name="last_success_at" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="last_sporting_detail_attempt_at" type="TIMESTAMP WITH TIME ZONE"/>
     </createTable>
     <addPrimaryKey tableName="collection_result" columnNames="control_id,scope_id,stage,phase" constraintName="pk_collection_result"/>
     <addForeignKeyConstraint baseTableName="collection_result" baseColumnNames="control_id" referencedTableName="collection_control" referencedColumnNames="id" constraintName="fk_collection_result_control" onDelete="CASCADE"/>

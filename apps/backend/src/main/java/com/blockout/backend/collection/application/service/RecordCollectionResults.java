@@ -59,6 +59,17 @@ public class RecordCollectionResults {
                 && previous.readOrdinal() >= command.readOrdinal()))) {
       return cycle;
     }
+    Instant sportingAttempt = command.sportingDetailAttemptedAt();
+    if (sportingAttempt != null
+        && (command.stage() != CollectionStageEnum.DETAILS
+            || command.phase() != CollectionPhaseEnum.ACQUISITION
+            || target.provider() != CollectionProviderEnum.LNV)) {
+      throw CollectionConflictException.invalidContext();
+    }
+    Instant lastSportingAttempt =
+        sportingAttempt != null
+            ? sportingAttempt
+            : previous == null ? null : previous.lastSportingDetailAttemptAt();
     Instant lastSuccessAt =
         command.outcome() == CollectionOutcomeEnum.SUCCESS
             ? command.observedAt()
@@ -77,7 +88,8 @@ public class RecordCollectionResults {
             command.reasonType(),
             command.reason(),
             command.obtainedCount(),
-            command.rejectedCount()));
+            command.rejectedCount(),
+            lastSportingAttempt));
     if (cycle.mode() == CollectionModeEnum.INITIAL_IMPORT) {
       recordInitial(cycle, target, command);
     }

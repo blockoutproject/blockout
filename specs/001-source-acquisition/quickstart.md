@@ -65,6 +65,12 @@ For A50, hold the catalogue response of one qualified binding and advance to a d
 
 On a retained local database, apply the additive collection changeset before starting the matching backend. For a coordinated rollback, stop the collector and let its requests finish, start the previous backend on the upgraded schema, then start the previous collector. Check that its new incarnation interrupts any still-running retained cycle, refuses their late writes and admits fresh ordinary work while retaining accepted evidence.
 
+### Recently final matches with missing points
+
+For A54, start with a controlled LNV detail or FFVB calendar export publishing a numeric total without compatible points. Keep the LNV same-passage attempt on total-only data. Advance supplier time by four minutes and make the points available. Exercise the normal competition callback after five minutes and before fifteen minutes. Read the match anonymously before and after the callback, count sporting and document requests and check the one eligible announcement. Use two groups of one FFVB publication, each with a previous compatible result, and an independent due fixture. The FFVB groups share one calendar page and export. The independent due fixture progresses before a supplemental publication.
+
+Use backend admission with a controlled clock for the early and expired edges, an already-due read, repeat partial results, contradictory points, correction, a special result, missing FFVB capability and collector replacement. Check that the ordinary publication schedules remain available after the supplemental opportunity ends. The clock measures the accepted observation and the controlled supplier's explicit change, without inferring supplier publication time.
+
 ### Shared publication decoding
 
 Compare controlled 8- and 24-group selections with the same bodies, target order and clock. Run the admitted passage and count actual HTTP requests, additional attempts, distinct successful decoded bodies, HTML parser calls and full CSV traversals independently. Compare contextual facts, partial evidence, order and observation times. Include a transient response that triggers a native retry and a refused FFVB export that leaves usable standings. Put a CSV-wide anomaly and a malformed row for one group in the same export to verify their different scopes.
