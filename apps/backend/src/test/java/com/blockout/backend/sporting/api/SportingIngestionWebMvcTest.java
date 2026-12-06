@@ -33,6 +33,7 @@ import com.blockout.backend.sporting.application.service.AcceptSourceImage;
 import com.blockout.backend.sporting.application.service.AcceptStandings;
 import com.blockout.backend.sporting.application.service.ValidateSportingImage;
 import com.blockout.backend.sporting.support.SportingImageFixture;
+import java.net.URI;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -300,7 +301,15 @@ class SportingIngestionWebMvcTest {
             new ObservationOutcome.Calendar(
                 List.of(
                     new ObservationOutcome(
-                        "M1", ObservationOutcomeEnum.ACCEPTED, pool, null, null, null, false, true),
+                        "M1",
+                        ObservationOutcomeEnum.ACCEPTED,
+                        pool,
+                        null,
+                        null,
+                        null,
+                        false,
+                        true,
+                        URI.create("https://example.test/matches/M1")),
                     ObservationOutcome.refused("M2", false)),
                 1,
                 0,
@@ -327,6 +336,9 @@ class SportingIngestionWebMvcTest {
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(jsonPath("$.outcomes[0].sourceReference").value("M1"))
         .andExpect(jsonPath("$.outcomes[0].finalResultChanged").value(true))
+        .andExpect(
+            jsonPath("$.outcomes[0].sportingDetailFollowUpUrl")
+                .value("https://example.test/matches/M1"))
         .andExpect(jsonPath("$.outcomes[1].outcome").value("rejected"))
         .andExpect(jsonPath("$.acceptedCount").value(1))
         .andExpect(jsonPath("$.unchangedCount").value(0))

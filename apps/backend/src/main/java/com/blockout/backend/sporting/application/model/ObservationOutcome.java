@@ -14,7 +14,8 @@ public record ObservationOutcome(
     UUID homeTeamId,
     UUID awayTeamId,
     Boolean created,
-    Boolean finalResultChanged) {
+    Boolean finalResultChanged,
+    URI sportingDetailFollowUpUrl) {
   /**
    * Carries an outcome without asserting creation outside calendar identification.
    *
@@ -32,7 +33,8 @@ public record ObservationOutcome(
       URI reasonType,
       UUID homeTeamId,
       UUID awayTeamId) {
-    this(sourceReference, outcome, resourceId, reasonType, homeTeamId, awayTeamId, null, null);
+    this(
+        sourceReference, outcome, resourceId, reasonType, homeTeamId, awayTeamId, null, null, null);
   }
 
   /**
