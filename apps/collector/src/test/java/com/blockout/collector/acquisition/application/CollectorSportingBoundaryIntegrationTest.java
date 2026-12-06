@@ -320,7 +320,7 @@ class CollectorSportingBoundaryIntegrationTest {
     URI first = root.resolve("MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902");
     URI second = root.resolve("MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902");
     URI index = URI.create("https://www.lnv.fr/xml/calendrier-LAM.xml");
-    UUID other = setupLnvPools(root, phase, table);
+    UUID other = setupLnvPools(root, phase, phase);
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     Clock clock = Clock.systemUTC();
     LnvObservationReader reader = lnvReader(http, clock);
@@ -344,9 +344,12 @@ class CollectorSportingBoundaryIntegrationTest {
             new FfvbPassageActivity());
 
     List<String> exchanges = new CopyOnWriteArrayList<>();
+    CountDownLatch earlierTableStarted = new CountDownLatch(1);
+    CountDownLatch correctionPublished = new CountDownLatch(1);
     CountDownLatch optionalStarted = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
-    String calendarPage = lnvSharedPage(table);
+    String calendarPage = lnvSharedPage(table, 9);
+    String refreshedPage = lnvSharedPage(table, 7);
     when(http.page(any()))
         .thenAnswer(
             invocation -> {
@@ -359,16 +362,28 @@ class CollectorSportingBoundaryIntegrationTest {
                     "<title>Alterna VOLSTAR 2026/2027</title><a href='" + phase + "'>Regular</a>");
               }
               if (url.equals(phase)) {
-                return providerPage(phase, calendarPage);
-              }
-              if (url.equals(table)) {
-                return providerPage(table, lnvTableGroup("903") + lnvTableGroup("904"));
+                if (earlierTableStarted.getCount() != 0) {
+                  holdReply(earlierTableStarted, correctionPublished);
+                  return providerPage(phase, calendarPage);
+                }
+                assertThat(
+                        runtime.sql.queryForList(
+                            "SELECT home_sets FROM sporting_match WHERE reference IN ('990', '991')",
+                            Integer.class))
+                    .containsExactly(1, 1);
+                assertThat(
+                        lnvPublicRead("/pools/" + other + "/standings")
+                            .at("/rows/0/statistics/Points")
+                            .asString())
+                    .isEqualTo("9");
+                return providerPage(phase, refreshedPage);
               }
               if (url.equals(first) || url.equals(second)) {
+                assertThat(correctionPublished.getCount()).isZero();
                 return providerPage(url, lnvDetailHtml(url.equals(first)));
               }
               assertThat(url).isEqualTo(index);
-              holdOptional(optionalStarted, release);
+              holdReply(optionalStarted, release);
               return providerPage(
                   index,
                   "<Competition CodeCompetition='LAM'>"
@@ -380,7 +395,7 @@ class CollectorSportingBoundaryIntegrationTest {
         .thenAnswer(
             invocation -> {
               exchanges.add("POST " + first.getPath() + "?" + first.getQuery());
-              holdOptional(optionalStarted, release);
+              holdReply(optionalStarted, release);
               List<NameValuePair> fields = invocation.getArgument(1);
               assertThat(fields)
                   .extracting(NameValuePair::getName)
@@ -396,7 +411,7 @@ class CollectorSportingBoundaryIntegrationTest {
             invocation -> {
               URI url = invocation.getArgument(0);
               exchanges.add("GET " + url.getPath());
-              holdOptional(optionalStarted, release);
+              holdReply(optionalStarted, release);
               throw new UncheckedIOException(new IOException("Synthetic unavailable team image"));
             });
 
@@ -436,6 +451,8 @@ class CollectorSportingBoundaryIntegrationTest {
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
       Future<?> run = worker.submit(() -> passage.execute(cycle));
       try {
+        assertThat(earlierTableStarted.await(15, TimeUnit.SECONDS)).isTrue();
+        correctionPublished.countDown();
         assertThat(optionalStarted.await(15, TimeUnit.SECONDS)).isTrue();
         heldExchanges = List.copyOf(exchanges);
         known = lnvPublicRead("/matches/" + knownMatch);
@@ -448,6 +465,7 @@ class CollectorSportingBoundaryIntegrationTest {
                             .asString())
                 .toList();
       } finally {
+        correctionPublished.countDown();
         release.countDown();
         run.get(20, TimeUnit.SECONDS);
       }
@@ -459,7 +477,7 @@ class CollectorSportingBoundaryIntegrationTest {
             "GET /CompetitionMatches.aspx?ID=901&PID=902",
             "GET /MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902",
             "GET /MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902",
-            "GET /CompetitionStandings.aspx?ID=901&PID=902");
+            "GET /CompetitionMatches.aspx?ID=901&PID=902");
     List<String> expectedExchanges = new ArrayList<>(sportingReads);
     expectedExchanges.addAll(
         List.of(
@@ -577,7 +595,7 @@ class CollectorSportingBoundaryIntegrationTest {
         clock);
   }
 
-  private String lnvSharedPage(URI table) throws IOException {
+  private String lnvSharedPage(URI table, int points) throws IOException {
     var fixture =
         Jsoup.parse(
             new ClassPathResource("acquisition/lnv/calendar.html")
@@ -592,17 +610,20 @@ class CollectorSportingBoundaryIntegrationTest {
             .replace("17/10/2026", "18/10/2026")
             .replace("fixture_", "second_");
     fixture.body().append(secondGroup);
+    for (String group : List.of("903", "904")) {
+      fixture.getElementById("Content_Main_" + group).append(lnvTable(points));
+    }
     fixture.body().appendElement("a").attr("href", table.toString()).text("Standings");
     return fixture.outerHtml();
   }
 
-  private String lnvTableGroup(String group) {
+  private String lnvTable(int points) {
     return """
-        <div id=Content_Main_%s><table class=rgMasterTable>
+        <table class=rgMasterTable>
         <thead><tr><th>Equipe</th><th>Points</th></tr></thead>
-        <tbody><tr><td>Home team</td><td>7</td></tr></tbody></table></div>
+        <tbody><tr><td>Home team</td><td>%d</td></tr></tbody></table>
         """
-        .formatted(group);
+        .formatted(points);
   }
 
   private String lnvDetailHtml(boolean tabs) {
@@ -633,7 +654,7 @@ class CollectorSportingBoundaryIntegrationTest {
         .formatted(date, code);
   }
 
-  private void holdOptional(CountDownLatch started, CountDownLatch release)
+  private void holdReply(CountDownLatch started, CountDownLatch release)
       throws InterruptedException {
     started.countDown();
     assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();

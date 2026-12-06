@@ -86,14 +86,15 @@ public class CollectPassage {
     try {
       SeasonalResources resources = new SeasonalResources(context);
       List<CollectionBackend.Target> selected = resources.frozenSelection();
+      boolean periodic = context.getCycle().mode() == CollectionModeEnum.PERIODIC;
       boolean fastFfvb =
-          context.getCycle().mode() == CollectionModeEnum.PERIODIC
+          periodic
               && selected.stream()
                   .anyMatch(
                       target ->
                           target.provider() == CollectionProviderEnum.FFVB
                               && isFastCalendar(target));
-      ffvbActivity.run(fastFfvb, () -> resources.collect(selected, fastFfvb));
+      ffvbActivity.run(fastFfvb, () -> resources.collect(selected, periodic));
       outcome = PassageOutcome.COMPLETED;
     } catch (CollectionBackendFailure failure) {
       outcome =
@@ -135,7 +136,7 @@ public class CollectPassage {
       enrichment = new LnvEnrichment(context);
     }
 
-    private void collect(List<CollectionBackend.Target> selected, boolean fastFfvb) {
+    private void collect(List<CollectionBackend.Target> selected, boolean periodic) {
       for (CollectionBackend.Target target : selected) {
         if (target.kind() == CollectionTargetKindEnum.DISCOVERY) {
           // A shared page can submit sporting data before either catalogue phase is recorded.
@@ -147,7 +148,7 @@ public class CollectPassage {
           }
         }
       }
-      collectRemaining(fastFfvb ? FfvbPassageActivity.MAX_CONCURRENT_READS : 1);
+      collectRemaining(periodic ? FfvbPassageActivity.MAX_CONCURRENT_READS : 1);
       for (CollectionBackend.Target target : selected) {
         if (target.provider() == CollectionProviderEnum.LNV
             && target.kind() == CollectionTargetKindEnum.DETAILS
@@ -231,19 +232,21 @@ public class CollectPassage {
     }
 
     private void collectRemaining(int ffvbReaders) {
-      List<FfvbPublication> fast = new ArrayList<>();
+      List<FfvbPublication> publications = new ArrayList<>();
       List<FfvbPublication> ordinary = new ArrayList<>();
       ffvbGroups.forEach(
           (url, targets) -> {
             List<CollectionBackend.Target> scopes = stillPresent(targets);
             if (!scopes.isEmpty()) {
               List<FfvbPublication> priority =
-                  scopes.stream().anyMatch(CollectPassage::isFastCalendar) ? fast : ordinary;
+                  scopes.stream().anyMatch(CollectPassage::isFastCalendar)
+                      ? publications
+                      : ordinary;
               priority.add(new FfvbPublication(url, scopes));
             }
           });
-      collectFfvb(fast, ffvbReaders);
-      collectFfvb(ordinary, ffvbReaders);
+      publications.addAll(ordinary);
+      collectFfvb(publications, ffvbReaders);
       Iterator<Map.Entry<URI, List<CollectionBackend.Target>>> pending =
           lnvGroups.entrySet().iterator();
       while (pending.hasNext()) {

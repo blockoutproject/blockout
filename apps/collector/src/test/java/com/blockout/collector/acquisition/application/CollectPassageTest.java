@@ -497,7 +497,7 @@ class CollectPassageTest {
   }
 
   @Test
-  @DisplayName("Rapid FFVB calendars are submitted before ordinary calendars, sharing a round read")
+  @DisplayName("Rapid and ordinary FFVB calendars share one round read")
   void prioritizesFastCalendarWithinSharedResource() {
     // Given
     URI round = URI.create(SOURCE + "&tour=01");
@@ -529,13 +529,12 @@ class CollectPassageTest {
     passage.execute(admitted);
 
     // Then
-    InOrder order = inOrder(ffvb, sporting);
-    order.verify(ffvb).read(round);
+    InOrder order = inOrder(sporting);
     order.verify(sporting).calendar(eq(fastRoundPool), any(), eq(matches));
     order.verify(sporting).calendar(eq(ordinaryRoundPool), any(), eq(matches));
-    order.verify(ffvb).read(SOURCE);
-    order.verify(sporting).calendar(eq(POOL), any(), eq(matches));
-    verify(ffvb, times(2)).read(any());
+    verify(sporting).calendar(eq(POOL), any(), eq(matches));
+    verify(ffvb).read(round);
+    verify(ffvb).read(SOURCE);
   }
 
   private CollectorLifecycle.AdmittedCycle admitFfvb(List<CollectionBackend.Target> calendars) {
