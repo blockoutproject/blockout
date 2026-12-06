@@ -3,6 +3,7 @@ package com.blockout.backend.collection.application.service;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionState.Admission;
 import com.blockout.backend.collection.application.model.CollectionState.Control;
+import com.blockout.backend.collection.application.model.CollectionState.ControlScope;
 import com.blockout.backend.collection.application.model.CollectionState.Cycle;
 import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.StartCycle;
@@ -15,6 +16,8 @@ import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.SourceValidationStateEnum;
 import com.blockout.backend.sporting.application.model.SportingViews.CollectionSeasonView;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.util.HashSet;
 import java.util.Objects;
@@ -22,14 +25,18 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Short admission transactions freeze authorized work; no provider request runs under these locks.
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class AdmitCollectionCycle {
   private final CollectionStore store;
   private final CollectionWorkMapper mapper;
@@ -37,6 +44,7 @@ public class AdmitCollectionCycle {
   private final ChangeCollectionSeasons seasons;
   private final FreezeCollectionTargets selection;
   private final Clock clock;
+  private final MeterRegistry meters;
 
   /**
    * Commits RUNNING before returning a context; duplicate identity cannot widen its admitted
@@ -51,35 +59,45 @@ public class AdmitCollectionCycle {
     if ((command.controlId() == null) == (command.sourceBindingId() == null)) {
       throw CollectionConflictException.invalidContext();
     }
-    runtimeAccess.requireCurrent(command.incarnationId());
-    Optional<Cycle> existing = store.cycle(command.cycleId());
-    if (existing.isPresent()) {
-      Cycle cycle = existing.orElseThrow();
-      if (!Objects.equals(cycle.controlId(), command.controlId())
-          || !Objects.equals(cycle.sourceBindingId(), command.sourceBindingId())
-          || !cycle.incarnationId().equals(command.incarnationId())
-          || cycle.revision() != command.revision()
-          || !Objects.equals(cycle.requestId(), command.requestId())) {
-        throw CollectionConflictException.invalidContext();
+    try (GuardTiming guards = new GuardTiming()) {
+      runtimeAccess.requireCurrent(command.incarnationId());
+      Optional<Cycle> existing = store.cycle(command.cycleId());
+      if (existing.isPresent()) {
+        Cycle cycle = existing.orElseThrow();
+        if (!Objects.equals(cycle.controlId(), command.controlId())
+            || !Objects.equals(cycle.sourceBindingId(), command.sourceBindingId())
+            || !cycle.incarnationId().equals(command.incarnationId())
+            || cycle.revision() != command.revision()
+            || !Objects.equals(cycle.requestId(), command.requestId())) {
+          throw CollectionConflictException.invalidContext();
+        }
+        if (cycle.candidate() != null) {
+          guards.family = cycle.candidate().provider().getValue();
+        }
+        guards.recordSuccess();
+        return new Admission(cycle, false);
       }
-      return new Admission(cycle, false);
+      return command.controlId() == null
+          ? admitValidation(command, guards)
+          : admitControl(command, guards);
     }
-    return command.controlId() == null ? admitValidation(command) : admitControl(command);
   }
 
   /**
    * Admits one exact pending validation.
    *
    * @param command current pending validation
+   * @param guards elapsed admission guard acquisition
    * @return one admitted exact candidate, without collection mode or sporting targets
    */
-  private Admission admitValidation(StartCycle command) {
+  private Admission admitValidation(StartCycle command, GuardTiming guards) {
     if (command.requestId() != null) {
       throw CollectionConflictException.invalidContext();
     }
     CollectionSeasonView season =
         seasons.lockCollectionState(store.sourceSeason(command.sourceBindingId()));
     Source source = store.lockSource(command.sourceBindingId());
+    guards.family = source.provider().getValue();
     CollectionRevision.requireRevision(command.revision(), source.revision());
     if (season.collectionState() == CollectionSeasonStateEnum.CLOSED
         || source.locked()
@@ -88,6 +106,7 @@ public class AdmitCollectionCycle {
         || source.currentCycleId() != null) {
       throw CollectionConflictException.invalidContext();
     }
+    guards.recordSuccess();
     Cycle cycle =
         store.createCycle(command, null, mapper.toCandidate(source, season), clock.instant());
     store.startValidation(source, cycle);
@@ -98,12 +117,14 @@ public class AdmitCollectionCycle {
    * Consumes pending intent while freezing its authorized scope.
    *
    * @param command control admission after its runtime has been fenced
+   * @param guards elapsed admission guard acquisition
    * @return immutable backend-selected scope; pending intent is consumed atomically
    */
-  private Admission admitControl(StartCycle command) {
-    UUID seasonId = store.controlSeason(command.controlId());
+  private Admission admitControl(StartCycle command, GuardTiming guards) {
+    ControlScope scope = store.controlScope(command.controlId());
+    guards.family = scope.family().getValue();
     CollectionSeasonView season =
-        seasonId == null ? null : seasons.lockCollectionStateForShare(seasonId);
+        scope.seasonId() == null ? null : seasons.lockCollectionStateForShare(scope.seasonId());
     Control control = store.lockControl(command.controlId());
     CollectionRevision.requireRevision(command.revision(), control.revision());
     if (!Objects.equals(command.requestId(), control.requestId())) {
@@ -124,21 +145,24 @@ public class AdmitCollectionCycle {
     }
     CollectionRevision.requireAdvance(control.revision());
     Cycle primary = runningCycle(control.currentCycleId()).orElse(null);
+    if (primary != null
+        && (mode != CollectionModeEnum.PERIODIC
+            || primary.mode() != CollectionModeEnum.PERIODIC
+            || control.family() != CollectionFamilyEnum.FFVB
+            || season == null
+            || season.collectionState() != CollectionSeasonStateEnum.ACTIVE)) {
+      throw CollectionConflictException.invalidContext();
+    }
+
+    guards.recordSuccess();
+    timeTargetPreparation(guards.family);
+    Cycle cycle = store.createCycle(command, mode, null, clock.instant());
     if (primary != null) {
-      if (mode != CollectionModeEnum.PERIODIC
-          || primary.mode() != CollectionModeEnum.PERIODIC
-          || control.family() != CollectionFamilyEnum.FFVB
-          || season == null
-          || season.collectionState() != CollectionSeasonStateEnum.ACTIVE) {
-        throw CollectionConflictException.invalidContext();
-      }
-      Cycle cycle = store.createCycle(command, mode, null, clock.instant());
       selection.freezeFastFfvb(cycle, control, season, primary);
       store.startFastControl(control, cycle);
       store.discardCycle(control.currentFastCycleId());
       return new Admission(cycle, true);
     }
-    Cycle cycle = store.createCycle(command, mode, null, clock.instant());
     selection.freeze(cycle, control, season);
     if (mode == CollectionModeEnum.INITIAL_IMPORT && !control.scopeIds().isEmpty()) {
       Set<UUID> selected = new HashSet<>();
@@ -158,6 +182,57 @@ public class AdmitCollectionCycle {
     store.discardCycle(control.currentCycleId());
     store.discardCycle(control.currentFastCycleId());
     return new Admission(cycle, true);
+  }
+
+  private void timeTargetPreparation(String family) {
+    Timer.Sample sample = Timer.start(meters);
+    // Hibernate can defer snapshot inserts until the admission transaction commits.
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCompletion(int status) {
+            record(sample, "target_preparation", family, status == STATUS_COMMITTED);
+          }
+        });
+  }
+
+  private void record(Timer.Sample sample, String phase, String family, boolean success) {
+    try {
+      sample.stop(
+          meters.timer(
+              "collection.admission.duration",
+              "phase",
+              phase,
+              "family",
+              family,
+              "outcome",
+              success ? "success" : "failed"));
+    } catch (RuntimeException failure) {
+      log.atWarn()
+          .addKeyValue("operation", "collection_admission_timing")
+          .addKeyValue("phase", phase)
+          .addKeyValue("outcome", "unavailable")
+          .addKeyValue("error.type", failure.getClass().getName())
+          .log("Collection admission timing is unavailable");
+    }
+  }
+
+  private final class GuardTiming implements AutoCloseable {
+    private final Timer.Sample sample = Timer.start(meters);
+    private String family = "unknown";
+    private boolean succeeded;
+
+    private void recordSuccess() {
+      succeeded = true;
+      record(sample, "guard_acquisition", family, true);
+    }
+
+    @Override
+    public void close() {
+      if (!succeeded) {
+        record(sample, "guard_acquisition", family, false);
+      }
+    }
   }
 
   /**

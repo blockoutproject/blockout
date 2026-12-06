@@ -293,6 +293,19 @@ For official-entry failures before a season/control exists, exercise unusable/pa
 
 Inspect current results through the existing backend/mobile reads and dated structured diagnostics in the task-owned backend/collector process output. There is no diagnostic-log API or required hosted dashboard. Distinguish recorded failed/partial/unconfirmed outcomes from an inability to read them. Fail the result GET independently: use its scoped Error Card and GET-only Retry while current-authorized controls remain usable. A synthetic dashboard projection requires no supplier operation. Read/action observations alone establish neither actual diagnosis and affected-scope recovery nor external notification delivery.
 
+### Admission timing
+
+With Docker running, bundle the contracts and execute the synthetic PostgreSQL admission suite from the repository root.
+
+```sh
+npm run bundle:contracts
+./mvnw -B -ntp -pl apps/backend verify -Dit.test=CollectionAdmissionIntegrationTest
+```
+
+Inspect `collection.admission.duration` in the test's Micrometer registry. Filter by `phase` (`guard_acquisition` or `target_preparation`), `family` and `outcome` (`success` or `failed`). Compare count and total duration before and after each attempt. A new ordinary admission or fast FFVB follow-up adds one sample per phase. A guard failure adds one failed guard sample and zero target samples. A target failure adds one successful guard sample and one failed target sample. The same applies when target preparation returns and the transaction then rolls back. A replay or source validation adds only its guard sample.
+
+Where the existing metrics export is configured, inspect the same series by phase and outcome. Divide the increase in total duration by the increase in count over the same interval for the mean elapsed time per attempted phase. Guard timing includes database reads and admission checks. The `failed` outcome also includes ordinary admission refusals. For target preparation, it means the backend has no confirmed commit. After an ambiguous response, inspect retained cycle state through the existing reconciliation flow to determine whether the cycle exists. Use the database error evidence to identify a timeout and the existing HTTP timer for total request duration.
+
 ## Scoped diagnostic cases
 
 Use local disposable infrastructure and synthetic observations. Keep source payloads and exact private inspection references out of public artifacts.

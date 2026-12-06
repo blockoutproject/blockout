@@ -8,7 +8,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Prerequisites**: Current accepted owning artifacts, [constitution](../../.specify/memory/constitution.md) and [agent guidance](../../AGENTS.md), including the F13 native UI foundation. Provider access, reconstruction and production operations require their actual prerequisites and authorization.
 
-**Tests**: The specification explicitly requests A01–A48 and SC-001–009 qualification. Write automated tests before the implementation they protect and observe meaningful failures. Use sanitized or synthetic fixtures, identifying which cases are observed versus synthetic; never put personal provider payloads in Git. Prepare manual/native/provider cases before execution, which requires actual prerequisites and its own authorization. Documentary checks and samples do not establish full source coverage or reconstruction readiness.
+**Tests**: The specification explicitly requests A01–A49 and SC-001–009 qualification. Write automated tests before the implementation they protect and observe meaningful failures. Use sanitized or synthetic fixtures, identifying which cases are observed versus synthetic; never put personal provider payloads in Git. Prepare manual/native/provider cases before execution, which requires actual prerequisites and its own authorization. Documentary checks and samples do not establish full source coverage or reconstruction readiness.
 
 **Organization**: Setup/foundation precede US1, US2, US3 and US5 (P1), then US4, US6 and US7 (P2), preserving the specification's story IDs. Controlled inputs allow local development; integrated acceptance waits for the named real owners.
 
@@ -231,7 +231,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Goal**: Expose current result projections and ordinary post-commit diagnostic reports without confusing pause, missing work or unrelated success with recovery.
 
-**Scope**: A29–A33, A37 outcome totals, A45; FR-020–023/039–045; SC-006/009.
+**Scope**: A29–A33, A37 outcome totals, A45, A49; FR-020–023/039–045; SC-006/009.
 
 **Independent Test**: First failed competition observations and structural/context errors activate the proper condition. Club/geocoding failures are actionable on their first observation. Only new usable affected-scope evidence establishes recovery. Query and page the current results with mixed phases and repeated attempts, then compare whole-control totals across filters and pages.
 
@@ -254,6 +254,11 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T092 [US6] Deliver Bilan criteria, established catalogue attribution and Suivi totals through the [canonical mobile contract](contracts/README.md#operator-interface) and `apps/backend/src/main/java/com/blockout/backend/collection/infrastructure/persistence/CollectionResultRepository.java`. Preserve the current result key, write order and command boundary. Run T091 and the focused generated-client check in the quickstart.
 - [x] T094 [US6] Implement the dedicated native Bilan in `apps/mobile/src/features/collection/` and the Collection routes after T092 and the T093 provider entry. Use the generated current-result read, Expo Router criteria, the native Search/filter sheet and F13 list feedback and continuation. Show available safe evidence and established source links under FR-039. Accept an incoming Source filter and retain the mounted list through Back. Cover server criteria, scoped Retry and available navigation in the changed Collection tests.
 - [x] T095 [US6] Qualify T093 and T094 through the [Suivi/Bilan journey](quickstart.md#suivi-and-bilan) on compatible iOS and Android builds. Verify the approved FFVB/LNV compositions, result states, large-list continuation, scoped failures, representative acknowledgment, incoming Source filter and retained Back position at the available route boundary. T022 owns [joint qualification of the reciprocal catalogue routes](quickstart.md#sources-and-season-activation).
+
+### Admission timing
+
+- [x] T256 [US6] Add synthetic A49 timer assertions in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java`. Verify ordinary admission, a fast FFVB follow-up, phase failures, transaction rollback, a replay and a source validation through the Micrometer counts and durations.
+- [x] T257 [US6] Instrument the existing admission phases in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/AdmitCollectionCycle.java` and run the [focused admission and diagnostics checks](quickstart.md#admission-timing) and applicable repository verification for T256 (FR-023, SC-006).
 
 **Checkpoint**: Projections remain current and scope-specific; diagnostics retain their committed observation facts and time. No separate incident registry or exact-once notification/recovery promise is introduced.
 
