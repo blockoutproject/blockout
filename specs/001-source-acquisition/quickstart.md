@@ -97,6 +97,8 @@ Run the ordinary collector and F02 acceptance with periodic controls disabled fo
 
 Verify scoresheet/statistics references and the document-only information-sheet associations separately. Historical facts never come from current XML. Unavailable-file notices supply no replacement locator; unknown missing links remain structural refusals. Public F03 actions expose Blockout subresources without supplier locators, and collection fetches no PDF body.
 
+Run `CollectorSportingBoundaryIntegrationTest` with the [disposable backend and PostgreSQL](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). Hold the first optional supplier response. Read another due match through public HTTP and verify its total and points while the optional response is pending. Qualify discovery-page reuse, a shared standings read after a final correction, one document index across the admitted groups, once-per-team logo reads, and independent missing and malformed tabs. Compare provider transport calls, read order and evidence against the same synthetic inputs on the preceding revision.
+
 Compare pinned-offset calendar/detail clocks, date-specific Europe/Paris conversion, partial dates, unknown-time flags and UTC date changes. A later supplier correction remains authoritative under the accepted logical ordering. Use the [F03 document boundary](../007-sporting-consultation/plan.md#maps-and-documents) for native relay/reader behavior. Representative sources establish only their supported formats and scopes, not exhaustive archives or cutover readiness.
 
 ## Club and geocoding
