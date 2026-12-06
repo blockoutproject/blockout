@@ -306,6 +306,16 @@ Inspect `collection.admission.duration` in the test's Micrometer registry. Filte
 
 Where the existing metrics export is configured, inspect the same series by phase and outcome. Divide the increase in total duration by the increase in count over the same interval for the mean elapsed time per attempted phase. Guard timing includes database reads and admission checks. The `failed` outcome also includes ordinary admission refusals. For target preparation, it means the backend has no confirmed commit. After an ambiguous response, inspect retained cycle state through the existing reconciliation flow to determine whether the cycle exists. Use the database error evidence to identify a timeout and the existing HTTP timer for total request duration.
 
+### Publication read qualification
+
+Follow the [collector-to-sporting setup](../002-sporting-data/quickstart.md#collector-to-sporting-boundary) with a freshly packaged backend and disposable migrated PostgreSQL. Set `-Dit.test=FfvbPublicationLatencyIntegrationTest` in the collector Maven command and keep the opt-in flag and runtime properties from that procedure.
+
+The controlled FFVB peer holds the ordinary publication's HTML reply for three seconds while an independent round is due. Both groups in the round use the same HTML and export, with a different result in each group. The export supplies the official total and compatible set points together. The test allows two provider connections and one ordinary permit per second. It verifies all three public results, one HTML GET and one export POST per publication, and one catalogue GET, reconciling those five requests with `collection.provider.exchange`.
+
+Read the `FFVB baseline` output for the due tick, admission request and acknowledgement, supplier requests and observations, sporting submission and acknowledgement, first anonymous calendar read of the total, first anonymous match-detail read of set points, and routine and passage completion. The previous [admission timing case](#admission-timing) verifies the guard and target-preparation breakdown behind the admission request. HTTP acknowledgements bound the accepted write from above. Public polling uses a 100 ms delay between samples and includes the time to read the response. The supplier observation is when the collector finished reading the usable export. Supplier publication time is unknown in this fixture.
+
+Use the same fixture and provider budget on the pinned reference and candidate revisions. Package each revision's backend and carry the qualification files into the reference checkout if it predates the fixture. Record the two revisions, elapsed observations, request counts and order relative to release in the delivery review. The case measures the observed order and accepts either outcome as long as routine work and both groups complete with the expected request counts.
+
 ## Scoped diagnostic cases
 
 Use local disposable infrastructure and synthetic observations. Keep source payloads and exact private inspection references out of public artifacts.

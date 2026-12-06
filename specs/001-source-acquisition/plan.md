@@ -147,6 +147,10 @@ Use the backend Micrometer timer `collection.admission.duration` for FR-023 and 
 
 The timer uses `phase`, `family` and `outcome` tags. Reuse the family value from the admission context when available, or record `unknown`. Each attempted phase records one sample with outcome `success` or `failed`. Target preparation records `success` when Spring confirms the commit and `failed` for any other completion status. Timing adds no query or flush. If recording fails, emit a safe diagnostic and preserve the admission outcome.
 
+### Publication read qualification
+
+Use the [controlled FFVB publication case](quickstart.md#publication-read-qualification) to compare elapsed time from a due competition tick to public reads of the official total and compatible set points. Keep the provider budget fixed and observe the ordinary collector, F02 ingestion and F03 reads. Compare observed order and physical requests while routine work is held, including two groups that share one publication. The fixture records elapsed observations without adding metric dimensions.
+
 ### Explicit interruption
 
 An additive ingestion PUT ends the exact retained control or historical validation cycle identified by cycle UUID and current incarnation (FR-056, A46). Persist the end in the existing terminal time column and add a nullable failure reason on the cycle. Derive explicit INTERRUPTED from that reason, ordinary COMPLETED from the terminal time alone and implicit INTERRUPTED for unfinished work from a superseded incarnation. The additive Liquibase changeset preserves existing rows and applied definitions under the [F13 schema lifecycle](../003-shared-quality/plan.md#runtime-data-and-consistency). An earlier backend reads the reused terminal timestamp as COMPLETED for rows written by explicit interruption.

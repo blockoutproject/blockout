@@ -262,6 +262,10 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Checkpoint**: Projections remain current and scope-specific; diagnostics retain their committed observation facts and time. No separate incident registry or exact-once notification/recovery promise is introduced.
 
+### Publication read qualification
+
+- [x] T258 [US6] Add the [controlled publication qualification](quickstart.md#publication-read-qualification) in `apps/collector/src/test/java/com/blockout/collector/acquisition/application/FfvbPublicationLatencyIntegrationTest.java`. Record admission, supplier reads, sporting acceptance, first public totals and compatible set points, and routine progress at a fixed provider budget. Verify physical request counts and publication reuse across two admitted groups.
+
 ---
 
 ## Phase 9: User Story 7 — Reconstruct obtainable history through a bounded operation (Priority: P2)
