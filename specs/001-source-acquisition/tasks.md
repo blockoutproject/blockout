@@ -147,7 +147,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Goal**: Use native bounded scheduling and current operator intent, preserving skip-on-overrun, independent pauses, exact terminal closure and honest outcomes.
 
-**Scope**: A23–A28, A37, A40, A43–A48, A52–A54, A56; FR-007/030–039/050–056; SC-004/005/009.
+**Scope**: A23–A28, A37, A40, A43–A48, A52–A56; FR-007/030–039/050–056; SC-004/005/009.
 
 **Independent Test**: A controllable clock proves cadence without catch-up; pending requests differ from RUNNING, pause cancels only unstarted intent and drains admitted work, and current grants/typed closure prevent unauthorized effects. Refresh remains read-only.
 
