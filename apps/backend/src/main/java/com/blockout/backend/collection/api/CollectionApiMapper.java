@@ -328,6 +328,9 @@ public interface CollectionApiMapper {
   @Mapping(target = ".", source = "target")
   @Mapping(target = "additionalProperties", ignore = true)
   @Mapping(target = "municipality", source = "source", qualifiedByName = "municipality")
+  @Mapping(
+      target = "pointsFollowUp",
+      expression = "java(source.target().pointsFollowUp() ? Boolean.TRUE : null)")
   CollectionTargetInternalResponse toDto(CollectionState.ServedTarget source);
 
   /**

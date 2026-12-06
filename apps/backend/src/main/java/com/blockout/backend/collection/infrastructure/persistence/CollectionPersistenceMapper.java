@@ -31,6 +31,7 @@ interface CollectionPersistenceMapper {
   CollectionResult toView(CollectionResultEntity source);
 
   /** Detaches scalar evidence from the bounded result query. */
+  @Mapping(target = "lastSportingDetailAttemptAt", ignore = true)
   CollectionResult toView(CollectionResultRepository.CurrentResult source);
 
   /**
@@ -105,6 +106,7 @@ interface CollectionPersistenceMapper {
    * @param source snapshot row without personal locality
    * @return frozen identity/configuration
    */
+  @Mapping(target = "lastSportingDetailAttemptAt", ignore = true)
   CollectionState.Target toView(CollectionTargetEntity source);
 
   /**

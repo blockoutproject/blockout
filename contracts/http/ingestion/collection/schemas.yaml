@@ -347,6 +347,9 @@ CollectionTargetInternalResponse:
         End of the currently applicable pool or match fast window; absent outside any reliable
         window.
       format: date-time
+    pointsFollowUp:
+      type: boolean
+      description: Present and true when selected solely to revisit missing set points.
     provider:
       $ref: ../../common/collection-enums.yaml#/CollectionProviderEnum
     organizerReference:
@@ -414,6 +417,10 @@ RecordCollectionResultInternalRequest:
     observedAt:
       type: string
       description: Actual observation completion time.
+      format: date-time
+    sportingDetailAttemptedAt:
+      type: string
+      description: Actual sporting attempt for an LNV detail acquisition, when attempted separately from optional documents.
       format: date-time
     outcome:
       $ref: ../../common/collection-enums.yaml#/CollectionOutcomeEnum

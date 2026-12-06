@@ -317,7 +317,9 @@ public final class CollectionState {
       CollectionProviderEnum provider,
       String organizerReference,
       String nativeMatchReference,
-      boolean afterFinalScoreOnly) {}
+      boolean afterFinalScoreOnly,
+      boolean pointsFollowUp,
+      Instant lastSportingDetailAttemptAt) {}
 
   /**
    * One served target enriches its frozen identity with current permitted locality, when

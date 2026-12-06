@@ -53,16 +53,26 @@ public class RecordCollectionResults {
         store
             .result(cycle.controlId(), command.scopeId(), command.stage(), command.phase())
             .orElse(null);
-    if (previous != null) {
-      if (previous.cycleOrder() > cycle.cycleOrder()) {
-        store.retainCompletionEvidence(cycle, command);
-        return cycle;
-      }
-      if (previous.cycleOrder() == cycle.cycleOrder()
-          && previous.readOrdinal() >= command.readOrdinal()) {
-        return cycle;
-      }
+    if (previous != null
+        && previous.cycleOrder() == cycle.cycleOrder()
+        && previous.readOrdinal() >= command.readOrdinal()) {
+      return cycle;
     }
+    Instant sportingAttempt = command.sportingDetailAttemptedAt();
+    if (sportingAttempt != null
+        && (command.stage() != CollectionStageEnum.DETAILS
+            || command.phase() != CollectionPhaseEnum.ACQUISITION
+            || target.provider() != CollectionProviderEnum.LNV)) {
+      throw CollectionConflictException.invalidContext();
+    }
+    if (previous != null && previous.cycleOrder() > cycle.cycleOrder()) {
+      store.retainCompletionEvidence(cycle, command);
+      return cycle;
+    }
+    Instant lastSportingAttempt =
+        sportingAttempt != null
+            ? sportingAttempt
+            : previous == null ? null : previous.lastSportingDetailAttemptAt();
     Instant lastSuccessAt =
         command.outcome() == CollectionOutcomeEnum.SUCCESS
             ? command.observedAt()
@@ -81,7 +91,8 @@ public class RecordCollectionResults {
             command.reasonType(),
             command.reason(),
             command.obtainedCount(),
-            command.rejectedCount()));
+            command.rejectedCount(),
+            lastSportingAttempt));
     if (cycle.mode() == CollectionModeEnum.INITIAL_IMPORT) {
       recordInitial(cycle, target, command);
     }

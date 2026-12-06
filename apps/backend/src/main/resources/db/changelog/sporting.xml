@@ -345,4 +345,9 @@
     <addPrimaryKey tableName="sporting_standing_statistic" columnNames="row_id,label" constraintName="pk_standing_statistic"/>
     <addForeignKeyConstraint baseTableName="sporting_standing_statistic" baseColumnNames="row_id" referencedTableName="sporting_standing_row" referencedColumnNames="id" constraintName="fk_standing_statistic_row"/>
   </changeSet>
+  <changeSet id="sporting-missing-set-points" author="blockout">
+    <addColumn tableName="sporting_match">
+      <column name="missing_set_points_since" type="TIMESTAMP WITH TIME ZONE"/>
+    </addColumn>
+  </changeSet>
 </databaseChangeLog>
