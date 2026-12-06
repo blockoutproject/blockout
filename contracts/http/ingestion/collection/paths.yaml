@@ -113,9 +113,9 @@ Cycles:
     description:
       Requires the current collector incarnation. Checks the selected control/candidate revision,
       lifecycle, pause and accepted pending intent. One cycle may run per control or candidate.
-      An active periodic competition control may also admit one publication follow-up for due targets whose publications
-      are free and whose bindings have no unfinished primary discovery. Commits running and freezes
-      authorized context before provider reads. Periodic work in a preparing season
+      An active periodic competition control may also admit one publication follow-up for due targets, including LNV details eligible
+      for a missing-points read. The required roles and publications must be free, and their bindings must have no unfinished primary discovery.
+      Commits running and freezes authorized context before provider reads. Periodic work in a preparing season
       admits qualified catalogue reads. Ordinary sporting reads require an active season and eligible pools.
       Only a successful admission response
       permits supplier work; a failed exchange ends this attempt without confirmation recovery. Later ordinary
@@ -259,10 +259,9 @@ Results:
       - CollectorOperations
     summary: Record current scoped evidence
     description:
-      Requires a current running control passage and authorized domain scope. Accepts one stage/phase result under the stable control/scope/stage/phase key; older
-      read ordinals are ignored. Repeating identical evidence is harmless. Valid empty or ambiguous geocoding
-      is ordinary success, never technical failure. This updates current evidence only; it does not apply
-      sporting data.
+      Requires a current running control passage and authorized domain scope. Accepts one stage/phase result under the stable control/scope/stage/phase key.
+      The current result follows passage and read order. The running primary may retain its own highest-ordinal outcome for completion after a follow-up reports
+      the same phase. Repeating identical evidence is harmless. Valid empty or ambiguous geocoding is ordinary success. Sporting data uses dedicated endpoints.
     responses:
       "200":
         description: Current cycle after accepting or ignoring scoped evidence according to observation order.

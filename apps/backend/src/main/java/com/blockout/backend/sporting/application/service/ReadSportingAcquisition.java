@@ -109,7 +109,19 @@ public class ReadSportingAcquisition {
    */
   public List<AcquisitionReference> acquisitionDetails(
       Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId) {
-    return store.acquisitionDetails(poolIds, now, afterPoolId, afterMatchId);
+    return store.acquisitionDetails(poolIds, now, afterPoolId, afterMatchId, null, null);
+  }
+
+  /** Limits a points-only pass to present matches with recent missing set points. */
+  public List<AcquisitionReference> acquisitionDetails(
+      Set<UUID> poolIds,
+      Instant now,
+      UUID afterPoolId,
+      UUID afterMatchId,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough) {
+    return store.acquisitionDetails(
+        poolIds, now, afterPoolId, afterMatchId, missingPointsAfter, missingPointsThrough);
   }
 
   /**
@@ -130,8 +142,41 @@ public class ReadSportingAcquisition {
       boolean initialImport,
       Instant now,
       UUID afterId) {
+    return acquisitionPools(
+        seasonId, provider, organizerReference, initialImport, now, afterId, null, null);
+  }
+
+  /**
+   * Includes the latest eligible missing-points observation per qualified FFVB calendar.
+   *
+   * @param seasonId canonical season held by the admission transaction
+   * @param provider designated provider
+   * @param organizerReference qualified source binding
+   * @param initialImport permits qualified historical references absent from the current catalog
+   * @param now admission instant
+   * @param afterId exclusive last visited pool identity, or null for the first batch
+   * @param missingSetPointsAfter exclusive lower bound, or null to omit this evidence
+   * @param missingSetPointsThrough inclusive upper bound, or null to omit this evidence
+   * @return bounded pool references with observations in the requested interval
+   */
+  public List<AcquisitionReference> acquisitionPools(
+      UUID seasonId,
+      CollectionProviderEnum provider,
+      String organizerReference,
+      boolean initialImport,
+      Instant now,
+      UUID afterId,
+      Instant missingSetPointsAfter,
+      Instant missingSetPointsThrough) {
     return store.acquisitionPools(
-        seasonId, provider, organizerReference, initialImport, now, afterId);
+        seasonId,
+        provider,
+        organizerReference,
+        initialImport,
+        now,
+        afterId,
+        missingSetPointsAfter,
+        missingSetPointsThrough);
   }
 
   /**

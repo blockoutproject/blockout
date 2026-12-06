@@ -131,8 +131,9 @@ public class AdmitCollectionCycle {
     }
     CollectionModeEnum mode =
         control.requestId() == null ? CollectionModeEnum.PERIODIC : control.requestedMode();
+    Cycle previousFast = retainedCycle(control.currentFastCycleId());
     if (mode == null
-        || runningCycle(control.currentFastCycleId()).isPresent()
+        || isRunning(previousFast)
         || (season != null && season.collectionState() == CollectionSeasonStateEnum.CLOSED)
         || (mode != CollectionModeEnum.INITIAL_IMPORT && !control.enabled())
         || (mode == CollectionModeEnum.MANUAL && !CollectionLifecycle.activeOrSeasonless(season))
@@ -143,10 +144,11 @@ public class AdmitCollectionCycle {
       throw CollectionConflictException.invalidContext();
     }
     CollectionRevision.requireAdvance(control.revision());
-    Cycle primary = runningCycle(control.currentCycleId()).orElse(null);
-    if (primary != null
+    Cycle previous = retainedCycle(control.currentCycleId());
+    boolean overlapping = isRunning(previous);
+    if (overlapping
         && (mode != CollectionModeEnum.PERIODIC
-            || primary.mode() != CollectionModeEnum.PERIODIC
+            || previous.mode() != CollectionModeEnum.PERIODIC
             || control.competitionProvider() == null
             || season == null
             || season.collectionState() != CollectionSeasonStateEnum.ACTIVE)) {
@@ -156,13 +158,13 @@ public class AdmitCollectionCycle {
     guards.recordSuccess();
     timeTargetPreparation(guards.family);
     Cycle cycle = store.createCycle(command, mode, null, clock.instant());
-    if (primary != null) {
-      selection.freezeFollowUp(cycle, control, season, primary);
+    if (overlapping) {
+      selection.freezeFollowUp(cycle, control, season, previous);
       store.startFastControl(control, cycle);
       store.discardCycle(control.currentFastCycleId());
       return new Admission(cycle, true);
     }
-    selection.freeze(cycle, control, season);
+    selection.freeze(cycle, control, season, previous, previousFast);
     if (mode == CollectionModeEnum.INITIAL_IMPORT && !control.scopeIds().isEmpty()) {
       Set<UUID> selected = new HashSet<>();
       for (int page = 0; ; page++) {
@@ -234,15 +236,11 @@ public class AdmitCollectionCycle {
     }
   }
 
-  /**
-   * Checks whether the retained cycle still owns current work.
-   *
-   * @param id previous current cycle, or null
-   * @return running cycle of the current incarnation, when present
-   */
-  private Optional<Cycle> runningCycle(UUID id) {
-    return id == null
-        ? Optional.empty()
-        : store.cycle(id).filter(cycle -> cycle.state() == CollectionCycleStateEnum.RUNNING);
+  private Cycle retainedCycle(UUID id) {
+    return id == null ? null : store.cycle(id).orElse(null);
+  }
+
+  private boolean isRunning(Cycle cycle) {
+    return cycle != null && cycle.state() == CollectionCycleStateEnum.RUNNING;
   }
 }

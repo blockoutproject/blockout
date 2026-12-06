@@ -205,24 +205,39 @@ public class JpaSportingStore implements SportingStore {
       String organizerReference,
       boolean initialImport,
       Instant now,
-      UUID afterId) {
+      UUID afterId,
+      Instant missingSetPointsAfter,
+      Instant missingSetPointsThrough) {
     List<PoolEntity> selected =
         pools.acquisitionPools(
             seasonId, provider, organizerReference, initialImport, afterId, PageRequest.of(0, 200));
     if (selected.isEmpty()) {
       return List.of();
     }
+    List<UUID> poolIds = selected.stream().map(PoolEntity::getId).toList();
     Map<UUID, Instant> windows =
         matches
             .findLatestMatchStartsInWindow(
-                selected.stream().map(PoolEntity::getId).toList(),
-                now.minus(Duration.ofHours(4)),
-                now.plus(Duration.ofHours(1)))
+                poolIds, now.minus(Duration.ofHours(4)), now.plus(Duration.ofHours(1)))
             .stream()
             .collect(
                 Collectors.toMap(
                     PoolMatchStart::getPoolId,
                     value -> value.getLatestStart().plus(Duration.ofHours(4))));
+    Map<UUID, Instant> missingSetPoints = Map.of();
+    if (provider == CollectionProviderEnum.FFVB
+        && !initialImport
+        && missingSetPointsAfter != null
+        && missingSetPointsThrough != null) {
+      missingSetPoints =
+          matches
+              .findMissingSetPoints(poolIds, missingSetPointsAfter, missingSetPointsThrough)
+              .stream()
+              .collect(
+                  Collectors.toMap(
+                      MatchRepository.PoolMissingSetPoints::getPoolId,
+                      MatchRepository.PoolMissingSetPoints::getObservedAt));
+    }
     List<AcquisitionReference> references = new ArrayList<>();
     for (PoolEntity pool : selected) {
       if (pool.getCalendarUrl() != null) {
@@ -234,7 +249,8 @@ public class JpaSportingStore implements SportingStore {
                 null,
                 null,
                 pool.getCalendarUrl(),
-                windows.get(pool.getId())));
+                windows.get(pool.getId()),
+                missingSetPoints.get(pool.getId())));
       }
       if (pool.getStandingsUrl() != null) {
         references.add(
@@ -245,7 +261,8 @@ public class JpaSportingStore implements SportingStore {
                 null,
                 null,
                 pool.getStandingsUrl(),
-                windows.get(pool.getId())));
+                windows.get(pool.getId()),
+                null));
       }
     }
     return references;
@@ -254,9 +271,21 @@ public class JpaSportingStore implements SportingStore {
   /** {@inheritDoc} */
   @Override
   public List<AcquisitionReference> acquisitionDetails(
-      Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId) {
+      Set<UUID> poolIds,
+      Instant now,
+      UUID afterPoolId,
+      UUID afterMatchId,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough) {
     return matches
-        .acquisitionDetails(poolIds, afterPoolId, afterMatchId, PageRequest.of(0, 200))
+        .acquisitionDetails(
+            poolIds,
+            afterPoolId,
+            afterMatchId,
+            missingPointsAfter != null,
+            missingPointsAfter,
+            missingPointsThrough,
+            PageRequest.of(0, 200))
         .stream()
         .map(
             match -> {
@@ -274,7 +303,8 @@ public class JpaSportingStore implements SportingStore {
                   match.getId(),
                   match.getReference(),
                   match.getDetailUrl(),
-                  end);
+                  end,
+                  match.isPresent() ? match.getMissingSetPointsSince() : null);
             })
         .toList();
   }
@@ -305,6 +335,7 @@ public class JpaSportingStore implements SportingStore {
    * @param reference native detail reference, otherwise absent
    * @param url current qualified read URL
    * @param windowEnd current reliable fast window end, otherwise absent
+   * @param missingSetPointsSince eligible observation of a changed final missing set points
    * @return detached nonpersonal acquisition context
    */
   private AcquisitionReference acquisitionReference(
@@ -314,7 +345,8 @@ public class JpaSportingStore implements SportingStore {
       UUID matchId,
       String reference,
       String url,
-      Instant windowEnd) {
+      Instant windowEnd,
+      Instant missingSetPointsSince) {
     SportingClassification setting =
         SportingClassification.effective(
             mapper.toClassification(pool.getSetting()),
@@ -330,7 +362,8 @@ public class JpaSportingStore implements SportingStore {
         url,
         windowEnd,
         pool.getProvider(),
-        reference);
+        reference,
+        missingSetPointsSince);
   }
 
   /** {@inheritDoc} */

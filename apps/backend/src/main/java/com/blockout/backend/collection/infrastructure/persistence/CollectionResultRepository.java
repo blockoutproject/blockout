@@ -27,7 +27,7 @@ interface CollectionResultRepository
    * @return current actual acquisition attempts, outcomes, logical tokens and usable observations
    */
   @Query(
-      "SELECT NEW com.blockout.backend.collection.application.model.CollectionAttempt(r.scopeId, r.stage, r.lastAttemptAt, r.lastSuccessAt, r.outcome, r.cycleOrder, r.readOrdinal) FROM CollectionResultEntity r WHERE r.controlId = :controlId AND r.scopeId IN :scopeIds AND r.phase = com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum.ACQUISITION")
+      "SELECT NEW com.blockout.backend.collection.application.model.CollectionAttempt(r.scopeId, r.stage, r.lastAttemptAt, r.lastSuccessAt, r.outcome, r.cycleOrder, r.readOrdinal, r.lastSportingDetailAttemptAt) FROM CollectionResultEntity r WHERE r.controlId = :controlId AND r.scopeId IN :scopeIds AND r.phase = com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum.ACQUISITION")
   List<CollectionAttempt> attempts(UUID controlId, List<UUID> scopeIds);
 
   @Query(
@@ -195,28 +195,33 @@ interface CollectionResultRepository
     String getPhaseReference();
   }
 
-  /** Preserves the outcome removed from current evidence only while its primary can complete. */
+  /** Retains the latest ordinal for a result behind the current evidence while its primary runs. */
   @Modifying
   @Query(
       value =
           """
-          INSERT INTO collection_completion_evidence (cycle_id, scope_id, stage, phase, outcome)
-          SELECT id, :scopeId, :stage, :phase, :outcome
-          FROM collection_cycle
-          WHERE id = :primaryId AND cycle_order = :displacedOrder AND completed_at IS NULL
+          INSERT INTO collection_completion_evidence (cycle_id, scope_id, stage, phase, read_ordinal, outcome)
+          SELECT c.id, :scopeId, :stage, :phase, :readOrdinal, :outcome
+          FROM collection_control ctrl
+          JOIN collection_cycle c ON c.id = ctrl.current_cycle_id
+          WHERE ctrl.id = :controlId AND c.cycle_order = :cycleOrder AND c.completed_at IS NULL
+          ON CONFLICT (cycle_id, scope_id, stage, phase) DO UPDATE
+          SET read_ordinal = EXCLUDED.read_ordinal, outcome = EXCLUDED.outcome
+          WHERE collection_completion_evidence.read_ordinal < EXCLUDED.read_ordinal
           """,
       nativeQuery = true)
-  void retainDisplacedCompletionEvidence(
-      UUID primaryId,
-      long displacedOrder,
+  void retainCompletionEvidence(
+      UUID controlId,
+      long cycleOrder,
       UUID scopeId,
       String stage,
       String phase,
+      long readOrdinal,
       String outcome);
 
   /**
-   * Qualifies success from the primary's own evidence, including evidence displaced by follow-ups.
-   * Each selected role requires both phases. Conditional standings can have zero recorded phases.
+   * Qualifies success from the primary's own current and retained evidence. Each selected role
+   * requires both phases. Conditional standings can have zero recorded phases.
    */
   @Query(
       value =

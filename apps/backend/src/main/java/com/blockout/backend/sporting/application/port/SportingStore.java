@@ -75,6 +75,8 @@ public interface SportingStore {
    * @param organizerReference exact binding context
    * @param now admission instant for reliable fast windows
    * @param afterId exclusive last visited pool identity, or null for the first batch
+   * @param missingSetPointsAfter exclusive lower bound, or null to omit this evidence
+   * @param missingSetPointsThrough inclusive upper bound, or null to omit this evidence
    * @return qualified calendar/standings references for at most 200 selected pools
    */
   List<AcquisitionReference> acquisitionPools(
@@ -83,7 +85,9 @@ public interface SportingStore {
       String organizerReference,
       boolean initialImport,
       Instant now,
-      UUID afterId);
+      UUID afterId,
+      Instant missingSetPointsAfter,
+      Instant missingSetPointsThrough);
 
   /**
    * Reads qualified detail references in bounded owner pages.
@@ -92,10 +96,17 @@ public interface SportingStore {
    * @param now admission instant
    * @param afterPoolId pool identity of the last visited match, or null to start
    * @param afterMatchId last visited match identity within that pool, or null to start
+   * @param missingPointsAfter exclusive lower bound for a points-only read, or null
+   * @param missingPointsThrough inclusive upper bound for a points-only read, or null
    * @return current professional detail references
    */
   List<AcquisitionReference> acquisitionDetails(
-      Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId);
+      Set<UUID> poolIds,
+      Instant now,
+      UUID afterPoolId,
+      UUID afterMatchId,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough);
 
   /**
    * Reads seasonless identities without personal locality.

@@ -22,6 +22,7 @@ public record MatchDetails(
     String statisticsUrl,
     Instant resultObservedAt,
     Instant resultPublishedAt,
+    Instant missingSetPointsSince,
     Instant setsObservedAt,
     Instant setsPublishedAt,
     Instant venueObservedAt,
@@ -48,6 +49,7 @@ public record MatchDetails(
    * @param statisticsUrl qualified statistics reference, or absent
    * @param resultObservedAt accepted result observation time
    * @param resultPublishedAt supplied result publication time, or unknown
+   * @param missingSetPointsSince observation of the changed numeric final still missing points
    * @param setsObservedAt accepted sets observation time, independent of overall result refresh
    * @param setsPublishedAt supplied sets publication time, or unknown
    * @param venueObservedAt accepted venue observation time

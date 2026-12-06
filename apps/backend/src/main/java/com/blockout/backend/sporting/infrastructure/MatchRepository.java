@@ -27,6 +27,9 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
    * @param poolIds bounded set of eligible LNV pools
    * @param afterPoolId pool identity of the last visited match, or null to start
    * @param afterMatchId last visited match identity within that pool, or null to start
+   * @param pointsOnly limits the page to active missing-points opportunities
+   * @param missingPointsAfter exclusive lower bound for a points-only read, or null
+   * @param missingPointsThrough inclusive upper bound for a points-only read, or null
    * @param page first page limiting the next batch
    * @return current qualified detail references in pool and match identity order
    */
@@ -34,16 +37,25 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
       """
       SELECT m FROM MatchEntity m JOIN FETCH m.pool p JOIN FETCH p.pack
       WHERE fk(m.pool) IN :poolIds AND m.detailUrl IS NOT NULL
+        AND (:pointsOnly = FALSE OR (m.present = TRUE
+          AND m.missingSetPointsSince > :missingPointsAfter
+          AND m.missingSetPointsSince <= :missingPointsThrough))
         AND (:afterPoolId IS NULL OR (
           fk(m.pool) >= :afterPoolId
           AND (fk(m.pool) > :afterPoolId OR m.id > :afterMatchId)))
       ORDER BY fk(m.pool), m.id
       """)
   List<MatchEntity> acquisitionDetails(
-      Set<UUID> poolIds, UUID afterPoolId, UUID afterMatchId, Pageable page);
+      Set<UUID> poolIds,
+      UUID afterPoolId,
+      UUID afterMatchId,
+      boolean pointsOnly,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough,
+      Pageable page);
 
   /**
-   * Aggregates current reliable fast windows for a bounded pool selection.
+   * Aggregates reliable fast windows from present matches for a bounded pool selection.
    *
    * @param poolIds bounded selected pool identities
    * @param earliest earliest reliable start still in H+4
@@ -54,11 +66,38 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
       """
       SELECT m.pool.id AS poolId, MAX(m.reliableStart) AS latestStart
       FROM MatchEntity m
-      WHERE m.pool.id IN :poolIds AND m.reliableStart BETWEEN :earliest AND :latest
+      WHERE m.pool.id IN :poolIds AND m.present = TRUE
+        AND m.reliableStart BETWEEN :earliest AND :latest
       GROUP BY m.pool.id
       """)
   List<PoolMatchStart> findLatestMatchStartsInWindow(
       List<UUID> poolIds, Instant earliest, Instant latest);
+
+  /** Returns recent missing-points evidence where the qualified FFVB export supplies points. */
+  @Query(
+      """
+      SELECT m.pool.id AS poolId, MAX(m.missingSetPointsSince) AS observedAt
+      FROM MatchEntity m
+      WHERE m.pool.id IN :poolIds AND m.present = TRUE
+        AND m.missingSetPointsSince > :after AND m.missingSetPointsSince <= :through
+        AND EXISTS (
+          SELECT scored.id FROM MatchEntity scored
+          WHERE scored.pool.season.id = m.pool.season.id
+            AND scored.pool.provider = m.pool.provider
+            AND scored.pool.organizerReference = m.pool.organizerReference
+            AND scored.pool.calendarUrl = m.pool.calendarUrl
+            AND scored.setsAvailable = TRUE
+            AND (scored.homeSets > 0 OR scored.awaySets > 0))
+      GROUP BY m.pool.id
+      """)
+  List<PoolMissingSetPoints> findMissingSetPoints(
+      List<UUID> poolIds, Instant after, Instant through);
+
+  interface PoolMissingSetPoints {
+    UUID getPoolId();
+
+    Instant getObservedAt();
+  }
 
   /**
    * Finds the match by contextual native reference.

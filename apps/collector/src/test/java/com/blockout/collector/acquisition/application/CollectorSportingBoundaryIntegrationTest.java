@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -57,6 +58,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -558,10 +560,14 @@ class CollectorSportingBoundaryIntegrationTest {
 
   @ParameterizedTest
   @EnumSource(FinalScorePath.class)
-  @DisplayName("A new LNV final score brings forward one sporting read independently of documents")
-  void advancesLnvPointsAfterNewFinal(FinalScorePath scorePath) throws IOException {
-    boolean detailDue = scorePath != FinalScorePath.CALENDAR_OFF_CADENCE;
+  @DisplayName("A new LNV final score advances sporting reads independently of documents")
+  void advancesLnvPointsAfterNewFinal(FinalScorePath scorePath) throws Exception {
     boolean directDetail = scorePath == FinalScorePath.DIRECT_DETAIL;
+    boolean detailDue = directDetail || scorePath == FinalScorePath.CALENDAR_WITH_DUE_DETAIL;
+    boolean overrun = scorePath == FinalScorePath.CALENDAR_WITH_OVERRUN;
+    boolean pointsOverlap = scorePath == FinalScorePath.CALENDAR_WITH_INDEPENDENT_PASSAGE;
+    boolean delayedPoints =
+        overrun || pointsOverlap || scorePath == FinalScorePath.CALENDAR_WITH_DELAYED_POINTS;
     URI root = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
     URI phase = root.resolve("CompetitionMatches.aspx?ID=901&PID=902");
     URI table = root.resolve("CompetitionStandings.aspx?ID=901&PID=902");
@@ -569,8 +575,18 @@ class CollectorSportingBoundaryIntegrationTest {
     URI unchanged = root.resolve("MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902");
     UUID other = setupLnvPools(root, phase, table);
     Clock clock = Clock.systemUTC();
+    // Model elapsed supplier time independently of admission and completion in the live backend.
+    Instant totalObservedAt =
+        clock.instant().minus(Duration.ofMinutes(overrun ? 16 : 6)).truncatedTo(ChronoUnit.SECONDS);
+    Instant pointsPublishedAt =
+        totalObservedAt.plus(Duration.ofMinutes(overrun || pointsOverlap ? 3 : 4));
+    var supplierTime = new AtomicReference<>(totalObservedAt);
+    Clock observations = delayedPoints ? mock(Clock.class) : clock;
+    if (delayedPoints) {
+      when(observations.instant()).thenAnswer(read -> supplierTime.get());
+    }
     ProviderHttpClient http = mock(ProviderHttpClient.class);
-    LnvObservationReader reader = lnvReader(http, clock);
+    LnvObservationReader reader = lnvReader(http, observations);
     var calendar = Jsoup.parse(lnvSharedPage(table, 9), phase.toString());
     calendar.select("[id$=_LB_SetCasa]").forEach(score -> score.text("1"));
     calendar.select("[id$=_LB_SetOspiti]").forEach(score -> score.text("3"));
@@ -596,13 +612,24 @@ class CollectorSportingBoundaryIntegrationTest {
           sporting.calendar(
               pool, context(seed, seed.nextReadOrdinal()), earlier.calendar(target).observation());
       assertThat(accepted.acceptedCount()).isEqualTo(1);
-      matches.add(accepted.outcomes().getFirst().resourceId());
+      UUID match = accepted.outcomes().getFirst().resourceId();
+      if (delayedPoints && pool.equals(POOL)) {
+        // Keep the later poll outside this match's regular hourly opportunity.
+        long currentSlot =
+            Math.floorDiv(clock.instant().getEpochSecond(), Duration.ofMinutes(5).toSeconds());
+        UUID offCadence = new UUID(0, Math.floorMod(currentSlot + 6, 12));
+        runtime.sql.update("UPDATE sporting_match SET id=? WHERE id=?", offCadence, match);
+        match = offCadence;
+      }
+      matches.add(match);
     }
     UUID changedMatch = matches.getFirst();
     UUID unchangedMatch = matches.getLast();
     // Keep the cadence fixture independent of a five-minute poll boundary during admission.
     Instant recentAttempt = clock.instant().plus(Duration.ofMinutes(5));
-    for (UUID match : detailDue ? List.of(unchangedMatch) : matches) {
+    List<UUID> offCadence =
+        overrun ? List.of(changedMatch) : detailDue ? List.of(unchangedMatch) : matches;
+    for (UUID match : offCadence) {
       backend.record(
           seed.getCycle().id(),
           new CollectionBackend.Result(
@@ -638,16 +665,17 @@ class CollectorSportingBoundaryIntegrationTest {
         .thenReturn(providerPage(phase, directDetail ? calendar.outerHtml() : finalCalendar));
     when(http.page(table))
         .thenReturn(providerPage(table, lnvTableGroup("903") + lnvTableGroup("904")));
+    String fullDetail = lnvDetailHtml(true);
+    var partialDetail = Jsoup.parse(fullDetail);
+    partialDetail.getElementById("Content_Main_LB_SetsPartials").remove();
     var matchRead = when(http.page(changed));
     if (directDetail) {
-      var firstDetail = Jsoup.parse(lnvDetailHtml(true));
-      firstDetail.getElementById("Content_Main_LB_SetsPartials").remove();
       matchRead =
           matchRead.thenAnswer(
               request -> {
                 assertThat(lnvPublicRead("/matches/" + changedMatch).at("/match").has("result"))
                     .isFalse();
-                return providerPage(changed, firstDetail.outerHtml());
+                return providerPage(changed, partialDetail.outerHtml());
               });
     }
     matchRead.thenAnswer(
@@ -657,8 +685,22 @@ class CollectorSportingBoundaryIntegrationTest {
           assertThat(publicMatch.at("/match/result/homeSets").asInt()).isEqualTo(1);
           assertThat(publicMatch.at("/match/result/awaySets").asInt()).isEqualTo(3);
           assertThat(publicMatch.has("sets")).isFalse();
-          return providerPage(changed, lnvDetailHtml(true));
+          String page =
+              delayedPoints && observations.instant().isBefore(pointsPublishedAt)
+                  ? partialDetail.outerHtml()
+                  : fullDetail;
+          return providerPage(changed, page);
         });
+    var routineStarted = new CountDownLatch(1);
+    var releaseRoutine = new CountDownLatch(1);
+    if (overrun || pointsOverlap) {
+      when(http.page(unchanged))
+          .thenAnswer(
+              request -> {
+                holdReply(routineStarted, releaseRoutine);
+                return providerPage(unchanged, lnvDetailHtml(false));
+              });
+    }
     if (detailDue) {
       when(http.postPage(eq(changed), any(), eq(StandardCharsets.UTF_8)))
           .thenAnswer(
@@ -678,23 +720,147 @@ class CollectorSportingBoundaryIntegrationTest {
             .findFirst()
             .orElseThrow();
     var cycle = lifecycle.admit(CONTROL, null, control.revision(), null);
+    if (overrun) {
+      // Model the occupied interval without making the qualification wait for a real overrun.
+      runtime.sql.update(
+          "UPDATE collection_cycle SET started_at=? WHERE id=?",
+          Timestamp.from(totalObservedAt.minusSeconds(1)),
+          cycle.getCycle().id());
+    }
     assertThat(
             backend.targets(cycle.getCycle().id(), 0).items().stream()
                 .filter(target -> target.kind() == CollectionTargetKindEnum.DETAILS)
                 .map(CollectionBackend.Target::matchId)
                 .toList())
-        .containsExactlyElementsOf(detailDue ? List.of(changedMatch) : List.of());
+        .containsExactlyElementsOf(
+            overrun ? List.of(unchangedMatch) : detailDue ? List.of(changedMatch) : List.of());
 
-    passage(mock(FfvbAcquisition.class), reader).execute(cycle);
+    var passage = passage(mock(FfvbAcquisition.class), reader);
+    Runnable competitionTick = competitionTick(passage);
+    if (overrun) {
+      try (var worker = Executors.newSingleThreadExecutor()) {
+        Future<?> primary = worker.submit(() -> passage.execute(cycle));
+        try {
+          assertThat(routineStarted.await(20, TimeUnit.SECONDS)).isTrue();
+          supplierTime.set(pointsPublishedAt);
+          long admissions = count(HttpMethod.POST, "/ingestion/collection-cycles");
+          competitionTick.run();
+          assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles")).isEqualTo(admissions);
+          verify(http).page(changed);
+          assertThat(lnvPublicRead("/matches/" + changedMatch).has("sets")).isFalse();
+        } finally {
+          supplierTime.set(clock.instant());
+          releaseRoutine.countDown();
+        }
+        primary.get(20, TimeUnit.SECONDS);
+      }
+    } else {
+      passage.execute(cycle);
+    }
 
     verify(http, times(directDetail ? 2 : 1)).page(changed);
-    verify(http, never()).page(unchanged);
+    verify(http, times(overrun ? 1 : 0)).page(unchanged);
     verify(http, times(detailDue ? 1 : 0)).postPage(eq(changed), any(), eq(StandardCharsets.UTF_8));
     verify(http).page(table);
+    if (delayedPoints) {
+      JsonNode totalOnly = lnvPublicRead("/matches/" + changedMatch);
+      assertThat(totalOnly.at("/match/result/observedAt").asString())
+          .isEqualTo(totalObservedAt.toString());
+      assertThat(totalOnly.has("sets")).isFalse();
+
+      if (pointsOverlap) {
+        // Freeze the held detail before the other pool becomes eligible for this callback.
+        runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=FALSE WHERE id=?", POOL);
+        runtime.sql.update("UPDATE sporting_pool SET standings_url=NULL WHERE id=?", other);
+        runtime.sql.update(
+            """
+            UPDATE collection_result SET last_attempt_at=?
+            WHERE control_id=? AND scope_id IN (?,?) AND stage IN ('CALENDAR','STANDINGS')
+              AND phase='ACQUISITION'
+            """,
+            Timestamp.from(clock.instant().plus(Duration.ofMinutes(5))),
+            CONTROL,
+            POOL,
+            other);
+        runtime.sql.update(
+            "DELETE FROM collection_result WHERE control_id=? AND scope_id=? AND stage='DETAILS'",
+            CONTROL,
+            unchangedMatch);
+        var current =
+            lifecycle.work().controls().stream()
+                .filter(work -> work.id().equals(CONTROL))
+                .findFirst()
+                .orElseThrow();
+        try (var worker = Executors.newSingleThreadExecutor()) {
+          Future<?> primary =
+              worker.submit(
+                  () ->
+                      lifecycle.runCycle(
+                          CONTROL,
+                          null,
+                          current.revision(),
+                          null,
+                          owned -> {
+                            assertThat(backend.targets(owned.getCycle().id(), 0).items())
+                                .extracting(CollectionBackend.Target::scopeId)
+                                .containsExactly(unchangedMatch);
+                            passage.execute(owned);
+                          }));
+          try {
+            assertThat(routineStarted.await(15, TimeUnit.SECONDS)).isTrue();
+            runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=TRUE WHERE id=?", POOL);
+            supplierTime.set(pointsPublishedAt);
+            int exchangesWhileHeld = mockingDetails(http).getInvocations().size();
+            assertThat(Duration.between(totalObservedAt, clock.instant()))
+                .isBetween(Duration.ofMinutes(5), Duration.ofMinutes(10));
+            supplierTime.set(clock.instant());
+            competitionTick.run();
+            assertLnvPoints(changedMatch);
+            assertThat(primary.isDone()).isFalse();
+            assertThat(mockingDetails(http).getInvocations()).hasSize(exchangesWhileHeld + 1);
+            var work =
+                lifecycle.work().controls().stream()
+                    .filter(item -> item.id().equals(CONTROL))
+                    .findFirst()
+                    .orElseThrow();
+            assertThat(work.runningCycleId()).isNotNull();
+            assertThat(work.runningFastCycleId()).isNull();
+            assertThat(
+                    runtime.sql.queryForList(
+                        """
+                        SELECT target.kind || ':' || target.scope_id::text || ':' || target.points_follow_up::text
+                        FROM collection_control AS control
+                        JOIN collection_target AS target ON target.cycle_id = control.current_fast_cycle_id
+                        WHERE control.id=? ORDER BY target.kind
+                        """,
+                        String.class,
+                        CONTROL))
+                .containsExactly(
+                    "DETAILS:" + changedMatch + ":true",
+                    "STANDINGS_AFTER_FINAL_SCORE:" + POOL + ":false");
+            competitionTick.run();
+            assertThat(mockingDetails(http).getInvocations()).hasSize(exchangesWhileHeld + 1);
+          } finally {
+            releaseRoutine.countDown();
+          }
+          primary.get(20, TimeUnit.SECONDS);
+        }
+      } else {
+        supplierTime.set(clock.instant());
+        long admissions = count(HttpMethod.POST, "/ingestion/collection-cycles");
+        competitionTick.run();
+        assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles"))
+            .isEqualTo(admissions + 1);
+        assertLnvPoints(changedMatch);
+        competitionTick.run();
+      }
+      verify(http, times(2)).page(changed);
+      verify(http, never()).postPage(eq(changed), any(), eq(StandardCharsets.UTF_8));
+    }
     assertLnvPoints(changedMatch);
     JsonNode retained = lnvPublicRead("/matches/" + unchangedMatch);
     assertThat(retained.at("/match/result/awaySets").asInt()).isEqualTo(3);
-    assertThat(retained.has("sets")).isFalse();
+    assertThat(retained.has("sets")).isEqualTo(overrun || pointsOverlap);
     assertThat(
             runtime.sql.queryForList(
                 "SELECT family FROM notification WHERE account_id=? AND match_id=?",
@@ -702,6 +868,27 @@ class CollectorSportingBoundaryIntegrationTest {
                 follower,
                 changedMatch))
         .containsExactly("PLAIN_RESULT");
+  }
+
+  private Runnable competitionTick(CollectPassage passage) {
+    var timer = mock(TaskScheduler.class);
+    new AcquisitionScheduler(
+            timer,
+            Runnable::run,
+            lifecycle,
+            mock(DiscoverSeasonSources.class),
+            passage,
+            mock(QualifySource.class))
+        .start();
+    ArgumentCaptor<Runnable> trigger = ArgumentCaptor.forClass(Runnable.class);
+    verify(timer)
+        .schedule(
+            trigger.capture(),
+            argThat(
+                (Trigger candidate) ->
+                    candidate instanceof CronTrigger cron
+                        && "0 */5 * * * *".equals(cron.getExpression())));
+    return trigger.getValue();
   }
 
   private void assertLnvPoints(UUID match) {
@@ -2057,7 +2244,10 @@ class CollectorSportingBoundaryIntegrationTest {
    */
   private enum FinalScorePath {
     CALENDAR_OFF_CADENCE,
+    CALENDAR_WITH_DELAYED_POINTS,
     CALENDAR_WITH_DUE_DETAIL,
+    CALENDAR_WITH_INDEPENDENT_PASSAGE,
+    CALENDAR_WITH_OVERRUN,
     DIRECT_DETAIL
   }
 

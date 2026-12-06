@@ -12,6 +12,7 @@ import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.StartCycle;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.model.InitialCoverage;
+import com.blockout.backend.collection.application.model.RecordCollectionResult;
 import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
@@ -433,6 +434,9 @@ public interface CollectionStore {
    * @param result newer evidence; unrelated keys remain unchanged
    */
   void saveResult(UUID controlId, CollectionResult result);
+
+  /** Retains a result behind the current projection only for the still-running primary passage. */
+  void retainCompletionEvidence(Cycle cycle, RecordCollectionResult result);
 
   /** Reads current discovery acquisition and integration evidence for exact source identities. */
   List<CollectionResult> catalogResults(UUID seasonId, List<UUID> sourceIds);

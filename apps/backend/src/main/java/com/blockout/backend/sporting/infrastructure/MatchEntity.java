@@ -133,6 +133,7 @@ public class MatchEntity {
 
   @Setter private Instant resultObservedAt;
   @Setter private Instant resultPublishedAt;
+  @Setter private Instant missingSetPointsSince;
   @Setter private Instant setsObservedAt;
   @Setter private Instant setsPublishedAt;
   @Setter private Instant venueObservedAt;

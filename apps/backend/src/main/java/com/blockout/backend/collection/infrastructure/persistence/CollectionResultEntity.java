@@ -38,6 +38,7 @@ class CollectionResultEntity {
 
   private Instant lastAttemptAt;
   private Instant lastSuccessAt;
+  private Instant lastSportingDetailAttemptAt;
   private long cycleOrder;
   private long readOrdinal;
 

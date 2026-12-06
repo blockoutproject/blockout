@@ -19,4 +19,5 @@ public record AcquisitionReference(
     String url,
     Instant fastWindowEndsAt,
     CollectionProviderEnum provider,
-    String nativeMatchReference) {}
+    String nativeMatchReference,
+    Instant missingSetPointsSince) {}

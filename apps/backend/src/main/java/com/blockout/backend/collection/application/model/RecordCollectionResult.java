@@ -18,4 +18,30 @@ public record RecordCollectionResult(
     URI reasonType,
     String reason,
     Long obtainedCount,
-    Long rejectedCount) {}
+    Long rejectedCount,
+    Instant sportingDetailAttemptedAt) {
+  public RecordCollectionResult(
+      UUID scopeId,
+      CollectionStageEnum stage,
+      CollectionPhaseEnum phase,
+      long readOrdinal,
+      Instant observedAt,
+      CollectionOutcomeEnum outcome,
+      URI reasonType,
+      String reason,
+      Long obtainedCount,
+      Long rejectedCount) {
+    this(
+        scopeId,
+        stage,
+        phase,
+        readOrdinal,
+        observedAt,
+        outcome,
+        reasonType,
+        reason,
+        obtainedCount,
+        rejectedCount,
+        null);
+  }
+}
