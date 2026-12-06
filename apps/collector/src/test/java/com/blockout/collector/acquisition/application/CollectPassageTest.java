@@ -733,8 +733,8 @@ class CollectPassageTest {
     }
 
     @Test
-    @DisplayName("The changed calendar advances its due detail before the next pool")
-    void advancesFrozenDetailBeforeTheNextPool() {
+    @DisplayName("The changed calendar advances its due detail during an independent read")
+    void advancesFrozenDetailDuringAnIndependentRead() {
       // Given
       CollectionBackend.Target due = detail.toBuilder().fastWindow(true).build();
       CollectionBackend.Target otherCalendar =
@@ -758,8 +758,14 @@ class CollectPassageTest {
           new SportingObservation.Calendar(true, List.of(), List.of(), List.of());
       LnvAcquisition.Resource otherPage = mock(LnvAcquisition.Resource.class);
       LnvAcquisition.Resource detailPage = mock(LnvAcquisition.Resource.class);
+      CountDownLatch pointsAccepted = new CountDownLatch(1);
       when(lnv.read(calendar.url())).thenReturn(calendarPage);
-      when(lnv.read(otherCalendar.url())).thenReturn(otherPage);
+      when(lnv.read(otherCalendar.url()))
+          .thenAnswer(
+              invocation -> {
+                assertThat(pointsAccepted.await(5, TimeUnit.SECONDS)).isTrue();
+                return otherPage;
+              });
       when(lnv.read(due.url())).thenReturn(detailPage);
       when(calendarPage.calendar(calendar))
           .thenReturn(new LnvAcquisition.Calendar(rows, Map.of(), NOW, null));
@@ -783,9 +789,12 @@ class CollectPassageTest {
               .build();
       when(detailPage.detail(due)).thenReturn(new LnvAcquisition.Detail(points, NOW));
       when(sporting.detail(eq(detailMatch), any(), eq(points)))
-          .thenReturn(
-              new SportingObservation.Outcome(
-                  "2", ObservationOutcomeEnum.ACCEPTED, detailMatch, null, null, null));
+          .thenAnswer(
+              invocation -> {
+                pointsAccepted.countDown();
+                return new SportingObservation.Outcome(
+                    "2", ObservationOutcomeEnum.ACCEPTED, detailMatch, null, null, null);
+              });
 
       // When
       passage.execute(cycle);
@@ -796,7 +805,8 @@ class CollectPassageTest {
       order.verify(lnv).read(due.url());
       order.verify(detailPage).detail(due);
       order.verify(sporting).detail(eq(detailMatch), any(), eq(points));
-      order.verify(lnv).read(otherCalendar.url());
+      order.verify(sporting).calendar(eq(CONTROL), any(), eq(empty));
+      verify(lnv).read(otherCalendar.url());
       verify(lnv).read(due.url());
     }
 
