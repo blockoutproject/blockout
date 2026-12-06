@@ -146,7 +146,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Goal**: Use native bounded scheduling and current operator intent, preserving skip-on-overrun, independent pauses, exact terminal closure and honest outcomes.
 
-**Scope**: A23–A28, A37, A40, A43–A48; FR-007/030–039/050–056; SC-004/005/009.
+**Scope**: A23–A28, A37, A40, A43–A48, A52; FR-007/030–039/050–056; SC-004/005/009.
 
 **Independent Test**: A controllable clock proves cadence without catch-up; pending requests differ from RUNNING, pause cancels only unstarted intent and drains admitted work, and current grants/typed closure prevent unauthorized effects. Refresh remains read-only.
 
@@ -197,6 +197,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 - [x] T254 [US5] Reproduce A48 in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java`. Hold an ordinary transaction in the disposable PostgreSQL fixture and verify cross-provider admission in both directions, plus LNV evidence and completion during FFVB completion. Qualify closure in both orders and retain same-control and frozen-target cases under [the provider concurrency quickstart](quickstart.md#provider-concurrency-and-season-closure).
 - [x] T255 [US5] Make T254 pass through `apps/backend/src/main/java/com/blockout/backend/collection/` using the shared season guard from F02 T096 and the existing provider control and cycle locks. Preserve exclusive season changes, current-incarnation fencing, fast and primary passage ordering and the frozen-target read path. Run applicable repository verification and record the results on the linked pull request (FR-032, FR-034, FR-035, FR-055, SC-005).
+
+- [x] T273 [US5] Filter the bounded pool fast-window lookup in `apps/backend/src/main/java/com/blockout/backend/sporting/infrastructure/MatchRepository.java` by current match presence. Verify A52 through actual calendar integration and persisted admission targets in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java`. Compare PostgreSQL plans with representative synthetic pools and record the results on the pull request.
 
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 

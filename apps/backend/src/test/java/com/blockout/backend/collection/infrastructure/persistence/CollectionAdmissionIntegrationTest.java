@@ -37,14 +37,17 @@ import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
+import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
 import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
+import com.blockout.backend.sporting.application.model.CalendarObservation;
 import com.blockout.backend.sporting.application.model.CatalogObservation;
 import com.blockout.backend.sporting.application.model.MatchObservation;
 import com.blockout.backend.sporting.application.model.ObservationOutcome;
 import com.blockout.backend.sporting.application.model.PoolKey;
 import com.blockout.backend.sporting.application.model.SportingClassification;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
+import com.blockout.backend.sporting.application.service.AcceptCalendar;
 import com.blockout.backend.sporting.application.service.AcceptCatalog;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
@@ -62,6 +65,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -83,6 +87,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
+import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -139,6 +144,7 @@ class CollectionAdmissionIntegrationTest {
   @Autowired private InterruptCollectionCycle interruption;
 
   @Autowired private ChangeCollectionSeasons seasons;
+  @Autowired private AcceptCalendar calendars;
   @Autowired private AcceptCatalog catalogs;
   @Autowired private JdbcTemplate sql;
   @Autowired private MeterRegistry meters;
@@ -904,6 +910,115 @@ class CollectionAdmissionIntegrationTest {
                 jwt()
                     .jwt(token -> token.claim("azp", "collector-test"))
                     .authorities(new SimpleGrantedAuthority("SCOPE_sporting:ingest"))));
+  }
+
+  @Test
+  @DisplayName("Only present matches with reliable starts accelerate a pool calendar")
+  void schedulesPoolForPresentMatchStarts() {
+    UUID pool = classifiedPool();
+    CalendarObservation.Match first = calendarMatch("M1", "12:10");
+    CalendarObservation.Match second = calendarMatch("M2", "12:00");
+    CalendarObservation.Match unknown = calendarMatch("M3", null);
+    Instant firstWindowEnd = NOW.plus(Duration.ofHours(4)).plusSeconds(600);
+    Instant secondWindowEnd = NOW.plus(Duration.ofHours(4));
+    UUID seed = admitFfvbAt(0);
+    ObservationOutcome.Calendar accepted = acceptCalendar(seed, pool, 1, true, first);
+    assertThat(accepted.absenceReconciled()).isTrue();
+    assertThat(accepted.outcomes().getFirst().finalResultChanged()).isTrue();
+    UUID firstId = accepted.outcomes().getFirst().resourceId();
+
+    // A partial omission leaves the existing match eligible for the next fast poll.
+    assertThat(acceptCalendar(seed, pool, 2, false, unknown).absenceReconciled()).isFalse();
+    recordObserved(seed, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    results.complete(seed, NOW);
+
+    UUID fast = admitFfvbAt(5);
+    assertThat(calendarWindows(fast, pool)).containsExactly(firstWindowEnd);
+    assertThat(acceptCalendar(fast, pool, 1, true, unknown).absenceReconciled()).isTrue();
+    assertThat(
+            sql.queryForObject(
+                "SELECT reliable_start FROM sporting_match WHERE id=? AND NOT present",
+                Timestamp.class,
+                firstId))
+        .isEqualTo(Timestamp.from(firstWindowEnd.minus(Duration.ofHours(4))));
+    recordObserved(fast, pool, CollectionStageEnum.CALENDAR, 1, clock.instant());
+    results.complete(fast, clock.instant());
+
+    // The complete nonempty calendar leaves only a present match with an unknown start.
+    UUID quiet = admitFfvbAt(10);
+    assertThat(calendarWindows(quiet, pool)).isEmpty();
+    results.complete(quiet, clock.instant());
+
+    // The qualified calendar URL's ordinary phase is at minute 15.
+    UUID ordinary = admitFfvbAt(15);
+    assertThat(calendarWindows(ordinary, pool)).containsExactly((Instant) null);
+    ObservationOutcome.Calendar restored =
+        acceptCalendar(ordinary, pool, 1, true, first, second, unknown);
+    assertThat(restored.absenceReconciled()).isTrue();
+    assertThat(restored.outcomes().getFirst().resourceId()).isEqualTo(firstId);
+    assertThat(restored.outcomes().get(1).finalResultChanged()).isTrue();
+    recordObserved(ordinary, pool, CollectionStageEnum.CALENDAR, 1, clock.instant());
+    results.complete(ordinary, clock.instant());
+
+    UUID reopened = admitFfvbAt(20);
+    assertThat(calendarWindows(reopened, pool)).containsExactly(firstWindowEnd);
+    assertThat(acceptCalendar(reopened, pool, 1, true, second, unknown).absenceReconciled())
+        .isTrue();
+    recordObserved(reopened, pool, CollectionStageEnum.CALENDAR, 1, clock.instant());
+    results.complete(reopened, clock.instant());
+
+    UUID sibling = admitFfvbAt(25);
+    assertThat(calendarWindows(sibling, pool)).containsExactly(secondWindowEnd);
+  }
+
+  private UUID admitFfvbAt(long minutes) {
+    Mockito.when(clock.instant()).thenReturn(NOW.plus(Duration.ofMinutes(minutes)));
+    UUID cycle = UUID.randomUUID();
+    admitFfvb(cycle);
+    return cycle;
+  }
+
+  private List<Instant> calendarWindows(UUID cycle, UUID pool) {
+    return targets(cycle).stream()
+        .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
+        .filter(target -> pool.equals(target.poolId()))
+        .map(CollectionState.Target::fastWindowEndsAt)
+        .toList();
+  }
+
+  private ObservationOutcome.Calendar acceptCalendar(
+      UUID cycle, UUID pool, long ordinal, boolean complete, CalendarObservation.Match... matches) {
+    return calendars.accept(
+        pool,
+        new CalendarObservation(
+            new MatchObservation.Context(cycle, ordinal, clock.instant(), null),
+            complete,
+            List.of(matches),
+            List.of(),
+            List.of()));
+  }
+
+  private CalendarObservation.Match calendarMatch(String reference, String localTime) {
+    return new CalendarObservation.Match(
+        reference,
+        new TeamCandidate(null, "Synthetic home", "99990", null),
+        new TeamCandidate(null, "Synthetic away", "99991", null),
+        new MatchObservation.Facts(
+            JsonNullable.of(LocalDate.of(2026, 10, 19)),
+            localTime == null ? JsonNullable.undefined() : JsonNullable.of(localTime),
+            "Europe/Paris",
+            localTime == null
+                ? JsonNullable.undefined()
+                : JsonNullable.of(new MatchObservation.Result(ResultStateEnum.FINAL, 3, 0, null)),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined()),
+        null);
   }
 
   @Test
@@ -1825,6 +1940,8 @@ class CollectionAdmissionIntegrationTest {
   void admitsSelectedInitialImport() {
     // Given
     UUID historicalPool = classifiedPool();
+    reliableStart(historicalPool, NOW);
+    sql.update("UPDATE sporting_match SET present = FALSE WHERE pool_id = ?", historicalPool);
     sql.update("UPDATE sporting_pool SET catalog_eligible = FALSE WHERE id = ?", historicalPool);
     UUID request = UUID.fromString("00000000-0000-4000-8000-000000000158");
     UUID otherSource = UUID.fromString("00000000-0000-4000-8000-000000000159");
@@ -1853,6 +1970,7 @@ class CollectionAdmissionIntegrationTest {
     assertThat(collectionWork.targets(CYCLE, 0, 50).items())
         .extracting(item -> item.target().scopeId())
         .containsExactly(historicalPool, SOURCE);
+    assertThat(calendarWindows(CYCLE, historicalPool)).containsExactly((Instant) null);
     assertThat(
             sql.queryForObject(
                 "SELECT locked FROM collection_source_binding WHERE id = ?", Boolean.class, SOURCE))
