@@ -16,4 +16,5 @@ public record CollectionAttempt(
     Instant lastSuccessAt,
     CollectionOutcomeEnum outcome,
     long cycleOrder,
-    long readOrdinal) {}
+    long readOrdinal,
+    Instant lastSportingDetailAttemptAt) {}

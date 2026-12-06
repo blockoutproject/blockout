@@ -57,6 +57,7 @@ class CollectionTargetEntity {
   @Setter private Instant lastAttemptAt;
   @Setter private Instant lastSuccessAt;
   @Setter private Instant fastWindowEndsAt;
+  @Setter private boolean pointsFollowUp;
 
   @Setter
   @Enumerated(EnumType.STRING)

@@ -61,6 +61,32 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
   List<PoolMatchStart> findLatestMatchStartsInWindow(
       List<UUID> poolIds, Instant earliest, Instant latest);
 
+  /** Returns recent missing-points evidence where the qualified FFVB export supplies points. */
+  @Query(
+      """
+      SELECT m.pool.id AS poolId, MAX(m.missingSetPointsSince) AS observedAt
+      FROM MatchEntity m
+      WHERE m.pool.id IN :poolIds AND m.present = TRUE
+        AND m.missingSetPointsSince > :after AND m.missingSetPointsSince <= :through
+        AND EXISTS (
+          SELECT scored.id FROM MatchEntity scored
+          WHERE scored.pool.season.id = m.pool.season.id
+            AND scored.pool.provider = m.pool.provider
+            AND scored.pool.organizerReference = m.pool.organizerReference
+            AND scored.pool.calendarUrl = m.pool.calendarUrl
+            AND scored.setsAvailable = TRUE
+            AND (scored.homeSets > 0 OR scored.awaySets > 0))
+      GROUP BY m.pool.id
+      """)
+  List<PoolMissingSetPoints> findMissingSetPoints(
+      List<UUID> poolIds, Instant after, Instant through);
+
+  interface PoolMissingSetPoints {
+    UUID getPoolId();
+
+    Instant getObservedAt();
+  }
+
   /**
    * Finds the match by contextual native reference.
    *
