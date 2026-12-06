@@ -32,7 +32,7 @@ Race classification correction with match integration and test a shared-particip
 
 Exercise numeric and recognized special results with provisional, final and unconfirmed finality through ingestion and consultation. Preserve notation independently; only a final result establishes a definitive-result transition.
 
-Use the [result announcement transaction cases](#result-announcement-transaction) for the calendar's independent commit and the required F07 participant.
+Use the [result announcement transaction cases](#result-announcement-transaction) for the calendar's independent commit and the required F07 participant. For FFVB, accept a total without usable points, then submit compatible points on a newer observation and check the same match and announcement count. A corrected total discards incompatible retained points. Special or ambiguous results preserve their own meaning without invented sets, and a stale observation preserves the latest accepted facts.
 
 Carry supplied and omitted `providerPublishedAt` through the actual generated collector/backend boundary, including image metadata. Verify retained fact groups keep their own timestamps, newly accepted facts without a publication time remain unknown, and source publication time cannot overturn the logical token.
 

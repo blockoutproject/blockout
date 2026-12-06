@@ -62,8 +62,12 @@ public final class SportingObservation {
   /** Recognized non-match context without fabricated participants. */
   public record ContextSlot(String sourceReference, ContextSlotKindEnum kind) {}
 
-  /** Safe attributable acquisition failure, excluding the original row. */
-  public record Failure(String sourceReference, URI reasonType) {}
+  /** Safe acquisition diagnostic and its effect on calendar coverage. */
+  public record Failure(String sourceReference, URI reasonType, boolean blocksCoverage) {
+    public Failure(String sourceReference, URI reasonType) {
+      this(sourceReference, reasonType, true);
+    }
+  }
 
   /** One bounded pool observation; rejected rows never silently become absent matches. */
   public record Calendar(
@@ -74,15 +78,20 @@ public final class SportingObservation {
     /**
      * Detaches parsed rows and prevents later scope changes.
      *
-     * @param complete whether the bounded provider observation is complete
+     * @param complete whether the bounded observation establishes calendar membership
      * @param matches identifiable parsed matches
      * @param contextSlots recognized non-match entries
-     * @param failures attributable row refusals
+     * @param failures safe diagnostics for row refusals or unusable fields
      */
     public Calendar {
       matches = List.copyOf(matches);
       contextSlots = List.copyOf(contextSlots);
       failures = List.copyOf(failures);
+    }
+
+    /** Whether the acquisition established coverage without any recorded defect. */
+    public boolean acquisitionSuccessful() {
+      return complete && failures.isEmpty();
     }
   }
 

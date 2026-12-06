@@ -65,7 +65,7 @@ F02's `TeamView` derives the professional fact from the accepted LNV team identi
 
 ## Acceptance and concurrency
 
-The [ingestion contract](contracts/README.md#ingestion) carries a qualified cycle context and normalized observations. A globally invalid context fails before writes. Identical source-reference repetitions collapse; contradictory duplicates isolate that match. Recognized byes/qualifiers remain distinct from failures and cannot create fictitious teams. A source-parsing failure is an explicit local outcome, never a silently omitted row presented as complete.
+The [ingestion contract](contracts/README.md#ingestion) carries a qualified cycle context and normalized observations. A globally invalid context fails before writes. Identical source-reference repetitions collapse; contradictory duplicates isolate that match. Recognized byes/qualifiers remain distinct from failures and cannot create fictitious teams. A source-row failure is an explicit local outcome. A complete FFVB handoff can include an otherwise usable match without a set-points proposal when F01 diagnoses malformed points.
 
 A nontransactional application loop calls a separately proxied transactional match use case. Each successful match commits independently. The final absence transaction runs only for complete, current, correctly contextualized and fully successful calendar processing. A single failed, unassociated or stale match blocks that finalization. A qualified current empty calendar may hide all its matches/participations; historical empty input cannot.
 
