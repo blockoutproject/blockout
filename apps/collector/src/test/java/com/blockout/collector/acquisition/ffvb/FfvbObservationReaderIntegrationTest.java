@@ -207,7 +207,8 @@ class FfvbObservationReaderIntegrationTest {
     resource.prepareExport(List.of(invalid, first, second));
     ProviderObservation<SportingObservation.Calendar> firstCalendar = resource.calendar(first);
     ProviderObservation<SportingObservation.Calendar> secondCalendar = resource.calendar(second);
-    ProviderObservation<SportingObservation.Standings> standings = resource.standings(first);
+    ProviderObservation<SportingObservation.Standings> firstStandings = resource.standings(first);
+    ProviderObservation<SportingObservation.Standings> secondStandings = resource.standings(second);
 
     // Then
     assertThatThrownBy(() -> resource.calendar(invalid))
@@ -226,7 +227,14 @@ class FfvbObservationReaderIntegrationTest {
         .satisfies(slot -> assertThat(slot.sourceReference()).isEqualTo("TST002"));
     assertThat(firstCalendar.observedAt()).isEqualTo(EXPORT_TIME);
     assertThat(secondCalendar.observedAt()).isEqualTo(EXPORT_TIME);
-    assertThat(standings.observedAt()).isEqualTo(HTML_TIME);
+    assertThat(firstStandings.observation().rows())
+        .extracting(SportingObservation.Standing::sourceName)
+        .containsExactly("Group A team");
+    assertThat(secondStandings.observation().rows())
+        .extracting(SportingObservation.Standing::sourceName)
+        .containsExactly("Group B team");
+    assertThat(firstStandings.observedAt()).isEqualTo(HTML_TIME);
+    assertThat(secondStandings.observedAt()).isEqualTo(HTML_TIME);
   }
 
   @Test
@@ -329,9 +337,16 @@ class FfvbObservationReaderIntegrationTest {
             .replace("name=\"cal_codtour\" value=\"\"", "name=\"cal_codtour\" value=\"02\"")
         + """
           <table><tr><td><input name=poule value=A></td></tr></table>
-          <table><tr><td></td><td></td><td>Points</td><td>Jou.</td></tr></table>
+          <table>
+            <tr><td></td><td></td><td>Points</td><td>Jou.</td></tr>
+            <tr><td>1.</td><td>Group A team</td><td>9</td><td>3</td></tr>
+          </table>
           <table><tr><td>Tour 02</td></tr><tr><td>TST001</td><td></td><td></td><td>A</td><td></td><td>B</td></tr></table>
           <table><tr><td><input name=poule value=B></td></tr></table>
+          <table>
+            <tr><td></td><td></td><td>Points</td><td>Jou.</td></tr>
+            <tr><td>1.</td><td>Group B team</td><td>6</td><td>2</td></tr>
+          </table>
           <table><tr><td>Tour 02</td></tr><tr><td>TST002</td><td></td><td></td><td>A</td><td></td><td>xxxxx</td></tr></table>
           </body></html>
           """;
