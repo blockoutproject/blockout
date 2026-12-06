@@ -172,10 +172,12 @@ public class FfvbCalendarParser {
     if (matches.isEmpty() && slots.isEmpty() && failures.isEmpty() && !page.qualifiedEmpty()) {
       throw new FfvbAcquisitionException("Empty FFVB calendar lacks positive scope evidence");
     }
-    if (matches.size() + slots.size() + failures.size() > 1000) {
+    long blockingFailures =
+        failures.stream().filter(SportingObservation.Failure::blocksCoverage).count();
+    if (matches.size() + slots.size() + blockingFailures > 1000) {
       throw new FfvbAcquisitionException("FFVB calendar exceeds the observation item bound");
     }
-    return new SportingObservation.Calendar(failures.isEmpty(), matches, slots, failures);
+    return new SportingObservation.Calendar(blockingFailures == 0, matches, slots, failures);
   }
 
   record Export(
@@ -263,7 +265,9 @@ public class FfvbCalendarParser {
         }
         facts.sets(JsonNullable.of(sets));
       } catch (NumberFormatException invalid) {
-        failures.add(failure(reference, "invalid-sets"));
+        failures.add(
+            new SportingObservation.Failure(
+                reference, URI.create("urn:blockout:acquisition:invalid-sets"), false));
       }
     }
     if (!row.get("Salle").isBlank()) {

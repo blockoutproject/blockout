@@ -26,6 +26,7 @@ import com.blockout.collector.shared.mapping.TemporalMapping;
 import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.Named;
 import org.openapitools.jackson.nullable.JsonNullable;
 
 /** Mechanical generated-contract mapping; presence decisions remain in provider interpretation. */
@@ -46,6 +47,7 @@ public interface SportingObservationMapper {
    * @param source interpreted calendar
    * @return generated request
    */
+  @Mapping(target = "failures", source = "source.failures", qualifiedByName = "coverageFailures")
   CalendarObservationInternalRequest toDto(
       SportingObservation.Context context, SportingObservation.Calendar source);
 
@@ -120,6 +122,16 @@ public interface SportingObservationMapper {
    * @return attributable failure without its original row
    */
   AcquisitionFailureInternalRequest toDto(SportingObservation.Failure source);
+
+  /** Sends only failures that prevent calendar coverage. */
+  @Named("coverageFailures")
+  default List<AcquisitionFailureInternalRequest> toCoverageFailures(
+      List<SportingObservation.Failure> source) {
+    return source.stream()
+        .filter(SportingObservation.Failure::blocksCoverage)
+        .map(this::toDto)
+        .toList();
+  }
 
   /**
    * Preserves compound pool identity and optional published URLs.

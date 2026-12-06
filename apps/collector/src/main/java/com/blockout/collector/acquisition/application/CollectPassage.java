@@ -543,7 +543,7 @@ public class CollectPassage {
           .addKeyValue("collection_fast_window", target.fastWindow())
           .addKeyValue(
               "outcome",
-              (observation.complete()
+              (observation.acquisitionSuccessful()
                       ? CollectionOutcomeEnum.SUCCESS
                       : CollectionOutcomeEnum.PARTIAL)
                   .getValue())
@@ -577,7 +577,9 @@ public class CollectPassage {
         target,
         ordinal,
         CollectionPhaseEnum.ACQUISITION,
-        observation.complete() ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.PARTIAL,
+        observation.acquisitionSuccessful()
+            ? CollectionOutcomeEnum.SUCCESS
+            : CollectionOutcomeEnum.PARTIAL,
         (long) observation.matches().size(),
         (long) observation.failures().size(),
         observedAt,
