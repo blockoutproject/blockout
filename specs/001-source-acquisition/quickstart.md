@@ -53,6 +53,8 @@ With the [disposable collector-to-sporting runtime](../002-sporting-data/quickst
 
 Exercise consecutive quiet, fast and quiet periodic passages with the same controlled FFVB peer. Observe the shared nominal pace of one exchange per second at rest and five during a passage with a fast calendar. Overlap two qualifying seasons and close one unsuccessfully. The transport returns to the ordinary pace when the last qualifying passage exits. Publish a final score just after an FFVB export and change an upcoming LNV match time outside its fast window. Check per-pool export intervals, score availability, the next ordinary LNV read, ordinary FFVB coverage over the six phases and skipped opportunities. Count physical response statuses independently from terminal logical reads, including a recovered retry and independent current-entry discovery.
 
+Use `CollectionAdmissionIntegrationTest` against disposable PostgreSQL for A52. Record a previous attempt, then admit periodic work at a five-minute tick outside the pool's ordinary opportunity. Compare the frozen targets after a partial calendar omission, a qualified withdrawal and a reappearance. Include a second present match with a final result and a match with an unknown start. Compare the explicitly scoped historical import selection.
+
 ### Fast FFVB check during routine collection
 
 Use the packaged backend and disposable PostgreSQL from the [collector-to-sporting setup](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). Set `-Dit.test=FfvbUrgentOverlapIntegrationTest` in the Maven command. The regression invokes the actual competition callback with first-read evidence in an earlier cadence slot.

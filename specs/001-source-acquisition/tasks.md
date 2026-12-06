@@ -147,7 +147,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Goal**: Use native bounded scheduling and current operator intent, preserving skip-on-overrun, independent pauses, exact terminal closure and honest outcomes.
 
-**Scope**: A23–A28, A37, A40, A43–A48; FR-007/030–039/050–056; SC-004/005/009.
+**Scope**: A23–A28, A37, A40, A43–A48, A52; FR-007/030–039/050–056; SC-004/005/009.
 
 **Independent Test**: A controllable clock proves cadence without catch-up; pending requests differ from RUNNING, pause cancels only unstarted intent and drains admitted work, and current grants/typed closure prevent unauthorized effects. Refresh remains read-only.
 
@@ -201,6 +201,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 - [x] T270 [US5] Reproduce A50 through the ordinary competition callback and public sporting reads in `apps/collector/src/test/java/com/blockout/collector/acquisition/application/FfvbUrgentOverlapIntegrationTest.java`. Count provider page and export requests and qualify per-group attribution in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/FfvbObservationReaderIntegrationTest.java`. Use `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java` to check same-binding exclusion, whole-publication reservation, current eligibility, closure and interruption. Follow [the controlled workload](quickstart.md#fast-ffvb-check-during-routine-collection).
 - [x] T271 [US5] Scope the discovery exclusion to the unfinished source binding in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/FreezeCollectionTargets.java` using the existing unfinished-target query. Preserve physical publication and role reservations, current catalogue and classification, and the existing guards and supplier budget. Re-run T270 (FR-030, FR-031, FR-034, FR-035, FR-037, FR-055, SC-005).
+- [x] T273 [US5] Filter the bounded pool fast-window lookup in `apps/backend/src/main/java/com/blockout/backend/sporting/infrastructure/MatchRepository.java` by current match presence. Verify A52 through actual calendar integration and persisted admission targets in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java`. Compare PostgreSQL plans with representative synthetic pools and record the results on the pull request.
 
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 
