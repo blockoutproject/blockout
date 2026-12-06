@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -27,6 +28,7 @@ import com.blockout.collector.acquisition.lnv.LnvDiscovery;
 import com.blockout.collector.acquisition.lnv.LnvDocumentReferences;
 import com.blockout.collector.acquisition.lnv.LnvObservationReader;
 import com.blockout.collector.acquisition.lnv.LnvStandingsParser;
+import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.DocumentTeamAssociation;
 import com.blockout.collector.generated.ingestion.ApiClient;
@@ -44,10 +46,13 @@ import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
+import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.tracing.Tracer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -67,7 +72,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.core5.http.NameValuePair;
+import org.awaitility.core.ConditionTimeoutException;
 import org.jsoup.Jsoup;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -79,11 +88,15 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.Trigger;
+import org.springframework.scheduling.support.CronTrigger;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 
@@ -92,6 +105,7 @@ import tools.jackson.databind.JsonNode;
  * Provider interpretation and discovery are controlled inputs; neither F01/F02 nor their transport,
  * authentication or persistence is mocked. See README for explicit disposable-resource inputs.
  */
+@Slf4j
 @EnabledIfSystemProperty(named = "blockout.qualify-collector-sporting", matches = "true")
 @DisplayName("Real collector-to-sporting admission, fencing and uncertainty")
 class CollectorSportingBoundaryIntegrationTest {
@@ -324,7 +338,7 @@ class CollectorSportingBoundaryIntegrationTest {
     URI first = root.resolve("MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902");
     URI second = root.resolve("MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902");
     URI index = URI.create("https://www.lnv.fr/xml/calendrier-LAM.xml");
-    UUID other = setupLnvPools(root, phase, table);
+    UUID other = setupLnvPools(root, phase, phase);
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     Clock clock = Clock.systemUTC();
     LnvObservationReader reader = lnvReader(http, clock);
@@ -348,9 +362,12 @@ class CollectorSportingBoundaryIntegrationTest {
             new FfvbPassageActivity());
 
     List<String> exchanges = new CopyOnWriteArrayList<>();
+    CountDownLatch earlierTableStarted = new CountDownLatch(1);
+    CountDownLatch correctionPublished = new CountDownLatch(1);
     CountDownLatch optionalStarted = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
-    String calendarPage = lnvSharedPage(table);
+    String calendarPage = lnvSharedPage(table, 9);
+    String refreshedPage = lnvSharedPage(table, 7);
     when(http.page(any()))
         .thenAnswer(
             invocation -> {
@@ -363,16 +380,28 @@ class CollectorSportingBoundaryIntegrationTest {
                     "<title>Alterna VOLSTAR 2026/2027</title><a href='" + phase + "'>Regular</a>");
               }
               if (url.equals(phase)) {
-                return providerPage(phase, calendarPage);
-              }
-              if (url.equals(table)) {
-                return providerPage(table, lnvTableGroup("903") + lnvTableGroup("904"));
+                if (earlierTableStarted.getCount() != 0) {
+                  holdReply(earlierTableStarted, correctionPublished);
+                  return providerPage(phase, calendarPage);
+                }
+                assertThat(
+                        runtime.sql.queryForList(
+                            "SELECT home_sets FROM sporting_match WHERE reference IN ('990', '991')",
+                            Integer.class))
+                    .containsExactly(1, 1);
+                assertThat(
+                        lnvPublicRead("/pools/" + other + "/standings")
+                            .at("/rows/0/statistics/Points")
+                            .asString())
+                    .isEqualTo("9");
+                return providerPage(phase, refreshedPage);
               }
               if (url.equals(first) || url.equals(second)) {
+                assertThat(correctionPublished.getCount()).isZero();
                 return providerPage(url, lnvDetailHtml(url.equals(first)));
               }
               assertThat(url).isEqualTo(index);
-              holdOptional(optionalStarted, release);
+              holdReply(optionalStarted, release);
               return providerPage(
                   index,
                   "<Competition CodeCompetition='LAM'>"
@@ -384,7 +413,7 @@ class CollectorSportingBoundaryIntegrationTest {
         .thenAnswer(
             invocation -> {
               exchanges.add("POST " + first.getPath() + "?" + first.getQuery());
-              holdOptional(optionalStarted, release);
+              holdReply(optionalStarted, release);
               List<NameValuePair> fields = invocation.getArgument(1);
               assertThat(fields)
                   .extracting(NameValuePair::getName)
@@ -400,7 +429,7 @@ class CollectorSportingBoundaryIntegrationTest {
             invocation -> {
               URI url = invocation.getArgument(0);
               exchanges.add("GET " + url.getPath());
-              holdOptional(optionalStarted, release);
+              holdReply(optionalStarted, release);
               throw new UncheckedIOException(new IOException("Synthetic unavailable team image"));
             });
 
@@ -440,6 +469,8 @@ class CollectorSportingBoundaryIntegrationTest {
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
       Future<?> run = worker.submit(() -> passage.execute(cycle));
       try {
+        assertThat(earlierTableStarted.await(15, TimeUnit.SECONDS)).isTrue();
+        correctionPublished.countDown();
         assertThat(optionalStarted.await(15, TimeUnit.SECONDS)).isTrue();
         heldExchanges = List.copyOf(exchanges);
         known = lnvPublicRead("/matches/" + knownMatch);
@@ -452,6 +483,7 @@ class CollectorSportingBoundaryIntegrationTest {
                             .asString())
                 .toList();
       } finally {
+        correctionPublished.countDown();
         release.countDown();
         run.get(20, TimeUnit.SECONDS);
       }
@@ -463,7 +495,7 @@ class CollectorSportingBoundaryIntegrationTest {
             "GET /CompetitionMatches.aspx?ID=901&PID=902",
             "GET /MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902",
             "GET /MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902",
-            "GET /CompetitionStandings.aspx?ID=901&PID=902");
+            "GET /CompetitionMatches.aspx?ID=901&PID=902");
     List<String> expectedExchanges = new ArrayList<>(sportingReads);
     expectedExchanges.addAll(
         List.of(
@@ -539,7 +571,7 @@ class CollectorSportingBoundaryIntegrationTest {
     Clock clock = Clock.systemUTC();
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     LnvObservationReader reader = lnvReader(http, clock);
-    var calendar = Jsoup.parse(lnvSharedPage(table), phase.toString());
+    var calendar = Jsoup.parse(lnvSharedPage(table, 9), phase.toString());
     calendar.select("[id$=_LB_SetCasa]").forEach(score -> score.text("1"));
     calendar.select("[id$=_LB_SetOspiti]").forEach(score -> score.text("3"));
     String finalCalendar = calendar.outerHtml();
@@ -679,6 +711,301 @@ class CollectorSportingBoundaryIntegrationTest {
     assertThat(publicMatch.at("/sets/items/3/away").asInt()).isEqualTo(25);
   }
 
+  @Test
+  @DisplayName(
+      "An admitted LNV phase publishes its score and points while other calendars can be held")
+  void publishesIndependentLnvPhaseWhileCalendarResponseIsHeld() throws Exception {
+    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    URI origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+    String phaseA = "/CompetitionMatches.aspx?ID=901&PID=902";
+    String phaseB = "/CompetitionMatches.aspx?ID=901&PID=905";
+    String phaseC = "/CompetitionMatches.aspx?ID=901&PID=906";
+    String detailA = "/MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902";
+    String detailB = "/MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=905";
+    String detailC = "/MatchStatistics.aspx?mID=992&ID=901&CID=907&PID=906";
+    String tableB = "/CompetitionStandings.aspx?ID=901&PID=905";
+    UUID other =
+        setupLnvPools(
+            URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901"),
+            origin.resolve(phaseA),
+            origin.resolve(phaseA));
+    runtime.sql.update("UPDATE sporting_pool SET standings_url=NULL");
+    runtime.sql.update(
+        "UPDATE sporting_pool SET reference='905', calendar_url=?, standings_url=? WHERE id=?",
+        origin.resolve(phaseB).toString(),
+        origin.resolve(tableB).toString(),
+        other);
+    UUID third = UUID.fromString("00000000-0000-4000-8000-000000000199");
+    addLnvPool(third, "907");
+    runtime.sql.update(
+        "UPDATE sporting_pool SET reference='906', calendar_url=? WHERE id=?",
+        origin.resolve(phaseC).toString(),
+        third);
+    String calendar =
+        "<title>Alterna VOLSTAR 2026/2027</title>"
+            + new ClassPathResource("acquisition/lnv/calendar.html")
+                .getContentAsString(StandardCharsets.UTF_8);
+    String calendarB =
+        calendar
+            .replace("903", "904")
+            .replace("PID=902", "PID=905")
+            .replace("990", "991")
+            .replace("SetCasa\">3", "SetCasa\">1")
+            .replace("SetOspiti\">1", "SetOspiti\">3");
+    String calendarC =
+        calendar.replace("903", "907").replace("PID=902", "PID=906").replace("990", "992");
+    var earlier = Jsoup.parse(calendarB, origin.resolve(phaseB).toString());
+    earlier.select("[id$=_LB_SetCasa], [id$=_LB_SetOspiti]").remove();
+    var clock = Clock.systemUTC();
+    var seed = lifecycle.admit(CONTROL, null, 0, null);
+    var target =
+        backend.targets(seed.getCycle().id(), 0).items().stream()
+            .filter(
+                item ->
+                    item.kind() == CollectionTargetKindEnum.CALENDAR && other.equals(item.poolId()))
+            .findFirst()
+            .orElseThrow();
+    var earlierMatch =
+        lnvReader(mock(ProviderHttpClient.class), clock)
+            .fromPage(earlier, origin.resolve(phaseB), clock.instant())
+            .calendar(target);
+    var accepted =
+        sporting.calendar(other, context(seed, seed.nextReadOrdinal()), earlierMatch.observation());
+    assertThat(accepted.acceptedCount()).isOne();
+    UUID matchB = accepted.outcomes().getFirst().resourceId();
+    // Keep the known match and its table outside their regular read opportunities.
+    Instant recentAttempt = clock.instant().plus(Duration.ofMinutes(5));
+    for (CollectionStageEnum stage :
+        List.of(CollectionStageEnum.DETAILS, CollectionStageEnum.STANDINGS)) {
+      backend.record(
+          seed.getCycle().id(),
+          new CollectionBackend.Result(
+              stage == CollectionStageEnum.DETAILS ? matchB : other,
+              stage,
+              CollectionPhaseEnum.ACQUISITION,
+              seed.nextReadOrdinal(),
+              recentAttempt,
+              CollectionOutcomeEnum.SUCCESS,
+              null,
+              null,
+              null,
+              null));
+    }
+    backend.record(
+        seed.getCycle().id(),
+        new CollectionBackend.Result(
+            SOURCE,
+            CollectionStageEnum.DISCOVERY,
+            CollectionPhaseEnum.ACQUISITION,
+            seed.nextReadOrdinal(),
+            Instant.now(),
+            CollectionOutcomeEnum.SUCCESS,
+            null,
+            null,
+            3L,
+            0L));
+    lifecycle.complete(seed, Instant.now());
+
+    UUID follower = UUID.fromString("00000000-0000-4000-8000-000000000210");
+    runtime.sql.update("DELETE FROM account WHERE id=?", follower);
+    runtime.sql.update(
+        "INSERT INTO account(id,issuer,subject,username,email) VALUES (?,?,?,?,?)",
+        follower,
+        runtime.issuer(),
+        "phase-follower",
+        "Phase_Follower",
+        "phase-follower@example.invalid");
+    runtime.sql.update(
+        "INSERT INTO pool_follow(id,account_id,pool_id) VALUES (?,?,?)",
+        UUID.randomUUID(),
+        follower,
+        other);
+
+    String detail =
+        lnvDetailHtml(false)
+            .replace("Home>1", "Home>3")
+            .replace("Guest>3", "Guest>1")
+            .replace("25/23 20/25 20/25 20/25", "25/23 25/20 20/25 25/20");
+    var held = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var exchanges = new CopyOnWriteArrayList<String>();
+    var active = new AtomicInteger();
+    var peak = new AtomicInteger();
+    server.createContext(
+        "/",
+        exchange -> {
+          try (exchange) {
+            peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+            String route = exchange.getRequestURI().toString();
+            exchanges.add(route);
+            String response;
+            if (route.equals(phaseA)) {
+              holdReply(held, release);
+              response = calendar;
+            } else if (route.equals(phaseB)) {
+              assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+              response = calendarB;
+            } else if (route.equals(phaseC)) {
+              assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+              response = calendarC;
+            } else if (route.equals(detailA) || route.equals(detailC)) {
+              response = detail;
+            } else if (route.equals(detailB)) {
+              assertPublicLnvScore(other, 1, 3);
+              response = lnvDetailHtml(false);
+            } else if (route.equals(tableB)) {
+              assertLnvPoints(matchB);
+              response = lnvTableGroup("904");
+            } else {
+              throw new IOException("Unexpected LNV request for " + route);
+            }
+            byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+          } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Controlled LNV peer interrupted", stopped);
+          } finally {
+            active.decrementAndGet();
+          }
+        });
+    List<String> origins = List.of(origin.toString());
+    var limits =
+        new AcquisitionProperties(
+            origins,
+            origins,
+            origins,
+            Duration.ofSeconds(15),
+            16000,
+            0,
+            2,
+            1,
+            null,
+            null,
+            Duration.ofSeconds(15),
+            List.of());
+    var meters = new SimpleMeterRegistry();
+    try (var peers = Executors.newVirtualThreadPerTaskExecutor();
+        var passages = Executors.newVirtualThreadPerTaskExecutor();
+        var http = new AcquisitionConfiguration(meters).lnvProviderClient(limits)) {
+      server.setExecutor(peers);
+      server.start();
+      var discovery =
+          new DiscoverSeasonSources(
+              http, http, new FfvbDiscovery(), new LnvDiscovery(), backend, lifecycle, clock);
+      var passage =
+          new CollectPassage(
+              backend,
+              sporting,
+              mock(FfvbAcquisition.class),
+              lnvReader(http, clock),
+              mock(ClubSheets.class),
+              mock(ClubGeocoder.class),
+              discovery,
+              lifecycle,
+              clock,
+              new CollectionStageMapperImpl(),
+              meters,
+              Tracer.NOOP,
+              new FfvbPassageActivity());
+      var timer = mock(TaskScheduler.class);
+      new AcquisitionScheduler(
+              timer, passages::execute, lifecycle, discovery, passage, mock(QualifySource.class))
+          .start();
+      var callback = ArgumentCaptor.forClass(Runnable.class);
+      verify(timer)
+          .schedule(
+              callback.capture(),
+              argThat(
+                  (Trigger trigger) ->
+                      trigger instanceof CronTrigger cron
+                          && "0 */5 * * * *".equals(cron.getExpression())));
+      Instant started = clock.instant();
+      callback.getValue().run();
+      var visible = new AtomicReference<Instant>();
+      Runnable observeB =
+          () -> {
+            assertPublicLnvScore(other, 1, 3);
+            assertLnvPoints(matchB);
+            visible.compareAndSet(null, clock.instant());
+          };
+      Instant released;
+      try {
+        assertThat(held.await(15, TimeUnit.SECONDS)).isTrue();
+        await().atMost(Duration.ofSeconds(6)).untilAsserted(observeB::run);
+      } catch (ConditionTimeoutException pendingDetails) {
+        // Release both responses so the reference run still measures every exchange.
+      } finally {
+        released = clock.instant();
+        release.countDown();
+      }
+      await()
+          .atMost(Duration.ofSeconds(15))
+          .untilAsserted(
+              () -> {
+                observeB.run();
+                assertPublicLnvScore(POOL, 3, 1);
+                assertPublicLnvScore(third, 3, 1);
+                assertThat(
+                        runtime.sql.queryForObject(
+                            """
+                            SELECT cycle.id<>? AND cycle.completed_at IS NOT NULL
+                              AND cycle.interruption_reason IS NULL
+                            FROM collection_control AS control
+                            JOIN collection_cycle AS cycle ON cycle.id=control.current_cycle_id
+                            WHERE control.id=?
+                            """,
+                            Boolean.class,
+                            seed.getCycle().id(),
+                            CONTROL))
+                    .isTrue();
+              });
+      assertThat(exchanges)
+          .containsExactlyInAnyOrder(phaseA, phaseB, phaseC, detailA, detailB, detailC, tableB);
+      assertThat(
+              lnvPublicRead("/pools/" + other + "/standings")
+                  .at("/rows/0/statistics/Points")
+                  .asString())
+          .isEqualTo("7");
+      assertThat(
+              runtime.sql.queryForList(
+                  "SELECT family FROM notification WHERE account_id=? AND match_id=?",
+                  String.class,
+                  follower,
+                  matchB))
+          .containsExactly("PLAIN_RESULT");
+      assertThat(
+              meters.find("collection.provider.exchange").tag("provider", "lnv").counters().stream()
+                  .mapToDouble(Counter::count)
+                  .sum())
+          .isEqualTo(exchanges.size());
+      log.info(
+          "LNV qualification public B score and points +{} ms, release A and C +{} ms, requests={}, peak={}",
+          Duration.between(started, visible.get()).toMillis(),
+          Duration.between(started, released).toMillis(),
+          exchanges.size(),
+          peak.get());
+      assertThat(visible.get())
+          .as("B publishes points before the held GETs are released")
+          .isBefore(released);
+      assertThat(exchanges).containsSubsequence(phaseB, detailB, phaseC, tableB);
+      assertThat(peak).hasValue(2);
+    } finally {
+      server.stop(0);
+      meters.close();
+    }
+  }
+
+  private void assertPublicLnvScore(UUID pool, int homeSets, int awaySets) {
+    JsonNode result =
+        lnvPublicRead("/matches?poolId=" + pool + "&category=completed&timeZone=Europe/Paris")
+            .at("/days/0/pools/0/matches/0/result");
+    assertThat(result.path("state").asString()).isEqualTo("final");
+    assertThat(result.path("homeSets").asInt(-1)).isEqualTo(homeSets);
+    assertThat(result.path("awaySets").asInt(-1)).isEqualTo(awaySets);
+  }
+
   private UUID setupLnvPools(URI root, URI phase, URI table) {
     UUID second = UUID.fromString("00000000-0000-4000-8000-000000000198");
     runtime.sql.update(
@@ -691,23 +1018,28 @@ class CollectorSportingBoundaryIntegrationTest {
         phase.toString(),
         table.toString(),
         POOL);
-    runtime.sql.update(
-        """
-        INSERT INTO sporting_pool(id,season_id,pack_id,provider,organizer_reference,competition_reference,
-          group_reference,reference,source_name,division_id,format,gender,setting_division_id,setting_format,
-          setting_gender,calendar_url,standings_url)
-              SELECT ?,season_id,pack_id,provider,organizer_reference,competition_reference,'904','902',
-          'Synthetic second pool',division_id,format,gender,setting_division_id,setting_format,
-          setting_gender,calendar_url,standings_url FROM sporting_pool WHERE id=?
-        """,
-        second,
-        POOL);
+    addLnvPool(second, "904");
     runtime.sql.update(
         "UPDATE collection_source_binding SET provider='LNV', organizer_reference='901',accepted_url=? WHERE id=?",
         root.toString(),
         SOURCE);
     runtime.sql.update("UPDATE collection_control SET family='LNV' WHERE id=?", CONTROL);
     return second;
+  }
+
+  private void addLnvPool(UUID pool, String group) {
+    runtime.sql.update(
+        """
+        INSERT INTO sporting_pool(id,season_id,pack_id,provider,organizer_reference,competition_reference,
+          group_reference,reference,source_name,division_id,format,gender,setting_division_id,setting_format,
+          setting_gender,calendar_url,standings_url)
+              SELECT ?,season_id,pack_id,provider,organizer_reference,competition_reference,?,'902',
+                'Synthetic pool',division_id,format,gender,setting_division_id,setting_format,
+          setting_gender,calendar_url,standings_url FROM sporting_pool WHERE id=?
+        """,
+        pool,
+        group,
+        POOL);
   }
 
   private LnvObservationReader lnvReader(ProviderHttpClient http, Clock clock) {
@@ -736,7 +1068,7 @@ class CollectorSportingBoundaryIntegrationTest {
         clock);
   }
 
-  private String lnvSharedPage(URI table) throws IOException {
+  private String lnvSharedPage(URI table, int points) throws IOException {
     var fixture =
         Jsoup.parse(
             new ClassPathResource("acquisition/lnv/calendar.html")
@@ -751,17 +1083,24 @@ class CollectorSportingBoundaryIntegrationTest {
             .replace("17/10/2026", "18/10/2026")
             .replace("fixture_", "second_");
     fixture.body().append(secondGroup);
+    for (String group : List.of("903", "904")) {
+      fixture.getElementById("Content_Main_" + group).append(lnvTable(points));
+    }
     fixture.body().appendElement("a").attr("href", table.toString()).text("Standings");
     return fixture.outerHtml();
   }
 
   private String lnvTableGroup(String group) {
+    return "<div id=Content_Main_" + group + ">" + lnvTable(7) + "</div>";
+  }
+
+  private String lnvTable(int points) {
     return """
-        <div id=Content_Main_%s><table class=rgMasterTable>
+        <table class=rgMasterTable>
         <thead><tr><th>Equipe</th><th>Points</th></tr></thead>
-        <tbody><tr><td>Home team</td><td>7</td></tr></tbody></table></div>
+        <tbody><tr><td>Home team</td><td>%d</td></tr></tbody></table>
         """
-        .formatted(group);
+        .formatted(points);
   }
 
   private String lnvDetailHtml(boolean tabs) {
@@ -792,7 +1131,7 @@ class CollectorSportingBoundaryIntegrationTest {
         .formatted(date, code);
   }
 
-  private void holdOptional(CountDownLatch started, CountDownLatch release)
+  private void holdReply(CountDownLatch started, CountDownLatch release)
       throws InterruptedException {
     started.countDown();
     assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
