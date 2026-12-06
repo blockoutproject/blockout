@@ -26,7 +26,7 @@ public interface CollectionWorkMapper {
    * @param source current non-null control
    * @param seasonState current season state, null for seasonless families
    * @param runningCycleId current main cycle, null when none is running
-   * @param runningFastCycleId current FFVB follow-up, null when none is running
+   * @param runningFastCycleId current publication follow-up, null when none is running
    * @return current scheduling projection without admitting work
    */
   ControlWork toView(

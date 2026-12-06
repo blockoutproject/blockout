@@ -710,10 +710,11 @@ class CollectorSportingBoundaryIntegrationTest {
     assertThat(publicMatch.at("/sets/items/3/away").asInt()).isEqualTo(25);
   }
 
-  @Test
+  @ParameterizedTest(name = "The second phase becomes eligible on the next callback: {0}")
+  @ValueSource(booleans = {false, true})
   @DisplayName(
       "An admitted LNV phase publishes its score during an independent phase's pending GET")
-  void publishesIndependentLnvPhaseWhileCalendarResponseIsHeld() throws Exception {
+  void publishesIndependentLnvPhaseWhileCalendarResponseIsHeld(boolean nextTick) throws Exception {
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     URI origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
     String phaseA = "/CompetitionMatches.aspx?ID=901&PID=902";
@@ -788,6 +789,9 @@ class CollectorSportingBoundaryIntegrationTest {
             2L,
             0L));
     lifecycle.complete(seed, Instant.now());
+    if (nextTick) {
+      runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=FALSE WHERE id=?", other);
+    }
 
     UUID follower = UUID.fromString("00000000-0000-4000-8000-000000000210");
     runtime.sql.update("DELETE FROM account WHERE id=?", follower);
@@ -900,9 +904,40 @@ class CollectorSportingBoundaryIntegrationTest {
                   (Trigger trigger) ->
                       trigger instanceof CronTrigger cron
                           && "0 */5 * * * *".equals(cron.getExpression())));
-      Instant started = clock.instant();
+      Instant primaryTick = clock.instant();
       callback.getValue().run();
       assertThat(held.await(15, TimeUnit.SECONDS)).isTrue();
+      Instant started = nextTick ? clock.instant() : primaryTick;
+      if (nextTick) {
+        assertThat(
+                runtime.sql.queryForList(
+                    """
+                    SELECT target.scope_id FROM collection_control AS control
+                    JOIN collection_target AS target ON target.cycle_id=control.current_cycle_id
+                    WHERE control.id=? AND target.kind='CALENDAR'
+                    """,
+                    UUID.class,
+                    CONTROL))
+            .containsExactly(POOL);
+        runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=TRUE WHERE id=?", other);
+        callback.getValue().run();
+        await()
+            .atMost(Duration.ofSeconds(15))
+            .until(() -> released.get() != null || exchanges.contains(phaseB));
+        assertThat(exchanges)
+            .as("The next callback admitted the other phase while the first GET was held")
+            .contains(phaseB);
+        assertThat(
+                runtime.sql.queryForList(
+                    """
+                    SELECT target.scope_id FROM collection_control AS control
+                    JOIN collection_target AS target ON target.cycle_id=control.current_fast_cycle_id
+                    WHERE control.id=? AND target.kind='CALENDAR'
+                    """,
+                    UUID.class,
+                    CONTROL))
+            .containsExactly(other);
+      }
       await()
           .atMost(Duration.ofSeconds(15))
           .untilAsserted(

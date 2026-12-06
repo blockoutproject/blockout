@@ -580,15 +580,25 @@ class JpaCollectionStore implements CollectionStore {
 
   /** {@inheritDoc} */
   @Override
-  public List<CollectionState.UnfinishedFfvbTarget> unfinishedFfvbTargets(
+  public List<CollectionState.UnfinishedPublicationTarget> unfinishedPublicationTargets(
       CollectionState.Cycle cycle) {
-    return targets.unfinishedFfvbTargets(cycle.id(), cycle.controlId(), cycle.cycleOrder()).stream()
+    return targets
+        .unfinishedPublicationTargets(cycle.id(), cycle.controlId(), cycle.cycleOrder())
+        .stream()
         .map(
             target ->
-                new CollectionState.UnfinishedFfvbTarget(
+                new CollectionState.UnfinishedPublicationTarget(
                     target.getScopeId(),
                     CollectionTargetKindEnum.valueOf(target.getKind()),
                     target.getUrl()))
+        .toList();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<CollectionState.LnvReservation> lnvReservations(UUID cycleId) {
+    return targets.lnvReservations(cycleId).stream()
+        .map(row -> new CollectionState.LnvReservation(row.getPoolId(), row.getUrl()))
         .toList();
   }
 

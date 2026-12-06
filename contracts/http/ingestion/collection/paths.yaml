@@ -113,7 +113,7 @@ Cycles:
     description:
       Requires the current collector incarnation. Checks the selected control/candidate revision,
       lifecycle, pause and accepted pending intent. One cycle may run per control or candidate.
-      An active periodic FFVB control may also admit one fast follow-up for due targets whose publications
+      An active periodic competition control may also admit one publication follow-up for due targets whose publications
       are free and whose bindings have no unfinished primary discovery. Commits running and freezes
       authorized context before provider reads. Periodic work in a preparing season
       admits qualified catalogue reads. Ordinary sporting reads require an active season and eligible pools.

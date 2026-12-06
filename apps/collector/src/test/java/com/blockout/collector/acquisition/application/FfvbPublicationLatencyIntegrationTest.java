@@ -48,6 +48,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -71,6 +72,7 @@ class FfvbPublicationLatencyIntegrationTest {
   private static final UUID ROUTINE_POOL = UUID.fromString("00000000-0000-4000-8000-000000000195");
   private static final UUID FIRST_GROUP = UUID.fromString("00000000-0000-4000-8000-000000000198");
   private static final UUID SECOND_GROUP = UUID.fromString("00000000-0000-4000-8000-000000000199");
+  private static final UUID SHARES_HELD = UUID.fromString("00000000-0000-4000-8000-000000000200");
   private static final UUID CONTROL = UUID.fromString("00000000-0000-4000-8000-000000000197");
   private static final Map<UUID, String> LABELS =
       Map.of(ROUTINE_POOL, "routine", FIRST_GROUP, "group-a", SECOND_GROUP, "group-b");
@@ -90,20 +92,30 @@ class FfvbPublicationLatencyIntegrationTest {
   @ValueSource(booleans = {false, true})
   void publishesIndependentResultsWhileAnotherPublicationIsHeld(boolean heldIsFast)
       throws Exception {
+    runWithPeer(heldIsFast, false);
+  }
+
+  @Test
+  void admitsNewlyEligibleGroupsInTheNextPeriodicTick() throws Exception {
+    runWithPeer(false, true);
+  }
+
+  private void runWithPeer(boolean heldIsFast, boolean nextTick) throws Exception {
     var peer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     try (var peerThreads = Executors.newVirtualThreadPerTaskExecutor()) {
       peer.setExecutor(peerThreads);
-      peer.createContext("/", this::reply);
+      peer.createContext("/", exchange -> reply(exchange, nextTick));
       peer.start();
       try {
-        runTick(URI.create("http://127.0.0.1:" + peer.getAddress().getPort()), heldIsFast);
+        runTick(
+            URI.create("http://127.0.0.1:" + peer.getAddress().getPort()), heldIsFast, nextTick);
       } finally {
         peer.stop(0);
       }
     }
   }
 
-  private void runTick(URI origin, boolean heldIsFast) throws Exception {
+  private void runTick(URI origin, boolean heldIsFast, boolean nextTick) throws Exception {
     List<String> origins = List.of(origin.toString());
     var limits =
         new AcquisitionProperties(
@@ -116,6 +128,9 @@ class FfvbPublicationLatencyIntegrationTest {
         var passages = Executors.newVirtualThreadPerTaskExecutor()) {
       transport.factory().setReadTimeout(WAIT);
       seed(runtime, origin);
+      if (nextTick) {
+        seedLateScopes(runtime);
+      }
       var api = transport.api();
       var backend =
           new CollectionBackendClient(
@@ -136,12 +151,56 @@ class FfvbPublicationLatencyIntegrationTest {
       factory.setReadTimeout(Duration.ofSeconds(3));
       var reads = RestClient.builder().baseUrl(runtime.baseUrl()).requestFactory(factory).build();
       var json = api.getJsonMapper();
-      for (UUID pool : LABELS.keySet()) {
+      for (UUID pool : nextTick ? List.of(ROUTINE_POOL) : LABELS.keySet()) {
         assertThat(list(reads, json, pool)).isEmpty();
       }
 
       mark("due tick");
       tick.run();
+      if (nextTick) {
+        assertThat(routineHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(
+                runtime.sql.queryForList(
+                    """
+                    SELECT target.scope_id FROM collection_control AS control
+                    JOIN collection_target AS target ON target.cycle_id=control.current_cycle_id
+                    WHERE control.id=? AND target.kind='CALENDAR'
+                    """,
+                    UUID.class,
+                    CONTROL))
+            .containsExactly(ROUTINE_POOL);
+        runtime.sql.update(
+            "UPDATE sporting_pool SET catalog_eligible=TRUE WHERE id IN (?,?,?)",
+            FIRST_GROUP,
+            SECOND_GROUP,
+            SHARES_HELD);
+        mark("next tick");
+        tick.run();
+        await()
+            .pollInterval(Duration.ofMillis(100))
+            .atMost(WAIT)
+            .until(
+                () -> {
+                  sample(reads, json, FIRST_GROUP);
+                  sample(reads, json, SECOND_GROUP);
+                  return events.containsKey("routine released") || bothGroupsHavePoints();
+                });
+        assertThat(bothGroupsHavePoints())
+            .as(
+                "The next callback collected both newly eligible groups while A was held, requests %s",
+                requests)
+            .isTrue();
+        assertThat(
+                runtime.sql.queryForList(
+                    """
+                    SELECT target.scope_id FROM collection_control AS control
+                    JOIN collection_target AS target ON target.cycle_id=control.current_fast_cycle_id
+                    WHERE control.id=? AND target.kind='CALENDAR'
+                    """,
+                    UUID.class,
+                    CONTROL))
+            .containsExactlyInAnyOrder(FIRST_GROUP, SECOND_GROUP);
+      }
       await()
           .pollInSameThread()
           .pollInterval(Duration.ofMillis(100))
@@ -151,7 +210,9 @@ class FfvbPublicationLatencyIntegrationTest {
                 sample(reads, json, ROUTINE_POOL);
                 sample(reads, json, FIRST_GROUP);
                 sample(reads, json, SECOND_GROUP);
-                return events.containsKey("passage completed")
+                return (nextTick
+                        ? primaryCompleted(runtime)
+                        : events.containsKey("passage completed"))
                     && LABELS.values().stream()
                         .allMatch(label -> events.containsKey(label + " public sets"));
               });
@@ -226,7 +287,9 @@ class FfvbPublicationLatencyIntegrationTest {
       }
       log.info(
           "FFVB qualification held fast={}, physical exchanges={}", heldIsFast, requests.size());
-      assertThat(events.get("passage completed")).isAfter(release);
+      if (!nextTick) {
+        assertThat(events.get("passage completed")).isAfter(release);
+      }
       for (String label : List.of("group-a", "group-b")) {
         assertThat(events.get(label + " public result"))
             .as("%s public result while the independent response is held", label)
@@ -240,6 +303,23 @@ class FfvbPublicationLatencyIntegrationTest {
     } finally {
       meters.close();
     }
+  }
+
+  private boolean bothGroupsHavePoints() {
+    return events.containsKey("group-a public sets") && events.containsKey("group-b public sets");
+  }
+
+  private boolean primaryCompleted(CollectorSportingRuntime runtime) {
+    return Boolean.TRUE.equals(
+        runtime.sql.queryForObject(
+            """
+            SELECT cycle.completed_at IS NOT NULL AND cycle.interruption_reason IS NULL
+            FROM collection_control AS control
+            JOIN collection_cycle AS cycle ON cycle.id=control.current_cycle_id
+            WHERE control.id=?
+            """,
+            Boolean.class,
+            CONTROL));
   }
 
   private static ZonedDateTime reliableKickoff() {
@@ -407,7 +487,7 @@ class FfvbPublicationLatencyIntegrationTest {
     return json.readTree(body).at("/days/0/pools/0/matches");
   }
 
-  private void reply(HttpExchange exchange) throws IOException {
+  private void reply(HttpExchange exchange, boolean nextTick) throws IOException {
     try (exchange) {
       exchange.getRequestBody().readAllBytes();
       String request = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
@@ -427,7 +507,7 @@ class FfvbPublicationLatencyIntegrationTest {
               mark("routine held");
               routineHeld.countDown();
               try {
-                Thread.sleep(HOLD);
+                Thread.sleep(nextTick ? Duration.ofSeconds(5) : HOLD);
               } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
                 throw new IOException("Controlled provider interrupted", stopped);
@@ -454,6 +534,27 @@ class FfvbPublicationLatencyIntegrationTest {
       exchange.sendResponseHeaders(200, body.length);
       exchange.getResponseBody().write(body);
     }
+  }
+
+  private static void seedLateScopes(CollectorSportingRuntime runtime) {
+    runtime.sql.update(
+        """
+        INSERT INTO sporting_pool (
+          id, season_id, pack_id, provider, organizer_reference, competition_reference, reference,
+          source_name, division_id, format, gender, setting_division_id, setting_format,
+          setting_gender, calendar_url, catalog_eligible
+        )
+        SELECT ?, season_id, pack_id, provider, organizer_reference, competition_reference, 'HELD2',
+          'Synthetic pool on held publication', division_id, format, gender, setting_division_id,
+          setting_format, setting_gender, calendar_url, FALSE
+        FROM sporting_pool WHERE id=?
+        """,
+        SHARES_HELD,
+        ROUTINE_POOL);
+    runtime.sql.update(
+        "UPDATE sporting_pool SET catalog_eligible=FALSE WHERE id IN (?,?)",
+        FIRST_GROUP,
+        SECOND_GROUP);
   }
 
   private void mark(String event) {

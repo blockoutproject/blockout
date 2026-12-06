@@ -588,6 +588,163 @@ class CollectionAdmissionIntegrationTest {
     assertThat(activeFfvbCycles(STARTUP)).containsExactly(fastCycle);
   }
 
+  @Test
+  @DisplayName("An ordinary FFVB publication becomes due while another publication remains owned")
+  void admitsNewlyDueOrdinaryFfvbPublication() {
+    createSyntheticDivision();
+    // Both complete-calendar URLs have their ordinary phase at 10:05, one tick after NOW.
+    String heldUrl = "https://www.ffvb.org/synthetic/held-a?calend=COMPLET";
+    String laterUrl = "https://www.ffvb.org/synthetic/late-pool?calend=COMPLET";
+    UUID held = classifiedPool("HELD", heldUrl.replace("COMPLET", "RECENT"));
+    UUID blocked = classifiedPool("BLOCKED", heldUrl);
+    UUID firstGroup = classifiedPool("LATE_A", laterUrl);
+    UUID secondGroup = classifiedPool("LATE_B", laterUrl);
+    sql.update(
+        """
+        UPDATE sporting_pool SET tour_reference='02', group_reference=reference WHERE id IN (?, ?)
+        """,
+        firstGroup,
+        secondGroup);
+    for (UUID pool : List.of(blocked, firstGroup, secondGroup)) {
+      previousAttempt(pool, CollectionStageEnum.CALENDAR);
+    }
+
+    assertThat(cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null)).created())
+        .isTrue();
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW.plusSeconds(1));
+    List<CollectionState.Target> primary = targets(CYCLE);
+    assertThat(primary)
+        .extracting(CollectionState.Target::scopeId, CollectionState.Target::kind)
+        .containsExactlyInAnyOrder(
+            tuple(SOURCE, CollectionTargetKindEnum.DISCOVERY),
+            tuple(held, CollectionTargetKindEnum.CALENDAR));
+
+    Instant nextTick = NOW.plus(Duration.ofMinutes(5));
+    UUID followUp = admitAtNextTick(nextTick);
+
+    assertThat(targets(CYCLE)).containsExactlyElementsOf(primary);
+    assertThat(targets(followUp))
+        .allSatisfy(
+            target -> {
+              assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR);
+              assertThat(target.url()).isEqualTo(laterUrl);
+              assertThat(target.fastWindowEndsAt()).isNull();
+              assertThat(target.lastAttemptAt()).isEqualTo(NOW);
+            })
+        .extracting(CollectionState.Target::scopeId, CollectionState.Target::groupReference)
+        .containsExactlyInAnyOrder(tuple(firstGroup, "LATE_A"), tuple(secondGroup, "LATE_B"));
+    assertPrimaryOwnsWholeSuccess(followUp, held, nextTick, firstGroup, secondGroup);
+  }
+
+  @Test
+  @DisplayName("An LNV phase that becomes due can run beside the still-owned independent phase")
+  void admitsNewlyDueLnvPhase() {
+    prepareLnvSource();
+    UUID held = qualifiedLnvPool("A");
+    UUID later = qualifiedLnvPool("B");
+    UUID blocked = qualifiedLnvPool("C");
+    String sharedTable = "https://lnv.example.invalid/CompetitionStandings.aspx?ID=901";
+    String laterUrl = "https://lnv.example.invalid/CompetitionMatches.aspx?ID=901&PID=8";
+    String laterTable = "https://lnv.example.invalid/CompetitionStandings.aspx?ID=901&PID=8";
+    sql.update(
+        "UPDATE sporting_pool SET calendar_url=?, standings_url=? WHERE id=?",
+        "https://lnv.example.invalid/CompetitionMatches.aspx?ID=901&PID=7",
+        sharedTable,
+        held);
+    sql.update(
+        "UPDATE sporting_pool SET reference='8', calendar_url=?, standings_url=? WHERE id=?",
+        laterUrl,
+        laterTable,
+        later);
+    sql.update(
+        "UPDATE sporting_pool SET reference='9', calendar_url=?, standings_url=? WHERE id=?",
+        "https://lnv.example.invalid/CompetitionMatches.aspx?ID=901&PID=9",
+        sharedTable,
+        blocked);
+    sql.update(
+        "UPDATE sporting_match SET reliable_start=? WHERE id IN (?, ?)",
+        Timestamp.from(NOW.plus(Duration.ofHours(1))),
+        lnvMatch(later),
+        lnvMatch(blocked));
+    previousAttempt(held, CollectionStageEnum.STANDINGS);
+    for (UUID pool : List.of(later, blocked)) {
+      previousAttempt(pool, CollectionStageEnum.CALENDAR);
+      previousAttempt(pool, CollectionStageEnum.STANDINGS);
+    }
+
+    assertThat(cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null)).created())
+        .isTrue();
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW.plusSeconds(1));
+    List<CollectionState.Target> primary = targets(CYCLE);
+    assertThat(primary)
+        .extracting(CollectionState.Target::scopeId, CollectionState.Target::kind)
+        .containsExactlyInAnyOrder(
+            tuple(SOURCE, CollectionTargetKindEnum.DISCOVERY),
+            tuple(held, CollectionTargetKindEnum.CALENDAR));
+    assertThat(collectionWork.targets(CYCLE, 0, 50).afterFinalScoreStandings())
+        .extracting(CollectionState.ServedTarget::target)
+        .extracting(CollectionState.Target::poolId, CollectionState.Target::url)
+        .containsExactly(tuple(held, sharedTable));
+
+    Instant nextTick = NOW.plus(Duration.ofMinutes(5));
+    UUID followUp = admitAtNextTick(nextTick);
+
+    assertThat(targets(CYCLE)).containsExactlyElementsOf(primary);
+    assertThat(targets(followUp))
+        .allSatisfy(target -> assertThat(target.lastAttemptAt()).isEqualTo(NOW))
+        .extracting(
+            CollectionState.Target::scopeId,
+            CollectionState.Target::kind,
+            CollectionState.Target::url)
+        .containsExactlyInAnyOrder(
+            tuple(later, CollectionTargetKindEnum.CALENDAR, laterUrl),
+            tuple(later, CollectionTargetKindEnum.STANDINGS, laterTable));
+    recordObserved(followUp, later, CollectionStageEnum.STANDINGS, 2, nextTick.plusSeconds(1));
+    assertPrimaryOwnsWholeSuccess(followUp, held, nextTick, later);
+  }
+
+  private UUID admitAtNextTick(Instant nextTick) {
+    Mockito.when(clock.instant()).thenReturn(nextTick);
+    CollectionState.ControlWork before = collectionWork.work(STARTUP).controls().getFirst();
+    assertThat(before.runningCycleId()).isEqualTo(CYCLE);
+    assertThat(before.runningFastCycleId()).isNull();
+    UUID followUp = UUID.randomUUID();
+    assertThat(
+            cycles
+                .admit(new StartCycle(followUp, STARTUP, CONTROL, null, before.revision(), null))
+                .created())
+        .isTrue();
+
+    CollectionState.ControlWork running = collectionWork.work(STARTUP).controls().getFirst();
+    assertThat(running.runningCycleId()).isEqualTo(CYCLE);
+    assertThat(running.runningFastCycleId()).isEqualTo(followUp);
+    assertThat(running.revision()).isGreaterThan(before.revision());
+    for (long revision : List.of(before.revision(), running.revision())) {
+      StartCycle competitor =
+          new StartCycle(UUID.randomUUID(), STARTUP, CONTROL, null, revision, null);
+      assertThatThrownBy(() -> cycles.admit(competitor))
+          .isInstanceOf(CollectionConflictException.class);
+    }
+    return followUp;
+  }
+
+  private void assertPrimaryOwnsWholeSuccess(
+      UUID followUp, UUID held, Instant nextTick, UUID... laterPools) {
+    for (UUID pool : laterPools) {
+      recordObserved(followUp, pool, CollectionStageEnum.CALENDAR, 1, nextTick.plusSeconds(1));
+    }
+    assertThat(results.complete(followUp, nextTick.plusSeconds(2)).state())
+        .isEqualTo(CollectionCycleStateEnum.COMPLETED);
+    assertThat(collectionWork.get(CYCLE).state()).isEqualTo(CollectionCycleStateEnum.RUNNING);
+    assertThat(lastWholePassSuccess()).isNull();
+
+    recordObserved(CYCLE, held, CollectionStageEnum.CALENDAR, 2, nextTick.plusSeconds(3));
+    Instant completedAt = nextTick.plusSeconds(4);
+    assertThat(results.complete(CYCLE, completedAt).state())
+        .isEqualTo(CollectionCycleStateEnum.COMPLETED);
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(completedAt));
+  }
+
   private static CatalogObservation.Pool catalogPool(String reference, String calendarUrl) {
     return new CatalogObservation.Pool(
         "PACK", "N2", reference, null, null, URI.create(calendarUrl), null, "Synthetic pool");

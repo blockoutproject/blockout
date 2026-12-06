@@ -7,7 +7,7 @@ import com.blockout.backend.collection.application.model.CollectionState.Control
 import com.blockout.backend.collection.application.model.CollectionState.Cycle;
 import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
-import com.blockout.backend.collection.application.model.CollectionState.UnfinishedFfvbTarget;
+import com.blockout.backend.collection.application.model.CollectionState.UnfinishedPublicationTarget;
 import com.blockout.backend.collection.application.model.CollectionWorkMapper;
 import com.blockout.backend.collection.application.model.InitialCoverage;
 import com.blockout.backend.collection.application.port.CollectionStore;
@@ -83,38 +83,68 @@ public class FreezeCollectionTargets {
   }
 
   /**
-   * Freezes only due FFVB roles that can run alongside the existing periodic passage.
+   * Freezes only due publications that can run alongside the existing periodic passage.
    *
    * @param cycle new periodic follow-up
-   * @param control current authorized FFVB control
+   * @param control current authorized competition control
    * @param season locked active season
    * @param primary existing running periodic passage
    */
   @org.springframework.transaction.annotation.Transactional(
       propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
-  public void freezeFastFfvb(
+  public void freezeFollowUp(
       Cycle cycle, Control control, CollectionSeasonView season, Cycle primary) {
     Set<UUID> discoveringBindings = new HashSet<>();
-    Set<URI> publications = new HashSet<>();
-    Set<AttemptKey> scopes = new HashSet<>();
-    for (UnfinishedFfvbTarget target : store.unfinishedFfvbTargets(primary)) {
+    List<UnfinishedPublicationTarget> unfinished = store.unfinishedPublicationTargets(primary);
+    for (UnfinishedPublicationTarget target : unfinished) {
       if (target.kind() == CollectionTargetKindEnum.DISCOVERY) {
         // Discovery uses the source binding as its scope.
         discoveringBindings.add(target.scopeId());
-      } else {
+      }
+    }
+    Predicate<Target> free =
+        switch (control.competitionProvider()) {
+          case FFVB -> freeFfvb(unfinished);
+          case LNV -> freeLnv(primary.id());
+        };
+    if (freezeCompetition(
+            cycle,
+            control,
+            season,
+            free.and(target -> !discoveringBindings.contains(target.sourceBindingId())))
+        == 0) {
+      throw invalid();
+    }
+  }
+
+  private Predicate<Target> freeFfvb(List<UnfinishedPublicationTarget> unfinished) {
+    Set<URI> publications = new HashSet<>();
+    Set<AttemptKey> scopes = new HashSet<>();
+    for (UnfinishedPublicationTarget target : unfinished) {
+      if (target.kind() != CollectionTargetKindEnum.DISCOVERY) {
         publications.add(ffvbPublication(target.url()));
         scopes.add(new AttemptKey(target.scopeId(), stages.toStage(target.kind())));
       }
     }
-    Predicate<Target> fast =
-        target ->
-            target.fastWindowEndsAt() != null
-                && !discoveringBindings.contains(target.sourceBindingId())
-                && !scopes.contains(new AttemptKey(target.scopeId(), stages.toStage(target.kind())))
-                && !publications.contains(ffvbPublication(target.url()));
-    if (freezeCompetition(cycle, control, season, fast) == 0) {
-      throw invalid();
-    }
+    return target ->
+        !scopes.contains(new AttemptKey(target.scopeId(), stages.toStage(target.kind())))
+            && !publications.contains(ffvbPublication(target.url()));
+  }
+
+  private Predicate<Target> freeLnv(UUID primaryId) {
+    Set<UUID> pools = new HashSet<>();
+    Set<URI> publications = new HashSet<>();
+    store
+        .lnvReservations(primaryId)
+        .forEach(
+            reservation -> {
+              pools.add(reservation.poolId());
+              if (reservation.url() != null) {
+                publications.add(URI.create(reservation.url()));
+              }
+            });
+    return target ->
+        !pools.contains(target.poolId()) && !publications.contains(URI.create(target.url()));
   }
 
   private URI ffvbPublication(String url) {
@@ -127,7 +157,7 @@ public class FreezeCollectionTargets {
   }
 
   private int freezeCompetition(
-      Cycle cycle, Control control, CollectionSeasonView season, Predicate<Target> fastSelection) {
+      Cycle cycle, Control control, CollectionSeasonView season, Predicate<Target> followUp) {
     CollectionProviderEnum provider = control.competitionProvider();
     if (provider == null) {
       throw invalid();
@@ -156,7 +186,7 @@ public class FreezeCollectionTargets {
       } else {
         source = candidate;
       }
-      if (fastSelection == null) {
+      if (followUp == null) {
         retainScheduled(
             cycle, withAttempts(control, List.of(mapper.toDiscoveryTarget(source, season))));
       }
@@ -180,10 +210,22 @@ public class FreezeCollectionTargets {
             references.stream()
                 .map(reference -> mapper.toTarget(reference, source, season))
                 .toList();
-        if (fastSelection != null) {
-          pools = pools.stream().filter(fastSelection).toList();
+        if (followUp != null) {
+          pools =
+              provider == CollectionProviderEnum.LNV
+                  ? freeLnvPools(pools, followUp)
+                  : pools.stream().filter(followUp).toList();
         }
         pools = withAttempts(control, pools);
+        if (provider == CollectionProviderEnum.LNV && followUp != null) {
+          Set<UUID> dueCalendars =
+              pools.stream()
+                  .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
+                  .filter(target -> due(target, cycle.startedAt()))
+                  .map(Target::poolId)
+                  .collect(Collectors.toSet());
+          pools = pools.stream().filter(target -> dueCalendars.contains(target.poolId())).toList();
+        }
         List<Target> scheduled = retainScheduled(cycle, pools);
         selected += scheduled.size();
         if (provider == CollectionProviderEnum.LNV) {
@@ -192,29 +234,31 @@ public class FreezeCollectionTargets {
               .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
               .map(Target::poolId)
               .forEach(scorePools::add);
-          Set<UUID> poolIds =
-              references.stream().map(AcquisitionReference::poolId).collect(Collectors.toSet());
-          UUID afterDetailPool = null;
-          UUID afterMatch = null;
-          while (true) {
-            List<AcquisitionReference> details =
-                acquisitionReads.acquisitionDetails(
-                    poolIds, cycle.startedAt(), afterDetailPool, afterMatch);
-            if (details.isEmpty()) {
-              break;
+          if (followUp == null) {
+            Set<UUID> poolIds =
+                references.stream().map(AcquisitionReference::poolId).collect(Collectors.toSet());
+            UUID afterDetailPool = null;
+            UUID afterMatch = null;
+            while (true) {
+              List<AcquisitionReference> details =
+                  acquisitionReads.acquisitionDetails(
+                      poolIds, cycle.startedAt(), afterDetailPool, afterMatch);
+              if (details.isEmpty()) {
+                break;
+              }
+              List<Target> detailTargets =
+                  withAttempts(
+                      control,
+                      details.stream()
+                          .map(reference -> mapper.toTarget(reference, source, season))
+                          .toList());
+              retainScheduled(cycle, detailTargets).stream()
+                  .map(Target::poolId)
+                  .forEach(scorePools::add);
+              AcquisitionReference lastMatch = details.getLast();
+              afterDetailPool = lastMatch.poolId();
+              afterMatch = lastMatch.matchId();
             }
-            List<Target> detailTargets =
-                withAttempts(
-                    control,
-                    details.stream()
-                        .map(reference -> mapper.toTarget(reference, source, season))
-                        .toList());
-            retainScheduled(cycle, detailTargets).stream()
-                .map(Target::poolId)
-                .forEach(scorePools::add);
-            AcquisitionReference lastMatch = details.getLast();
-            afterDetailPool = lastMatch.poolId();
-            afterMatch = lastMatch.matchId();
           }
           if (cycle.mode() == CollectionModeEnum.PERIODIC) {
             store.addTargets(
@@ -232,6 +276,13 @@ public class FreezeCollectionTargets {
       }
     }
     return selected;
+  }
+
+  /** A follow-up must keep the standings capability of each accepted calendar. */
+  private List<Target> freeLnvPools(List<Target> targets, Predicate<Target> free) {
+    Set<UUID> blocked =
+        targets.stream().filter(free.negate()).map(Target::poolId).collect(Collectors.toSet());
+    return targets.stream().filter(target -> !blocked.contains(target.poolId())).toList();
   }
 
   /** Applies the control's exact selection and attaches evidence used for scheduling. */
