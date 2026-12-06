@@ -50,6 +50,8 @@ import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import jakarta.persistence.EntityManagerFactory;
 import java.net.URI;
 import java.sql.Connection;
@@ -106,6 +108,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DisplayName("Collector admission and transaction-held incarnation fence")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CollectionAdmissionIntegrationTest {
+  private static final String GUARD_ACQUISITION = "guard_acquisition";
+  private static final String TARGET_PREPARATION = "target_preparation";
+
   @Autowired private PostgreSQLContainer database;
   private static final UUID STARTUP = UUID.fromString("00000000-0000-4000-8000-000000000149");
   private static final UUID REPLACEMENT = UUID.fromString("00000000-0000-4000-8000-000000000150");
@@ -136,6 +141,7 @@ class CollectionAdmissionIntegrationTest {
   @Autowired private ChangeCollectionSeasons seasons;
   @Autowired private AcceptCatalog catalogs;
   @Autowired private JdbcTemplate sql;
+  @Autowired private MeterRegistry meters;
   @Autowired private MockMvc mvc;
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private EntityManagerFactory entityManagerFactory;
@@ -243,10 +249,15 @@ class CollectionAdmissionIntegrationTest {
         "UPDATE collection_source_binding SET locked = FALSE, launched = FALSE, validation_state = 'PENDING' WHERE id = ?",
         SOURCE);
 
+    long acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
+    long preparations = admissionCount("phase", TARGET_PREPARATION);
+
     // When
     Admission admitted = cycles.admit(new StartCycle(CYCLE, STARTUP, null, SOURCE, 0, null));
 
     // Then
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
+    assertThat(admissionCount("phase", TARGET_PREPARATION)).isEqualTo(preparations);
     assertThat(admitted.cycle().mode()).isNull();
     getTargets(CYCLE).andExpect(status().isConflict());
     assertThat(admitted.cycle().candidate().candidateUrl())
@@ -477,7 +488,11 @@ class CollectionAdmissionIntegrationTest {
         mixed.fast(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION);
     recordPriorityPhase(
         mixed.fastSibling(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION);
+    long acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
+    long failed = ffvbAdmissionCount(TARGET_PREPARATION, "failed");
     assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "failed")).isEqualTo(failed + 1);
     recordPriorityPhase(SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION);
     assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
     recordPriorityPhase(SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.INTEGRATION);
@@ -489,7 +504,11 @@ class CollectionAdmissionIntegrationTest {
     recordPriorityPhase(
         mixed.fastSibling(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.INTEGRATION);
 
+    acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
+    long prepared = ffvbAdmissionCount(TARGET_PREPARATION, "success");
     assertThat(admitFfvb(fastCycle).created()).isTrue();
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared + 1);
     assertThat(targets(fastCycle))
         .extracting(CollectionState.Target::scopeId)
         .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
@@ -1933,6 +1952,98 @@ class CollectionAdmissionIntegrationTest {
     assertThatThrownBy(
             () -> cycles.admit(new StartCycle(UUID.randomUUID(), STARTUP, CONTROL, null, 1, null)))
         .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("Records preparation only after the ordinary admission transaction completes")
+  void timesOrdinaryAdmissionThroughCommit() {
+    StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
+    long acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
+    long prepared = ffvbAdmissionCount(TARGET_PREPARATION, "success");
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              assertThat(cycles.admit(command).created()).isTrue();
+              assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
+              assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared);
+            });
+
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared + 1);
+    assertThat(
+            meters
+                .get("collection.admission.duration")
+                .tags(
+                    "phase",
+                    TARGET_PREPARATION,
+                    "family",
+                    CollectionFamilyEnum.FFVB.getValue(),
+                    "outcome",
+                    "success")
+                .timer()
+                .totalTime(TimeUnit.NANOSECONDS))
+        .isPositive();
+
+    long replayed =
+        admissionCount("phase", GUARD_ACQUISITION, "family", "unknown", "outcome", "success");
+    long preparations = admissionCount("phase", TARGET_PREPARATION);
+    assertThat(cycles.admit(command).created()).isFalse();
+    assertThat(
+            admissionCount("phase", GUARD_ACQUISITION, "family", "unknown", "outcome", "success"))
+        .isEqualTo(replayed + 1);
+    assertThat(admissionCount("phase", TARGET_PREPARATION)).isEqualTo(preparations);
+  }
+
+  @Test
+  @DisplayName("Records target preparation as failed when admission rolls back")
+  void timesRolledBackAdmission() {
+    StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
+    long prepared = ffvbAdmissionCount(TARGET_PREPARATION, "success");
+    long failed = ffvbAdmissionCount(TARGET_PREPARATION, "failed");
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              assertThat(cycles.admit(command).created()).isTrue();
+              status.setRollbackOnly();
+            });
+
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared);
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "failed")).isEqualTo(failed + 1);
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
+  }
+
+  @Test
+  @DisplayName("Records a PostgreSQL guard timeout without recording target preparation")
+  void timesGuardTimeoutWithoutPreparation() {
+    StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
+    long failed = ffvbAdmissionCount(GUARD_ACQUISITION, "failed");
+    long preparations = admissionCount("phase", TARGET_PREPARATION);
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              store.lockControl(CONTROL);
+              assertThatThrownBy(() -> independently(() -> cycles.admit(command)))
+                  .rootCause()
+                  .isInstanceOfSatisfying(
+                      SQLException.class,
+                      failure -> assertThat(failure.getSQLState()).isEqualTo("55P03"));
+            });
+
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "failed")).isEqualTo(failed + 1);
+    assertThat(admissionCount("phase", TARGET_PREPARATION)).isEqualTo(preparations);
+  }
+
+  private long ffvbAdmissionCount(String phase, String outcome) {
+    return admissionCount(
+        "phase", phase, "family", CollectionFamilyEnum.FFVB.getValue(), "outcome", outcome);
+  }
+
+  private long admissionCount(String... tags) {
+    return meters.find("collection.admission.duration").tags(tags).timers().stream()
+        .mapToLong(Timer::count)
+        .sum();
   }
 
   @Test
