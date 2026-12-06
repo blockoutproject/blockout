@@ -6,6 +6,7 @@ import com.blockout.backend.collection.application.model.CollectionAttempt;
 import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.model.InitialCoverage;
+import com.blockout.backend.collection.application.model.RecordCollectionResult;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
@@ -184,11 +185,39 @@ class JpaCollectionStore implements CollectionStore {
     if (entity == null) {
       entityManager.persist(mapper.toEntity(controlId, result));
     } else {
+      if (entity.getCycleOrder() < result.cycleOrder()) {
+        // The result writer already holds the control row through commit.
+        CollectionControlEntity owner = controls.getReferenceById(controlId);
+        if (owner.getCurrentFastCycleId() != null) {
+          results.retainCompletionEvidence(
+              controlId,
+              entity.getCycleOrder(),
+              result.scopeId(),
+              result.stage().name(),
+              result.phase().name(),
+              entity.getReadOrdinal(),
+              entity.getOutcome().name());
+        }
+      }
       mapper.update(result, entity);
     }
     if (result.phase() == CollectionPhaseEnum.ACQUISITION) {
       controls.recordAttempt(controlId, result.observedAt());
     }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void retainCompletionEvidence(CollectionState.Cycle cycle, RecordCollectionResult result) {
+    results.retainCompletionEvidence(
+        cycle.controlId(),
+        cycle.cycleOrder(),
+        result.scopeId(),
+        result.stage().name(),
+        result.phase().name(),
+        result.readOrdinal(),
+        result.outcome().name());
   }
 
   /** {@inheritDoc} */

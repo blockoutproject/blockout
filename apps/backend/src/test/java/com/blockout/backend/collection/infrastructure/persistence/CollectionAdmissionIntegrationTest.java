@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -97,6 +98,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.annotation.DirtiesContext;
@@ -410,19 +412,21 @@ class CollectionAdmissionIntegrationTest {
       CollectionPhaseEnum phase,
       long ordinal,
       Instant observedAt) {
+    recordPhase(cycleId, scope, stage, phase, ordinal, observedAt, CollectionOutcomeEnum.SUCCESS);
+  }
+
+  private void recordPhase(
+      UUID cycleId,
+      UUID scope,
+      CollectionStageEnum stage,
+      CollectionPhaseEnum phase,
+      long ordinal,
+      Instant observedAt,
+      CollectionOutcomeEnum outcome) {
     results.record(
         cycleId,
         new RecordCollectionResult(
-            scope,
-            stage,
-            phase,
-            ordinal,
-            observedAt,
-            CollectionOutcomeEnum.SUCCESS,
-            null,
-            null,
-            null,
-            null));
+            scope, stage, phase, ordinal, observedAt, outcome, null, null, null, null));
   }
 
   private record MixedFfvb(
@@ -487,7 +491,177 @@ class CollectionAdmissionIntegrationTest {
         CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, thirdTick.plusSeconds(2));
     results.complete(CYCLE, thirdTick.plusSeconds(3));
     assertThat(activeFfvbCycles(STARTUP)).isEmpty();
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(thirdTick.plusSeconds(3)));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"SUCCESS,FAILED,false", "PARTIAL,SUCCESS,false", "SUCCESS,SUCCESS,true"})
+  @DisplayName(
+      "Current follow-up evidence and the primary's whole-control success stay independent")
+  void keepsPrimaryCompletionEvidence(
+      CollectionOutcomeEnum primaryOutcome,
+      CollectionOutcomeEnum followUpOutcome,
+      boolean interrupted) {
+    Instant previousSuccess = NOW.minusSeconds(1);
+    sql.update(
+        "UPDATE collection_control SET last_success_at = ? WHERE id = ?",
+        Timestamp.from(previousSuccess),
+        CONTROL);
+    MixedFfvb mixed = mixedFfvb();
+    Instant primaryObserved = NOW.plusSeconds(2);
+    recordPhase(
+        CYCLE,
+        mixed.fast(),
+        CollectionStageEnum.CALENDAR,
+        CollectionPhaseEnum.INTEGRATION,
+        3,
+        primaryObserved,
+        primaryOutcome);
+    UUID followUp = UUID.randomUUID();
+    Admission admitted = admitFfvb(followUp);
+    Instant followUpObserved = NOW.plusSeconds(301);
+    recordPhase(
+        followUp,
+        mixed.fast(),
+        CollectionStageEnum.CALENDAR,
+        CollectionPhaseEnum.ACQUISITION,
+        1,
+        followUpObserved,
+        followUpOutcome);
+    if (followUpOutcome == CollectionOutcomeEnum.SUCCESS) {
+      recordPhase(
+          followUp,
+          mixed.fast(),
+          CollectionStageEnum.CALENDAR,
+          CollectionPhaseEnum.INTEGRATION,
+          1,
+          followUpObserved);
+    }
+    recordObserved(
+        followUp, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 1, followUpObserved);
+    results.complete(followUp, followUpObserved.plusSeconds(1));
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(previousSuccess));
+
+    recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 4, followUpObserved);
+    Instant primaryEndedAt = followUpObserved.plusSeconds(2);
+    if (interrupted) {
+      interruption.interrupt(
+          CYCLE, STARTUP, primaryEndedAt, CollectionInterruptionReasonEnum.EXECUTION_FAILED);
+    } else {
+      assertThat(results.complete(CYCLE, primaryEndedAt).completedAt()).isEqualTo(primaryEndedAt);
+      assertThat(results.complete(CYCLE, primaryEndedAt).completedAt()).isEqualTo(primaryEndedAt);
+    }
+
+    assertThat(configuration.control(collectionOperator(), CONTROL).control().lastSuccessAt())
+        .isEqualTo(
+            !interrupted && primaryOutcome == CollectionOutcomeEnum.SUCCESS
+                ? primaryEndedAt
+                : previousSuccess);
+    assertThat(
+            store.result(
+                CONTROL,
+                mixed.fast(),
+                CollectionStageEnum.CALENDAR,
+                CollectionPhaseEnum.ACQUISITION))
+        .hasValueSatisfying(
+            current -> {
+              assertThat(current.outcome()).isEqualTo(followUpOutcome);
+              assertThat(current.observedAt()).isEqualTo(followUpObserved);
+              assertThat(current.cycleOrder()).isEqualTo(admitted.cycle().cycleOrder());
+              assertThat(current.lastSuccessAt())
+                  .isEqualTo(
+                      followUpOutcome == CollectionOutcomeEnum.SUCCESS
+                          ? followUpObserved
+                          : NOW.plusSeconds(1));
+            });
+  }
+
+  @ParameterizedTest
+  @CsvSource({"SUCCESS,PARTIAL", "PARTIAL,SUCCESS"})
+  @DisplayName(
+      "An older passage can finish with late evidence without replacing the current result")
+  void keepsLatePrimaryCompletionEvidence(
+      CollectionOutcomeEnum latestPrimaryOutcome, CollectionOutcomeEnum otherOutcome)
+      throws Exception {
+    MixedFfvb mixed = mixedFfvb(false);
+    Instant primaryObserved = NOW.plusSeconds(1);
+    CollectionStageEnum calendar = CollectionStageEnum.CALENDAR;
+    CollectionPhaseEnum acquisition = CollectionPhaseEnum.ACQUISITION;
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, primaryObserved);
+    // An ambiguous acquisition-evidence response does not prevent integration.
+    recordPhase(CYCLE, mixed.fast(), calendar, CollectionPhaseEnum.INTEGRATION, 3, primaryObserved);
+    recordObserved(CYCLE, mixed.fastSibling(), calendar, 2, primaryObserved);
+
+    UUID followUp = UUID.randomUUID();
+    assertThat(admitFfvb(followUp).created()).isTrue();
+    assertThat(targets(followUp))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
+    Instant followUpObserved = NOW.plusSeconds(301);
+    recordObserved(followUp, mixed.fast(), calendar, 1, followUpObserved);
+    recordObserved(followUp, mixed.fastSibling(), calendar, 1, followUpObserved);
+    results.complete(followUp, followUpObserved.plusSeconds(1));
     assertThat(lastWholePassSuccess()).isNull();
+    var current = store.result(CONTROL, mixed.fast(), calendar, acquisition);
+    assertThat(current).isPresent();
+
+    postPrimaryAcquisition(mixed.fast(), 2, primaryObserved, otherOutcome)
+        .andExpect(status().isOk());
+    postPrimaryAcquisition(mixed.fast(), 3, primaryObserved, latestPrimaryOutcome)
+        .andExpect(status().isOk());
+    postPrimaryAcquisition(mixed.fast(), 2, primaryObserved, otherOutcome)
+        .andExpect(status().isOk());
+    postPrimaryAcquisition(mixed.fast(), 3, primaryObserved, otherOutcome)
+        .andExpect(status().isOk());
+    assertThatThrownBy(
+            () ->
+                results.record(
+                    CYCLE,
+                    new RecordCollectionResult(
+                        mixed.fast(),
+                        calendar,
+                        acquisition,
+                        4,
+                        primaryObserved,
+                        otherOutcome,
+                        null,
+                        null,
+                        null,
+                        null,
+                        primaryObserved)))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(store.result(CONTROL, mixed.fast(), calendar, acquisition)).isEqualTo(current);
+
+    recordObserved(CYCLE, mixed.routine(), calendar, 4, followUpObserved);
+    Instant primaryEndedAt = followUpObserved.plusSeconds(2);
+    results.complete(CYCLE, primaryEndedAt);
+    postPrimaryAcquisition(mixed.fast(), 4, primaryObserved, otherOutcome)
+        .andExpect(status().isConflict());
+    assertThat(results.complete(CYCLE, primaryEndedAt).completedAt()).isEqualTo(primaryEndedAt);
+    assertThat(lastWholePassSuccess())
+        .isEqualTo(
+            latestPrimaryOutcome == CollectionOutcomeEnum.SUCCESS
+                ? Timestamp.from(primaryEndedAt)
+                : null);
+    assertThat(store.result(CONTROL, mixed.fast(), calendar, acquisition)).isEqualTo(current);
+  }
+
+  private ResultActions postPrimaryAcquisition(
+      UUID scopeId, long ordinal, Instant observedAt, CollectionOutcomeEnum outcome)
+      throws Exception {
+    return mvc.perform(
+        post("/ingestion/collection-cycles/{id}/results", CYCLE)
+            .with(
+                jwt()
+                    .jwt(token -> token.claim("azp", "collector-test"))
+                    .authorities(new SimpleGrantedAuthority("SCOPE_sporting:ingest")))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"scopeId":"%s","stage":"calendar","phase":"acquisition","readOrdinal":%d,
+                 "observedAt":"%s","outcome":"%s"}
+                """
+                    .formatted(scopeId, ordinal, observedAt, outcome.getValue())));
   }
 
   @Test

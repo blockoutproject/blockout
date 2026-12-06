@@ -73,6 +73,14 @@ For A54, start with a controlled LNV detail or FFVB calendar export publishing a
 
 Use backend admission with a controlled clock for the normal and post-release boundaries, an already-due read, repeat partial results, contradictory points, correction, a special result, missing FFVB capability, confirmed match withdrawal and collector replacement. Check that the ordinary publication schedules remain available after the supplemental opportunity ends. The clock measures the accepted observation and the controlled supplier's explicit change, without inferring supplier publication time.
 
+### Whole-control success during overlapping passages
+
+For A56, run `CollectionAdmissionIntegrationTest`, `CollectionResultIntegrationTest` and `CollectionInterruptionIntegrationTest` on disposable PostgreSQL. Complete a primary after a fast follow-up replaces some of its current results with successful or failed outcomes. Verify Suivi advances to the primary completion time and Bilan retains the newer observation and its own useful success. Repeat with a partial or interrupted primary. Check that completing the smaller follow-up cannot change the whole-control timestamp. Exercise LNV conditional standings with no evidence, one phase and both phases. Repeat the exact primary completion and check the same terminal date. Use the [ordered uncertainty cases](#ordered-uncertainty-cases) for a lost acknowledgement at the transport boundary.
+
+To exercise delayed evidence, accept primary integration while its acquisition request is outstanding. Admit a due follow-up and accept its own acquisition and integration. Deliver the primary acquisition through the ingestion endpoint at a higher ordinal, then repeat older and equal ordinals with a different outcome. Check that the highest ordinal determines the primary's whole-control success and Bilan retains the follow-up outcome. Deliver another result after primary completion and confirm the conflict leaves both Bilan and the verdict intact.
+
+Apply the combined additive migrations to a database already migrated to the deployed revision. Confirm that existing checksums, current results and whole-control dates survive. Repeat the migration and confirm it applies zero changes. Resume collection with the matching backend and a fresh collector incarnation.
+
 ### Shared publication decoding
 
 Compare controlled 8- and 24-group selections with the same bodies, target order and clock. Run the admitted passage and count actual HTTP requests, additional attempts, distinct successful decoded bodies, HTML parser calls and full CSV traversals independently. Compare contextual facts, partial evidence, order and observation times. Include a transient response that triggers a native retry and a refused FFVB export that leaves usable standings. Put a CSV-wide anomaly and a malformed row for one group in the same export to verify their different scopes.
