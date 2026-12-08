@@ -182,7 +182,7 @@ F14 owns protected legacy logo continuity. Verified legacy objects remain read-o
 
 ## Hosted packaging and delivery
 
-The [release workflow](../../.github/workflows/release.yml) builds the server images from a verified commit and promotes the recorded digests. Validation from `main` and a tagged release share the protected GitHub `preproduction` environment. GitHub environment settings hold approvals and target configuration. In preproduction, wait for the dedicated Liquibase deployment, then deploy the native backend, check HTTPS readiness and deploy the native collector. A tagged release publishes its notes after a maintainer confirms the verified production rollout.
+The [maintainer guide](../../MAINTAINING.md) describes the two manual delivery entries. [Validate in preproduction](../../.github/workflows/validate-preproduction.yml) accepts `main` and protected `release/X.Y` branches. [Release a signed tag](../../.github/workflows/release.yml) accepts a signed version tag. Both build the server images from a verified commit and qualify the recorded digests in the protected GitHub `preproduction` environment. GitHub environment settings hold approvals and target configuration. In preproduction, wait for the dedicated Liquibase deployment, then deploy the native backend, check HTTPS readiness and deploy the native collector. A tagged release publishes its notes after a maintainer confirms the verified production rollout.
 
 Maintainers keep hosted configuration, release, recovery and backup procedures in the private operations guide. [F14](../014-v1-v2-transition/plan.md#cutover-and-recovery) owns the cutover criteria.
 
