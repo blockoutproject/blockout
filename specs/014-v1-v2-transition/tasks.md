@@ -18,7 +18,7 @@ Reuse exact-build observations only within the [demonstrated qualification bound
 
 - `[P]` denotes separate files with no unfinished dependency between those tasks, after stated prerequisites.
 - `[USn]` follows the owning specification; setup/foundation/polish have no story label.
-- Checked tasks record acceptance of the application scope. Follow the [migration roadmap](https://github.com/blockoutproject/blockout/issues/77) for exact-build, provider, store and cutover checks for the rebuilt project.
+- Checked tasks record acceptance of the application scope. Maintainers record hosted checks and store availability in the operating guide.
 
 ## Path Conventions
 

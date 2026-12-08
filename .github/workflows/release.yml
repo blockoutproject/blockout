@@ -44,6 +44,18 @@ jobs:
           gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission |
             grep -Fxq admin || { echo "::error::A repository administrator must start or rerun the release."; exit 1; }
 
+      - name: Require a release tag or an explicit rehearsal from main
+        env:
+          REHEARSE: ${{ inputs.rehearse_preproduction }}
+        run: |
+          case "$GITHUB_REF:$REHEARSE" in
+            refs/heads/main:true|refs/tags/*:false) ;;
+            *)
+              echo '::error::Select a release tag or enable rehearse_preproduction on main.'
+              exit 1
+              ;;
+          esac
+
       - name: Check out the selected revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,7 +113,6 @@ jobs:
           fi
 
       - name: Check deployment approvals
-        if: github.ref_type == 'tag' || (github.ref == 'refs/heads/main' && inputs.rehearse_preproduction)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

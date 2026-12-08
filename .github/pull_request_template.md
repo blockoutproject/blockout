@@ -1,5 +1,3 @@
-<!-- See https://github.com/blockoutproject/blockout-next/blob/main/CONTRIBUTING.md for the workflow. -->
-
 ## Summary
 
 <!-- Describe what changed and why. -->

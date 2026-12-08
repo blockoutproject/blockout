@@ -13,7 +13,7 @@
 ## Git delivery
 
 - Use the [contribution language](CONTRIBUTING.md#contribution-language) on GitHub.
-- Follow the [pull request](CONTRIBUTING.md#pull-requests) and [maintenance branch](CONTRIBUTING.md#production-hotfixes) workflows in the contribution guide.
+- Follow the [pull request](CONTRIBUTING.md#pull-requests) and [maintenance branch](CONTRIBUTING.md#maintenance-fixes) workflows in the contribution guide.
 
 ## Verification
 

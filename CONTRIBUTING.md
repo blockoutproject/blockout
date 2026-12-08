@@ -16,15 +16,15 @@ For a visual change, describe the affected user journeys so maintainers can coor
 
 ## Pull requests
 
-1. Start a short-lived, lowercase branch from `main`, such as `feat/import-retry` or `fix/collector-timeout`. If you lack write access, [fork the repository](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo) and create the branch in your copy.
+1. Start a short-lived, lowercase branch from `main`, such as `feat/import-retry` or `chore/update-ci`. If you lack write access, [fork the repository](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo) and create the branch in your copy.
 2. Keep the change focused, [sign your commits](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits) and run the [checks that apply](README.md#verification).
 3. Open a pull request to `main`. Link the issue if there is one, and record what you checked and any limits. Use a draft if the change is still in progress.
 
-Write the PR title as `type: short English description` with a lowercase type. For example, use `feat: add saved filters`, `fix: retry collector startup`, `docs: clarify local setup`, or `chore: update dependencies`.
+Write a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) PR title in English. Use titles such as `feat: add saved filters`, `fix: retry collector startup`, `docs: clarify local setup`, or `chore(deps): update dependencies`.
 
 The PR title becomes a release note. During review, maintainers can label the PR `enhancement`, `bug`, `documentation`, or `dependencies` to group it in the notes.
 
-GitHub requires the branch to be up to date, the `verify` check to pass and review conversations to be resolved before merge. A maintainer may need to approve the first CI run from your fork.
+CI checks the branch name and the PR title. Dependabot uses GitHub's generated branch names. GitHub requires the branch to be up to date, the `verify` check to pass and review conversations to be resolved before merge. A maintainer may need to approve the first CI run from your fork.
 
 ## Maintenance fixes
 

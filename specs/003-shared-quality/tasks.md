@@ -185,7 +185,7 @@ The existing application tasks own this proof: T015/T016 verify schema validatio
 - [x] T255 [US5] Define image reference columns in `apps/backend/src/main/resources/db/changelog/accounts.xml` and `apps/backend/src/main/resources/db/changelog/sporting.xml`. Preserve the photo association constraint in `accounts.xml`. Verify fresh disposable PostgreSQL creation through the existing Liquibase entry point and the backend’s Hibernate schema validation.
 - [x] T256 [US5] Qualify [application images](quickstart.md#preproduction-application-images) with test fixtures. Verify current access, replacement, cleanup and legacy read-only continuity.
 
-- [x] T260 [US5] Consolidate the initial domain schema for [#68](https://github.com/blockoutproject/blockout/issues/68). Qualify a fresh PostgreSQL 18.6 baseline against the verified archive, production and prepared preproduction data-only imports, and a controlled Liquibase failure and retry. Record the [restore procedure](quickstart.md#restore-into-the-new-baseline).
+- [x] T260 [US5] Consolidate the initial domain schema. Qualify the baseline on disposable PostgreSQL, including data restoration and retry after a controlled Liquibase failure. Record the [restore rehearsal](quickstart.md#restore-into-the-new-baseline).
 
 ---
 

@@ -76,7 +76,7 @@ Record the build, platform, accessibility setting and observed result for each a
 
 ## Native build candidates
 
-Use the matching native variant for the changed platform behavior. Publication and hosted qualification are owned by maintainers.
+Use the native variant that exercises the changed behavior. Maintainers record exact signed candidates and hosted checks privately.
 
 ## Data and schema
 
@@ -84,7 +84,7 @@ Use disposable PostgreSQL and the existing [schema and startup verification](pla
 
 ### Restore into the new baseline
 
-Qualify the current Liquibase baseline on an empty test database. Compare the resulting schema to the reference, verify data and sequence preservation and check recovery from a failed migration. Hosted backups, imports and cutovers follow the private operations guide.
+Qualify the current Liquibase baseline on an empty test database. Check schema compatibility, data and sequence preservation, and recovery from a failed migration.
 
 ### Local image testing
 
@@ -97,14 +97,6 @@ Maintainers record the deployed revision, readiness and any evidence that requir
 ### Preproduction application images
 
 Qualify the owning image flow in an authorized environment with test fixtures. Check access and retention before and after the change.
-
-### Current sporting truth
-
-Exercise a supplier failure after accepted data. Confirm that authorized results remain available and an ordinary retry can recover.
-
-### Ordinary owner recovery
-
-Use a controlled failure to check safe retry, current authorization and protection against duplicate effects.
 
 ## Application diagnostics and health
 
