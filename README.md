@@ -69,10 +69,6 @@ git diff --check
 
 `verify` checks formatting, OpenAPI sources and generated consumers, and runs application checks. Keep Docker running for integration tests, which start their own containers. For a focused check, use `npm run format:check`, `npm run lint:contracts`, or an application target such as `npx nx run backend:test`. The [CI workflow](.github/workflows/ci.yml) runs the required GitHub check.
 
-### Collector-to-sporting qualification
-
-See the [F02 opt-in integration suite](specs/002-sporting-data/quickstart.md#collector-to-sporting-boundary) for the packaged backend, controlled collector peers and disposable database.
-
 ### Code readability
 
 Use the configured formatters and linters. Keep documentation with the code it explains. Use a plain hyphen in project-authored labels, comments and test names, and preserve provider punctuation.
@@ -82,8 +78,6 @@ In mobile source, use relative imports within a feature or shared module and `@/
 ## Specifications
 
 Start with the relevant specification, then use its plan, contracts and quickstart for implementation and verification. See the [source layout](specs/003-shared-quality/plan.md#source-code-repository-root) and [constitution](.specify/memory/constitution.md) for shared context.
-
-For the rebuild, checked specification tasks record acceptance of the application scope. This repository starts from the [verified source snapshot](https://github.com/blockoutproject/blockout/commit/70fa6ba38beefb1b6d363964ddfb3814fe3b390f). Follow the [migration roadmap](https://github.com/blockoutproject/blockout/issues/77) for deployment, exact-build and store checks.
 
 | Scope | Owning specification                                                                                 |
 | ----- | ---------------------------------------------------------------------------------------------------- |

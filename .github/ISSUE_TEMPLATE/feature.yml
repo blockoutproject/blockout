@@ -6,7 +6,7 @@ body:
     id: outcome
     attributes:
       label: Outcome
-      description: Describe the intended behavior. Link the relevant specification if one exists.
+      description: Describe the intended behavior and any affected user journeys. Link the relevant specification if one exists.
     validations:
       required: true
   - type: textarea

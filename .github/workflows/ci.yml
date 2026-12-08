@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches: [main, "release/*"]
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main, "release/*"]
 
@@ -23,12 +24,33 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require an integration or release branch
+      - name: Check contribution conventions
         env:
           TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+          SOURCE_BRANCH: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           release_branch='^release/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          [[ "$TARGET_BRANCH" == main || "$TARGET_BRANCH" =~ $release_branch ]]
+          [[ "$TARGET_BRANCH" == main || "$TARGET_BRANCH" =~ $release_branch ]] || {
+            echo '::error::Use main or release/X.Y as the target branch.'
+            exit 1
+          }
+
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            types='feat|fix|docs|chore|refactor|test|ci|build|perf|style|revert'
+            source_branch="^($types)/[a-z0-9]+(-[a-z0-9]+)*$"
+            title="^($types)(\([a-z0-9]+([./_-][a-z0-9]+)*\))?!?: [^[:space:]].*$"
+
+            if [[ "$PR_AUTHOR" != 'dependabot[bot]' && ! "$SOURCE_BRANCH" =~ $source_branch ]]; then
+              echo '::error::Use a lowercase branch name such as feat/import-retry or chore/update-ci.'
+              exit 1
+            fi
+            [[ "$PR_TITLE" =~ $title ]] || {
+              echo '::error::Use a pull request title such as feat: retry interrupted imports.'
+              exit 1
+            }
+          fi
 
       - name: Check out the exact revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,6 +74,7 @@ jobs:
 
   pull_request_checks:
     name: Review dependencies and API changes
+    needs: quality
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
