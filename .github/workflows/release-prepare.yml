@@ -1,0 +1,233 @@
+name: Verify release source and build images
+
+on:
+  workflow_call:
+    inputs:
+      official_release:
+        type: boolean
+        default: false
+      previous_production_tag:
+        type: string
+    outputs:
+      commit:
+        value: ${{ jobs.verify.outputs.commit }}
+      manifest:
+        value: ${{ jobs.build.outputs.manifest }}
+    secrets:
+      GHCR_PUBLISHER_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  verify:
+    name: Verify the source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      commit: ${{ steps.ci.outputs.commit }}
+    steps:
+      - name: Require a repository administrator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission |
+            grep -Fxq admin || { echo "::error::A repository administrator must start or rerun the release."; exit 1; }
+
+      - name: Check the selected ref
+        env:
+          OFFICIAL_RELEASE: ${{ inputs.official_release }}
+        run: |
+          if [[ "$OFFICIAL_RELEASE" == true ]]; then
+            [[ "$GITHUB_REF_TYPE" == tag ]] || {
+              echo '::error::Select a signed vX.Y.Z tag in Run workflow.'
+              exit 1
+            }
+          else
+            release_branch='^refs/heads/release/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+            [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" =~ $release_branch ]] || {
+              echo '::error::Select main or release/X.Y to validate in preproduction.'
+              exit 1
+            }
+          fi
+
+      - name: Check out the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a passing integration run for this commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          run=$(gh run list --workflow ci.yml --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          test -n "$run" || { echo "::error::No successful CI push run for $commit."; exit 1; }
+          gh run view "$run" --json jobs | jq -e 'any(.jobs[]; .name == "verify" and .conclusion == "success")' >/dev/null
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          printf 'Commit `%s` passed [integration CI](%s/%s/actions/runs/%s).\n' \
+            "$commit" "$GITHUB_SERVER_URL" "$GH_REPO" "$run" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the signed release tag
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.ci.outputs.commit }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && "$GITHUB_REF_NAME" != v0.0.0 ]] || {
+            echo "::error::Use a signed, nonzero vX.Y.Z tag."
+            exit 1
+          }
+          annotation=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" | jq -er '.object | select(.type == "tag").sha')
+          gh api "repos/$GH_REPO/git/tags/$annotation" |
+            jq -e --arg tag "$GITHUB_REF_NAME" --arg commit "$COMMIT" \
+              '.verification.verified and .tag == $tag and .object.type == "commit" and .object.sha == $commit' >/dev/null || {
+            echo "::error::GitHub could not verify the tag signature for $COMMIT."
+            exit 1
+          }
+
+      - name: Check the base tag for release notes
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ inputs.previous_production_tag }}
+          COMMIT: ${{ steps.ci.outputs.commit }}
+        run: |
+          if [[ "$PREVIOUS" == initial ]]; then
+            test "$(gh release list --exclude-drafts --limit 1 --json tagName --jq length)" = 0 || {
+              echo "::error::A release already exists. Supply the tag last verified in production."
+              exit 1
+            }
+          else
+            git check-ref-format "refs/tags/$PREVIOUS" &&
+              test "$(git rev-parse "refs/tags/$PREVIOUS^{commit}")" != "$COMMIT" &&
+              git merge-base --is-ancestor "refs/tags/$PREVIOUS^{commit}" "$COMMIT" || {
+                echo "::error::Supply the production tag on an earlier commit, or initial for the first release."
+                exit 1
+              }
+          fi
+          printf 'Production base for release notes: `%s`\n' "$PREVIOUS" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check deployment approvals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          targets=(preproduction)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then targets+=(production); fi
+          for target in "${targets[@]}"; do
+            gh api "repos/$GH_REPO/environments/$target" |
+              jq -e 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length > 0))' >/dev/null || {
+                echo "::error::Configure required reviewers for $target."
+                exit 1
+              }
+          done
+
+  build:
+    name: Publish the three images to GHCR
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: ghcr-publication
+      deployment: false
+    outputs:
+      manifest: ${{ steps.manifest.outputs.artifact-id }}
+    env:
+      IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/blockout-app
+      IMAGE_TAG: build-${{ github.run_id }}-${{ github.run_attempt }}
+      RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'preproduction' }}
+      IMAGE_LABELS: |
+        org.opencontainers.image.revision=${{ needs.verify.outputs.commit }}
+        org.opencontainers.image.version=${{ github.ref_type == 'tag' && github.ref_name || 'preproduction' }}
+    steps:
+      - name: Require a repository administrator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
+
+      - name: Check out the verified commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
+
+      - name: Sign in with the GHCR publishing identity
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ vars.GHCR_PUBLISHER_USERNAME }}
+          password: ${{ secrets.GHCR_PUBLISHER_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and push the backend
+        id: backend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-backend:${{ env.IMAGE_TAG }}
+          labels: ${{ env.IMAGE_LABELS }}
+
+      - name: Build and push the collector
+        id: collector
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/collector/Dockerfile
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-collector:${{ env.IMAGE_TAG }}
+          labels: ${{ env.IMAGE_LABELS }}
+
+      - name: Build and push the Liquibase migrator
+        id: migrations
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          target: migrations
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-backend-migrations:${{ env.IMAGE_TAG }}
+          labels: ${{ env.IMAGE_LABELS }}
+
+      - name: Record the commit and image digests
+        env:
+          COMMIT: ${{ needs.verify.outputs.commit }}
+          BACKEND: ${{ steps.backend.outputs.digest }}
+          COLLECTOR: ${{ steps.collector.outputs.digest }}
+          MIGRATIONS: ${{ steps.migrations.outputs.digest }}
+        run: |
+          jq -n --arg tag "$RELEASE_VERSION" --arg commit "$COMMIT" \
+            --arg backend "$IMAGE_PREFIX-backend@$BACKEND" \
+            --arg collector "$IMAGE_PREFIX-collector@$COLLECTOR" \
+            --arg migrations "$IMAGE_PREFIX-backend-migrations@$MIGRATIONS" \
+            '{tag: $tag, commit: $commit, images: {backend: $backend, collector: $collector, migrations: $migrations}}' > release.json
+          jq -e '.images | all(.[]; test("@sha256:[0-9a-f]{64}$"))' release.json >/dev/null
+
+      - name: Save the manifest for promotion
+        id: manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-manifest-${{ github.run_attempt }}
+          path: release.json
+          if-no-files-found: error

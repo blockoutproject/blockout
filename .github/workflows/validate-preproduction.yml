@@ -1,0 +1,30 @@
+name: Validate in preproduction
+run-name: Validate ${{ github.ref_name }} in preproduction
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  queue: max
+
+jobs:
+  prepare:
+    uses: ./.github/workflows/release-prepare.yml
+    permissions:
+      actions: read
+      contents: read
+    secrets:
+      GHCR_PUBLISHER_TOKEN: ${{ secrets.GHCR_PUBLISHER_TOKEN }}
+
+  preproduction:
+    needs: prepare
+    uses: ./.github/workflows/release-preproduction.yml
+    with:
+      commit: ${{ needs.prepare.outputs.commit }}
+      manifest: ${{ needs.prepare.outputs.manifest }}
+    secrets:
+      DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}

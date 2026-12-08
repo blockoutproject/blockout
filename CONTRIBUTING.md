@@ -1,33 +1,19 @@
 # Contributing to Blockout
 
-The [source terms](LICENSE.md) describe what you can do with the code and the terms that apply to accepted contributions.
+Blockout uses pull requests (PRs) to review changes before they enter the `main` branch. Read the [source terms](LICENSE.md) and use English for issues, PRs, reviews and commit messages.
 
-## Contribution language
+## Before you start
 
-Use English for GitHub issue and pull request titles and descriptions, comments, reviews, commit messages, and release notes.
+Search [existing issues](https://github.com/blockoutproject/blockout/issues). For a new bug or proposal, choose an [issue form](https://github.com/blockoutproject/blockout/issues/new/choose). Use synthetic examples or non-sensitive public data. Keep credentials, personal data, private diagnostics and raw provider payloads out of GitHub. [Report security vulnerabilities privately](SECURITY.md).
 
-## Issues
+For a change to how the app behaves, agree on the outcome in the issue first. Follow the [Spec Kit workflow](.specify/memory/constitution.md#spec-kit-integration) and update the [owning specification](README.md#specifications). For a visual change, describe the screens or journeys affected so maintainers can coordinate design review.
 
-Search [existing issues](https://github.com/blockoutproject/blockout/issues) before choosing an [issue form](https://github.com/blockoutproject/blockout/issues/new/choose). Use synthetic examples or non-sensitive public data. Keep personal data, credentials, private diagnostics and raw provider payloads out of public issues and pull requests. Report security vulnerabilities [privately](SECURITY.md).
+## Open your first pull request
 
-For a change to intended behavior, agree on the outcome in the issue before implementing it. Follow the [Spec Kit workflow](.specify/memory/constitution.md#spec-kit-integration) and update the [owning specification](README.md#specifications) and affected artifacts.
+1. **Start from `main`.** If you have write access, create a branch in this repository. Otherwise, click **Fork** on GitHub and work in your copy. If you already have a fork, use **Sync fork** before starting. Clone the repository you will push to. Use a short branch name in the form `type/lowercase-kebab-case`, such as `fix/retry-import` or `docs/local-setup`.
+2. **Make and check the change.** Follow the [local setup](README.md#local-development), keep the change focused, and run the [relevant checks](README.md#verification). [Set up commit signing](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits) and sign your commits with `git commit -S`. Push the branch to the repository where you created it.
+3. **Open the PR.** In Blockout, select **Pull requests → New pull request**. Set **base** to Blockout's `main` and **compare** to your branch. If you used a fork, click **compare across forks** and select your fork as the head repository. Use the title format `type: subject`, for example `fix: retry interrupted imports` or `docs: clarify local setup`. Explain what changed, link the issue, and list the checks you ran and any limits. Choose **Create draft pull request** if you're still working. Select **Ready for review** when the change is ready.
+4. **Follow the checks and review.** Under **Checks**, look for `verify`. If it fails, open the failed job and push a correction to the same branch. The PR updates automatically. A maintainer may need to approve the first CI run from a fork. Keep the branch up to date if GitHub asks, respond to review comments and resolve conversations once addressed.
+5. **Wait for the merge.** Once `verify` passes on the current revision and review is complete, a maintainer merges it into `main` with **Create a merge commit**. GitHub runs CI again on the merged commit. The PR title can appear in the release notes, so make it clear on its own.
 
-For a visual change, describe the affected user journeys so maintainers can coordinate design review.
-
-## Pull requests
-
-1. Start a short-lived branch from `main` and use `type/lowercase-kebab-case`, such as `feat/import-retry` or `chore/update-ci`. If you lack write access, [fork the repository](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo) and create the branch in your copy.
-2. Keep the change focused, [sign your commits](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits) and run the [checks that apply](README.md#verification).
-3. Open a pull request to `main`. Link the issue if there is one, and record what you checked and any limits. Use a draft if the change is still in progress.
-
-Write a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) PR title in English. Use titles such as `feat: add saved filters`, `fix: retry collector startup`, `docs: clarify local setup`, or `chore(deps): update dependencies`.
-
-The PR title becomes a release note. During review, maintainers can label the PR `enhancement`, `bug`, `documentation`, or `dependencies` to group it in the notes.
-
-CI checks the branch name and the PR title. Dependabot uses GitHub's generated branch names. GitHub requires the branch to be up to date, the `verify` check to pass and review conversations to be resolved before merge. A maintainer may need to approve the first CI run from your fork.
-
-## Maintenance fixes
-
-When a project administrator directs a fix to a maintained version, start from its `release/<major>.<minor>` branch and open the PR against that branch. If the fix also applies to `main`, open a linked PR with the corresponding change.
-
-Project administrators manage release branches, version tags, publication and deployment.
+Maintainers use the [release and hotfix guide](MAINTAINING.md) to qualify, publish and repair a release.

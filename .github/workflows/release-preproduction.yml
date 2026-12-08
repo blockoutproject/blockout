@@ -1,0 +1,136 @@
+name: Deploy verified images to preproduction
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: true
+      manifest:
+        type: string
+        required: true
+    secrets:
+      DOKPLOY_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  preproduction:
+    name: Deploy to preproduction
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: preproduction
+    env:
+      DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
+      DOKPLOY_ENVIRONMENT_ID: ${{ vars.DOKPLOY_ENVIRONMENT_ID }}
+      MIGRATIONS_ID: ${{ vars.DOKPLOY_MIGRATIONS_ID }}
+      BACKEND_ID: ${{ vars.DOKPLOY_BACKEND_ID }}
+      COLLECTOR_ID: ${{ vars.DOKPLOY_COLLECTOR_ID }}
+      IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/blockout-app
+    steps:
+      - name: Check out the verified commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      - name: Download the exact build manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.manifest }}
+
+      - name: Require a repository administrator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
+
+      - name: Verify the release manifest
+        id: manifest
+        env:
+          COMMIT: ${{ inputs.commit }}
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'preproduction' }}
+        run: |
+          [[ -n "$MIGRATIONS_ID" && -n "$BACKEND_ID" && -n "$COLLECTOR_ID" &&
+            "$MIGRATIONS_ID" != "$BACKEND_ID" && "$MIGRATIONS_ID" != "$COLLECTOR_ID" && "$BACKEND_ID" != "$COLLECTOR_ID" ]] || {
+            echo '::error::Configure three distinct Dokploy resources for preproduction.'
+            exit 1
+          }
+          jq -e --arg commit "$COMMIT" --arg tag "$VERSION" '.commit == $commit and .tag == $tag' release.json >/dev/null
+          for component in migrations backend collector; do
+            suffix=$component
+            if [[ "$component" == migrations ]]; then suffix=backend-migrations; fi
+            image=$(jq -er --arg key "$component" '.images[$key]' release.json)
+            [[ "$image" == "$IMAGE_PREFIX-$suffix"@sha256:* && "${image##*@sha256:}" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s=%s\n' "$component" "$image" >> "$GITHUB_OUTPUT"
+          done
+          printf 'Commit `%s`\n\n' "$COMMIT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run Liquibase
+        env:
+          DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
+          IMAGE: ${{ steps.manifest.outputs.migrations }}
+        run: |
+          source .github/scripts/dokploy.sh
+          prepare_dokploy compose "$MIGRATIONS_ID" migrations
+          payload=$(jq -ce --arg image "$IMAGE" '
+            select(.sourceType == "raw" and .composeType == "docker-compose" and .createEnvFile and
+              .command == ("compose --env-file .env -p " + .appName + " -f docker-compose.yml run --rm -T --no-deps migrations"))
+            | (.env | split("\n")) as $lines
+            | select([$lines[] | select(startswith("MIGRATIONS_IMAGE="))] | length == 1)
+            | {composeId, createEnvFile, env: ($lines | map(if startswith("MIGRATIONS_IMAGE=") then "MIGRATIONS_IMAGE=" + $image else . end) | join("\n"))}
+          ' <<< "$DOKPLOY_TARGET")
+          dokploy compose.saveEnvironment --data-binary @- <<< "$payload" >/dev/null
+          unset DOKPLOY_TARGET
+          deploy_dokploy compose "$MIGRATIONS_ID" migrations "$IMAGE"
+
+      - name: Deploy the backend
+        env:
+          DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
+          IMAGE: ${{ steps.manifest.outputs.backend }}
+        run: |
+          source .github/scripts/dokploy.sh
+          prepare_dokploy application "$BACKEND_ID" backend
+          payload=$(jq -ce --arg image "$IMAGE" --arg package "$IMAGE_PREFIX-backend@sha256:" '
+            select(.sourceType == "docker" and (.dockerImage | startswith($package))) | {applicationId, dockerImage: $image}
+          ' <<< "$DOKPLOY_TARGET")
+          dokploy application.update --data-binary @- <<< "$payload" >/dev/null
+          unset DOKPLOY_TARGET
+          deploy_dokploy application "$BACKEND_ID" backend "$IMAGE"
+
+      - name: Verify backend HTTPS readiness
+        env:
+          BACKEND_URL: ${{ vars.DOKPLOY_BACKEND_URL }}
+        run: |
+          [[ "$BACKEND_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]
+          for attempt in {1..12}; do
+            if curl --silent --show-error --fail --max-time 8 "${BACKEND_URL%/}/health" |
+              jq -e '.status == "UP"' >/dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The preproduction backend did not become ready."
+          exit 1
+
+      - name: Deploy the collector
+        env:
+          DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
+          IMAGE: ${{ steps.manifest.outputs.collector }}
+        run: |
+          source .github/scripts/dokploy.sh
+          prepare_dokploy application "$COLLECTOR_ID" collector
+          payload=$(jq -ce --arg image "$IMAGE" --arg package "$IMAGE_PREFIX-collector@sha256:" '
+            select(.sourceType == "docker" and (.dockerImage | startswith($package))) | {applicationId, dockerImage: $image}
+          ' <<< "$DOKPLOY_TARGET")
+          dokploy application.update --data-binary @- <<< "$payload" >/dev/null
+          unset DOKPLOY_TARGET
+          deploy_dokploy application "$COLLECTOR_ID" collector "$IMAGE"
