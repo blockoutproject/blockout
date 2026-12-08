@@ -8,7 +8,7 @@ Follow French volleyball on iPhone and Android, from amateur leagues to professi
 
 This repository contains the mobile app, its HTTP backend and its data collector.
 
-[Contributing](CONTRIBUTING.md) · [Source terms](LICENSE.md) · [Security](SECURITY.md) · [Releases](https://github.com/blockoutproject/blockout-next/releases) · [HTTP contracts](specs/003-shared-quality/contracts/README.md)
+[Contributing](CONTRIBUTING.md) · [Source terms](LICENSE.md) · [Security](SECURITY.md) · [Releases](https://github.com/blockoutproject/blockout/releases) · [HTTP contracts](specs/003-shared-quality/contracts/README.md)
 
 ## Local development
 

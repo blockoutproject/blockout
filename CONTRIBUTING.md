@@ -8,7 +8,7 @@ Use English for GitHub issue and pull request titles and descriptions, comments,
 
 ## Issues
 
-Search [existing issues](https://github.com/blockoutproject/blockout-next/issues) before choosing an [issue form](https://github.com/blockoutproject/blockout-next/issues/new/choose). Use synthetic examples or non-sensitive public data. Keep personal data, credentials, private diagnostics and raw provider payloads out of public issues and pull requests. Report security vulnerabilities [privately](SECURITY.md).
+Search [existing issues](https://github.com/blockoutproject/blockout/issues) before choosing an [issue form](https://github.com/blockoutproject/blockout/issues/new/choose). Use synthetic examples or non-sensitive public data. Keep personal data, credentials, private diagnostics and raw provider payloads out of public issues and pull requests. Report security vulnerabilities [privately](SECURITY.md).
 
 For a change to intended behavior, agree on the outcome in the issue before implementing it. Follow the [Spec Kit workflow](.specify/memory/constitution.md#spec-kit-integration) and update the [owning specification](README.md#specifications) and affected artifacts.
 

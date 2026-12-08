@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Contributing guide
-    url: https://github.com/blockoutproject/blockout-next/blob/main/CONTRIBUTING.md
+    url: https://github.com/blockoutproject/blockout/blob/main/CONTRIBUTING.md
     about: Find out how to report an issue or open a pull request.
   - name: Report a security vulnerability
-    url: https://github.com/blockoutproject/blockout-next/blob/main/SECURITY.md
+    url: https://github.com/blockoutproject/blockout/blob/main/SECURITY.md
     about: Send vulnerability details privately.
