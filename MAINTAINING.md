@@ -1,6 +1,6 @@
 # Maintaining Blockout
 
-Use the [contribution guide](CONTRIBUTING.md) to review and merge changes. A merge puts code on `main`. A separate action qualifies or releases it.
+Repository administrators start and retry the workflows below. Organization administrators create release tags. The reviewers configured in GitHub approve deployments.
 
 ## Validate a candidate in preproduction
 
@@ -13,7 +13,7 @@ The workflow must exist on the selected branch. The GitHub `preproduction` envir
 ## Release a signed tag
 
 1. Once the candidate passes, create and push a signed, annotated tag such as `v2.1.0` on that exact commit. Use `git tag -s v2.1.0 <commit-sha>` and `git push origin refs/tags/v2.1.0`. Confirm which tag is actually running in production, including after a rollback. Use the private operations guide to check.
-2. Open **Actions → Release a signed tag → Run workflow**. Select the **new** tag and enter the **running production tag** as the base for the release notes. If the tag picker is unavailable, use GitHub CLI. Use `initial` only for the first published release in a repository.
+2. Open **Actions → Release a signed tag → Run workflow**. Select the **new** tag. For the release notes, enter the **running production tag**, which must point to an earlier commit in the new tag's history in this repository. If the tag picker is unavailable, use GitHub CLI. Use `initial` only for the first published release in a repository.
 
    ```sh
    gh workflow run release.yml --repo blockoutproject/blockout --ref v2.1.0 \
