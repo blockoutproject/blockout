@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <!-- Apply the consolidated V2 baseline only to an empty application schema.
+       Keep applied baseline changeSets immutable and append future migrations after these includes. -->
+  <include file="sporting.xml" relativeToChangelogFile="true"/>
+  <include file="collection.xml" relativeToChangelogFile="true"/>
+  <include file="accounts.xml" relativeToChangelogFile="true"/>
+  <include file="access.xml" relativeToChangelogFile="true"/>
+  <include file="contributions.xml" relativeToChangelogFile="true"/>
+  <include file="following.xml" relativeToChangelogFile="true"/>
+  <include file="notifications.xml" relativeToChangelogFile="true"/>
+</databaseChangeLog>

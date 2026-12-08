@@ -1,0 +1,201 @@
+package com.blockout.backend.sporting.application.service;
+
+import com.blockout.backend.collection.application.model.CollectionState.Source;
+import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.backend.sporting.application.model.AcquisitionReference;
+import com.blockout.backend.sporting.application.model.CatalogObservation;
+import com.blockout.backend.sporting.application.model.ClubAcquisitionReference;
+import com.blockout.backend.sporting.application.model.ClubLocalityView;
+import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
+import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
+import com.blockout.backend.sporting.application.model.SportingViews.SourceCatalogueEntries;
+import com.blockout.backend.sporting.application.model.SportingViews.TeamView;
+import com.blockout.backend.sporting.application.port.SportingStore;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Current retained sporting inputs for collection, including hidden identities and permitted
+ * localities.
+ */
+@Service
+@Transactional(readOnly = true)
+@RequiredArgsConstructor
+public class ReadSportingAcquisition {
+  private final SportingStore store;
+
+  /**
+   * Resolves an encounter's retained pool for acquisition scope checks.
+   *
+   * @param id stable encounter
+   * @return owning pool identity, or empty when the encounter is unknown
+   */
+  public Optional<UUID> matchPoolId(UUID id) {
+    return store.matchPoolId(id);
+  }
+
+  /**
+   * Reads a retained encounter for internal acquisition, including hidden or dateless identities.
+   *
+   * @param id stable encounter
+   * @return its current participant identities
+   */
+  public Optional<MatchView> match(UUID id) {
+    return store.match(id);
+  }
+
+  /**
+   * Reads a retained seasonal team for internal acquisition, including hidden identities.
+   *
+   * @param id seasonal team
+   * @return current identity/classification
+   */
+  public Optional<TeamView> team(UUID id) {
+    return store.team(id);
+  }
+
+  /**
+   * Reads a retained contextual pool for internal acquisition, including hidden identities.
+   *
+   * @param id contextual pool
+   * @return current accepted identity/classification
+   */
+  public Optional<PoolView> pool(UUID id) {
+    return store.pool(id);
+  }
+
+  /** Reads current accepted catalogue evidence without contacting the provider. */
+  public Map<UUID, CatalogObservation.Evidence> catalogEvidence(List<UUID> sourceIds) {
+    return store.catalogEvidence(sourceIds);
+  }
+
+  /**
+   * Resolves currently permitted organization localities in one batch.
+   *
+   * @param clubIds current organizations from a bounded target page
+   * @return permitted context by identity, omitting removed organizations
+   */
+  public Map<UUID, ClubLocalityView> clubLocalities(List<UUID> clubIds) {
+    return store.clubLocalities(clubIds);
+  }
+
+  /**
+   * Reads seasonless acquisition identities without personal locality.
+   *
+   * @param geocoding selects unresolved club-location candidates rather than club sheets
+   * @param afterId exclusive last visited club identity, or null for the first batch
+   * @return nonpersonal identities and normal-result metadata; permitted locality is read at target
+   *     service
+   */
+  public List<ClubAcquisitionReference> acquisitionClubs(boolean geocoding, UUID afterId) {
+    return store.acquisitionClubs(geocoding, afterId);
+  }
+
+  /**
+   * Reads qualified detail references in bounded owner pages.
+   *
+   * @param poolIds bounded set of eligible admitted pools
+   * @param now admission instant
+   * @param afterPoolId pool identity of the last visited match, or null to start
+   * @param afterMatchId last visited match identity within that pool, or null to start
+   * @return qualified LNV detail references
+   */
+  public List<AcquisitionReference> acquisitionDetails(
+      Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId) {
+    return store.acquisitionDetails(poolIds, now, afterPoolId, afterMatchId, null, null);
+  }
+
+  /** Limits a points-only pass to present matches with recent missing set points. */
+  public List<AcquisitionReference> acquisitionDetails(
+      Set<UUID> poolIds,
+      Instant now,
+      UUID afterPoolId,
+      UUID afterMatchId,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough) {
+    return store.acquisitionDetails(
+        poolIds, now, afterPoolId, afterMatchId, missingPointsAfter, missingPointsThrough);
+  }
+
+  /**
+   * Reads eligible pool references in bounded owner pages.
+   *
+   * @param seasonId canonical season held by the admission transaction
+   * @param provider designated provider
+   * @param initialImport permits qualified historical references absent from the current catalog
+   * @param organizerReference qualified source binding
+   * @param now admission instant
+   * @param afterId exclusive last visited pool identity, or null for the first batch
+   * @return eligible current acquisition references, not published classification fallbacks
+   */
+  public List<AcquisitionReference> acquisitionPools(
+      UUID seasonId,
+      CollectionProviderEnum provider,
+      String organizerReference,
+      boolean initialImport,
+      Instant now,
+      UUID afterId) {
+    return acquisitionPools(
+        seasonId, provider, organizerReference, initialImport, now, afterId, null, null);
+  }
+
+  /**
+   * Includes the latest eligible missing-points observation per qualified FFVB calendar.
+   *
+   * @param seasonId canonical season held by the admission transaction
+   * @param provider designated provider
+   * @param organizerReference qualified source binding
+   * @param initialImport permits qualified historical references absent from the current catalog
+   * @param now admission instant
+   * @param afterId exclusive last visited pool identity, or null for the first batch
+   * @param missingSetPointsAfter exclusive lower bound, or null to omit this evidence
+   * @param missingSetPointsThrough inclusive upper bound, or null to omit this evidence
+   * @return bounded pool references with observations in the requested interval
+   */
+  public List<AcquisitionReference> acquisitionPools(
+      UUID seasonId,
+      CollectionProviderEnum provider,
+      String organizerReference,
+      boolean initialImport,
+      Instant now,
+      UUID afterId,
+      Instant missingSetPointsAfter,
+      Instant missingSetPointsThrough) {
+    return store.acquisitionPools(
+        seasonId,
+        provider,
+        organizerReference,
+        initialImport,
+        now,
+        afterId,
+        missingSetPointsAfter,
+        missingSetPointsThrough);
+  }
+
+  /**
+   * Resolves a known team's retained pool memberships for acquisition scope checks.
+   *
+   * @param teamId stable sporting team
+   * @return owning pool identities without exporting persistence entities
+   */
+  public List<UUID> teamPools(UUID teamId) {
+    return store.teamPoolIds(teamId);
+  }
+
+  /**
+   * Reads the published source structure independently of acquisition classification.
+   *
+   * @param source source binding selected by the caller
+   * @return retained accepted entries, including unmapped pools
+   */
+  public SourceCatalogueEntries sourceCatalogueEntries(Source source) {
+    return store.sourceCatalogueEntries(source);
+  }
+}

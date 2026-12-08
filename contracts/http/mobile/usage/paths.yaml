@@ -1,0 +1,20 @@
+Openings:
+  post:
+    operationId: recordApplicationOpening
+    tags:
+      - ApplicationUsage
+    summary: Record a foreground opening
+    description: >
+      Counts one foreground opening reported by the mobile application. The request has no body
+      and can omit credentials. Each accepted delivery adds one to the aggregate. The mobile app
+      does not retry the delivery automatically.
+    security:
+      - {}
+      - MobileToken: []
+    responses:
+      "204":
+        description: Foreground opening recorded.
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden

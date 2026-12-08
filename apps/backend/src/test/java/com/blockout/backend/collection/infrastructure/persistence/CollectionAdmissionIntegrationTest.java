@@ -1,0 +1,3227 @@
+package com.blockout.backend.collection.infrastructure.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.blockout.backend.access.domain.Permission;
+import com.blockout.backend.collection.application.exception.CollectionConflictException;
+import com.blockout.backend.collection.application.exception.CollectionNotFoundException;
+import com.blockout.backend.collection.application.model.CollectionState;
+import com.blockout.backend.collection.application.model.CollectionState.Admission;
+import com.blockout.backend.collection.application.model.CollectionState.StartCycle;
+import com.blockout.backend.collection.application.model.RecordCollectionResult;
+import com.blockout.backend.collection.application.port.CollectionStore;
+import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
+import com.blockout.backend.collection.application.service.ChangeCollectionControls;
+import com.blockout.backend.collection.application.service.CloseCollectionSeason;
+import com.blockout.backend.collection.application.service.CollectionCycleAccess;
+import com.blockout.backend.collection.application.service.CollectorRuntimeAccess;
+import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
+import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
+import com.blockout.backend.collection.application.service.ReadCollectionWork;
+import com.blockout.backend.collection.application.service.RecordCollectionResults;
+import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
+import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
+import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
+import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
+import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
+import com.blockout.backend.sporting.application.model.CalendarObservation;
+import com.blockout.backend.sporting.application.model.CatalogObservation;
+import com.blockout.backend.sporting.application.model.MatchObservation;
+import com.blockout.backend.sporting.application.model.ObservationOutcome;
+import com.blockout.backend.sporting.application.model.PoolKey;
+import com.blockout.backend.sporting.application.model.SportingClassification;
+import com.blockout.backend.sporting.application.model.TeamCandidate;
+import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
+import com.blockout.backend.sporting.application.service.ChangeSportingClassification;
+import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
+import com.blockout.backend.sporting.domain.MatchFacts.SetScore;
+import com.blockout.backend.sporting.ingestion.AcceptCalendar;
+import com.blockout.backend.sporting.ingestion.SportingIngestion;
+import com.blockout.backend.sporting.support.SportingIdentityFixture;
+import com.blockout.backend.testsupport.PostgresTestConfiguration;
+import com.blockout.backend.testsupport.PostgresTestDatabase;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import jakarta.persistence.EntityManagerFactory;
+import java.net.URI;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
+import org.openapitools.jackson.nullable.JsonNullable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+/** Real PostgreSQL admission, frozen-target and transaction-fence contracts. */
+@Import({PostgresTestConfiguration.class, SportingIdentityFixture.class})
+@SpringBootTest
+@AutoConfigureMockMvc
+@DisplayName("Collector admission and transaction-held incarnation fence")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+class CollectionAdmissionIntegrationTest {
+  private static final String GUARD_ACQUISITION = "guard_acquisition";
+  private static final String TARGET_PREPARATION = "target_preparation";
+
+  @Autowired private PostgreSQLContainer database;
+  private static final UUID STARTUP = UUID.fromString("00000000-0000-4000-8000-000000000149");
+  private static final UUID REPLACEMENT = UUID.fromString("00000000-0000-4000-8000-000000000150");
+  private static final UUID CONTROL = UUID.fromString("00000000-0000-4000-8000-000000000151");
+  private static final UUID SOURCE = UUID.fromString("00000000-0000-4000-8000-000000000152");
+  private static final UUID CYCLE = UUID.fromString("00000000-0000-4000-8000-000000000153");
+  private static final Instant NOW = Instant.parse("2026-10-19T10:00:00Z");
+  private static final UUID DIVISION = UUID.fromString("00000000-0000-4000-8000-000000000154");
+  private static final UUID LNV_CONTROL = UUID.fromString("00000000-0000-4000-8000-000000000160");
+  private static final UUID LNV_CYCLE = UUID.fromString("00000000-0000-4000-8000-000000000161");
+  private static final UUID LNV_SOURCE = UUID.fromString("00000000-0000-4000-8000-000000000163");
+  private static final UUID LNV_MATCH_AT_FIVE =
+      UUID.fromString("00000000-0000-4000-8000-000000000005");
+
+  @MockitoBean private Clock clock;
+  @Autowired private SportingIdentityFixture identities;
+  @Autowired private RegisterCollectorRuntime runtimes;
+  @Autowired private CollectorRuntimeAccess runtimeAccess;
+  @Autowired private ReadCollectionWork collectionWork;
+  @Autowired private AdmitCollectionCycle cycles;
+  @Autowired private CollectionCycleAccess cycleAccess;
+  @Autowired private RecordCollectionResults results;
+  @Autowired private CloseCollectionSeason closure;
+  @Autowired private ChangeCollectionControls controlChanges;
+  @Autowired private ReadCollectionConfiguration configuration;
+  @Autowired private InterruptCollectionCycle interruption;
+
+  @Autowired private ChangeCollectionSeasons seasons;
+  @Autowired private AcceptCalendar calendars;
+  @Autowired private SportingIngestion ingestion;
+  @Autowired private ChangeSportingClassification classifications;
+  @Autowired private JdbcTemplate sql;
+  @Autowired private MeterRegistry meters;
+  @Autowired private MockMvc mvc;
+  @Autowired private PlatformTransactionManager transactions;
+  @Autowired private EntityManagerFactory entityManagerFactory;
+  @MockitoSpyBean private CollectionStore store;
+  @MockitoSpyBean private ReadSportingAcquisition acquisitionReads;
+  private UUID season;
+
+  /** Recreates a qualified active source; no provider data or operator endpoint is involved. */
+  @BeforeEach
+  void prepareScope() {
+    Mockito.when(clock.instant()).thenReturn(NOW);
+    try (Connection connection =
+            DriverManager.getConnection(
+                database.getJdbcUrl().replace("/postgres", "/blockout"),
+                "blockout_migration",
+                "harmless-migration");
+        Statement cleanup = connection.createStatement()) {
+      cleanup.execute(
+          "TRUNCATE collection_control, collection_source_binding, collection_cycle, sporting_season, sporting_club, sporting_division, account CASCADE");
+    } catch (SQLException exception) {
+      throw new IllegalStateException(exception);
+    }
+    sql.update("UPDATE collector_runtime SET incarnation_id = NULL, revision = 0 WHERE id = 1");
+    season = seasons.getOrCreate(2026).id();
+    sql.update("UPDATE sporting_season SET collection_state = 'ACTIVE' WHERE id = ?", season);
+    sql.update(
+        "INSERT INTO collection_control(id, season_id, family, enabled, revision) VALUES (?, ?, 'FFVB', TRUE, 0)",
+        CONTROL,
+        season);
+    sql.update(
+        "INSERT INTO collection_source_binding(id,season_id,provider,organizer_reference,candidate_url,accepted_url,revision,validation_state,locked,launched) VALUES (?,?,'FFVB','ABCCS','https://www.ffvb.org/source','https://www.ffvb.org/source',0,'QUALIFIED',TRUE,TRUE)",
+        SOURCE,
+        season);
+    runtimes.register(0, STARTUP);
+  }
+
+  @Test
+  @DisplayName("PostgreSQL refuses duplicate seasonal controls")
+  void refusesDuplicateSeasonalControl() {
+    // Given
+    UUID duplicate = UUID.fromString("00000000-0000-4000-8000-000000000199");
+
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                sql.update(
+                    "INSERT INTO collection_control(id,season_id,family,enabled) VALUES (?,?,'FFVB',TRUE)",
+                    duplicate,
+                    season))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  @DisplayName("PostgreSQL refuses duplicate source roots")
+  void refusesDuplicateSourceRoot() {
+    // Given
+    UUID duplicate = UUID.fromString("00000000-0000-4000-8000-000000000199");
+
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                sql.update(
+                    "INSERT INTO collection_source_binding(id,season_id,provider,organizer_reference,validation_state,locked,launched) VALUES (?,?,'FFVB','ABCCS','UNVALIDATED',FALSE,FALSE)",
+                    duplicate,
+                    season))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  @DisplayName("Rejects revision exhaustion without replacing the current incarnation")
+  void rejectsRevisionExhaustion() {
+    // Given
+    sql.update("UPDATE collector_runtime SET revision = 9007199254740991 WHERE id = 1");
+
+    // When / Then
+    assertThatThrownBy(() -> runtimes.register(9_007_199_254_740_991L, REPLACEMENT))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(collectionWork.current().incarnationId()).isEqualTo(STARTUP);
+  }
+
+  @Test
+  @DisplayName("Reading current work does not admit cycles or advance configuration")
+  void keepsWorkReadOnly() {
+    // Given
+    long revision =
+        sql.queryForObject(
+            "SELECT revision FROM collection_control WHERE id = ?", Long.class, CONTROL);
+
+    // When
+    collectionWork.work(STARTUP);
+    collectionWork.work(STARTUP);
+
+    // Then
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
+    assertThat(
+            sql.queryForObject(
+                "SELECT revision FROM collection_control WHERE id = ?", Long.class, CONTROL))
+        .isEqualTo(revision);
+  }
+
+  @Test
+  @DisplayName("Admits the exact pending candidate without granting sporting-write permission")
+  void isolatesCandidatePurpose() throws Exception {
+    // Given
+    sql.update(
+        "UPDATE collection_source_binding SET locked = FALSE, launched = FALSE, validation_state = 'PENDING' WHERE id = ?",
+        SOURCE);
+
+    long acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
+    long preparations = admissionCount("phase", TARGET_PREPARATION);
+
+    // When
+    Admission admitted = cycles.admit(new StartCycle(CYCLE, STARTUP, null, SOURCE, 0, null));
+
+    // Then
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
+    assertThat(admissionCount("phase", TARGET_PREPARATION)).isEqualTo(preparations);
+    assertThat(admitted.cycle().mode()).isNull();
+    getTargets(CYCLE).andExpect(status().isConflict());
+    assertThat(admitted.cycle().candidate().candidateUrl())
+        .isEqualTo("https://www.ffvb.org/source");
+    assertThat(
+            sql.queryForObject(
+                "SELECT revision FROM collection_source_binding WHERE id = ?", Long.class, SOURCE))
+        .isZero();
+    assertThatThrownBy(
+            () ->
+                new TransactionTemplate(transactions)
+                    .executeWithoutResult(
+                        status ->
+                            cycleAccess.requireTarget(
+                                CYCLE, SOURCE, CollectionTargetKindEnum.DISCOVERY)))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("Rejects simultaneous control and candidate purpose before admission")
+  void rejectsAmbiguousPurpose() {
+    // Given
+    StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, SOURCE, 0, null);
+
+    // When / Then
+    assertThatThrownBy(() -> cycles.admit(command)).isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName(
+      "A replacement admits a later logical cycle without retaining old context as history")
+  void replacesObsoleteCycle() throws Exception {
+    // Given
+    Admission first = cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    runtimes.register(1, REPLACEMENT);
+    UUID next = UUID.fromString("00000000-0000-4000-8000-000000000155");
+
+    // When
+    Admission second = cycles.admit(new StartCycle(next, REPLACEMENT, CONTROL, null, 1, null));
+
+    // Then
+    assertThat(second.cycle().cycleOrder()).isGreaterThan(first.cycle().cycleOrder());
+    getTargets(CYCLE).andExpect(status().isNotFound());
+    assertThatThrownBy(() -> collectionWork.get(CYCLE))
+        .isInstanceOf(CollectionNotFoundException.class);
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class))
+        .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Freezes only current effective classification and pages the snapshot deterministically")
+  void freezesEligibleClassification() {
+    // Given
+    UUID pool = classifiedPool();
+
+    // When
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    sql.update(
+        "UPDATE sporting_pool SET setting_division_id = NULL, setting_format = NULL, setting_gender = NULL WHERE id = ?",
+        pool);
+
+    // Then
+    CollectionState.TargetPage first = collectionWork.targets(CYCLE, 0, 1);
+    CollectionState.TargetPage second = collectionWork.targets(CYCLE, 1, 1);
+    assertThat(first.hasNext()).isTrue();
+    assertThat(first.items())
+        .singleElement()
+        .satisfies(
+            item -> {
+              assertThat(item.target().poolId()).isEqualTo(pool);
+              assertThat(item.target().divisionId()).isEqualTo(DIVISION);
+            });
+    assertThat(second.items())
+        .singleElement()
+        .satisfies(item -> assertThat(item.target().scopeId()).isEqualTo(SOURCE));
+    assertThat(second.hasNext()).isFalse();
+  }
+
+  private MixedFfvb mixedFfvb() {
+    return mixedFfvb(true);
+  }
+
+  private MixedFfvb mixedFfvb(boolean completePriority) {
+    String fastUrl = "https://www.ffvb.org/synthetic/fast?calend=COMPLET";
+    String routineUrl = "https://www.ffvb.org/synthetic/routine?calend=COMPLET";
+    createSyntheticDivision();
+    UUID fast = classifiedPool("FAST", fastUrl);
+    UUID fastSibling = classifiedPool("SIBLING", fastUrl);
+    UUID routine = classifiedPool("ROUTINE", routineUrl);
+    UUID blockedCandidate = classifiedPool("BLOCKED", routineUrl.replace("COMPLET", "RECENT"));
+    reliableStart(fast, NOW.plusSeconds(600));
+    reliableStart(fastSibling, NOW.plusSeconds(3900));
+    reliableStart(blockedCandidate, NOW.plusSeconds(3900));
+    previousAttempt(blockedCandidate, CollectionStageEnum.CALENDAR);
+
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    Instant observedAt = NOW.plusSeconds(1);
+    if (completePriority) {
+      recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, observedAt);
+      recordObserved(CYCLE, fast, CollectionStageEnum.CALENDAR, 2, observedAt);
+      recordObserved(CYCLE, fastSibling, CollectionStageEnum.CALENDAR, 2, observedAt);
+    }
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+    return new MixedFfvb(fast, fastSibling, routine, blockedCandidate, fastUrl);
+  }
+
+  private void reliableStart(UUID pool, Instant start) {
+    UUID match =
+        identities
+            .identifyMatch(
+                pool,
+                "M1",
+                new TeamCandidate(null, "Synthetic home", "99990", null),
+                new TeamCandidate(null, "Synthetic away", "99991", null))
+            .id();
+    sql.update(
+        "UPDATE sporting_match SET reliable_start = ? WHERE id = ?", Timestamp.from(start), match);
+  }
+
+  private List<CollectionState.Target> targets(UUID cycleId) {
+    return collectionWork.targets(cycleId, 0, 50).items().stream()
+        .map(CollectionState.ServedTarget::target)
+        .toList();
+  }
+
+  private void recordObserved(
+      UUID cycleId, UUID scope, CollectionStageEnum stage, long ordinal, Instant observedAt) {
+    for (CollectionPhaseEnum phase : CollectionPhaseEnum.values()) {
+      recordPhase(cycleId, scope, stage, phase, ordinal, observedAt);
+    }
+  }
+
+  private void recordPhase(
+      UUID cycleId,
+      UUID scope,
+      CollectionStageEnum stage,
+      CollectionPhaseEnum phase,
+      long ordinal,
+      Instant observedAt) {
+    recordPhase(cycleId, scope, stage, phase, ordinal, observedAt, CollectionOutcomeEnum.SUCCESS);
+  }
+
+  private void recordPhase(
+      UUID cycleId,
+      UUID scope,
+      CollectionStageEnum stage,
+      CollectionPhaseEnum phase,
+      long ordinal,
+      Instant observedAt,
+      CollectionOutcomeEnum outcome) {
+    results.record(
+        cycleId,
+        new RecordCollectionResult(
+            scope, stage, phase, ordinal, observedAt, outcome, null, null, null, null));
+  }
+
+  private record MixedFfvb(
+      UUID fast, UUID fastSibling, UUID routine, UUID blockedCandidate, String fastUrl) {}
+
+  @Test
+  @DisplayName("Rechecks a finished fast publication while the ordinary publication drains")
+  void rechecksFastFfvbDuringRoutineWork() {
+    MixedFfvb mixed = mixedFfvb();
+    UUID fastCycle = UUID.randomUUID();
+
+    assertThat(targets(CYCLE))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(SOURCE, mixed.fast(), mixed.fastSibling(), mixed.routine());
+    assertThat(activeFfvbCycles(STARTUP)).containsExactly(CYCLE);
+    reliableStart(mixed.routine(), NOW.plusSeconds(3900));
+    sql.update(
+        "UPDATE sporting_pool SET calendar_url = ? WHERE id = ?",
+        "https://www.ffvb.org/synthetic/moved?calend=COMPLET",
+        mixed.routine());
+
+    assertThat(admitFfvb(fastCycle).created()).isTrue();
+    assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, fastCycle);
+    assertThat(targets(fastCycle))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
+    assertThat(targets(fastCycle))
+        .allSatisfy(
+            target -> {
+              assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR);
+              assertThat(target.url()).isEqualTo(mixed.fastUrl());
+              assertThat(target.fastWindowEndsAt()).isNotNull();
+            });
+    assertThatThrownBy(
+            () ->
+                recordObserved(
+                    fastCycle,
+                    mixed.routine(),
+                    CollectionStageEnum.CALENDAR,
+                    1,
+                    NOW.plusSeconds(301)))
+        .isInstanceOf(CollectionConflictException.class);
+
+    Instant thirdTick = NOW.plusSeconds(600);
+    Mockito.when(clock.instant()).thenReturn(thirdTick);
+    assertThatThrownBy(() -> admitFfvb(UUID.randomUUID()))
+        .isInstanceOf(CollectionConflictException.class);
+    recordObserved(fastCycle, mixed.fast(), CollectionStageEnum.CALENDAR, 1, NOW.plusSeconds(301));
+    recordObserved(
+        fastCycle, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 1, NOW.plusSeconds(301));
+    results.complete(fastCycle, thirdTick);
+    assertThat(activeFfvbCycles(STARTUP)).containsExactly(CYCLE);
+    assertThat(lastWholePassSuccess()).isNull();
+
+    UUID nextFastCycle = UUID.randomUUID();
+    assertThat(admitFfvb(nextFastCycle).created()).isTrue();
+    assertThat(targets(nextFastCycle))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
+    results.complete(nextFastCycle, thirdTick.plusSeconds(1));
+    recordObserved(
+        CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, thirdTick.plusSeconds(2));
+    results.complete(CYCLE, thirdTick.plusSeconds(3));
+    assertThat(activeFfvbCycles(STARTUP)).isEmpty();
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(thirdTick.plusSeconds(3)));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"SUCCESS,FAILED,false", "PARTIAL,SUCCESS,false", "SUCCESS,SUCCESS,true"})
+  @DisplayName(
+      "Current follow-up evidence and the primary's whole-control success stay independent")
+  void keepsPrimaryCompletionEvidence(
+      CollectionOutcomeEnum primaryOutcome,
+      CollectionOutcomeEnum followUpOutcome,
+      boolean interrupted)
+      throws Exception {
+    Instant previousSuccess = NOW.minusSeconds(1);
+    sql.update(
+        "UPDATE collection_control SET last_success_at = ? WHERE id = ?",
+        Timestamp.from(previousSuccess),
+        CONTROL);
+    MixedFfvb mixed = mixedFfvb();
+    Instant primaryObserved = NOW.plusSeconds(2);
+    recordPhase(
+        CYCLE,
+        mixed.fast(),
+        CollectionStageEnum.CALENDAR,
+        CollectionPhaseEnum.INTEGRATION,
+        3,
+        primaryObserved,
+        primaryOutcome);
+    UUID followUp = UUID.randomUUID();
+    Admission admitted = admitFfvb(followUp);
+    Instant followUpObserved = NOW.plusSeconds(301);
+    recordPhase(
+        followUp,
+        mixed.fast(),
+        CollectionStageEnum.CALENDAR,
+        CollectionPhaseEnum.ACQUISITION,
+        1,
+        followUpObserved,
+        followUpOutcome);
+    if (followUpOutcome == CollectionOutcomeEnum.SUCCESS) {
+      recordPhase(
+          followUp,
+          mixed.fast(),
+          CollectionStageEnum.CALENDAR,
+          CollectionPhaseEnum.INTEGRATION,
+          1,
+          followUpObserved);
+    }
+    recordObserved(
+        followUp, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 1, followUpObserved);
+    results.complete(followUp, followUpObserved.plusSeconds(1));
+    UUID operator = collectionOperator();
+    var mobile =
+        jwt()
+            .jwt(
+                token ->
+                    token
+                        .issuer("https://identity.example.invalid/")
+                        .subject("ffvb-operator")
+                        .claim("azp", "mobile-test"));
+    mvc.perform(get("/administration/collection-controls/{id}", CONTROL).with(mobile))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.cycle.id").value(CYCLE.toString()))
+        .andExpect(jsonPath("$.lastSuccessAt").value(previousSuccess.toString()));
+    String acquisition =
+        "$.items[?(@.scopeId == '%s' && @.phase == 'acquisition')]".formatted(mixed.fast());
+    mvc.perform(get("/administration/collection-controls/{id}/results", CONTROL).with(mobile))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath(acquisition + ".outcome").value(followUpOutcome.getValue()))
+        .andExpect(jsonPath(acquisition + ".observedAt").value(followUpObserved.toString()));
+
+    recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 4, followUpObserved);
+    Instant primaryEndedAt = followUpObserved.plusSeconds(2);
+    if (interrupted) {
+      interruption.interrupt(
+          CYCLE, STARTUP, primaryEndedAt, CollectionInterruptionReasonEnum.EXECUTION_FAILED);
+    } else {
+      assertThat(results.complete(CYCLE, primaryEndedAt).completedAt()).isEqualTo(primaryEndedAt);
+      assertThat(results.complete(CYCLE, primaryEndedAt).completedAt()).isEqualTo(primaryEndedAt);
+    }
+
+    assertThat(configuration.control(operator, CONTROL).control().lastSuccessAt())
+        .isEqualTo(
+            !interrupted && primaryOutcome == CollectionOutcomeEnum.SUCCESS
+                ? primaryEndedAt
+                : previousSuccess);
+    assertThat(
+            store.result(
+                CONTROL,
+                mixed.fast(),
+                CollectionStageEnum.CALENDAR,
+                CollectionPhaseEnum.ACQUISITION))
+        .hasValueSatisfying(
+            current -> {
+              assertThat(current.outcome()).isEqualTo(followUpOutcome);
+              assertThat(current.observedAt()).isEqualTo(followUpObserved);
+              assertThat(current.cycleOrder()).isEqualTo(admitted.cycle().cycleOrder());
+              assertThat(current.lastSuccessAt())
+                  .isEqualTo(
+                      followUpOutcome == CollectionOutcomeEnum.SUCCESS
+                          ? followUpObserved
+                          : NOW.plusSeconds(1));
+            });
+  }
+
+  @ParameterizedTest
+  @CsvSource({"SUCCESS,PARTIAL", "PARTIAL,SUCCESS"})
+  @DisplayName(
+      "An older passage can finish with late evidence without replacing the current result")
+  void keepsLatePrimaryCompletionEvidence(
+      CollectionOutcomeEnum latestPrimaryOutcome, CollectionOutcomeEnum otherOutcome)
+      throws Exception {
+    MixedFfvb mixed = mixedFfvb(false);
+    Instant primaryObserved = NOW.plusSeconds(1);
+    CollectionStageEnum calendar = CollectionStageEnum.CALENDAR;
+    CollectionPhaseEnum acquisition = CollectionPhaseEnum.ACQUISITION;
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, primaryObserved);
+    // An ambiguous acquisition-evidence response does not prevent integration.
+    recordPhase(CYCLE, mixed.fast(), calendar, CollectionPhaseEnum.INTEGRATION, 3, primaryObserved);
+    recordObserved(CYCLE, mixed.fastSibling(), calendar, 2, primaryObserved);
+
+    UUID followUp = UUID.randomUUID();
+    assertThat(admitFfvb(followUp).created()).isTrue();
+    assertThat(targets(followUp))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
+    Instant followUpObserved = NOW.plusSeconds(301);
+    recordObserved(followUp, mixed.fast(), calendar, 1, followUpObserved);
+    recordObserved(followUp, mixed.fastSibling(), calendar, 1, followUpObserved);
+    results.complete(followUp, followUpObserved.plusSeconds(1));
+    assertThat(lastWholePassSuccess()).isNull();
+    var current = store.result(CONTROL, mixed.fast(), calendar, acquisition);
+    assertThat(current).isPresent();
+
+    postPrimaryAcquisition(mixed.fast(), 2, primaryObserved, otherOutcome)
+        .andExpect(status().isOk());
+    postPrimaryAcquisition(mixed.fast(), 3, primaryObserved, latestPrimaryOutcome)
+        .andExpect(status().isOk());
+    postPrimaryAcquisition(mixed.fast(), 2, primaryObserved, otherOutcome)
+        .andExpect(status().isOk());
+    postPrimaryAcquisition(mixed.fast(), 3, primaryObserved, otherOutcome)
+        .andExpect(status().isOk());
+    assertThatThrownBy(
+            () ->
+                results.record(
+                    CYCLE,
+                    new RecordCollectionResult(
+                        mixed.fast(),
+                        calendar,
+                        acquisition,
+                        4,
+                        primaryObserved,
+                        otherOutcome,
+                        null,
+                        null,
+                        null,
+                        null,
+                        primaryObserved)))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(store.result(CONTROL, mixed.fast(), calendar, acquisition)).isEqualTo(current);
+
+    recordObserved(CYCLE, mixed.routine(), calendar, 4, followUpObserved);
+    Instant primaryEndedAt = followUpObserved.plusSeconds(2);
+    results.complete(CYCLE, primaryEndedAt);
+    postPrimaryAcquisition(mixed.fast(), 4, primaryObserved, otherOutcome)
+        .andExpect(status().isConflict());
+    assertThat(results.complete(CYCLE, primaryEndedAt).completedAt()).isEqualTo(primaryEndedAt);
+    assertThat(lastWholePassSuccess())
+        .isEqualTo(
+            latestPrimaryOutcome == CollectionOutcomeEnum.SUCCESS
+                ? Timestamp.from(primaryEndedAt)
+                : null);
+    assertThat(store.result(CONTROL, mixed.fast(), calendar, acquisition)).isEqualTo(current);
+  }
+
+  private ResultActions postPrimaryAcquisition(
+      UUID scopeId, long ordinal, Instant observedAt, CollectionOutcomeEnum outcome)
+      throws Exception {
+    return mvc.perform(
+        post("/ingestion/collection-cycles/{id}/results", CYCLE)
+            .with(
+                jwt()
+                    .jwt(token -> token.claim("azp", "collector-test"))
+                    .authorities(new SimpleGrantedAuthority("SCOPE_sporting:ingest")))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"scopeId":"%s","stage":"calendar","phase":"acquisition","readOrdinal":%d,
+                 "observedAt":"%s","outcome":"%s"}
+                """
+                    .formatted(scopeId, ordinal, observedAt, outcome.getValue())));
+  }
+
+  @Test
+  @DisplayName("A fast follow-up waits for discovery and every prior scope of the publication")
+  void waitsForIntegratedDiscoveryAndPublication() {
+    MixedFfvb mixed = mixedFfvb(false);
+    UUID fastCycle = UUID.randomUUID();
+
+    recordPriorityPhase(
+        mixed.fast(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION);
+    recordPriorityPhase(
+        mixed.fastSibling(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION);
+    long acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
+    long failed = ffvbAdmissionCount(TARGET_PREPARATION, "failed");
+    assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "failed")).isEqualTo(failed + 1);
+    recordPriorityPhase(SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION);
+    assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
+    recordPriorityPhase(SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.INTEGRATION);
+
+    assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
+    recordPriorityPhase(
+        mixed.fast(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.INTEGRATION);
+    assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
+    recordPriorityPhase(
+        mixed.fastSibling(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.INTEGRATION);
+
+    acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
+    long prepared = ffvbAdmissionCount(TARGET_PREPARATION, "success");
+    assertThat(admitFfvb(fastCycle).created()).isTrue();
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared + 1);
+    assertThat(targets(fastCycle))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
+  }
+
+  @Test
+  @DisplayName("An open catalogue blocks its binding while an independent publication progresses")
+  void admitsIndependentFfvbPublicationDuringDiscovery() throws Exception {
+    UUID otherSource = UUID.randomUUID();
+    sql.update(
+        """
+        INSERT INTO collection_source_binding(id,season_id,provider,organizer_reference,candidate_url,accepted_url,revision,validation_state,locked,launched)
+        VALUES (?,?,'FFVB','OTHER','https://www.ffvb.org/other','https://www.ffvb.org/other',0,'QUALIFIED',TRUE,TRUE)
+        """,
+        otherSource,
+        season);
+    createSyntheticDivision();
+    String sharedUrl = "https://www.ffvb.org/synthetic/shared?calend=COMPLET";
+    String alternateSharedUrl = sharedUrl.replace("COMPLET", "RECENT");
+    String independentUrl = "https://www.ffvb.org/synthetic/independent?calend=COMPLET";
+    String reclassifiedUrl = "https://www.ffvb.org/synthetic/reclassified?calend=COMPLET";
+    UUID ordinary = classifiedPool("ROUTINE", sharedUrl);
+    sql.update(
+        "UPDATE sporting_pool SET calendar_url = NULL, standings_url = ? WHERE id = ?",
+        sharedUrl.replace("?calend=COMPLET", ""),
+        ordinary);
+    UUID sameBinding = classifiedPool("SAME", "https://www.ffvb.org/synthetic/same");
+    UUID independent = classifiedPool("OTHER", "FAST", independentUrl);
+    UUID shared = classifiedPool("OTHER", "SHARED", alternateSharedUrl);
+    UUID removed = classifiedPool("OTHER", "REMOVED", "https://www.ffvb.org/synthetic/removed");
+    UUID reclassified = classifiedPool("OTHER", "RECLASSIFIED", reclassifiedUrl);
+    for (UUID pool : List.of(sameBinding, independent, shared, removed, reclassified)) {
+      reliableStart(pool, NOW.plusSeconds(3900));
+      previousAttempt(pool, CollectionStageEnum.CALENDAR);
+    }
+
+    assertThat(admitFfvb(CYCLE).created()).isTrue();
+    assertThat(targets(CYCLE))
+        .extracting(CollectionState.Target::scopeId, CollectionState.Target::kind)
+        .containsExactlyInAnyOrder(
+            tuple(SOURCE, CollectionTargetKindEnum.DISCOVERY),
+            tuple(otherSource, CollectionTargetKindEnum.DISCOVERY),
+            tuple(ordinary, CollectionTargetKindEnum.STANDINGS));
+    getTargets(CYCLE)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[?(@.kind == 'standings')].url").value(sharedUrl));
+    Instant observedAt = NOW.plusSeconds(1);
+    assertThat(
+            ingestion
+                .catalog(
+                    otherSource,
+                    new CatalogObservation(
+                        new MatchObservation.Context(CYCLE, 1, observedAt, null),
+                        true,
+                        List.of(
+                            catalogPool("FAST", independentUrl),
+                            catalogPool("SHARED", alternateSharedUrl),
+                            catalogPool("RECLASSIFIED", reclassifiedUrl))))
+                .absenceReconciled())
+        .isTrue();
+    recordObserved(CYCLE, otherSource, CollectionStageEnum.DISCOVERY, 1, observedAt);
+    UUID operator = operatorWithPermission(Permission.MANAGE_SPORTING_CLASSIFICATION);
+    assertThat(classifications.setPool(operator, reclassified, null).effective()).isNull();
+
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+    UUID fastCycle = UUID.randomUUID();
+    ReadSportingAcquisition reads = AopTestUtils.getUltimateTargetObject(acquisitionReads);
+    Mockito.clearInvocations(reads);
+    assertThat(admitFfvb(fastCycle).created()).isTrue();
+    Mockito.verify(reads, Mockito.never())
+        .acquisitionPools(
+            Mockito.any(),
+            Mockito.any(),
+            Mockito.eq("ABCCS"),
+            Mockito.anyBoolean(),
+            Mockito.any(),
+            Mockito.any(),
+            Mockito.any(),
+            Mockito.any());
+    assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, fastCycle);
+    assertThat(targets(fastCycle))
+        .extracting(CollectionState.Target::scopeId, CollectionState.Target::kind)
+        .containsExactly(tuple(independent, CollectionTargetKindEnum.CALENDAR));
+
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 2, NOW.plusSeconds(301));
+    recordObserved(CYCLE, ordinary, CollectionStageEnum.STANDINGS, 3, NOW.plusSeconds(302));
+    assertThat(results.complete(CYCLE, NOW.plusSeconds(303)).state())
+        .isEqualTo(CollectionCycleStateEnum.COMPLETED);
+    assertThat(activeFfvbCycles(STARTUP)).containsExactly(fastCycle);
+  }
+
+  @Test
+  @DisplayName("An ordinary FFVB publication becomes due while another publication remains owned")
+  void admitsNewlyDueOrdinaryFfvbPublication() throws Exception {
+    createSyntheticDivision();
+    // Both complete-calendar URLs have their ordinary phase at 10:05, one tick after NOW.
+    String heldUrl = "https://www.ffvb.org/synthetic/held-a?calend=COMPLET";
+    String laterUrl = "https://www.ffvb.org/synthetic/late-pool?calend=COMPLET";
+    UUID held = classifiedPool("HELD", heldUrl.replace("COMPLET", "RECENT"));
+    UUID blocked = classifiedPool("BLOCKED", heldUrl);
+    UUID firstGroup = classifiedPool("LATE_A", laterUrl);
+    UUID secondGroup = classifiedPool("LATE_B", laterUrl);
+    sql.update(
+        """
+        UPDATE sporting_pool SET tour_reference='02', group_reference=reference WHERE id IN (?, ?)
+        """,
+        firstGroup,
+        secondGroup);
+    for (UUID pool : List.of(blocked, firstGroup, secondGroup)) {
+      previousAttempt(pool, CollectionStageEnum.CALENDAR);
+    }
+
+    assertThat(cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null)).created())
+        .isTrue();
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW.plusSeconds(1));
+    List<CollectionState.Target> primary = targets(CYCLE);
+    assertThat(primary)
+        .extracting(CollectionState.Target::scopeId, CollectionState.Target::kind)
+        .containsExactlyInAnyOrder(
+            tuple(SOURCE, CollectionTargetKindEnum.DISCOVERY),
+            tuple(held, CollectionTargetKindEnum.CALENDAR));
+    getTargets(CYCLE)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[?(@.kind == 'calendar')].url").value(heldUrl));
+
+    Instant nextTick = NOW.plus(Duration.ofMinutes(5));
+    UUID followUp = admitAtNextTick(nextTick);
+
+    assertThat(targets(CYCLE)).containsExactlyElementsOf(primary);
+    assertThat(targets(followUp))
+        .allSatisfy(
+            target -> {
+              assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR);
+              assertThat(target.url()).isEqualTo(laterUrl);
+              assertThat(target.fastWindowEndsAt()).isNull();
+              assertThat(target.lastAttemptAt()).isEqualTo(NOW);
+            })
+        .extracting(CollectionState.Target::scopeId, CollectionState.Target::groupReference)
+        .containsExactlyInAnyOrder(tuple(firstGroup, "LATE_A"), tuple(secondGroup, "LATE_B"));
+    assertPrimaryOwnsWholeSuccess(followUp, held, nextTick, firstGroup, secondGroup);
+  }
+
+  @Test
+  @DisplayName("An LNV phase that becomes due can run beside the still-owned independent phase")
+  void admitsNewlyDueLnvPhase() {
+    prepareLnvSource();
+    UUID held = qualifiedLnvPool("A");
+    UUID later = qualifiedLnvPool("B");
+    UUID blocked = qualifiedLnvPool("C");
+    String sharedTable = "https://lnv.example.invalid/CompetitionStandings.aspx?ID=901";
+    String laterUrl = "https://lnv.example.invalid/CompetitionMatches.aspx?ID=901&PID=8";
+    String laterTable = "https://lnv.example.invalid/CompetitionStandings.aspx?ID=901&PID=8";
+    sql.update(
+        "UPDATE sporting_pool SET calendar_url=?, standings_url=? WHERE id=?",
+        "https://lnv.example.invalid/CompetitionMatches.aspx?ID=901&PID=7",
+        sharedTable,
+        held);
+    sql.update(
+        "UPDATE sporting_pool SET reference='8', calendar_url=?, standings_url=? WHERE id=?",
+        laterUrl,
+        laterTable,
+        later);
+    sql.update(
+        "UPDATE sporting_pool SET reference='9', calendar_url=?, standings_url=? WHERE id=?",
+        "https://lnv.example.invalid/CompetitionMatches.aspx?ID=901&PID=9",
+        sharedTable,
+        blocked);
+    sql.update(
+        "UPDATE sporting_match SET reliable_start=? WHERE id IN (?, ?)",
+        Timestamp.from(NOW.plus(Duration.ofHours(1))),
+        lnvMatch(later),
+        lnvMatch(blocked));
+    previousAttempt(held, CollectionStageEnum.STANDINGS);
+    for (UUID pool : List.of(later, blocked)) {
+      previousAttempt(pool, CollectionStageEnum.CALENDAR);
+      previousAttempt(pool, CollectionStageEnum.STANDINGS);
+    }
+
+    assertThat(cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null)).created())
+        .isTrue();
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW.plusSeconds(1));
+    List<CollectionState.Target> primary = targets(CYCLE);
+    assertThat(primary)
+        .extracting(CollectionState.Target::scopeId, CollectionState.Target::kind)
+        .containsExactlyInAnyOrder(
+            tuple(SOURCE, CollectionTargetKindEnum.DISCOVERY),
+            tuple(held, CollectionTargetKindEnum.CALENDAR));
+    assertThat(collectionWork.targets(CYCLE, 0, 50).afterFinalScoreStandings())
+        .extracting(CollectionState.ServedTarget::target)
+        .extracting(CollectionState.Target::poolId, CollectionState.Target::url)
+        .containsExactly(tuple(held, sharedTable));
+
+    Instant nextTick = NOW.plus(Duration.ofMinutes(5));
+    UUID followUp = admitAtNextTick(nextTick);
+
+    assertThat(targets(CYCLE)).containsExactlyElementsOf(primary);
+    assertThat(targets(followUp))
+        .allSatisfy(target -> assertThat(target.lastAttemptAt()).isEqualTo(NOW))
+        .extracting(
+            CollectionState.Target::scopeId,
+            CollectionState.Target::kind,
+            CollectionState.Target::url)
+        .containsExactlyInAnyOrder(
+            tuple(later, CollectionTargetKindEnum.CALENDAR, laterUrl),
+            tuple(later, CollectionTargetKindEnum.STANDINGS, laterTable));
+    recordObserved(followUp, later, CollectionStageEnum.STANDINGS, 2, nextTick.plusSeconds(1));
+    assertPrimaryOwnsWholeSuccess(followUp, held, nextTick, later);
+  }
+
+  private enum LnvPointsCase {
+    FREE,
+    DETAIL_RESERVED,
+    STANDINGS_RESERVED,
+    SHARED_CALENDAR,
+    ORDINARY_DETAIL
+  }
+
+  @ParameterizedTest
+  @EnumSource(LnvPointsCase.class)
+  @DisplayName("An LNV points revisit takes its first free tick without claiming a reserved role")
+  void admitsLnvPointsWhileIndependentPassageRuns(LnvPointsCase fixture) {
+    prepareLnvSource();
+    UUID later = qualifiedLnvPool("B");
+    String heldCalendar = "https://lnv.example.invalid/calendar";
+    String laterCalendar = "https://lnv.example.invalid/CompetitionMatches.aspx?ID=901&PID=8";
+    String sharedTable = "https://lnv.example.invalid/CompetitionStandings.aspx?ID=901&PID=7";
+    String laterTable = "https://lnv.example.invalid/CompetitionStandings.aspx?ID=901&PID=8";
+    sql.update(
+        "UPDATE sporting_pool SET reference='8', calendar_url=?, standings_url=? WHERE id=?",
+        fixture == LnvPointsCase.SHARED_CALENDAR ? heldCalendar : laterCalendar,
+        fixture == LnvPointsCase.STANDINGS_RESERVED ? sharedTable : laterTable,
+        later);
+    UUID laterMatch = new UUID(0, fixture == LnvPointsCase.ORDINARY_DETAIL ? 1 : 9);
+    lnvMatch(later, fixture == LnvPointsCase.DETAIL_RESERVED ? "M1" : "M2", laterMatch);
+    UUID seed = admitLnvAt(STARTUP, NOW);
+    assertThat(
+            observeLnvDetail(
+                    seed,
+                    laterMatch,
+                    1,
+                    NOW,
+                    new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null),
+                    null)
+                .finalResultChanged())
+        .isTrue();
+    results.complete(seed, NOW);
+    previousAttempt(later, CollectionStageEnum.CALENDAR);
+    previousAttempt(later, CollectionStageEnum.STANDINGS);
+
+    UUID held = qualifiedLnvPool("A");
+    UUID heldMatch = new UUID(0, 100);
+    lnvMatch(held, "M1", heldMatch);
+    sql.update("UPDATE sporting_pool SET standings_url=? WHERE id=?", sharedTable, held);
+    previousAttempt(held, CollectionStageEnum.STANDINGS);
+    long revision = collectionWork.work(STARTUP).controls().getFirst().revision();
+    assertThat(
+            cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, revision, null)).created())
+        .isTrue();
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW.plusSeconds(1));
+    List<CollectionState.Target> primary = targets(CYCLE);
+    assertThat(primary)
+        .extracting(CollectionState.Target::scopeId)
+        .contains(heldMatch)
+        .doesNotContain(later, laterMatch);
+    assertThat(primary)
+        .extracting(
+            CollectionState.Target::scopeId,
+            CollectionState.Target::kind,
+            CollectionState.Target::url)
+        .contains(tuple(held, CollectionTargetKindEnum.CALENDAR, heldCalendar));
+    assertThat(collectionWork.targets(CYCLE, 0, 50).afterFinalScoreStandings())
+        .extracting(CollectionState.ServedTarget::target)
+        .extracting(CollectionState.Target::poolId, CollectionState.Target::url)
+        .containsExactly(tuple(held, sharedTable));
+
+    Instant firstEligibleTick = NOW.plus(Duration.ofMinutes(5));
+    Mockito.when(clock.instant()).thenReturn(firstEligibleTick.minusSeconds(1));
+    assertNoLnvFollowUp();
+    if (fixture == LnvPointsCase.DETAIL_RESERVED || fixture == LnvPointsCase.STANDINGS_RESERVED) {
+      Mockito.when(clock.instant()).thenReturn(firstEligibleTick);
+      assertNoLnvFollowUp();
+    } else {
+      UUID followUp = admitAtNextTick(firstEligibleTick);
+      assertThat(targets(followUp))
+          .singleElement()
+          .satisfies(
+              detail -> {
+                assertThat(detail.scopeId()).isEqualTo(laterMatch);
+                assertThat(detail.kind()).isEqualTo(CollectionTargetKindEnum.DETAILS);
+                assertThat(detail.pointsFollowUp())
+                    .isEqualTo(fixture != LnvPointsCase.ORDINARY_DETAIL);
+              });
+      assertThat(collectionWork.targets(followUp, 0, 50).afterFinalScoreStandings())
+          .extracting(CollectionState.ServedTarget::target)
+          .extracting(CollectionState.Target::poolId, CollectionState.Target::url)
+          .containsExactly(tuple(later, laterTable));
+      observeLnvDetail(
+          followUp,
+          laterMatch,
+          1,
+          firstEligibleTick,
+          new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null),
+          null);
+      results.complete(followUp, firstEligibleTick);
+      Mockito.when(clock.instant()).thenReturn(firstEligibleTick.plus(Duration.ofMinutes(5)));
+      assertNoLnvFollowUp();
+    }
+  }
+
+  private void assertNoLnvFollowUp() {
+    long revision = collectionWork.work(STARTUP).controls().getFirst().revision();
+    assertThatThrownBy(
+            () ->
+                cycles.admit(
+                    new StartCycle(UUID.randomUUID(), STARTUP, CONTROL, null, revision, null)))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(collectionWork.work(STARTUP).controls().getFirst().runningFastCycleId()).isNull();
+  }
+
+  private UUID admitAtNextTick(Instant nextTick) {
+    Mockito.when(clock.instant()).thenReturn(nextTick);
+    CollectionState.ControlWork before = collectionWork.work(STARTUP).controls().getFirst();
+    assertThat(before.runningCycleId()).isEqualTo(CYCLE);
+    assertThat(before.runningFastCycleId()).isNull();
+    UUID followUp = UUID.randomUUID();
+    assertThat(
+            cycles
+                .admit(new StartCycle(followUp, STARTUP, CONTROL, null, before.revision(), null))
+                .created())
+        .isTrue();
+
+    CollectionState.ControlWork running = collectionWork.work(STARTUP).controls().getFirst();
+    assertThat(running.runningCycleId()).isEqualTo(CYCLE);
+    assertThat(running.runningFastCycleId()).isEqualTo(followUp);
+    assertThat(running.revision()).isGreaterThan(before.revision());
+    for (long revision : List.of(before.revision(), running.revision())) {
+      StartCycle competitor =
+          new StartCycle(UUID.randomUUID(), STARTUP, CONTROL, null, revision, null);
+      assertThatThrownBy(() -> cycles.admit(competitor))
+          .isInstanceOf(CollectionConflictException.class);
+    }
+    return followUp;
+  }
+
+  private void assertPrimaryOwnsWholeSuccess(
+      UUID followUp, UUID held, Instant nextTick, UUID... laterPools) {
+    for (UUID pool : laterPools) {
+      recordObserved(followUp, pool, CollectionStageEnum.CALENDAR, 1, nextTick.plusSeconds(1));
+    }
+    assertThat(results.complete(followUp, nextTick.plusSeconds(2)).state())
+        .isEqualTo(CollectionCycleStateEnum.COMPLETED);
+    assertThat(collectionWork.get(CYCLE).state()).isEqualTo(CollectionCycleStateEnum.RUNNING);
+    assertThat(lastWholePassSuccess()).isNull();
+
+    recordObserved(CYCLE, held, CollectionStageEnum.CALENDAR, 2, nextTick.plusSeconds(3));
+    Instant completedAt = nextTick.plusSeconds(4);
+    assertThat(results.complete(CYCLE, completedAt).state())
+        .isEqualTo(CollectionCycleStateEnum.COMPLETED);
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(completedAt));
+  }
+
+  private static CatalogObservation.Pool catalogPool(String reference, String calendarUrl) {
+    return new CatalogObservation.Pool(
+        "PACK", "N2", reference, null, null, URI.create(calendarUrl), null, "Synthetic pool");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"false,false", "true,false", "false,true"})
+  @DisplayName("A follow-up owns the control while running and its interruption remains visible")
+  void preservesFastFfvbAfterPrimaryEnds(boolean interrupted, boolean fastInterrupted) {
+    MixedFfvb mixed = mixedFfvb();
+    UUID fastCycle = UUID.randomUUID();
+    admitFfvb(fastCycle);
+    Instant observedAt = NOW.plusSeconds(301);
+    recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, observedAt);
+    Instant primaryEndedAt = observedAt.plusSeconds(1);
+    if (interrupted) {
+      interruption.interrupt(
+          CYCLE, STARTUP, primaryEndedAt, CollectionInterruptionReasonEnum.EXECUTION_FAILED);
+    } else {
+      results.complete(CYCLE, primaryEndedAt);
+    }
+
+    assertThat(activeFfvbCycles(STARTUP)).containsExactly(fastCycle);
+    assertThatThrownBy(() -> admitFfvb(UUID.randomUUID()))
+        .isInstanceOf(CollectionConflictException.class);
+    UUID operator = collectionOperator();
+    ChangeCollectionControls.RequestOutcome request = controlChanges.request(operator, CONTROL);
+    assertThat(request.running()).isTrue();
+    assertThat(request.view().cycle().id()).isEqualTo(fastCycle);
+    assertThat(request.view().control().requestId()).isNull();
+
+    recordObserved(fastCycle, mixed.fast(), CollectionStageEnum.CALENDAR, 1, observedAt);
+    recordObserved(fastCycle, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 1, observedAt);
+    if (fastInterrupted) {
+      interruption.interrupt(
+          fastCycle,
+          STARTUP,
+          observedAt.plusSeconds(2),
+          CollectionInterruptionReasonEnum.EXECUTION_FAILED);
+    } else {
+      results.complete(fastCycle, observedAt.plusSeconds(2));
+    }
+    assertThat(activeFfvbCycles(STARTUP)).isEmpty();
+    CollectionState.Cycle shown = configuration.control(operator, CONTROL).cycle();
+    assertThat(shown.id()).isEqualTo(fastInterrupted ? fastCycle : CYCLE);
+    assertThat(shown.state())
+        .isEqualTo(
+            interrupted || fastInterrupted
+                ? CollectionCycleStateEnum.INTERRUPTED
+                : CollectionCycleStateEnum.COMPLETED);
+    assertThat(lastWholePassSuccess())
+        .isEqualTo(interrupted ? null : Timestamp.from(primaryEndedAt));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Pause or closure prevents new FFVB work while both admitted cycles finish")
+  void fencesNewFfvbWorkWhenPausedOrClosed(boolean closeSeason) {
+    MixedFfvb mixed = mixedFfvb();
+    UUID fastCycle = UUID.randomUUID();
+    admitFfvb(fastCycle);
+    assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, fastCycle);
+
+    UUID operator = collectionOperator();
+    if (closeSeason) {
+      assertThat(closure.close(operator, season, "2026/2027").collectionState())
+          .isEqualTo(CollectionSeasonStateEnum.CLOSED);
+    } else {
+      assertThat(controlChanges.setActivity(operator, CONTROL, false).control().enabled())
+          .isFalse();
+    }
+
+    assertThatThrownBy(() -> admitFfvb(UUID.randomUUID()))
+        .isInstanceOf(CollectionConflictException.class);
+    Instant observedAt = NOW.plusSeconds(301);
+    recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, observedAt);
+    Instant completedAt = observedAt.plusSeconds(1);
+    results.complete(CYCLE, completedAt);
+    recordObserved(fastCycle, mixed.fast(), CollectionStageEnum.CALENDAR, 1, observedAt);
+    recordObserved(fastCycle, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 1, observedAt);
+    results.complete(fastCycle, completedAt.plusSeconds(1));
+
+    assertThat(activeFfvbCycles(STARTUP)).isEmpty();
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(completedAt));
+    assertThatThrownBy(() -> admitFfvb(UUID.randomUUID()))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("Replacement fences both active FFVB cycles and releases their publications")
+  void fencesBothFfvbCyclesOnReplacement() {
+    MixedFfvb mixed = mixedFfvb();
+    UUID fastCycle = UUID.randomUUID();
+    admitFfvb(fastCycle);
+    assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, fastCycle);
+
+    runtimes.register(1, REPLACEMENT);
+
+    assertThat(activeFfvbCycles(REPLACEMENT)).isEmpty();
+    assertThat(collectionWork.get(CYCLE).state()).isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
+    assertThat(collectionWork.get(fastCycle).state())
+        .isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
+    Instant observedAt = NOW.plusSeconds(301);
+    assertThatThrownBy(
+            () ->
+                recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, observedAt))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThatThrownBy(
+            () ->
+                recordObserved(
+                    fastCycle, mixed.fast(), CollectionStageEnum.CALENDAR, 1, observedAt))
+        .isInstanceOf(CollectionConflictException.class);
+
+    UUID nextCycle = UUID.randomUUID();
+    long revision = collectionWork.work(REPLACEMENT).controls().getFirst().revision();
+    cycles.admit(new StartCycle(nextCycle, REPLACEMENT, CONTROL, null, revision, null));
+    assertThat(activeFfvbCycles(REPLACEMENT)).containsExactly(nextCycle);
+    assertThat(targets(nextCycle))
+        .extracting(CollectionState.Target::scopeId)
+        .contains(mixed.routine(), mixed.fast(), mixed.fastSibling(), mixed.blockedCandidate());
+  }
+
+  private void recordPriorityPhase(
+      UUID scope, CollectionStageEnum stage, CollectionPhaseEnum phase) {
+    long ordinal = stage == CollectionStageEnum.DISCOVERY ? 1 : 2;
+    recordPhase(CYCLE, scope, stage, phase, ordinal, NOW.plusSeconds(1));
+  }
+
+  private Admission admitFfvb(UUID id) {
+    long revision = collectionWork.work(STARTUP).controls().getFirst().revision();
+    return cycles.admit(new StartCycle(id, STARTUP, CONTROL, null, revision, null));
+  }
+
+  private List<UUID> activeFfvbCycles(UUID incarnation) {
+    CollectionState.ControlWork work = collectionWork.work(incarnation).controls().getFirst();
+    return Stream.of(work.runningCycleId(), work.runningFastCycleId())
+        .filter(Objects::nonNull)
+        .toList();
+  }
+
+  private UUID collectionOperator() {
+    return operatorWithPermission(Permission.MANAGE_COLLECTION);
+  }
+
+  private UUID operatorWithPermission(Permission permission) {
+    UUID accountId = UUID.randomUUID();
+    sql.update(
+        "INSERT INTO account(id, issuer, subject, username, email) VALUES (?, 'https://identity.example.invalid/', 'ffvb-operator', 'FfvbOperator', 'ffvb-operator@example.invalid')",
+        accountId);
+    sql.update(
+        "INSERT INTO account_permission(account_id, permission) VALUES (?, ?)",
+        accountId,
+        permission.getValue());
+    return accountId;
+  }
+
+  private Timestamp lastWholePassSuccess() {
+    return sql.queryForObject(
+        "SELECT last_success_at FROM collection_control WHERE id = ?", Timestamp.class, CONTROL);
+  }
+
+  @Test
+  @DisplayName("Reads the frozen FFVB targets during an LNV admission in the same season")
+  void readsTargetsDuringOtherFamilyAdmission() {
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    StartCycle lnv = prepareLnvCycle();
+    assertFrozenDiscoveryDuring(() -> assertThat(cycles.admit(lnv).created()).isTrue());
+  }
+
+  @ParameterizedTest(name = "{0} admitted first")
+  @EnumSource(
+      value = CollectionFamilyEnum.class,
+      names = {"FFVB", "LNV"})
+  @DisplayName("Both providers can admit while the other transaction remains open")
+  void admitsDifferentFamiliesConcurrently(CollectionFamilyEnum firstFamily) {
+    StartCycle ffvb = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
+    StartCycle lnv = prepareLnvCycle();
+    StartCycle first = firstFamily == CollectionFamilyEnum.FFVB ? ffvb : lnv;
+    StartCycle second = firstFamily == CollectionFamilyEnum.FFVB ? lnv : ffvb;
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              assertThat(cycles.admit(first).created()).isTrue();
+              independently(() -> assertThat(cycles.admit(second).created()).isTrue());
+            });
+
+    assertThat(sql.queryForList("SELECT id FROM collection_cycle", UUID.class))
+        .containsExactlyInAnyOrder(CYCLE, LNV_CYCLE);
+  }
+
+  @Test
+  @DisplayName("LNV admits, writes and completes while FFVB finishes in an open transaction")
+  void lnvCommitsWhileFfvbWrites() {
+    StartCycle lnv = prepareLnvCycle();
+    assertThat(cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null)).created())
+        .isTrue();
+    Instant observedAt = NOW.plusSeconds(1);
+    Instant completedAt = NOW.plusSeconds(2);
+    CatalogObservation observation =
+        new CatalogObservation(
+            new MatchObservation.Context(LNV_CYCLE, 1, observedAt, null),
+            true,
+            List.of(
+                new CatalogObservation.Pool(
+                    "LM",
+                    "LM",
+                    "1",
+                    null,
+                    "2",
+                    URI.create("https://lnv.example.invalid/calendar"),
+                    null,
+                    "Synthetic LNV pool")));
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, observedAt);
+              results.complete(CYCLE, completedAt);
+
+              independently(() -> assertThat(cycles.admit(lnv).created()).isTrue());
+              independently(
+                  () ->
+                      assertThat(ingestion.catalog(LNV_SOURCE, observation).outcomes())
+                          .extracting(ObservationOutcome::outcome)
+                          .containsExactly(ObservationOutcomeEnum.ACCEPTED));
+              independently(
+                  () ->
+                      recordObserved(
+                          LNV_CYCLE, LNV_SOURCE, CollectionStageEnum.DISCOVERY, 1, observedAt));
+              independently(() -> results.complete(LNV_CYCLE, completedAt));
+            });
+
+    assertThat(
+            sql.queryForList(
+                "SELECT source_name FROM sporting_pool WHERE provider = 'LNV'", String.class))
+        .containsExactly("Synthetic LNV pool");
+    assertThat(
+            sql.queryForList(
+                "SELECT outcome FROM collection_result WHERE control_id = ? AND scope_id = ? AND"
+                    + " stage = 'DISCOVERY'",
+                String.class,
+                LNV_CONTROL,
+                LNV_SOURCE))
+        .containsExactly("SUCCESS", "SUCCESS");
+    assertThat(collectionWork.get(CYCLE).state()).isEqualTo(CollectionCycleStateEnum.COMPLETED);
+    assertThat(collectionWork.get(LNV_CYCLE).state()).isEqualTo(CollectionCycleStateEnum.COMPLETED);
+  }
+
+  private StartCycle prepareLnvCycle() {
+    sql.update(
+        "INSERT INTO collection_control(id, season_id, family, enabled) VALUES (?, ?, 'LNV', TRUE)",
+        LNV_CONTROL,
+        season);
+    sql.update(
+        "INSERT INTO collection_source_binding(id, season_id, provider, organizer_reference, candidate_url, accepted_url, validation_state, locked, launched) VALUES (?, ?, 'LNV', 'LM', 'https://lnv.example.invalid/source', 'https://lnv.example.invalid/source', 'QUALIFIED', TRUE, TRUE)",
+        LNV_SOURCE,
+        season);
+    return new StartCycle(LNV_CYCLE, STARTUP, LNV_CONTROL, null, 0, null);
+  }
+
+  /** Requires the action to commit on another connection before the caller's transaction ends. */
+  private void independently(Runnable action) {
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    transaction.executeWithoutResult(
+        status -> {
+          sql.execute("SET LOCAL lock_timeout = '2s'");
+          action.run();
+        });
+  }
+
+  @Test
+  @DisplayName("Reads the admitted frozen snapshot during and after season closure")
+  void readsAdmittedTargetsAcrossClosure() throws Exception {
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    UUID operator = UUID.fromString("00000000-0000-4000-8000-000000000162");
+    sql.update(
+        "INSERT INTO account(id, issuer, subject, username, email) VALUES (?, 'https://identity.example.invalid/', 'operator-162', 'Operator_162', 'operator@example.invalid')",
+        operator);
+    sql.update(
+        "INSERT INTO account_permission(account_id, permission) VALUES (?, 'collection.manage')",
+        operator);
+
+    assertFrozenDiscoveryDuring(
+        () ->
+            assertThat(closure.close(operator, season, "2026/2027").collectionState())
+                .isEqualTo(CollectionSeasonStateEnum.CLOSED));
+
+    assertFrozenDiscovery();
+  }
+
+  @ParameterizedTest(name = "replaces runtime: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Exact-cycle completion and runtime replacement wait for the frozen target read")
+  void holdsTargetReadFences(boolean replaceRuntime) throws Exception {
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    CompletableFuture<Integer> writerPid = new CompletableFuture<>();
+
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      Future<?> mutation =
+          transaction.execute(
+              read -> {
+                assertDoesNotThrow(() -> assertFrozenDiscovery());
+                Future<?> writer =
+                    worker.submit(
+                        () ->
+                            transaction.executeWithoutResult(
+                                write -> {
+                                  writerPid.complete(
+                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                                  if (replaceRuntime) {
+                                    runtimes.register(1, REPLACEMENT);
+                                  } else {
+                                    results.complete(CYCLE, NOW.plusSeconds(1));
+                                  }
+                                }));
+                PostgresTestDatabase.awaitBlocked(sql, writerPid);
+                return writer;
+              });
+      mutation.get(10, TimeUnit.SECONDS);
+    }
+
+    assertInvalidTargetRead(getTargets(CYCLE));
+  }
+
+  @Test
+  @DisplayName("A target read waiting on exact-cycle completion observes the terminal state")
+  void rejectsTargetReadQueuedBehindCompletion() throws Exception {
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    CompletableFuture<Integer> readerPid = new CompletableFuture<>();
+
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      Future<ResultActions> targets =
+          transaction.execute(
+              completion -> {
+                results.complete(CYCLE, NOW.plusSeconds(1));
+                Future<ResultActions> read =
+                    worker.submit(
+                        () ->
+                            transaction.execute(
+                                request -> {
+                                  readerPid.complete(
+                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                                  ResultActions response =
+                                      assertDoesNotThrow(() -> getTargets(CYCLE));
+                                  request.setRollbackOnly();
+                                  return response;
+                                }));
+                PostgresTestDatabase.awaitBlocked(sql, readerPid);
+                return read;
+              });
+      assertInvalidTargetRead(targets.get(10, TimeUnit.SECONDS));
+    }
+  }
+
+  private void assertInvalidTargetRead(ResultActions response) throws Exception {
+    response
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.type").value("urn:blockout:problem:invalid-cycle-context"));
+  }
+
+  /** Requires the authenticated GET to finish on another connection before the write commits. */
+  private void assertFrozenDiscoveryDuring(Runnable mutation) {
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      transaction.executeWithoutResult(
+          write -> {
+            mutation.run();
+            Future<?> page =
+                worker.submit(
+                    () ->
+                        transaction.executeWithoutResult(
+                            read -> {
+                              sql.execute("SET LOCAL lock_timeout = '2s'");
+                              assertDoesNotThrow(() -> assertFrozenDiscovery());
+                            }));
+            assertDoesNotThrow(() -> page.get(10, TimeUnit.SECONDS));
+          });
+    }
+  }
+
+  private void assertFrozenDiscovery() throws Exception {
+    getTargets(CYCLE)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].scopeId").value(SOURCE.toString()))
+        .andExpect(jsonPath("$.items[0].kind").value("discovery"))
+        .andExpect(jsonPath("$.items[0].url").value("https://www.ffvb.org/source"));
+  }
+
+  private ResultActions getTargets(UUID cycle) throws Exception {
+    return mvc.perform(
+        get("/ingestion/collection-cycles/{id}/targets", cycle)
+            .with(
+                jwt()
+                    .jwt(token -> token.claim("azp", "collector-test"))
+                    .authorities(new SimpleGrantedAuthority("SCOPE_sporting:ingest"))));
+  }
+
+  @Test
+  @DisplayName("Only present matches with reliable starts accelerate a pool calendar")
+  void schedulesPoolForPresentMatchStarts() {
+    UUID pool = classifiedPool();
+    CalendarObservation.Match first = calendarMatch("M1", "12:10");
+    CalendarObservation.Match second = calendarMatch("M2", "12:00");
+    CalendarObservation.Match unknown = calendarMatch("M3", null);
+    Instant firstWindowEnd = NOW.plus(Duration.ofHours(4)).plusSeconds(600);
+    Instant secondWindowEnd = NOW.plus(Duration.ofHours(4));
+    UUID seed = admitFfvbAt(0);
+    ObservationOutcome.Calendar accepted = acceptCalendar(seed, pool, 1, true, first);
+    assertThat(accepted.absenceReconciled()).isTrue();
+    assertThat(accepted.outcomes().getFirst().finalResultChanged()).isTrue();
+    UUID firstId = accepted.outcomes().getFirst().resourceId();
+
+    // A partial omission leaves the existing match eligible for the next fast poll.
+    assertThat(acceptCalendar(seed, pool, 2, false, unknown).absenceReconciled()).isFalse();
+    recordObserved(seed, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    results.complete(seed, NOW);
+
+    UUID fast = admitFfvbAt(5);
+    assertThat(calendarWindows(fast, pool)).containsExactly(firstWindowEnd);
+    assertThat(acceptCalendar(fast, pool, 1, true, unknown).absenceReconciled()).isTrue();
+    assertThat(
+            sql.queryForObject(
+                "SELECT reliable_start FROM sporting_match WHERE id=? AND NOT present",
+                Timestamp.class,
+                firstId))
+        .isEqualTo(Timestamp.from(firstWindowEnd.minus(Duration.ofHours(4))));
+    recordObserved(fast, pool, CollectionStageEnum.CALENDAR, 1, clock.instant());
+    results.complete(fast, clock.instant());
+
+    // The complete nonempty calendar leaves only a present match with an unknown start.
+    UUID quiet = admitFfvbAt(10);
+    assertThat(calendarWindows(quiet, pool)).isEmpty();
+    results.complete(quiet, clock.instant());
+
+    // The qualified calendar URL's ordinary phase is at minute 15.
+    UUID ordinary = admitFfvbAt(15);
+    assertThat(calendarWindows(ordinary, pool)).containsExactly((Instant) null);
+    ObservationOutcome.Calendar restored =
+        acceptCalendar(ordinary, pool, 1, true, first, second, unknown);
+    assertThat(restored.absenceReconciled()).isTrue();
+    assertThat(restored.outcomes().getFirst().resourceId()).isEqualTo(firstId);
+    assertThat(restored.outcomes().get(1).finalResultChanged()).isTrue();
+    recordObserved(ordinary, pool, CollectionStageEnum.CALENDAR, 1, clock.instant());
+    results.complete(ordinary, clock.instant());
+
+    UUID reopened = admitFfvbAt(20);
+    assertThat(calendarWindows(reopened, pool)).containsExactly(firstWindowEnd);
+    assertThat(acceptCalendar(reopened, pool, 1, true, second, unknown).absenceReconciled())
+        .isTrue();
+    recordObserved(reopened, pool, CollectionStageEnum.CALENDAR, 1, clock.instant());
+    results.complete(reopened, clock.instant());
+
+    UUID sibling = admitFfvbAt(25);
+    assertThat(calendarWindows(sibling, pool)).containsExactly(secondWindowEnd);
+  }
+
+  private UUID admitFfvbAt(long minutes) {
+    Mockito.when(clock.instant()).thenReturn(NOW.plus(Duration.ofMinutes(minutes)));
+    UUID cycle = UUID.randomUUID();
+    admitFfvb(cycle);
+    return cycle;
+  }
+
+  private List<Instant> calendarWindows(UUID cycle, UUID pool) {
+    return targets(cycle).stream()
+        .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
+        .filter(target -> pool.equals(target.poolId()))
+        .map(CollectionState.Target::fastWindowEndsAt)
+        .toList();
+  }
+
+  private ObservationOutcome.Calendar acceptCalendar(
+      UUID cycle, UUID pool, long ordinal, boolean complete, CalendarObservation.Match... matches) {
+    return calendars.accept(
+        pool,
+        new CalendarObservation(
+            new MatchObservation.Context(cycle, ordinal, clock.instant(), null),
+            complete,
+            List.of(matches),
+            List.of(),
+            List.of()));
+  }
+
+  private CalendarObservation.Match calendarMatch(String reference, String localTime) {
+    return new CalendarObservation.Match(
+        reference,
+        new TeamCandidate(null, "Synthetic home", "99990", null),
+        new TeamCandidate(null, "Synthetic away", "99991", null),
+        new MatchObservation.Facts(
+            JsonNullable.of(LocalDate.of(2026, 10, 19)),
+            localTime == null ? JsonNullable.undefined() : JsonNullable.of(localTime),
+            "Europe/Paris",
+            localTime == null
+                ? JsonNullable.undefined()
+                : JsonNullable.of(new MatchObservation.Result(ResultStateEnum.FINAL, 3, 0, null)),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined(),
+            JsonNullable.undefined()),
+        null);
+  }
+
+  @Test
+  @DisplayName("Keeps attempted competition targets out of the same scheduled period")
+  void selectsDueTargets() {
+    // Given
+    UUID pool = classifiedPool();
+    Instant observedAt = Instant.parse("2026-10-19T10:00:01Z");
+    Mockito.when(clock.instant()).thenReturn(Instant.parse("2026-10-19T10:05:00Z"));
+    sql.update(
+        "INSERT INTO collection_result(control_id,scope_id,stage,phase,last_attempt_at,cycle_order,read_ordinal,outcome) VALUES (?,?,'CALENDAR','ACQUISITION',?,1,1,'SUCCESS')",
+        CONTROL,
+        pool,
+        Timestamp.from(observedAt));
+    sql.update(
+        "INSERT INTO collection_result(control_id,scope_id,stage,phase,last_attempt_at,cycle_order,read_ordinal,outcome) VALUES (?,?,'DISCOVERY','ACQUISITION',?,1,1,'SUCCESS')",
+        CONTROL,
+        SOURCE,
+        Timestamp.from(observedAt));
+
+    // When
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+
+    // Then
+    assertThat(collectionWork.targets(CYCLE, 0, 50).items()).isEmpty();
+    assertThat(
+            sql.queryForObject(
+                "SELECT last_success_at FROM collection_control WHERE id = ?",
+                Timestamp.class,
+                CONTROL))
+        .isNull();
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_result", Long.class))
+        .isEqualTo(2);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"true,false,1", "false,true,1", "false,false,0"})
+  @DisplayName("Off-cadence LNV standings are available only for pools with an admitted score read")
+  void selectsStandingsForAdmittedScoreRead(boolean calendarDue, boolean detailDue, int expected) {
+    // Given
+    prepareLnvSource();
+    UUID pool = qualifiedLnvPool("A");
+    Instant poll = NOW.plus(Duration.ofMinutes(5));
+    Mockito.when(clock.instant()).thenReturn(poll);
+    lnvMatch(pool, "M1", LNV_MATCH_AT_FIVE);
+    previousAttempt(pool, CollectionStageEnum.STANDINGS);
+    if (!calendarDue) {
+      previousAttempt(pool, CollectionStageEnum.CALENDAR);
+    }
+    previousAttempt(LNV_MATCH_AT_FIVE, CollectionStageEnum.DETAILS, detailDue ? NOW : poll);
+
+    // When
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    CollectionState.TargetPage page = collectionWork.targets(CYCLE, 0, 50);
+
+    // Then
+    assertThat(page.items())
+        .noneMatch(item -> item.target().kind() == CollectionTargetKindEnum.STANDINGS);
+    assertThat(page.afterFinalScoreStandings())
+        .hasSize(expected)
+        .allSatisfy(
+            item -> {
+              assertThat(item.target().kind()).isEqualTo(CollectionTargetKindEnum.STANDINGS);
+              assertThat(item.target().poolId()).isEqualTo(pool);
+              assertThat(item.target().url()).isEqualTo("https://lnv.example.invalid/standings");
+            });
+  }
+
+  @Test
+  @DisplayName(
+      "Spreads hourly details per match while keeping first reads and the exact fast window")
+  void schedulesLnvDetailsByMatch() {
+    // Given
+    prepareLnvSource();
+    UUID pool = qualifiedLnvPool("A");
+    UUID finalMatch = LNV_MATCH_AT_FIVE;
+    UUID newMatch = UUID.fromString("00000000-0000-4000-8000-000000000007");
+    UUID fastMatch = UUID.fromString("00000000-0000-4000-8000-000000000008");
+    Instant kickoff = NOW.plus(Duration.ofMinutes(70));
+    Instant fastStartsAt = kickoff.minus(Duration.ofHours(1));
+    Instant fastEndsAt = kickoff.plus(Duration.ofHours(4));
+    Instant finalMatchOpportunity = NOW.plus(Duration.ofMinutes(5));
+    lnvMatch(pool, "M1", finalMatch);
+    lnvMatch(pool, "M2", newMatch);
+    lnvMatch(pool, "M3", fastMatch);
+    sql.update(
+        "UPDATE sporting_match SET result_state='FINAL', home_sets=3, away_sets=1 WHERE id=?",
+        finalMatch);
+    sql.update(
+        "UPDATE sporting_match SET reliable_start=? WHERE id=?",
+        Timestamp.from(kickoff),
+        fastMatch);
+    previousAttempt(finalMatch, CollectionStageEnum.DETAILS);
+    previousAttempt(fastMatch, CollectionStageEnum.DETAILS);
+
+    // When / Then
+    assertThat(admitLnvDetailsAt(NOW)).containsExactly(newMatch);
+    assertThat(admitLnvDetailsAt(NOW.plusSeconds(1))).isEmpty();
+    assertThat(admitLnvDetailsAt(finalMatchOpportunity)).containsExactly(finalMatch);
+    assertThat(admitLnvDetailsAt(fastStartsAt.minusSeconds(1))).isEmpty();
+    assertThat(admitLnvDetailsAt(fastStartsAt)).as("at H-1").containsExactly(fastMatch);
+    assertThat(admitLnvDetailsAt(fastStartsAt.plus(Duration.ofMinutes(5))))
+        .containsExactlyInAnyOrder(newMatch, fastMatch);
+    sql.update(
+        "UPDATE sporting_match SET detail_url='https://lnv.example.invalid/updated' WHERE id=?",
+        finalMatch);
+    assertThat(admitLnvDetailsAt(finalMatchOpportunity.plus(Duration.ofHours(1))))
+        .containsExactlyInAnyOrder(finalMatch, fastMatch);
+    assertThat(admitLnvDetailsAt(fastEndsAt)).as("at H+4").containsExactly(fastMatch);
+    assertThat(admitLnvDetailsAt(fastEndsAt.plus(Duration.ofMinutes(5)))).containsExactly(newMatch);
+    assertThat(admitLnvDetailsAt(fastEndsAt.plus(Duration.ofMinutes(10))))
+        .containsExactly(fastMatch);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"299,false", "300,true", "899,true", "900,false"})
+  @DisplayName("An unsatisfied final result has one short LNV detail opportunity")
+  void boundsMissingLnvPointsOpportunity(long elapsedSeconds, boolean due) {
+    prepareLnvSource();
+    UUID match = UUID.fromString("00000000-0000-4000-8000-000000000009");
+    lnvMatch(qualifiedLnvPool("A"), "M1", match);
+    UUID initial = admitLnvAt(STARTUP, NOW);
+    assertThat(
+            observeLnvDetail(
+                    initial,
+                    match,
+                    1,
+                    NOW,
+                    new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null),
+                    null)
+                .finalResultChanged())
+        .isTrue();
+    results.complete(initial, NOW);
+
+    Instant poll = NOW.plusSeconds(elapsedSeconds);
+    UUID later = admitLnvAt(STARTUP, poll);
+    assertThat(lnvDetailTargets(later))
+        .extracting(CollectionState.Target::matchId, CollectionState.Target::pointsFollowUp)
+        .containsExactlyElementsOf(due ? List.of(tuple(match, true)) : List.of());
+    results.complete(later, poll);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "900,900,true",
+    "960,961,true",
+    "960,1200,true",
+    "960,1500,false",
+    "1790,1799,true",
+    "1790,1800,false"
+  })
+  @DisplayName(
+      "An overrun leaves a single LNV opportunity in the release slots within thirty minutes")
+  void boundsLnvPointsOpportunityAfterOverrun(long releaseSeconds, long pollSeconds, boolean due) {
+    prepareLnvSource();
+    UUID match = UUID.fromString("00000000-0000-4000-8000-00000000000b");
+    lnvMatch(qualifiedLnvPool("A"), "M1", match);
+    UUID primary = admitLnvAt(STARTUP, NOW);
+    var finalScore = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null);
+    assertThat(observeLnvDetail(primary, match, 1, NOW, finalScore, null).finalResultChanged())
+        .isTrue();
+    assertThatThrownBy(() -> admitLnvAt(STARTUP, NOW.plus(Duration.ofMinutes(15))))
+        .isInstanceOf(CollectionConflictException.class);
+
+    results.complete(primary, NOW.plusSeconds(releaseSeconds));
+    Instant poll = NOW.plusSeconds(pollSeconds);
+    UUID replacement = admitLnvAt(STARTUP, poll);
+    assertThat(lnvDetailTargets(replacement))
+        .extracting(CollectionState.Target::matchId, CollectionState.Target::pointsFollowUp)
+        .containsExactlyElementsOf(due ? List.of(tuple(match, true)) : List.of());
+    // Complete the replacement without an actual detail attempt to isolate the passage limit.
+    results.complete(replacement, poll);
+    Instant nextPoll = poll.plus(Duration.ofMinutes(5));
+    UUID later = admitLnvAt(STARTUP, nextPoll);
+    assertThat(lnvDetailTargets(later)).noneMatch(CollectionState.Target::pointsFollowUp);
+    results.complete(later, nextPoll);
+  }
+
+  @Test
+  @DisplayName(
+      "An ordinary read consumes the follow-up after replacement and a correction reopens it")
+  void reusesOrdinaryLnvReadAcrossReplacementAndCorrection() {
+    prepareLnvSource();
+    UUID pool = qualifiedLnvPool("A");
+    UUID match = LNV_MATCH_AT_FIVE;
+    UUID special = UUID.fromString("00000000-0000-4000-8000-000000000008");
+    lnvMatch(pool, "M1", match);
+    lnvMatch(pool, "M2", special);
+    var initialScore = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null);
+    UUID initial = admitLnvAt(STARTUP, NOW);
+    assertThat(observeLnvDetail(initial, match, 1, NOW, initialScore, null).finalResultChanged())
+        .isTrue();
+    var forfeit = new MatchObservation.Result(ResultStateEnum.FINAL, null, null, "F");
+    assertThat(observeLnvDetail(initial, special, 2, NOW, forfeit, null).finalResultChanged())
+        .isTrue();
+    assertThat(missingSetPointsSince(special)).isNull();
+
+    runtimes.register(1, REPLACEMENT);
+    assertThat(collectionWork.get(initial).state()).isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
+    Instant ordinaryReadAt = NOW.plusSeconds(300);
+    UUID ordinaryRead = admitLnvAt(REPLACEMENT, ordinaryReadAt);
+    assertThat(lnvDetailTargets(ordinaryRead))
+        .extracting(CollectionState.Target::matchId, CollectionState.Target::pointsFollowUp)
+        .containsExactly(tuple(match, false));
+    assertThat(
+            observeLnvDetail(
+                    ordinaryRead,
+                    match,
+                    1,
+                    ordinaryReadAt,
+                    initialScore,
+                    List.of(new SetScore(25, 20)))
+                .outcome())
+        .isEqualTo(ObservationOutcomeEnum.UNCHANGED);
+    assertThat(missingSetPointsSince(match)).isEqualTo(Timestamp.from(NOW));
+    assertThat(
+            sql.queryForObject(
+                "SELECT home_sets FROM sporting_match WHERE id=?", Integer.class, match))
+        .isEqualTo(3);
+    results.complete(ordinaryRead, ordinaryReadAt);
+
+    Instant nextPoll = ordinaryReadAt.plusSeconds(300);
+    UUID consumed = admitLnvAt(REPLACEMENT, nextPoll);
+    assertThat(lnvDetailTargets(consumed)).isEmpty();
+    results.complete(consumed, nextPoll);
+
+    Instant correctedAt = ordinaryReadAt.plus(Duration.ofHours(1));
+    UUID correctionRead = admitLnvAt(REPLACEMENT, correctedAt);
+    var correctedScore = new MatchObservation.Result(ResultStateEnum.FINAL, 1, 3, null);
+    assertThat(
+            observeLnvDetail(correctionRead, match, 1, correctedAt, correctedScore, null)
+                .finalResultChanged())
+        .isTrue();
+    assertThat(missingSetPointsSince(match)).isEqualTo(Timestamp.from(correctedAt));
+    results.complete(correctionRead, correctedAt);
+
+    Instant followUpAt = correctedAt.plusSeconds(300);
+    UUID followUp = admitLnvAt(REPLACEMENT, followUpAt);
+    assertThat(lnvDetailTargets(followUp))
+        .extracting(CollectionState.Target::matchId, CollectionState.Target::pointsFollowUp)
+        .containsExactly(tuple(match, true));
+    List<SetScore> points =
+        List.of(
+            new SetScore(25, 21), new SetScore(20, 25), new SetScore(20, 25), new SetScore(20, 25));
+    assertThat(observeLnvDetail(followUp, match, 1, followUpAt, correctedScore, points).outcome())
+        .isEqualTo(ObservationOutcomeEnum.ACCEPTED);
+    assertThat(missingSetPointsSince(match)).isNull();
+    results.complete(followUp, followUpAt);
+    Instant afterCompletion = followUpAt.plusSeconds(300);
+    UUID completed = admitLnvAt(REPLACEMENT, afterCompletion);
+    assertThat(lnvDetailTargets(completed)).isEmpty();
+    results.complete(completed, afterCompletion);
+  }
+
+  @Test
+  @DisplayName(
+      "A corrected result removes incompatible retained points without another announcement")
+  void replacesRetainedLnvPointsAfterScoreCorrection() {
+    prepareLnvSource();
+    UUID pool = qualifiedLnvPool("A");
+    UUID match = LNV_MATCH_AT_FIVE;
+    lnvMatch(pool, "M1", match);
+    sql.update("UPDATE sporting_match SET local_date=DATE '2026-10-19' WHERE id=?", match);
+    UUID follower = UUID.randomUUID();
+    sql.update(
+        "INSERT INTO account(id,issuer,subject,username,email) VALUES (?, 'https://identity.example.invalid/', 'correction-follower', 'CorrectionFollower', 'correction-follower@example.invalid')",
+        follower);
+    sql.update(
+        "INSERT INTO pool_follow(id,account_id,pool_id) VALUES (?,?,?)",
+        UUID.randomUUID(),
+        follower,
+        pool);
+    String inbox = "SELECT id FROM notification WHERE account_id=? AND match_id=?";
+    String playedSets = "SELECT COUNT(*) FROM sporting_match_set WHERE match_id=?";
+    var initialScore = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null);
+    List<SetScore> initialPoints =
+        List.of(
+            new SetScore(25, 21), new SetScore(25, 21), new SetScore(20, 25), new SetScore(25, 21));
+    UUID initial = admitLnvAt(STARTUP, NOW);
+    assertThat(
+            observeLnvDetail(initial, match, 1, NOW, initialScore, initialPoints)
+                .finalResultChanged())
+        .isTrue();
+    assertThat(sql.queryForObject(playedSets, Long.class, match)).isEqualTo(4L);
+    UUID notification = sql.queryForObject(inbox, UUID.class, follower, match);
+    assertThat(notification).isNotNull();
+    results.complete(initial, NOW);
+
+    Instant correctionAt = NOW.plus(Duration.ofMinutes(5));
+    UUID correctionRead = admitLnvAt(STARTUP, correctionAt);
+    var correctedScore = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 2, null);
+    assertThat(
+            observeLnvDetail(correctionRead, match, 1, correctionAt, correctedScore, null)
+                .finalResultChanged())
+        .isTrue();
+    assertThat(
+            sql.queryForMap(
+                "SELECT home_sets, away_sets, sets_available FROM sporting_match WHERE id=?",
+                match))
+        .containsEntry("home_sets", 3)
+        .containsEntry("away_sets", 2)
+        .containsEntry("sets_available", false);
+    assertThat(sql.queryForObject(playedSets, Long.class, match)).isZero();
+    assertThat(sql.queryForList(inbox, UUID.class, follower, match)).containsExactly(notification);
+    results.complete(correctionRead, correctionAt);
+
+    Instant followUpAt = correctionAt.plus(Duration.ofMinutes(5));
+    UUID followUp = admitLnvAt(STARTUP, followUpAt);
+    assertThat(lnvDetailTargets(followUp))
+        .extracting(CollectionState.Target::matchId, CollectionState.Target::pointsFollowUp)
+        .containsExactly(tuple(match, true));
+    List<SetScore> correctedPoints =
+        List.of(
+            new SetScore(25, 21),
+            new SetScore(25, 21),
+            new SetScore(20, 25),
+            new SetScore(20, 25),
+            new SetScore(15, 11));
+    assertThat(
+            observeLnvDetail(followUp, match, 1, followUpAt, correctedScore, correctedPoints)
+                .outcome())
+        .isEqualTo(ObservationOutcomeEnum.ACCEPTED);
+    assertThat(sql.queryForObject(playedSets, Long.class, match)).isEqualTo(5L);
+    assertThat(sql.queryForList(inbox, UUID.class, follower, match)).containsExactly(notification);
+    results.complete(followUp, followUpAt);
+    Instant nextPoll = followUpAt.plus(Duration.ofMinutes(5));
+    UUID complete = admitLnvAt(STARTUP, nextPoll);
+    assertThat(lnvDetailTargets(complete)).isEmpty();
+    results.complete(complete, nextPoll);
+  }
+
+  @Test
+  @DisplayName("A withdrawn FFVB result leaves a qualified publication on ordinary cadence")
+  void excludesWithdrawnFfvbMatchFromSetPointsFollowUp() {
+    UUID pool = classifiedPool();
+    UUID seed = admitFfvbAt(0);
+    var finalScore = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null);
+    List<SetScore> points =
+        List.of(
+            new SetScore(25, 21), new SetScore(25, 21), new SetScore(20, 25), new SetScore(25, 21));
+    var home = new TeamCandidate(null, "Synthetic home", "99990", null);
+    var away = new TeamCandidate(null, "Synthetic away", "99991", null);
+    var scored =
+        new CalendarObservation.Match("M1", home, away, resultFacts(finalScore, points), null);
+    var pending =
+        new CalendarObservation.Match("M2", home, away, resultFacts(finalScore, null), null);
+
+    ObservationOutcome.Calendar accepted = acceptCalendar(seed, pool, 1, true, scored, pending);
+    assertThat(accepted.acceptedCount()).isEqualTo(2);
+    assertThat(accepted.absenceReconciled()).isTrue();
+    assertThat(acceptCalendar(seed, pool, 2, true, scored).absenceReconciled()).isTrue();
+    UUID withdrawn = accepted.outcomes().getLast().resourceId();
+    assertThat(
+            sql.queryForObject(
+                "SELECT present FROM sporting_match WHERE id=?", Boolean.class, withdrawn))
+        .isFalse();
+    assertThat(missingSetPointsSince(withdrawn)).isEqualTo(Timestamp.from(NOW));
+    assertThat(
+            sql.queryForObject(
+                "SELECT sets_available FROM sporting_match WHERE id=?",
+                Boolean.class,
+                accepted.outcomes().getFirst().resourceId()))
+        .isTrue();
+    recordObserved(seed, pool, CollectionStageEnum.CALENDAR, 2, NOW);
+    results.complete(seed, NOW);
+
+    UUID next = admitFfvbAt(5);
+    assertThat(calendarWindows(next, pool)).isEmpty();
+    results.complete(next, clock.instant());
+    UUID ordinary = admitFfvbAt(15);
+    assertThat(targets(ordinary))
+        .filteredOn(target -> pool.equals(target.scopeId()))
+        .extracting(CollectionState.Target::kind, CollectionState.Target::pointsFollowUp)
+        .containsExactly(tuple(CollectionTargetKindEnum.CALENDAR, false));
+    results.complete(ordinary, clock.instant());
+  }
+
+  @Test
+  @DisplayName("A withdrawn LNV match can receive ordinary detail without a set-points follow-up")
+  void excludesWithdrawnLnvMatchFromSetPointsFollowUp() {
+    prepareLnvSource();
+    UUID pool = qualifiedLnvPool("A");
+    UUID withdrawn = UUID.fromString("00000000-0000-4000-8000-000000000009");
+    lnvMatch(pool, "M1", withdrawn);
+    UUID seed = admitLnvAt(STARTUP, NOW);
+    var finalScore = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null);
+    assertThat(observeLnvDetail(seed, withdrawn, 1, NOW, finalScore, null).finalResultChanged())
+        .isTrue();
+    var sibling =
+        new CalendarObservation.Match(
+            "M2",
+            new TeamCandidate("H", "Home", null, null),
+            new TeamCandidate("A", "Away", null, null),
+            resultFacts(null, null),
+            null);
+    assertThat(acceptCalendar(seed, pool, 2, true, sibling).absenceReconciled()).isTrue();
+    assertThat(
+            sql.queryForObject(
+                "SELECT present FROM sporting_match WHERE id=?", Boolean.class, withdrawn))
+        .isFalse();
+    assertThat(missingSetPointsSince(withdrawn)).isEqualTo(Timestamp.from(NOW));
+    recordObserved(seed, pool, CollectionStageEnum.CALENDAR, 2, NOW);
+    results.complete(seed, NOW);
+
+    Instant nextPoll = NOW.plus(Duration.ofMinutes(5));
+    UUID next = admitLnvAt(STARTUP, nextPoll);
+    assertThat(lnvDetailTargets(next)).isEmpty();
+    results.complete(next, nextPoll);
+    Instant ordinaryPoll = NOW.plus(Duration.ofMinutes(25));
+    UUID ordinary = admitLnvAt(STARTUP, ordinaryPoll);
+    assertThat(lnvDetailTargets(ordinary))
+        .extracting(CollectionState.Target::matchId, CollectionState.Target::pointsFollowUp)
+        .containsExactly(tuple(withdrawn, false));
+    results.complete(ordinary, ordinaryPoll);
+  }
+
+  @Test
+  @DisplayName("An FFVB pool with no accepted set points keeps its ordinary cadence")
+  void excludesFfvbPoolWithoutQualifiedSetPoints() {
+    createSyntheticDivision();
+    UUID pool =
+        classifiedPool("TOTALS", "https://www.ffvb.org/synthetic/without-points?calend=COMPLET");
+    assertThat(admitFfvb(CYCLE).created()).isTrue();
+    var context = new MatchObservation.Context(CYCLE, 1, NOW, null);
+    var order = ingestion.begin(pool, context);
+    var finalScore = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null);
+    ObservationOutcome accepted =
+        ingestion.accept(
+            pool,
+            context,
+            order,
+            new CalendarObservation.Match(
+                "TOTALS001",
+                new TeamCandidate(null, "Synthetic home", "99990", null),
+                new TeamCandidate(null, "Synthetic away", "99991", null),
+                resultFacts(finalScore, null),
+                null));
+    assertThat(accepted.finalResultChanged()).isTrue();
+    assertThat(missingSetPointsSince(accepted.resourceId())).isEqualTo(Timestamp.from(NOW));
+    recordObserved(CYCLE, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    results.complete(CYCLE, NOW);
+
+    Instant poll = NOW.plusSeconds(300);
+    Mockito.when(clock.instant()).thenReturn(poll);
+    UUID next = UUID.randomUUID();
+    assertThat(admitFfvb(next).created()).isTrue();
+    assertThat(targets(next)).extracting(CollectionState.Target::scopeId).doesNotContain(pool);
+    results.complete(next, poll);
+  }
+
+  private Timestamp missingSetPointsSince(UUID match) {
+    return sql.queryForObject(
+        "SELECT missing_set_points_since FROM sporting_match WHERE id=?", Timestamp.class, match);
+  }
+
+  private ObservationOutcome observeLnvDetail(
+      UUID cycle,
+      UUID match,
+      int ordinal,
+      Instant now,
+      MatchObservation.Result result,
+      List<SetScore> points) {
+    ObservationOutcome outcome =
+        ingestion.detail(
+            new MatchObservation(
+                match,
+                new MatchObservation.Context(cycle, ordinal, now, null),
+                resultFacts(result, points)));
+    results.record(
+        cycle,
+        new RecordCollectionResult(
+            match,
+            CollectionStageEnum.DETAILS,
+            CollectionPhaseEnum.ACQUISITION,
+            ordinal,
+            now,
+            CollectionOutcomeEnum.SUCCESS,
+            null,
+            null,
+            null,
+            null,
+            now));
+    return outcome;
+  }
+
+  private MatchObservation.Facts resultFacts(
+      MatchObservation.Result result, List<SetScore> points) {
+    return new MatchObservation.Facts(
+        JsonNullable.undefined(),
+        JsonNullable.undefined(),
+        null,
+        JsonNullable.of(result),
+        points == null ? JsonNullable.undefined() : JsonNullable.of(points),
+        JsonNullable.undefined(),
+        JsonNullable.undefined(),
+        JsonNullable.undefined(),
+        JsonNullable.undefined(),
+        JsonNullable.undefined(),
+        JsonNullable.undefined(),
+        JsonNullable.undefined());
+  }
+
+  private void lnvMatch(UUID pool, String reference, UUID id) {
+    UUID match =
+        identities
+            .identifyMatch(
+                pool,
+                reference,
+                new TeamCandidate("H", "Home", null, null),
+                new TeamCandidate("A", "Away", null, null))
+            .id();
+    sql.update(
+        "UPDATE sporting_match SET id=?, detail_url=? WHERE id=?",
+        id,
+        "https://lnv.example.invalid/match/" + reference,
+        match);
+  }
+
+  private UUID admitLnvAt(UUID startup, Instant now) {
+    Mockito.when(clock.instant()).thenReturn(now);
+    UUID cycle = UUID.randomUUID();
+    long revision = collectionWork.work(startup).controls().getFirst().revision();
+    cycles.admit(new StartCycle(cycle, startup, CONTROL, null, revision, null));
+    return cycle;
+  }
+
+  private List<CollectionState.Target> lnvDetailTargets(UUID cycle) {
+    return targets(cycle).stream()
+        .filter(target -> target.kind() == CollectionTargetKindEnum.DETAILS)
+        .toList();
+  }
+
+  private List<UUID> admitLnvDetailsAt(Instant now) {
+    UUID cycle = admitLnvAt(STARTUP, now);
+    List<UUID> details =
+        lnvDetailTargets(cycle).stream().map(CollectionState.Target::scopeId).toList();
+    long ordinal = 0;
+    for (UUID match : details) {
+      results.record(
+          cycle,
+          new RecordCollectionResult(
+              match,
+              CollectionStageEnum.DETAILS,
+              CollectionPhaseEnum.ACQUISITION,
+              ++ordinal,
+              now,
+              CollectionOutcomeEnum.SUCCESS,
+              null,
+              null,
+              null,
+              null));
+    }
+    results.complete(cycle, now);
+    return details;
+  }
+
+  /** Records an actual attempt in the current slot so this role is outside its next cadence. */
+  private void previousAttempt(UUID scope, CollectionStageEnum stage) {
+    previousAttempt(scope, stage, NOW);
+  }
+
+  private void previousAttempt(UUID scope, CollectionStageEnum stage, Instant observedAt) {
+    sql.update(
+        "INSERT INTO collection_result(control_id,scope_id,stage,phase,last_attempt_at,cycle_order,read_ordinal,outcome) VALUES (?,?,?,'ACQUISITION',?,1,1,'SUCCESS')",
+        CONTROL,
+        scope,
+        stage.name(),
+        Timestamp.from(observedAt));
+  }
+
+  @Test
+  @DisplayName("Freezes ordered due LNV details across bounded acquisition pages")
+  void freezesLnvDetailsAcrossAcquisitionPages() {
+    // Given
+    prepareLnvSource();
+    UUID firstPool = qualifiedLnvPool("A");
+    UUID fastPool = qualifiedLnvPool("B");
+    UUID offCadencePool = qualifiedLnvPool("C");
+    UUID seedMatch = lnvMatch(firstPool);
+    UUID firstMatch = UUID.fromString("00000000-0000-4000-8000-000000002606");
+    UUID fastMatch = UUID.fromString("00000000-0000-4000-8000-000000002607");
+    UUID sameSlotMatch = UUID.fromString("00000000-0000-4000-8000-000000002608");
+    Instant admittedAt = NOW.plusSeconds(300);
+    Instant fastStart = admittedAt.plusSeconds(3600);
+    Mockito.when(clock.instant()).thenReturn(admittedAt);
+    sql.update(
+        """
+        INSERT INTO sporting_match(id, pool_id, reference, home_team_id, away_team_id, detail_url)
+        SELECT ('00000000-0000-4000-8000-' || lpad((2000 + n)::text, 12, '0'))::uuid,
+               CASE n % 3 WHEN 0 THEN seed.pool_id WHEN 1 THEN ? ELSE ? END,
+               'D' || n, seed.home_team_id, seed.away_team_id, 'https://lnv.example.invalid/match/' || n
+        FROM sporting_match seed CROSS JOIN generate_series(1, 609) n
+        WHERE seed.id = ?
+        """,
+        fastPool, offCadencePool, seedMatch);
+    sql.update(
+        "UPDATE sporting_match SET reliable_start = ? WHERE id IN (?, ?)",
+        Timestamp.from(fastStart),
+        fastMatch,
+        sameSlotMatch);
+    sql.update(
+        """
+        INSERT INTO collection_result(control_id, scope_id, stage, phase, last_attempt_at,
+                                      last_success_at, cycle_order, read_ordinal, outcome)
+        SELECT ?, id, 'DETAILS', 'ACQUISITION',
+               CASE WHEN id = ? THEN CAST(? AS timestamptz) ELSE ? END, ?, 1, 1, 'SUCCESS'
+        FROM sporting_match WHERE detail_url IS NOT NULL AND id <> ?
+        """,
+        CONTROL,
+        fastMatch,
+        Timestamp.from(NOW),
+        Timestamp.from(admittedAt),
+        Timestamp.from(NOW),
+        firstMatch);
+    sql.update(
+        """
+        INSERT INTO collection_result(control_id, scope_id, stage, phase, last_attempt_at,
+                                      cycle_order, read_ordinal, outcome)
+        SELECT ?, p.id, stage, 'ACQUISITION', ?, 1, 1, 'SUCCESS'
+        FROM sporting_pool p CROSS JOIN (VALUES ('CALENDAR'), ('STANDINGS')) cadence(stage)
+        """,
+        CONTROL,
+        Timestamp.from(admittedAt));
+    previousAttempt(SOURCE, CollectionStageEnum.DISCOVERY);
+
+    // When
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    sql.update(
+        "UPDATE sporting_match SET detail_url = NULL, reliable_start = NULL WHERE id = ?",
+        fastMatch);
+    CollectionState.TargetPage page = collectionWork.targets(CYCLE, 0, 50);
+
+    // Then
+    assertThat(page.hasNext()).isFalse();
+    assertThat(page.items())
+        .extracting(CollectionState.ServedTarget::target)
+        .allSatisfy(
+            target -> {
+              assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.DETAILS);
+              assertThat(target.matchId()).isEqualTo(target.scopeId());
+              assertThat(target.sourceBindingId()).isEqualTo(SOURCE);
+              assertThat(target.divisionId()).isEqualTo(DIVISION);
+            })
+        .extracting(
+            CollectionState.Target::scopeId,
+            CollectionState.Target::poolId,
+            CollectionState.Target::nativeMatchReference,
+            CollectionState.Target::url,
+            CollectionState.Target::lastAttemptAt,
+            CollectionState.Target::lastSuccessAt,
+            CollectionState.Target::fastWindowEndsAt)
+        .containsExactly(
+            tuple(
+                firstMatch,
+                firstPool,
+                "D606",
+                "https://lnv.example.invalid/match/606",
+                null,
+                null,
+                null),
+            tuple(
+                fastMatch,
+                fastPool,
+                "D607",
+                "https://lnv.example.invalid/match/607",
+                NOW,
+                NOW,
+                fastStart.plusSeconds(14400)));
+    assertThat(page.afterFinalScoreStandings())
+        .extracting(CollectionState.ServedTarget::target)
+        .allSatisfy(
+            target -> assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.STANDINGS))
+        .extracting(CollectionState.Target::poolId)
+        .containsExactlyInAnyOrder(firstPool, fastPool);
+  }
+
+  private void prepareLnvSource() {
+    sql.update("UPDATE collection_control SET family='LNV' WHERE id=?", CONTROL);
+    sql.update(
+        "UPDATE collection_source_binding SET provider='LNV', organizer_reference='LM', accepted_url='https://lnv.example.invalid/source' WHERE id=?",
+        SOURCE);
+    sql.update(
+        "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Synthetic division',TRUE,'#112233')",
+        DIVISION);
+  }
+
+  private UUID qualifiedLnvPool(String group) {
+    UUID pool =
+        identities
+            .createPool(
+                new PoolKey(CollectionProviderEnum.LNV, season, "LM", "LM", null, "7", group),
+                "LM",
+                "Synthetic group",
+                new SportingClassification(DIVISION, SportFormatEnum._6X6, SportGenderEnum.MALE))
+            .id();
+    sql.update(
+        "UPDATE sporting_pool SET setting_division_id=?, setting_format='_6X6', setting_gender='MALE', calendar_url='https://lnv.example.invalid/calendar', standings_url='https://lnv.example.invalid/standings' WHERE id=?",
+        DIVISION,
+        pool);
+    return pool;
+  }
+
+  private UUID lnvMatch(UUID pool) {
+    return identities
+        .identifyMatch(
+            pool,
+            "M1",
+            new TeamCandidate("H", "Home", null, null),
+            new TeamCandidate("A", "Away", null, null))
+        .id();
+  }
+
+  @Test
+  @DisplayName("An FFVB overrun skips the missed resource phase and retains the actual observation")
+  void retainsObservedReadAfterOverrun() {
+    // Given
+    UUID pool = classifiedPool();
+    Instant observedAt = Instant.parse("2026-10-19T10:00:01Z");
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    Mockito.when(clock.instant()).thenReturn(observedAt);
+    results.record(
+        CYCLE,
+        new RecordCollectionResult(
+            pool,
+            CollectionStageEnum.CALENDAR,
+            CollectionPhaseEnum.ACQUISITION,
+            1,
+            observedAt,
+            CollectionOutcomeEnum.SUCCESS,
+            null,
+            null,
+            null,
+            null));
+    results.record(
+        CYCLE,
+        new RecordCollectionResult(
+            SOURCE,
+            CollectionStageEnum.DISCOVERY,
+            CollectionPhaseEnum.ACQUISITION,
+            2,
+            observedAt,
+            CollectionOutcomeEnum.SUCCESS,
+            null,
+            null,
+            null,
+            null));
+    Instant completedAt = Instant.parse("2026-10-19T10:15:01Z");
+    Mockito.when(clock.instant()).thenReturn(completedAt);
+    results.complete(CYCLE, completedAt);
+    Instant skippedPollAt = Instant.parse("2026-10-19T10:20:00Z");
+    Mockito.when(clock.instant()).thenReturn(skippedPollAt);
+    UUID skippedCycle = UUID.fromString("00000000-0000-4000-8000-000000000181");
+    long revision = collectionWork.work(STARTUP).controls().getFirst().revision();
+    cycles.admit(new StartCycle(skippedCycle, STARTUP, CONTROL, null, revision, null));
+    CollectionState.TargetPage skippedTargets = collectionWork.targets(skippedCycle, 0, 50);
+    Instant skippedCompletedAt = skippedPollAt.plusSeconds(1);
+    Mockito.when(clock.instant()).thenReturn(skippedCompletedAt);
+    results.complete(skippedCycle, skippedCompletedAt);
+    Mockito.when(clock.instant()).thenReturn(Instant.parse("2026-10-19T10:45:01Z"));
+    UUID nextCycle = UUID.fromString("00000000-0000-4000-8000-000000000182");
+    revision = collectionWork.work(STARTUP).controls().getFirst().revision();
+
+    // When
+    cycles.admit(new StartCycle(nextCycle, STARTUP, CONTROL, null, revision, null));
+
+    // Then
+    assertThat(skippedTargets.items()).isEmpty();
+    CollectionState.TargetPage targets = collectionWork.targets(nextCycle, 0, 50);
+    assertThat(targets.items())
+        .singleElement()
+        .satisfies(
+            item -> {
+              assertThat(item.target().scopeId()).isEqualTo(pool);
+              assertThat(item.target().lastAttemptAt()).isEqualTo(observedAt);
+            });
+  }
+
+  @Test
+  @DisplayName("Reads changed permitted locality when serving a frozen geocoding target")
+  void resolvesCurrentLocality() {
+    // Given
+    UUID club = UUID.fromString("00000000-0000-4000-8000-000000000156");
+    sql.update(
+        "UPDATE collection_control SET season_id = NULL, family = 'GEOCODING' WHERE id = ?",
+        CONTROL);
+    sql.update(
+        "INSERT INTO sporting_club(id,provider,reference,municipality,postal_code,locality_revision) VALUES (?,'FFVB','000042','Paris','75001',1)",
+        club);
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+
+    // When
+    sql.update(
+        "UPDATE sporting_club SET municipality = 'Lyon', postal_code = '69001', locality_revision = 2 WHERE id = ?",
+        club);
+
+    // Then
+    assertThat(collectionWork.targets(CYCLE, 0, 50).items())
+        .singleElement()
+        .satisfies(
+            item -> {
+              assertThat(item.municipality()).isEqualTo("Lyon");
+              assertThat(item.localityRevision()).isEqualTo("2");
+            });
+    sql.update(
+        "UPDATE sporting_club SET municipality_restricted = TRUE, locality_revision = 3 WHERE id = ?",
+        club);
+    assertThat(collectionWork.targets(CYCLE, 0, 50).items())
+        .singleElement()
+        .satisfies(
+            item -> {
+              assertThat(item.municipality()).isNull();
+              assertThat(item.postalCode()).isNull();
+              assertThat(item.localityRevision()).isEqualTo("3");
+            });
+  }
+
+  @Test
+  @DisplayName("Serving a larger geocoding page does not add one SQL read per club")
+  void readsLocalitiesAsOneBatch() {
+    // Given
+    List<UUID> clubs =
+        List.of(
+            UUID.fromString("00000000-0000-4000-8000-000000000160"),
+            UUID.fromString("00000000-0000-4000-8000-000000000161"),
+            UUID.fromString("00000000-0000-4000-8000-000000000162"));
+    sql.update(
+        "UPDATE collection_control SET season_id = NULL, family = 'GEOCODING' WHERE id = ?",
+        CONTROL);
+    for (UUID club : clubs) {
+      sql.update(
+          "INSERT INTO sporting_club(id,provider,reference,municipality,postal_code,locality_revision) VALUES (?,'FFVB',?,'Paris','75001',1)",
+          club,
+          club.toString());
+    }
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+    boolean enabled = statistics.isStatisticsEnabled();
+    statistics.setStatisticsEnabled(true);
+    try {
+      long before = statistics.getPrepareStatementCount();
+      collectionWork.targets(CYCLE, 0, 1);
+      long singleTargetReads = statistics.getPrepareStatementCount() - before;
+      before = statistics.getPrepareStatementCount();
+
+      // When
+      CollectionState.TargetPage page = collectionWork.targets(CYCLE, 0, 200);
+      long pageReads = statistics.getPrepareStatementCount() - before;
+
+      // Then
+      assertThat(page.items())
+          .extracting(item -> item.target().clubId())
+          .containsExactlyElementsOf(clubs);
+      assertThat(page.items())
+          .allSatisfy(
+              item -> {
+                assertThat(item.municipality()).isEqualTo("Paris");
+                assertThat(item.localityRevision()).isEqualTo("1");
+              });
+      assertThat(pageReads).isEqualTo(singleTargetReads);
+    } finally {
+      statistics.setStatisticsEnabled(enabled);
+    }
+  }
+
+  @Test
+  @DisplayName("Inserts new frozen targets without reading each assigned key first")
+  void insertsNewTargetsWithoutExistenceReads() {
+    // Given
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    List<UUID> scopes =
+        List.of(
+            UUID.fromString("00000000-0000-4000-8000-000000000163"),
+            UUID.fromString("00000000-0000-4000-8000-000000000164"),
+            UUID.fromString("00000000-0000-4000-8000-000000000165"));
+    List<CollectionState.Target> targets =
+        scopes.stream()
+            .map(
+                scope ->
+                    CollectionState.Target.builder()
+                        .scopeId(scope)
+                        .kind(CollectionTargetKindEnum.CALENDAR)
+                        .poolId(scope)
+                        .url("https://www.ffvb.org/calendar")
+                        .build())
+            .toList();
+    Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+    boolean enabled = statistics.isStatisticsEnabled();
+    statistics.setStatisticsEnabled(true);
+    try {
+      long before = statistics.getPrepareStatementCount();
+
+      // When
+      new TransactionTemplate(transactions)
+          .executeWithoutResult(status -> store.addTargets(CYCLE, targets));
+      long statements = statistics.getPrepareStatementCount() - before;
+
+      // Then
+      assertThat(statements).isOne();
+      assertThat(collectionWork.targets(CYCLE, 0, 50).items())
+          .filteredOn(item -> item.target().kind() == CollectionTargetKindEnum.CALENDAR)
+          .extracting(item -> item.target().scopeId())
+          .containsExactlyElementsOf(scopes);
+    } finally {
+      statistics.setStatisticsEnabled(enabled);
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = CollectionFamilyEnum.class,
+      names = {"CLUB_SHEETS", "GEOCODING"})
+  @DisplayName("Concurrent club creation before the page boundary preserves the admitted selection")
+  void preservesClubsAcrossConcurrentCreation(CollectionFamilyEnum family) {
+    // Given
+    sql.update(
+        "UPDATE collection_control SET season_id = NULL, family = ? WHERE id = ?",
+        family.name(),
+        CONTROL);
+    sql.update(
+        "INSERT INTO sporting_club(id, provider, reference, municipality) SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'FFVB', n::text, 'Paris' FROM generate_series(1000, 1200) n");
+    List<UUID> initialClubs =
+        sql.queryForList("SELECT id FROM sporting_club ORDER BY id", UUID.class);
+    AtomicBoolean changed = new AtomicBoolean();
+    TransactionTemplate independent = new TransactionTemplate(transactions);
+    independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    // Configure Mockito without entering transaction advice; application actions retain their
+    // proxy.
+    CollectionStore persistence = AopTestUtils.getUltimateTargetObject(store);
+    Mockito.doAnswer(
+            invocation -> {
+              Object result = invocation.callRealMethod();
+              if (changed.compareAndSet(false, true)) {
+                independent.executeWithoutResult(
+                    status ->
+                        sql.update(
+                            "INSERT INTO sporting_club(id, provider, reference, municipality) VALUES ('00000000-0000-4000-8000-000000000999', 'FFVB', '999', 'Paris')"));
+              }
+              return result;
+            })
+        .when(persistence)
+        .addTargets(Mockito.eq(CYCLE), Mockito.anyList());
+
+    // When
+    Admission admission = cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+
+    // Then
+    assertThat(admission.created()).isTrue();
+    assertThat(
+            sql.queryForList(
+                "SELECT scope_id FROM collection_target WHERE cycle_id = ? ORDER BY scope_id",
+                UUID.class,
+                CYCLE))
+        .containsExactlyElementsOf(initialClubs);
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM sporting_club", Long.class)).isEqualTo(202);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("Concurrent division activity changes preserve every already eligible pool")
+  void preservesPoolsAcrossDivisionActivity(boolean activate) {
+    // Given
+    UUID pack = UUID.fromString("00000000-0000-4000-8000-000000000177");
+    UUID changingDivision = UUID.fromString("00000000-0000-4000-8000-000000000176");
+    sql.update(
+        "INSERT INTO sporting_division(id, name, active, color) VALUES (?, 'Synthetic division', TRUE, '#112233')",
+        DIVISION);
+    sql.update(
+        "INSERT INTO sporting_division(id, name, active, color) VALUES (?, 'Changing division', ?, '#112233')",
+        changingDivision,
+        !activate);
+    sql.update(
+        "INSERT INTO sporting_pack(id, season_id, provider, organizer_reference, reference) VALUES (?, ?, 'FFVB', 'ABCCS', 'PACK')",
+        pack,
+        season);
+    sql.update(
+        "INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference, competition_reference, reference, source_name, setting_division_id, setting_format, setting_gender, calendar_url) SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ?, ?, 'FFVB', 'ABCCS', 'N2', n::text, 'Synthetic pool', ?, '_6X6', 'MALE', 'https://www.ffvb.org/calendar' FROM generate_series(1000, 1200) n",
+        season,
+        pack,
+        DIVISION);
+    sql.update(
+        "INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference, competition_reference, reference, source_name, setting_division_id, setting_format, setting_gender, calendar_url) SELECT '00000000-0000-4000-8000-000000000999', season_id, pack_id, provider, organizer_reference, competition_reference, '999', 'Changing pool', ?, setting_format, setting_gender, calendar_url FROM sporting_pool WHERE id = '00000000-0000-4000-8000-000000001000'",
+        changingDivision);
+    List<UUID> initialPools =
+        sql.queryForList(
+            "SELECT p.id FROM sporting_pool p JOIN sporting_division d ON d.id = p.setting_division_id WHERE d.active ORDER BY p.id",
+            UUID.class);
+    AtomicBoolean changed = new AtomicBoolean();
+    TransactionTemplate independent = new TransactionTemplate(transactions);
+    independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    // Configure Mockito without entering transaction advice; application actions retain their
+    // proxy.
+    CollectionStore persistence = AopTestUtils.getUltimateTargetObject(store);
+    Mockito.doAnswer(
+            invocation -> {
+              Object result = invocation.callRealMethod();
+              List<CollectionState.Target> targets = invocation.getArgument(1);
+              if (!targets.isEmpty()
+                  && targets.getFirst().kind() == CollectionTargetKindEnum.CALENDAR
+                  && changed.compareAndSet(false, true)) {
+                independent.executeWithoutResult(
+                    status ->
+                        sql.update(
+                            "UPDATE sporting_division SET active = ? WHERE id = ?",
+                            activate,
+                            changingDivision));
+              }
+              return result;
+            })
+        .when(persistence)
+        .addTargets(Mockito.eq(CYCLE), Mockito.anyList());
+
+    // When
+    Admission admission = cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+
+    // Then
+    assertThat(admission.created()).isTrue();
+    assertThat(
+            sql.queryForList(
+                "SELECT scope_id FROM collection_target WHERE cycle_id = ? AND kind = 'CALENDAR' ORDER BY scope_id",
+                UUID.class,
+                CYCLE))
+        .containsExactlyElementsOf(initialPools);
+    assertThat(
+            sql.queryForObject(
+                "SELECT active FROM sporting_division WHERE id = ?",
+                Boolean.class,
+                changingDivision))
+        .isEqualTo(activate);
+  }
+
+  @Test
+  @DisplayName("Reads pending selections without one SQL query per control")
+  void readsControlSelectionsTogether() {
+    // Given
+    UUID otherControl = UUID.fromString("00000000-0000-4000-8000-000000000166");
+    UUID seasonless = UUID.fromString("00000000-0000-4000-8000-000000000167");
+    sql.update(
+        "INSERT INTO collection_request_source(control_id, source_binding_id) VALUES (?, ?)",
+        CONTROL,
+        SOURCE);
+    sql.update(
+        "INSERT INTO collection_request_scope(control_id, scope_id) VALUES (?, ?)",
+        CONTROL,
+        SOURCE);
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+    boolean enabled = statistics.isStatisticsEnabled();
+    statistics.setStatisticsEnabled(true);
+    try {
+      long before = statistics.getPrepareStatementCount();
+      transaction.execute(status -> store.controls());
+      long singleControlReads = statistics.getPrepareStatementCount() - before;
+      sql.update(
+          "INSERT INTO collection_control(id, season_id, family, enabled) VALUES (?, ?, 'LNV', FALSE), (?, NULL, 'GEOCODING', FALSE)",
+          otherControl,
+          season,
+          seasonless);
+      before = statistics.getPrepareStatementCount();
+
+      // When
+      List<CollectionState.Control> controls = transaction.execute(status -> store.controls());
+      long listReads = statistics.getPrepareStatementCount() - before;
+
+      // Then
+      assertThat(controls)
+          .extracting(CollectionState.Control::id)
+          .containsExactly(CONTROL, otherControl, seasonless);
+      assertThat(controls.getFirst().sourceBindingIds()).containsExactly(SOURCE);
+      assertThat(controls.getFirst().scopeIds()).containsExactly(SOURCE);
+      assertThat(controls.getLast().sourceBindingIds()).isEmpty();
+      assertThat(controls.getLast().scopeIds()).isEmpty();
+      assertThat(listReads).isEqualTo(singleControlReads);
+    } finally {
+      statistics.setStatisticsEnabled(enabled);
+    }
+  }
+
+  @Test
+  @DisplayName("Polling reads current cycle states together without reviving old work")
+  void readsWorkCyclesTogether() {
+    // Given
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    UUID completedControl = UUID.fromString("00000000-0000-4000-8000-000000000168");
+    UUID interruptedControl = UUID.fromString("00000000-0000-4000-8000-000000000169");
+    UUID completedCycle = UUID.fromString("00000000-0000-4000-8000-000000000170");
+    UUID interruptedCycle = UUID.fromString("00000000-0000-4000-8000-000000000171");
+    Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+    boolean enabled = statistics.isStatisticsEnabled();
+    statistics.setStatisticsEnabled(true);
+    try {
+      long before = statistics.getPrepareStatementCount();
+      collectionWork.work(STARTUP);
+      long singleCycleReads = statistics.getPrepareStatementCount() - before;
+      sql.update(
+          "INSERT INTO collection_control(id, season_id, family, enabled, current_cycle_id) VALUES (?, ?, 'LNV', FALSE, ?), (?, NULL, 'GEOCODING', FALSE, ?)",
+          completedControl,
+          season,
+          completedCycle,
+          interruptedControl,
+          interruptedCycle);
+      sql.update(
+          "INSERT INTO collection_cycle(cycle_order, id, incarnation_id, control_id, started_at, completed_at) VALUES (nextval('collection_cycle_order'), ?, ?, ?, ?, ?), (nextval('collection_cycle_order'), ?, ?, ?, ?, NULL)",
+          completedCycle,
+          STARTUP,
+          completedControl,
+          Timestamp.from(NOW),
+          Timestamp.from(NOW.plusSeconds(1)),
+          interruptedCycle,
+          REPLACEMENT,
+          interruptedControl,
+          Timestamp.from(NOW));
+      before = statistics.getPrepareStatementCount();
+
+      // When
+      CollectionState.Work work = collectionWork.work(STARTUP);
+      long listReads = statistics.getPrepareStatementCount() - before;
+
+      // Then
+      assertThat(work.controls())
+          .extracting(CollectionState.ControlWork::id)
+          .containsExactly(CONTROL, completedControl, interruptedControl);
+      assertThat(work.controls())
+          .extracting(CollectionState.ControlWork::runningCycleId)
+          .containsExactly(CYCLE, null, null);
+      assertThat(listReads).isEqualTo(singleCycleReads);
+    } finally {
+      statistics.setStatisticsEnabled(enabled);
+    }
+  }
+
+  @Test
+  @DisplayName("Polling reads only its current seasonal configuration in one lookup")
+  void readsWorkSeasonsTogether() {
+    // Given
+    UUID preparing = seasons.getOrCreate(2027).id();
+    UUID closed = seasons.getOrCreate(2028).id();
+    sql.update("UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?", closed);
+    Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+    boolean enabled = statistics.isStatisticsEnabled();
+    statistics.setStatisticsEnabled(true);
+    try {
+      long before = statistics.getPrepareStatementCount();
+      collectionWork.work(STARTUP);
+      long singleSeasonReads = statistics.getPrepareStatementCount() - before;
+      sql.update(
+          "INSERT INTO collection_control(id, season_id, family, enabled) VALUES ('00000000-0000-4000-8000-000000000172', ?, 'FFVB', FALSE), ('00000000-0000-4000-8000-000000000173', ?, 'FFVB', FALSE)",
+          preparing,
+          closed);
+      sql.update(
+          "INSERT INTO collection_source_binding(id, season_id, provider, organizer_reference, candidate_url, locked, launched, validation_state) VALUES ('00000000-0000-4000-8000-000000000174', ?, 'FFVB', 'LIRA', 'https://www.ffvb.org/candidate', FALSE, FALSE, 'PENDING'), ('00000000-0000-4000-8000-000000000175', ?, 'FFVB', 'LIRA', 'https://www.ffvb.org/candidate', FALSE, FALSE, 'PENDING')",
+          preparing,
+          closed);
+      before = statistics.getPrepareStatementCount();
+
+      // When
+      CollectionState.Work work = collectionWork.work(STARTUP);
+      long listReads = statistics.getPrepareStatementCount() - before;
+
+      // Then
+      assertThat(work.controls())
+          .extracting(CollectionState.ControlWork::seasonState)
+          .containsExactly(
+              CollectionSeasonStateEnum.ACTIVE,
+              CollectionSeasonStateEnum.PREPARING,
+              CollectionSeasonStateEnum.CLOSED);
+      assertThat(work.validations())
+          .singleElement()
+          .satisfies(candidate -> assertThat(candidate.seasonLabel()).isEqualTo("2027/2028"));
+      assertThat(listReads).isEqualTo(singleSeasonReads);
+    } finally {
+      statistics.setStatisticsEnabled(enabled);
+    }
+  }
+
+  @Test
+  @DisplayName("Admission waits for the lifecycle owner and observes its committed closure")
+  void serializesWithClosure() throws Exception {
+    // Given
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CompletableFuture<Integer> admissionPid = new CompletableFuture<>();
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+      Future<?> closure =
+          workers.submit(
+              () ->
+                  transaction.executeWithoutResult(
+                      status -> {
+                        seasons.lockCollectionState(season);
+                        sql.update(
+                            "UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?",
+                            season);
+                        held.countDown();
+                        try {
+                          assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                        } catch (InterruptedException exception) {
+                          Thread.currentThread().interrupt();
+                          throw new IllegalStateException(exception);
+                        }
+                      }));
+      assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+      Future<?> admission =
+          workers.submit(
+              () ->
+                  transaction.executeWithoutResult(
+                      status -> {
+                        admissionPid.complete(
+                            sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                        cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+                      }));
+      try {
+        // When
+        PostgresTestDatabase.awaitBlocked(sql, admissionPid);
+      } finally {
+        release.countDown();
+      }
+      closure.get(10, TimeUnit.SECONDS);
+      // Then
+      assertThatThrownBy(() -> admission.get(10, TimeUnit.SECONDS))
+          .hasCauseInstanceOf(CollectionConflictException.class);
+    }
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
+  }
+
+  @Test
+  @DisplayName("Only one concurrent admission can consume the current control revision")
+  void serializesCompetingAdmissions() throws Exception {
+    // Given
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CompletableFuture<Integer> secondPid = new CompletableFuture<>();
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    UUID competitor = UUID.fromString("00000000-0000-4000-8000-000000000157");
+    try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+      Future<?> first =
+          workers.submit(
+              () ->
+                  transaction.executeWithoutResult(
+                      status -> {
+                        cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+                        held.countDown();
+                        try {
+                          assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                        } catch (InterruptedException exception) {
+                          Thread.currentThread().interrupt();
+                          throw new IllegalStateException(exception);
+                        }
+                      }));
+      assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+      Future<?> second =
+          workers.submit(
+              () ->
+                  transaction.executeWithoutResult(
+                      status -> {
+                        secondPid.complete(
+                            sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                        cycles.admit(new StartCycle(competitor, STARTUP, CONTROL, null, 0, null));
+                      }));
+
+      // When
+      try {
+        PostgresTestDatabase.awaitBlocked(sql, secondPid);
+      } finally {
+        release.countDown();
+      }
+      first.get(10, TimeUnit.SECONDS);
+
+      // Then
+      assertThatThrownBy(() -> second.get(10, TimeUnit.SECONDS))
+          .hasCauseInstanceOf(CollectionConflictException.class);
+    }
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class))
+        .isEqualTo(1);
+    assertThat(
+            sql.queryForObject(
+                "SELECT current_cycle_id FROM collection_control WHERE id = ?",
+                UUID.class,
+                CONTROL))
+        .isEqualTo(CYCLE);
+  }
+
+  @Test
+  @DisplayName("Rejects an edited candidate revision without admitting validation")
+  void rejectsStaleCandidate() {
+    // Given
+    sql.update(
+        "UPDATE collection_source_binding SET revision = 1, locked = FALSE, launched = FALSE, validation_state = 'PENDING' WHERE id = ?",
+        SOURCE);
+
+    // When / Then
+    assertThatThrownBy(() -> cycles.admit(new StartCycle(CYCLE, STARTUP, null, SOURCE, 0, null)))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
+  }
+
+  @Test
+  @DisplayName("Refuses control revision overflow before creating a cycle")
+  void refusesControlOverflow() {
+    // Given
+    sql.update("UPDATE collection_control SET revision = 9007199254740991 WHERE id = ?", CONTROL);
+
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                cycles.admit(
+                    new StartCycle(CYCLE, STARTUP, CONTROL, null, 9_007_199_254_740_991L, null)))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Initial import consumes only its explicit source selection without enabling periodic work")
+  void admitsSelectedInitialImport() {
+    // Given
+    UUID historicalPool = classifiedPool();
+    reliableStart(historicalPool, NOW);
+    sql.update("UPDATE sporting_match SET present = FALSE WHERE pool_id = ?", historicalPool);
+    sql.update("UPDATE sporting_pool SET catalog_eligible = FALSE WHERE id = ?", historicalPool);
+    UUID request = UUID.fromString("00000000-0000-4000-8000-000000000158");
+    UUID otherSource = UUID.fromString("00000000-0000-4000-8000-000000000159");
+    sql.update("UPDATE sporting_season SET collection_state = 'PREPARING' WHERE id = ?", season);
+    sql.update(
+        "UPDATE collection_source_binding SET locked = FALSE, launched = FALSE WHERE id = ?",
+        SOURCE);
+    sql.update(
+        "INSERT INTO collection_source_binding(id,season_id,provider,organizer_reference,validation_state,locked,launched) VALUES (?,?,'FFVB','OTHER','UNVALIDATED',FALSE,FALSE)",
+        otherSource,
+        season);
+    sql.update(
+        "UPDATE collection_control SET enabled = FALSE, request_id = ?, requested_mode = 'INITIAL_IMPORT' WHERE id = ?",
+        request,
+        CONTROL);
+    sql.update(
+        "INSERT INTO collection_request_source(control_id,source_binding_id) VALUES (?,?)",
+        CONTROL,
+        SOURCE);
+
+    // When
+    Admission admitted = cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, request));
+
+    // Then
+    assertThat(admitted.cycle().mode()).isEqualTo(CollectionModeEnum.INITIAL_IMPORT);
+    assertThat(collectionWork.targets(CYCLE, 0, 50).items())
+        .extracting(item -> item.target().scopeId())
+        .containsExactly(historicalPool, SOURCE);
+    assertThat(calendarWindows(CYCLE, historicalPool)).containsExactly((Instant) null);
+    assertThat(
+            sql.queryForObject(
+                "SELECT locked FROM collection_source_binding WHERE id = ?", Boolean.class, SOURCE))
+        .isTrue();
+    assertThat(
+            sql.queryForObject(
+                "SELECT locked FROM collection_source_binding WHERE id = ?",
+                Boolean.class,
+                otherSource))
+        .isFalse();
+    assertThat(
+            sql.queryForObject(
+                "SELECT enabled FROM collection_control WHERE id = ?", Boolean.class, CONTROL))
+        .isFalse();
+    assertThat(
+            sql.queryForObject(
+                "SELECT request_id FROM collection_control WHERE id = ?", UUID.class, CONTROL))
+        .isNull();
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_request_source", Long.class))
+        .isZero();
+  }
+
+  @Test
+  @DisplayName("Inactive divisions cannot authorize a sporting target even with a qualified URL")
+  void excludesInactiveDivision() {
+    // Given
+    classifiedPool();
+    sql.update("UPDATE sporting_division SET active = FALSE WHERE id = ?", DIVISION);
+
+    // When
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+
+    // Then
+    assertThat(collectionWork.targets(CYCLE, 0, 50).items())
+        .singleElement()
+        .satisfies(item -> assertThat(item.target().scopeId()).isEqualTo(SOURCE));
+  }
+
+  /**
+   * Creates an actual F02 pool, then supplies the current acquisition setting and qualified URL.
+   *
+   * @return persisted pool eligible for the scenario's acquisition selection
+   */
+  private UUID classifiedPool() {
+    createSyntheticDivision();
+    return classifiedPool("P1", "https://www.ffvb.org/calendar");
+  }
+
+  private void createSyntheticDivision() {
+    sql.update(
+        "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Synthetic division',TRUE,'#112233')",
+        DIVISION);
+  }
+
+  private UUID classifiedPool(String poolReference, String calendarUrl) {
+    return classifiedPool("ABCCS", poolReference, calendarUrl);
+  }
+
+  private UUID classifiedPool(String organizer, String poolReference, String calendarUrl) {
+    PoolKey key =
+        new PoolKey(
+            CollectionProviderEnum.FFVB, season, organizer, "N2", null, null, poolReference);
+    UUID pool =
+        identities
+            .createPool(
+                key,
+                "PACK",
+                "Synthetic pool",
+                new SportingClassification(DIVISION, SportFormatEnum._6X6, SportGenderEnum.MALE))
+            .id();
+    sql.update(
+        "UPDATE sporting_pool SET setting_division_id = ?, setting_format = '_6X6', setting_gender = 'MALE', calendar_url = ? WHERE id = ?",
+        DIVISION,
+        calendarUrl,
+        pool);
+    return pool;
+  }
+
+  @Test
+  @DisplayName("Admits one cycle with frozen source context before returning it")
+  void admitsCurrentCycle() {
+    // Given
+    StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
+
+    // When
+    Admission admitted = cycles.admit(command);
+    sql.update(
+        "UPDATE collection_source_binding SET accepted_url = 'https://www.ffvb.org/changed' WHERE id = ?",
+        SOURCE);
+
+    // Then
+    assertThat(admitted.created()).isTrue();
+    assertThat(admitted.cycle().cycleOrder()).isPositive();
+    assertThat(collectionWork.targets(CYCLE, 0, 50).items())
+        .singleElement()
+        .satisfies(
+            target -> {
+              assertThat(target.target().scopeId()).isEqualTo(SOURCE);
+              assertThat(target.target().url()).isEqualTo("https://www.ffvb.org/source");
+            });
+    assertThat(cycles.admit(command).created()).isFalse();
+    assertThatThrownBy(
+            () -> cycles.admit(new StartCycle(UUID.randomUUID(), STARTUP, CONTROL, null, 1, null)))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("Records preparation only after the ordinary admission transaction completes")
+  void timesOrdinaryAdmissionThroughCommit() {
+    StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
+    long acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
+    long prepared = ffvbAdmissionCount(TARGET_PREPARATION, "success");
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              assertThat(cycles.admit(command).created()).isTrue();
+              assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
+              assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared);
+            });
+
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared + 1);
+    assertThat(
+            meters
+                .get("collection.admission.duration")
+                .tags(
+                    "phase",
+                    TARGET_PREPARATION,
+                    "family",
+                    CollectionFamilyEnum.FFVB.getValue(),
+                    "outcome",
+                    "success")
+                .timer()
+                .totalTime(TimeUnit.NANOSECONDS))
+        .isPositive();
+
+    long replayed =
+        admissionCount("phase", GUARD_ACQUISITION, "family", "unknown", "outcome", "success");
+    long preparations = admissionCount("phase", TARGET_PREPARATION);
+    assertThat(cycles.admit(command).created()).isFalse();
+    assertThat(
+            admissionCount("phase", GUARD_ACQUISITION, "family", "unknown", "outcome", "success"))
+        .isEqualTo(replayed + 1);
+    assertThat(admissionCount("phase", TARGET_PREPARATION)).isEqualTo(preparations);
+  }
+
+  @Test
+  @DisplayName("Records target preparation as failed when admission rolls back")
+  void timesRolledBackAdmission() {
+    StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
+    long prepared = ffvbAdmissionCount(TARGET_PREPARATION, "success");
+    long failed = ffvbAdmissionCount(TARGET_PREPARATION, "failed");
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              assertThat(cycles.admit(command).created()).isTrue();
+              status.setRollbackOnly();
+            });
+
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared);
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "failed")).isEqualTo(failed + 1);
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
+  }
+
+  @Test
+  @DisplayName("Records a PostgreSQL guard timeout without recording target preparation")
+  void timesGuardTimeoutWithoutPreparation() {
+    StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
+    long failed = ffvbAdmissionCount(GUARD_ACQUISITION, "failed");
+    long preparations = admissionCount("phase", TARGET_PREPARATION);
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              store.lockControl(CONTROL);
+              assertThatThrownBy(() -> independently(() -> cycles.admit(command)))
+                  .rootCause()
+                  .isInstanceOfSatisfying(
+                      SQLException.class,
+                      failure -> assertThat(failure.getSQLState()).isEqualTo("55P03"));
+            });
+
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "failed")).isEqualTo(failed + 1);
+    assertThat(admissionCount("phase", TARGET_PREPARATION)).isEqualTo(preparations);
+  }
+
+  private long ffvbAdmissionCount(String phase, String outcome) {
+    return admissionCount(
+        "phase", phase, "family", CollectionFamilyEnum.FFVB.getValue(), "outcome", outcome);
+  }
+
+  private long admissionCount(String... tags) {
+    return meters.find("collection.admission.duration").tags(tags).timers().stream()
+        .mapToLong(Timer::count)
+        .sum();
+  }
+
+  @Test
+  @DisplayName("Rejects a stale control revision without creating a cycle")
+  void rejectsStaleRevision() {
+    // Given
+    StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 1, null);
+
+    // When / Then
+    assertThatThrownBy(() -> cycles.admit(command)).isInstanceOf(CollectionConflictException.class);
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
+  }
+
+  @Test
+  @DisplayName("Refuses new admission after terminal season closure")
+  void refusesClosedSeason() {
+    // Given
+    sql.update("UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?", season);
+
+    // When / Then
+    assertThatThrownBy(() -> cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null)))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("Repeating the current registration is harmless but stale replacement is refused")
+  void preservesRegistrationRevision() {
+    // Given
+    long revision = collectionWork.current().revision();
+
+    // When
+    long duplicate = runtimes.register(0, STARTUP).revision();
+
+    // Then
+    assertThat(duplicate).isEqualTo(revision);
+    assertThatThrownBy(() -> runtimes.register(0, REPLACEMENT))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("Replacement waits for the fenced domain commit then refuses old writes")
+  void holdsFenceThroughDomainCommit() throws Exception {
+    // Given
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CompletableFuture<Integer> replacementPid = new CompletableFuture<>();
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+      Future<?> write =
+          workers.submit(
+              () ->
+                  transaction.executeWithoutResult(
+                      status -> {
+                        runtimeAccess.requireCurrent(STARTUP);
+                        sql.update(
+                            "UPDATE sporting_season SET label = 'Committed fact' WHERE id = ?",
+                            season);
+                        held.countDown();
+                        try {
+                          assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                        } catch (InterruptedException exception) {
+                          Thread.currentThread().interrupt();
+                          throw new IllegalStateException(exception);
+                        }
+                      }));
+      assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+      Future<?> replace =
+          workers.submit(
+              () ->
+                  transaction.executeWithoutResult(
+                      status -> {
+                        replacementPid.complete(
+                            sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                        runtimes.register(1, REPLACEMENT);
+                      }));
+      try {
+        // When
+        PostgresTestDatabase.awaitBlocked(sql, replacementPid);
+        assertThat(replace.isDone()).isFalse();
+      } finally {
+        release.countDown();
+      }
+      write.get(10, TimeUnit.SECONDS);
+      replace.get(10, TimeUnit.SECONDS);
+    }
+
+    // Then
+    assertThat(
+            sql.queryForObject(
+                "SELECT label FROM sporting_season WHERE id = ?", String.class, season))
+        .isEqualTo("Committed fact");
+    assertThatThrownBy(
+            () -> transaction.executeWithoutResult(status -> runtimeAccess.requireCurrent(STARTUP)))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(collectionWork.get(CYCLE).state().getValue()).isEqualTo("interrupted");
+  }
+}

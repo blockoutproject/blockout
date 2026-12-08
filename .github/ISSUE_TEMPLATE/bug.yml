@@ -1,0 +1,29 @@
+name: Bug report
+description: Report an observed defect
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For security vulnerabilities, use the [private reporting instructions](https://github.com/blockoutproject/blockout-next/blob/main/SECURITY.md).
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened
+      description: Describe what you saw and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic or non-sensitive public data. If the bug is intermittent, describe when it happens.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and platform
+      description: Include the affected app version and platform, or the component and revision if reporting a development issue.
+    validations:
+      required: true

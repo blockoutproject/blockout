@@ -1,0 +1,430 @@
+package com.blockout.collector.acquisition.application;
+
+import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
+import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
+import java.net.URI;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * Submits observations and evidence for a single admitted passage using its original attribution.
+ */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
+public final class PassageObservations {
+  private final CollectionBackend backend;
+  private final SportingBackend sporting;
+  private final CollectorLifecycle.AdmittedCycle context;
+  private final Clock clock;
+  private final CollectionStageMapper stageMapper;
+
+  /** Cycle identifier for correlation of the supplier read and its submission. */
+  public UUID cycleId() {
+    return context.getCycle().id();
+  }
+
+  /**
+   * Submits detail facts once. The caller collects their acknowledgement with other match parts.
+   */
+  public SportingObservation.Outcome detail(
+      UUID match, long ordinal, Instant observedAt, SportingObservation.Facts observation) {
+    return sporting.detail(match, sourceContext(ordinal, observedAt), observation);
+  }
+
+  /**
+   * Submits independent calendar acquisition and integration evidence without a write retry.
+   *
+   * @param target selected pool
+   * @param ordinal original read order
+   * @param observation interpreted calendar
+   * @param observedAt actual source read time
+   * @return confirmed resolved identities, or null after unconfirmed/refused transport
+   */
+  public SportingObservation.CalendarOutcome submitCalendar(
+      Target target, long ordinal, SportingObservation.Calendar observation, Instant observedAt) {
+    record(
+        target,
+        ordinal,
+        CollectionPhaseEnum.ACQUISITION,
+        observation.acquisitionSuccessful()
+            ? CollectionOutcomeEnum.SUCCESS
+            : CollectionOutcomeEnum.PARTIAL,
+        (long) observation.matches().size(),
+        (long) observation.failures().size(),
+        observedAt,
+        observation.failures().isEmpty()
+            ? null
+            : observation.failures().getFirst().reasonType().toString());
+    CollectionStageEnum stage = stageMapper.toStage(target.kind());
+    SportingObservation.CalendarOutcome outcome =
+        submitOnce(
+            target.scopeId(),
+            stage,
+            ordinal,
+            () ->
+                sporting.calendar(
+                    target.poolId(), sourceContext(ordinal, observedAt), observation));
+    if (outcome != null) {
+      long accepted = outcome.acceptedCount() + outcome.unchangedCount();
+      long rejected = outcome.rejectedCount() + outcome.staleCount();
+      recordIntegration(
+          target.scopeId(),
+          stage,
+          ordinal,
+          measuredOutcome(accepted, rejected),
+          accepted,
+          rejected,
+          firstRefusal(outcome.outcomes()));
+    }
+    return outcome;
+  }
+
+  /**
+   * Acquires official standings independently from calendar success.
+   *
+   * @param target independently selected standings scope
+   * @param ordinal order allocated before this resource was read
+   * @param readStandings reads the selected table from the provider's shared publication
+   */
+  public void collectStandings(
+      Target target,
+      long ordinal,
+      Function<Target, ProviderObservation<SportingObservation.Standings>> readStandings) {
+    ProviderObservation<SportingObservation.Standings> read;
+    try {
+      read = readStandings.apply(target);
+    } catch (RuntimeException failure) {
+      acquisitionFailed(target, ordinal, failure);
+      return;
+    }
+    SportingObservation.Standings observation = read.observation();
+    Instant observedAt = read.observedAt();
+    record(
+        target,
+        ordinal,
+        CollectionPhaseEnum.ACQUISITION,
+        CollectionOutcomeEnum.SUCCESS,
+        (long) observation.rows().size(),
+        0L,
+        observedAt,
+        null);
+    CollectionStageEnum stage = stageMapper.toStage(target.kind());
+    SportingObservation.Outcome outcome =
+        submitOnce(
+            target.scopeId(),
+            stage,
+            ordinal,
+            () ->
+                sporting.standings(
+                    target.poolId(), sourceContext(ordinal, observedAt), observation));
+    if (outcome != null) {
+      recordIntegration(
+          target.scopeId(),
+          stage,
+          ordinal,
+          accepted(outcome) ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.FAILED,
+          null,
+          null,
+          outcome.reasonType());
+    }
+  }
+
+  /** Submits the qualified catalog and returns pools only after F02 reconciles absence. */
+  Set<UUID> submitCatalog(Target target, long ordinal, DiscoverSeasonSources.Read read) {
+    record(
+        new CollectionBackend.Result(
+            target.scopeId(),
+            CollectionStageEnum.DISCOVERY,
+            CollectionPhaseEnum.ACQUISITION,
+            ordinal,
+            read.observedAt(),
+            read.catalog().complete()
+                ? CollectionOutcomeEnum.SUCCESS
+                : CollectionOutcomeEnum.PARTIAL,
+            read.reasonType(),
+            read.reason(),
+            (long) read.catalog().pools().size(),
+            null));
+    SportingObservation.CatalogOutcome outcome =
+        submitOnce(
+            target.scopeId(),
+            CollectionStageEnum.DISCOVERY,
+            ordinal,
+            () ->
+                sporting.catalog(
+                    target.sourceBindingId(),
+                    sourceContext(ordinal, read.observedAt()),
+                    read.catalog()));
+    if (outcome == null) {
+      return null;
+    }
+    long accepted = outcome.outcomes().stream().filter(PassageObservations::accepted).count();
+    long rejected = outcome.outcomes().size() - accepted;
+    recordIntegration(
+        target.scopeId(),
+        CollectionStageEnum.DISCOVERY,
+        ordinal,
+        measuredOutcome(accepted, rejected),
+        accepted,
+        rejected,
+        firstRefusal(outcome.outcomes()));
+    if (!outcome.absenceReconciled()) {
+      return null;
+    }
+    return outcome.outcomes().stream()
+        .filter(PassageObservations::accepted)
+        .map(SportingObservation.Outcome::resourceId)
+        .filter(Objects::nonNull)
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
+  private static URI firstRefusal(List<SportingObservation.Outcome> outcomes) {
+    return outcomes.stream()
+        .map(SportingObservation.Outcome::reasonType)
+        .filter(Objects::nonNull)
+        .findFirst()
+        .orElse(null);
+  }
+
+  /**
+   * Recognizes only explicit F02 acceptance or unchanged identity outcomes.
+   *
+   * @param outcome actual F02 response
+   * @return whether this identity was accepted
+   */
+  public static boolean accepted(SportingObservation.Outcome outcome) {
+    return outcome.outcome() == ObservationOutcomeEnum.ACCEPTED
+        || outcome.outcome() == ObservationOutcomeEnum.UNCHANGED;
+  }
+
+  /**
+   * Classifies measured parts consistently for catalogs, calendars and cumulative detail evidence.
+   *
+   * @param obtained usable or unchanged parts
+   * @param rejected unusable or refused parts
+   * @return success with no rejection, otherwise failure or partial success according to usable
+   *     parts
+   */
+  public static CollectionOutcomeEnum measuredOutcome(long obtained, long rejected) {
+    if (rejected == 0) {
+      return CollectionOutcomeEnum.SUCCESS;
+    }
+    if (obtained == 0) {
+      return CollectionOutcomeEnum.FAILED;
+    }
+    return CollectionOutcomeEnum.PARTIAL;
+  }
+
+  /**
+   * Records the failed observation through its backend owner. A failed evidence write carries the
+   * original safe acquisition diagnostic for investigation.
+   *
+   * @param target affected stage and scope
+   * @param ordinal original pre-read order
+   * @param failure absorbed failure; raw messages and causes are never logged
+   */
+  public void acquisitionFailed(Target target, long ordinal, RuntimeException failure) {
+    record(
+        new CollectionBackend.Result(
+            target.scopeId(),
+            stageMapper.toStage(target.kind()),
+            CollectionPhaseEnum.ACQUISITION,
+            ordinal,
+            clock.instant(),
+            CollectionOutcomeEnum.FAILED,
+            AcquisitionFailure.reasonType(failure),
+            AcquisitionFailure.reason(failure),
+            null,
+            null),
+        failure);
+  }
+
+  /** A context conflict stops the passage. Other failures remain scoped integration evidence. */
+  public static CollectionOutcomeEnum submissionFailure(CollectionBackendFailure failure) {
+    return switch (failure.getKind()) {
+      case CONFLICT -> throw failure;
+      case REJECTED -> CollectionOutcomeEnum.FAILED;
+      case UNCONFIRMED -> CollectionOutcomeEnum.UNCONFIRMED;
+    };
+  }
+
+  SportingObservation.Context sourceContext(long ordinal, Instant observedAt) {
+    return new SportingObservation.Context(context.getCycle().id(), ordinal, observedAt, null);
+  }
+
+  /**
+   * Attempts one sporting write. Only loss of the admitted context stops independent work.
+   *
+   * @return confirmed response, or null after recording a refused or unconfirmed exchange
+   */
+  <T> T submitOnce(UUID scope, CollectionStageEnum stage, long ordinal, Supplier<T> submit) {
+    try {
+      return submit.get();
+    } catch (CollectionBackendFailure failure) {
+      record(
+          scope,
+          stage,
+          ordinal,
+          CollectionPhaseEnum.INTEGRATION,
+          submissionFailure(failure),
+          null,
+          null,
+          clock.instant(),
+          AcquisitionFailure.diagnostic(failure));
+      return null;
+    }
+  }
+
+  /**
+   * Preserves F02's typed content refusal independently from unavailable integration transport.
+   *
+   * @param scope actual sporting or source owner
+   * @param stage independently integrated role
+   * @param ordinal original source-read order
+   * @param outcome measured F02 acceptance or refusal
+   * @param obtained accepted items, or unknown
+   * @param rejected refused items, or unknown
+   * @param reasonType original safe F02 problem type; no diagnostic wording is parsed
+   */
+  void recordIntegration(
+      UUID scope,
+      CollectionStageEnum stage,
+      long ordinal,
+      CollectionOutcomeEnum outcome,
+      Long obtained,
+      Long rejected,
+      URI reasonType) {
+    record(
+        new CollectionBackend.Result(
+            scope,
+            stage,
+            CollectionPhaseEnum.INTEGRATION,
+            ordinal,
+            clock.instant(),
+            outcome,
+            reasonType,
+            reasonType == null ? null : reasonType.toString(),
+            obtained,
+            rejected));
+  }
+
+  /**
+   * Records only actual attempt evidence; reporting failure cannot replay the underlying operation.
+   *
+   * @param target stable owner scope
+   * @param ordinal original pre-read ordinal
+   * @param phase independently reported phase
+   * @param outcome actual phase result
+   * @param obtained measured accepted/usable items, or null
+   * @param rejected measured unusable items, or null
+   * @param observedAt actual completion of this phase
+   * @param reason safe provider or integration diagnostic, absent on success
+   */
+  void record(
+      Target target,
+      long ordinal,
+      CollectionPhaseEnum phase,
+      CollectionOutcomeEnum outcome,
+      Long obtained,
+      Long rejected,
+      Instant observedAt,
+      String reason) {
+    record(
+        target.scopeId(),
+        stageMapper.toStage(target.kind()),
+        ordinal,
+        phase,
+        outcome,
+        obtained,
+        rejected,
+        observedAt,
+        reason);
+  }
+
+  /**
+   * Records a frozen or backend-resolved child scope without inventing a collection target kind.
+   *
+   * @param scope stable backend owner
+   * @param stage actual stage
+   * @param ordinal original read order
+   * @param phase actual phase
+   * @param outcome measured result
+   * @param obtained usable count or null
+   * @param rejected rejected count or null
+   * @param observedAt actual phase time
+   * @param reason safe diagnostic
+   */
+  private void record(
+      UUID scope,
+      CollectionStageEnum stage,
+      long ordinal,
+      CollectionPhaseEnum phase,
+      CollectionOutcomeEnum outcome,
+      Long obtained,
+      Long rejected,
+      Instant observedAt,
+      String reason) {
+    record(
+        new CollectionBackend.Result(
+            scope,
+            stage,
+            phase,
+            ordinal,
+            observedAt,
+            outcome,
+            outcome == CollectionOutcomeEnum.SUCCESS
+                ? null
+                : URI.create("urn:blockout:acquisition:" + outcome.getValue()),
+            reason,
+            obtained,
+            rejected));
+  }
+
+  /**
+   * The backend diagnoses committed results. The collector reports a rejected or uncertain evidence
+   * exchange once, with the original acquisition diagnostic when available.
+   *
+   * @param result safe typed evidence including its original reason category
+   */
+  public void record(CollectionBackend.Result result) {
+    record(result, null);
+  }
+
+  private void record(CollectionBackend.Result result, RuntimeException acquisitionFailure) {
+    try {
+      backend.record(context.getCycle().id(), result);
+    } catch (CollectionBackendFailure failure) {
+      String outcome =
+          switch (failure.getKind()) {
+            case CONFLICT -> throw failure;
+            case REJECTED -> "rejected";
+            case UNCONFIRMED -> "unconfirmed";
+          };
+      log.atError()
+          .addKeyValue("operation", "collection_result")
+          .addKeyValue("cycleId", context.getCycle().id())
+          .addKeyValue("collection_control", context.getCycle().controlId())
+          .addKeyValue("scope", result.scopeId())
+          .addKeyValue("stage", result.stage().getValue())
+          .addKeyValue("phase", result.phase().getValue())
+          .addKeyValue("outcome", outcome)
+          .addKeyValue(
+              "reason",
+              acquisitionFailure == null ? null : AcquisitionFailure.diagnostic(acquisitionFailure))
+          .log("Collection evidence write failed");
+    }
+  }
+}
