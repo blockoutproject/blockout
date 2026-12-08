@@ -170,7 +170,7 @@ Preserve previous usable projections until their replacement completes. Current 
 
 Liquibase XML runs explicitly with separate schema credentials through the existing Maven target. Backend startup uses Hibernate validation and disables SQL initialization. The master includes the seven domain changesets that define the complete PostgreSQL schema and initial settings. The first changeset requires an empty application schema. Once applied, this baseline remains fixed and later schema changes use new Liquibase changesets.
 
-Qualify the baseline and data restoration on disposable PostgreSQL. Verify the resulting schema, Liquibase history and sequence state through the [restore rehearsal](quickstart.md#restore-into-the-new-baseline). Check application compatibility with the resulting schema before deploying a different build.
+Qualify the baseline and data restoration on disposable PostgreSQL. Verify the resulting schema, Liquibase history and sequence state through the [restore check](quickstart.md#restore-into-the-new-baseline). Check application compatibility with the resulting schema before deploying a different build.
 
 ### Application image storage
 
@@ -182,7 +182,7 @@ F14 owns protected legacy logo continuity. Verified legacy objects remain read-o
 
 ## Hosted packaging and delivery
 
-The [release workflow](../../.github/workflows/release.yml) builds the server images from a verified commit and promotes the recorded digests. A rehearsal from `main` and a tagged release share the protected GitHub `preproduction` environment. GitHub environment settings hold approvals and target configuration. In preproduction, wait for the dedicated Liquibase deployment, then deploy the native backend, check HTTPS readiness and deploy the native collector. A tagged release publishes its notes after a maintainer confirms the verified production rollout.
+The [release workflow](../../.github/workflows/release.yml) builds the server images from a verified commit and promotes the recorded digests. Validation from `main` and a tagged release share the protected GitHub `preproduction` environment. GitHub environment settings hold approvals and target configuration. In preproduction, wait for the dedicated Liquibase deployment, then deploy the native backend, check HTTPS readiness and deploy the native collector. A tagged release publishes its notes after a maintainer confirms the verified production rollout.
 
 Maintainers keep hosted configuration, release, recovery and backup procedures in the private operations guide. [F14](../014-v1-v2-transition/plan.md#cutover-and-recovery) owns the cutover criteria.
 

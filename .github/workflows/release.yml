@@ -1,5 +1,5 @@
 name: Release
-run-name: ${{ github.ref_type == 'tag' && format('Release {0}', github.ref_name) || format('Rehearse release from {0}', github.ref_name) }}
+run-name: ${{ github.ref_type == 'tag' && format('Release {0}', github.ref_name) || format('Validate in preproduction from {0}', github.ref_name) }}
 
 on:
   workflow_dispatch:
@@ -7,8 +7,8 @@ on:
       previous_production_tag:
         description: Last verified production tag, or initial for a first release
         type: string
-      rehearse_preproduction:
-        description: Deploy to preproduction from main without a release tag
+      validate_preproduction:
+        description: Validate a deployment from main in preproduction
         type: boolean
         default: false
 
@@ -44,14 +44,14 @@ jobs:
           gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission |
             grep -Fxq admin || { echo "::error::A repository administrator must start or rerun the release."; exit 1; }
 
-      - name: Require a release tag or an explicit rehearsal from main
+      - name: Require a release tag or preproduction validation from main
         env:
-          REHEARSE: ${{ inputs.rehearse_preproduction }}
+          VALIDATE_PREPRODUCTION: ${{ inputs.validate_preproduction }}
         run: |
-          case "$GITHUB_REF:$REHEARSE" in
+          case "$GITHUB_REF:$VALIDATE_PREPRODUCTION" in
             refs/heads/main:true|refs/tags/*:false) ;;
             *)
-              echo '::error::Select a release tag or enable rehearse_preproduction on main.'
+              echo '::error::Select a release tag or enable validate_preproduction on main.'
               exit 1
               ;;
           esac
@@ -141,10 +141,10 @@ jobs:
     env:
       IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/blockout-app
       IMAGE_TAG: build-${{ github.run_id }}-${{ github.run_attempt }}
-      RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'rehearsal' }}
+      RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'preproduction' }}
       IMAGE_LABELS: |
         org.opencontainers.image.revision=${{ needs.verify.outputs.commit }}
-        org.opencontainers.image.version=${{ github.ref_type == 'tag' && github.ref_name || 'rehearsal' }}
+        org.opencontainers.image.version=${{ github.ref_type == 'tag' && github.ref_name || 'preproduction' }}
     steps:
       - name: Require a repository administrator
         env:
@@ -273,7 +273,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.verify.result == 'success' && needs.build.result == 'success'
         && ((github.ref_type == 'tag' && needs.draft.result == 'success')
-          || (github.ref == 'refs/heads/main' && inputs.rehearse_preproduction && needs.draft.result == 'skipped')) }}
+          || (github.ref == 'refs/heads/main' && inputs.validate_preproduction && needs.draft.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: preproduction
@@ -305,7 +305,7 @@ jobs:
         id: manifest
         env:
           COMMIT: ${{ needs.verify.outputs.commit }}
-          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'rehearsal' }}
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'preproduction' }}
         run: |
           [[ -n "$MIGRATIONS_ID" && -n "$BACKEND_ID" && -n "$COLLECTOR_ID" &&
             "$MIGRATIONS_ID" != "$BACKEND_ID" && "$MIGRATIONS_ID" != "$COLLECTOR_ID" && "$BACKEND_ID" != "$COLLECTOR_ID" ]] || {
