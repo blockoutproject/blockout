@@ -1,16 +1,21 @@
 package com.blockout.backend.sporting.application;
 
 import com.blockout.backend.config.MappingConfiguration;
+import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.mobile.model.ResultStateEnum;
 import com.blockout.backend.shared.mapping.TemporalMapping;
 import com.blockout.backend.shared.mapping.UriMapping;
+import com.blockout.backend.sporting.application.model.MatchDetails;
 import com.blockout.backend.sporting.application.model.MatchObservation;
 import com.blockout.backend.sporting.application.model.SportingClassification;
 import com.blockout.backend.sporting.application.model.SportingPresentation;
 import com.blockout.backend.sporting.application.model.SportingPresentation.ContactField;
 import com.blockout.backend.sporting.application.model.SportingViews.DivisionDetail;
 import com.blockout.backend.sporting.application.model.StandingsView;
+import com.blockout.backend.sporting.domain.FfvbAdministrativeResult;
+import com.blockout.backend.sporting.domain.MatchFacts.SetScore;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -110,6 +115,31 @@ public interface ConsultationViewMapper {
             source.awaySets(),
             source.specialLabel(),
             TemporalMapping.toDate(observedAt));
+  }
+
+  /**
+   * Projects published set points first, otherwise awarded points from a final FFVB verdict.
+   *
+   * @param details accepted independent result and set facts
+   * @param provider verified sporting authority
+   * @return public set detail or null if unavailable
+   */
+  default ConsultationViews.Sets toSets(MatchDetails details, CollectionProviderEnum provider) {
+    List<SetScore> published = details.sets();
+    MatchObservation.Result result = details.result();
+    if (provider == CollectionProviderEnum.FFVB
+        && MatchObservation.Result.isFinal(result)
+        && result.specialLabel() != null
+        && (published == null || published.isEmpty())) {
+      List<SetScore> awarded = FfvbAdministrativeResult.awardedSets(result.specialLabel());
+      if (!awarded.isEmpty()) {
+        return new ConsultationViews.Sets(
+            TemporalMapping.toDate(details.resultObservedAt()), awarded);
+      }
+    }
+    return published == null
+        ? null
+        : new ConsultationViews.Sets(TemporalMapping.toDate(details.setsObservedAt()), published);
   }
 
   /**

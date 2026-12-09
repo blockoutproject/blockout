@@ -189,13 +189,13 @@ public final class ConsultationViews {
     }
   }
 
-  /** Compatible played-set detail with independent accepted freshness. */
+  /** Published set points or awarded FFVB points with their applicable observation time. */
   public record Sets(OffsetDateTime observedAt, List<SetScore> items) {
     /**
-     * Detaches played sets; empty means explicitly no played sets.
+     * Detaches set points in order. An empty list means no point detail.
      *
-     * @param observedAt independent accepted observation time
-     * @param items compatible played sets in source order
+     * @param observedAt observation time of published sets or the awarding result
+     * @param items published or awarded set points in order
      */
     public Sets {
       items = List.copyOf(items);

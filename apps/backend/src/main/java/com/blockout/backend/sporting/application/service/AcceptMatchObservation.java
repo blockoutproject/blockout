@@ -2,6 +2,7 @@ package com.blockout.backend.sporting.application.service;
 
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
+import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.notifications.application.AfterCommitAnnouncements;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement.Transition;
@@ -18,6 +19,7 @@ import com.blockout.backend.sporting.application.model.SportingClassification;
 import com.blockout.backend.sporting.application.model.SportingViews;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import com.blockout.backend.sporting.application.service.EstablishMatchIdentity.IdentifiedMatch;
+import com.blockout.backend.sporting.domain.FfvbAdministrativeResult;
 import com.blockout.backend.sporting.domain.MatchFacts;
 import com.blockout.backend.sporting.domain.SportingReferences;
 import java.net.URI;
@@ -372,10 +374,8 @@ public class AcceptMatchObservation {
     boolean finalResultChanged = false;
     if (facts.result().isPresent()) {
       Result proposal = facts.result().get();
-      if (proposal == null
-          || MatchFacts.usableResult(
-              proposal.homeSets(), proposal.awaySets(), proposal.specialLabel())) {
-        result = proposal;
+      if (proposal == null || usableResult(proposal, scope.provider())) {
+        result = normalizeFinality(proposal, scope.provider());
         boolean resultChanged = !Objects.equals(previous.result(), result);
         finalResultChanged = resultChanged && Result.isFinal(result);
         changed |= resultChanged || previous.uninterpretedResult() != null;
@@ -398,14 +398,14 @@ public class AcceptMatchObservation {
       next.setsObservedAt(observed).setsPublishedAt(published);
     } else if (facts.sets().isPresent()) {
       List<MatchFacts.SetScore> proposed = facts.sets().get();
-      if (compatible(result, proposed)) {
+      if (compatible(result, proposed, scope.provider())) {
         sets = proposed;
         next.setsObservedAt(observed).setsPublishedAt(published);
       } else {
         diagnose(matchId, "incompatible-sets");
       }
     }
-    if (sets != null && !compatible(result, sets)) {
+    if (sets != null && !compatible(result, sets, scope.provider())) {
       sets = null;
       next.setsObservedAt(observed).setsPublishedAt(published);
     }
@@ -515,17 +515,44 @@ public class AcceptMatchObservation {
     return success(match, changed, created, finalResultChanged, followUp);
   }
 
+  private boolean usableResult(Result result, CollectionProviderEnum provider) {
+    String notation = result.specialLabel();
+    return MatchFacts.usableResult(result.homeSets(), result.awaySets(), notation)
+        && (notation == null
+            || provider != CollectionProviderEnum.FFVB
+            || FfvbAdministrativeResult.recognizes(notation));
+  }
+
+  private Result normalizeFinality(Result verified, CollectionProviderEnum provider) {
+    // Older FFVB collectors submitted exact administrative scores as unconfirmed.
+    if (verified != null
+        && provider == CollectionProviderEnum.FFVB
+        && verified.specialLabel() != null
+        && verified.state() == ResultStateEnum.UNCONFIRMED) {
+      return new Result(ResultStateEnum.FINAL, null, null, verified.specialLabel());
+    }
+    return verified;
+  }
+
   /**
-   * Requires numeric overall totals before exposing compatible played-set detail.
+   * Keeps published FFVB set points with a final administrative score, whose winners need not be
+   * the winners on court. Ordinary results still require matching totals.
    *
    * @param result current authoritative result, possibly absent or special
    * @param sets supplied or retained detail
-   * @return whether the two groups describe the same score
+   * @param provider trusted sporting authority
+   * @return whether the detail may accompany the score
    */
-  private boolean compatible(Result result, List<MatchFacts.SetScore> sets) {
-    return result != null
-        && result.specialLabel() == null
-        && MatchFacts.compatibleSets(result.homeSets(), result.awaySets(), sets);
+  private boolean compatible(
+      Result result, List<MatchFacts.SetScore> sets, CollectionProviderEnum provider) {
+    if (result == null) {
+      return false;
+    }
+    return result.specialLabel() == null
+        ? MatchFacts.compatibleSets(result.homeSets(), result.awaySets(), sets)
+        : provider == CollectionProviderEnum.FFVB
+            && Result.isFinal(result)
+            && MatchFacts.usableSetScores(sets);
   }
 
   /**

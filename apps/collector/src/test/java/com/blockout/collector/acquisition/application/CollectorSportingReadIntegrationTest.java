@@ -52,6 +52,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openapitools.jackson.nullable.JsonNullable;
@@ -210,34 +211,90 @@ class CollectorSportingReadIntegrationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"F", "P", "3/F", "3/P", "F/F", "2/F"})
-  @DisplayName("Synthetic recognized notations remain nonnumeric public results")
-  void preservesSpecialNotation(String notation) {
+  @CsvSource({
+    "3/F, 3, 25, 0",
+    "P/2, 2, 0, 25",
+    "1/P, 1, 25, 0",
+    "F, 0, 0, 0",
+    "P, 0, 0, 0",
+    "F/F, 0, 0, 0",
+    "F/P, 0, 0, 0",
+    "P/F, 0, 0, 0",
+    "P/P, 0, 0, 0"
+  })
+  @DisplayName(
+      "Official FFVB special notation stays final with an oriented administrative fallback")
+  void preservesSpecialNotation(String notation, int count, int home, int away) throws IOException {
     // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    SportingObservation.Facts facts =
-        SportingObservation.Facts.builder()
-            .localDate(JsonNullable.of(DATE))
-            .result(
-                JsonNullable.of(
-                    new SportingObservation.Result(ResultStateEnum.FINAL, null, null, notation)))
-            .build();
+    SportingObservation.Calendar collected =
+        specialFfvbCalendar(ffvbPage(ffvbCalendarHtml()), notation, "");
 
     // When
     UUID id =
         sporting
-            .calendar(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), calendar(facts))
+            .calendar(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), collected)
             .outcomes()
             .getFirst()
             .resourceId();
     JsonNode read = read("/matches/" + id);
 
     // Then
+    assertThat(collected.failures()).isEmpty();
     assertThat(read.at("/match/result/state").asString()).isEqualTo("final");
     assertThat(read.at("/match/result/specialLabel").asString()).isEqualTo(notation);
     assertThat(read.at("/match/result").has("homeSets")).isFalse();
     assertThat(read.at("/match/result").has("awaySets")).isFalse();
-    assertThat(read.has("sets")).isFalse();
+    if (count == 0) {
+      assertThat(read.has("sets")).isFalse();
+    } else {
+      assertThat(setPoints(read))
+          .hasSize(count)
+          .containsOnly(new SportingObservation.SetScore(home, away));
+    }
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT COUNT(*) FROM sporting_match_set WHERE match_id=?", Long.class, id))
+        .isZero();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2/P", "P/P"})
+  @DisplayName("Published set points survive an administrative decision and a later omission")
+  void preservesPublishedSpecialSetPoints(String notation) throws IOException {
+    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    FfvbPage page = ffvbPage(ffvbCalendarHtml());
+    SportingObservation.Calendar omitted = specialFfvbCalendar(page, notation, "");
+    SportingObservation.Calendar withPoints =
+        specialFfvbCalendar(page, notation, "26-24,21-25,15-8");
+    Instant pointsObserved = FIRST.plusSeconds(60);
+    UUID id =
+        sporting
+            .calendar(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), omitted)
+            .outcomes()
+            .getFirst()
+            .resourceId();
+    sporting.calendar(
+        POOL, context(cycle, cycle.nextReadOrdinal(), pointsObserved, null), withPoints);
+    JsonNode withPublishedPoints = read("/matches/" + id);
+
+    sporting.calendar(
+        POOL,
+        context(cycle, cycle.nextReadOrdinal(), pointsObserved.plusSeconds(60), null),
+        omitted);
+    JsonNode afterOmission = read("/matches/" + id);
+
+    assertThat(withPoints.failures()).isEmpty();
+    assertThat(setPoints(withPublishedPoints))
+        .containsExactly(
+            new SportingObservation.SetScore(26, 24),
+            new SportingObservation.SetScore(21, 25),
+            new SportingObservation.SetScore(15, 8));
+    assertThat(afterOmission.at("/sets")).isEqualTo(withPublishedPoints.at("/sets"));
+    assertThat(afterOmission.at("/sets/observedAt").asString())
+        .isEqualTo(pointsObserved.toString());
+    assertThat(afterOmission.at("/match/result/state").asString()).isEqualTo("final");
+    assertThat(afterOmission.at("/match/result/specialLabel").asString()).isEqualTo(notation);
   }
 
   @ParameterizedTest
@@ -1286,6 +1343,30 @@ class CollectorSportingReadIntegrationTest {
         html.getBytes(FFVB_CHARSET),
         URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?calend=COMPLET"),
         FFVB_SCOPE);
+  }
+
+  /** Uses independently qualified calendar context for a synthetic FFVB observation. */
+  private SportingObservation.Calendar specialFfvbCalendar(
+      FfvbPage page, String notation, String points) {
+    String csv =
+        """
+        Entité;Jo;Match;Date;Heure;EQA_no;EQA_nom;EQB_no;EQB_nom;Set;Score;Total;Salle;Arb1;Arb2;
+        SYNTHETIC;01;POOL001;2026-10-24;20:00;000192;Home;000193;Away;%s;%s;;;;;
+        SYNTHETIC;02;POOL002;2026-10-25;00:00;000193;Away;;xxxxx;;;;;;;
+        """
+            .formatted(notation, points);
+    return new FfvbCalendarParser().parse(csv.getBytes(FFVB_CHARSET), page);
+  }
+
+  /** Extracts ordered public points without assigning a winner to an administrative result. */
+  private List<SportingObservation.SetScore> setPoints(JsonNode response) {
+    return response
+        .at("/sets/items")
+        .valueStream()
+        .map(
+            set ->
+                new SportingObservation.SetScore(set.get("home").asInt(), set.get("away").asInt()))
+        .toList();
   }
 
   /**

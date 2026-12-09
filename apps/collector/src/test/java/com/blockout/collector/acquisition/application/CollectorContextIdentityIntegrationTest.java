@@ -226,7 +226,8 @@ class CollectorContextIdentityIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"F/P", "3/F", "3/P", "F/F", "2/F"})
-  @DisplayName("Synthetic special notations preserve source meaning without numeric scores")
+  @DisplayName(
+      "Legacy FFVB special notations retain their label and become final without numeric totals")
   void preservesSpecialNotation(String notation) {
     // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
@@ -248,7 +249,7 @@ class CollectorContextIdentityIntegrationTest {
     assertThat(runtime.sql.queryForObject("SELECT special_label FROM sporting_match", String.class))
         .isEqualTo(notation);
     assertThat(runtime.sql.queryForObject("SELECT result_state FROM sporting_match", String.class))
-        .isEqualTo("UNCONFIRMED");
+        .isEqualTo("FINAL");
     assertThat(runtime.sql.queryForObject("SELECT home_sets FROM sporting_match", Integer.class))
         .isNull();
     assertThat(runtime.sql.queryForObject("SELECT away_sets FROM sporting_match", Integer.class))

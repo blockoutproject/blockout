@@ -48,7 +48,7 @@ public final class MatchFacts {
     int homeWins = 0;
     int awayWins = 0;
     for (SetScore set : sets) {
-      if (set.home() < 0 || set.away() < 0 || set.home() == set.away()) {
+      if (!usableSetScore(set)) {
         return false;
       }
       if (set.home() > set.away()) {
@@ -58,6 +58,20 @@ public final class MatchFacts {
       }
     }
     return homeWins == home && awayWins == away;
+  }
+
+  /**
+   * Validates published point pairs independently of an administrative score.
+   *
+   * @param sets ordered published point pairs
+   * @return whether the points are usable as set detail
+   */
+  public static boolean usableSetScores(List<SetScore> sets) {
+    return sets != null && sets.stream().allMatch(MatchFacts::usableSetScore);
+  }
+
+  private static boolean usableSetScore(SetScore set) {
+    return set.home() >= 0 && set.away() >= 0 && set.home() != set.away();
   }
 
   /**

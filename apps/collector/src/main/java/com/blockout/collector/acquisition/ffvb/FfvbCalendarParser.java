@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
@@ -33,6 +34,7 @@ public class FfvbCalendarParser {
       List.of(
           "Entité", "Jo", "Match", "Date", "Heure", "EQA_no", "EQA_nom", "EQB_no", "EQB_nom", "Set",
           "Score", "Total", "Salle", "Arb1", "Arb2", "");
+  private static final Pattern SPECIAL_RESULT = Pattern.compile("[FP](?:/[1-3FP])?|[1-3]/[FP]");
   private static final CSVFormat FORMAT =
       CSVFormat.DEFAULT
           .builder()
@@ -228,10 +230,10 @@ public class FfvbCalendarParser {
     }
     String result = row.get("Set").strip();
     if (!result.isEmpty()) {
-      if (Set.of("F/P", "3/F", "3/P", "F/F", "2/F").contains(result)) {
+      if (SPECIAL_RESULT.matcher(result).matches()) {
         facts.result(
             JsonNullable.of(
-                new SportingObservation.Result(ResultStateEnum.UNCONFIRMED, null, null, result)));
+                new SportingObservation.Result(ResultStateEnum.FINAL, null, null, result)));
       } else if (result.matches("[0-9]+/[0-9]+")) {
         String[] values = result.split("/");
         try {

@@ -20,6 +20,8 @@ import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
 import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
 import com.blockout.backend.generated.ingestion.model.StandingsPublicationStateEnum;
 import com.blockout.backend.sporting.api.SportingObservationMapper;
+import com.blockout.backend.sporting.application.ConsultationViews;
+import com.blockout.backend.sporting.application.ReadSportingResources;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.model.CalendarObservation;
 import com.blockout.backend.sporting.application.model.MatchDetails;
@@ -31,6 +33,7 @@ import com.blockout.backend.sporting.application.model.StandingsObservation;
 import com.blockout.backend.sporting.application.model.StandingsView;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.port.SportingStore;
+import com.blockout.backend.sporting.domain.MatchFacts.SetScore;
 import com.blockout.backend.sporting.ingestion.AcceptCalendar;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
@@ -81,6 +84,7 @@ class MatchDetailsAndStandingsIntegrationTest {
   @Autowired private AcceptCalendar calendars;
   @Autowired private SportingIngestion ingestion;
   @Autowired private SportingStore store;
+  @Autowired private ReadSportingResources consultation;
   @Autowired private SportingObservationMapper mapper;
   private SportingIngestionFixture.Scope scope;
   private UUID matchId;
@@ -214,9 +218,10 @@ class MatchDetailsAndStandingsIntegrationTest {
         .isEqualTo(1);
   }
 
-  @Test
-  @DisplayName("Unknown notation remains diagnostic and never becomes a zero result")
-  void retainsUninterpretedNotation() {
+  @ParameterizedTest
+  @ValueSource(strings = {"UNINTERPRETED", "4/P"})
+  @DisplayName("Unsupported FFVB notation remains diagnostic and never replaces an accepted result")
+  void retainsUninterpretedNotation(String notation) {
     // Given
     ingestion.detail(detail(2, new MatchFactsInternalRequest().result(result(1, 0))));
 
@@ -227,11 +232,11 @@ class MatchDetailsAndStandingsIntegrationTest {
             new MatchFactsInternalRequest()
                 .result(
                     new MatchResultInternalRequest(ResultStateEnum.UNCONFIRMED)
-                        .specialLabel("UNINTERPRETED"))));
+                        .specialLabel(notation))));
 
     // Then
     assertThat(details().result().homeSets()).isEqualTo(1);
-    assertThat(details().uninterpretedResult()).isEqualTo("UNINTERPRETED");
+    assertThat(details().uninterpretedResult()).isEqualTo(notation);
   }
 
   @Test
@@ -543,6 +548,58 @@ class MatchDetailsAndStandingsIntegrationTest {
     assertThat(details().result().homeSets()).isNull();
     assertThat(details().result().awaySets()).isNull();
     assertThat(details().result().state()).isEqualTo(ResultStateEnum.FINAL);
+  }
+
+  @Test
+  @DisplayName("Uses awarded FFVB points until actual points arrive and keeps those after omission")
+  void keepsPlayedPointsWithFinalAdministrativeResult() {
+    MatchResultInternalRequest verdict =
+        new MatchResultInternalRequest(ResultStateEnum.FINAL).specialLabel("2/P");
+    ingestion.detail(detail(2, new MatchFactsInternalRequest().result(verdict)));
+
+    assertThat(details().sets()).isNull();
+    assertThat(consultation.match(matchId).sets().items())
+        .containsExactly(new SetScore(25, 0), new SetScore(25, 0));
+
+    ingestion.detail(
+        detail(
+            3,
+            new MatchFactsInternalRequest()
+                .result(verdict)
+                .sets(List.of(set(26, 24), set(21, 25), set(15, 8)))));
+    ConsultationViews.Sets published = consultation.match(matchId).sets();
+    assertThat(published.items())
+        .containsExactly(new SetScore(26, 24), new SetScore(21, 25), new SetScore(15, 8));
+
+    MatchResultInternalRequest legacyVerdict =
+        new MatchResultInternalRequest(ResultStateEnum.UNCONFIRMED).specialLabel("2/P");
+    ingestion.detail(detail(4, new MatchFactsInternalRequest().result(legacyVerdict)));
+
+    assertThat(consultation.match(matchId).sets()).isEqualTo(published);
+    assertThat(details().result())
+        .isEqualTo(new MatchObservation.Result(ResultStateEnum.FINAL, null, null, "2/P"));
+  }
+
+  @Test
+  @DisplayName("A new FFVB penalty keeps set points already published for the played match")
+  void keepsPointsWhenAdministrativeResultReplacesNumericResult() {
+    ingestion.detail(
+        detail(
+            2,
+            new MatchFactsInternalRequest()
+                .result(result(2, 1))
+                .sets(List.of(set(26, 24), set(21, 25), set(15, 8)))));
+    ConsultationViews.Sets published = consultation.match(matchId).sets();
+
+    ingestion.detail(
+        detail(
+            3,
+            new MatchFactsInternalRequest()
+                .result(
+                    new MatchResultInternalRequest(ResultStateEnum.FINAL).specialLabel("2/P"))));
+
+    assertThat(details().result().specialLabel()).isEqualTo("2/P");
+    assertThat(consultation.match(matchId).sets()).isEqualTo(published);
   }
 
   @Test

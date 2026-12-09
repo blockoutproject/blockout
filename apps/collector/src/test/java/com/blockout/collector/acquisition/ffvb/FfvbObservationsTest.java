@@ -343,27 +343,43 @@ class FfvbObservationsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"F/P", "3/F", "3/P", "F/F", "2/F"})
-  @DisplayName("Preserves synthetic exceptional results without inventing scores or winners")
+  @ValueSource(
+      strings = {
+        "F", "P", "F/P", "3/F", "3/P", "F/F", "2/F", "P/3", "P/2", "1/P", "P/1", "P/P", "2/P",
+        "F/2", "P/F"
+      })
+  @DisplayName("Accepts official F and P notations as exact final results")
   void preservesSpecialNotation(String notation) throws IOException {
     // Given
     String csv = fixture("calendar.csv").replace("3/0;25-22,25-18,25-16;75-56", notation + ";;");
 
     // When
-    SportingObservation.Result result =
-        calendars
-            .parse(bytes(csv), page(fixture("calendar.html")))
-            .matches()
-            .getFirst()
-            .facts()
-            .result()
-            .get();
+    SportingObservation.Calendar observation =
+        calendars.parse(bytes(csv), page(fixture("calendar.html")));
+    SportingObservation.Result result = observation.matches().getFirst().facts().result().get();
 
     // Then
-    assertThat(result.state()).isEqualTo(ResultStateEnum.UNCONFIRMED);
+    assertThat(observation.acquisitionSuccessful()).isTrue();
+    assertThat(result.state()).isEqualTo(ResultStateEnum.FINAL);
     assertThat(result.specialLabel()).isEqualTo(notation);
     assertThat(result.homeSets()).isNull();
     assertThat(result.awaySets()).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"X", "3/X", "X/2", "F/X", "FP", "3/FP", "4/P", "P/99", "01/F"})
+  @DisplayName("Refuses other letters and malformed administrative scores")
+  void refusesUnrecognizedResultNotation(String notation) throws IOException {
+    String csv = fixture("calendar.csv").replace("3/0;25-22,25-18,25-16;75-56", notation + ";;");
+
+    SportingObservation.Calendar observation =
+        calendars.parse(bytes(csv), page(fixture("calendar.html")));
+
+    assertThat(observation.acquisitionSuccessful()).isFalse();
+    assertThat(observation.matches().getFirst().facts().result()).isNull();
+    assertThat(observation.failures())
+        .extracting(SportingObservation.Failure::reasonType)
+        .containsExactly(URI.create("urn:blockout:acquisition:invalid-result"));
   }
 
   @Test
