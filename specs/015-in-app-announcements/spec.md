@@ -51,7 +51,7 @@ As a guest or signed-in person, I want a short current notice I can read alongsi
 
 **Acceptance Scenarios**:
 
-1. **A10** - **Given** an active banner, **when** a signed-in person visits Home or a guest visits the main Search screen, **then** the same short message is present at the top of the scrolling content of the applicable screen. The person can scroll past it and find it again at the top while it remains active. (FR-009)
+1. **A10** - **Given** an active banner is available to the app, **when** a signed-in person visits Home or a guest visits the main Search screen, **then** the same short message is present at the top of the scrolling content of the applicable screen. The person can scroll past it and find it again at the top while it remains active. (FR-009)
 2. **A11** - **Given** both formats can appear, **when** the person closes the announcement card, **then** the active banner is still available in the ordinary screen. When the banner ends, is withdrawn or cannot be read, the ordinary screen remains usable. (FR-003, FR-004, FR-007, FR-009)
 3. **A12** - **Given** either format is displayed with enlarged text or reduced motion, **when** the person reads it or uses the applicable controls, **then** essential content and actions remain usable under the shared platform requirements. (FR-010)
 
