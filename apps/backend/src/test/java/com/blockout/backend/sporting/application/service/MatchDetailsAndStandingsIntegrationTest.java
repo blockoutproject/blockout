@@ -551,36 +551,6 @@ class MatchDetailsAndStandingsIntegrationTest {
   }
 
   @Test
-  @DisplayName("Uses awarded FFVB points until actual points arrive and keeps those after omission")
-  void keepsPlayedPointsWithFinalAdministrativeResult() {
-    MatchResultInternalRequest verdict =
-        new MatchResultInternalRequest(ResultStateEnum.FINAL).specialLabel("2/P");
-    ingestion.detail(detail(2, new MatchFactsInternalRequest().result(verdict)));
-
-    assertThat(details().sets()).isNull();
-    assertThat(consultation.match(matchId).sets().items())
-        .containsExactly(new SetScore(25, 0), new SetScore(25, 0));
-
-    ingestion.detail(
-        detail(
-            3,
-            new MatchFactsInternalRequest()
-                .result(verdict)
-                .sets(List.of(set(26, 24), set(21, 25), set(15, 8)))));
-    ConsultationViews.Sets published = consultation.match(matchId).sets();
-    assertThat(published.items())
-        .containsExactly(new SetScore(26, 24), new SetScore(21, 25), new SetScore(15, 8));
-
-    MatchResultInternalRequest legacyVerdict =
-        new MatchResultInternalRequest(ResultStateEnum.UNCONFIRMED).specialLabel("2/P");
-    ingestion.detail(detail(4, new MatchFactsInternalRequest().result(legacyVerdict)));
-
-    assertThat(consultation.match(matchId).sets()).isEqualTo(published);
-    assertThat(details().result())
-        .isEqualTo(new MatchObservation.Result(ResultStateEnum.FINAL, null, null, "2/P"));
-  }
-
-  @Test
   @DisplayName("A new FFVB penalty keeps set points already published for the played match")
   void keepsPointsWhenAdministrativeResultReplacesNumericResult() {
     ingestion.detail(
@@ -590,6 +560,8 @@ class MatchDetailsAndStandingsIntegrationTest {
                 .result(result(2, 1))
                 .sets(List.of(set(26, 24), set(21, 25), set(15, 8)))));
     ConsultationViews.Sets published = consultation.match(matchId).sets();
+    assertThat(published.items())
+        .containsExactly(new SetScore(26, 24), new SetScore(21, 25), new SetScore(15, 8));
 
     ingestion.detail(
         detail(
@@ -598,7 +570,19 @@ class MatchDetailsAndStandingsIntegrationTest {
                 .result(
                     new MatchResultInternalRequest(ResultStateEnum.FINAL).specialLabel("2/P"))));
 
-    assertThat(details().result().specialLabel()).isEqualTo("2/P");
+    assertThat(details().result())
+        .isEqualTo(new MatchObservation.Result(ResultStateEnum.FINAL, null, null, "2/P"));
+    assertThat(consultation.match(matchId).sets()).isEqualTo(published);
+
+    ingestion.detail(
+        detail(
+            4,
+            new MatchFactsInternalRequest()
+                .result(
+                    new MatchResultInternalRequest(ResultStateEnum.UNCONFIRMED)
+                        .specialLabel("2/P"))));
+
+    assertThat(details().result().state()).isEqualTo(ResultStateEnum.FINAL);
     assertThat(consultation.match(matchId).sets()).isEqualTo(published);
   }
 

@@ -406,16 +406,16 @@ MatchResultResponse:
 MatchSetScoreResponse:
   title: MatchSetScoreResponse
   type: object
-  description: One published or administratively awarded set in order.
+  description: One set in result order.
   additionalProperties: true
   properties:
     home:
       type: integer
-      description: Published or awarded home points.
+      description: Home points.
       minimum: 0
     away:
       type: integer
-      description: Published or awarded away points.
+      description: Away points.
       minimum: 0
   required:
     - home
@@ -423,7 +423,7 @@ MatchSetScoreResponse:
 MatchSetsResponse:
   title: MatchSetsResponse
   type: object
-  description: Optional published set detail or awarded FFVB points when the official administrative notation supplies the side and count.
+  description: Optional set points, either published or awarded by an FFVB result.
   additionalProperties: true
   properties:
     observedAt:
@@ -432,7 +432,7 @@ MatchSetsResponse:
       format: date-time
     items:
       type: array
-      description: Published sets in sequence or the sets awarded by the FFVB result. Empty indicates explicitly no played sets.
+      description: Sets in order. An empty list means no played sets.
       items:
         $ref: "#/MatchSetScoreResponse"
   required:

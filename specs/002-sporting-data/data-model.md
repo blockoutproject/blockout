@@ -47,7 +47,7 @@ F01's cycle context identifies normal versus initial reconstruction and whether 
 
 ## Results and temporal precision
 
-Retain authoritative overall result separately from optional sets. Finality follows source evidence: explicitly provisional, definitive, or unconfirmed when publication meaning is ambiguous. A universal winning-set count or elapsed time is insufficient. Preserve recognized special notation and the applicable source finality. For final FFVB administrative results, persist usable published points. Derive awarded points at the public match read only from a qualified side and count, using the result observation time. Uninterpreted notation is bounded diagnostic material, not a normal zero score.
+Retain authoritative overall result separately from optional sets. Finality follows source evidence: explicitly provisional, definitive, or unconfirmed when publication meaning is ambiguous. A universal winning-set count or elapsed time is insufficient. Preserve recognized special notation and the applicable source finality. Store published FFVB points. Awarded points are derived on read from the result and use its observation time. Uninterpreted notation is bounded diagnostic material, not a normal zero score.
 
 Omitted new facts preserve usable accepted values; qualified explicit withdrawals follow field semantics. Invalid sets do not reject a usable result. Previously accepted usable sets keep their own observation time. For a numeric result, sets that disagree with the total are unavailable. Result withdrawal clears its sets, with the same match UUID.
 

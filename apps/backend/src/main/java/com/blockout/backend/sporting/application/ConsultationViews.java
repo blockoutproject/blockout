@@ -192,7 +192,7 @@ public final class ConsultationViews {
   /** Published set points or awarded FFVB points with their applicable observation time. */
   public record Sets(OffsetDateTime observedAt, List<SetScore> items) {
     /**
-     * Detaches set points in order. An empty list means no point detail.
+     * Detaches set points in order. An empty list explicitly means no played sets.
      *
      * @param observedAt observation time of published sets or the awarding result
      * @param items published or awarded set points in order

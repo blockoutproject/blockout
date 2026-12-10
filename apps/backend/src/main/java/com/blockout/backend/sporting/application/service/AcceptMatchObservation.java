@@ -19,7 +19,6 @@ import com.blockout.backend.sporting.application.model.SportingClassification;
 import com.blockout.backend.sporting.application.model.SportingViews;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import com.blockout.backend.sporting.application.service.EstablishMatchIdentity.IdentifiedMatch;
-import com.blockout.backend.sporting.domain.FfvbAdministrativeResult;
 import com.blockout.backend.sporting.domain.MatchFacts;
 import com.blockout.backend.sporting.domain.SportingReferences;
 import java.net.URI;
@@ -517,10 +516,12 @@ public class AcceptMatchObservation {
 
   private boolean usableResult(Result result, CollectionProviderEnum provider) {
     String notation = result.specialLabel();
-    return MatchFacts.usableResult(result.homeSets(), result.awaySets(), notation)
-        && (notation == null
-            || provider != CollectionProviderEnum.FFVB
-            || FfvbAdministrativeResult.recognizes(notation));
+    if (notation != null && provider == CollectionProviderEnum.FFVB) {
+      return result.homeSets() == null
+          && result.awaySets() == null
+          && MatchFacts.recognizesFfvbAdministrativeResult(notation);
+    }
+    return MatchFacts.usableResult(result.homeSets(), result.awaySets(), notation);
   }
 
   private Result normalizeFinality(Result verified, CollectionProviderEnum provider) {

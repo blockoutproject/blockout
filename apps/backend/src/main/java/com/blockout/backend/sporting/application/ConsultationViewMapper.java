@@ -12,7 +12,7 @@ import com.blockout.backend.sporting.application.model.SportingPresentation;
 import com.blockout.backend.sporting.application.model.SportingPresentation.ContactField;
 import com.blockout.backend.sporting.application.model.SportingViews.DivisionDetail;
 import com.blockout.backend.sporting.application.model.StandingsView;
-import com.blockout.backend.sporting.domain.FfvbAdministrativeResult;
+import com.blockout.backend.sporting.domain.MatchFacts;
 import com.blockout.backend.sporting.domain.MatchFacts.SetScore;
 import java.time.Instant;
 import java.util.List;
@@ -131,7 +131,7 @@ public interface ConsultationViewMapper {
         && MatchObservation.Result.isFinal(result)
         && result.specialLabel() != null
         && (published == null || published.isEmpty())) {
-      List<SetScore> awarded = FfvbAdministrativeResult.awardedSets(result.specialLabel());
+      List<SetScore> awarded = MatchFacts.ffvbAwardedSets(result.specialLabel());
       if (!awarded.isEmpty()) {
         return new ConsultationViews.Sets(
             TemporalMapping.toDate(details.resultObservedAt()), awarded);

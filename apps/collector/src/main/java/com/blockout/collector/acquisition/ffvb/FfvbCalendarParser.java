@@ -54,6 +54,7 @@ public class FfvbCalendarParser {
    * @throws FfvbAcquisitionException for unreadable structure or unqualified overall context
    */
   public SportingObservation.Calendar parse(byte[] body, FfvbPage page) {
+    page.requireSupportedCalendarFormat();
     return parse(decode(body, page), page);
   }
 
@@ -111,7 +112,6 @@ public class FfvbCalendarParser {
   }
 
   SportingObservation.Calendar parse(Export export, FfvbPage page) {
-    page.requireSupportedCalendarFormat();
     if (!page.calendarPresent()) {
       throw new FfvbAcquisitionException("FFVB calendar completeness is not established");
     }

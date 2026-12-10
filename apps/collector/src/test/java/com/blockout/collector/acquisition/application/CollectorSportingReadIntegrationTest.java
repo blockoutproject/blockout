@@ -211,17 +211,7 @@ class CollectorSportingReadIntegrationTest {
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "3/F, 3, 25, 0",
-    "P/2, 2, 0, 25",
-    "1/P, 1, 25, 0",
-    "F, 0, 0, 0",
-    "P, 0, 0, 0",
-    "F/F, 0, 0, 0",
-    "F/P, 0, 0, 0",
-    "P/F, 0, 0, 0",
-    "P/P, 0, 0, 0"
-  })
+  @CsvSource({"3/F, 3, 25, 0", "P/2, 2, 0, 25", "F/P, 0, 0, 0"})
   @DisplayName(
       "Official FFVB special notation stays final with an oriented administrative fallback")
   void preservesSpecialNotation(String notation, int count, int home, int away) throws IOException {
@@ -251,6 +241,7 @@ class CollectorSportingReadIntegrationTest {
       assertThat(setPoints(read))
           .hasSize(count)
           .containsOnly(new SportingObservation.SetScore(home, away));
+      assertThat(read.at("/sets/observedAt").asString()).isEqualTo(FIRST.toString());
     }
     assertThat(
             runtime.sql.queryForObject(

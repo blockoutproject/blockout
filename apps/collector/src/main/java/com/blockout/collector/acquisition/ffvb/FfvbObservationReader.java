@@ -87,8 +87,7 @@ public class FfvbObservationReader implements FfvbAcquisition {
         }
         FfvbPage page;
         try {
-          page = new FfvbPage(html.value(), scope(target));
-          page.requireSupportedCalendarFormat();
+          page = calendarPage(target);
         } catch (RuntimeException invalidScope) {
           // A refused scope may still share a publication with a qualified calendar.
           continue;
@@ -102,8 +101,7 @@ public class FfvbObservationReader implements FfvbAcquisition {
     @Override
     public ProviderObservation<SportingObservation.Calendar> calendar(
         CollectionBackend.Target target) {
-      FfvbPage page = new FfvbPage(html.value(), scope(target));
-      page.requireSupportedCalendarFormat();
+      FfvbPage page = calendarPage(target);
       ProviderObservation<FfvbCalendarParser.Export> csv = export.value();
       return new ProviderObservation<>(calendars.parse(csv.observation(), page), csv.observedAt());
     }
@@ -114,6 +112,12 @@ public class FfvbObservationReader implements FfvbAcquisition {
         CollectionBackend.Target target) {
       FfvbPage page = new FfvbPage(html.value(), scope(target));
       return new ProviderObservation<>(standings.parse(page), htmlObservedAt);
+    }
+
+    private FfvbPage calendarPage(CollectionBackend.Target target) {
+      FfvbPage page = new FfvbPage(html.value(), scope(target));
+      page.requireSupportedCalendarFormat();
+      return page;
     }
   }
 
