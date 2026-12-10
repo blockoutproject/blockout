@@ -39,6 +39,7 @@ public final class FfvbPage {
   private final Set<String> allReferences;
   private final boolean calendarPresent;
   private final boolean qualifiedEmpty;
+  private final boolean unsupportedCalendarFormat;
 
   /** Requests the full calendar in discovery and in subsequent eligible sporting reads. */
   static URI completeCalendarUrl(URI url) throws URISyntaxException {
@@ -95,9 +96,14 @@ public final class FfvbPage {
     allReferences = Collections.unmodifiableSet(publication.allReferences);
     // Positive empty-pool context uses the named published scope and its native empty container.
     // An unknown pool, shared round without its group or header-only export supplies no such proof.
+    unsupportedCalendarFormat = group.unsupportedCalendarFormat;
     qualifiedEmpty =
-        !grouped && !group.calendarPresent && standings == null && publication.emptyPoolContainer;
-    calendarPresent = group.calendarPresent || qualifiedEmpty;
+        !grouped
+            && !unsupportedCalendarFormat
+            && !group.calendarPresent
+            && standings == null
+            && publication.emptyPoolContainer;
+    calendarPresent = !unsupportedCalendarFormat && (group.calendarPresent || qualifiedEmpty);
   }
 
   /** Detached form, standings cells and match references shared by all scopes of a publication. */
@@ -151,6 +157,7 @@ public final class FfvbPage {
     }
 
     private void indexTables(Document page) {
+      String publishedPool = export.fields().get("cal_codpoule");
       String currentGroup = null;
       for (Element table : page.select("table")) {
         if (table.select("table").size() > 1) {
@@ -176,8 +183,13 @@ public final class FfvbPage {
         if (heading.contains("Points") && heading.contains("Jou.")) {
           group.standings.add(new StandingsTable(rows.stream().map(FfvbPage::cells).toList()));
         }
-        if (heading.stream()
-            .anyMatch(text -> text.startsWith("Journée ") || text.startsWith("Tour "))) {
+        if (!publishedPool.isEmpty()
+            && (currentGroup == null || publishedPool.equals(currentGroup))
+            && hasUnsupportedCalendarSection(rows)) {
+          group.unsupportedCalendarFormat = true;
+          continue;
+        }
+        if (heading.stream().anyMatch(Publication::isSupportedCalendarHeading)) {
           group.calendarPresent = true;
           for (Element row : rows) {
             List<String> cells = cells(row);
@@ -192,6 +204,27 @@ public final class FfvbPage {
       }
     }
 
+    private static boolean isSupportedCalendarHeading(String title) {
+      return title.startsWith("Journée ") || title.startsWith("Tour ");
+    }
+
+    /** Detects native match rows that actually belong to an unsupported calendar section. */
+    private static boolean hasUnsupportedCalendarSection(List<Element> rows) {
+      boolean unsupportedSection = false;
+      for (Element row : rows) {
+        if (row.childrenSize() == 1 && row.child(0).is("td[colspan=12]")) {
+          unsupportedSection =
+              row.child(0).hasClass("lienblanc_pt") && !isSupportedCalendarHeading(row.text());
+        } else if (unsupportedSection
+            && row.childrenSize() >= 6
+            && row.child(0).is("td.lienquestion_pt")
+            && !row.child(0).text().isBlank()) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     private Group group(String selected, boolean grouped) {
       Group explicit = groups.get(selected);
       Group initial = grouped ? null : groups.get(null);
@@ -204,6 +237,8 @@ public final class FfvbPage {
       // A single-pool form already attributes leading tables before any explicit group marker.
       Group combined = new Group();
       combined.calendarPresent = initial.calendarPresent || explicit.calendarPresent;
+      combined.unsupportedCalendarFormat =
+          initial.unsupportedCalendarFormat || explicit.unsupportedCalendarFormat;
       combined.standings.addAll(initial.standings);
       combined.standings.addAll(explicit.standings);
       combined.matches.putAll(initial.matches);
@@ -218,6 +253,17 @@ public final class FfvbPage {
     private final List<StandingsTable> standings = new ArrayList<>();
     private final Map<String, DocumentReferences> matches = new LinkedHashMap<>();
     private boolean calendarPresent;
+    private boolean unsupportedCalendarFormat;
+  }
+
+  /** Rejects a known unsupported calendar independently of official standings. */
+  void requireSupportedCalendarFormat() {
+    if (unsupportedCalendarFormat) {
+      throw new FfvbAcquisitionException(
+          "Unsupported FFVB calendar format",
+          null,
+          FfvbAcquisitionException.Kind.UNSUPPORTED_CALENDAR_FORMAT);
+    }
   }
 
   String organizerReference() {
