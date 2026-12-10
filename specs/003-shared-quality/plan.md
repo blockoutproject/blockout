@@ -523,6 +523,8 @@ Mobile openings use one best-effort report when the app first becomes active and
 
 Native Spring Boot Actuator exposes aggregate readiness and database health at anonymous `GET /health` on the main API port. Only ready returns 200; non-UP states return 503, with no public components or details. [The health boundary](contracts/README.md#native-health-boundary) owns these limits. F12 maintenance must not turn a database failure into healthy readiness.
 
+Spring Boot's [lazy JDBC connection proxy](research.md#application-observability) preserves the original storage failure when the connection has already closed. The existing HTTP handler can report that failure as unavailable.
+
 The existing mobile Sentry integration retains local event filtering and SDK configuration with sending disabled. JavaScript filtering does not process native crash reports or prove remote privacy; a DSN does not enable capture. Replay, breadcrumbs, tracing and profiling remain disabled. No remote activation or qualification programme is part of this plan.
 
 ## Data integrity and reuse

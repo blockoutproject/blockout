@@ -102,6 +102,8 @@ Qualify the owning image flow in an authorized environment with test fixtures. C
 
 Verify aggregate readiness and that technical diagnostics exclude credentials, payloads and private identifiers. Use local fixtures for error and failure cases.
 
+Run `ReadMatchCalendarIntegrationTest` against disposable PostgreSQL to verify the existing 503 response when a blocked calendar read loses its connection and a successful read after the lock is released. `HealthIntegrationTest` covers an unresponsive database at the native readiness endpoint.
+
 ### Mobile error filtering
 
 Use the existing mobile observability tests with synthetic events to verify local filtering and default reporting settings.
