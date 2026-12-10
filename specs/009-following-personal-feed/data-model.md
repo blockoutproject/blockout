@@ -19,13 +19,13 @@ Follow [F13's predeployment schema lifecycle](../003-shared-quality/plan.md#runt
 
 ## Derived read models
 
-| Read              | Derivation and invariants                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Follow state      | Boolean existence for the original account and a viewable target; false does not require a stored row. Unknown/hidden targets are not exposed.    |
-| Follow list       | Viewable targets joined to their current F03 summaries, optionally restricted by sporting season; stable effective-name/UUID order.               |
-| Follow options    | Distinct eligible catalog/follow seasons and the ordinary default; absence of default means All seasons.                                          |
-| Follower count    | Number of existing relations for the target, independent of personal display filters; no follower identities or estimated zero.                   |
-| Personal calendar | F03 match projection selected by an eligible followed participant or pool. Existence predicates avoid duplicate matches from overlapping origins. |
+| Read              | Derivation and invariants                                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Follow state      | Boolean existence for the original account and a viewable target; false does not require a stored row. Unknown/hidden targets are not exposed. |
+| Follow list       | Viewable targets joined to their current F03 summaries, optionally restricted by sporting season; stable effective-name/UUID order.            |
+| Follow options    | Distinct eligible catalog/follow seasons and the ordinary default; absence of default means All seasons.                                       |
+| Follower count    | Number of existing relations for the target, independent of personal display filters; no follower identities or estimated zero.                |
+| Personal calendar | F03 match projection selected by an eligible followed participant or pool. Each match appears once even when several follows select it.        |
 
 The calendar response couples hasAvailableFollows for the selected season with the F03 calendar under one consistent transaction. False means no viewable follows in that selection, not no persisted history; true with empty days means no eligible matches in the requested portion/category.
 

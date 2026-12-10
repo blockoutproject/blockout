@@ -287,6 +287,11 @@ class PersonalCalendarIntegrationTest {
         UUID.fromString("00000000-0000-4000-8000-000000000233"),
         other,
         match.homeTeamId());
+    sql.update(
+        "INSERT INTO pool_follow(id, account_id, pool_id) VALUES (?, ?, ?)",
+        UUID.fromString("00000000-0000-4000-8000-000000000234"),
+        other,
+        scope.pool());
 
     // When
     ReadPersonalCalendar.Calendar calendar = read(null);
