@@ -20,7 +20,7 @@ import org.mapstruct.Mapping;
 import org.mapstruct.Named;
 import org.mapstruct.ValueMapping;
 
-/** Canonical transport mapping reuses F03 sporting DTOs and the stable F07 editorial choice. */
+/** Canonical transport mapping reuses F03 sporting DTOs and F07 editorial rules. */
 @Mapper(
     config = MappingConfiguration.class,
     uses = {ConsultationApiMapper.class, TemporalMapping.class})
@@ -52,7 +52,7 @@ public interface NotificationApiMapper {
    * @return current canonical notification with no video or private fields
    */
   @Mapping(target = "additionalProperties", ignore = true)
-  @Mapping(target = "title", source = "source", qualifiedByName = "editorialBody")
+  @Mapping(target = "title", source = "source", qualifiedByName = "inboxBody")
   @Mapping(target = "division", source = "match.pool.classification.division")
   NotificationResponse toDto(Entry source);
 
@@ -78,14 +78,13 @@ public interface NotificationApiMapper {
   }
 
   /**
-   * Maps the shared editorial body to the inbox card's title field.
+   * Maps the event text to the inbox card's title field.
    *
-   * @param entry current authorized sporting facts with fixed family/variant
+   * @param entry current authorized sporting facts with fixed family
    * @return factual French card text including corrected/absent result or link
    */
-  @Named("editorialBody")
-  default String editorialBody(Entry entry) {
-    return NotificationMessage.render(entry.family(), entry.variant(), entry.editorialFacts())
-        .body();
+  @Named("inboxBody")
+  default String inboxBody(Entry entry) {
+    return NotificationMessage.inboxBody(entry.family(), entry.editorialFacts());
   }
 }

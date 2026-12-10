@@ -8,7 +8,7 @@ export function notificationResponse(): NotificationResponse {
     createdAt: "2026-10-24T01:02:03.123456Z",
     family: "result",
     read: false,
-    title: "Le résultat est disponible 🏐",
+    title: "Résultat particulier : Forfait.",
     match: {
       id,
       pool: {

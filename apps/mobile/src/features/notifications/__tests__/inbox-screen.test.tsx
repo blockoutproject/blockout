@@ -658,7 +658,9 @@ it("uses local read recovery after a cached empty inbox fails and restores accep
 
   // Then
   expect(
-    await screen.findByRole("link", { name: /^Le résultat.*non lue$/ }),
+    await screen.findByRole("link", {
+      name: /^Résultat particulier.*non lue$/,
+    }),
   ).toBeOnTheScreen();
   expect(
     screen.queryByRole("button", { name: "Réessayer" }),
@@ -764,7 +766,7 @@ it("keeps accepted notification links while one appended page is pending and rev
   });
   await showInbox();
   const first = await screen.findByRole("link", {
-    name: /^Le résultat.*non lue$/,
+    name: /^Résultat particulier.*non lue$/,
   });
 
   // When
@@ -854,7 +856,7 @@ it("loads only the focused inbox and retains rows while its local footer retries
   const view = await showInbox();
   const user = userEvent.setup();
   const first = await screen.findByRole("link", {
-    name: /^Le résultat.*non lue$/,
+    name: /^Résultat particulier.*non lue$/,
   });
 
   // When: only the focused list consumes a native end-of-list event.
@@ -885,7 +887,7 @@ it("loads only the focused inbox and retains rows while its local footer retries
     ),
   ).toHaveLength(1);
   expect(
-    screen.getByRole("link", { name: /^Le résultat.*non lue$/ }),
+    screen.getByRole("link", { name: /^Résultat particulier.*non lue$/ }),
   ).toBeOnTheScreen();
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(screen.getByText("Une erreur est survenue.")).toBeOnTheScreen();

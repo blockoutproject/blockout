@@ -141,8 +141,7 @@ class NotificationsWebMvcTest {
         .andExpect(jsonPath("$.match.id").value(ID.toString()))
         .andExpect(jsonPath("$.division.name").value("Division"))
         .andExpect(
-            jsonPath("$.title")
-                .value(org.hamcrest.Matchers.containsString("Le lien n’est plus proposé.")));
+            jsonPath("$.title").value("Résultat non confirmé. Le lien n’est plus disponible."));
     verifyNoInteractions(marks);
 
     // When

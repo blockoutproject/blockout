@@ -361,19 +361,11 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
         .containsExactly(origins.get(1).target().id());
   }
 
-  @ParameterizedTest(name = "Current wording for {3}")
-  @CsvSource({
-    "1, 3, , Score final : 1-3., false",
-    ", , F/P, Résultat particulier : F/P., false",
-    "1, , , Score final : 3-1., true"
-  })
-  @DisplayName("Inbox and push agree after a new result observation and link withdrawal")
-  void sharesCurrentWording(
-      Integer homeSets,
-      Integer awaySets,
-      String specialLabel,
-      String expectedResult,
-      boolean keepsOriginalScore) {
+  @ParameterizedTest(name = "Current result detail for {3}")
+  @CsvSource({"1, 3, , 1-3", ", , F/P, F/P", "1, , , 3-1"})
+  @DisplayName("The inbox and push use the same corrected facts in their own formats")
+  void rendersCurrentFacts(
+      Integer homeSets, Integer awaySets, String specialLabel, String expectedResult) {
     // Given
     moderator(AUTHOR);
     when(clock.instant()).thenReturn(NOW.minusSeconds(60));
@@ -384,7 +376,7 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
     NotificationContext owner = new NotificationContext(FOLLOWER);
     NotificationResponse original =
         inboxTransport.toDto(inbox.page(owner, null)).getNotifications().getFirst();
-    assertThat(original.getTitle()).contains("Score final : 3-1.", "Un lien a été proposé");
+    assertThat(original.getTitle()).isEqualTo("Lien partagé sur la fiche du match.");
     when(provider.send(any())).thenReturn(List.of(new Outcome(Status.UNKNOWN, null)));
 
     // When
@@ -411,17 +403,27 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
 
     // Then
     assertThat(current).extracting(NotificationResponse::getId).containsExactly(original.getId());
-    String inboxTitle = current.getFirst().getTitle();
-    assertThat(inboxTitle).contains(expectedResult, "Le lien n’est plus proposé.");
-    assertThat(inboxTitle.contains("3-1")).isEqualTo(keepsOriginalScore);
+    NotificationResponse corrected = current.getFirst();
+    if (specialLabel == null) {
+      var result = corrected.getMatch().getResult();
+      assertThat(result.getHomeSets() + "-" + result.getAwaySets()).isEqualTo(expectedResult);
+      assertThat(corrected.getTitle()).isEqualTo("Le lien n’est plus disponible.");
+    } else {
+      assertThat(corrected.getTitle()).contains(expectedResult, "Le lien n’est plus disponible.");
+    }
+    String match =
+        corrected.getMatch().getHome().getName() + " - " + corrected.getMatch().getAway().getName();
     ArgumentCaptor<List<Message>> sent = ArgumentCaptor.captor();
     verify(provider).send(sent.capture());
     assertThat(sent.getValue())
         .singleElement()
         .satisfies(
             message -> {
-              assertThat(message.text().body()).isEqualTo(inboxTitle);
-              assertThat(message.text().title()).isNotBlank().isNotEqualTo(inboxTitle);
+              assertThat(message.text().title()).isEqualTo("Résultat du match");
+              assertThat(message.text().body())
+                  .startsWith(match)
+                  .contains(expectedResult)
+                  .endsWith("Le lien n’est plus disponible.");
             });
     verify(executor).execute(any(Runnable.class));
   }

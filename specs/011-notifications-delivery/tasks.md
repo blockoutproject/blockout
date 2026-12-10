@@ -228,6 +228,11 @@ description: "Implementation tasks for F07 notifications, inbox and push"
 - [x] T080 [US6] Implement the compact FR-018/FR-041 card and skeleton in `apps/mobile/src/features/notifications/components/notification-item.tsx` and `notification-loading.tsx`. Use the shared sporting halo and existing logo fallbacks. Extend `apps/mobile/src/features/notifications/__tests__/notification-presentation.test.tsx` to verify score and distinct event information, the Match action without header progress and independent pool/team links. Preserve the read mutation and existing push wording.
 - [x] T081 [US6] Qualify the changed [inbox presentation](quickstart.md#qualification-boundaries) on compatible iOS and Android clients using representative light/dark, narrow or enlarged-text and initial loading states. Check result/score availability, team artwork, distinct event information and independent navigation while the read acknowledgment is pending. Reuse T060 evidence within its existing scope. T041 retains actual push-delivery qualification.
 
+### Sporting copy revision
+
+- [x] T082 [US6] Implement FR-015 and FR-041 copy for the four existing families. Check the 12 titles, current sporting fallbacks, the compact inbox response and the text sent to Expo with the existing backend and mobile tests.
+- [ ] T083 [US6] Execute the [sporting copy checks](quickstart.md#sporting-copy) on iOS and Android and record the observed system and inbox presentation and any qualification limits in the PR.
+
 ---
 
 ## Phase 10: Polish & Cross-Cutting Concerns

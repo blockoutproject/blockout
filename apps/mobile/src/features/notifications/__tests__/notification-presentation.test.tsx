@@ -101,10 +101,8 @@ function Providers({ children }: Readonly<PropsWithChildren>) {
 
 it("presents a numeric final result once without starting a read", async () => {
   // Given
-  const title =
-    "Le résultat est disponible 🏐, avec le libellé fourni par le serveur.";
   const row = notificationResponse();
-  row.title = title;
+  row.title = "";
   row.match.home.name = "Nantes";
   row.match.away.name = "Tours";
   row.match.result = {
@@ -122,7 +120,7 @@ it("presents a numeric final result once without starting a read", async () => {
   });
 
   // Then
-  expect(screen.queryByText(title)).toBeNull();
+  expect(screen.queryByText(/résultat|score final/i)).toBeNull();
   expect(screen.getByRole("link", { name: /non lue$/ })).toHaveAccessibleName(
     "Poule A. Nantes, Score domicile : 3. Tours, Score extérieur : 1. 24 oct. 2026 à 03h02 - non lue",
   );
@@ -165,13 +163,13 @@ it("retains the special notation when the result also has set totals", async () 
 
 it.each([
   ["Forfait", "Résultat particulier : Forfait."],
-  [undefined, "Résultat confirmé, score indisponible."],
+  [undefined, "Score indisponible."],
 ])(
   "keeps a special or unknown result without a numeric score: %s",
   async (specialLabel, text) => {
     // Given
     const row = notificationResponse();
-    row.title = `Petit tour du terrain : ce match. ${text}`;
+    row.title = text;
     row.match.home.name = "";
     row.match.away.name = " ";
     row.match.result = {
@@ -207,8 +205,7 @@ it("replaces corrected names, removes a withdrawn score/link and keeps read inte
   // Given
   const row = notificationResponse();
   row.family = "result-with-link";
-  row.title =
-    "Petit récap : le match Nantes - Tours. Score final : 3-0. Un lien a été proposé pour ce match.";
+  row.title = "Lien partagé sur la fiche du match.";
   row.match.home.name = "Nantes";
   row.match.away.name = "Tours";
   row.match.result = {
@@ -237,8 +234,7 @@ it("replaces corrected names, removes a withdrawn score/link and keeps read inte
   const corrected = NotificationResponse.parse({
     ...row,
     read: true,
-    title:
-      "Petit récap : le match Rezé - Tours. Le résultat n’est pas confirmé actuellement. Le lien n’est plus proposé.",
+    title: "Résultat non confirmé. Le lien n’est plus disponible.",
     match: {
       ...row.match,
       home: { ...row.match.home, name: "Rezé" },
@@ -251,7 +247,7 @@ it("replaces corrected names, removes a withdrawn score/link and keeps read inte
 
   // Then
   const link = screen.getByRole("link", {
-    name: /Le lien n’est plus proposé.*- lue$/,
+    name: /^Résultat non confirmé\. Le lien n’est plus disponible\..*- lue$/,
   });
   expect(screen.getByText(corrected.title)).toBeOnTheScreen();
   expect(screen.getByText("Rezé")).toBeOnTheScreen();
@@ -273,8 +269,7 @@ it.each([{ homeSets: 0 }, { awaySets: 3 }])(
   async (totals) => {
     // Given
     const row = notificationResponse();
-    row.title =
-      "Petit tour du terrain : ce match. Résultat confirmé, score indisponible.";
+    row.title = "Score indisponible.";
     row.match.result = { state: "final", observedAt: row.createdAt, ...totals };
 
     // When
@@ -291,8 +286,42 @@ it.each([{ homeSets: 0 }, { awaySets: 3 }])(
     expect(screen.queryByText("0")).toBeNull();
     expect(screen.queryByText("3")).toBeNull();
     expect(
-      screen.getByRole("link", { name: /score indisponible.*non lue$/ }),
+      screen.getByRole("link", { name: /^Score indisponible\..*non lue$/ }),
     ).toBeOnTheScreen();
+  },
+);
+
+it.each([
+  ["live-link", false, "Lien partagé pour suivre le match."],
+  ["live-link", true, "Lien partagé pour ce match."],
+  ["post-result-link", true, "Lien ajouté après le résultat."],
+] as const)(
+  "shows the %s status with finalized result %s",
+  async (family, finalized, status) => {
+    // Given
+    const row = notificationResponse();
+    row.family = family;
+    row.title = status;
+    if (!finalized) {
+      delete row.match.result;
+    }
+
+    // When
+    await render(
+      <NotificationItem
+        notification={NotificationResponse.parse(row)}
+        onPress={jest.fn()}
+      />,
+      { wrapper: Providers },
+    );
+
+    // Then
+    expect(screen.getByText(status)).toBeOnTheScreen();
+    expect(
+      screen.getByHintText("Ouvrir la fiche du match"),
+    ).toHaveAccessibleName(
+      `${status} Poule A. Équipe A. Équipe B. 24 oct. 2026 à 03h02 - non lue`,
+    );
   },
 );
 
@@ -331,10 +360,13 @@ it.each([
 it("exposes full names and reading state while a tap is pending", async () => {
   // Given
   const row = notificationResponse();
-  row.match.home.name = "Volley des Deux Rives et de la Vallée";
+  const home = "Volley des Deux Rives et de la Vallée";
+  const away = "Club de Volley des Hautes Plaines et des Lacs";
+  row.family = "result-with-link";
+  row.title = "Lien partagé sur la fiche du match.";
+  row.match.home.name = home;
+  row.match.away.name = away;
   row.match.pool.pool.name = "Poule de Prénationale au libellé complet";
-  row.title =
-    "Petit tour du terrain : le match Volley des Deux Rives et de la Vallée - Équipe B. Score final : 3-0.";
   row.match.result = {
     state: "final",
     homeSets: 3,
@@ -353,12 +385,14 @@ it("exposes full names and reading state while a tap is pending", async () => {
     />,
     { wrapper: Providers },
   );
-  const link = screen.getByRole("link", {
-    name: /Poule de Prénationale au libellé complet.*Volley des Deux Rives et de la Vallée, Score domicile : 3.*Score extérieur : 0.*non lue$/,
-  });
+  const link = screen.getByHintText("Ouvrir la fiche du match");
   await user.press(link);
 
   // Then
+  expect(link).toHaveAccessibleName(
+    `${row.title} ${row.match.pool.pool.name}. ${home}, Score domicile : 3. ${away}, Score extérieur : 0. 24 oct. 2026 à 03h02 - non lue`,
+  );
+  expect(screen.getByText(row.title)).toBeOnTheScreen();
   expect(screen.getByText("3")).toBeOnTheScreen();
   expect(screen.getByText("0")).toBeOnTheScreen();
   expect(link).toBeDisabled();
