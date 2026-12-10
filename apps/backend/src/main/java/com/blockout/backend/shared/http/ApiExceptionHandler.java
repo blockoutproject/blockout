@@ -11,7 +11,6 @@ import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -85,16 +84,16 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
   }
 
   /**
-   * Translates temporary storage failures once for every MVC entrypoint.
+   * Translates known storage acquisition outages once for every MVC entrypoint.
    *
-   * @param failure storage resource failure or timeout, logged through the safe encoder
+   * @param failure storage resource or transaction acquisition failure, logged through the safe
+   *     encoder
    * @param request MVC request supplying the matched controller route
    * @return opaque unavailable response; integrity and programming failures remain unexpected
    */
   @ExceptionHandler({
     DataAccessResourceFailureException.class,
-    CannotCreateTransactionException.class,
-    QueryTimeoutException.class
+    CannotCreateTransactionException.class
   })
   ResponseEntity<Object> storageUnavailable(Exception failure, HttpServletRequest request) {
     HttpStatus status = HttpStatus.SERVICE_UNAVAILABLE;

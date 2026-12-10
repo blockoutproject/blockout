@@ -28,8 +28,8 @@ import com.blockout.backend.sporting.support.MatchCalendarFixture;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture.Scope;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
+import java.net.SocketTimeoutException;
 import java.sql.Connection;
-import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -47,6 +47,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -88,7 +89,7 @@ class ReadMatchCalendarIntegrationTest {
   }
 
   @Test
-  @DisplayName("Returns a temporary failure when PostgreSQL cancels a blocked calendar statement")
+  @DisplayName("Preserves the original database failure after a calendar read times out")
   void recoversFromBlockedCalendarRead() throws Exception {
     MockHttpServletRequestBuilder request =
         get("/matches")
@@ -107,10 +108,8 @@ class ReadMatchCalendarIntegrationTest {
           .andExpect(
               result ->
                   assertThat(result.getResolvedException())
-                      .rootCause()
-                      .isInstanceOfSatisfying(
-                          SQLException.class,
-                          failure -> assertThat(failure.getSQLState()).isEqualTo("57014")));
+                      .isInstanceOf(DataAccessResourceFailureException.class)
+                      .hasRootCauseInstanceOf(SocketTimeoutException.class));
       blocker.rollback();
     }
 
