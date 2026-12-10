@@ -542,8 +542,10 @@ class CollectorUncertaintyIntegrationTest {
             1,
             10,
             Duration.ofMinutes(1),
+            null,
             Duration.ofMinutes(1),
             Duration.ZERO,
+            null,
             List.of());
     try (ProviderHttpClient http =
         new AcquisitionConfiguration(new SimpleMeterRegistry())

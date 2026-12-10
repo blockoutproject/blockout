@@ -176,8 +176,10 @@ class FfvbDiscoveryIntegrationTest {
             4,
             20,
             Duration.ofSeconds(1),
+            null,
             Duration.ofMillis(200),
             Duration.ofSeconds(3),
+            null,
             List.of());
     client = new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity);
   }

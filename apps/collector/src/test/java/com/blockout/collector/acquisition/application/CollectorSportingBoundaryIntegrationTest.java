@@ -1072,7 +1072,9 @@ class CollectorSportingBoundaryIntegrationTest {
             1,
             null,
             null,
+            null,
             Duration.ofSeconds(15),
+            null,
             List.of());
     var meters = new SimpleMeterRegistry();
     try (var peers = Executors.newVirtualThreadPerTaskExecutor();
@@ -1275,8 +1277,10 @@ class CollectorSportingBoundaryIntegrationTest {
             1,
             10,
             Duration.ofSeconds(1),
+            null,
             Duration.ofSeconds(1),
             Duration.ZERO,
+            null,
             List.of(
                 new DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
                 new DocumentTeamAssociation(2026, "901", "002", "AWAY XML")));

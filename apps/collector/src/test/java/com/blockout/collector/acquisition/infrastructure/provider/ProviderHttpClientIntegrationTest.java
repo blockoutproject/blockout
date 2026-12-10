@@ -303,6 +303,68 @@ class ProviderHttpClientIntegrationTest {
   }
 
   @Test
+  @DisplayName("The FFVB ordinary override leaves peak, LNV and IGN exchanges available")
+  void isolatesTheOrdinaryFfvbBudget() throws Exception {
+    // Given
+    AtomicInteger reads = new AtomicInteger();
+    server.createContext(
+        "/source",
+        exchange -> {
+          reads.incrementAndGet();
+          exchange.sendResponseHeaders(200, -1);
+          exchange.close();
+        });
+    URI page = origin.resolve("/source");
+    AcquisitionProperties limits = providerLimits(Duration.ofDays(1), Duration.ofNanos(1));
+    var configuration = new AcquisitionConfiguration(meters);
+
+    try (var ffvb = configuration.ffvbProviderClient(limits, activity);
+        var lnv = configuration.lnvProviderClient(limits);
+        var ign = configuration.ignProviderClient(limits)) {
+      // When / Then
+      ffvb.page(page);
+      assertThatThrownBy(() -> ffvb.currentEntryPage(page)).isInstanceOf(RequestNotPermitted.class);
+      activity.run(true, () -> ffvb.page(page));
+      lnv.page(page);
+      lnv.page(page);
+      ign.page(page);
+      ign.page(page);
+      assertThat(reads).hasValue(6);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Both FFVB gates use the FFVB-specific permit wait")
+  void appliesFfvbPermitWait(boolean peak) throws Exception {
+    // Given
+    AtomicInteger reads = new AtomicInteger();
+    server.createContext(
+        "/source",
+        exchange -> {
+          reads.incrementAndGet();
+          exchange.sendResponseHeaders(200, -1);
+          exchange.close();
+        });
+    URI page = origin.resolve("/source");
+    Duration period = Duration.ofSeconds(3);
+    AcquisitionProperties limits = providerLimits(period, period);
+
+    try (var ffvb = new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity)) {
+      // When / Then
+      activity.run(
+          peak,
+          () -> {
+            ffvb.page(page);
+            assertThatThrownBy(() -> ffvb.page(page))
+                .isInstanceOf(RequestNotPermitted.class)
+                .hasMessageContaining(peak ? "'ffvb'" : "'ffvb-quiet'");
+          });
+      assertThat(reads).hasValue(1);
+    }
+  }
+
+  @Test
   @DisplayName("Four active FFVB exchanges occupy the provider pool until a connection is released")
   void boundsActiveAndPendingWork() throws Exception {
     // Given
@@ -576,6 +638,25 @@ class ProviderHttpClientIntegrationTest {
     }
   }
 
+  private AcquisitionProperties providerLimits(Duration ffvbOrdinary, Duration ffvbPeak) {
+    List<String> origins = List.of(origin.toString());
+    return new AcquisitionProperties(
+        origins,
+        origins,
+        origins,
+        Duration.ofSeconds(3),
+        32,
+        0,
+        null,
+        1,
+        Duration.ofNanos(1),
+        ffvbOrdinary,
+        ffvbPeak,
+        Duration.ofSeconds(4),
+        Duration.ZERO,
+        List.of());
+  }
+
   /**
    * Builds the bounded FFVB client with finite lease waiting against the isolated peer.
    *
@@ -600,8 +681,10 @@ class ProviderHttpClientIntegrationTest {
             null,
             permits,
             Duration.ofMinutes(1),
+            null,
             fastPeriod,
             Duration.ZERO,
+            null,
             List.of());
     return new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity);
   }

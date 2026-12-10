@@ -45,8 +45,10 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.ffvbConnectionLimit()).isEqualTo(4);
           assertThat(properties.permitsPerPeriod()).isEqualTo(1);
           assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofSeconds(1));
+          assertThat(properties.ffvbQuietRefreshPeriod()).isEqualTo(Duration.ofSeconds(1));
           assertThat(properties.ffvbPeakRefreshPeriod()).isEqualTo(Duration.ofMillis(200));
           assertThat(properties.permitTimeout()).isEqualTo(Duration.ofSeconds(5));
+          assertThat(properties.ffvbPermitWait()).isEqualTo(Duration.ofSeconds(5));
           assertThat(properties.documentTeamAssociations()).isEmpty();
         });
   }
@@ -61,7 +63,9 @@ class AcquisitionPropertiesIntegrationTest {
                 "BLOCKOUT_ACQUISITION_TIMEOUT", "250ms",
                 "BLOCKOUT_ACQUISITION_CONCURRENCY", "1",
                 "BLOCKOUT_ACQUISITION_REFRESH_PERIOD", "1500ms",
+                "BLOCKOUT_ACQUISITION_FFVB_ORDINARY_REFRESH_PERIOD", "800ms",
                 "BLOCKOUT_ACQUISITION_FFVB_REFRESH_PERIOD", "500ms",
+                "BLOCKOUT_ACQUISITION_FFVB_PERMIT_TIMEOUT", "10s",
                 "BLOCKOUT_ACQUISITION_FFVB_ORIGINS", "https://source.example.invalid"));
 
     // When
@@ -74,7 +78,10 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.ordinaryConcurrency()).isEqualTo(1);
           assertThat(properties.ffvbConnectionLimit()).isEqualTo(1);
           assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofMillis(1500));
+          assertThat(properties.ffvbQuietRefreshPeriod()).isEqualTo(Duration.ofMillis(800));
           assertThat(properties.ffvbPeakRefreshPeriod()).isEqualTo(Duration.ofMillis(500));
+          assertThat(properties.permitTimeout()).isEqualTo(Duration.ofSeconds(5));
+          assertThat(properties.ffvbPermitWait()).isEqualTo(Duration.ofSeconds(10));
           assertThat(properties.ffvbOrigins()).containsExactly("https://source.example.invalid");
         });
   }
@@ -86,7 +93,8 @@ class AcquisitionPropertiesIntegrationTest {
     ApplicationContextRunner configured =
         application.withPropertyValues(
             "blockout.acquisition.concurrency-per-provider=8",
-            "blockout.acquisition.refresh-period=2s");
+            "blockout.acquisition.refresh-period=2s",
+            "blockout.acquisition.permit-timeout=8s");
 
     // When
     configured.run(
@@ -97,7 +105,9 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.ordinaryConcurrency()).isEqualTo(8);
           assertThat(properties.ffvbConnectionLimit()).isEqualTo(4);
           assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofSeconds(2));
+          assertThat(properties.ffvbQuietRefreshPeriod()).isEqualTo(Duration.ofSeconds(2));
           assertThat(properties.ffvbPeakRefreshPeriod()).isEqualTo(Duration.ofSeconds(2));
+          assertThat(properties.ffvbPermitWait()).isEqualTo(Duration.ofSeconds(8));
         });
   }
 
@@ -111,7 +121,9 @@ class AcquisitionPropertiesIntegrationTest {
     "concurrency-per-provider=0, concurrencyPerProvider",
     "permits-per-period=0, permitsPerPeriod",
     "refresh-period=0s, refreshPeriod",
+    "ffvb-ordinary-refresh-period=0s, ffvbOrdinaryRefreshPeriod",
     "ffvb-refresh-period=0s, ffvbRefreshPeriod",
+    "ffvb-permit-timeout=-1s, ffvbPermitTimeout",
     "permit-timeout=-1s, permitTimeout",
     "ffvb-origins=, ffvbOrigins",
     "ffvb-origins=ftp://source.example.invalid, ffvbOrigins",
@@ -148,6 +160,30 @@ class AcquisitionPropertiesIntegrationTest {
         context -> {
           // Then
           assertThat(context).hasNotFailed();
+        });
+  }
+
+  @Test
+  @DisplayName("Isolates FFVB ordinary pacing and immediate refusal from shared and peak settings")
+  void bindsFfvbOnlyOverrides() {
+    // Given
+    ApplicationContextRunner configured =
+        application(
+            Map.of(
+                "BLOCKOUT_ACQUISITION_FFVB_ORDINARY_REFRESH_PERIOD", "2s",
+                "BLOCKOUT_ACQUISITION_FFVB_PERMIT_TIMEOUT", "0s"));
+
+    // When
+    configured.run(
+        context -> {
+          // Then
+          assertThat(context).hasNotFailed();
+          AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
+          assertThat(properties.ffvbQuietRefreshPeriod()).isEqualTo(Duration.ofSeconds(2));
+          assertThat(properties.ffvbPeakRefreshPeriod()).isEqualTo(Duration.ofMillis(200));
+          assertThat(properties.ffvbPermitWait()).isZero();
+          assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofSeconds(1));
+          assertThat(properties.permitTimeout()).isEqualTo(Duration.ofSeconds(5));
         });
   }
 
