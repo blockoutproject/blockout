@@ -29,7 +29,7 @@ public final class SportingObservation {
   public record Team(
       String sourceName, String nativeTeamReference, String clubReference, String clubSourceName) {}
 
-  /** Published overall evidence; a special notation does not establish a winner or finality. */
+  /** Published overall result with source-qualified finality and the original special notation. */
   public record Result(
       ResultStateEnum state, Integer homeSets, Integer awaySets, String specialLabel) {}
 

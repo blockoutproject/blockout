@@ -7,6 +7,7 @@ public class FfvbAcquisitionException extends RuntimeException {
   /** Actual boundary that failed; transport wrapping must not imply a structural defect. */
   public enum Kind {
     STRUCTURE,
+    UNSUPPORTED_CALENDAR_FORMAT,
     TRANSPORT
   }
 

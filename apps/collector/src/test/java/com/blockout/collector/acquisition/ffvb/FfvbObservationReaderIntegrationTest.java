@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.application.AcquisitionFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.FfvbAcquisition;
 import com.blockout.collector.acquisition.application.FfvbAcquisitionException;
@@ -332,6 +333,32 @@ class FfvbObservationReaderIntegrationTest {
     assertThat(resource.standings(target).observation().rows()).hasSize(2);
     assertThat(htmlReads).hasValue(1);
     assertThat(exportReads).hasValue(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Refuses a mixed unsupported calendar before export while keeping official standings")
+  void refusesUnsupportedCalendarWithoutReadingExport() throws IOException {
+    String custom =
+        new ClassPathResource("acquisition/ffvb/unsupported-calendar-section.html")
+            .getContentAsString(StandardCharsets.UTF_8);
+    html = html.replace("</body>", custom + "</body>");
+    exportStatus = 503;
+    CollectionBackend.Target target = target("TST", null, null);
+    when(clock.instant()).thenReturn(HTML_TIME);
+
+    FfvbAcquisition.Resource resource = read(target);
+
+    assertThatThrownBy(() -> resource.calendar(target))
+        .isInstanceOfSatisfying(
+            FfvbAcquisitionException.class,
+            failure ->
+                assertThat(AcquisitionFailure.reasonType(failure))
+                    .isEqualTo(
+                        URI.create("urn:blockout:acquisition:ffvb-unsupported-calendar-format")));
+    assertThat(resource.standings(target).observation().rows()).hasSize(2);
+    assertThat(htmlReads).hasValue(1);
+    assertThat(exportReads).hasValue(0);
   }
 
   @Test

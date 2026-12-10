@@ -25,6 +25,9 @@ public record CollectionResult(
     Long obtainedCount,
     Long rejectedCount,
     Instant lastSportingDetailAttemptAt) {
+  public static final URI FFVB_UNSUPPORTED_CALENDAR_FORMAT =
+      URI.create("urn:blockout:acquisition:ffvb-unsupported-calendar-format");
+
   public CollectionResult(
       UUID scopeId,
       CollectionStageEnum stage,
