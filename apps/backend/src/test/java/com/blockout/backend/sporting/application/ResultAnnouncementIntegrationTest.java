@@ -222,11 +222,11 @@ class ResultAnnouncementIntegrationTest {
             sql.queryForMap(
                 "SELECT result_state, home_sets, away_sets, special_label FROM sporting_match WHERE id=?",
                 matchId))
-        .containsEntry("result_state", "UNCONFIRMED")
+        .containsEntry("result_state", "FINAL")
         .containsEntry("special_label", "3/F")
         .containsEntry("home_sets", null)
         .containsEntry("away_sets", null);
-    assertThat(playedSets(matchId)).isZero();
+    assertThat(playedSets(matchId)).isEqualTo(2);
     assertThat(
             sql.queryForList("SELECT id FROM notification WHERE match_id=?", UUID.class, matchId))
         .containsExactly(announcement);

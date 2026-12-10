@@ -230,10 +230,7 @@ public class ReadSportingResources {
     MatchDetails details = input.details();
     return new ConsultationViews.MatchDetail(
         composeMatchSummaries(List.of(input.summary()), evaluatedAt).get(id),
-        details.sets() == null
-            ? null
-            : new ConsultationViews.Sets(
-                TemporalMapping.toDate(details.setsObservedAt()), details.sets()),
+        mapper.toSets(details, input.provider()),
         details.venueName(),
         details.venueAddress(),
         details.referees(),

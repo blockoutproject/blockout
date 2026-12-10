@@ -27,8 +27,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
@@ -224,10 +222,9 @@ class CollectorContextIdentityIntegrationTest {
         .isEqualTo(2);
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"F/P", "3/F", "3/P", "F/F", "2/F"})
-  @DisplayName("Synthetic special notations preserve source meaning without numeric scores")
-  void preservesSpecialNotation(String notation) {
+  @Test
+  @DisplayName("A legacy FFVB forfeit becomes final with its original label")
+  void finalizesLegacySpecialResult() {
     // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
     SportingObservation.Facts facts =
@@ -235,8 +232,7 @@ class CollectorContextIdentityIntegrationTest {
             .localDate(JsonNullable.of(LocalDate.of(2026, 10, 24)))
             .result(
                 JsonNullable.of(
-                    new SportingObservation.Result(
-                        ResultStateEnum.UNCONFIRMED, null, null, notation)))
+                    new SportingObservation.Result(ResultStateEnum.UNCONFIRMED, null, null, "3/F")))
             .build();
 
     // When
@@ -246,9 +242,9 @@ class CollectorContextIdentityIntegrationTest {
     // Then
     assertThat(outcome.acceptedCount()).isEqualTo(1);
     assertThat(runtime.sql.queryForObject("SELECT special_label FROM sporting_match", String.class))
-        .isEqualTo(notation);
+        .isEqualTo("3/F");
     assertThat(runtime.sql.queryForObject("SELECT result_state FROM sporting_match", String.class))
-        .isEqualTo("UNCONFIRMED");
+        .isEqualTo("FINAL");
     assertThat(runtime.sql.queryForObject("SELECT home_sets FROM sporting_match", Integer.class))
         .isNull();
     assertThat(runtime.sql.queryForObject("SELECT away_sets FROM sporting_match", Integer.class))

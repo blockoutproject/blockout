@@ -19,13 +19,21 @@ public final class AcquisitionFailure {
    */
   public static URI reasonType(RuntimeException failure) {
     Throwable cause = unwrap(failure);
-    boolean structural =
-        cause instanceof LnvAcquisitionException
-            || cause instanceof IllegalArgumentException
-            || (cause instanceof FfvbAcquisitionException ffvb
-                && ffvb.getKind() == FfvbAcquisitionException.Kind.STRUCTURE);
-    return URI.create(
-        structural ? "urn:blockout:acquisition:structure" : "urn:blockout:acquisition:technical");
+    String category;
+    if (cause instanceof FfvbAcquisitionException ffvb) {
+      category =
+          switch (ffvb.getKind()) {
+            case STRUCTURE -> "structure";
+            case UNSUPPORTED_CALENDAR_FORMAT -> "ffvb-unsupported-calendar-format";
+            case TRANSPORT -> "technical";
+          };
+    } else {
+      category =
+          cause instanceof LnvAcquisitionException || cause instanceof IllegalArgumentException
+              ? "structure"
+              : "technical";
+    }
+    return URI.create("urn:blockout:acquisition:" + category);
   }
 
   /** Safe observed reason, or null when the parser or transport supplies no factual explanation. */

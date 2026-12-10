@@ -24,6 +24,13 @@ export const stageLabels: Record<CollectionStageEnum, string> = {
   geocoding: "Géocodage",
 };
 
+export const reasonLabels = new Map([
+  [
+    "urn:blockout:acquisition:ffvb-unsupported-calendar-format",
+    "Format FFVolley non pris en charge",
+  ],
+]);
+
 /** A control's current result keeps the same identity across successive observations. */
 export function collectionResultKey(result: CollectionResultResponse) {
   return `${result.scopeId}/${result.stage}/${result.phase}`;
