@@ -209,6 +209,10 @@ As an operator preparing V2, I want one controlled initial reconstruction faithf
 
 - **A57 / US5, FR-023, FR-034, FR-035, FR-037** — Start with seven eligible competition controls and six available passage workers. When the last submission is deferred and a place is available at the same cadence slot again, the deferred control gets a turn through ordinary admission. Two controls with the same 30-minute phase both reach a useful supplier read over recurring eligible ticks with one available worker. After current work changes or the collector restarts, poll only the current work. A candidate removed between minute polls receives no admission attempt. Capture the deferred scope and season without recording an acquisition failure.
 
+- **A58 / US3, FR-057** — For a known match in a covered professional championship, open the live source before play, then receive points during play. Interrupt the source and verify resumption from a qualified current state. The initial connection establishes neither play nor proven in-game acquisition. Reject observations for unmatched fixtures and distinguish a failed or unavailable live read from ordinary successful acquisition.
+
+- **A59 / US3/US5, FR-057** — Disable live acquisition while an eligible match is being followed. Its live reads stop and ordinary LNV schedule, result and standings reads continue. In a separate case, accept a confirmed end for one match while another is still in play. End the completed match’s live acquisition without interrupting eligible work on the other match.
+
 <a id="requirements-mandatory"></a>
 
 ## Requirements
@@ -325,6 +329,10 @@ All requirements below express V2 behavior approved by the product owner. V1 evi
 
 - **FR-056**: An authorized collector request MUST record interruption for the exact active cycle and current collector incarnation, with a factual failure reason and an end time at or after the start. Repeating the same terminal intent while the cycle is retained and the incarnation is current MUST return the accepted interruption without further effects. A stale incarnation or a conflicting terminal request MUST be refused. An interruption MUST preserve already committed work and observations and MUST prevent subsequent results, integration and completion for that cycle. It cannot advance the control's last fully successful pass, supply obtained coverage for unobserved work or qualify a historical candidate. Further work remains subject to ordinary cadence, explicit request, pause and season eligibility. Existing incarnation replacement still interrupts unfinished work and supplies no explicit reason or end time. Work admitted before season closure can record its interruption after closure; closure stays definitive.
 
+#### Professional live score acquisition
+
+- **FR-057**: Optional live score acquisition MUST cover only already identified matches in the three professional LNV championships under FR-002, subject to current collection eligibility. It MUST be possible to disable it independently of ordinary acquisition. Disablement stops live provider reads for the affected scope. A confirmed match end or accepted official result ends live acquisition for that match. Apply the bounded provider access rule in FR-037 while preserving ordinary official reads. Before enabling coverage, qualify in-game updates, match-end evidence and recovery of a current state after interruption at the server’s actual provider boundary. An unavailable live source does not establish sporting absence, a match end or a failure of ordinary acquisition. [F02](../002-sporting-data/spec.md#professional-live-scores) owns the meaning and acceptance of live sporting observations.
+
 <a id="key-entities-include-if-feature-involves-data"></a>
 
 ### Key Entities
@@ -354,6 +362,8 @@ All requirements below express V2 behavior approved by the product owner. V1 evi
 - **SC-007**: A21–A22 distinguish the four geocoding outcomes and produce zero repeated automatic requests for unchanged addresses that already received an empty or ambiguous result, while retaining the option of an explicit family rerun.
 - **SC-008**: A34–A36 distinguish obtained, rejected and unavailable initial reconstruction coverage, without raw-document archives or fabricated completeness. A35 and A44 reject incorrect or unauthorized confirmation without effects, preserve existing history after closure and reject every new cycle for the closed season. Already running work may finish once; unrelated season/provider and club controls remain unchanged. A36 preserves accepted data when an archive is inaccessible, unreadable or belongs to another season. A targeted retry requires an independently eligible failure and preserves unrelated coverage, including historical logo evidence.
 - **SC-009**: A37 keeps Suivi outcome totals independent of the inspected Bilan page and its criteria. It exposes zero season settings for club sheets or geocoding, zero collection executions caused by refresh, zero normal relaunches started while paused, and zero success claims from absent observations or unconfirmed integration. Result evidence contains no secrets, personal data or raw provider documents.
+
+- **SC-010**: A58 establishes actual in-game acquisition and recovery from a current observation, with no match created from a live reference. A59 stops the affected live reads while preserving ordinary acquisition and independent eligible matches.
 
 <a id="assumptions"></a>
 
