@@ -163,6 +163,29 @@ it("presents the accepted outcomes and opens only established source context", a
   expect(screen.getByText("Non confirmée")).toBeOnTheScreen();
 });
 
+it("localizes the unsupported FFVB calendar reason from its code", async () => {
+  const reasonType =
+    "urn:blockout:acquisition:ffvb-unsupported-calendar-format";
+  const reason = "Unsupported FFVB calendar format";
+  peer.results = [result({ outcome: "failed", reasonType, reason })];
+
+  await renderCollection(
+    <CollectionBilanScreen
+      header={<Text>Bilan</Text>}
+      controlId={controlId}
+      criteria={{}}
+      {...navigation}
+    />,
+    client,
+  );
+
+  expect(
+    await screen.findByText("Format FFVolley non pris en charge"),
+  ).toBeOnTheScreen();
+  expect(screen.getByText(reasonType)).toBeOnTheScreen();
+  expect(screen.queryByText(reason)).not.toBeOnTheScreen();
+});
+
 it("shows the geocoding finding separately from a technical failure", async () => {
   // Given
   const geocoding = control({ family: "geocoding", seasonId: undefined });

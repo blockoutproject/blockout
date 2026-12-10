@@ -86,6 +86,45 @@ class FfvbObservationsTest {
     assertThat(calendar.matches()).isEmpty();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"Tournoi 01", "Phase 01", "POULE 1", "Brassage Elite"})
+  @DisplayName("Refuses unsupported sections even with empty layout markup and no CSV rows")
+  void refusesUnsupportedCalendarFormat(String title) throws IOException {
+    String source = fixture("calendar.html");
+    FfvbPage context =
+        page(
+            source.substring(0, source.indexOf("<table>"))
+                + "<table><tr><td>TST - Synthetic pool</td></tr></table>"
+                + fixture("unsupported-calendar-section.html").replace("Phase 02", title)
+                + "</body></html>");
+    String csv = fixture("calendar.csv");
+    byte[] emptyExport = bytes(csv.lines().findFirst().orElseThrow() + "\n");
+
+    assertThat(context.qualifiedEmpty()).isFalse();
+    assertThat(context.references()).isEmpty();
+    assertThatThrownBy(() -> calendars.parse(bytes(csv), context))
+        .isInstanceOf(FfvbAcquisitionException.class)
+        .hasMessage("Unsupported FFVB calendar format");
+    assertThatThrownBy(() -> calendars.parse(emptyExport, context))
+        .isInstanceOf(FfvbAcquisitionException.class)
+        .hasMessage("Unsupported FFVB calendar format");
+  }
+
+  @Test
+  @DisplayName("An empty custom section does not reject matches under a standard heading")
+  void ignoresUnsupportedTitleWithoutItsOwnMatches() throws IOException {
+    String source = fixture("calendar.html");
+    int end = source.lastIndexOf("</table>");
+    FfvbPage context =
+        page(
+            source.substring(0, end).replace("<td>TST001", "<td class=lienquestion_pt>TST001")
+                + "<tr><td class=lienblanc_pt colspan=12>Phase 02</td></tr>"
+                + source.substring(end));
+
+    assertThat(calendars.parse(bytes(fixture("calendar.csv")), context).acquisitionSuccessful())
+        .isTrue();
+  }
+
   @Test
   @DisplayName("Leaves standings unpublished when the qualified empty pool has no table")
   void preservesUnpublishedEmptyStandings() throws IOException {
@@ -343,27 +382,43 @@ class FfvbObservationsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"F/P", "3/F", "3/P", "F/F", "2/F"})
-  @DisplayName("Preserves synthetic exceptional results without inventing scores or winners")
+  @ValueSource(
+      strings = {
+        "F", "P", "F/P", "3/F", "3/P", "F/F", "2/F", "P/3", "P/2", "1/P", "P/1", "P/P", "2/P",
+        "F/2", "P/F"
+      })
+  @DisplayName("Accepts official F and P notations as exact final results")
   void preservesSpecialNotation(String notation) throws IOException {
     // Given
     String csv = fixture("calendar.csv").replace("3/0;25-22,25-18,25-16;75-56", notation + ";;");
 
     // When
-    SportingObservation.Result result =
-        calendars
-            .parse(bytes(csv), page(fixture("calendar.html")))
-            .matches()
-            .getFirst()
-            .facts()
-            .result()
-            .get();
+    SportingObservation.Calendar observation =
+        calendars.parse(bytes(csv), page(fixture("calendar.html")));
+    SportingObservation.Result result = observation.matches().getFirst().facts().result().get();
 
     // Then
-    assertThat(result.state()).isEqualTo(ResultStateEnum.UNCONFIRMED);
+    assertThat(observation.acquisitionSuccessful()).isTrue();
+    assertThat(result.state()).isEqualTo(ResultStateEnum.FINAL);
     assertThat(result.specialLabel()).isEqualTo(notation);
     assertThat(result.homeSets()).isNull();
     assertThat(result.awaySets()).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"X", "3/X", "X/2", "F/X", "FP", "3/FP", "4/P", "P/99", "01/F"})
+  @DisplayName("Refuses other letters and malformed administrative scores")
+  void refusesUnrecognizedResultNotation(String notation) throws IOException {
+    String csv = fixture("calendar.csv").replace("3/0;25-22,25-18,25-16;75-56", notation + ";;");
+
+    SportingObservation.Calendar observation =
+        calendars.parse(bytes(csv), page(fixture("calendar.html")));
+
+    assertThat(observation.acquisitionSuccessful()).isFalse();
+    assertThat(observation.matches().getFirst().facts().result()).isNull();
+    assertThat(observation.failures())
+        .extracting(SportingObservation.Failure::reasonType)
+        .containsExactly(URI.create("urn:blockout:acquisition:invalid-result"));
   }
 
   @Test
