@@ -102,6 +102,19 @@ Qualify the owning image flow in an authorized environment with test fixtures. C
 
 Verify aggregate readiness and that technical diagnostics exclude credentials, payloads and private identifiers. Use local fixtures for error and failure cases.
 
+### PostgreSQL statement timeout
+
+Run the calendar integration and native readiness tests against disposable PostgreSQL.
+
+```sh
+npm run bundle:contracts
+./mvnw -B -ntp -pl apps/backend -Dtest=ReadMatchCalendarIntegrationTest,HealthIntegrationTest test
+```
+
+In an isolated preproduction copy with synthetic data, hold an `ACCESS EXCLUSIVE` lock on `sporting_pool` in a separate transaction and request `GET /matches` for a visible pool. Compare the baseline failure with the candidate's existing unavailable response (503) and `QueryTimeoutException` log. Check that the candidate has no matching Hikari eviction. The local integration test verifies PostgreSQL cancellation (`57014`) directly. Release the lock with `ROLLBACK` and verify the same request succeeds. Exercise `/health` separately to confirm the unresponsive-database bound.
+
+Compare the same public and signed-in calendar requests at the same pace under ordinary activity, then during collection, a backup, and both together. Use comparable baseline and candidate windows. Record response times by route for successful requests, both 500 and 503 counts, pool connection failures and PostgreSQL wait categories during any spike. Check collection admission, calendar ingestion and completed results for new cancellations or missing accepted work. Judge the candidate by successful work and connection failures as well as by HTTP status. Keep deployment diagnostics in the private operations record.
+
 ### Mobile error filtering
 
 Use the existing mobile observability tests with synthetic events to verify local filtering and default reporting settings.

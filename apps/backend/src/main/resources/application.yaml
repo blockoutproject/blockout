@@ -8,6 +8,8 @@ spring:
       connection-timeout: 3000
       validation-timeout: 1000
       data-source-properties:
+        # Let PostgreSQL cancel a blocked statement while JDBC can still receive the result.
+        options: "-c statement_timeout=4s"
         # Actuator's JDBC check uses isValid(0), so pool timeouts alone cannot bound it.
         socketTimeout: 5
   servlet:

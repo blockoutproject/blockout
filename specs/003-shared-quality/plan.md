@@ -523,6 +523,8 @@ Mobile openings use one best-effort report when the app first becomes active and
 
 Native Spring Boot Actuator exposes aggregate readiness and database health at anonymous `GET /health` on the main API port. Only ready returns 200; non-UP states return 503, with no public components or details. [The health boundary](contracts/README.md#native-health-boundary) owns these limits. F12 maintenance must not turn a database failure into healthy readiness.
 
+Backend PostgreSQL sessions set a statement deadline below the JDBC read deadline. A responsive database can return the cancellation while the connection is still available for rollback. The shared HTTP handler reports the application data timeout through the existing unavailable response. See [the timeout decision](research.md#application-observability) and [the qualification procedure](quickstart.md#postgresql-statement-timeout).
+
 The existing mobile Sentry integration retains local event filtering and SDK configuration with sending disabled. JavaScript filtering does not process native crash reports or prove remote privacy; a DSN does not enable capture. Replay, breadcrumbs, tracing and profiling remain disabled. No remote activation or qualification programme is part of this plan.
 
 ## Data integrity and reuse

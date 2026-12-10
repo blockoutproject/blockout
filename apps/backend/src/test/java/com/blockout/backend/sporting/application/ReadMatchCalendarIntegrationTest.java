@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
@@ -25,11 +28,15 @@ import com.blockout.backend.sporting.support.MatchCalendarFixture;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture.Scope;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,9 +45,12 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -49,6 +59,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Complete-day traversal through the real Spring transaction, Hibernate and migrated PostgreSQL.
  */
 @SpringBootTest
+@AutoConfigureMockMvc
 @Import({
   PostgresTestConfiguration.class,
   SportingIdentityFixture.class,
@@ -64,6 +75,8 @@ class ReadMatchCalendarIntegrationTest {
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private AcceptCalendar acceptance;
   @Autowired private SportingIngestion ingestion;
+  @Autowired private DataSource dataSource;
+  @Autowired private MockMvc mvc;
   @MockitoSpyBean private ConsultationStore store;
   private Scope scope;
   private static final LocalDate FIRST = LocalDate.parse("2026-01-01");
@@ -72,6 +85,36 @@ class ReadMatchCalendarIntegrationTest {
   @BeforeEach
   void prepare() throws Exception {
     scope = fixtures.reset();
+  }
+
+  @Test
+  @DisplayName("Returns a temporary failure when PostgreSQL cancels a blocked calendar statement")
+  void recoversFromBlockedCalendarRead() throws Exception {
+    MockHttpServletRequestBuilder request =
+        get("/matches")
+            .param("poolId", scope.pool().toString())
+            .param("category", "completed")
+            .param("timeZone", "Europe/Paris");
+    mvc.perform(request).andExpect(status().isOk());
+
+    try (Connection blocker = dataSource.getConnection();
+        Statement lock = blocker.createStatement()) {
+      blocker.setAutoCommit(false);
+      lock.execute("LOCK TABLE sporting_pool IN ACCESS EXCLUSIVE MODE");
+      mvc.perform(request)
+          .andExpect(status().isServiceUnavailable())
+          .andExpect(jsonPath("$.type").value("urn:blockout:problem:unavailable"))
+          .andExpect(
+              result ->
+                  assertThat(result.getResolvedException())
+                      .rootCause()
+                      .isInstanceOfSatisfying(
+                          SQLException.class,
+                          failure -> assertThat(failure.getSQLState()).isEqualTo("57014")));
+      blocker.rollback();
+    }
+
+    mvc.perform(request).andExpect(status().isOk());
   }
 
   @ParameterizedTest
