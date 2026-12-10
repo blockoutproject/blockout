@@ -203,7 +203,7 @@ public class JpaConsultationStore implements ConsultationStore, ConsultationMatc
       ConsultationMatchSelection.Filter selection,
       Instant now) {
     List<Predicate> conditions = new ArrayList<>();
-    conditions.add(match.get("id").in(visibleIds(query, builder)));
+    conditions.add(matchVisibility(query, builder, match));
     conditions.add(
         selection.select(
             query,
@@ -247,31 +247,33 @@ public class JpaConsultationStore implements ConsultationStore, ConsultationMatc
   public Subquery<UUID> visibleIds(CommonAbstractCriteria query, CriteriaBuilder builder) {
     Subquery<UUID> selected = query.subquery(UUID.class);
     Root<MatchEntity> match = selected.from(MatchEntity.class);
-    Subquery<UUID> home = selected.subquery(UUID.class);
+    return selected.select(match.get("id")).where(matchVisibility(selected, builder, match));
+  }
+
+  private Predicate matchVisibility(
+      CommonAbstractCriteria query, CriteriaBuilder builder, Root<MatchEntity> match) {
+    Subquery<UUID> home = query.subquery(UUID.class);
     Root<ParticipationEntity> h = home.from(ParticipationEntity.class);
     home.select(h.get("id"))
         .where(
             builder.equal(h.get("pool"), match.get("pool")),
             builder.equal(h.get("team"), match.get("homeTeam")),
             builder.isTrue(h.get("current")));
-    Subquery<UUID> away = selected.subquery(UUID.class);
+    Subquery<UUID> away = query.subquery(UUID.class);
     Root<ParticipationEntity> a = away.from(ParticipationEntity.class);
     away.select(a.get("id"))
         .where(
             builder.equal(a.get("pool"), match.get("pool")),
             builder.equal(a.get("team"), match.get("awayTeam")),
             builder.isTrue(a.get("current")));
-    selected
-        .select(match.get("id"))
-        .where(
-            builder.isTrue(match.get("present")),
-            builder.isNotNull(match.get("localDate")),
-            SportingVisibilityPredicates.pool(match.get("pool"), builder),
-            builder.isTrue(match.get("homeTeam").get("division").get("active")),
-            builder.isTrue(match.get("awayTeam").get("division").get("active")),
-            builder.exists(home),
-            builder.exists(away));
-    return selected;
+    return builder.and(
+        builder.isTrue(match.get("present")),
+        builder.isNotNull(match.get("localDate")),
+        SportingVisibilityPredicates.pool(match.get("pool"), builder),
+        builder.isTrue(match.get("homeTeam").get("division").get("active")),
+        builder.isTrue(match.get("awayTeam").get("division").get("active")),
+        builder.exists(home),
+        builder.exists(away));
   }
 
   /** {@inheritDoc} */

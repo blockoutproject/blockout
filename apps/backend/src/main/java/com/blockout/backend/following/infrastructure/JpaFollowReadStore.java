@@ -86,23 +86,23 @@ public class JpaFollowReadStore implements FollowReadStore {
   @Override
   public ConsultationMatchSelection.Filter calendarSelection(UUID accountId, UUID seasonId) {
     return (query, builder, match) -> {
-      Subquery<UUID> teamFollows = query.subquery(UUID.class);
-      Root<TeamFollowEntity> team = teamFollows.from(TeamFollowEntity.class);
-      teamFollows
-          .select(team.get("id"))
-          .where(
-              builder.equal(team.get("accountId"), accountId),
-              builder.or(
-                  builder.equal(team.get("teamId"), match.homeTeamId()),
-                  builder.equal(team.get("teamId"), match.awayTeamId())));
-      Subquery<UUID> poolFollows = query.subquery(UUID.class);
-      Root<PoolFollowEntity> pool = poolFollows.from(PoolFollowEntity.class);
-      poolFollows
-          .select(pool.get("id"))
-          .where(
-              builder.equal(pool.get("accountId"), accountId),
-              builder.equal(pool.get("poolId"), match.poolId()));
-      Predicate followed = builder.or(builder.exists(teamFollows), builder.exists(poolFollows));
+      Subquery<UUID> followedTeams = query.subquery(UUID.class);
+      Root<TeamFollowEntity> team = followedTeams.from(TeamFollowEntity.class);
+      followedTeams
+          .select(team.get("teamId"))
+          .where(builder.equal(team.get("accountId"), accountId));
+
+      Subquery<UUID> followedPools = query.subquery(UUID.class);
+      Root<PoolFollowEntity> pool = followedPools.from(PoolFollowEntity.class);
+      followedPools
+          .select(pool.get("poolId"))
+          .where(builder.equal(pool.get("accountId"), accountId));
+
+      Predicate followed =
+          builder.or(
+              match.homeTeamId().in(followedTeams),
+              match.awayTeamId().in(followedTeams),
+              match.poolId().in(followedPools));
       return seasonId == null
           ? followed
           : builder.and(followed, builder.equal(match.seasonId(), seasonId));
