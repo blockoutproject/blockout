@@ -88,6 +88,7 @@ public class FfvbObservationReader implements FfvbAcquisition {
         FfvbPage page;
         try {
           page = new FfvbPage(html.value(), scope(target));
+          page.requireSupportedCalendarFormat();
         } catch (RuntimeException invalidScope) {
           // A refused scope may still share a publication with a qualified calendar.
           continue;
@@ -102,6 +103,7 @@ public class FfvbObservationReader implements FfvbAcquisition {
     public ProviderObservation<SportingObservation.Calendar> calendar(
         CollectionBackend.Target target) {
       FfvbPage page = new FfvbPage(html.value(), scope(target));
+      page.requireSupportedCalendarFormat();
       ProviderObservation<FfvbCalendarParser.Export> csv = export.value();
       return new ProviderObservation<>(calendars.parse(csv.observation(), page), csv.observedAt());
     }

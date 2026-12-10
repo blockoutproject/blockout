@@ -380,7 +380,10 @@ CollectionResultResponse:
       format: uri
     reason:
       type: string
-      description: Known safe factual explanation. A structured category is available separately in reasonType when supplied.
+      description: >-
+        Known safe factual explanation. For a known unsupported FFVB calendar layout, this is
+        “Format FFVolley non pris en charge”. A structured category is available separately in
+        reasonType when supplied.
     obtainedCount:
       type: integer
       format: int64

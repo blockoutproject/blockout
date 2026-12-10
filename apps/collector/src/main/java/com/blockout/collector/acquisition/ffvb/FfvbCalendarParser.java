@@ -111,6 +111,7 @@ public class FfvbCalendarParser {
   }
 
   SportingObservation.Calendar parse(Export export, FfvbPage page) {
+    page.requireSupportedCalendarFormat();
     if (!page.calendarPresent()) {
       throw new FfvbAcquisitionException("FFVB calendar completeness is not established");
     }

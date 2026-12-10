@@ -466,7 +466,14 @@ class CollectorPartialSuccessIntegrationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"Wrong season", "Wrong pool", "Unreadable structure", "Header only"})
+  @ValueSource(
+      strings = {
+        "Wrong season",
+        "Wrong pool",
+        "Unreadable structure",
+        "Header only",
+        "Unsupported calendar"
+      })
   @DisplayName("Unusable or incomplete supplier evidence never withdraws retained matches")
   void preservesDataAfterUnqualifiedAcquisition(String failure) throws Exception {
     // Given
@@ -489,7 +496,18 @@ class CollectorPartialSuccessIntegrationTest {
           case "Unreadable structure" -> "<html><body>Synthetic error page</body></html>";
           default -> html;
         };
-    if (failure.equals("Header only")) {
+    if (failure.equals("Unsupported calendar")) {
+      String custom =
+          new ClassPathResource("acquisition/ffvb/unsupported-calendar-section.html")
+              .getContentAsString(StandardCharsets.UTF_8)
+              .replace("TST", "POOL");
+      html =
+          html.substring(0, html.indexOf("<table>"))
+              + "<table><tr><td>POOL - Synthetic pool</td></tr></table>"
+              + custom
+              + "</body></html>";
+    }
+    if (failure.equals("Header only") || failure.equals("Unsupported calendar")) {
       csv = csv.lines().findFirst().orElseThrow() + "\n";
     }
     byte[] pageBytes = html.getBytes(Charset.forName("windows-1252"));
@@ -523,6 +541,14 @@ class CollectorPartialSuccessIntegrationTest {
     // Then
     assertThat(result(POOL, "CALENDAR", "ACQUISITION"))
         .isEqualTo(failure.equals("Header only") ? "PARTIAL" : "FAILED");
+    if (failure.equals("Unsupported calendar")) {
+      assertThat(
+              runtime.sql.queryForObject(
+                  "SELECT reason_type FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='ACQUISITION'",
+                  String.class,
+                  POOL))
+          .isEqualTo("urn:blockout:acquisition:ffvb-unsupported-calendar-format");
+    }
     assertThat(runtime.sql.queryForObject("SELECT present FROM sporting_match", Boolean.class))
         .isTrue();
     assertThat(

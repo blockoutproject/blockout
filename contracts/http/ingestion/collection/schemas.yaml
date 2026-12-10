@@ -429,7 +429,9 @@ RecordCollectionResultInternalRequest:
       $ref: ../../common/collection-enums.yaml#/CollectionOutcomeEnum
     reasonType:
       type: string
-      description: Machine reason when relevant.
+      description: >-
+        Machine reason when relevant. `urn:blockout:acquisition:ffvb-unsupported-calendar-format`
+        indicates a known unsupported layout on a qualified FFVB calendar.
       format: uri
     reason:
       type: string

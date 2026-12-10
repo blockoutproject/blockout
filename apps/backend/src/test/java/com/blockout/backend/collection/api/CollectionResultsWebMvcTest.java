@@ -137,6 +137,47 @@ class CollectionResultsWebMvcTest {
   }
 
   @Test
+  @DisplayName("Shows an explicit French reason for an unsupported FFVB calendar in Bilan")
+  void returnsUnsupportedCalendarFormat() throws Exception {
+    when(accounts.currentId(any(), any())).thenReturn(Optional.of(ACCOUNT));
+    Instant time = Instant.parse("2026-10-19T12:00:00Z");
+    URI reasonType = URI.create("urn:blockout:acquisition:ffvb-unsupported-calendar-format");
+    CollectionResult result =
+        new CollectionResult(
+            ID,
+            CollectionStageEnum.CALENDAR,
+            CollectionPhaseEnum.ACQUISITION,
+            1,
+            2,
+            time,
+            CollectionOutcomeEnum.FAILED,
+            time.minusSeconds(60),
+            reasonType,
+            null,
+            null,
+            null);
+    when(configurationReads.results(
+            ACCOUNT, ID, new CollectionState.ResultFilters(null, null, null, null), 0, 50))
+        .thenReturn(
+            new CollectionState.ResultPage(
+                List.of(new CollectionState.ResultRow(result, "Poule test", null)),
+                0,
+                false,
+                new CollectionState.ResultSummary(0, 0, 1, 0)));
+
+    mvc.perform(get("/administration/collection-controls/{id}/results", ID).with(mobile()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].stage").value("calendar"))
+        .andExpect(jsonPath("$.items[0].phase").value("acquisition"))
+        .andExpect(jsonPath("$.items[0].outcome").value("failed"))
+        .andExpect(jsonPath("$.items[0].lastSuccessAt").value(time.minusSeconds(60).toString()))
+        .andExpect(jsonPath("$.items[0].reasonType").value(reasonType.toString()))
+        .andExpect(jsonPath("$.items[0].reason").value("Format FFVolley non pris en charge"))
+        .andExpect(jsonPath("$.items[0].obtainedCount").doesNotExist())
+        .andExpect(jsonPath("$.summary.failed").value(1));
+  }
+
+  @Test
   @DisplayName("Binds search and filters and returns confirmed source and result evidence")
   void returnsFilteredResultEvidence() throws Exception {
     // Given

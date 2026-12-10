@@ -86,6 +86,45 @@ class FfvbObservationsTest {
     assertThat(calendar.matches()).isEmpty();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"Tournoi 01", "Phase 01", "POULE 1", "Brassage Elite"})
+  @DisplayName("Refuses unsupported sections even with empty layout markup and no CSV rows")
+  void refusesUnsupportedCalendarFormat(String title) throws IOException {
+    String source = fixture("calendar.html");
+    FfvbPage context =
+        page(
+            source.substring(0, source.indexOf("<table>"))
+                + "<table><tr><td>TST - Synthetic pool</td></tr></table>"
+                + fixture("unsupported-calendar-section.html").replace("Phase 02", title)
+                + "</body></html>");
+    String csv = fixture("calendar.csv");
+    byte[] emptyExport = bytes(csv.lines().findFirst().orElseThrow() + "\n");
+
+    assertThat(context.qualifiedEmpty()).isFalse();
+    assertThat(context.references()).isEmpty();
+    assertThatThrownBy(() -> calendars.parse(bytes(csv), context))
+        .isInstanceOf(FfvbAcquisitionException.class)
+        .hasMessage("Unsupported FFVB calendar format");
+    assertThatThrownBy(() -> calendars.parse(emptyExport, context))
+        .isInstanceOf(FfvbAcquisitionException.class)
+        .hasMessage("Unsupported FFVB calendar format");
+  }
+
+  @Test
+  @DisplayName("An empty custom section does not reject matches under a standard heading")
+  void ignoresUnsupportedTitleWithoutItsOwnMatches() throws IOException {
+    String source = fixture("calendar.html");
+    int end = source.lastIndexOf("</table>");
+    FfvbPage context =
+        page(
+            source.substring(0, end).replace("<td>TST001", "<td class=lienquestion_pt>TST001")
+                + "<tr><td class=lienblanc_pt colspan=12>Phase 02</td></tr>"
+                + source.substring(end));
+
+    assertThat(calendars.parse(bytes(fixture("calendar.csv")), context).acquisitionSuccessful())
+        .isTrue();
+  }
+
   @Test
   @DisplayName("Leaves standings unpublished when the qualified empty pool has no table")
   void preservesUnpublishedEmptyStandings() throws IOException {

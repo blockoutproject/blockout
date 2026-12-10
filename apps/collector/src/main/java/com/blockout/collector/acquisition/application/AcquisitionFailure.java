@@ -19,6 +19,10 @@ public final class AcquisitionFailure {
    */
   public static URI reasonType(RuntimeException failure) {
     Throwable cause = unwrap(failure);
+    if (cause instanceof FfvbAcquisitionException ffvb
+        && ffvb.getKind() == FfvbAcquisitionException.Kind.UNSUPPORTED_CALENDAR_FORMAT) {
+      return URI.create("urn:blockout:acquisition:ffvb-unsupported-calendar-format");
+    }
     boolean structural =
         cause instanceof LnvAcquisitionException
             || cause instanceof IllegalArgumentException
