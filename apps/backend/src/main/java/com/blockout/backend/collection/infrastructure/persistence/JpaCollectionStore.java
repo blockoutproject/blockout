@@ -466,6 +466,16 @@ class JpaCollectionStore implements CollectionStore {
 
   /** {@inheritDoc} */
   @Override
+  public Optional<UUID> settledSourceId(
+      UUID seasonId,
+      CollectionProviderEnum provider,
+      String organizerReference,
+      String acceptedUrl) {
+    return sources.settledSourceId(seasonId, provider, organizerReference, acceptedUrl);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public CollectionState.Source lockSource(UUID id) {
     return mapper.toView(

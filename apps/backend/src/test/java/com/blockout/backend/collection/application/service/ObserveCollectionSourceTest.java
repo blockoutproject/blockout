@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
@@ -99,7 +100,14 @@ class ObserveCollectionSourceTest {
     // When / Then
     assertThatThrownBy(() -> service.observe(proposal))
         .isInstanceOf(CollectionConflictException.class);
-    verifyNoInteractions(store, events);
+    verify(store)
+        .settledSourceId(
+            SEASON,
+            proposal.provider(),
+            proposal.organizerReference(),
+            proposal.candidateUrl().toString());
+    verifyNoMoreInteractions(store);
+    verifyNoInteractions(events);
   }
 
   /** Supplies an explicitly qualified year rather than deriving it from a native identifier. */
