@@ -52,7 +52,7 @@ public interface NotificationApiMapper {
    * @return current canonical notification with no video or private fields
    */
   @Mapping(target = "additionalProperties", ignore = true)
-  @Mapping(target = "title", source = "source", qualifiedByName = "inboxBody")
+  @Mapping(target = "title", source = "source", qualifiedByName = "inboxText")
   @Mapping(target = "division", source = "match.pool.classification.division")
   NotificationResponse toDto(Entry source);
 
@@ -83,8 +83,8 @@ public interface NotificationApiMapper {
    * @param entry current authorized sporting facts with fixed family
    * @return factual French card text including corrected/absent result or link
    */
-  @Named("inboxBody")
-  default String inboxBody(Entry entry) {
-    return NotificationMessage.inboxBody(entry.family(), entry.editorialFacts());
+  @Named("inboxText")
+  default String inboxText(Entry entry) {
+    return NotificationMessage.inboxText(entry.family(), entry.editorialFacts());
   }
 }

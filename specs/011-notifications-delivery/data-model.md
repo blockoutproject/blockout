@@ -20,7 +20,7 @@ The shared match lock protects composition and transitions. Hiding does not dele
 | `id`                   | UUID, immutable personal entry identity.                                                                                                                            |
 | `accountId`, `matchId` | Existing owner identities; account erasure deletes the entry.                                                                                                       |
 | `family`               | Plain result, enriched result, live link or post-result link; fixed at creation.                                                                                    |
-| `variant`              | Stable selection among the family's French editorial variants. Unknown sporting values use appropriate fallback wording without changing family or inventing facts. |
+| `variant`              | Stable selection among the family's French push title options. Unknown sporting values use appropriate fallback wording without changing family or inventing facts. |
 | `createdAt`            | Non-null UTC instant of original creation, never reset by reading, correction, visibility or delivery.                                                              |
 | `read`                 | Non-null false initially; only transition is false → true. Repeated true is a no-op.                                                                                |
 

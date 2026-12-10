@@ -115,9 +115,12 @@ it("presents a numeric final result once without starting a read", async () => {
   const onPress = jest.fn();
 
   // When
-  await render(<NotificationItem notification={accepted} onPress={onPress} />, {
-    wrapper: Providers,
-  });
+  const view = await render(
+    <NotificationItem notification={accepted} onPress={onPress} />,
+    {
+      wrapper: Providers,
+    },
+  );
 
   // Then
   expect(screen.queryByText(/résultat|score final/i)).toBeNull();
@@ -135,6 +138,14 @@ it("presents a numeric final result once without starting a read", async () => {
       name: /supprimer|archiver|réglages|campagne/i,
     }),
   ).toBeNull();
+
+  await view.rerender(
+    <NotificationItem
+      notification={{ ...accepted, title: "Score final : 3-1." }}
+      onPress={onPress}
+    />,
+  );
+  expect(screen.queryByText("Score final : 3-1.")).toBeNull();
 });
 
 it("retains the special notation when the result also has set totals", async () => {

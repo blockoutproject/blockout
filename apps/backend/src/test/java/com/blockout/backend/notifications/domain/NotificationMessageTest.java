@@ -41,15 +41,15 @@ class NotificationMessageTest {
   @Test
   @DisplayName("Keeps only information additional to the teams and numeric score on the card")
   void addsContextToTheCard() {
-    assertThat(NotificationMessage.inboxBody(NotificationFamily.PLAIN_RESULT, FINAL_WITH_LINK))
+    assertThat(NotificationMessage.inboxText(NotificationFamily.PLAIN_RESULT, FINAL_WITH_LINK))
         .isEmpty();
-    assertThat(NotificationMessage.inboxBody(NotificationFamily.ENRICHED_RESULT, FINAL_WITH_LINK))
+    assertThat(NotificationMessage.inboxText(NotificationFamily.ENRICHED_RESULT, FINAL_WITH_LINK))
         .isEqualTo("Lien partagé sur la fiche du match.");
-    assertThat(NotificationMessage.inboxBody(NotificationFamily.LIVE_LINK, BEFORE_RESULT))
+    assertThat(NotificationMessage.inboxText(NotificationFamily.LIVE_LINK, BEFORE_RESULT))
         .isEqualTo("Lien partagé pour suivre le match.");
-    assertThat(NotificationMessage.inboxBody(NotificationFamily.LIVE_LINK, FINAL_WITH_LINK))
+    assertThat(NotificationMessage.inboxText(NotificationFamily.LIVE_LINK, FINAL_WITH_LINK))
         .isEqualTo("Lien partagé pour ce match.");
-    assertThat(NotificationMessage.inboxBody(NotificationFamily.POST_RESULT_LINK, FINAL_WITH_LINK))
+    assertThat(NotificationMessage.inboxText(NotificationFamily.POST_RESULT_LINK, FINAL_WITH_LINK))
         .isEqualTo("Lien ajouté après le résultat.");
   }
 
@@ -63,7 +63,7 @@ class NotificationMessageTest {
         NotificationMessage.render(NotificationFamily.ENRICHED_RESULT, variant, special);
 
     assertThat(message.body()).startsWith("Match de Nantes").contains("F/P").doesNotContain("3-0");
-    assertThat(NotificationMessage.inboxBody(NotificationFamily.ENRICHED_RESULT, special))
+    assertThat(NotificationMessage.inboxText(NotificationFamily.ENRICHED_RESULT, special))
         .contains("F/P", "Lien partagé sur la fiche du match.")
         .doesNotContain("Nantes");
   }
@@ -79,7 +79,7 @@ class NotificationMessageTest {
 
     assertThat(message.body()).startsWith("Ce match").contains("Score indisponible");
     assertThat(message.body()).doesNotContain("null", "3-0");
-    assertThat(NotificationMessage.inboxBody(NotificationFamily.PLAIN_RESULT, unknown))
+    assertThat(NotificationMessage.inboxText(NotificationFamily.PLAIN_RESULT, unknown))
         .isEqualTo("Score indisponible.");
   }
 
@@ -100,9 +100,9 @@ class NotificationMessageTest {
         .doesNotContain("3-1");
     assertThat(postMatchLink.title()).isEqualTo("Lien indisponible");
     assertThat(postMatchLink.body()).isEqualTo("Nantes - Tours. Le lien n’est plus disponible.");
-    assertThat(NotificationMessage.inboxBody(NotificationFamily.ENRICHED_RESULT, withdrawn))
+    assertThat(NotificationMessage.inboxText(NotificationFamily.ENRICHED_RESULT, withdrawn))
         .isEqualTo("Résultat non confirmé. Le lien n’est plus disponible.");
-    assertThat(NotificationMessage.inboxBody(NotificationFamily.LIVE_LINK, withdrawn))
+    assertThat(NotificationMessage.inboxText(NotificationFamily.LIVE_LINK, withdrawn))
         .isEqualTo("Le lien n’est plus disponible.");
   }
 

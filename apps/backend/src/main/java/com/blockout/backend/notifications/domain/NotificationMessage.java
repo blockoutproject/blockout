@@ -7,10 +7,11 @@ package com.blockout.backend.notifications.domain;
  * @param body current reliable sporting facts with honest absence wording
  */
 public record NotificationMessage(String title, String body) {
+  private static final String RESULT_TITLE = "Résultat du match";
+  private static final String LINK_UNAVAILABLE_TITLE = "Lien indisponible";
   private static final String LINK_SHARED = "Lien partagé sur la fiche du match.";
   private static final String LINK_UNAVAILABLE = "Le lien n’est plus disponible.";
   private static final String RESULT_UNCONFIRMED = "Résultat non confirmé";
-  private static final String SCORE_UNAVAILABLE = "Score indisponible";
 
   /**
    * Renders a push from the persisted family and choice and the current authorized facts.
@@ -39,15 +40,12 @@ public record NotificationMessage(String title, String body) {
    * @param facts current facts, including withdrawals and unavailable links
    * @return the relevant status and link wording, or an empty string when the score suffices
    */
-  public static String inboxBody(NotificationFamily family, Facts facts) {
+  public static String inboxText(NotificationFamily family, Facts facts) {
     return switch (family) {
-      case PLAIN_RESULT -> {
-        String status = resultStatus(facts);
-        yield status.isEmpty() ? status : status + ".";
-      }
+      case PLAIN_RESULT -> resultSentence(facts);
       case ENRICHED_RESULT -> {
-        String status = resultStatus(facts);
-        yield status.isEmpty() ? link(facts) : status + ". " + link(facts);
+        String result = resultSentence(facts);
+        yield result.isEmpty() ? link(facts) : result + " " + link(facts);
       }
       case LIVE_LINK -> {
         if (!facts.publicLink()) {
@@ -64,44 +62,48 @@ public record NotificationMessage(String title, String body) {
 
   private static String pushTitle(
       NotificationFamily family, NotificationVariant variant, Facts facts) {
-    if (!facts.finalResult()
-        && (family == NotificationFamily.PLAIN_RESULT
-            || family == NotificationFamily.ENRICHED_RESULT)) {
-      return RESULT_UNCONFIRMED;
-    }
-    if (!facts.publicLink() && family == NotificationFamily.ENRICHED_RESULT) {
-      return "Résultat du match";
-    }
-    if (!facts.publicLink()
-        && (family == NotificationFamily.LIVE_LINK
-            || family == NotificationFamily.POST_RESULT_LINK)) {
-      return "Lien indisponible";
-    }
     return switch (family) {
       case PLAIN_RESULT ->
-          switch (variant) {
-            case FIRST -> "Résultat du match";
-            case SECOND -> "Résultat publié";
-            case THIRD -> "Résultat confirmé";
-          };
-      case ENRICHED_RESULT ->
-          switch (variant) {
-            case FIRST -> "Résultat et lien du match";
-            case SECOND -> "Résultat avec lien";
-            case THIRD -> "Résultat publié avec un lien";
-          };
+          facts.finalResult()
+              ? selectTitle(variant, RESULT_TITLE, "Résultat publié", "Résultat confirmé")
+              : RESULT_UNCONFIRMED;
+      case ENRICHED_RESULT -> {
+        if (!facts.finalResult()) {
+          yield RESULT_UNCONFIRMED;
+        }
+        yield facts.publicLink()
+            ? selectTitle(
+                variant,
+                "Résultat et lien du match",
+                "Résultat avec lien",
+                "Résultat publié avec un lien")
+            : RESULT_TITLE;
+      }
       case LIVE_LINK ->
-          switch (variant) {
-            case FIRST -> "Lien pour suivre le match";
-            case SECOND -> "Lien partagé pour le match";
-            case THIRD -> "Un lien pour suivre le match";
-          };
+          facts.publicLink()
+              ? selectTitle(
+                  variant,
+                  "Lien pour suivre le match",
+                  "Lien partagé pour le match",
+                  "Un lien pour suivre le match")
+              : LINK_UNAVAILABLE_TITLE;
       case POST_RESULT_LINK ->
-          switch (variant) {
-            case FIRST -> "Lien partagé après le résultat";
-            case SECOND -> "Lien ajouté après le résultat";
-            case THIRD -> "Un lien après le résultat";
-          };
+          facts.publicLink()
+              ? selectTitle(
+                  variant,
+                  "Lien partagé après le résultat",
+                  "Lien ajouté après le résultat",
+                  "Un lien après le résultat")
+              : LINK_UNAVAILABLE_TITLE;
+    };
+  }
+
+  private static String selectTitle(
+      NotificationVariant variant, String first, String second, String third) {
+    return switch (variant) {
+      case FIRST -> first;
+      case SECOND -> second;
+      case THIRD -> third;
     };
   }
 
@@ -128,6 +130,11 @@ public record NotificationMessage(String title, String body) {
     return status.isEmpty() ? facts.homeSets() + "-" + facts.awaySets() : status;
   }
 
+  private static String resultSentence(Facts facts) {
+    String status = resultStatus(facts);
+    return status.isEmpty() ? status : status + ".";
+  }
+
   private static String resultStatus(Facts facts) {
     if (!facts.finalResult()) {
       return RESULT_UNCONFIRMED;
@@ -135,7 +142,7 @@ public record NotificationMessage(String title, String body) {
     if (facts.specialResult() != null && !facts.specialResult().isBlank()) {
       return "Résultat particulier : " + facts.specialResult().strip();
     }
-    return facts.homeSets() == null || facts.awaySets() == null ? SCORE_UNAVAILABLE : "";
+    return facts.homeSets() == null || facts.awaySets() == null ? "Score indisponible" : "";
   }
 
   private static String link(Facts facts) {
