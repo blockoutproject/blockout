@@ -15,6 +15,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import {
   outcomeLabels,
+  reasonLabels,
   stageLabels,
 } from "../model/collection-result-presentation";
 import { formatCollectionTimestamp } from "../model/collection-time";
@@ -47,6 +48,7 @@ export function CollectionBilanResult({
 }>) {
   const { colors } = useTheme();
   const { source, reason, reasonType, lastSuccessAt } = result;
+  const displayReason = (reasonType && reasonLabels.get(reasonType)) || reason;
   const geocodingBadge =
     result.stage === "geocoding" &&
     result.phase === "acquisition" &&
@@ -109,9 +111,9 @@ export function CollectionBilanResult({
           style={styles.badge}
         />
       </View>
-      {!!reason && !geocodingBadge && (
+      {!!displayReason && !geocodingBadge && (
         <Text style={[tokens.typography.body, { color: colors.text }]}>
-          {reason}
+          {displayReason}
         </Text>
       )}
       {lastUsefulSuccess && (

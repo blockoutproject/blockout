@@ -236,12 +236,9 @@ public interface CollectionApiMapper {
       nullValueCheckStrategy = NullValueCheckStrategy.ON_IMPLICIT_CONVERSION)
   CollectionResultResponse toDto(CollectionState.ResultRow source);
 
-  /** Presents known refusal reasons and omits bare technical diagnostics. */
+  /** Retained collector reasons may consist of a bare result code or an exception class. */
   @Named("factualReason")
   default String factualReason(CollectionResult result) {
-    if (CollectionResult.FFVB_UNSUPPORTED_CALENDAR_FORMAT.equals(result.reasonType())) {
-      return "Format FFVolley non pris en charge";
-    }
     String text = Objects.toString(result.reason(), "").strip();
     if (text.isEmpty()
         || text.equals(Objects.toString(result.reasonType(), ""))

@@ -137,7 +137,7 @@ class CollectionResultsWebMvcTest {
   }
 
   @Test
-  @DisplayName("Shows an explicit French reason for an unsupported FFVB calendar in Bilan")
+  @DisplayName("Exposes the collector's code and reason for an unsupported FFVB calendar")
   void returnsUnsupportedCalendarFormat() throws Exception {
     when(accounts.currentId(any(), any())).thenReturn(Optional.of(ACCOUNT));
     Instant time = Instant.parse("2026-10-19T12:00:00Z");
@@ -153,14 +153,14 @@ class CollectionResultsWebMvcTest {
             CollectionOutcomeEnum.FAILED,
             time.minusSeconds(60),
             reasonType,
-            null,
+            "Unsupported FFVB calendar format",
             null,
             null);
     when(configurationReads.results(
             ACCOUNT, ID, new CollectionState.ResultFilters(null, null, null, null), 0, 50))
         .thenReturn(
             new CollectionState.ResultPage(
-                List.of(new CollectionState.ResultRow(result, "Poule test", null)),
+                List.of(new CollectionState.ResultRow(result, "Test pool", null)),
                 0,
                 false,
                 new CollectionState.ResultSummary(0, 0, 1, 0)));
@@ -172,7 +172,7 @@ class CollectionResultsWebMvcTest {
         .andExpect(jsonPath("$.items[0].outcome").value("failed"))
         .andExpect(jsonPath("$.items[0].lastSuccessAt").value(time.minusSeconds(60).toString()))
         .andExpect(jsonPath("$.items[0].reasonType").value(reasonType.toString()))
-        .andExpect(jsonPath("$.items[0].reason").value("Format FFVolley non pris en charge"))
+        .andExpect(jsonPath("$.items[0].reason").value("Unsupported FFVB calendar format"))
         .andExpect(jsonPath("$.items[0].obtainedCount").doesNotExist())
         .andExpect(jsonPath("$.summary.failed").value(1));
   }
