@@ -29,10 +29,11 @@ import org.springframework.validation.annotation.Validated;
  * @param concurrencyPerProvider optional shared connection ceiling
  * @param permitsPerPeriod provider request permits shared across seasons and families
  * @param refreshPeriod optional shared native permit refresh period
- * @param ffvbOrdinaryRefreshPeriod optional override for the FFVB ordinary permit period
  * @param ffvbRefreshPeriod optional override for the FFVB peak permit period
  * @param permitTimeout maximum permit wait; zero requests immediate refusal when exhausted
- * @param ffvbPermitTimeout optional override for the wait at each FFVB permit gate
+ * @param ffvbBudget optional ordinary interval and permit wait for FFVB
+ * @param lnvBudget optional interval and permit wait for LNV
+ * @param ignBudget optional interval and permit wait for IGN
  * @param documentTeamAssociations verified auxiliary document labels; empty leaves them unavailable
  */
 @Validated
@@ -47,10 +48,11 @@ public record AcquisitionProperties(
     @Positive Integer concurrencyPerProvider,
     @Positive int permitsPerPeriod,
     @DurationMin(inclusive = false) Duration refreshPeriod,
-    @DurationMin(inclusive = false) Duration ffvbOrdinaryRefreshPeriod,
     @DurationMin(inclusive = false) Duration ffvbRefreshPeriod,
     @NotNull @DurationMin Duration permitTimeout,
-    @DurationMin Duration ffvbPermitTimeout,
+    @Valid PermitSettings ffvbBudget,
+    @Valid PermitSettings lnvBudget,
+    @Valid PermitSettings ignBudget,
     @NotNull List<@Valid DocumentTeamAssociation> documentTeamAssociations) {
 
   public int ordinaryConcurrency() {
@@ -67,10 +69,6 @@ public record AcquisitionProperties(
     return refreshPeriod == null ? Duration.ofSeconds(1) : refreshPeriod;
   }
 
-  public Duration ffvbQuietRefreshPeriod() {
-    return ffvbOrdinaryRefreshPeriod == null ? ordinaryRefreshPeriod() : ffvbOrdinaryRefreshPeriod;
-  }
-
   public Duration ffvbPeakRefreshPeriod() {
     if (ffvbRefreshPeriod != null) {
       return ffvbRefreshPeriod;
@@ -78,9 +76,21 @@ public record AcquisitionProperties(
     return refreshPeriod == null ? Duration.ofMillis(200) : refreshPeriod;
   }
 
-  public Duration ffvbPermitWait() {
-    return ffvbPermitTimeout == null ? permitTimeout : ffvbPermitTimeout;
+  /** Resolves each omitted provider setting from the common budget. */
+  public PermitSettings resolvePermitSettings(PermitSettings override) {
+    Duration sharedPeriod = ordinaryRefreshPeriod();
+    if (override == null) {
+      return new PermitSettings(sharedPeriod, permitTimeout);
+    }
+    return new PermitSettings(
+        override.refreshPeriod() == null ? sharedPeriod : override.refreshPeriod(),
+        override.permitTimeout() == null ? permitTimeout : override.permitTimeout());
   }
+
+  /** Per-provider pacing and maximum wait for a permit. */
+  public record PermitSettings(
+      @DurationMin(inclusive = false) Duration refreshPeriod,
+      @DurationMin Duration permitTimeout) {}
 
   /**
    * Verified provider association used only to identify auxiliary professional information sheets.

@@ -20,12 +20,6 @@ Check admission before provider reads and preserve observation order across repe
 
 Use a controlled publication change to check that eligible fast work advances alongside routine collection.
 
-### FFVB request budget
-
-With a controlled HTTP peer, run the collector with its defaults, explicit shared settings and FFVB-only overrides. Use the same synthetic work in each run. Count requests and check rate and time spent waiting for permits with and without a fast FFVB passage. Exhaust a permit in each FFVB limiter and check that a zero wait refuses immediately. Check that invalid intervals or waits fail configuration binding and that LNV and IGN retain their shared settings. Run `npx nx run collector:test`.
-
-For authorized hosted qualification after merge, use the [preproduction workflow](../../MAINTAINING.md#validate-a-candidate-in-preproduction). Compare the reference profile and the candidate on the same collector build with comparable season, organizer and target selections, window lengths and fast-passage activity. Vary one setting per comparison. With one permit per period, an ordinary interval of `1250ms` caps ordinary FFVB exchanges at 0.8 per second. A trial with a lower ceiling during fast activity uses the existing FFVB peak setting in a separate comparison. Compare physical exchanges per second and their HTTP statuses, successful reads and scoped failures, cycle duration, and the age of the last useful result for the same scopes. Read current Bilan results separately from event counts. Record the aggregate comparison and its limits, keeping raw diagnostics in private operations records. To revert the profile, restore the previous settings and confirm the same collector build has resumed collection.
-
 ### Recently final matches with missing points
 
 Verify that a known final match can fill missing set points while retaining its identity and accepted result.

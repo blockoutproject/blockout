@@ -188,7 +188,7 @@ class FfvbPublicationLatencyIntegrationTest {
     List<String> origins = List.of(origin.toString());
     var limits =
         new AcquisitionProperties(
-            origins, origins, origins, WAIT, 16384, 0, 2, 1, null, null, null, WAIT, null,
+            origins, origins, origins, WAIT, 16384, 0, 2, 1, null, null, WAIT, null, null, null,
             List.of());
     var activity = new FfvbPassageActivity();
     var meters = new SimpleMeterRegistry();

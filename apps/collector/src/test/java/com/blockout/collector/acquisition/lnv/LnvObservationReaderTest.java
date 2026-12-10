@@ -401,9 +401,10 @@ class LnvObservationReaderTest {
             1,
             10,
             Duration.ofSeconds(1),
-            null,
             Duration.ofSeconds(1),
             Duration.ZERO,
+            null,
+            null,
             null,
             List.of(
                 new AcquisitionProperties.DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
@@ -585,9 +586,10 @@ class LnvObservationReaderTest {
             1,
             10,
             Duration.ofSeconds(1),
-            null,
             Duration.ofSeconds(1),
             Duration.ZERO,
+            null,
+            null,
             null,
             associations);
     return new LnvObservationReader(

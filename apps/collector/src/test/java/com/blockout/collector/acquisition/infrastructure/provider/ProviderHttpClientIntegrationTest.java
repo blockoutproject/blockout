@@ -7,6 +7,7 @@ import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
+import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
@@ -306,16 +307,10 @@ class ProviderHttpClientIntegrationTest {
   @DisplayName("The FFVB ordinary override leaves peak, LNV and IGN exchanges available")
   void isolatesTheOrdinaryFfvbBudget() throws Exception {
     // Given
-    AtomicInteger reads = new AtomicInteger();
-    server.createContext(
-        "/source",
-        exchange -> {
-          reads.incrementAndGet();
-          exchange.sendResponseHeaders(200, -1);
-          exchange.close();
-        });
+    AtomicInteger reads = countSuccessfulReads();
     URI page = origin.resolve("/source");
-    AcquisitionProperties limits = providerLimits(Duration.ofDays(1), Duration.ofNanos(1));
+    PermitSettings limited = new PermitSettings(Duration.ofDays(1), Duration.ZERO);
+    AcquisitionProperties limits = providerLimits(Duration.ofNanos(1), limited, null, null);
     var configuration = new AcquisitionConfiguration(meters);
 
     try (var ffvb = configuration.ffvbProviderClient(limits, activity);
@@ -338,17 +333,11 @@ class ProviderHttpClientIntegrationTest {
   @DisplayName("Both FFVB gates use the FFVB-specific permit wait")
   void appliesFfvbPermitWait(boolean peak) throws Exception {
     // Given
-    AtomicInteger reads = new AtomicInteger();
-    server.createContext(
-        "/source",
-        exchange -> {
-          reads.incrementAndGet();
-          exchange.sendResponseHeaders(200, -1);
-          exchange.close();
-        });
+    AtomicInteger reads = countSuccessfulReads();
     URI page = origin.resolve("/source");
     Duration period = Duration.ofSeconds(3);
-    AcquisitionProperties limits = providerLimits(period, period);
+    PermitSettings limited = new PermitSettings(period, Duration.ZERO);
+    AcquisitionProperties limits = providerLimits(period, limited, null, null);
 
     try (var ffvb = new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity)) {
       // When / Then
@@ -361,6 +350,37 @@ class ProviderHttpClientIntegrationTest {
                 .hasMessageContaining(peak ? "'ffvb'" : "'ffvb-quiet'");
           });
       assertThat(reads).hasValue(1);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("LNV and IGN each use their own permit settings")
+  void isolatesTheLnvAndIgnBudgets(boolean limitLnv) throws IOException {
+    // Given
+    AtomicInteger reads = countSuccessfulReads();
+    URI page = origin.resolve("/source");
+    PermitSettings limited = new PermitSettings(Duration.ofSeconds(3), Duration.ZERO);
+    AcquisitionProperties limits =
+        providerLimits(
+            Duration.ofNanos(1), null, limitLnv ? limited : null, limitLnv ? null : limited);
+    var configuration = new AcquisitionConfiguration(meters);
+
+    try (var ffvb = configuration.ffvbProviderClient(limits, activity);
+        var lnv = configuration.lnvProviderClient(limits);
+        var ign = configuration.ignProviderClient(limits)) {
+      // When / Then
+      ProviderHttpClient limitedClient = limitLnv ? lnv : ign;
+      ProviderHttpClient inheritedClient = limitLnv ? ign : lnv;
+      limitedClient.page(page);
+      assertThatThrownBy(() -> limitedClient.page(page))
+          .isInstanceOf(RequestNotPermitted.class)
+          .hasMessageContaining(limitLnv ? "'lnv'" : "'ign'");
+      inheritedClient.page(page);
+      inheritedClient.page(page);
+      ffvb.page(page);
+      ffvb.page(page);
+      assertThat(reads).hasValue(5);
     }
   }
 
@@ -638,7 +658,20 @@ class ProviderHttpClientIntegrationTest {
     }
   }
 
-  private AcquisitionProperties providerLimits(Duration ffvbOrdinary, Duration ffvbPeak) {
+  private AtomicInteger countSuccessfulReads() {
+    AtomicInteger reads = new AtomicInteger();
+    server.createContext(
+        "/source",
+        exchange -> {
+          reads.incrementAndGet();
+          exchange.sendResponseHeaders(200, -1);
+          exchange.close();
+        });
+    return reads;
+  }
+
+  private AcquisitionProperties providerLimits(
+      Duration ffvbPeak, PermitSettings ffvb, PermitSettings lnv, PermitSettings ign) {
     List<String> origins = List.of(origin.toString());
     return new AcquisitionProperties(
         origins,
@@ -650,10 +683,11 @@ class ProviderHttpClientIntegrationTest {
         null,
         1,
         Duration.ofNanos(1),
-        ffvbOrdinary,
         ffvbPeak,
         Duration.ofSeconds(4),
-        Duration.ZERO,
+        ffvb,
+        lnv,
+        ign,
         List.of());
   }
 
@@ -681,9 +715,10 @@ class ProviderHttpClientIntegrationTest {
             null,
             permits,
             Duration.ofMinutes(1),
-            null,
             fastPeriod,
             Duration.ZERO,
+            null,
+            null,
             null,
             List.of());
     return new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity);

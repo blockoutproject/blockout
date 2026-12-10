@@ -2,6 +2,7 @@ package com.blockout.collector.config;
 
 import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.blockout.collector.generated.ingestion.ApiClient;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
@@ -12,7 +13,6 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.time.Clock;
-import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -137,9 +137,8 @@ public class AcquisitionConfiguration {
     Gauge.builder("collection.ffvb.peak.active", activity, value -> value.isFast() ? 1 : 0)
         .description("Whether the shared FFVB peak budget is active")
         .register(meters);
-    Duration permitWait = properties.ffvbPermitWait();
-    RateLimiter quiet =
-        limiter("ffvb-quiet", properties, properties.ffvbQuietRefreshPeriod(), permitWait);
+    PermitSettings ordinary = properties.resolvePermitSettings(properties.ffvbBudget());
+    RateLimiter quiet = limiter("ffvb-quiet", properties, ordinary);
     HttpClientBuilder builder =
         HttpClients.custom()
             .addExecInterceptorBefore(
@@ -156,8 +155,7 @@ public class AcquisitionConfiguration {
         "ffvb",
         properties.ffvbOrigins(),
         properties,
-        properties.ffvbPeakRefreshPeriod(),
-        permitWait,
+        new PermitSettings(properties.ffvbPeakRefreshPeriod(), ordinary.permitTimeout()),
         properties.ffvbConnectionLimit(),
         builder,
         List.of(new BasicHeader("Cookie", "timezoneoffset=0")));
@@ -175,8 +173,7 @@ public class AcquisitionConfiguration {
         "lnv",
         properties.lnvOrigins(),
         properties,
-        properties.ordinaryRefreshPeriod(),
-        properties.permitTimeout(),
+        properties.resolvePermitSettings(properties.lnvBudget()),
         properties.ordinaryConcurrency(),
         HttpClients.custom(),
         List.of(new BasicHeader("Cookie", "timezoneoffset=0")));
@@ -194,8 +191,7 @@ public class AcquisitionConfiguration {
         "ign",
         properties.ignOrigins(),
         properties,
-        properties.ordinaryRefreshPeriod(),
-        properties.permitTimeout(),
+        properties.resolvePermitSettings(properties.ignBudget()),
         properties.ordinaryConcurrency(),
         HttpClients.custom(),
         List.of());
@@ -208,8 +204,7 @@ public class AcquisitionConfiguration {
    * @param name finite provider budget name
    * @param allowedOrigins configured exact origins including allowed redirect destinations
    * @param properties validated budgets
-   * @param refreshPeriod permit refresh period for this provider
-   * @param permitWait maximum permit wait for this provider
+   * @param permits resolved permit settings for this provider
    * @param connections shared connection limit for this provider
    * @param builder native client with the provider's request policy
    * @param pageHeaders source conventions for text pages and their form submissions
@@ -219,8 +214,7 @@ public class AcquisitionConfiguration {
       String name,
       List<String> allowedOrigins,
       AcquisitionProperties properties,
-      Duration refreshPeriod,
-      Duration permitWait,
+      PermitSettings permits,
       int connections,
       HttpClientBuilder builder,
       List<Header> pageHeaders) {
@@ -229,7 +223,7 @@ public class AcquisitionConfiguration {
             .map(URI::create)
             .map(HttpHost::create)
             .collect(Collectors.toUnmodifiableSet());
-    RateLimiter limiter = limiter(name, properties, refreshPeriod, permitWait);
+    RateLimiter limiter = limiter(name, properties, permits);
     CloseableHttpClient http =
         builder
             .disableCookieManagement()
@@ -302,13 +296,13 @@ public class AcquisitionConfiguration {
   }
 
   private RateLimiter limiter(
-      String name, AcquisitionProperties properties, Duration period, Duration permitWait) {
+      String name, AcquisitionProperties properties, PermitSettings permits) {
     return RateLimiter.of(
         name,
         RateLimiterConfig.custom()
             .limitForPeriod(properties.permitsPerPeriod())
-            .limitRefreshPeriod(period)
-            .timeoutDuration(permitWait)
+            .limitRefreshPeriod(permits.refreshPeriod())
+            .timeoutDuration(permits.permitTimeout())
             .build());
   }
 }

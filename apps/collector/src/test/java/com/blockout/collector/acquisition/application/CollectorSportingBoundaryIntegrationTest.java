@@ -1072,8 +1072,9 @@ class CollectorSportingBoundaryIntegrationTest {
             1,
             null,
             null,
-            null,
             Duration.ofSeconds(15),
+            null,
+            null,
             null,
             List.of());
     var meters = new SimpleMeterRegistry();
@@ -1277,9 +1278,10 @@ class CollectorSportingBoundaryIntegrationTest {
             1,
             10,
             Duration.ofSeconds(1),
-            null,
             Duration.ofSeconds(1),
             Duration.ZERO,
+            null,
+            null,
             null,
             List.of(
                 new DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
