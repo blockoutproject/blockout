@@ -79,6 +79,8 @@ In mobile source, use relative imports within a feature or shared module and `@/
 
 Start with the relevant specification, then use its plan, contracts and quickstart for implementation and verification. See the [source layout](specs/003-shared-quality/plan.md#source-code-repository-root) and [constitution](.specify/memory/constitution.md) for shared context.
 
+Use `specify version` to check your CLI against the [version tracked by Blockout](.specify/init-options.json). For a CLI or project integration update, follow the [official Spec Kit upgrade guide](https://github.github.io/spec-kit/upgrade.html). Check the bundled workflow separately with `specify workflow update speckit`.
+
 | Scope | Owning specification                                                                                 |
 | ----- | ---------------------------------------------------------------------------------------------------- |
 | F01   | [Source acquisition and observation reliability](specs/001-source-acquisition/spec.md)               |
