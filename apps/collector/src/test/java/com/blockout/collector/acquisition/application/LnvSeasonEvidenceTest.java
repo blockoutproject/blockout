@@ -169,6 +169,9 @@ class LnvSeasonEvidenceTest {
                 Duration.ofMinutes(1),
                 Duration.ofMinutes(1),
                 Duration.ZERO,
+                null,
+                null,
+                null,
                 List.of()),
             CLOCK);
     CollectPassage passage =

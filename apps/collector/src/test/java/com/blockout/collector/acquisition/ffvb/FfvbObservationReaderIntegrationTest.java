@@ -100,6 +100,9 @@ class FfvbObservationReaderIntegrationTest {
             Duration.ofMinutes(1),
             Duration.ofMinutes(1),
             Duration.ZERO,
+            null,
+            null,
+            null,
             List.of());
     http =
         new AcquisitionConfiguration(new SimpleMeterRegistry())

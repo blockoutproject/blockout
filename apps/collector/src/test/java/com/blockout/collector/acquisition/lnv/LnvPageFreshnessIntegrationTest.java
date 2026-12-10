@@ -51,6 +51,9 @@ class LnvPageFreshnessIntegrationTest {
             Duration.ofSeconds(1),
             Duration.ofSeconds(1),
             Duration.ZERO,
+            null,
+            null,
+            null,
             List.of());
     try (ProviderHttpClient http =
         new AcquisitionConfiguration(new SimpleMeterRegistry()).lnvProviderClient(properties)) {
