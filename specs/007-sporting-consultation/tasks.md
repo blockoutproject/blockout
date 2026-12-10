@@ -138,6 +138,8 @@ description: "Implementation tasks for F03 sporting consultation and navigation"
 
 - [x] T092 [US3] Apply FR-016’s shared division-artwork halo once per pool heading in `apps/mobile/src/features/sporting/components/sporting-calendar.tsx`. Reuse the Search and Following treatment behind the upper-left logo with the existing missing-artwork fallback, outer tint and neutral match rows. Verify the affected checks and the [complete-day calendar appearance](quickstart.md#complete-day-calendar-qualification) on representative Home and sporting calendars.
 
+- [x] T248 [US3] In `apps/backend/src/main/java/com/blockout/backend/sporting/infrastructure/JpaConsultationStore.java`, apply current-match visibility directly to the selected match in both calendar queries. Reuse that predicate for the existing visible-match-ID Inbox selection. Run `ReadMatchCalendarIntegrationTest`, `MatchCalendarWebMvcTest` and `ReadInboxIntegrationTest` to verify complete-day paging, current visibility and the existing Inbox composition.
+
 **Checkpoint**: Calendar selection, ordering and retained refresh have actual local/database evidence. Native timezone/accessibility and cross-owner feed evidence remain separately attributable.
 
 ---

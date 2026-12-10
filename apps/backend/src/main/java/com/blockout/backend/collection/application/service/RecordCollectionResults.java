@@ -248,6 +248,7 @@ public class RecordCollectionResults {
    */
   static boolean isStructuralReason(URI reasonType) {
     return URI.create("urn:blockout:acquisition:structure").equals(reasonType)
-        || URI.create("urn:blockout:acquisition:context").equals(reasonType);
+        || URI.create("urn:blockout:acquisition:context").equals(reasonType)
+        || CollectionResult.FFVB_UNSUPPORTED_CALENDAR_FORMAT.equals(reasonType);
   }
 }
