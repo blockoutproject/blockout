@@ -95,7 +95,7 @@ An ordinary request is public and must not wait for account/Pro state. Signed-in
 
 Each request selects exactly one club, team or pool. A club includes its selected season. Category and IANA grouping zone are explicit. Admit the public selector using current F02 visibility, then select seven complete nonempty display days and their matches in one short read-only repeatable-read transaction. Hydrate the summaries of the selected matches. Use JPA/Hibernate projections with PostgreSQL time-zone functions where needed.
 
-In both the day selection and match retrieval, apply the shared current-match visibility predicate to the selected match root. This lets PostgreSQL evaluate visibility on the rows constrained by the calendar selectors and removes the duplicate match root from those statements. Inbox reads use the same predicate through the existing visible-match-ID subquery because their outer query selects inbox entries.
+Both calendar queries apply current match visibility directly to the selected match. Inbox reads use the same predicate through the existing subquery of visible match IDs.
 
 A definitive result enters Completed immediately. Otherwise use kickoff plus six elapsed hours, or the next day at 00:00 Europe/Paris for a date alone. Missing dates are hidden. Known instants group in the requested zone; date-only values retain their sporting date. Upcoming days ascend, Completed days descend; stable pool ordering, known times in the traversal direction, unknown times last, and UUID tie-breaks keep equal values deterministic.
 
