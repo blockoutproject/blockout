@@ -241,6 +241,13 @@ public interface CollectionStore {
   Optional<Source> source(
       UUID seasonId, CollectionProviderEnum provider, String organizerReference);
 
+  /** Finds an already launched exact binding whose discovery presentation is complete. */
+  Optional<UUID> settledSourceId(
+      UUID seasonId,
+      CollectionProviderEnum provider,
+      String organizerReference,
+      String acceptedUrl);
+
   /**
    * Locks the candidate after its season.
    *

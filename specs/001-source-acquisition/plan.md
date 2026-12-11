@@ -161,9 +161,14 @@ Each cycle-related write checks the current collector incarnation under a shared
 
 ### Admission timing
 
-Use the backend Micrometer timer `collection.admission.duration` for FR-023 and A49. The `guard_acquisition` phase starts before acquiring the current runtime fence. It includes the existing guard reads and admission checks and stops after the last check or on failure. Replay and source validation record only the guard phase. For new control cycles, `target_preparation` starts before cycle creation and covers target selection for ordinary cycles and periodic publication follow-ups, snapshot staging, writes and transaction completion, including flush and commit or rollback. Any further locks taken during target selection or writes contribute to target preparation. The guard duration is elapsed application time for that path. PostgreSQL lock waits contribute to this duration alongside reads and checks. The HTTP timer still measures the entire request.
+Use `collection.admission.duration` for FR-023 and A49. Record one sample per attempted phase with `family` (`unknown` when unavailable), `phase` and `outcome` (`success` or `failed`).
 
-The timer uses `phase`, `family` and `outcome` tags. Reuse the family value from the admission context when available, or record `unknown`. Each attempted phase records one sample with outcome `success` or `failed`. Target preparation records `success` when Spring confirms the commit and `failed` for any other completion status. Timing adds no query or flush. If recording fails, emit a safe diagnostic and preserve the admission outcome.
+- `guard_acquisition` measures the runtime fence, lock acquisition and admission checks. Replays and source validations attempt only this phase.
+- `target_preparation` measures the whole preparation from cycle creation through transaction completion. Spring's completion status determines its outcome.
+- `target_selection` measures freezing and staging the target list and reports whether that step completed.
+- `transaction_completion` starts as the admission service exits. It includes any remaining flush and the commit or rollback and shares the preparation outcome.
+
+Reuse the existing transaction and flush boundaries. If recording fails, emit a safe diagnostic and preserve the admission outcome.
 
 ### Publication read qualification
 
@@ -188,6 +193,8 @@ Each observed RUNNING UUID without a live worker uses the existing exact-cycle i
 Historical candidate validation reuses the admission protection, keyed to the source and candidate revision. That context identifies validation without a collection-mode value. Control passages use `periodic`, `manual` or `initial-import`. In a preparing season, ordinary periodic admission authorizes catalogue discovery, while calendar, standings and detail selection require an active season. Initial reconstruction admits its explicitly selected, verified references only while the season is PREPARING. Candidate validation can start for an unlocked candidate in an open season, and its result rechecks the unchanged revision and lifecycle.
 
 Periodic, manual and initial-import admissions for a seasonal control hold a shared lock on the canonical season. Use the same season guard for their sporting observations, evidence and terminal writes. The existing exclusive provider control row preserves exclusion for normal and fast cycles while FFVB and LNV progress independently. Season lifecycle, historical candidate validation and classification keep the season lock exclusive. Admission checks current eligibility under its season lock and refuses to open after closure. An already admitted control cycle may finish its selected work after closure under its current runtime, control, cycle and sporting guards.
+
+An exact repeat of a launched and locked source with its presentation already filled takes only the shared season lock and still checks for closure. A scalar binding lookup chooses the lock before the transaction acquires it. First observations, launch and presentation updates keep the exclusive season lock and read the binding under that lock.
 
 When needed, take the runtime fence before the season, then lock the provider control, the exact cycle, sporting roots in F02 order and finally any account rows. Seasonless evidence and terminal writes take the control before the cycle. Seasonless sporting observations use the runtime and exact-cycle guards before the sporting roots. No provider/network call holds these locks. New startup needs the runtime row only. Already accepted sporting facts and completed successes survive a restart; the new collector uses the next ordinary opportunity, never resumes checkpoints or replays a failed pipeline. Without heartbeat, the backend cannot immediately distinguish a crashed from an isolated collector; F13 availability signals and later registration provide the available evidence.
 
