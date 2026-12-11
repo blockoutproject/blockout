@@ -32,4 +32,4 @@
 ## Notes
 
 - Checked against the functional scope of Blockout #20. Checkmarks assess the written requirements.
-- A13-A15 cover preview order, image limits, whole-image framing, centered page indicators, and shared and per-image text with optional footer fields. A09 and A12 cover unavailable media and accessible use.
+- A13-A15 cover preview order, image limits, whole-image framing at a consistent display size, overlaid page indicators, and shared and per-image text with optional footer fields. A09 and A12 cover unavailable media and accessible use.
