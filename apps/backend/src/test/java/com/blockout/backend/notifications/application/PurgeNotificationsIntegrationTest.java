@@ -123,7 +123,9 @@ class PurgeNotificationsIntegrationTest {
               "UPDATE notification SET family=?,is_read=? WHERE id=?", family.name(), read, id);
           sql.update("UPDATE sporting_match SET present=? WHERE id=?", !hidden, id);
           sql.update(
-              "INSERT INTO match_announcement(match_id,live_processed,result_processed,post_result_processed,result_composition) VALUES (?,TRUE,TRUE,TRUE,'ENRICHED_RESULT')",
+              "INSERT INTO"
+                  + " match_announcement(match_id,live_processed,result_processed,post_result_processed,result_composition)"
+                  + " VALUES (?,TRUE,TRUE,TRUE,'ENRICHED_RESULT')",
               id);
         }
       }
@@ -138,7 +140,8 @@ class PurgeNotificationsIntegrationTest {
         .allSatisfy(created -> assertThat(created.toInstant()).isEqualTo(cutoff.plusNanos(1000)));
     assertThat(
             sql.queryForObject(
-                "SELECT COUNT(*) FROM match_announcement WHERE live_processed AND result_processed AND post_result_processed AND result_composition='ENRICHED_RESULT'",
+                "SELECT COUNT(*) FROM match_announcement WHERE live_processed AND result_processed"
+                    + " AND post_result_processed AND result_composition='ENRICHED_RESULT'",
                 Long.class))
         .isEqualTo(12);
     assertThat(sql.queryForObject("SELECT COUNT(*) FROM account", Long.class)).isEqualTo(2);
@@ -229,12 +232,7 @@ class PurgeNotificationsIntegrationTest {
                 PostgresTestDatabase.awaitBlocked(sql, purgePid);
                 store.create(
                     new AllocateAnnouncements.Entry(
-                        newMatch,
-                        ACCOUNT,
-                        newMatch,
-                        NotificationFamily.PLAIN_RESULT,
-                        com.blockout.backend.notifications.domain.NotificationVariant.FIRST,
-                        NOW));
+                        newMatch, ACCOUNT, newMatch, NotificationFamily.PLAIN_RESULT, NOW));
                 return pending;
               });
 
@@ -338,9 +336,12 @@ class PurgeNotificationsIntegrationTest {
         Statement statement = connection.createStatement()) {
       if (enabled) {
         statement.execute(
-            "CREATE FUNCTION notification_purge_commit_failure() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic-private-notification-content'; END $$");
+            "CREATE FUNCTION notification_purge_commit_failure() RETURNS TRIGGER LANGUAGE plpgsql"
+                + " AS $$ BEGIN RAISE EXCEPTION 'synthetic-private-notification-content'; END $$");
         statement.execute(
-            "CREATE CONSTRAINT TRIGGER notification_purge_commit_failure AFTER DELETE ON notification DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION notification_purge_commit_failure()");
+            "CREATE CONSTRAINT TRIGGER notification_purge_commit_failure AFTER DELETE ON"
+                + " notification DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION"
+                + " notification_purge_commit_failure()");
       } else {
         statement.execute("DROP TRIGGER notification_purge_commit_failure ON notification");
         statement.execute("DROP FUNCTION notification_purge_commit_failure()");

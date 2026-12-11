@@ -95,7 +95,8 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
                   mapper.toFacts(new MatchFactsInternalRequest()._localDate(null))));
       case "division" -> {
         sql.update(
-            "INSERT INTO account_permission(account_id,permission) VALUES (?,'division-lifecycle.manage')",
+            "INSERT INTO account_permission(account_id,permission) VALUES"
+                + " (?,'division-lifecycle.manage')",
             AUTHOR);
         divisions.setActive(AUTHOR, SportingIngestionFixture.DIVISION, false);
       }
@@ -160,7 +161,8 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
     for (int number = 4; number <= 11; number++) {
       UUID reporter = UUID.fromString("00000000-0000-4000-8000-%012d".formatted(number));
       sql.update(
-          "INSERT INTO account(id,issuer,subject,username,email) VALUES (?, 'https://identity.example.invalid/', ?, ?, 'synthetic@example.invalid')",
+          "INSERT INTO account(id,issuer,subject,username,email) VALUES (?,"
+              + " 'https://identity.example.invalid/', ?, ?, 'synthetic@example.invalid')",
           reporter,
           reporter.toString(),
           "reporter" + number);
@@ -178,7 +180,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
     // Then
     assertThat(hidden.publicLink()).isFalse();
     String inboxTitle = transport.toDto(hidden).getTitle();
-    assertThat(inboxTitle).isEqualTo("Le lien n’est plus disponible.");
+    assertThat(inboxTitle).isEmpty();
     assertThat(sporting.match(matchId).stream()).isNull();
     assertThat(contributions.state(matchId).reportHoldVersionId()).isEqualTo(active.version().id());
     assertThat(hidden).usingRecursiveComparison().ignoringFields("publicLink").isEqualTo(original);
@@ -188,7 +190,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
                 messages ->
                     messages.size() == 1
                         && messages.getFirst().text().body().contains("3-1")
-                        && messages.getFirst().text().body().endsWith(inboxTitle)
+                        && messages.getFirst().text().body().endsWith("Rediffusion disponible.")
                         && !messages.getFirst().text().body().contains("https://")));
 
     // When
@@ -230,7 +232,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
 
   @Test
   @DisplayName(
-      "Result corrections and sporting reappearance preserve identity, read, editorial choice and age")
+      "Result corrections and sporting reappearance preserve identity, read, family and age")
   void retainsOriginalAllocation() {
     // Given
     follow(FOLLOWER);
@@ -279,11 +281,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
             org.mockito.ArgumentMatchers.argThat(
                 messages ->
                     messages.size() == 1
-                        && messages
-                            .getFirst()
-                            .text()
-                            .body()
-                            .endsWith(". Le score final est de 1-3.")));
+                        && messages.getFirst().text().body().endsWith(". Score final : 1-3.")));
   }
 
   @Test
@@ -356,7 +354,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
 
   private AllocateAnnouncements.Entry allocation(Entry entry) {
     return new AllocateAnnouncements.Entry(
-        entry.id(), FOLLOWER, matchId, entry.family(), entry.variant(), entry.createdAt());
+        entry.id(), FOLLOWER, matchId, entry.family(), entry.createdAt());
   }
 
   /**
@@ -366,7 +364,9 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
    */
   private Target subscription() {
     sql.update(
-        "INSERT INTO push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision) VALUES (?,?,?,?,?,0)",
+        "INSERT INTO"
+            + " push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision)"
+            + " VALUES (?,?,?,?,?,0)",
         SUBSCRIPTION,
         SUBSCRIPTION,
         SUBSCRIPTION,

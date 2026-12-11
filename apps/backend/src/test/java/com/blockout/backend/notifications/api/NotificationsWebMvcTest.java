@@ -28,7 +28,6 @@ import com.blockout.backend.notifications.application.MarkNotificationRead;
 import com.blockout.backend.notifications.application.NotificationNotFoundException;
 import com.blockout.backend.notifications.application.ReadInbox;
 import com.blockout.backend.notifications.domain.NotificationFamily;
-import com.blockout.backend.notifications.domain.NotificationVariant;
 import com.blockout.backend.shared.http.ApiExceptionHandler;
 import com.blockout.backend.sporting.application.ConsultationViews;
 import com.blockout.backend.sporting.application.model.SportingViews.SeasonView;
@@ -140,8 +139,7 @@ class NotificationsWebMvcTest {
         .andExpect(jsonPath("$.read").value(false))
         .andExpect(jsonPath("$.match.id").value(ID.toString()))
         .andExpect(jsonPath("$.division.name").value("Division"))
-        .andExpect(
-            jsonPath("$.title").value("Résultat non confirmé. Le lien n’est plus disponible."));
+        .andExpect(jsonPath("$.title").value(""));
     verifyNoInteractions(marks);
 
     // When
@@ -378,7 +376,6 @@ class NotificationsWebMvcTest {
         ID,
         Instant.parse("2026-10-24T12:00:00.123456Z"),
         NotificationFamily.ENRICHED_RESULT,
-        NotificationVariant.FIRST,
         read,
         match,
         false);

@@ -14,6 +14,7 @@ import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.notifications.domain.NotificationMessage;
 import com.blockout.backend.shared.mapping.TemporalMapping;
 import com.blockout.backend.sporting.api.ConsultationApiMapper;
+import com.blockout.backend.sporting.application.ConsultationViews.Result;
 import java.util.UUID;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -81,10 +82,15 @@ public interface NotificationApiMapper {
    * Maps the event text to the inbox card's title field.
    *
    * @param entry current authorized sporting facts with fixed family
-   * @return factual French card text including corrected/absent result or link
+   * @return current special score notation and applicable video text
    */
   @Named("inboxText")
   default String inboxText(Entry entry) {
-    return NotificationMessage.inboxText(entry.family(), entry.editorialFacts());
+    Result result = entry.match().result();
+    return NotificationMessage.inboxText(
+        entry.family(),
+        Result.isFinal(result),
+        entry.publicLink(),
+        result == null ? null : result.specialLabel());
   }
 }

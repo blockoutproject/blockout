@@ -15,18 +15,18 @@ The shared match lock protects composition and transitions. Hiding does not dele
 
 ## Personal notification
 
-| Field                  | Meaning and constraints                                                                                                                                             |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                   | UUID, immutable personal entry identity.                                                                                                                            |
-| `accountId`, `matchId` | Existing owner identities; account erasure deletes the entry.                                                                                                       |
-| `family`               | Plain result, enriched result, live link or post-result link; fixed at creation.                                                                                    |
-| `variant`              | Stable selection among the family's French push title options. Unknown sporting values use appropriate fallback wording without changing family or inventing facts. |
-| `createdAt`            | Non-null UTC instant of original creation, never reset by reading, correction, visibility or delivery.                                                              |
-| `read`                 | Non-null false initially; only transition is false → true. Repeated true is a no-op.                                                                                |
+| Field                  | Meaning and constraints                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                   | UUID, immutable personal entry identity.                                                                                              |
+| `accountId`, `matchId` | Existing owner identities; account erasure deletes the entry.                                                                         |
+| `family`               | Plain result, enriched result, live link or post-result link; fixed at creation.                                                      |
+| `variant`              | Compatibility column. The persistence adapter writes `FIRST` for new entries. Existing values remain valid and do not select wording. |
+| `createdAt`            | Non-null UTC instant of original creation, never reset by reading, correction, visibility or delivery.                                |
+| `read`                 | Non-null false initially; only transition is false → true. Repeated true is a no-op.                                                  |
 
 Unique `(accountId, matchId, family)` supplements consumed match facts. The latter also prevent contradictory plain/enriched result creation and survive personal purge. Index owner/date/UUID for keyset reads and creation time for daily expiry. The initial schema contains no owner/read aggregate index, unread aggregate, earliest-expiry field or synchronized count column. Current keys/indexes are defined directly under [F13’s predeployment baseline](../003-shared-quality/plan.md#runtime-data-and-consistency) and qualified on fresh PostgreSQL.
 
-Current match/pool/team/division/result presentation comes from owner-controlled read projections. No serialized sporting DTO, source document, video URL history, duplicated score or separately synchronized rendered text is stored here. Public viewability is a database predicate before paging. Required internal creation occurs in the sporting transaction; projections of corrections need no per-entry content rewrite.
+Current match/pool/team/division/result presentation comes from owner-controlled read projections. No serialized sporting DTO, source document, video URL history, duplicated score or separately synchronized rendered text is stored here. Public viewability is a database predicate before paging. Required internal creation occurs in the sporting transaction. The fixed family chooses the push template, and current inbox projection needs no per-entry content rewrite.
 
 Server reads/sends exclude entries from 29 days; daily physical deletion includes hidden/read rows, normally removing them before 30. F05 erasure is immediate and supersedes retention. No permanent per-recipient delivery/announcement history remains after purge. Physical retention applies the fixed inclusive `createdAt` cutoff in one transaction, without selected-ID batches, partial-progress records or a per-entry archive. A definite refusal rolls back the pass; an uncertain commit may have applied the whole pass and provides no confirmed deletion count. The next ordinary pass/manual operation safely re-evaluates due rows while logical expiry remains strict. Completed diagnostics describe only confirmed deletion.
 

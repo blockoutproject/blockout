@@ -28,7 +28,7 @@ NotificationResponse:
       description: Confirmed read state; once true it never returns to false.
     title:
       type: string
-      description: Current French inbox sentence. Empty when the teams and score supply all the information on the card.
+      description: Official special score and current French video text for the inbox card, empty when neither applies.
     match:
       $ref: ../consultation/schemas.yaml#/MatchSummaryResponse
     division:

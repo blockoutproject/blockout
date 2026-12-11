@@ -15,7 +15,6 @@ import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement.Transition;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Registration;
 import com.blockout.backend.notifications.domain.NotificationFamily;
-import com.blockout.backend.notifications.domain.NotificationVariant;
 import com.blockout.backend.notifications.infrastructure.NotificationEntity;
 import com.blockout.backend.sporting.application.model.MatchObservation.Result;
 import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
@@ -108,7 +107,9 @@ class AnnouncementTransactionIntegrationTest {
           "TRUNCATE sporting_season, sporting_division, sporting_club, account CASCADE");
     }
     sql.update(
-        "INSERT INTO account(id,issuer,subject,username,email) VALUES (?, 'https://identity.example.invalid/', 'one', 'first', 'one@example.invalid'), (?, 'https://identity.example.invalid/', 'two', 'second', 'two@example.invalid')",
+        "INSERT INTO account(id,issuer,subject,username,email) VALUES (?,"
+            + " 'https://identity.example.invalid/', 'one', 'first', 'one@example.invalid'), (?,"
+            + " 'https://identity.example.invalid/', 'two', 'second', 'two@example.invalid')",
         ACCOUNT,
         OTHER);
     sql.update(
@@ -117,21 +118,27 @@ class AnnouncementTransactionIntegrationTest {
         "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Synthetic',TRUE,'#112233')",
         DIVISION);
     sql.update(
-        "INSERT INTO sporting_club(id,provider,reference,source_name) VALUES (?,'FFVB','000042','Synthetic club')",
+        "INSERT INTO sporting_club(id,provider,reference,source_name) VALUES"
+            + " (?,'FFVB','000042','Synthetic club')",
         CLUB);
     sql.update(
-        "INSERT INTO sporting_pack(id,season_id,provider,organizer_reference,reference) VALUES (?,?,'FFVB','synthetic','pack')",
+        "INSERT INTO sporting_pack(id,season_id,provider,organizer_reference,reference) VALUES"
+            + " (?,?,'FFVB','synthetic','pack')",
         PACK,
         SEASON);
     sql.update(
-        "INSERT INTO sporting_pool(id,season_id,pack_id,provider,organizer_reference,competition_reference,reference,source_name,division_id,format,gender) VALUES (?,?,?,'FFVB','synthetic','competition','pool','Pool',?,'_6X6','MIXED')",
+        "INSERT INTO"
+            + " sporting_pool(id,season_id,pack_id,provider,organizer_reference,competition_reference,reference,source_name,division_id,format,gender)"
+            + " VALUES (?,?,?,'FFVB','synthetic','competition','pool','Pool',?,'_6X6','MIXED')",
         POOL,
         SEASON,
         PACK,
         DIVISION);
     for (UUID team : List.of(HOME, AWAY)) {
       sql.update(
-          "INSERT INTO sporting_team(id,season_id,provider,organizer_reference,competition_reference,club_id,source_name,comparison_name,division_id,format,gender) VALUES (?,?,'FFVB','synthetic','competition',?,'Team',?,?,'_6X6','MIXED')",
+          "INSERT INTO"
+              + " sporting_team(id,season_id,provider,organizer_reference,competition_reference,club_id,source_name,comparison_name,division_id,format,gender)"
+              + " VALUES (?,?,'FFVB','synthetic','competition',?,'Team',?,?,'_6X6','MIXED')",
           team,
           SEASON,
           CLUB,
@@ -139,7 +146,8 @@ class AnnouncementTransactionIntegrationTest {
           DIVISION);
     }
     sql.update(
-        "INSERT INTO sporting_participation(id,team_id,pool_id,current) VALUES (?,?,?,TRUE),(?,?,?,TRUE)",
+        "INSERT INTO sporting_participation(id,team_id,pool_id,current) VALUES"
+            + " (?,?,?,TRUE),(?,?,?,TRUE)",
         UUID.fromString("00000000-0000-4000-8000-000000000020"),
         HOME,
         POOL,
@@ -148,7 +156,8 @@ class AnnouncementTransactionIntegrationTest {
         POOL);
     for (UUID match : List.of(MATCH, SECOND)) {
       sql.update(
-          "INSERT INTO sporting_match(id,pool_id,reference,home_team_id,away_team_id,local_date) VALUES (?,?,?,?,?,?)",
+          "INSERT INTO sporting_match(id,pool_id,reference,home_team_id,away_team_id,local_date)"
+              + " VALUES (?,?,?,?,?,?)",
           match,
           POOL,
           match.toString(),
@@ -212,7 +221,8 @@ class AnnouncementTransactionIntegrationTest {
             status -> {
               roots(MATCH);
               sql.update(
-                  "UPDATE sporting_match SET home_sets=3, away_sets=1, result_state='FINAL' WHERE id=?",
+                  "UPDATE sporting_match SET home_sets=3, away_sets=1, result_state='FINAL' WHERE"
+                      + " id=?",
                   MATCH);
               handoff.submit(processor.process(transition(MATCH)));
             });
@@ -250,7 +260,8 @@ class AnnouncementTransactionIntegrationTest {
                     status -> {
                       roots(MATCH);
                       sql.update(
-                          "UPDATE sporting_match SET home_sets=3, away_sets=1, result_state='FINAL' WHERE id=?",
+                          "UPDATE sporting_match SET home_sets=3, away_sets=1, result_state='FINAL'"
+                              + " WHERE id=?",
                           MATCH);
                       processor.process(transition(MATCH));
                       // A distinct UUID still violates the required owner/match/family invariant.
@@ -260,7 +271,6 @@ class AnnouncementTransactionIntegrationTest {
                               ACCOUNT,
                               MATCH,
                               NotificationFamily.PLAIN_RESULT,
-                              NotificationVariant.FIRST,
                               ORIGIN));
                     }))
         .isInstanceOf(DataIntegrityViolationException.class);
@@ -287,7 +297,8 @@ class AnnouncementTransactionIntegrationTest {
                     status -> {
                       roots(MATCH);
                       sql.update(
-                          "UPDATE sporting_match SET home_sets=3, away_sets=1, result_state='FINAL' WHERE id=?",
+                          "UPDATE sporting_match SET home_sets=3, away_sets=1, result_state='FINAL'"
+                              + " WHERE id=?",
                           MATCH);
                       processor.process(transition(MATCH));
                       TransactionSynchronizationManager.registerSynchronization(
@@ -336,7 +347,8 @@ class AnnouncementTransactionIntegrationTest {
                     status -> {
                       roots(MATCH);
                       sql.update(
-                          "UPDATE sporting_match SET home_sets=3, away_sets=1, result_state='FINAL' WHERE id=?",
+                          "UPDATE sporting_match SET home_sets=3, away_sets=1, result_state='FINAL'"
+                              + " WHERE id=?",
                           MATCH);
                       processor.process(transition(MATCH));
                     }))
@@ -476,7 +488,8 @@ class AnnouncementTransactionIntegrationTest {
   @ParameterizedTest(name = "First discovery: {0}")
   @ValueSource(booleans = {false, true})
   @DisplayName(
-      "Silent final discovery or reconstruction with a link preserves the later-publication allowance")
+      "Silent final discovery or reconstruction with a link preserves the later-publication"
+          + " allowance")
   void preservesUnusedPostResultCategory(boolean discovery) {
     // Given
     TransactionTemplate transaction = new TransactionTemplate(transactions);
@@ -565,7 +578,8 @@ class AnnouncementTransactionIntegrationTest {
           processor.process(transition(MATCH));
         });
     String insert =
-        "INSERT INTO notification(id,account_id,match_id,family,variant,created_at,is_read) VALUES (?,?,?,'PLAIN_RESULT','FIRST',?,FALSE)";
+        "INSERT INTO notification(id,account_id,match_id,family,variant,created_at,is_read) VALUES"
+            + " (?,?,?,'PLAIN_RESULT','FIRST',?,FALSE)";
     UUID duplicateAllocation = UUID.fromString("00000000-0000-4000-8000-000000002857");
     UUID undatedAllocation = UUID.fromString("00000000-0000-4000-8000-000000002858");
     UUID unownedAllocation = UUID.fromString("00000000-0000-4000-8000-000000002859");
@@ -614,7 +628,9 @@ class AnnouncementTransactionIntegrationTest {
    */
   private void publishLink() {
     sql.update(
-        "INSERT INTO contribution_version(id,match_id,address,platform,state,created_at,quota_participating) VALUES (?,?,'https://youtube.com/watch?v=demo','YOUTUBE','ACTIVE',?,FALSE)",
+        "INSERT INTO"
+            + " contribution_version(id,match_id,address,platform,state,created_at,quota_participating)"
+            + " VALUES (?,?,'https://youtube.com/watch?v=demo','YOUTUBE','ACTIVE',?,FALSE)",
         LINK,
         MATCH,
         Timestamp.from(ORIGIN));

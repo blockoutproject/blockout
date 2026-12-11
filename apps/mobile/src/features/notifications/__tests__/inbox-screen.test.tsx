@@ -659,7 +659,7 @@ it("uses local read recovery after a cached empty inbox fails and restores accep
   // Then
   expect(
     await screen.findByRole("link", {
-      name: /^Résultat particulier.*non lue$/,
+      name: /^F\/P.*non lue$/,
     }),
   ).toBeOnTheScreen();
   expect(
@@ -753,7 +753,9 @@ it("keeps accepted notification links while one appended page is pending and rev
   const second = {
     ...row,
     id: "00000000-0000-4000-8000-000000000240",
-    title: "Un lien de démonstration est disponible",
+    family: "post-result-link" as const,
+    title: "Rediffusion disponible.",
+    match: { ...row.match, result: undefined },
   };
   mockFetch.mockImplementation((url: string, init: RequestInit) => {
     const target = new URL(url);
@@ -766,7 +768,7 @@ it("keeps accepted notification links while one appended page is pending and rev
   });
   await showInbox();
   const first = await screen.findByRole("link", {
-    name: /^Résultat particulier.*non lue$/,
+    name: /^F\/P.*non lue$/,
   });
 
   // When
@@ -797,7 +799,7 @@ it("keeps accepted notification links while one appended page is pending and rev
 
   // Then
   expect(
-    await screen.findByRole("link", { name: /^Un lien de démonstration/ }),
+    await screen.findByRole("link", { name: /^Rediffusion disponible\./ }),
   ).toBeOnTheScreen();
   expect(first).toBeOnTheScreen();
   expect(screen.queryByRole("progressbar")).not.toBeOnTheScreen();
@@ -831,7 +833,9 @@ it("loads only the focused inbox and retains rows while its local footer retries
   const second = {
     ...row,
     id: "00000000-0000-4000-8000-000000000239",
-    title: "Un lien a été partagé pour suivre le match",
+    family: "live-link" as const,
+    title: "Live disponible.",
+    match: { ...row.match, result: undefined },
   };
   let failNext = true;
   mockFetch.mockImplementation((url: string, init: RequestInit) => {
@@ -856,7 +860,7 @@ it("loads only the focused inbox and retains rows while its local footer retries
   const view = await showInbox();
   const user = userEvent.setup();
   const first = await screen.findByRole("link", {
-    name: /^Résultat particulier.*non lue$/,
+    name: /^F\/P.*non lue$/,
   });
 
   // When: only the focused list consumes a native end-of-list event.
@@ -887,7 +891,7 @@ it("loads only the focused inbox and retains rows while its local footer retries
     ),
   ).toHaveLength(1);
   expect(
-    screen.getByRole("link", { name: /^Résultat particulier.*non lue$/ }),
+    screen.getByRole("link", { name: /^F\/P.*non lue$/ }),
   ).toBeOnTheScreen();
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(screen.getByText("Une erreur est survenue.")).toBeOnTheScreen();
@@ -909,10 +913,10 @@ it("loads only the focused inbox and retains rows while its local footer retries
 
   // Then
   expect(
-    await screen.findByRole("link", { name: /^Un lien.*non lue$/ }),
+    await screen.findByRole("link", { name: /^Live disponible\..*non lue$/ }),
   ).toBeOnTheScreen();
   await fireEvent(
-    screen.getByRole("link", { name: /^Un lien.*non lue$/ }),
+    screen.getByRole("link", { name: /^Live disponible\..*non lue$/ }),
     "endReached",
   );
   expect(

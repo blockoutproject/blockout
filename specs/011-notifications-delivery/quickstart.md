@@ -14,16 +14,9 @@ Use controlled provider responses in local tests. On a compatible native client,
 
 ## Sporting copy
 
-Use the existing message, inbox API and push delivery tests to check the 12 push title variants, the factual body and the compact card sentence. Include one or both team names missing, a missing score, an official special result, a withdrawn result, a withdrawn link, and a pre-result link entry refreshed after the result. Check that long names are passed through to the push and that the card sentence avoids repeating teams or numeric totals.
+Use the existing message, inbox API and push delivery tests to check the [four fixed messages](spec.md#sporting-notification-wording) and the official special score `F/P`. Verify that missing team names or the required official score skip only the affected push, with a preparation warning identifying the family and reason. Verify that link withdrawal, a corrected start or final result preserves the previously selected push family if the other delivery requirements hold. Refresh the inbox to verify that withdrawn video wording disappears and a final result removes the live wording.
 
-Use these representative messages on iOS and Android with compatible native clients and fictional matches.
-
-| Event                  | Push title                     | Push body                                                                      | Inbox                               |
-| ---------------------- | ------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------- |
-| Result                 | Résultat du match              | Nantes - Tours. Le score final est de 3-1.                                     | Teams and score                     |
-| Result with a link     | Résultat et lien du match      | Nantes - Tours. Le score final est de 3-1. Lien partagé sur la fiche du match. | Lien partagé sur la fiche du match. |
-| Link before the result | Lien pour suivre le match      | Nantes - Tours. Lien partagé sur la fiche du match.                            | Lien partagé pour suivre le match.  |
-| Link after the result  | Lien partagé après le résultat | Nantes - Tours. Lien partagé sur la fiche du match.                            | Lien ajouté après le résultat.      |
+Use the four examples from the wording table on iOS and Android with compatible native clients and fictional matches. Also check `Score final : F/P.` in the push and `F/P` on the card.
 
 Observe all four families in the Notifications tab and the collapsed and expanded system views. Repeat with two long team names and enlarged text. Check that the collapsed title identifies the event, the expanded view identifies the match and its status, and the card shows only the additional facts. Record the platform, client build, accessibility setting and observed results. Distinguish a controlled system presentation from actual physical receipt through the push provider.
 

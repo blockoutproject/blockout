@@ -1,7 +1,6 @@
 package com.blockout.backend.notifications.application;
 
 import com.blockout.backend.notifications.domain.NotificationFamily;
-import com.blockout.backend.notifications.domain.NotificationVariant;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,9 +18,9 @@ public class AllocateAnnouncements {
   private final NotificationStore store;
 
   /**
-   * Creates one immutable unread entry per selected original account with a stable editorial
-   * variant. The producer has already consumed its allowance and holds the necessary sporting and
-   * producer account locks. Selected-account integrity uses the existing Inbox foreign keys.
+   * Creates one immutable unread entry per selected original account. The producer has already
+   * consumed its allowance and holds the necessary sporting and producer account locks.
+   * Selected-account integrity uses the existing Inbox foreign keys.
    *
    * @param matchId locked original match
    * @param family accepted announcement family
@@ -35,7 +34,7 @@ public class AllocateAnnouncements {
     List<Entry> created = new ArrayList<>();
     for (UUID recipient : recipients) {
       UUID id = UUID.randomUUID();
-      Entry entry = new Entry(id, recipient, matchId, family, NotificationVariant.choose(id), now);
+      Entry entry = new Entry(id, recipient, matchId, family, now);
       store.create(entry);
       created.add(entry);
     }
@@ -50,14 +49,8 @@ public class AllocateAnnouncements {
    * @param accountId selected original owner
    * @param matchId locked original match
    * @param family fixed family
-   * @param variant fixed editorial choice
    * @param createdAt original processing instant in UTC
    */
   public record Entry(
-      UUID id,
-      UUID accountId,
-      UUID matchId,
-      NotificationFamily family,
-      NotificationVariant variant,
-      Instant createdAt) {}
+      UUID id, UUID accountId, UUID matchId, NotificationFamily family, Instant createdAt) {}
 }

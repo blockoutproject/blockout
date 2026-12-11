@@ -195,7 +195,8 @@ class ReadInboxIntegrationTest {
       case "team-division" -> {
         UUID inactive = UUID.fromString("00000000-0000-4000-8000-000000000019");
         sql.update(
-            "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Inactive team division',FALSE,'#112233')",
+            "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Inactive team"
+                + " division',FALSE,'#112233')",
             inactive);
         sql.update("UPDATE sporting_team SET division_id=? WHERE id=?", inactive, HOME);
       }
@@ -216,12 +217,15 @@ class ReadInboxIntegrationTest {
   void projectsCurrentOwners() {
     // Given
     UUID id = entry(sql, 1, ACCOUNT, NOW.minusSeconds(60));
+    sql.update("UPDATE notification SET variant='THIRD' WHERE id=?", id);
     sql.update(
         "UPDATE sporting_team SET manual_name='Équipe corrigée',manual_short_name='EC' WHERE id=?",
         HOME);
     UUID link = UUID.fromString("20000000-0000-4000-8000-000000000001");
     sql.update(
-        "INSERT INTO contribution_version(id,match_id,address,platform,state,created_at,quota_participating) VALUES (?,?,'https://youtube.com/watch?v=demo','YOUTUBE','ACTIVE',?,FALSE)",
+        "INSERT INTO"
+            + " contribution_version(id,match_id,address,platform,state,created_at,quota_participating)"
+            + " VALUES (?,?,'https://youtube.com/watch?v=demo','YOUTUBE','ACTIVE',?,FALSE)",
         link,
         id,
         Timestamp.from(NOW));
@@ -242,7 +246,8 @@ class ReadInboxIntegrationTest {
     assertThat(corrected.id()).isEqualTo(available.id());
     assertThat(corrected.createdAt()).isEqualTo(available.createdAt());
     assertThat(corrected.family()).isEqualTo(available.family());
-    assertThat(corrected.variant()).isEqualTo(available.variant());
+    assertThat(sql.queryForObject("SELECT variant FROM notification WHERE id=?", String.class, id))
+        .isEqualTo("THIRD");
   }
 
   @Test

@@ -49,7 +49,6 @@ public class MarkNotificationRead {
         current.id(),
         current.createdAt(),
         current.family(),
-        current.variant(),
         true,
         current.match(),
         current.publicLink());

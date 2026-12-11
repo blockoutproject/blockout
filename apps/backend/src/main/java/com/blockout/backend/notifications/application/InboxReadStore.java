@@ -2,7 +2,6 @@ package com.blockout.backend.notifications.application;
 
 import com.blockout.backend.notifications.application.InboxViews.Continuation;
 import com.blockout.backend.notifications.domain.NotificationFamily;
-import com.blockout.backend.notifications.domain.NotificationVariant;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -49,16 +48,10 @@ public interface InboxReadStore {
    * @param matchId retained sporting identity
    * @param createdAt original ordering and retention origin
    * @param family fixed announcement composition
-   * @param variant stable editorial choice
    * @param read persisted monotone read state
    */
   record Snapshot(
-      UUID id,
-      UUID matchId,
-      Instant createdAt,
-      NotificationFamily family,
-      NotificationVariant variant,
-      boolean read) {}
+      UUID id, UUID matchId, Instant createdAt, NotificationFamily family, boolean read) {}
 
   /**
    * Bounded database selection before application-owned current presentation hydration.
