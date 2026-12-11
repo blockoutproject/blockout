@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="announcements-initial" author="blockout">
+    <createTable tableName="announcement_slot">
+      <column name="format" type="VARCHAR(16)"><constraints primaryKey="true" primaryKeyName="pk_announcement_slot" nullable="false"/></column>
+      <column name="revision" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+      <column name="publication_id" type="UUID"/>
+      <column name="ends_at" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="card_text_mode" type="VARCHAR(16)"/>
+      <column name="card_title" type="TEXT"/>
+      <column name="card_secondary_text" type="TEXT"/>
+      <column name="action_label" type="TEXT"/>
+      <column name="action_kind" type="VARCHAR(16)"/>
+      <column name="action_resource_id" type="UUID"/>
+      <column name="action_url" type="TEXT"/>
+      <column name="footer_color" type="VARCHAR(7)"/>
+      <column name="action_color" type="VARCHAR(7)"/>
+      <column name="banner_text" type="TEXT"/>
+      <column name="banner_tone" type="VARCHAR(16)"/>
+    </createTable>
+    <addUniqueConstraint tableName="announcement_slot" columnNames="publication_id" constraintName="uk_announcement_slot_publication"/>
+    <sql>
+      ALTER TABLE announcement_slot ADD CONSTRAINT ck_announcement_slot_format CHECK (format IN ('CARD', 'BANNER'));
+      ALTER TABLE announcement_slot ADD CONSTRAINT ck_announcement_slot_content CHECK (
+        (publication_id IS NULL AND ends_at IS NULL AND card_text_mode IS NULL AND banner_text IS NULL AND banner_tone IS NULL)
+        OR (publication_id IS NOT NULL AND (
+          (format = 'CARD' AND card_text_mode IS NOT NULL AND banner_text IS NULL AND banner_tone IS NULL)
+          OR (format = 'BANNER' AND card_text_mode IS NULL AND banner_text IS NOT NULL AND banner_tone IS NOT NULL))));
+    </sql>
+
+    <createTable tableName="announcement_card_page">
+      <column name="slot_format" type="VARCHAR(16)"><constraints nullable="false"/></column>
+      <column name="position" type="INT"><constraints nullable="false"/></column>
+      <column name="object_key" type="TEXT"><constraints nullable="false"/></column>
+      <column name="media_type" type="VARCHAR(32)"><constraints nullable="false"/></column>
+      <column name="width" type="INT"><constraints nullable="false"/></column>
+      <column name="height" type="INT"><constraints nullable="false"/></column>
+      <column name="alt_text" type="TEXT"><constraints nullable="false"/></column>
+      <column name="title" type="TEXT"/>
+      <column name="secondary_text" type="TEXT"/>
+    </createTable>
+    <addPrimaryKey tableName="announcement_card_page" columnNames="slot_format,position" constraintName="pk_announcement_card_page"/>
+    <addForeignKeyConstraint baseTableName="announcement_card_page" baseColumnNames="slot_format"
+                             referencedTableName="announcement_slot" referencedColumnNames="format"
+                             constraintName="fk_announcement_card_page_slot"/>
+    <sql>
+      ALTER TABLE announcement_card_page ADD CONSTRAINT ck_announcement_card_page_slot CHECK (slot_format = 'CARD');
+      ALTER TABLE announcement_card_page ADD CONSTRAINT ck_announcement_card_page_position CHECK (position BETWEEN 1 AND 7);
+      ALTER TABLE announcement_card_page ADD CONSTRAINT ck_announcement_card_page_media CHECK (width &gt; 0 AND height &gt; 0 AND media_type IN ('image/jpeg', 'image/png'));
+    </sql>
+
+    <insert tableName="announcement_slot"><column name="format" value="CARD"/></insert>
+    <insert tableName="announcement_slot"><column name="format" value="BANNER"/></insert>
+  </changeSet>
+</databaseChangeLog>

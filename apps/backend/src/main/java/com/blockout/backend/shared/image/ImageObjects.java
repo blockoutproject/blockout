@@ -22,7 +22,8 @@ public class ImageObjects {
     PROFILES("profiles"),
     CLUBS("clubs"),
     TEAMS("teams"),
-    DIVISIONS("divisions");
+    DIVISIONS("divisions"),
+    ANNOUNCEMENTS("announcements");
 
     private final String segment;
 

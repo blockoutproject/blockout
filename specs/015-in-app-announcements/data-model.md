@@ -2,7 +2,7 @@
 
 ## Publication slots
 
-PostgreSQL owns two fixed rows keyed by format, card and banner. A slot has an internal JPA version and either no publication or a complete publication snapshot with a UUID and an optional UTC end instant. Store the two formats as typed content. Card page rows belong to the current publication UUID and are read in their one-based order.
+PostgreSQL owns two fixed rows keyed by format, card and banner. A slot has an internal JPA version and either no publication or a complete publication snapshot with a UUID and an optional UTC end instant. Store the two formats as typed content. The card slot owns its current page collection, keyed by one-based position. Media references use the current publication UUID and position.
 
 | Entity / fields                                                                | Content and constraints                                                                                                                                                |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,7 +24,7 @@ The card's text setting selects both optional text fields together. A missing pe
 
 Initialize the slots empty in an additive Liquibase changeset. Each command changes one slot, its content and its pages in the same versioned transaction. The ordinary read returns a consistent snapshot of both slots and the ordered card pages.
 
-Validate file count, actual JPEG/PNG content, the existing Support decoded-image budget, 5 MiB per file and 25 MiB combined before publication. Validate each image in turn using the shared decoder and keep the original bytes in the existing private S3 bucket. Use fresh keys and reuse [F13 image cleanup](../003-shared-quality/plan.md#application-image-storage) for commit, rollback and unknown outcomes.
+Validate file count, actual JPEG/PNG content, the shared decoded-image budget, 5 MiB per file and 25 MiB combined before publication. Validate each image in turn using the shared decoder and keep the original bytes in the existing private S3 bucket. Use fresh keys and reuse [F13 image cleanup](../003-shared-quality/plan.md#application-image-storage) for commit, rollback and unknown outcomes.
 
 ## Draft and presentation
 

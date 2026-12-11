@@ -78,7 +78,8 @@ class PermissionPersistenceIntegrationTest {
     "sporting-classification.manage, MANAGE_SPORTING_CLASSIFICATION",
     "division-lifecycle.manage, MANAGE_DIVISION_LIFECYCLE",
     "collection.manage, MANAGE_COLLECTION",
-    "stream-links.moderate, MODERATE_STREAM_LINKS"
+    "stream-links.moderate, MODERATE_STREAM_LINKS",
+    "announcements.manage, MANAGE_ANNOUNCEMENTS"
   })
   @DisplayName("Reads each assigned action only for its original account")
   void readsCurrentAssignments(String action, Permission expected) {

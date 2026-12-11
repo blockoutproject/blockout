@@ -40,6 +40,7 @@ public interface AccountApiMapper {
             permissions.contains(Permission.MANAGE_SPORTING_CLASSIFICATION))
         .manageDivisionLifecycle(permissions.contains(Permission.MANAGE_DIVISION_LIFECYCLE))
         .manageCollection(permissions.contains(Permission.MANAGE_COLLECTION))
-        .moderateStreamLinks(permissions.contains(Permission.MODERATE_STREAM_LINKS));
+        .moderateStreamLinks(permissions.contains(Permission.MODERATE_STREAM_LINKS))
+        .manageAnnouncements(permissions.contains(Permission.MANAGE_ANNOUNCEMENTS));
   }
 }

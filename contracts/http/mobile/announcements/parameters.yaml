@@ -1,0 +1,15 @@
+AnnouncementFormat:
+  name: format
+  in: path
+  required: true
+  description: Announcement slot affected by the command.
+  schema:
+    $ref: ./schemas.yaml#/AnnouncementFormatEnum
+AnnouncementPublicationId:
+  name: publicationId
+  in: path
+  required: true
+  description: Identity assigned at successful publication.
+  schema:
+    type: string
+    format: uuid
