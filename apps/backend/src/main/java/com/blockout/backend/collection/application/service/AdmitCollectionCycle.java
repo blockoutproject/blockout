@@ -156,43 +156,62 @@ public class AdmitCollectionCycle {
     }
 
     guards.recordSuccess();
-    timeTargetPreparation(guards.family);
-    Cycle cycle = store.createCycle(command, mode, null, clock.instant());
-    if (overlapping) {
-      selection.freezeFollowUp(cycle, control, season, previous);
-      store.startFastControl(control, cycle);
-      store.discardCycle(control.currentFastCycleId());
-      return new Admission(cycle, true);
-    }
-    selection.freeze(cycle, control, season, previous, previousFast);
-    if (mode == CollectionModeEnum.INITIAL_IMPORT && !control.scopeIds().isEmpty()) {
-      Set<UUID> selected = new HashSet<>();
-      for (int page = 0; ; page++) {
-        com.blockout.backend.collection.application.model.CollectionState.SnapshotPage targets =
-            store.targets(cycle.id(), page, 200);
-        targets.items().forEach(target -> selected.add(target.scopeId()));
-        if (!targets.hasNext()) {
-          break;
+    Timer.Sample preparation = Timer.start(meters);
+    try {
+      Cycle cycle = store.createCycle(command, mode, null, clock.instant());
+      if (overlapping) {
+        timeTargetSelection(
+            guards.family, () -> selection.freezeFollowUp(cycle, control, season, previous));
+        store.startFastControl(control, cycle);
+        store.discardCycle(control.currentFastCycleId());
+        return new Admission(cycle, true);
+      }
+      timeTargetSelection(
+          guards.family, () -> selection.freeze(cycle, control, season, previous, previousFast));
+      if (mode == CollectionModeEnum.INITIAL_IMPORT && !control.scopeIds().isEmpty()) {
+        Set<UUID> selected = new HashSet<>();
+        for (int page = 0; ; page++) {
+          com.blockout.backend.collection.application.model.CollectionState.SnapshotPage targets =
+              store.targets(cycle.id(), page, 200);
+          targets.items().forEach(target -> selected.add(target.scopeId()));
+          if (!targets.hasNext()) {
+            break;
+          }
+        }
+        if (!selected.containsAll(control.scopeIds())) {
+          throw CollectionConflictException.invalidContext();
         }
       }
-      if (!selected.containsAll(control.scopeIds())) {
-        throw CollectionConflictException.invalidContext();
-      }
+      store.startControl(control, cycle);
+      store.discardCycle(control.currentCycleId());
+      store.discardCycle(control.currentFastCycleId());
+      return new Admission(cycle, true);
+    } finally {
+      timeTransactionCompletion(preparation, guards.family);
     }
-    store.startControl(control, cycle);
-    store.discardCycle(control.currentCycleId());
-    store.discardCycle(control.currentFastCycleId());
-    return new Admission(cycle, true);
   }
 
-  private void timeTargetPreparation(String family) {
+  private void timeTargetSelection(String family, Runnable selectTargets) {
     Timer.Sample sample = Timer.start(meters);
+    boolean completed = false;
+    try {
+      selectTargets.run();
+      completed = true;
+    } finally {
+      record(sample, "target_selection", family, completed);
+    }
+  }
+
+  private void timeTransactionCompletion(Timer.Sample preparation, String family) {
+    Timer.Sample completion = Timer.start(meters);
     // Hibernate can defer snapshot inserts until the admission transaction commits.
     TransactionSynchronizationManager.registerSynchronization(
         new TransactionSynchronization() {
           @Override
           public void afterCompletion(int status) {
-            record(sample, "target_preparation", family, status == STATUS_COMMITTED);
+            boolean committed = status == STATUS_COMMITTED;
+            record(preparation, "target_preparation", family, committed);
+            record(completion, "transaction_completion", family, committed);
           }
         });
   }
