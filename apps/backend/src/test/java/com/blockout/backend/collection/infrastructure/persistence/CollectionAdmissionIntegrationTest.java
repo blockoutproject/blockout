@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.exception.CollectionNotFoundException;
@@ -87,19 +89,24 @@ import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.openapitools.jackson.nullable.JsonNullable;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -110,6 +117,9 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.servlet.HandlerMapping;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Real PostgreSQL admission, frozen-target and transaction-fence contracts. */
@@ -121,6 +131,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class CollectionAdmissionIntegrationTest {
   private static final String GUARD_ACQUISITION = "guard_acquisition";
   private static final String TARGET_PREPARATION = "target_preparation";
+  private static final String TARGET_SELECTION = "target_selection";
+  private static final String TRANSACTION_COMPLETION = "transaction_completion";
 
   @Autowired private PostgreSQLContainer database;
   private static final UUID STARTUP = UUID.fromString("00000000-0000-4000-8000-000000000149");
@@ -695,9 +707,14 @@ class CollectionAdmissionIntegrationTest {
         mixed.fastSibling(), CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION);
     long acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
     long failed = ffvbAdmissionCount(TARGET_PREPARATION, "failed");
+    long failedSelections = ffvbAdmissionCount(TARGET_SELECTION, "failed");
+    long failedCompletions = ffvbAdmissionCount(TRANSACTION_COMPLETION, "failed");
     assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
     assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
     assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "failed")).isEqualTo(failed + 1);
+    assertThat(ffvbAdmissionCount(TARGET_SELECTION, "failed")).isEqualTo(failedSelections + 1);
+    assertThat(ffvbAdmissionCount(TRANSACTION_COMPLETION, "failed"))
+        .isEqualTo(failedCompletions + 1);
     recordPriorityPhase(SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION);
     assertThatThrownBy(() -> admitFfvb(fastCycle)).isInstanceOf(CollectionConflictException.class);
     recordPriorityPhase(SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.INTEGRATION);
@@ -711,9 +728,13 @@ class CollectionAdmissionIntegrationTest {
 
     acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
     long prepared = ffvbAdmissionCount(TARGET_PREPARATION, "success");
+    long selected = ffvbAdmissionCount(TARGET_SELECTION, "success");
+    long completed = ffvbAdmissionCount(TRANSACTION_COMPLETION, "success");
     assertThat(admitFfvb(fastCycle).created()).isTrue();
     assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
     assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared + 1);
+    assertThat(ffvbAdmissionCount(TARGET_SELECTION, "success")).isEqualTo(selected + 1);
+    assertThat(ffvbAdmissionCount(TRANSACTION_COMPLETION, "success")).isEqualTo(completed + 1);
     assertThat(targets(fastCycle))
         .extracting(CollectionState.Target::scopeId)
         .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
@@ -3043,6 +3064,8 @@ class CollectionAdmissionIntegrationTest {
     StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
     long acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
     long prepared = ffvbAdmissionCount(TARGET_PREPARATION, "success");
+    long selected = ffvbAdmissionCount(TARGET_SELECTION, "success");
+    long completed = ffvbAdmissionCount(TRANSACTION_COMPLETION, "success");
 
     new TransactionTemplate(transactions)
         .executeWithoutResult(
@@ -3050,9 +3073,13 @@ class CollectionAdmissionIntegrationTest {
               assertThat(cycles.admit(command).created()).isTrue();
               assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
               assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared);
+              assertThat(ffvbAdmissionCount(TRANSACTION_COMPLETION, "success"))
+                  .isEqualTo(completed);
             });
 
     assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared + 1);
+    assertThat(ffvbAdmissionCount(TARGET_SELECTION, "success")).isEqualTo(selected + 1);
+    assertThat(ffvbAdmissionCount(TRANSACTION_COMPLETION, "success")).isEqualTo(completed + 1);
     assertThat(
             meters
                 .get("collection.admission.duration")
@@ -3070,11 +3097,15 @@ class CollectionAdmissionIntegrationTest {
     long replayed =
         admissionCount("phase", GUARD_ACQUISITION, "family", "unknown", "outcome", "success");
     long preparations = admissionCount("phase", TARGET_PREPARATION);
+    long selections = admissionCount("phase", TARGET_SELECTION);
+    long completions = admissionCount("phase", TRANSACTION_COMPLETION);
     assertThat(cycles.admit(command).created()).isFalse();
     assertThat(
             admissionCount("phase", GUARD_ACQUISITION, "family", "unknown", "outcome", "success"))
         .isEqualTo(replayed + 1);
     assertThat(admissionCount("phase", TARGET_PREPARATION)).isEqualTo(preparations);
+    assertThat(admissionCount("phase", TARGET_SELECTION)).isEqualTo(selections);
+    assertThat(admissionCount("phase", TRANSACTION_COMPLETION)).isEqualTo(completions);
   }
 
   @Test
@@ -3083,6 +3114,9 @@ class CollectionAdmissionIntegrationTest {
     StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
     long prepared = ffvbAdmissionCount(TARGET_PREPARATION, "success");
     long failed = ffvbAdmissionCount(TARGET_PREPARATION, "failed");
+    long selected = ffvbAdmissionCount(TARGET_SELECTION, "success");
+    long completed = ffvbAdmissionCount(TRANSACTION_COMPLETION, "success");
+    long failedCompletions = ffvbAdmissionCount(TRANSACTION_COMPLETION, "failed");
 
     new TransactionTemplate(transactions)
         .executeWithoutResult(
@@ -3093,29 +3127,67 @@ class CollectionAdmissionIntegrationTest {
 
     assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(prepared);
     assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "failed")).isEqualTo(failed + 1);
+    assertThat(ffvbAdmissionCount(TARGET_SELECTION, "success")).isEqualTo(selected + 1);
+    assertThat(ffvbAdmissionCount(TRANSACTION_COMPLETION, "success")).isEqualTo(completed);
+    assertThat(ffvbAdmissionCount(TRANSACTION_COMPLETION, "failed"))
+        .isEqualTo(failedCompletions + 1);
     assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
   }
 
   @Test
-  @DisplayName("Records a PostgreSQL guard timeout without recording target preparation")
-  void timesGuardTimeoutWithoutPreparation() {
+  @ExtendWith(OutputCaptureExtension.class)
+  @DisplayName("Records a PostgreSQL guard timeout and its opt-in route diagnostic")
+  void timesGuardTimeoutWithoutPreparation(CapturedOutput output) {
     StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
     long failed = ffvbAdmissionCount(GUARD_ACQUISITION, "failed");
     long preparations = admissionCount("phase", TARGET_PREPARATION);
+    long selections = admissionCount("phase", TARGET_SELECTION);
+    long completions = admissionCount("phase", TRANSACTION_COMPLETION);
 
-    new TransactionTemplate(transactions)
-        .executeWithoutResult(
-            status -> {
-              store.lockControl(CONTROL);
-              assertThatThrownBy(() -> independently(() -> cycles.admit(command)))
-                  .rootCause()
-                  .isInstanceOfSatisfying(
-                      SQLException.class,
-                      failure -> assertThat(failure.getSQLState()).isEqualTo("55P03"));
-            });
+    Logger logger = (Logger) LoggerFactory.getLogger("blockout.collection.control.lock");
+    Level previousLevel = logger.getLevel();
+    assertThat(previousLevel).isEqualTo(Level.OFF);
+    MockHttpServletRequest request =
+        new MockHttpServletRequest("POST", "/synthetic/ingestion/collection-cycles");
+    request.setAttribute(
+        HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/ingestion/collection-cycles");
+    var previousRequest = RequestContextHolder.getRequestAttributes();
+    logger.setLevel(Level.INFO);
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    try {
+      new TransactionTemplate(transactions)
+          .executeWithoutResult(
+              status -> {
+                store.lockControl(CONTROL);
+                assertThatThrownBy(() -> independently(() -> cycles.admit(command)))
+                    .rootCause()
+                    .isInstanceOfSatisfying(
+                        SQLException.class,
+                        failure -> assertThat(failure.getSQLState()).isEqualTo("55P03"));
+              });
+    } finally {
+      RequestContextHolder.setRequestAttributes(previousRequest);
+      logger.setLevel(previousLevel);
+    }
+
+    assertThat(
+            output
+                .getOut()
+                .lines()
+                .filter(line -> line.contains("\"operation\":\"collection_control_lock\""))
+                .toList())
+        .singleElement()
+        .satisfies(
+            line ->
+                assertThat(line)
+                    .contains("\"http_route\":\"/ingestion/collection-cycles\"")
+                    .containsPattern("\"lock_duration_ms\":[1-9][0-9]{3,}")
+                    .doesNotContain("/synthetic/ingestion/collection-cycles", CONTROL.toString()));
 
     assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "failed")).isEqualTo(failed + 1);
     assertThat(admissionCount("phase", TARGET_PREPARATION)).isEqualTo(preparations);
+    assertThat(admissionCount("phase", TARGET_SELECTION)).isEqualTo(selections);
+    assertThat(admissionCount("phase", TRANSACTION_COMPLETION)).isEqualTo(completions);
   }
 
   private long ffvbAdmissionCount(String phase, String outcome) {

@@ -136,6 +136,7 @@ management:
 
 logging:
   level:
+    blockout.collection.control.lock: "OFF"
     # The upstream Java SDK has a raw response-body DEBUG log; never enable it here.
     com.niamedtech.expo.exposerversdk: "OFF"
   structured:
@@ -161,6 +162,7 @@ logging:
         - team_id
         - http_method
         - http_route
+        - lock_duration_ms
         - http_status
         - stage
         - scope
