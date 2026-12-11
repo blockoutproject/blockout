@@ -16,7 +16,7 @@ As an authorized operator, I want to prepare and preview a message, then decide 
 
 **Why this priority**: Operators need to communicate in the app between releases and retain control over what people see.
 
-**Independent Test**: Prepare and preview a sample message of each format, publish both, then replace or withdraw one. Repeat a publication attempt without the necessary permission.
+**Independent Test**: Preview a carousel announcement and a banner, publish both, then replace or withdraw one. Repeat a publication attempt without the necessary permission.
 
 **Acceptance Scenarios**:
 
@@ -25,21 +25,25 @@ As an authorized operator, I want to prepare and preview a message, then decide 
 3. **A03** - **Given** a valid publication or withdrawal command, **when** an operator lacks the current permission or the command definitively fails, **then** the existing publication remains in effect. An authorized operator can recover from a failed command with the draft intact. (FR-001, FR-002)
 4. **A04** - **Given** both formats are active and only one has a configured end, **when** that end is reached, **then** a subsequent display omits it. The other, published without an end, remains eligible until withdrawn or replaced. A remote withdrawal is reflected by the next successful ordinary read. (FR-003, FR-004)
 
+5. **A13** - **Given** a card draft, **when** the operator adds, removes or reorders images, chooses a layout and text setting, and adjusts its colors, **then** the preview shows each page in draft order with the matching framing, text, action and colors. An image-only draft can be published, and a draft with no image or more than seven images is rejected with a field-level explanation. (FR-002, FR-011, FR-012, FR-013, FR-015)
+
 ### User Story 2 - See a relevant announcement once (Priority: P1)
 
 As a guest or signed-in person, I want to read or immediately dismiss an occasional announcement and keep the path I chose into Blockout.
 
 **Why this priority**: A one-time message can make a new feature or editorial update discoverable while a direct match opening retains priority.
 
-**Independent Test**: Publish a sample announcement. Exercise an ordinary launch, a direct match opening and subsequent launches on the same and a fresh installation.
+**Independent Test**: Publish an image-only card and a carousel in turn. Exercise ordinary launch, carousel navigation, direct match opening and subsequent launches on the same and a fresh installation.
 
 **Acceptance Scenarios**:
 
-1. **A05** - **Given** an unseen active announcement is available during an ordinary launch, **when** a signed-in person reaches Home or a guest reaches the main Search screen, **then** the card is automatically presented once after the ordinary entry is resolved. Closing it returns to that screen immediately. An available action opens its stated destination. (FR-005, FR-006, FR-008)
+1. **A05** - **Given** an unseen active announcement is available during an ordinary launch, **when** a signed-in person reaches Home or a guest reaches the main Search screen, **then** the card is automatically presented once after the ordinary entry is resolved. Closing it from any page returns to that screen immediately. An available action opens its stated destination. (FR-005, FR-006, FR-008)
 2. **A06** - **Given** the announcement was presented, **when** the person relaunches, signs in or signs out on that installation, **then** the same publication does not appear again. A new publication can appear at the next eligible launch. A fresh installation can see only the currently active publication. (FR-003, FR-008)
 3. **A07** - **Given** a pending or currently presented announcement, **when** a system link or notification opens a match, **then** the match destination takes priority at cold or warm entry. An unseen card skipped for the direct opening stays eligible at a future ordinary launch while active. A card already shown before a warm opening stays counted as presented. Returning from the match does not open a card. (FR-004, FR-006, FR-007, FR-008)
 4. **A08** - **Given** no current announcement state can be read during entry, or the person leaves the entry screen before the announcement can appear, **when** the person continues using the app, **then** the ordinary journey remains usable and a later read does not open an announcement over that journey. (FR-006, FR-007)
-5. **A09** - **Given** a published announcement has unavailable artwork or an unavailable destination, **when** it is presented, **then** its title, message and close action remain usable. A destination known to be unavailable is not offered. (FR-005)
+5. **A09** - **Given** artwork or the action destination is unavailable, **when** the card is eligible, **then** any available text and action remain usable and an unavailable action is omitted. If a carousel page loses its artwork, its place in the sequence is preserved. If the card has no usable content, the person proceeds to the entry screen. (FR-005, FR-007, FR-011)
+6. **A14** - **Given** a published carousel, **when** a person moves forward or backward by swipe or the accessible equivalent, **then** the sequence begins on the first image, keeps its frame and updates the page indicator. The carousel stops at either end. The optional action remains the same on every page, and closing on the first page counts as one presentation of the publication. (FR-005, FR-008, FR-011, FR-013, FR-014)
+7. **A15** - **Given** a carousel using either card layout, **when** the person moves between pages, **then** shared text remains the same or per-image text follows the active image. In per-image mode, an empty title or secondary line stays empty. An image-only card shows the artwork and close control, and an action-only footer shows just the action. (FR-005, FR-012, FR-013)
 
 ### User Story 3 - Read a notice in the ordinary screen (Priority: P2)
 
@@ -66,28 +70,34 @@ As a guest or signed-in person, I want a short current notice I can read alongsi
 ### Functional Requirements
 
 - **FR-001**: An operator with the current permission to manage announcements MUST be able to prepare, preview, publish, replace and withdraw either format from administration. Each protected action MUST apply current authorization under [F12](../013-administration-app-configuration/spec.md#permissions-and-assignment). Guest and ordinary account access to published content grants no editing right.
-- **FR-002**: The operator MUST be able to preview a draft in its selected format before publishing it. Draft edits and previews MUST remain private to authorized operators and MUST leave the published content in effect. A definitive command failure MUST preserve the draft and the last accepted publication.
+- **FR-002**: The operator MUST be able to preview a draft in its selected format before publishing it. A card preview MUST show the selected layout and appearance and allow the operator to inspect all images in draft order. Draft edits and previews MUST remain private to authorized operators and MUST leave the published content in effect. A definitive command failure MUST preserve the draft and the last accepted publication.
 - **FR-003**: The application MUST allow at most one active card and one active banner. Publishing takes effect immediately upon acceptance and any replacement MUST be explicit. Withdrawal or replacement ends the previous publication. Explicitly publishing the same content again creates a new publication and a separate occasion for presentation.
 - **FR-004**: A publication MAY have an end date and time. A publication without an end remains eligible until withdrawn or replaced. A known expiry MUST exclude the message from any new display. The next successful ordinary read MUST reflect confirmed withdrawal or replacement. The application does not promise to remove content from an already-open screen before that read.
-- **FR-005**: An announcement card MUST provide a title, short message and an immediately available close action. It MAY have one image and one named action that opens an existing Blockout screen or an external HTTPS destination. Unavailable artwork MUST leave the title, message and close action usable. Omit an action whose destination is known to be unavailable to the current person.
+- **FR-005**: The close action MUST be immediately available at the top of the card on every page. The card MAY provide one named action for the whole publication that opens an existing Blockout screen or an external HTTPS destination. The action label and destination MUST be present together. Omit an action whose destination is known to be unavailable to the current person. Unavailable artwork MUST preserve available text, action and page order. When there is no usable artwork, text or action, the app MUST skip the card.
 - **FR-006**: When an active card is available during an ordinary launch and has not been presented on this installation, the app MUST present it automatically after the initial destination is resolved and while the person is still on the entry screen. This applies to Home for signed-in people and the main Search screen for guests. An admitted direct match opening from a link or notification MUST take priority at cold or warm entry and MUST NOT count an unpresented card as presented. An unseen card skipped for the match waits for the next eligible ordinary launch.
 - **FR-007**: Opening and using the app MUST NOT depend on reading an announcement or banner. A failed or unavailable message read MUST leave the ordinary screen usable. An ordinary launch that has passed its one opportunity MUST NOT present a card later during navigation. Existing [F12 admission rules](../013-administration-app-configuration/spec.md#maintenance-and-access-control), [F03 exact sporting destinations](../007-sporting-consultation/spec.md#functional-requirements) and [F07 direct notification routing](../011-notifications-delivery/spec.md#restrictions-and-boundaries) apply.
-- **FR-008**: A card MUST be shown at most once per installation per publication. It counts only when actually presented. Signing in or out MUST NOT renew presentation eligibility. A different or reinstalled instance may see the currently active card. The application MUST NOT replay previously replaced, withdrawn or expired publications.
+- **FR-008**: A card MUST be shown at most once per installation per publication. It counts when the card is first presented, regardless of how many carousel pages are viewed. Signing in or out MUST NOT renew presentation eligibility. A different or reinstalled instance may see the currently active card. The application MUST NOT replay previously replaced, withdrawn or expired publications.
 - **FR-009**: When an active banner is available to the app, it MUST show the same short text in a shared presentation at the top of the scrolling content on Home for signed-in people and on the main Search screen for guests. It MUST scroll with the content and remain independently available when an announcement card is dismissed. Removing the banner from circulation is an operator action or the result of its configured end. The banner has no individual dismissal control.
-- **FR-010**: Both formats MUST follow [F13 shared language and accessibility requirements](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity), including readable essential text and reachable applicable controls.
+- **FR-010**: Both formats MUST follow [F13 shared language and accessibility requirements](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity), including readable essential text and reachable applicable controls. Essential information conveyed by an image MUST have a text alternative. Carousel navigation MUST expose the current page and allow navigation without swiping.
+- **FR-011** - A card MUST contain one to seven ordered images. The operator MUST be able to add, remove and reorder images before publication. Portrait, square and landscape artwork MUST be supported.
+- **FR-012** - Title and secondary text MUST be independently optional. For a carousel, the operator MUST choose either one shared pair for the publication or a separate pair for each image. Both fields MUST use the same setting. An empty field in a page-specific pair stays empty.
+- **FR-013** - The operator MUST be able to choose a separate footer beneath the complete image or full-card artwork with the footer over its lower area. Empty footer elements MUST consume no space. The footer area MUST be hidden when it has no content. The first image MUST determine the carousel frame within the space available on the device, and changing pages MUST preserve that frame. Images MUST retain their proportions. An intentional background crop is allowed in the full-card layout and MUST be reflected in the preview.
+- **FR-014** - A card with two or more images MUST open at the first page and provide manual paging in order, with a visible indicator of the current page. The sequence stops at either end. A single image has no paging controls.
+- **FR-015** - The operator MUST be able to adjust the footer surface or overlay tint and the action accent. The preview and published card MUST present readable text and controls with the chosen colors. A usable default palette MUST be available even when no image-derived color can be suggested. The approved palette applies to the whole publication.
 
 ### Key Entities
 
 - **Draft**: Prepared content in one of the two formats, available to an authorized operator for editing and preview.
 - **Publication**: A card or banner made available by an explicit publication command. It has a distinct identity and may have an end.
+- **Card page** - An ordered image and its optional page-specific title and secondary text. The publication owns the layout, palette, text setting and optional shared action.
 - **Presentation**: A card actually shown on an installation for one publication. A banner does not consume this one-time opportunity.
 
 ## Success Criteria
 
 ### Measurable Outcomes
 
-- **SC-001**: In A01-A04, each successful command affects only the intended format. Preview changes and rejected commands produce zero changes to live content.
-- **SC-002**: In A05-A09, the same card appears at most once per installation and publication. Cold and warm direct match openings show the requested destination without an announcement interposed. Ordinary navigation remains usable when the publication is unavailable.
+- **SC-001**: In A01-A04 and A13, each successful command affects only the intended format. Preview changes and rejected commands produce zero changes to live content.
+- **SC-002**: In A05-A09, the same card appears at most once per installation and publication. Cold and warm direct match openings show the requested destination without an announcement interposed. Ordinary navigation remains usable when the publication is unavailable. In A14-A15, the indicator and visible text match the active page on every move, and a single publication action remains available as configured.
 - **SC-003**: In A10-A12, one banner is shown on each applicable entry screen while active, if available. The card and banner remain independently usable, ended or withdrawn messages stop appearing under FR-004, and shared accessibility requirements apply to both formats.
 
 ## Assumptions

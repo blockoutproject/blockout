@@ -32,3 +32,4 @@
 ## Notes
 
 - Checked against the functional scope of Blockout #20. Checkmarks assess the written requirements.
+- A13-A15 cover preview order, image limits, both layouts, shared and per-image text, and carousel navigation. A09 and A12 cover unavailable media and accessible use.
