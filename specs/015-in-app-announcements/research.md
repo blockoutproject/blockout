@@ -12,6 +12,12 @@
 
 **Rationale** — The server serves only the current publication and never reactivates a replaced UUID. A bounded local value survives account changes and keeps delivery independent of identity and device registration. A fresh ordinary read is essential for avoiding replay of replaced content. Platform-managed restoration can preserve the local marker, and an interruption before the write can lose it. A server receipt cannot make native display and durable recording atomic.
 
+## Optional content and expiry
+
+**Decision** — Share one optional read on entry and apply an already-known expiry at ordinary entry and foreground events, as for the F07 inbox.
+
+**Rationale** — Entry stays usable while content is unavailable. A screen held open without further interaction can retain its current banner until the next ordinary event.
+
 ## Pager
 
 **Decision** — Use the [React Native paged ScrollView](https://reactnative.dev/docs/scrollview#pagingenabled) already used by the app. Use existing Reanimated for small indicator feedback where motion is enabled.

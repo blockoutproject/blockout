@@ -2,7 +2,7 @@
 
 ## Publication slots
 
-PostgreSQL owns two fixed rows keyed by format, card and banner. A slot has an internal JPA version and either no publication or a complete publication snapshot with a UUID and an optional UTC end instant. Store the two formats as typed content. Card page rows belong to the current card snapshot and are read in their one-based order.
+PostgreSQL owns two fixed rows keyed by format, card and banner. A slot has an internal JPA version and either no publication or a complete publication snapshot with a UUID and an optional UTC end instant. Store the two formats as typed content. Card page rows belong to the current publication UUID and are read in their one-based order.
 
 | Entity / fields                                                                | Content and constraints                                                                                                                                                |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -18,9 +18,9 @@ The card's text setting selects both optional text fields together. A missing pe
 
 ## Lifecycle
 
-Initialize both slots empty in an additive Liquibase changeset. A publication gets a fresh UUID even when the operator deliberately publishes equivalent content again. Publish compares the expected current UUID, including null for an empty slot. Withdraw matches the UUID to remove. Apply the version check and all slot, content and page writes in one transaction. Each command changes a single slot. The ordinary read projects both slots and the ordered card pages from one consistent statement. The server clock omits ended publications from ordinary metadata and image reads. The authorized settings read retains the slot's current UUID after expiry so the operator can replace or withdraw it.
+Initialize both slots empty in an additive Liquibase changeset. A publication gets a fresh UUID even when the operator deliberately publishes equivalent content again. Publish compares the expected current UUID, including null for an empty slot. Withdraw matches the UUID to remove. Apply the version check and all slot, content and page writes in one transaction. Each command changes a single slot. The ordinary read returns a consistent snapshot of both slots and the ordered card pages. The server clock omits ended publications from ordinary metadata and image reads. The authorized settings read retains the slot's current UUID after expiry so the operator can replace or withdraw it.
 
-Validate file count, actual JPEG/PNG content, bounded decoded dimensions, 5 MiB per file and 25 MiB combined before publication. Keep the validated bytes in the existing private S3 bucket through the shared image owner. Use fresh keys on publish, discard new objects after rollback, and clean obsolete objects after a committed replacement or withdrawal. Retain the shared private cleanup diagnostics for unresolved storage outcomes. Expiry is a read-time condition.
+Validate file count, actual JPEG/PNG content, the existing Support decoded-image budget, 5 MiB per file and 25 MiB combined before publication. Validate each image in turn using the shared decoder and keep the original bytes in the existing private S3 bucket. Use fresh keys and reuse [F13 image cleanup](../003-shared-quality/plan.md#application-image-storage) for commit, rollback and unknown outcomes. Expiry is a read-time condition.
 
 ## Draft and presentation
 
