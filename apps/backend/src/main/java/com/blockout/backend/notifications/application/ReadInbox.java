@@ -77,15 +77,17 @@ public class ReadInbox {
   }
 
   /**
-   * Reads a current member for best-effort eligibility without a normal absence exception marking
-   * the caller's read transaction rollback-only.
+   * Resolves the match of an authorized entry for push preparation.
    *
    * @param owner original account lifecycle
    * @param id original personal allocation
-   * @return empty after owner/entry removal, expiry or current sporting restriction
+   * @return current match data, if the original entry is still accessible
    */
-  public Optional<Entry> availableMember(NotificationContext owner, UUID id) {
-    return currentMember(owner, id, clock.instant());
+  public Optional<MatchSummary> availableMatch(NotificationContext owner, UUID id) {
+    Instant now = clock.instant();
+    return store
+        .member(owner, id, now)
+        .map(row -> sporting.matchSummaries(Set.of(row.matchId()), now).get(row.matchId()));
   }
 
   /**
@@ -105,7 +107,7 @@ public class ReadInbox {
   /**
    * Resolves current F03/F08 facts for one bounded authorized selection in this same snapshot.
    *
-   * @param rows selected original personal identities and stable editorial values
+   * @param rows selected original personal identities and announcement families
    * @param now common age and presentation instant
    * @return current composed entries preserving the selection order
    */

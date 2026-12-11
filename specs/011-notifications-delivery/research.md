@@ -31,12 +31,13 @@ The `DeliverPush` consumer handles the immutable event through Spring’s
 `@TransactionalEventListener(AFTER_COMMIT)` with highest precedence and its safe handoff failure
 boundary. It returns immediately when the captured destination map is empty. No wrapper event or
 republication stage is needed. Java 25 `Gatherers.windowFixed` owns
-ordered send/projection batching. `ReadPushEligibility`
-uses the existing current inbox/F03/F08 projection and one account-scoped F06 existence read in a
-new repeatable-read transaction per captured device. A follow change committed between device
-checks affects the next device even when they share an account. Destination row identity, revision
-and address protect the exact association. A normal unavailable member uses `ReadInbox.availableMember` instead of catching a
-transactional exception that has already marked its enclosing read transaction rollback-only.
+ordered send/projection batching. `ReadPushEligibility` uses `ReadInbox.availableMatch` to select the
+current owner, age and viewability before reading the F03 match summary and one account-scoped F06
+existence check in a new repeatable-read transaction per captured device. A follow change committed
+between device checks affects the next device even when they share an account. Destination row
+identity, revision and address protect the exact association. An unavailable entry returns an empty
+selection. Push preparation uses the family captured at allocation. The inbox alone reads F08
+availability for its current card text.
 No owner repository/entity is imported across feature boundaries.
 
 The [SDK listed by Expo](https://docs.expo.dev/push-notifications/sending-notifications/#send-push-notifications-using-a-server)
@@ -73,6 +74,12 @@ or ticket IDs passed to the receipt lookup, respectively. `expo_push_evidence` c
 outcomes per batch, sporting match and notification family. The Expo adapter reports receipt outcomes
 in aggregate. `sporting_push_configuration` reports activation or credential/project status. These
 diagnostics exclude account, destination and ticket identities, content, raw provider errors and secrets.
+
+## Fixed push wording and current inbox text
+
+**Decision.** Use one template per sporting family, with values from the existing push preparation snapshot. The family was determined under the match lock at allocation. A later change of live start time, finality for a live notice or video availability can affect the inbox or Match without changing that push template. Missing team names or a required official final score omit only the push. Log a `sporting_push` warning with `stage=preparation`, the family and `missing_team_name` or `missing_official_score`. Keep URLs, event payloads and account data outside the diagnostic.
+
+**Rationale.** One template gives each event predictable wording. The existing preparation snapshot already checks the current authorized match, owner, association, entry and follow. Additional sporting eligibility checks at preparation could override the family that was already selected. The inbox and Match remain responsible for current video availability. Retaining the `variant` column and writing `FIRST` in the adapter keeps existing rows readable during the wording change without a database migration.
 
 ## Transactional inbox and approximate start-time announcements
 
@@ -135,7 +142,7 @@ merges or inserts. Cursor validation uses the JDK Base64/Instant/UUID parsers wi
 | Home season omission/closure                                   | No F07 action: F06's season filter is not a notification preference and seasonal closure alone does not hide authorized history.                                                                       |
 | Ordinary network/503 failure                                   | No authorization revocation. Retain still-authorized pages and ordinary stale/error/retry behavior.                                                                                                    |
 
-**Rationale and alternatives**: Immediate public title/visibility propagation required a Query-cache subscription, query metadata, cancellation and cross-page rewrites. That precision adds no required user benefit: a stale public title grants no access, while the destination reads current server authority. Removing the propagation requires no observer, event bus, mirror or replacement synchronization. Actual privacy refusal differs: invalidation alone can leave forbidden data after a failed reread, so the existing exact/account withdrawal stays. Persisted editorial variants, ordinary-event original-createdAt filtering, server purge, old-push current-account navigation and mandatory transactional inbox creation retain their existing owners.
+**Rationale and alternatives**: Immediate public title/visibility propagation required a Query-cache subscription, query metadata, cancellation and cross-page rewrites. That precision adds no required user benefit: a stale public title grants no access, while the destination reads current server authority. Removing the propagation requires no observer, event bus, mirror or replacement synchronization. Actual privacy refusal differs: invalidation alone can leave forbidden data after a failed reread, so the existing exact/account withdrawal stays. Ordinary-event original-createdAt filtering, server purge, old-push current-account navigation and mandatory transactional inbox creation retain their existing owners.
 
 A native true-only mutation inherits the existing F13 client factory’s mutation defaults and invalidates the current inbox query from its resource-specific mutation options, so completion survives removal of its initiating screen. Active observers consume invalidation; inactive screens recover on focus. No local monotone true overlay or uncertain-write GET acknowledgement is retained. Current server reads may briefly show an older read flag; a lost response permits later explicit safe true repetition. The private QueryClient follows F05's actual native identity lifetime, while ordinary-event original-createdAt filtering and known owner/access refusal retain their distinct responsibilities. Cache staleTime/gcTime does not enforce retention. Persisted true-only intent remains authoritative.
 

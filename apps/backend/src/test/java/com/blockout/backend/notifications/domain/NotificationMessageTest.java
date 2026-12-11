@@ -2,127 +2,85 @@ package com.blockout.backend.notifications.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.blockout.backend.notifications.domain.NotificationMessage.Facts;
-import java.util.Arrays;
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 
-/** Safe current editorial independent of persisted sporting text and native presentation. */
-@DisplayName("Stable French notification messages")
+@DisplayName("French sporting notification text")
 class NotificationMessageTest {
   @ParameterizedTest
-  @EnumSource(NotificationFamily.class)
-  @DisplayName("Provides three distinct French variants with the same reliable facts")
-  void providesFrenchVariants(NotificationFamily family) {
-    // Given
-    Facts facts = new Facts("Nantes", "Tours", true, 3, 1, null, true);
+  @CsvSource({
+    "PLAIN_RESULT, 3-1, Résultat du match, Nantes - Tours. Score final : 3-1.",
+    "ENRICHED_RESULT, 3-1, Résultat et rediffusion, Nantes - Tours. Score final : 3-1. Rediffusion"
+        + " disponible.",
+    "LIVE_LINK, , Suivez le match en direct, Nantes - Tours.",
+    "POST_RESULT_LINK, , Rediffusion disponible, Nantes - Tours. Revivez le match.",
+    "PLAIN_RESULT, F/P, Résultat du match, Nantes - Tours. Score final : F/P.",
+    "ENRICHED_RESULT, F/P, Résultat et rediffusion, Nantes - Tours. Score final : F/P. Rediffusion"
+        + " disponible."
+  })
+  @DisplayName("Uses the fixed title and body for the allocated family")
+  void rendersFixedPush(
+      NotificationFamily family, String score, String expectedTitle, String expectedBody) {
+    NotificationMessage rendered = NotificationMessage.render(family, "Nantes - Tours", score);
 
-    // When
-    List<NotificationMessage> messages =
-        Arrays.stream(NotificationVariant.values())
-            .map(variant -> NotificationMessage.render(family, variant, facts))
-            .toList();
+    assertThat(rendered.title()).isEqualTo(expectedTitle);
+    assertThat(rendered.body()).isEqualTo(expectedBody);
+  }
 
-    // Then
-    assertThat(messages).hasSizeGreaterThanOrEqualTo(3).doesNotHaveDuplicates();
-    assertThat(messages)
-        .allSatisfy(
-            message -> {
-              assertThat(message.body()).contains("Nantes - Tours");
-              assertThat(message.title() + message.body())
-                  .doesNotContain("gratuit", "vérifié", "en cours", "vite", "victoire");
-            });
+  @Test
+  @DisplayName("Keeps full team names in the push body")
+  void usesCompleteNames() {
+    String match =
+        "Volley des Deux Rives et de la Vallée - Association sportive métropolitaine de Tours";
+
+    assertThat(NotificationMessage.render(NotificationFamily.PLAIN_RESULT, match, "3-1").body())
+        .isEqualTo(match + ". Score final : 3-1.");
   }
 
   @ParameterizedTest
   @CsvSource({
-    "PLAIN_RESULT,FIRST", "PLAIN_RESULT,SECOND", "PLAIN_RESULT,THIRD",
-    "ENRICHED_RESULT,FIRST", "ENRICHED_RESULT,SECOND", "ENRICHED_RESULT,THIRD"
+    "PLAIN_RESULT, true, true, ''",
+    "ENRICHED_RESULT, true, true, Rediffusion disponible.",
+    "LIVE_LINK, false, true, Live disponible.",
+    "LIVE_LINK, true, true, ''",
+    "POST_RESULT_LINK, true, true, Rediffusion disponible.",
+    "PLAIN_RESULT, false, false, ''",
+    "ENRICHED_RESULT, false, true, Rediffusion disponible.",
+    "ENRICHED_RESULT, true, false, ''",
+    "LIVE_LINK, false, false, ''",
+    "POST_RESULT_LINK, true, false, ''"
   })
-  @DisplayName("Includes the reliable final score in every result variant")
-  void includesCurrentScore(NotificationFamily family, NotificationVariant variant) {
-    // Given
-    Facts facts = new Facts("Nantes", "Tours", true, 3, 1, null, true);
+  @DisplayName("Shows only video mentions supported by current inbox facts")
+  void rendersCurrentVideoText(
+      NotificationFamily family, boolean finalResult, boolean publicLink, String expected) {
+    assertThat(NotificationMessage.inboxText(family, finalResult, publicLink, null))
+        .isEqualTo(expected);
+  }
 
-    // When
-    NotificationMessage message = NotificationMessage.render(family, variant, facts);
-
-    // Then
-    assertThat(message.body()).contains("3-1");
+  @Test
+  @DisplayName("Shows the authoritative special label and puts any video mention on its own line")
+  void rendersSpecialResult() {
+    assertThat(NotificationMessage.inboxText(NotificationFamily.PLAIN_RESULT, true, true, "F/P"))
+        .isEqualTo("F/P");
+    assertThat(NotificationMessage.inboxText(NotificationFamily.ENRICHED_RESULT, true, true, "F/P"))
+        .isEqualTo("F/P\nRediffusion disponible.");
+    assertThat(
+            NotificationMessage.inboxText(NotificationFamily.ENRICHED_RESULT, true, false, "F/P"))
+        .isEqualTo("F/P");
+    assertThat(NotificationMessage.inboxText(NotificationFamily.LIVE_LINK, true, true, "F/P"))
+        .isEqualTo("F/P");
+    assertThat(NotificationMessage.inboxText(NotificationFamily.PLAIN_RESULT, false, false, "F/P"))
+        .isEmpty();
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "PLAIN_RESULT,FIRST", "PLAIN_RESULT,SECOND", "PLAIN_RESULT,THIRD",
-    "ENRICHED_RESULT,FIRST", "ENRICHED_RESULT,SECOND", "ENRICHED_RESULT,THIRD",
-    "LIVE_LINK,FIRST", "LIVE_LINK,SECOND", "LIVE_LINK,THIRD",
-    "POST_RESULT_LINK,FIRST", "POST_RESULT_LINK,SECOND", "POST_RESULT_LINK,THIRD"
-  })
-  @DisplayName("Removes withdrawn result and link fragments from the retained editorial variant")
-  void adaptsCurrentFacts(NotificationFamily family, NotificationVariant variant) {
-    // Given
-    Facts corrected = new Facts(null, " ", false, 3, 1, null, false);
-
-    // When
-    NotificationMessage message = NotificationMessage.render(family, variant, corrected);
-
-    // Then
-    assertThat(message.body())
-        .doesNotContain("3-1", "null", "disponible", "victoire", "en direct")
-        .contains("match");
-  }
-
-  @ParameterizedTest
-  @EnumSource(NotificationVariant.class)
-  @DisplayName("Preserves recognized special results without inventing a winner or numeric score")
-  void preservesSpecialResult(NotificationVariant variant) {
-    // Given
-    Facts special = new Facts("Nantes", null, true, null, null, "F/P", false);
-
-    // When
-    NotificationMessage message =
-        NotificationMessage.render(NotificationFamily.ENRICHED_RESULT, variant, special);
-
-    // Then
-    assertThat(message.body())
-        .contains("Nantes", "F/P")
-        .doesNotContain("3-0", "victoire", "disponible", "null");
-  }
-
-  @ParameterizedTest
-  @EnumSource(NotificationVariant.class)
-  @DisplayName("Acknowledges an unavailable score without inventing a numeric result")
-  void preservesUnknownScore(NotificationVariant variant) {
-    // Given
-    Facts unknown = new Facts(null, null, true, null, null, null, false);
-
-    // When
-    NotificationMessage message =
-        NotificationMessage.render(NotificationFamily.PLAIN_RESULT, variant, unknown);
-
-    // Then
-    assertThat(message.body()).contains("score indisponible").doesNotContain("null", "3-0");
-  }
-
-  @ParameterizedTest
-  @EnumSource(NotificationVariant.class)
-  @DisplayName("A correction replaces score values within the same stored editorial choice")
-  void replacesCorrectedScore(NotificationVariant variant) {
-    // Given
-    Facts original = new Facts("Nantes", "Tours", true, 3, 1, null, true);
-    Facts corrected = new Facts("Nantes", "Tours", true, 2, 3, null, false);
-
-    // When
-    NotificationMessage before =
-        NotificationMessage.render(NotificationFamily.ENRICHED_RESULT, variant, original);
-    NotificationMessage after =
-        NotificationMessage.render(NotificationFamily.ENRICHED_RESULT, variant, corrected);
-
-    // Then
-    assertThat(after.title()).isEqualTo(before.title());
-    assertThat(after.body()).contains("2-3").doesNotContain("3-1", "Un lien a été proposé");
+  @NullAndEmptySource
+  @DisplayName("Keeps the result line empty when the official special label is absent")
+  void omitsAbsentSpecialResult(String label) {
+    assertThat(NotificationMessage.inboxText(NotificationFamily.PLAIN_RESULT, true, false, label))
+        .isEmpty();
   }
 }

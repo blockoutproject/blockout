@@ -1,10 +1,7 @@
 package com.blockout.backend.notifications.application;
 
 import com.blockout.backend.notifications.domain.NotificationFamily;
-import com.blockout.backend.notifications.domain.NotificationMessage;
-import com.blockout.backend.notifications.domain.NotificationVariant;
 import com.blockout.backend.sporting.application.ConsultationViews.MatchSummary;
-import com.blockout.backend.sporting.application.ConsultationViews.Result;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -26,12 +23,11 @@ public final class InboxViews {
   public record Continuation(Instant createdAt, UUID id) {}
 
   /**
-   * Detached current presentation with fixed personal allocation and editorial choice.
+   * Detached current presentation with its fixed announcement family.
    *
    * @param id original personal identity
    * @param createdAt original retention and ordering origin
    * @param family fixed announcement composition
-   * @param variant stable French editorial choice
    * @param read confirmed monotone read state
    * @param match currently permitted F03 match summary
    * @param publicLink current F08 active-link presence, without a video address
@@ -40,27 +36,9 @@ public final class InboxViews {
       UUID id,
       Instant createdAt,
       NotificationFamily family,
-      NotificationVariant variant,
       boolean read,
       MatchSummary match,
-      boolean publicLink) {
-    /**
-     * Supplies the same editorial inputs to inbox and push from this entry's authorized snapshot.
-     *
-     * @return current sporting facts for the retained editorial choice
-     */
-    public NotificationMessage.Facts editorialFacts() {
-      Result result = match.result();
-      return new NotificationMessage.Facts(
-          match.home().name(),
-          match.away().name(),
-          Result.isFinal(result),
-          result == null ? null : result.homeSets(),
-          result == null ? null : result.awaySets(),
-          result == null ? null : result.specialLabel(),
-          publicLink);
-    }
-  }
+      boolean publicLink) {}
 
   /**
    * Bounded selection with no count or cross-request snapshot.

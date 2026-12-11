@@ -7,18 +7,23 @@ import static com.blockout.backend.notifications.testsupport.InboxDatabaseFixtur
 import static com.blockout.backend.notifications.testsupport.InboxDatabaseFixture.entry;
 import static com.blockout.backend.notifications.testsupport.InboxDatabaseFixture.reset;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Outcome;
 import com.blockout.backend.notifications.application.PushProvider.Status;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
 import com.blockout.backend.notifications.domain.NotificationFamily;
-import com.blockout.backend.notifications.domain.NotificationVariant;
+import com.blockout.backend.notifications.domain.NotificationMessage;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.time.Clock;
 import java.time.Duration;
@@ -30,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -60,6 +66,7 @@ class PushDeliveryIntegrationTest {
   @Autowired private PostgreSQLContainer database;
   @Autowired private JdbcTemplate sql;
   @Autowired private AfterCommitAnnouncements announcements;
+  @Autowired private DeliverPush sender;
   @Autowired private ReadPushEligibility eligibility;
   @Autowired private PushSubscriptionStore subscriptions;
   @Autowired private PlatformTransactionManager transactions;
@@ -89,7 +96,9 @@ class PushDeliveryIntegrationTest {
     UUID subscriptionId = UUID.fromString("00000000-0000-4000-8000-000000002831");
     UUID installationId = UUID.fromString("00000000-0000-4000-8000-000000002832");
     sql.update(
-        "INSERT INTO push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision) VALUES (?,?,?,?,?,4)",
+        "INSERT INTO"
+            + " push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision)"
+            + " VALUES (?,?,?,?,?,4)",
         subscriptionId,
         subscriptionId,
         installationId,
@@ -102,7 +111,6 @@ class PushDeliveryIntegrationTest {
             ACCOUNT,
             notification,
             NotificationFamily.ENRICHED_RESULT,
-            NotificationVariant.FIRST,
             NOW.minusSeconds(60));
   }
 
@@ -266,9 +274,9 @@ class PushDeliveryIntegrationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"before", "unknown", "final", "withdrawn"})
-  @DisplayName("Obsolete or premature live announcements cannot be handed off")
-  void refusesIneligibleLive(String state) {
+  @ValueSource(strings = {"current", "before", "unknown", "final", "withdrawn"})
+  @DisplayName("Current schedule, result and publication do not change a committed live push")
+  void preservesCommittedLivePush(String state) {
     // Given
     live(state);
 
@@ -276,20 +284,53 @@ class PushDeliveryIntegrationTest {
     java.util.Optional<Message> result = eligibility.current(created, target);
 
     // Then
-    assertThat(result).isEmpty();
+    assertThat(result)
+        .map(Message::text)
+        .contains(new NotificationMessage("Suivez le match en direct", "Team - Team."));
   }
 
-  @Test
-  @DisplayName("A still-current live link at its reliable start remains eligible")
-  void permitsLiveAtStart() {
+  @ParameterizedTest
+  @ValueSource(strings = {"missing_team_name", "missing_official_score"})
+  @DisplayName("Drops and safely logs missing data without removing the retained inbox entry")
+  void dropsMissingPushFacts(String reason) {
     // Given
-    live("current");
-
-    // When
-    java.util.Optional<Message> result = eligibility.current(created, target);
-
-    // Then
-    assertThat(result).isPresent();
+    if (reason.equals("missing_team_name")) {
+      sql.update("UPDATE sporting_team SET source_name=' ' WHERE id=?", HOME);
+    } else {
+      sql.update("UPDATE sporting_match SET away_sets=NULL WHERE id=?", notification);
+    }
+    Logger logger = (Logger) LoggerFactory.getLogger(ReadPushEligibility.class);
+    ListAppender<ILoggingEvent> events = new ListAppender<>();
+    events.start();
+    logger.addAppender(events);
+    try {
+      // When / Then
+      sender.deliver(List.of(new DeliverPush.Attempt(created, target)));
+      assertThat(events.list)
+          .singleElement()
+          .satisfies(
+              event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getKeyValuePairs())
+                    .extracting(pair -> pair.key, pair -> pair.value)
+                    .contains(
+                        tuple("operation", "sporting_push"),
+                        tuple("stage", "preparation"),
+                        tuple("outcome", "dropped"),
+                        tuple("reason", reason),
+                        tuple("notification_family", "enriched_result"),
+                        tuple("match_id", notification));
+                assertThat(event.getFormattedMessage()).doesNotContain(target.address());
+              });
+      verifyNoInteractions(provider);
+      assertThat(
+              sql.queryForObject(
+                  "SELECT count(*) FROM notification WHERE id=?", Integer.class, notification))
+          .isEqualTo(1);
+    } finally {
+      logger.detachAppender(events);
+      events.stop();
+    }
   }
 
   @Test
@@ -325,7 +366,9 @@ class PushDeliveryIntegrationTest {
   private void live(String state) {
     sql.update("UPDATE notification SET family='LIVE_LINK' WHERE id=?", notification);
     sql.update(
-        "UPDATE sporting_match SET local_date='2026-10-25',local_time=?,time_zone='UTC',result_state=?,home_sets=NULL,away_sets=NULL WHERE id=?",
+        "UPDATE sporting_match SET"
+            + " local_date='2026-10-25',local_time=?,time_zone='UTC',result_state=?,home_sets=NULL,away_sets=NULL"
+            + " WHERE id=?",
         state.equals("unknown") ? null : state.equals("before") ? "13:00" : "12:00",
         state.equals("final") ? "FINAL" : null,
         notification);
@@ -337,7 +380,9 @@ class PushDeliveryIntegrationTest {
         notification);
     UUID version = UUID.fromString("00000000-0000-4000-8000-000000002834");
     sql.update(
-        "INSERT INTO contribution_version(id,match_id,address,platform,state,created_at,quota_participating) VALUES (?,?,'https://youtube.com/watch?v=demo','YOUTUBE',?,?,FALSE)",
+        "INSERT INTO"
+            + " contribution_version(id,match_id,address,platform,state,created_at,quota_participating)"
+            + " VALUES (?,?,'https://youtube.com/watch?v=demo','YOUTUBE',?,?,FALSE)",
         version,
         notification,
         state.equals("withdrawn") ? "HIDDEN" : "ACTIVE",
@@ -348,7 +393,6 @@ class PushDeliveryIntegrationTest {
             ACCOUNT,
             notification,
             NotificationFamily.LIVE_LINK,
-            NotificationVariant.FIRST,
             NOW.minusSeconds(60));
   }
 }

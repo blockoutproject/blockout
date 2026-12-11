@@ -22,7 +22,6 @@ import com.blockout.backend.notifications.application.PushProvider.Status;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
 import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.notifications.domain.NotificationMessage;
-import com.blockout.backend.notifications.domain.NotificationVariant;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -69,13 +68,7 @@ class PushDeliveryTest {
           Clock.fixed(NOW, ZoneOffset.UTC));
   private final Target target = new Target(SUBSCRIPTION_ID, 7, "ExponentPushToken[synthetic]");
   private final Entry created =
-      new Entry(
-          NOTIFICATION_ID,
-          OWNER,
-          MATCH_ID,
-          NotificationFamily.PLAIN_RESULT,
-          NotificationVariant.FIRST,
-          NOW);
+      new Entry(NOTIFICATION_ID, OWNER, MATCH_ID, NotificationFamily.PLAIN_RESULT, NOW);
   private final Message message =
       new Message(
           target,
@@ -242,7 +235,6 @@ class PushDeliveryTest {
               OWNER,
               MATCH_ID,
               NotificationFamily.LIVE_LINK,
-              NotificationVariant.FIRST,
               NOW);
       Entry otherResult =
           new Entry(
@@ -250,7 +242,6 @@ class PushDeliveryTest {
               OWNER,
               otherMatch,
               NotificationFamily.PLAIN_RESULT,
-              NotificationVariant.FIRST,
               NOW);
       Target thirdTarget =
           new Target(

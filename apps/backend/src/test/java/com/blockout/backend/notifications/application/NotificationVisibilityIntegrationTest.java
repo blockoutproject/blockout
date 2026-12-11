@@ -95,7 +95,8 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
                   mapper.toFacts(new MatchFactsInternalRequest()._localDate(null))));
       case "division" -> {
         sql.update(
-            "INSERT INTO account_permission(account_id,permission) VALUES (?,'division-lifecycle.manage')",
+            "INSERT INTO account_permission(account_id,permission) VALUES"
+                + " (?,'division-lifecycle.manage')",
             AUTHOR);
         divisions.setActive(AUTHOR, SportingIngestionFixture.DIVISION, false);
       }
@@ -160,7 +161,8 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
     for (int number = 4; number <= 11; number++) {
       UUID reporter = UUID.fromString("00000000-0000-4000-8000-%012d".formatted(number));
       sql.update(
-          "INSERT INTO account(id,issuer,subject,username,email) VALUES (?, 'https://identity.example.invalid/', ?, ?, 'synthetic@example.invalid')",
+          "INSERT INTO account(id,issuer,subject,username,email) VALUES (?,"
+              + " 'https://identity.example.invalid/', ?, ?, 'synthetic@example.invalid')",
           reporter,
           reporter.toString(),
           "reporter" + number);
@@ -178,7 +180,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
     // Then
     assertThat(hidden.publicLink()).isFalse();
     String inboxTitle = transport.toDto(hidden).getTitle();
-    assertThat(inboxTitle).contains("Le lien n’est plus proposé.").doesNotContain("https://");
+    assertThat(inboxTitle).isEmpty();
     assertThat(sporting.match(matchId).stream()).isNull();
     assertThat(contributions.state(matchId).reportHoldVersionId()).isEqualTo(active.version().id());
     assertThat(hidden).usingRecursiveComparison().ignoringFields("publicLink").isEqualTo(original);
@@ -186,7 +188,10 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
         .send(
             org.mockito.ArgumentMatchers.argThat(
                 messages ->
-                    messages.size() == 1 && messages.getFirst().text().body().equals(inboxTitle)));
+                    messages.size() == 1
+                        && messages.getFirst().text().body().contains("3-1")
+                        && messages.getFirst().text().body().endsWith("Rediffusion disponible.")
+                        && !messages.getFirst().text().body().contains("https://")));
 
     // When
     SubmitContribution.Outcome restored =
@@ -227,7 +232,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
 
   @Test
   @DisplayName(
-      "Result corrections and sporting reappearance preserve identity, read, editorial choice and age")
+      "Result corrections and sporting reappearance preserve identity, read, family and age")
   void retainsOriginalAllocation() {
     // Given
     follow(FOLLOWER);
@@ -266,14 +271,17 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
 
     // Then
     assertThat(corrected).usingRecursiveComparison().ignoringFields("match").isEqualTo(original);
-    String inboxTitle = transport.toDto(corrected).getTitle();
-    assertThat(inboxTitle).contains("1-3").doesNotContain("3-1");
+    var correctedDto = transport.toDto(corrected);
+    assertThat(correctedDto.getTitle()).isEmpty();
+    assertThat(correctedDto.getMatch().getResult().getHomeSets()).isEqualTo(1);
+    assertThat(correctedDto.getMatch().getResult().getAwaySets()).isEqualTo(3);
     assertThat(count("notification")).isEqualTo(1);
     verify(provider)
         .send(
             org.mockito.ArgumentMatchers.argThat(
                 messages ->
-                    messages.size() == 1 && messages.getFirst().text().body().equals(inboxTitle)));
+                    messages.size() == 1
+                        && messages.getFirst().text().body().endsWith(". Score final : 1-3.")));
   }
 
   @Test
@@ -346,7 +354,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
 
   private AllocateAnnouncements.Entry allocation(Entry entry) {
     return new AllocateAnnouncements.Entry(
-        entry.id(), FOLLOWER, matchId, entry.family(), entry.variant(), entry.createdAt());
+        entry.id(), FOLLOWER, matchId, entry.family(), entry.createdAt());
   }
 
   /**
@@ -356,7 +364,9 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
    */
   private Target subscription() {
     sql.update(
-        "INSERT INTO push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision) VALUES (?,?,?,?,?,0)",
+        "INSERT INTO"
+            + " push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision)"
+            + " VALUES (?,?,?,?,?,0)",
         SUBSCRIPTION,
         SUBSCRIPTION,
         SUBSCRIPTION,

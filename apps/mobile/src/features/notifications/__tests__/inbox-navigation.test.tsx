@@ -489,7 +489,7 @@ it("presents a prepared ad on the first inbox match open while leaving a native 
   const stream = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   const user = userEvent.setup();
   await openInbox();
-  await screen.findByRole("link", { name: /^Le résultat est disponible/ });
+  await screen.findByRole("link", { name: /^F\/P/ });
   await waitFor(() => expect(mockCreateAd).toHaveBeenCalledTimes(1));
   const ad = mockCreateAd.mock.results[0].value;
   await act(() => ad.emit(AdEventType.LOADED));
@@ -518,9 +518,7 @@ it("presents a prepared ad on the first inbox match open while leaving a native 
 
   // When
   await user.press(screen.getByRole("button", { name: "Retour" }));
-  await user.press(
-    await screen.findByRole("link", { name: /^Le résultat est disponible/ }),
-  );
+  await user.press(await screen.findByRole("link", { name: /^F\/P/ }));
 
   // Then
   expect(ad.show).toHaveBeenCalledTimes(1);
@@ -553,66 +551,75 @@ it("offers no fictional stream opening when the current match has no link", asyn
   expect(open).not.toHaveBeenCalled();
 });
 
-it("retains old public link wording on return until an ordinary inbox refresh", async () => {
+it("keeps showing replay availability until an ordinary inbox refresh", async () => {
   // Given: a real enriched result remains in the inbox while its current F03 link has gone.
   const linked = {
     ...row,
     family: "result-with-link" as const,
-    title: "Un lien a été proposé pour ce match.",
+    title: "Rediffusion disponible.",
+    match: {
+      ...row.match,
+      result: {
+        state: "final" as const,
+        homeSets: 3,
+        awaySets: 1,
+        observedAt: row.createdAt,
+      },
+    },
   };
   delete match.streamUrl;
   const ordinary = mockFetch.getMockImplementation();
   if (!ordinary) {
     throw new Error("Synthetic HTTP implementation is required");
   }
-  let offline = false;
+  const releaseRefresh = Promise.withResolvers<void>();
+  let linkWithdrawn = false;
   mockFetch.mockImplementation((url: string, init: RequestInit) => {
     if (url.endsWith("/notifications")) {
-      return offline
-        ? Promise.reject(new TypeError("offline inbox refresh"))
+      return linkWithdrawn
+        ? releaseRefresh.promise.then(() =>
+            Response.json({ notifications: [{ ...linked, title: "" }] }),
+          )
         : Promise.resolve(Response.json({ notifications: [linked] }));
     }
     return ordinary(url, init);
   });
   await openInbox();
   const user = userEvent.setup();
-  await screen.findByRole("link", { name: /^Un lien a été proposé/ });
-  offline = true;
+  await screen.findByRole("link", {
+    name: /^Rediffusion disponible\./,
+  });
+  linkWithdrawn = true;
 
   // When
   await user.press(
-    screen.getByRole("link", { name: /^Un lien a été proposé/ }),
+    screen.getByRole("link", { name: /^Rediffusion disponible\./ }),
   );
   await screen.findByRole("header", { name: "Informations" });
   await user.press(screen.getByRole("button", { name: "Retour" }));
 
   // Then: the destination used current link authority; the retained public wording refreshes independently.
   expect(
-    await screen.findByRole("link", { name: /^Un lien a été proposé/ }),
+    await screen.findByRole("link", {
+      name: /^Rediffusion disponible\./,
+    }),
   ).toBeOnTheScreen();
   expect(screen).toHavePathname("/notifications");
 
   // When
-  mockFetch.mockImplementation((url: string, init: RequestInit) =>
-    url.endsWith("/notifications")
-      ? Promise.resolve(
-          Response.json({
-            notifications: [
-              { ...linked, title: "Le lien n’est plus proposé." },
-            ],
-          }),
-        )
-      : ordinary(url, init),
-  );
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
+  await act(() => releaseRefresh.resolve());
 
   // Then
   expect(
-    await screen.findByRole("link", { name: /^Le lien n’est plus proposé./ }),
+    await screen.findByRole("link", {
+      name: /^Poule A\. Équipe A, Score domicile : 3\. Équipe B, Score extérieur : 1\./,
+    }),
   ).toBeOnTheScreen();
   expect(
-    screen.queryByRole("link", { name: /^Un lien a été proposé/ }),
+    screen.queryByRole("link", { name: /^Rediffusion disponible\./ }),
   ).toBeNull();
+  expect(screen.queryByText(/Le lien n’est plus disponible/)).toBeNull();
 });
 
 it("retains a public inbox row after destination refusal until ordinary refresh removes it", async () => {
@@ -679,9 +686,7 @@ it("offers the current upcoming Match video after opening an earlier result noti
   const user = userEvent.setup();
 
   // When
-  await user.press(
-    await screen.findByRole("link", { name: /^Le résultat est disponible/ }),
-  );
+  await user.press(await screen.findByRole("link", { name: /^F\/P/ }));
 
   // Then
   expect(screen).toHavePathname(`/matches/${row.match.id}`);
@@ -793,7 +798,7 @@ it("retains native in-flight pagination on tab return and allows explicit refres
   await openInbox();
   const user = userEvent.setup();
   await fireEvent(
-    await screen.findByRole("link", { name: /^Le résultat/ }),
+    await screen.findByRole("link", { name: /^F\/P/ }),
     "endReached",
   );
 
@@ -803,9 +808,7 @@ it("retains native in-flight pagination on tab return and allows explicit refres
   await user.press(screen.getByRole("button", { name: "Notifications" }));
 
   // Then: returning to an existing observer does not replace its in-flight native page.
-  expect(
-    await screen.findByRole("link", { name: /^Le résultat/ }),
-  ).toBeOnTheScreen();
+  expect(await screen.findByRole("link", { name: /^F\/P/ })).toBeOnTheScreen();
   await act(async () => delayed.resolve(Response.json({ notifications: [] })));
 
   // When
@@ -815,7 +818,7 @@ it("retains native in-flight pagination on tab return and allows explicit refres
   expect(
     await screen.findByRole("link", { name: /^Nouvelle information/ }),
   ).toBeOnTheScreen();
-  expect(screen.queryByRole("link", { name: /^Le résultat/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^F\/P/ })).toBeNull();
 });
 
 it("distinguishes append retry from failed refresh in the real inbox route", async () => {
@@ -849,7 +852,9 @@ it("distinguishes append retry from failed refresh in the real inbox route", asy
   });
   await openInbox();
   privateClient.setQueryDefaults([], { retry: false });
-  const first = await screen.findByRole("link", { name: /^Le résultat/ });
+  const first = await screen.findByRole("link", {
+    name: /^F\/P/,
+  });
   const user = userEvent.setup();
 
   // When
@@ -859,7 +864,7 @@ it("distinguishes append retry from failed refresh in the real inbox route", asy
   expect(
     await screen.findByRole("button", { name: "Réessayer" }),
   ).toBeOnTheScreen();
-  expect(screen.getByRole("link", { name: /^Le résultat/ })).toBeOnTheScreen();
+  expect(screen.getByRole("link", { name: /^F\/P/ })).toBeOnTheScreen();
   await fireEvent(first, "endReached");
   expect(
     mockFetch.mock.calls.filter(([url]) =>
@@ -878,7 +883,7 @@ it("distinguishes append retry from failed refresh in the real inbox route", asy
   expect(
     await screen.findByRole("alert", { name: "Oups, une erreur est survenue" }),
   ).toBeOnTheScreen();
-  expect(screen.queryByRole("link", { name: /^Le résultat/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^F\/P/ })).toBeNull();
   expect(
     screen.queryByRole("link", { name: /^Une autre information/ }),
   ).toBeNull();

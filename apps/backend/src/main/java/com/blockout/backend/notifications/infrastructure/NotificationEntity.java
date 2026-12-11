@@ -2,7 +2,6 @@ package com.blockout.backend.notifications.infrastructure;
 
 import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.domain.NotificationFamily;
-import com.blockout.backend.notifications.domain.NotificationVariant;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -36,9 +35,10 @@ public class NotificationEntity {
   @Column(nullable = false, updatable = false)
   private NotificationFamily family;
 
-  @Enumerated(EnumType.STRING)
+  // Older backends require a value when reading entries created by this version.
+  @Getter(AccessLevel.NONE)
   @Column(nullable = false, updatable = false)
-  private NotificationVariant variant;
+  private String variant;
 
   @Column(nullable = false, updatable = false)
   private Instant createdAt;
@@ -56,7 +56,7 @@ public class NotificationEntity {
     accountId = Objects.requireNonNull(entry.accountId());
     matchId = Objects.requireNonNull(entry.matchId());
     family = Objects.requireNonNull(entry.family());
-    variant = Objects.requireNonNull(entry.variant());
+    variant = "FIRST";
     createdAt = Objects.requireNonNull(entry.createdAt());
   }
 

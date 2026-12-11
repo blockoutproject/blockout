@@ -12,6 +12,14 @@ Use controlled provider responses in local tests. On a compatible native client,
 - Open Match from the inbox, mark the entry read and exercise repeated or failed acknowledgement. The navigation and read outcomes remain independent.
 - Change accounts with an inbox request in flight and verify that the previous account's entries never appear under the new account.
 
+## Sporting copy
+
+Use the existing message, inbox API and push delivery tests to check the [four fixed messages](spec.md#sporting-notification-wording) and the official special score `F/P`. Verify that missing team names or the required official score skip only the affected push, with a preparation warning identifying the family and reason. Verify that link withdrawal, a corrected start or final result preserves the previously selected push family if the other delivery requirements hold. Refresh the inbox to verify that withdrawn video wording disappears and a final result removes the live wording.
+
+Use the four examples from the wording table on iOS and Android with compatible native clients and fictional matches. Also check `Score final : F/P.` in the push and `F/P` on the card.
+
+Observe all four families in the Notifications tab and the collapsed and expanded system views. Repeat with two long team names and enlarged text. Check that the collapsed title identifies the event, the expanded view identifies the match and its status, and the card shows only the additional facts. Record the platform, client build, accessibility setting and observed results. Distinguish a controlled system presentation from actual physical receipt through the push provider.
+
 ## Inbox traversal qualification
 
 Page through entries with equal timestamps and retry a failed continuation. Verify that accepted entries and scroll position survive and that Retry loads only the failed page.

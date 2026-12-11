@@ -14,13 +14,14 @@ import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.notifications.domain.NotificationMessage;
 import com.blockout.backend.shared.mapping.TemporalMapping;
 import com.blockout.backend.sporting.api.ConsultationApiMapper;
+import com.blockout.backend.sporting.application.ConsultationViews.Result;
 import java.util.UUID;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.Named;
 import org.mapstruct.ValueMapping;
 
-/** Canonical transport mapping reuses F03 sporting DTOs and the stable F07 editorial choice. */
+/** Canonical transport mapping reuses F03 sporting DTOs and F07 editorial rules. */
 @Mapper(
     config = MappingConfiguration.class,
     uses = {ConsultationApiMapper.class, TemporalMapping.class})
@@ -52,7 +53,7 @@ public interface NotificationApiMapper {
    * @return current canonical notification with no video or private fields
    */
   @Mapping(target = "additionalProperties", ignore = true)
-  @Mapping(target = "title", source = "source", qualifiedByName = "editorialBody")
+  @Mapping(target = "title", source = "source", qualifiedByName = "inboxText")
   @Mapping(target = "division", source = "match.pool.classification.division")
   NotificationResponse toDto(Entry source);
 
@@ -78,14 +79,18 @@ public interface NotificationApiMapper {
   }
 
   /**
-   * Maps the shared editorial body to the inbox card's title field.
+   * Maps the event text to the inbox card's title field.
    *
-   * @param entry current authorized sporting facts with fixed family/variant
-   * @return factual French card text including corrected/absent result or link
+   * @param entry current authorized sporting facts with fixed family
+   * @return current special score notation and applicable video text
    */
-  @Named("editorialBody")
-  default String editorialBody(Entry entry) {
-    return NotificationMessage.render(entry.family(), entry.variant(), entry.editorialFacts())
-        .body();
+  @Named("inboxText")
+  default String inboxText(Entry entry) {
+    Result result = entry.match().result();
+    return NotificationMessage.inboxText(
+        entry.family(),
+        Result.isFinal(result),
+        entry.publicLink(),
+        result == null ? null : result.specialLabel());
   }
 }

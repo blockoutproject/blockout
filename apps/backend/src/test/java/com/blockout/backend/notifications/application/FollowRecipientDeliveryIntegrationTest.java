@@ -107,7 +107,9 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
       follows.replace(origin, true);
     }
     sql.update(
-        "INSERT INTO push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision) VALUES (?,?,?,?,?,0)",
+        "INSERT INTO"
+            + " push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision)"
+            + " VALUES (?,?,?,?,?,0)",
         DESTINATION,
         CONNECTION,
         INSTALLATION,
@@ -217,7 +219,9 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
           new Object[] {id, id, id, FOLLOWER, "Expo[extra-" + deviceNumber + "]"});
     }
     sql.batchUpdate(
-        "INSERT INTO push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision) VALUES (?,?,?,?,?,0)",
+        "INSERT INTO"
+            + " push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision)"
+            + " VALUES (?,?,?,?,?,0)",
         additionalDevices);
     when(provider.send(any()))
         .thenAnswer(
@@ -335,7 +339,11 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
     follows.replace(origins.getLast(), false);
     UUID replacement = UUID.fromString("00000000-0000-4000-8000-000000000097");
     sql.update(
-        "INSERT INTO sporting_team(id,season_id,provider,organizer_reference,competition_reference,native_reference,source_name,comparison_name,club_id,division_id,format,gender) SELECT ?,season_id,provider,organizer_reference,competition_reference,'replacement','Replacement','replacement',club_id,division_id,format,gender FROM sporting_team WHERE id=?",
+        "INSERT INTO"
+            + " sporting_team(id,season_id,provider,organizer_reference,competition_reference,native_reference,source_name,comparison_name,club_id,division_id,format,gender)"
+            + " SELECT"
+            + " ?,season_id,provider,organizer_reference,competition_reference,'replacement','Replacement','replacement',club_id,division_id,format,gender"
+            + " FROM sporting_team WHERE id=?",
         replacement,
         origins.get(1).target().id());
     sql.update(
@@ -352,28 +360,18 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
     verifyNoInteractions(provider);
     assertThat(count("notification")).isEqualTo(1);
     UUID notification = sql.queryForObject("SELECT id FROM notification", UUID.class);
-    assertThat(inbox.availableMember(new NotificationContext(FOLLOWER), notification))
-        .isPresent()
-        .get()
-        .extracting(entry -> entry.match().home().id())
+    assertThat(inbox.member(new NotificationContext(FOLLOWER), notification).match().home().id())
         .isEqualTo(replacement);
     assertThat(sql.queryForList("SELECT team_id FROM team_follow", UUID.class))
         .containsExactly(origins.get(1).target().id());
   }
 
-  @ParameterizedTest(name = "Current wording for {3}")
-  @CsvSource({
-    "1, 3, , Score final : 1-3., false",
-    ", , F/P, Résultat particulier : F/P., false",
-    "1, , , Score final : 3-1., true"
-  })
-  @DisplayName("Inbox and push agree after a new result observation and link withdrawal")
-  void sharesCurrentWording(
-      Integer homeSets,
-      Integer awaySets,
-      String specialLabel,
-      String expectedResult,
-      boolean keepsOriginalScore) {
+  @ParameterizedTest(name = "Current result detail for {3}")
+  @CsvSource({"1, 3, , 1-3", ", , F/P, F/P", "1, , , 3-1"})
+  @DisplayName(
+      "Current facts update the score and inbox without changing the allocated push template")
+  void rendersCurrentFacts(
+      Integer homeSets, Integer awaySets, String specialLabel, String expectedResult) {
     // Given
     moderator(AUTHOR);
     when(clock.instant()).thenReturn(NOW.minusSeconds(60));
@@ -384,7 +382,7 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
     NotificationContext owner = new NotificationContext(FOLLOWER);
     NotificationResponse original =
         inboxTransport.toDto(inbox.page(owner, null)).getNotifications().getFirst();
-    assertThat(original.getTitle()).contains("Score final : 3-1.", "Un lien a été proposé");
+    assertThat(original.getTitle()).isEqualTo("Rediffusion disponible.");
     when(provider.send(any())).thenReturn(List.of(new Outcome(Status.UNKNOWN, null)));
 
     // When
@@ -411,17 +409,26 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
 
     // Then
     assertThat(current).extracting(NotificationResponse::getId).containsExactly(original.getId());
-    String inboxTitle = current.getFirst().getTitle();
-    assertThat(inboxTitle).contains(expectedResult, "Le lien n’est plus proposé.");
-    assertThat(inboxTitle.contains("3-1")).isEqualTo(keepsOriginalScore);
+    NotificationResponse corrected = current.getFirst();
+    if (specialLabel == null) {
+      var result = corrected.getMatch().getResult();
+      assertThat(result.getHomeSets() + "-" + result.getAwaySets()).isEqualTo(expectedResult);
+      assertThat(corrected.getTitle()).isEmpty();
+    } else {
+      assertThat(corrected.getTitle()).isEqualTo(expectedResult);
+    }
+    String match =
+        corrected.getMatch().getHome().getName() + " - " + corrected.getMatch().getAway().getName();
     ArgumentCaptor<List<Message>> sent = ArgumentCaptor.captor();
     verify(provider).send(sent.capture());
     assertThat(sent.getValue())
         .singleElement()
         .satisfies(
             message -> {
-              assertThat(message.text().body()).isEqualTo(inboxTitle);
-              assertThat(message.text().title()).isNotBlank().isNotEqualTo(inboxTitle);
+              assertThat(message.text().title()).isEqualTo("Résultat et rediffusion");
+              assertThat(message.text().body())
+                  .isEqualTo(
+                      match + ". Score final : " + expectedResult + ". Rediffusion disponible.");
             });
     verify(executor).execute(any(Runnable.class));
   }
@@ -481,12 +488,18 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
     sql.update(
         "INSERT INTO sporting_season(id,start_year,label) VALUES (?,2025,'2025/2026')", season);
     sql.update(
-        "INSERT INTO sporting_pack(id,season_id,provider,organizer_reference,reference) SELECT ?,?,provider,organizer_reference,'other-pack' FROM sporting_pack WHERE id=(SELECT pack_id FROM sporting_pool WHERE id=?)",
+        "INSERT INTO sporting_pack(id,season_id,provider,organizer_reference,reference) SELECT"
+            + " ?,?,provider,organizer_reference,'other-pack' FROM sporting_pack WHERE id=(SELECT"
+            + " pack_id FROM sporting_pool WHERE id=?)",
         pack,
         season,
         scope.pool());
     sql.update(
-        "INSERT INTO sporting_pool(id,season_id,pack_id,provider,organizer_reference,competition_reference,reference,source_name,division_id,format,gender) SELECT ?,?,?,provider,organizer_reference,competition_reference,'other-pool',source_name,division_id,format,gender FROM sporting_pool WHERE id=?",
+        "INSERT INTO"
+            + " sporting_pool(id,season_id,pack_id,provider,organizer_reference,competition_reference,reference,source_name,division_id,format,gender)"
+            + " SELECT"
+            + " ?,?,?,provider,organizer_reference,competition_reference,'other-pool',source_name,division_id,format,gender"
+            + " FROM sporting_pool WHERE id=?",
         pool,
         season,
         pack,

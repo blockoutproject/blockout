@@ -101,10 +101,8 @@ function Providers({ children }: Readonly<PropsWithChildren>) {
 
 it("presents a numeric final result once without starting a read", async () => {
   // Given
-  const title =
-    "Le résultat est disponible 🏐, avec le libellé fourni par le serveur.";
   const row = notificationResponse();
-  row.title = title;
+  row.title = "";
   row.match.home.name = "Nantes";
   row.match.away.name = "Tours";
   row.match.result = {
@@ -117,12 +115,15 @@ it("presents a numeric final result once without starting a read", async () => {
   const onPress = jest.fn();
 
   // When
-  await render(<NotificationItem notification={accepted} onPress={onPress} />, {
-    wrapper: Providers,
-  });
+  const view = await render(
+    <NotificationItem notification={accepted} onPress={onPress} />,
+    {
+      wrapper: Providers,
+    },
+  );
 
   // Then
-  expect(screen.queryByText(title)).toBeNull();
+  expect(screen.queryByText(/résultat|score final/i)).toBeNull();
   expect(screen.getByRole("link", { name: /non lue$/ })).toHaveAccessibleName(
     "Poule A. Nantes, Score domicile : 3. Tours, Score extérieur : 1. 24 oct. 2026 à 03h02 - non lue",
   );
@@ -137,17 +138,26 @@ it("presents a numeric final result once without starting a read", async () => {
       name: /supprimer|archiver|réglages|campagne/i,
     }),
   ).toBeNull();
+
+  await view.rerender(
+    <NotificationItem
+      notification={{ ...accepted, title: "Score final : 3-1." }}
+      onPress={onPress}
+    />,
+  );
+  expect(screen.queryByText("Score final : 3-1.")).toBeNull();
 });
 
-it("retains the special notation when the result also has set totals", async () => {
+it("keeps the special notation, availability and set totals together", async () => {
   // Given
   const row = notificationResponse();
-  row.title = "Résultat particulier : Forfait.";
+  row.family = "result-with-link";
+  row.title = "F/P\nRediffusion disponible.";
   row.match.result = {
     state: "final",
     homeSets: 3,
     awaySets: 0,
-    specialLabel: "Forfait",
+    specialLabel: "F/P",
     observedAt: row.createdAt,
   };
 
@@ -157,21 +167,22 @@ it("retains the special notation when the result also has set totals", async () 
   });
 
   // Then
-  expect(screen.getByText(row.title)).toBeOnTheScreen();
   expect(
-    screen.getByRole("link", { name: /Forfait.*3.*0.*non lue/ }),
+    screen.getByText(/^F\/P\s+Rediffusion disponible\.$/),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByRole("link", {
+      name: /^F\/P\s+Rediffusion disponible\..*3.*0.*non lue$/,
+    }),
   ).toBeOnTheScreen();
 });
 
-it.each([
-  ["Forfait", "Résultat particulier : Forfait."],
-  [undefined, "Résultat confirmé, score indisponible."],
-])(
+it.each(["F/P", undefined])(
   "keeps a special or unknown result without a numeric score: %s",
-  async (specialLabel, text) => {
+  async (specialLabel) => {
     // Given
     const row = notificationResponse();
-    row.title = `Petit tour du terrain : ce match. ${text}`;
+    row.title = specialLabel ?? "";
     row.match.home.name = "";
     row.match.away.name = " ";
     row.match.result = {
@@ -190,7 +201,12 @@ it.each([
     );
 
     // Then
-    expect(screen.getByText(row.title)).toBeOnTheScreen();
+    if (specialLabel) {
+      expect(screen.getByText(specialLabel)).toBeOnTheScreen();
+    }
+    expect(
+      screen.queryByText(/Score indisponible|Résultat particulier/),
+    ).toBeNull();
     expect(screen.getAllByText("Nom indisponible")).toHaveLength(2);
     expect(
       screen.queryByRole("link", { name: "Voir l’équipe Nom indisponible" }),
@@ -207,8 +223,7 @@ it("replaces corrected names, removes a withdrawn score/link and keeps read inte
   // Given
   const row = notificationResponse();
   row.family = "result-with-link";
-  row.title =
-    "Petit récap : le match Nantes - Tours. Score final : 3-0. Un lien a été proposé pour ce match.";
+  row.title = "Rediffusion disponible.";
   row.match.home.name = "Nantes";
   row.match.away.name = "Tours";
   row.match.result = {
@@ -237,8 +252,7 @@ it("replaces corrected names, removes a withdrawn score/link and keeps read inte
   const corrected = NotificationResponse.parse({
     ...row,
     read: true,
-    title:
-      "Petit récap : le match Rezé - Tours. Le résultat n’est pas confirmé actuellement. Le lien n’est plus proposé.",
+    title: "",
     match: {
       ...row.match,
       home: { ...row.match.home, name: "Rezé" },
@@ -251,9 +265,13 @@ it("replaces corrected names, removes a withdrawn score/link and keeps read inte
 
   // Then
   const link = screen.getByRole("link", {
-    name: /Le lien n’est plus proposé.*- lue$/,
+    name: /^Poule A\. Rezé\. Tours\..*- lue$/,
   });
-  expect(screen.getByText(corrected.title)).toBeOnTheScreen();
+  expect(
+    screen.queryByText(
+      /Rediffusion disponible|Lien indisponible|Résultat non confirmé/,
+    ),
+  ).toBeNull();
   expect(screen.getByText("Rezé")).toBeOnTheScreen();
   expect(screen.queryByText("Nantes")).toBeNull();
   expect(screen.queryByText("3")).toBeNull();
@@ -273,8 +291,7 @@ it.each([{ homeSets: 0 }, { awaySets: 3 }])(
   async (totals) => {
     // Given
     const row = notificationResponse();
-    row.title =
-      "Petit tour du terrain : ce match. Résultat confirmé, score indisponible.";
+    row.title = "";
     row.match.result = { state: "final", observedAt: row.createdAt, ...totals };
 
     // When
@@ -287,12 +304,58 @@ it.each([{ homeSets: 0 }, { awaySets: 3 }])(
     );
 
     // Then
-    expect(screen.getByText(row.title)).toBeOnTheScreen();
+    expect(screen.queryByText("Score indisponible.")).toBeNull();
     expect(screen.queryByText("0")).toBeNull();
     expect(screen.queryByText("3")).toBeNull();
     expect(
-      screen.getByRole("link", { name: /score indisponible.*non lue$/ }),
+      screen.getByRole("link", {
+        name: /^Poule A\. Équipe A\. Équipe B\..*non lue$/,
+      }),
     ).toBeOnTheScreen();
+  },
+);
+
+it.each([
+  ["live-link", false, "Live disponible."],
+  ["live-link", true, ""],
+  ["post-result-link", true, "Rediffusion disponible."],
+] as const)(
+  "shows the %s status with finalized result %s",
+  async (family, finalized, status) => {
+    // Given
+    const row = notificationResponse();
+    row.family = family;
+    row.title = status;
+    if (finalized) {
+      row.match.result = { state: "final", observedAt: row.createdAt };
+    } else {
+      delete row.match.result;
+    }
+
+    // When
+    await render(
+      <NotificationItem
+        notification={NotificationResponse.parse(row)}
+        onPress={jest.fn()}
+      />,
+      { wrapper: Providers },
+    );
+
+    // Then
+    if (status) {
+      expect(screen.getByText(status)).toBeOnTheScreen();
+    } else {
+      expect(
+        screen.queryByText(/Live disponible|Rediffusion disponible/),
+      ).toBeNull();
+    }
+    expect(
+      screen.getByHintText("Ouvrir la fiche du match"),
+    ).toHaveAccessibleName(
+      [status, "Poule A. Équipe A. Équipe B. 24 oct. 2026 à 03h02 - non lue"]
+        .filter(Boolean)
+        .join(" "),
+    );
   },
 );
 
@@ -331,10 +394,13 @@ it.each([
 it("exposes full names and reading state while a tap is pending", async () => {
   // Given
   const row = notificationResponse();
-  row.match.home.name = "Volley des Deux Rives et de la Vallée";
+  const home = "Volley des Deux Rives et de la Vallée";
+  const away = "Club de Volley des Hautes Plaines et des Lacs";
+  row.family = "result-with-link";
+  row.title = "Rediffusion disponible.";
+  row.match.home.name = home;
+  row.match.away.name = away;
   row.match.pool.pool.name = "Poule de Prénationale au libellé complet";
-  row.title =
-    "Petit tour du terrain : le match Volley des Deux Rives et de la Vallée - Équipe B. Score final : 3-0.";
   row.match.result = {
     state: "final",
     homeSets: 3,
@@ -353,12 +419,14 @@ it("exposes full names and reading state while a tap is pending", async () => {
     />,
     { wrapper: Providers },
   );
-  const link = screen.getByRole("link", {
-    name: /Poule de Prénationale au libellé complet.*Volley des Deux Rives et de la Vallée, Score domicile : 3.*Score extérieur : 0.*non lue$/,
-  });
+  const link = screen.getByHintText("Ouvrir la fiche du match");
   await user.press(link);
 
   // Then
+  expect(link).toHaveAccessibleName(
+    `${row.title} ${row.match.pool.pool.name}. ${home}, Score domicile : 3. ${away}, Score extérieur : 0. 24 oct. 2026 à 03h02 - non lue`,
+  );
+  expect(screen.getByText(row.title)).toBeOnTheScreen();
   expect(screen.getByText("3")).toBeOnTheScreen();
   expect(screen.getByText("0")).toBeOnTheScreen();
   expect(link).toBeDisabled();

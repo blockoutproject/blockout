@@ -6,6 +6,7 @@ import com.blockout.backend.notifications.application.PushProvider;
 import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Status;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
+import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.notifications.domain.NotificationMessage;
 import com.niamedtech.expo.exposerversdk.ExpoPushNotificationClient;
 import com.sun.net.httpserver.HttpServer;
@@ -82,7 +83,8 @@ class ExpoPushTransportIntegrationTest {
               OWNER,
               NOTIFICATION,
               MATCH,
-              new NotificationMessage("Sport", "Faits actuels"));
+              NotificationMessage.render(
+                  NotificationFamily.ENRICHED_RESULT, "Nantes - Tours", "3-1"));
 
       // When
       Status outcome =
@@ -99,8 +101,9 @@ class ExpoPushTransportIntegrationTest {
         JsonNode notification = payload.get(0);
         assertThat(notification.size()).isEqualTo(4);
         assertThat(notification.path("to").get(0).asString()).isEqualTo(message.target().address());
-        assertThat(notification.path("title").asString()).isEqualTo("Sport");
-        assertThat(notification.path("body").asString()).isEqualTo("Faits actuels");
+        assertThat(notification.path("title").asString()).isEqualTo("Résultat et rediffusion");
+        assertThat(notification.path("body").asString())
+            .isEqualTo("Nantes - Tours. Score final : 3-1. Rediffusion disponible.");
         assertThat(notification.path("data").size()).isEqualTo(3);
         assertThat(notification.path("data").path("ownerAccountId").asString())
             .isEqualTo(message.ownerAccountId().toString());

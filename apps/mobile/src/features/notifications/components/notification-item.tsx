@@ -44,7 +44,7 @@ export function NotificationItem({
   const result =
     row.match.result?.state === "final" ? row.match.result : undefined;
   const score = result?.homeSets !== undefined && result.awaySets !== undefined;
-  // Link availability and special results can carry information beyond the set totals.
+  // Older or cached responses may include a sentence that repeats a complete score.
   const event =
     row.family === "result" && score && !result?.specialLabel
       ? undefined
