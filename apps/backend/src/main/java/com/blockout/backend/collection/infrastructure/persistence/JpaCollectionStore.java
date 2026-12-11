@@ -26,9 +26,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Session;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.PageRequest;
@@ -36,6 +39,9 @@ import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.servlet.HandlerMapping;
 
 /**
  * Current-state JPA adapter; locks and mutations require the application-owned transaction.
@@ -46,6 +52,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 class JpaCollectionStore implements CollectionStore {
   private static final int TARGET_INSERT_BATCH_SIZE = 32;
+  private static final Logger CONTROL_LOCK_LOG =
+      LoggerFactory.getLogger("blockout.collection.control.lock");
 
   private final EntityManager entityManager;
   private final CollectorRuntimeRepository runtimes;
@@ -407,15 +415,41 @@ class JpaCollectionStore implements CollectionStore {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public CollectionState.Control lockControl(UUID id) {
-    return mapper.toView(
-        controls.findByIdForUpdate(id).orElseThrow(CollectionNotFoundException::new));
+    return mapper.toView(requireLockedControl(id));
   }
 
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void lockControlRow(UUID id) {
-    controls.findByIdForUpdate(id).orElseThrow(CollectionNotFoundException::new);
+    requireLockedControl(id);
+  }
+
+  private CollectionControlEntity requireLockedControl(UUID id) {
+    boolean diagnose = CONTROL_LOCK_LOG.isInfoEnabled();
+    long startedAt = diagnose ? System.nanoTime() : 0;
+    try {
+      return controls.findByIdForUpdate(id).orElseThrow(CollectionNotFoundException::new);
+    } finally {
+      if (diagnose) {
+        logSlowControlLock(System.nanoTime() - startedAt);
+      }
+    }
+  }
+
+  private static void logSlowControlLock(long elapsedNanos) {
+    if (elapsedNanos >= TimeUnit.SECONDS.toNanos(1)
+        && RequestContextHolder.getRequestAttributes()
+            instanceof ServletRequestAttributes attributes
+        && attributes.getRequest().getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)
+            instanceof String route) {
+      CONTROL_LOCK_LOG
+          .atInfo()
+          .addKeyValue("operation", "collection_control_lock")
+          .addKeyValue("http_route", route)
+          .addKeyValue("lock_duration_ms", TimeUnit.NANOSECONDS.toMillis(elapsedNanos))
+          .log("Slow collection control lock");
+    }
   }
 
   /** {@inheritDoc} */

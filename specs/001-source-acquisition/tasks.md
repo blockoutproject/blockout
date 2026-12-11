@@ -289,6 +289,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 - [x] T256 [US6] Add synthetic A49 timer assertions in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java`. Verify ordinary admission, a fast FFVB follow-up, phase failures, transaction rollback, a replay and a source validation through the Micrometer counts and durations.
 - [x] T257 [US6] Instrument the existing admission phases in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/AdmitCollectionCycle.java` and run the [focused admission and diagnostics checks](quickstart.md#admission-timing) and applicable repository verification for T256 (FR-023, SC-006).
+- [x] T288 [US6] Measure selection and transaction completion in the existing admission timer and verify the opt-in control-lock diagnostic.
 
 **Checkpoint**: Projections remain current and scope-specific; diagnostics retain their committed observation facts and time. No separate incident registry or exact-once notification/recovery promise is introduced.
 
