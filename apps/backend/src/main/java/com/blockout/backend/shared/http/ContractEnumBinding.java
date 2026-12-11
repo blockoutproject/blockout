@@ -1,5 +1,6 @@
 package com.blockout.backend.shared.http;
 
+import com.blockout.backend.generated.mobile.model.AnnouncementFormatEnum;
 import com.blockout.backend.generated.mobile.model.CalendarCategoryEnum;
 import com.blockout.backend.generated.mobile.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.mobile.model.CollectionStageEnum;
@@ -30,6 +31,7 @@ public class ContractEnumBinding {
    */
   @InitBinder
   void bindEnums(WebDataBinder binder) {
+    register(binder, AnnouncementFormatEnum.class, AnnouncementFormatEnum::fromValue);
     register(binder, CalendarCategoryEnum.class, CalendarCategoryEnum::fromValue);
     register(binder, CollectionOutcomeEnum.class, CollectionOutcomeEnum::fromValue);
     register(binder, CollectionStageEnum.class, CollectionStageEnum::fromValue);

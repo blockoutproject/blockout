@@ -161,6 +161,39 @@ class SourcePreparationIntegrationTest {
   }
 
   @Test
+  @DisplayName("An unchanged LNV proposal can complete during same-season FFVB admission")
+  void repeatsSettledDiscoveryDuringAdmission() {
+    URI url = URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=135");
+    ObserveCollectionSource.Proposal proposal =
+        new ObserveCollectionSource.Proposal(
+            STARTUP, 2026, CollectionProviderEnum.LNV, "135", url, url, NOW, "Championship", null);
+    discovery.observe(officialFfvb(2026, URL));
+    ObserveCollectionSource.Resolved retained = discovery.observe(proposal);
+    Source source = store.source(retained.sourceBindingId()).orElseThrow();
+
+    TransactionTemplate observation = new TransactionTemplate(transactions);
+    observation.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              admitOrdinary(CollectionFamilyEnum.FFVB, CYCLE);
+              ObserveCollectionSource.Resolved repeated =
+                  observation.execute(
+                      ignored -> {
+                        sql.execute("SET LOCAL lock_timeout = '500ms'");
+                        return discovery.observe(proposal);
+                      });
+              assertThat(repeated).isEqualTo(retained);
+            });
+
+    assertThat(store.source(retained.sourceBindingId())).contains(source);
+
+    sql.update("UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?", season);
+    assertThatThrownBy(() -> discovery.observe(proposal))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
   @DisplayName(
       "Discovery enriches a retained official binding without changing its collector revision")
   void enrichesRetainedBinding() {

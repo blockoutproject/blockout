@@ -59,12 +59,21 @@ public class ObserveCollectionSource {
     runtimeAccess.requireCurrent(proposal.incarnationId());
     SourceReference.requireUrl(proposal.candidateUrl(), true);
     SourceReference.requireUrl(proposal.evidenceUrl(), true);
-    CollectionSeasonView season =
-        seasons.lockCollectionState(seasons.getOrCreate(proposal.startYear()).id());
+    UUID seasonId = seasons.getOrCreate(proposal.startYear()).id();
+    String officialUrl = proposal.candidateUrl().toString();
+    // A settled binding's accepted URL and filled presentation survive later observations.
+    Optional<UUID> settled =
+        store.settledSourceId(
+            seasonId, proposal.provider(), proposal.organizerReference(), officialUrl);
+    if (settled.isPresent()) {
+      CollectionLifecycle.requireOpen(seasons.lockCollectionStateForShare(seasonId));
+      return new Resolved(seasonId, settled.orElseThrow());
+    }
+
+    CollectionSeasonView season = seasons.lockCollectionState(seasonId);
     CollectionLifecycle.requireOpen(season);
     Optional<Source> existing =
         store.source(season.id(), proposal.provider(), proposal.organizerReference());
-    String officialUrl = proposal.candidateUrl().toString();
     Source source =
         existing.orElseGet(
             () ->
