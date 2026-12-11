@@ -122,8 +122,8 @@ Publications:
     requestBody:
       required: true
       description: >-
-        Complete metadata and ordered files. The request is limited to 27262976 bytes including
-        multipart overhead. Invalid content is never published in part.
+        Complete metadata and ordered files. The 26 MiB request limit includes multipart overhead.
+        Publication requires all metadata and files to be valid.
       content:
         multipart/form-data:
           schema:
@@ -140,9 +140,8 @@ Publications:
                 type: array
                 description: >-
                   A card requires one to seven files, ordered to match the page metadata. Omit
-                  for a banner. Each file must decode as PNG or JPEG under the shared Support
-                  decoded-image budget and be at most 5242880 bytes; the combined files must
-                  not exceed 26214400 bytes.
+                  for a banner. Each file must decode as PNG or JPEG within the shared application
+                  image budget. The limit is 5 MiB per file and 25 MiB across all files.
                 maxItems: 7
                 items:
                   type: string

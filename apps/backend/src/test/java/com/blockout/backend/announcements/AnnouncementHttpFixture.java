@@ -54,13 +54,10 @@ abstract class AnnouncementHttpFixture {
     addAccount(OPERATOR_ID, OPERATOR, "AnnouncementOperator");
     addAccount(OTHER_ID, OTHER_OPERATOR, "AnnouncementOtherOperator");
 
-    // Let the new public contract tests reach their assertions before its migration exists.
-    if (sql.queryForObject("SELECT to_regclass('announcement_slot') IS NOT NULL", Boolean.class)) {
-      sql.update("DELETE FROM announcement_card_page");
-      sql.update("DELETE FROM announcement_slot");
-      sql.update(
-          "INSERT INTO announcement_slot (format, revision) VALUES ('CARD', 0), ('BANNER', 0)");
-    }
+    sql.update("DELETE FROM announcement_card_page");
+    sql.update("DELETE FROM announcement_slot");
+    sql.update(
+        "INSERT INTO announcement_slot (format, revision) VALUES ('CARD', 0), ('BANNER', 0)");
   }
 
   private void addAccount(UUID account, String subject, String username) {

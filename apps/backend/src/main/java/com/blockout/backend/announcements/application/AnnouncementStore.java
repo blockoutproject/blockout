@@ -24,7 +24,7 @@ public interface AnnouncementStore {
   Optional<Page> readImage(UUID publicationId, int position, Instant now);
 
   /** Replaces a single slot in the caller's transaction. */
-  void replace(Format format, Publication publication);
+  void replace(Publication publication);
 
   /** Clears a single slot in the caller's transaction. */
   void clear(Format format);

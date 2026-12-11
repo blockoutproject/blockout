@@ -19,13 +19,14 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 public class AnnouncementsController implements AnnouncementsApi {
   private final PublishedAnnouncements announcements;
+  private final AnnouncementApiMapper mapper;
 
   /** {@inheritDoc} */
   @Override
   public ResponseEntity<AnnouncementsResponse> getAnnouncements(Boolean bypass) {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(AnnouncementApiMapper.toSnapshot(announcements.read()));
+        .body(mapper.toSnapshot(announcements.read()));
   }
 
   /** {@inheritDoc} */

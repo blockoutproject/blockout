@@ -127,9 +127,8 @@ class PublishedAnnouncementsIntegrationTest extends AnnouncementHttpFixture {
       ImageFixture image = images[index];
       sql.update(
           "INSERT INTO announcement_card_page "
-              + "(publication_id, position, object_key, media_type, width, height, alt_text) "
-              + "VALUES (?, ?, ?, ?, 2, 2, ?)",
-          id,
+              + "(slot_format, position, object_key, media_type, width, height, alt_text) "
+              + "VALUES ('CARD', ?, ?, ?, 2, 2, ?)",
           index + 1,
           storage.putImage(image.bytes(), image.mediaType()),
           image.mediaType(),

@@ -31,22 +31,22 @@
     </sql>
 
     <createTable tableName="announcement_card_page">
-      <column name="publication_id" type="UUID"><constraints nullable="false"/></column>
+      <column name="slot_format" type="VARCHAR(16)"><constraints nullable="false"/></column>
       <column name="position" type="INT"><constraints nullable="false"/></column>
       <column name="object_key" type="TEXT"><constraints nullable="false"/></column>
       <column name="media_type" type="VARCHAR(32)"><constraints nullable="false"/></column>
       <column name="width" type="INT"><constraints nullable="false"/></column>
       <column name="height" type="INT"><constraints nullable="false"/></column>
-      <column name="alt_text" type="TEXT"/>
+      <column name="alt_text" type="TEXT"><constraints nullable="false"/></column>
       <column name="title" type="TEXT"/>
       <column name="secondary_text" type="TEXT"/>
     </createTable>
-    <addPrimaryKey tableName="announcement_card_page" columnNames="publication_id,position" constraintName="pk_announcement_card_page"/>
-    <!-- Managed slot updates and assigned page inserts commit together, regardless of JPA flush order. -->
-    <addForeignKeyConstraint baseTableName="announcement_card_page" baseColumnNames="publication_id"
-                             referencedTableName="announcement_slot" referencedColumnNames="publication_id"
-                             constraintName="fk_announcement_card_page_publication" deferrable="true" initiallyDeferred="true"/>
+    <addPrimaryKey tableName="announcement_card_page" columnNames="slot_format,position" constraintName="pk_announcement_card_page"/>
+    <addForeignKeyConstraint baseTableName="announcement_card_page" baseColumnNames="slot_format"
+                             referencedTableName="announcement_slot" referencedColumnNames="format"
+                             constraintName="fk_announcement_card_page_slot"/>
     <sql>
+      ALTER TABLE announcement_card_page ADD CONSTRAINT ck_announcement_card_page_slot CHECK (slot_format = 'CARD');
       ALTER TABLE announcement_card_page ADD CONSTRAINT ck_announcement_card_page_position CHECK (position BETWEEN 1 AND 7);
       ALTER TABLE announcement_card_page ADD CONSTRAINT ck_announcement_card_page_media CHECK (width &gt; 0 AND height &gt; 0 AND media_type IN ('image/jpeg', 'image/png'));
     </sql>

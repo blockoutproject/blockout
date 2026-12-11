@@ -105,9 +105,9 @@ AnnouncementCopy:
   additionalProperties: true
   properties:
     title:
-      $ref: "#/AnnouncementOptionalText"
+      $ref: "#/AnnouncementDisplayText"
     secondaryText:
-      $ref: "#/AnnouncementOptionalText"
+      $ref: "#/AnnouncementDisplayText"
 AnnouncementAction:
   title: AnnouncementAction
   type: object
@@ -120,7 +120,7 @@ AnnouncementAction:
     - kind
   properties:
     label:
-      $ref: "#/AnnouncementOptionalText"
+      $ref: "#/AnnouncementDisplayText"
     kind:
       $ref: "#/AnnouncementActionKindEnum"
     resourceId:
@@ -243,9 +243,9 @@ AnnouncementCopyDraft:
   additionalProperties: false
   properties:
     title:
-      $ref: "#/AnnouncementOptionalText"
+      $ref: "#/AnnouncementDisplayText"
     secondaryText:
-      $ref: "#/AnnouncementOptionalText"
+      $ref: "#/AnnouncementDisplayText"
 AnnouncementActionDraft:
   title: AnnouncementActionDraft
   type: object
@@ -258,7 +258,7 @@ AnnouncementActionDraft:
     - kind
   properties:
     label:
-      $ref: "#/AnnouncementOptionalText"
+      $ref: "#/AnnouncementDisplayText"
     kind:
       $ref: "#/AnnouncementActionKindEnum"
     resourceId:
@@ -325,10 +325,10 @@ AnnouncementEndInstant:
   type: string
   format: date-time
   description: Optional end instant. Responses express it in UTC. Omission means there is no end.
-AnnouncementOptionalText:
+AnnouncementDisplayText:
   type: string
   minLength: 1
-  description: Display text. Omit an unused field and reject blank text when supplied.
+  description: Nonblank display text.
 AnnouncementAlternativeText:
   type: string
   minLength: 1
@@ -337,7 +337,7 @@ AnnouncementBannerText:
   type: string
   minLength: 1
   maxLength: 200
-  description: Short, nonblank banner message, bounded to 200 UTF-16 code units.
+  description: Short, nonblank banner message. The backend limit is 200 UTF-16 code units.
 AnnouncementExternalUrl:
   type: string
   format: uri

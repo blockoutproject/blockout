@@ -59,7 +59,7 @@ public class AnnouncementSettings {
                   null,
                   AnnouncementValidation.banner(draft, originals));
         };
-    store.replace(format, replacement);
+    store.replace(replacement);
     current.ifPresent(this::retireImages);
     return replacement;
   }

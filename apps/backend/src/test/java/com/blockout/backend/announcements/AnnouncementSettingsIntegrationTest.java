@@ -231,8 +231,9 @@ class AnnouncementSettingsIntegrationTest extends AnnouncementHttpFixture {
     grant(OPERATOR, MANAGE);
     grant(OTHER_OPERATOR, MANAGE);
     List<PutObjectRequest> original = observeUploads(false);
-    UUID current = publish("card", card(null, null, 1), image("PNG", 0x112233));
-    assertThat(original).hasSize(1);
+    UUID current =
+        publish("card", card(null, null, 2), image("PNG", 0x112233), image("JPEG", 0x998877));
+    assertThat(original).hasSize(2);
     byte[] firstImage = image("PNG", 0x445566);
     byte[] secondImage = image("JPEG", 0x778899);
 
@@ -251,19 +252,14 @@ class AnnouncementSettingsIntegrationTest extends AnnouncementHttpFixture {
         .when(storage)
         .putObject(any(PutObjectRequest.class), any(RequestBody.class));
 
-    CountDownLatch ready = new CountDownLatch(2);
-    CountDownLatch start = new CountDownLatch(1);
-
+    var firstRequest =
+        publicationRequest("card", card(current, null, 1), firstImage).with(principal(OPERATOR));
+    var secondRequest =
+        publicationRequest("card", card(current, null, 1), secondImage)
+            .with(principal(OTHER_OPERATOR));
     try (var workers = Executors.newFixedThreadPool(2)) {
-      var first = workers.submit(() -> compete(OPERATOR, current, firstImage, ready, start));
-      var second =
-          workers.submit(() -> compete(OTHER_OPERATOR, current, secondImage, ready, start));
-      try {
-        assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
-      } finally {
-        start.countDown();
-      }
-
+      var first = workers.submit(() -> mvc.perform(firstRequest).andReturn());
+      var second = workers.submit(() -> mvc.perform(secondRequest).andReturn());
       List<MvcResult> outcomes =
           List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
       assertThat(outcomes)
@@ -282,23 +278,14 @@ class AnnouncementSettingsIntegrationTest extends AnnouncementHttpFixture {
                   .path("publicationId")
                   .asString());
       assertThat(snapshot().at("/card/publicationId").asString()).isEqualTo(winner.toString());
-      assertObjectMissing(original.getFirst());
+      original.forEach(this::assertObjectMissing);
       assertObjectMissing(competingUploads.get(firstWon ? "image/jpeg" : "image/png"));
       mvc.perform(get(imageUrl(current, 1))).andExpect(status().isNotFound());
+      mvc.perform(get(imageUrl(winner, 2))).andExpect(status().isNotFound());
       mvc.perform(get(imageUrl(winner, 1)))
           .andExpect(status().isOk())
           .andExpect(content().bytes(firstWon ? firstImage : secondImage));
     }
-  }
-
-  private MvcResult compete(
-      String subject, UUID current, byte[] image, CountDownLatch ready, CountDownLatch start)
-      throws Exception {
-    var request =
-        publicationRequest("card", card(current, null, 1), image).with(principal(subject));
-    ready.countDown();
-    assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
-    return mvc.perform(request).andReturn();
   }
 
   @Test
@@ -344,7 +331,8 @@ class AnnouncementSettingsIntegrationTest extends AnnouncementHttpFixture {
         mvc.perform(
                 publicationRequest("card", card(current, null, 1), replacement)
                     .with(principal(OPERATOR)))
-            .andExpect(status().is5xxServerError());
+            .andExpect(status().isInternalServerError())
+            .andExpect(jsonPath("$.type").value("about:blank"));
       } finally {
         statement.execute(
             "ALTER TABLE announcement_slot DROP CONSTRAINT announcement_test_reject_replacement");

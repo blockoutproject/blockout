@@ -9,15 +9,16 @@ import com.blockout.backend.generated.mobile.model.AnnouncementPublicationSummar
 import com.blockout.backend.generated.mobile.model.AnnouncementSettingsResponse;
 import com.blockout.backend.generated.mobile.model.PublishAnnouncementRequest;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Generated operations interface with current authorization delegated to the use cases. */
 @RestController
@@ -25,13 +26,14 @@ import org.springframework.web.multipart.MultipartFile;
 public class AnnouncementSettingsController implements AnnouncementAdministrationApi {
   private final AnnouncementSettings settings;
   private final CurrentAccount account;
+  private final AnnouncementApiMapper mapper;
 
   /** {@inheritDoc} */
   @Override
   public ResponseEntity<AnnouncementSettingsResponse> getAnnouncementSettings() {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(AnnouncementApiMapper.toSettings(settings.read(account.id())));
+        .body(mapper.toSettings(settings.read(account.id())));
   }
 
   /** {@inheritDoc} */
@@ -41,12 +43,10 @@ public class AnnouncementSettingsController implements AnnouncementAdministratio
       PublishAnnouncementRequest metadata,
       List<MultipartFile> images) {
     UUID accountId = account.id();
-    var draft = AnnouncementApiMapper.toDraft(metadata);
+    var draft = mapper.toDraft(metadata);
     var saved =
         settings.publish(accountId, Format.valueOf(format.name()), draft, originals(images));
-    return ResponseEntity.ok()
-        .cacheControl(CacheControl.noStore())
-        .body(AnnouncementApiMapper.toSummary(saved));
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(mapper.toSummary(saved));
   }
 
   /** {@inheritDoc} */
@@ -67,7 +67,7 @@ public class AnnouncementSettingsController implements AnnouncementAdministratio
         bytes.add(image.getBytes());
       }
     } catch (IOException failure) {
-      throw new UncheckedIOException("Prepared announcement images are unavailable", failure);
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, null, failure);
     }
     return bytes;
   }

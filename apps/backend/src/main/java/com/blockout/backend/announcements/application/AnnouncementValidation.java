@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /** Validates the complete draft and each original before any image is uploaded. */
 final class AnnouncementValidation {
@@ -28,7 +29,8 @@ final class AnnouncementValidation {
         || card.pages() == null
         || images.isEmpty()
         || images.size() > 7
-        || card.pages().size() != images.size()) {
+        || card.pages().size() != images.size()
+        || card.pages().stream().anyMatch(Objects::isNull)) {
       throw new AnnouncementRefused(Reason.INVALID_INPUT);
     }
     if ((card.textMode() == TextMode.PER_IMAGE && card.sharedCopy() != null)

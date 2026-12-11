@@ -11,15 +11,21 @@ import com.blockout.backend.announcements.domain.Announcement.Palette;
 import com.blockout.backend.announcements.domain.Announcement.Publication;
 import com.blockout.backend.announcements.domain.Announcement.TextMode;
 import com.blockout.backend.announcements.domain.Announcement.Tone;
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.MapKeyColumn;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -33,7 +39,6 @@ class AnnouncementSlotEntity {
   @Id
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 16)
-  @Getter
   private Format format;
 
   @Version
@@ -79,8 +84,15 @@ class AnnouncementSlotEntity {
   @Column(length = 16)
   private Tone bannerTone;
 
-  /** Converts one occupied row and its ordered pages to a detached publication. */
-  Publication snapshot(List<Page> pages) {
+  @ElementCollection
+  @CollectionTable(
+      name = "announcement_card_page",
+      joinColumns = @JoinColumn(name = "slot_format", nullable = false))
+  @MapKeyColumn(name = "position", nullable = false)
+  private Map<Integer, AnnouncementPageValue> pages = new HashMap<>();
+
+  /** Converts this occupied slot to a detached publication with ordered pages. */
+  Publication snapshot() {
     if (format == Format.BANNER) {
       return new Publication(
           format, publicationId, endsAt, null, new Banner(bannerText, bannerTone));
@@ -95,8 +107,17 @@ class AnnouncementSlotEntity {
             : new Action(actionLabel, actionKind, actionResourceId, actionUrl);
     Palette palette =
         footerColor == null && actionColor == null ? null : new Palette(footerColor, actionColor);
+    List<Page> orderedPages =
+        pages.entrySet().stream()
+            .sorted(Map.Entry.comparingByKey())
+            .map(entry -> entry.getValue().snapshot(entry.getKey()))
+            .toList();
     return new Publication(
-        format, publicationId, endsAt, new Card(cardTextMode, copy, action, palette, pages), null);
+        format,
+        publicationId,
+        endsAt,
+        new Card(cardTextMode, copy, action, palette, orderedPages),
+        null);
   }
 
   /** Replaces this slot's snapshot, or clears it when the accepted publication is absent. */
@@ -117,6 +138,14 @@ class AnnouncementSlotEntity {
     actionUrl = action == null ? null : action.url();
     footerColor = palette == null ? null : palette.footerColor();
     actionColor = palette == null ? null : palette.actionColor();
+    if (format == Format.CARD) {
+      pages.clear();
+      if (card != null) {
+        for (Page page : card.pages()) {
+          pages.put(page.position(), new AnnouncementPageValue(page));
+        }
+      }
+    }
 
     Banner banner = publication == null ? null : publication.banner();
     bannerText = banner == null ? null : banner.text();

@@ -6,10 +6,7 @@ import com.blockout.backend.announcements.domain.Announcement.Page;
 import com.blockout.backend.announcements.domain.Announcement.Publication;
 import com.blockout.backend.announcements.domain.Announcement.Slot;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.Tuple;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,32 +25,19 @@ public class JpaAnnouncementStore implements AnnouncementStore {
   /** {@inheritDoc} */
   @Override
   public List<Publication> readActive(Instant now) {
-    List<Tuple> rows =
-        entities
-            .createQuery(
-                """
-                SELECT s AS slot, p AS page
-                FROM AnnouncementSlotEntity s
-                LEFT JOIN AnnouncementCardPageEntity p ON p.id.publicationId = s.publicationId
-                WHERE s.publicationId IS NOT NULL AND (s.endsAt IS NULL OR s.endsAt > :now)
-                ORDER BY s.format, p.id.position
-                """,
-                Tuple.class)
-            .setParameter("now", now)
-            .getResultList();
-
-    var slots = new EnumMap<Format, AnnouncementSlotEntity>(Format.class);
-    var cardPages = new ArrayList<Page>();
-    for (Tuple row : rows) {
-      AnnouncementSlotEntity slot = row.get("slot", AnnouncementSlotEntity.class);
-      slots.put(slot.getFormat(), slot);
-      AnnouncementCardPageEntity page = row.get("page", AnnouncementCardPageEntity.class);
-      if (page != null) {
-        cardPages.add(page.snapshot());
-      }
-    }
-    return slots.values().stream()
-        .map(slot -> slot.snapshot(slot.getFormat() == Format.CARD ? cardPages : List.of()))
+    return entities
+        .createQuery(
+            """
+            SELECT s FROM AnnouncementSlotEntity s
+            LEFT JOIN FETCH s.pages
+            WHERE s.publicationId IS NOT NULL AND (s.endsAt IS NULL OR s.endsAt > :now)
+            ORDER BY s.format
+            """,
+            AnnouncementSlotEntity.class)
+        .setParameter("now", now)
+        .getResultList()
+        .stream()
+        .map(AnnouncementSlotEntity::snapshot)
         .toList();
   }
 
@@ -80,44 +64,34 @@ public class JpaAnnouncementStore implements AnnouncementStore {
     if (slot.getPublicationId() == null) {
       return Optional.empty();
     }
-    List<Page> pages = format == Format.CARD ? pages(slot.getPublicationId()) : List.of();
-    return Optional.of(slot.snapshot(pages));
+    return Optional.of(slot.snapshot());
   }
 
   /** {@inheritDoc} */
   @Override
   public Optional<Page> readImage(UUID publicationId, int position, Instant now) {
-    return entities
-        .createQuery(
-            """
-            SELECT p FROM AnnouncementCardPageEntity p
-            JOIN AnnouncementSlotEntity s ON s.publicationId = p.id.publicationId
-            WHERE s.format = :format AND p.id.publicationId = :publicationId
-              AND p.id.position = :position AND (s.endsAt IS NULL OR s.endsAt > :now)
-            """,
-            AnnouncementCardPageEntity.class)
-        .setParameter("format", Format.CARD)
-        .setParameter("publicationId", publicationId)
-        .setParameter("position", position)
-        .setParameter("now", now)
-        .getResultList()
-        .stream()
-        .findFirst()
-        .map(AnnouncementCardPageEntity::snapshot);
+    var page =
+        entities
+            .createQuery(
+                """
+                SELECT p FROM AnnouncementSlotEntity s JOIN s.pages p
+                WHERE s.format = :format AND s.publicationId = :publicationId
+                  AND KEY(p) = :position AND (s.endsAt IS NULL OR s.endsAt > :now)
+                """,
+                AnnouncementPageValue.class)
+            .setParameter("format", Format.CARD)
+            .setParameter("publicationId", publicationId)
+            .setParameter("position", position)
+            .setParameter("now", now)
+            .getSingleResultOrNull();
+    return Optional.ofNullable(page).map(value -> value.snapshot(position));
   }
 
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public void replace(Format format, Publication publication) {
-    AnnouncementSlotEntity slot = slot(format);
-    removePages(slot);
-    slot.setPublication(publication);
-    if (publication.card() != null) {
-      for (Page page : publication.card().pages()) {
-        entities.persist(new AnnouncementCardPageEntity(publication.publicationId(), page));
-      }
-    }
+  public void replace(Publication publication) {
+    slot(publication.format()).setPublication(publication);
     // Surface a known database refusal before commit so the caller can clean up staged assets.
     entities.flush();
   }
@@ -126,9 +100,7 @@ public class JpaAnnouncementStore implements AnnouncementStore {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void clear(Format format) {
-    AnnouncementSlotEntity slot = slot(format);
-    removePages(slot);
-    slot.setPublication(null);
+    slot(format).setPublication(null);
     entities.flush();
   }
 
@@ -138,34 +110,5 @@ public class JpaAnnouncementStore implements AnnouncementStore {
       throw new DataAccessResourceFailureException("Required announcement slot is missing");
     }
     return slot;
-  }
-
-  private List<Page> pages(UUID publicationId) {
-    return entities
-        .createQuery(
-            """
-            FROM AnnouncementCardPageEntity p
-            WHERE p.id.publicationId = :publicationId
-            ORDER BY p.id.position
-            """,
-            AnnouncementCardPageEntity.class)
-        .setParameter("publicationId", publicationId)
-        .getResultList()
-        .stream()
-        .map(AnnouncementCardPageEntity::snapshot)
-        .toList();
-  }
-
-  private void removePages(AnnouncementSlotEntity slot) {
-    if (slot.getFormat() == Format.CARD && slot.getPublicationId() != null) {
-      entities
-          .createQuery(
-              """
-              DELETE FROM AnnouncementCardPageEntity p
-              WHERE p.id.publicationId = :publicationId
-              """)
-          .setParameter("publicationId", slot.getPublicationId())
-          .executeUpdate();
-    }
   }
 }
