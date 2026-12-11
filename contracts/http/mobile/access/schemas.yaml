@@ -202,3 +202,6 @@ AccountPermissionsResponse:
     moderateStreamLinks:
       type: boolean
       description: Consult and moderate video contributions, including publication and withdrawal; grants no other administration or maintenance bypass.
+    manageAnnouncements:
+      type: boolean
+      description: Prepare, publish and withdraw editorial announcements; grants no other administration or maintenance bypass.

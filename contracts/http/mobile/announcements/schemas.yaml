@@ -1,0 +1,348 @@
+AnnouncementsResponse:
+  title: AnnouncementsResponse
+  type: object
+  description: One current ordinary snapshot. A null slot has no eligible publication.
+  additionalProperties: true
+  required:
+    - card
+    - banner
+  properties:
+    card:
+      $ref: "#/AnnouncementCardPublication"
+    banner:
+      $ref: "#/AnnouncementBannerPublication"
+AnnouncementCardPublication:
+  title: AnnouncementCardPublication
+  type: object
+  nullable: true
+  description: The current unexpired card with ordered pages, or null when absent.
+  additionalProperties: true
+  required:
+    - publicationId
+    - textMode
+    - pages
+  properties:
+    publicationId:
+      type: string
+      format: uuid
+    endsAt:
+      $ref: "#/AnnouncementEndInstant"
+    textMode:
+      $ref: "#/AnnouncementTextModeEnum"
+    sharedCopy:
+      $ref: "#/AnnouncementCopy"
+    action:
+      $ref: "#/AnnouncementAction"
+    palette:
+      $ref: "#/AnnouncementPalette"
+    pages:
+      type: array
+      minItems: 1
+      maxItems: 7
+      description: Ordered current pages. The first page sets the common image frame.
+      items:
+        $ref: "#/AnnouncementCardPage"
+AnnouncementBannerPublication:
+  title: AnnouncementBannerPublication
+  type: object
+  nullable: true
+  description: The current unexpired banner, or null when absent.
+  additionalProperties: true
+  required:
+    - publicationId
+    - text
+    - tone
+  properties:
+    publicationId:
+      type: string
+      format: uuid
+    endsAt:
+      $ref: "#/AnnouncementEndInstant"
+    text:
+      $ref: "#/AnnouncementBannerText"
+    tone:
+      $ref: "#/AnnouncementBannerToneEnum"
+AnnouncementCardPage:
+  title: AnnouncementCardPage
+  type: object
+  description: Accepted artwork and optional page-specific footer text.
+  additionalProperties: true
+  required:
+    - position
+    - imageUrl
+    - width
+    - height
+    - altText
+  properties:
+    position:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 7
+      description: One-based page position.
+    imageUrl:
+      type: string
+      format: uri-reference
+      description: Relative backend URL for the current publication and this page position.
+    width:
+      type: integer
+      format: int32
+      minimum: 1
+      description: Accepted artwork width in pixels.
+    height:
+      type: integer
+      format: int32
+      minimum: 1
+      description: Accepted artwork height in pixels.
+    altText:
+      $ref: "#/AnnouncementAlternativeText"
+    copy:
+      $ref: "#/AnnouncementCopy"
+AnnouncementCopy:
+  title: AnnouncementCopy
+  type: object
+  description: Independently optional title and secondary text.
+  additionalProperties: true
+  properties:
+    title:
+      $ref: "#/AnnouncementOptionalText"
+    secondaryText:
+      $ref: "#/AnnouncementOptionalText"
+AnnouncementAction:
+  title: AnnouncementAction
+  type: object
+  description: >-
+    Label and destination for the whole card. Match, team, pool and club require only resourceId.
+    HTTPS requires only url. Pro needs neither destination field.
+  additionalProperties: true
+  required:
+    - label
+    - kind
+  properties:
+    label:
+      $ref: "#/AnnouncementOptionalText"
+    kind:
+      $ref: "#/AnnouncementActionKindEnum"
+    resourceId:
+      type: string
+      format: uuid
+    url:
+      $ref: "#/AnnouncementExternalUrl"
+AnnouncementPalette:
+  title: AnnouncementPalette
+  type: object
+  description: Optional opaque RGB colors. An absent color uses the app theme.
+  additionalProperties: true
+  properties:
+    footerColor:
+      $ref: "#/AnnouncementColor"
+    actionColor:
+      $ref: "#/AnnouncementColor"
+AnnouncementSettingsResponse:
+  title: AnnouncementSettingsResponse
+  type: object
+  description: Current stored slot references. Expiry alone does not clear a slot.
+  additionalProperties: true
+  required:
+    - card
+    - banner
+  properties:
+    card:
+      $ref: "#/AnnouncementSlotSummary"
+    banner:
+      $ref: "#/AnnouncementSlotSummary"
+AnnouncementSlotSummary:
+  title: AnnouncementSlotSummary
+  type: object
+  description: The publication currently stored in a slot. Null publicationId represents an empty slot.
+  additionalProperties: true
+  required:
+    - publicationId
+  properties:
+    publicationId:
+      type: string
+      format: uuid
+      nullable: true
+    endsAt:
+      $ref: "#/AnnouncementEndInstant"
+AnnouncementPublicationSummary:
+  title: AnnouncementPublicationSummary
+  type: object
+  description: The newly accepted publication and its optional end instant.
+  additionalProperties: true
+  required:
+    - publicationId
+  properties:
+    publicationId:
+      type: string
+      format: uuid
+    endsAt:
+      $ref: "#/AnnouncementEndInstant"
+PublishAnnouncementRequest:
+  title: PublishAnnouncementRequest
+  type: object
+  description: >-
+    Supply exactly one format's content, matching the format in the path. Only an explicit null
+    expectation targets an empty slot. Omit the end instant for an open-ended publication.
+  additionalProperties: false
+  required:
+    - expectedPublicationId
+  properties:
+    expectedPublicationId:
+      type: string
+      format: uuid
+      nullable: true
+      description: Current publication the operator confirms replacing, or null for an empty slot.
+    endsAt:
+      $ref: "#/AnnouncementEndInstant"
+    card:
+      $ref: "#/AnnouncementCardDraft"
+    banner:
+      $ref: "#/AnnouncementBannerContent"
+AnnouncementCardDraft:
+  title: AnnouncementCardDraft
+  type: object
+  description: >-
+    Prepare page metadata in the same order as the uploaded card images. Shared mode accepts
+    only shared copy; per-image mode accepts only page-specific copy. Omit unused text fields.
+  additionalProperties: false
+  required:
+    - textMode
+    - pages
+  properties:
+    textMode:
+      $ref: "#/AnnouncementTextModeEnum"
+    sharedCopy:
+      $ref: "#/AnnouncementCopyDraft"
+    action:
+      $ref: "#/AnnouncementActionDraft"
+    palette:
+      $ref: "#/AnnouncementPaletteDraft"
+    pages:
+      type: array
+      minItems: 1
+      maxItems: 7
+      items:
+        $ref: "#/AnnouncementCardDraftPage"
+AnnouncementCardDraftPage:
+  title: AnnouncementCardDraftPage
+  type: object
+  description: Accessible text and optional page-specific footer for the matching uploaded image.
+  additionalProperties: false
+  required:
+    - altText
+  properties:
+    altText:
+      $ref: "#/AnnouncementAlternativeText"
+    copy:
+      $ref: "#/AnnouncementCopyDraft"
+AnnouncementCopyDraft:
+  title: AnnouncementCopyDraft
+  type: object
+  description: Independently optional title and secondary text.
+  additionalProperties: false
+  properties:
+    title:
+      $ref: "#/AnnouncementOptionalText"
+    secondaryText:
+      $ref: "#/AnnouncementOptionalText"
+AnnouncementActionDraft:
+  title: AnnouncementActionDraft
+  type: object
+  description: >-
+    Supply label and destination together. Match, team, pool and club require only resourceId.
+    HTTPS requires only url. Pro needs neither destination field.
+  additionalProperties: false
+  required:
+    - label
+    - kind
+  properties:
+    label:
+      $ref: "#/AnnouncementOptionalText"
+    kind:
+      $ref: "#/AnnouncementActionKindEnum"
+    resourceId:
+      type: string
+      format: uuid
+    url:
+      $ref: "#/AnnouncementExternalUrl"
+AnnouncementPaletteDraft:
+  title: AnnouncementPaletteDraft
+  type: object
+  description: Optional opaque RGB colors. An absent color uses the app theme.
+  additionalProperties: false
+  properties:
+    footerColor:
+      $ref: "#/AnnouncementColor"
+    actionColor:
+      $ref: "#/AnnouncementColor"
+AnnouncementBannerContent:
+  title: AnnouncementBannerContent
+  type: object
+  description: Text-only message in the selected banner tone.
+  additionalProperties: false
+  required:
+    - text
+    - tone
+  properties:
+    text:
+      $ref: "#/AnnouncementBannerText"
+    tone:
+      $ref: "#/AnnouncementBannerToneEnum"
+AnnouncementFormatEnum:
+  title: AnnouncementFormatEnum
+  type: string
+  description: The two independently managed announcement slots.
+  enum:
+    - card
+    - banner
+AnnouncementTextModeEnum:
+  title: AnnouncementTextModeEnum
+  type: string
+  description: One pair of optional text fields for all card pages, or a separate pair on each page.
+  enum:
+    - shared
+    - per-image
+AnnouncementActionKindEnum:
+  title: AnnouncementActionKindEnum
+  type: string
+  description: Supported existing Blockout destinations and the external HTTPS option.
+  enum:
+    - https
+    - match
+    - team
+    - pool
+    - club
+    - pro
+AnnouncementBannerToneEnum:
+  title: AnnouncementBannerToneEnum
+  type: string
+  description: App theme roles for banner information and temporary disruptions.
+  enum:
+    - informational
+    - disruption
+AnnouncementEndInstant:
+  type: string
+  format: date-time
+  description: Optional end instant. Responses express it in UTC. Omission means there is no end.
+AnnouncementOptionalText:
+  type: string
+  minLength: 1
+  description: Display text. Omit an unused field and reject blank text when supplied.
+AnnouncementAlternativeText:
+  type: string
+  minLength: 1
+  description: Nonblank alternative for essential information in the artwork.
+AnnouncementBannerText:
+  type: string
+  minLength: 1
+  maxLength: 200
+  description: Short, nonblank banner message, bounded to 200 UTF-16 code units.
+AnnouncementExternalUrl:
+  type: string
+  format: uri
+  description: Absolute HTTPS destination for an external action.
+AnnouncementColor:
+  type: string
+  pattern: ^#[0-9A-Fa-f]{6}$
+  description: Opaque hex RGB color, with a leading number sign and six hex digits.
