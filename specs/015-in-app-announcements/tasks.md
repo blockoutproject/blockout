@@ -4,50 +4,140 @@ description: "Implementation tasks for in-app announcements"
 
 # Tasks: In-app announcements
 
-**Input**: [Specification](spec.md), [plan](plan.md), [data model](data-model.md), [contract design](contracts/announcements.md), [research](research.md) and [quickstart](quickstart.md).
+**Input**: [Specification](spec.md), [plan](plan.md), [research](research.md), [data model](data-model.md), [contract design](contracts/announcements.md) and [quickstart](quickstart.md).
 
-Start these tasks after the specification PR is merged. Tasks are grouped by story. `[P]` tasks may run in parallel after the prerequisites for their phase.
+**Prerequisites**: The specification PR is merged. The checked requirements checklist covers specification quality.
 
-## Phase 1 - Setup
+**Tests**: The regression tasks cover the publication and presentation boundaries specified by the acceptance scenarios. Write and run them before the corresponding implementation. Use the quickstart for end-to-end qualification.
 
-- [ ] T001 Author and lint the canonical F15 operations and schemas, including the account capability and multipart upload, in `contracts/http/mobile/openapi.yaml` and `contracts/http/mobile/announcements/`. Apply the F12 admission references for each operation. Generate backend and mobile bindings using the repository targets. (FR-001–FR-005, FR-011–FR-012)
-- [ ] T002 Add the two fixed slots and ordered current-image storage in `apps/backend/src/main/resources/db/changelog/db.changelog-master.xml` and `apps/backend/src/main/java/com/blockout/backend/announcements/infrastructure/`. Bind `PublicationSlot.format`, `PublicationSlot.revision`, `PublicationSlot.publicationId` and `PublicationSlot.endsAt` from the [data model](data-model.md#publication-slots). (FR-003, FR-004, FR-011)
+**Organization**: Tasks are grouped by user story and sequenced by dependency.
 
-## Phase 2 - Foundation
+## Format: `[ID] [P?] [Story] Description`
 
-- [ ] T003 [P] Add the current `announcements.manage` grant, account capability projection and F12 operational admission for settings routes in `apps/backend/src/main/java/com/blockout/backend/access/domain/Permission.java`, `apps/backend/src/main/java/com/blockout/backend/config/SecurityConfiguration.java` and the existing account capability mapping. (FR-001, FR-007)
-- [ ] T004 Implement the consistent active-slot snapshot and current media reads with the existing clock and storage interfaces in `apps/backend/src/main/java/com/blockout/backend/announcements/`. Exercise guest and admitted account reads, expiration and invalid image references. (FR-004, FR-007, FR-011)
-- [ ] T005 [P] Build the shared presentational card in `apps/mobile/src/features/announcements/components/announcement-card.tsx` using the existing theme, paged ScrollView pattern and image/action components. Support the common frame, optional content, reachable close, accessible page navigation and reduced motion. Applies `CardContent.pages`, `CardContent.textMode`, `CardContent.sharedCopy`, `CardContent.action`, `CardContent.palette`, `CardPage.dimensions`, `CardPage.altText` and `CardPage.copy` from the [data model](data-model.md#publication-slots). (FR-005, FR-010–FR-015)
-- [ ] T006 [P] Build the shared notice renderer in `apps/mobile/src/features/announcements/components/announcement-banner.tsx`, with theme tones, on-demand overflow and readable stationary text when needed. Apply `BannerContent.text` and `BannerContent.tone` from the [data model](data-model.md#publication-slots). (FR-009, FR-010)
+`[P]` marks work that can proceed in parallel once its listed dependencies are met. `[US1]`, `[US2]` and `[US3]` identify the owning user story.
 
-## Phase 3 - Publish and withdraw a message (US1, P1)
+## Path Conventions
 
-**Independent check**: Preview while a publication is live, then publish both formats and replace or withdraw one. Exercise refusal and expiration. (A01–A04, A13)
+Canonical mobile HTTP files live in `contracts/http/mobile/`. Runtime and test changes use the existing `apps/backend/` and `apps/mobile/` workspaces.
 
-- [ ] T007 [US1] Implement authorized settings, compare-and-set publication and withdrawal, image validation and transaction-aware S3 replacement/cleanup in `apps/backend/src/main/java/com/blockout/backend/announcements/`. Enforce `CardContent.pages`, `CardContent.textMode`, `CardContent.sharedCopy`, `CardContent.action`, `CardContent.palette`, `CardPage.position`, `CardPage.objectKey`, `CardPage.mediaType`, `CardPage.dimensions`, `CardPage.altText`, `CardPage.copy`, `BannerContent.text` and `BannerContent.tone` from the [data model](data-model.md#publication-slots). (FR-001–FR-005, FR-009, FR-011–FR-012, FR-015)
-- [ ] T008 [P] [US1] Add the capability-gated editor and preview in `apps/mobile/src/app/(operations)/administration/announcements.tsx` and `apps/mobile/src/features/announcements/`. Integrate the command aggregate in `apps/mobile/src/features/access/api/use-administration-capabilities.ts`, the operations guard and Administration entry. Use the shared form and native image preparation conventions, including image text alternatives. Apply ordinary read Retry and action feedback while retaining the mounted draft. (FR-001, FR-002, FR-009, FR-011–FR-012, FR-015)
-- [ ] T009 [US1] Qualify publication, conflict and rollback against disposable PostgreSQL, plus expiration, revoked permission and multipart limits in `apps/backend/src/test/java/com/blockout/backend/announcements/`. Check editor retention, read Retry, command feedback and preview isolation in `apps/mobile/src/features/announcements/__tests__/administration.test.tsx`. (A01–A04, A13)
+## Phase 1: Setup (Shared Infrastructure)
 
-## Phase 4 - See an announcement once (US2, P1)
+**Purpose**: Establish the interface used by the backend and the native client.
 
-**Independent check**: Use a published or fixture card to exercise cold ordinary entry and direct match entry, then repeat across sessions and publications. (A05–A09, A14–A15)
+- [ ] T001 Author and lint the F15 routes and schemas in `contracts/http/mobile/openapi.yaml` and `contracts/http/mobile/announcements/paths.yaml` and `contracts/http/mobile/announcements/schemas.yaml`. Add the account capability to `contracts/http/mobile/accounts/schemas.yaml`. Apply the operation-specific F12 admission responses and run both generators. (FR-001–FR-005, FR-007, FR-009–FR-012, FR-015)
 
-- [ ] T010 [US2] Connect the fresh snapshot and single card opportunity to `apps/mobile/src/app/_layout.tsx` and its Home/Search entry surfaces. Use the resolved Router destination and the initial response check in `apps/mobile/src/features/notifications/native/notification-lifecycle.tsx`. (FR-004, FR-006–FR-008)
-- [ ] T011 [US2] Present the shared card in a native modal and implement `SeenCard.publicationId` from the [data model](data-model.md#publication-slots) using one AsyncStorage key written on native presentation. Cancel a pending presentation and dismiss an open modal when an admitted direct match takes priority. Ignore invalidated callbacks and retain an earned receipt. Apply the existing authenticated binary read under F12 bypass. Keep artwork fallback and action availability independent of the marker. (FR-005–FR-008, FR-010, FR-013–FR-014)
-- [ ] T012 [US2] Verify launch priority, presentation callbacks, receipt failure, page actions and text alternatives in `apps/mobile/src/features/announcements/__tests__/`. Qualify ordinary and direct entry, relaunch and paging using [quickstart.md](quickstart.md#native-entry-and-presentation). (A05–A09, A12, A14–A15)
+## Phase 2: Foundational (Blocking Prerequisites)
 
-## Phase 5 - Read a notice in the ordinary screen (US3, P2)
+**Purpose**: Use the existing backend to store and read the current card and banner under F12 admission.
 
-**Independent check**: Use a live or fixture banner in signed-in Home and main guest Search, scroll past it and check coexistence, expiration and removal. (A10–A12)
+- [ ] T002 Specify the ordinary metadata and media boundary cases in `apps/backend/src/test/java/com/blockout/backend/announcements/PublishedAnnouncementsIntegrationTest.java`. Cover guest and bypass admission, known expiry and stale image references before implementing the reads. (A04, A08–A09, A11)
+- [ ] T003 [P] Add the additive `apps/backend/src/main/resources/db/changelog/announcements.xml` and include it in `apps/backend/src/main/resources/db/changelog/db.changelog-master.xml`. Implement the two empty slots and ordered current pages under `apps/backend/src/main/java/com/blockout/backend/announcements/infrastructure/`. Use `PublicationSlot.format`, `PublicationSlot.revision`, `PublicationSlot.publicationId` and `PublicationSlot.endsAt` from the [data model](data-model.md#publication-slots). (FR-003, FR-004, FR-011)
+- [ ] T004 [P] Add the grant and account projection in `apps/backend/src/main/java/com/blockout/backend/access/domain/Permission.java` and `apps/backend/src/main/java/com/blockout/backend/accounts/api/AccountApiMapper.java`. Register the two guest-capable reads and three operational Administration routes in `apps/backend/src/main/java/com/blockout/backend/config/SecurityConfiguration.java` according to the contract. (FR-001, FR-007)
+- [ ] T005 Implement the active snapshot and image reads in `apps/backend/src/main/java/com/blockout/backend/announcements/api/AnnouncementsController.java` and their feature-owned read logic. Reuse the server clock, ordinary admission and private image storage. (FR-004, FR-007, FR-011)
 
-- [ ] T013 [US3] Mount the shared notice at the top of the scrolling content in `apps/mobile/src/features/following/screens/personal-screen.tsx` and `apps/mobile/src/features/discovery/screens/search-screen.tsx`. Use the shared snapshot from T010, including when a card is closed or unavailable. Apply known expiry at ordinary read, entry and foreground events. (FR-004, FR-007, FR-009, FR-010)
-- [ ] T014 [US3] Verify both entry surfaces, tones, overflow, expiration and card coexistence in `apps/mobile/src/features/announcements/__tests__/banner.test.tsx` and the native steps in [quickstart.md](quickstart.md). (A10–A12)
+**Checkpoint**: A seeded publication can be read under ordinary admission, with only current unexpired media available.
 
-## Final Phase - Verification
+## Phase 3: User Story 1 - Publish and withdraw a message (Priority: P1)
 
-- [ ] T015 Run the contract and generated consumer checks and qualify both native platforms using [quickstart.md](quickstart.md). Review `contracts/http/mobile/openapi.yaml` and record results and provider limits in the implementation PRs.
+**Goal**: Let an operator preview a mounted draft, then publish, replace or withdraw either format independently.
 
-## Dependencies and incremental delivery
+**Independent Test**: Exercise both formats on an authorized fixture account and repeat with a withheld grant or an unsuccessful command. Compare published content before and after each operation. (A01–A04, A13)
 
-- Complete T001–T002 before backend foundation. T003, T005 and T006 operate on independent files. T004 and T007 share the back-end feature and run in order.
-- Deliver US1 with both formats previewable. US2 and US3 can be checked with fixtures independently of operator setup. Land the snapshot integration in T010 before attaching the two banner entry surfaces in T013.
+### Tests for User Story 1
+
+- [ ] T006 [P] [US1] Define command regression cases in `apps/backend/src/test/java/com/blockout/backend/announcements/AnnouncementSettingsIntegrationTest.java` for current permission, exact-target conflict, multipart limits and publication rollback. (A02–A04, A13)
+- [ ] T007 [P] [US1] Define Administration regression cases in `apps/mobile/src/features/announcements/__tests__/administration.test.tsx` for preview isolation, failed settings reads, manual recovery and draft retention after a failed command. (A01, A03, A13)
+
+### Implementation for User Story 1
+
+- [ ] T008 [P] [US1] Implement settings, publication and withdrawal in `apps/backend/src/main/java/com/blockout/backend/announcements/api/AnnouncementSettingsController.java` and its application logic. Reuse current authorization and transaction-aware S3 cleanup. Apply `CardContent.pages`, `CardContent.textMode`, `CardContent.sharedCopy`, `CardContent.action`, `CardContent.palette`, `CardPage.position`, `CardPage.objectKey`, `CardPage.mediaType`, `CardPage.dimensions`, `CardPage.altText`, `CardPage.copy`, `BannerContent.text` and `BannerContent.tone` from the [data model](data-model.md#publication-slots). (FR-001–FR-005, FR-009, FR-011–FR-012, FR-015)
+- [ ] T009 [P] [US1] Build the shared card in `apps/mobile/src/features/announcements/components/announcement-card.tsx`. Apply the common frame, optional footer, native pager and accessible controls. Render `CardContent.pages`, `CardContent.textMode`, `CardContent.sharedCopy`, `CardContent.action`, `CardContent.palette`, `CardPage.dimensions`, `CardPage.altText` and `CardPage.copy` from the [data model](data-model.md#publication-slots). (FR-005, FR-010–FR-015)
+- [ ] T010 [P] [US1] Build the shared banner in `apps/mobile/src/features/announcements/components/announcement-banner.tsx` with the two tones, on-demand overflow and stationary accessible text. Apply `BannerContent.text` and `BannerContent.tone` from the [data model](data-model.md#publication-slots). (FR-009, FR-010)
+- [ ] T011 [US1] Add the editor in `apps/mobile/src/app/(operations)/administration/announcements.tsx`. Wire its guard in `apps/mobile/src/app/(operations)/_layout.tsx`, the capability aggregate in `apps/mobile/src/features/access/api/use-administration-capabilities.ts` and the entry in `apps/mobile/src/features/access/screens/administration-screen.tsx`. Use the shared form, native image preparation and read/command feedback. Preview with T009/T010. (FR-001, FR-002, FR-009, FR-011–FR-012, FR-015)
+
+**Checkpoint**: An operator can demonstrate both formats in preview and exercise each publication command against the local backend.
+
+## Phase 4: User Story 2 - See a relevant announcement once (Priority: P1)
+
+**Goal**: Present a current card during eligible entry and preserve the direct match journey.
+
+**Independent Test**: Seed a card through a fixture. Exercise ordinary entry, direct match entry, dismissal, relaunch and a newer publication. (A05–A09, A12, A14–A15)
+
+### Tests for User Story 2
+
+- [ ] T012 [US2] Define launch priority, presentation callback, receipt failure and page action cases in `apps/mobile/src/features/announcements/__tests__/card-presentation.test.tsx`. (A05–A09, A12, A14–A15)
+
+### Implementation for User Story 2
+
+- [ ] T013 [US2] Implement the optional shared metadata query in `apps/mobile/src/features/announcements/api/use-announcements.ts` with the generated read, ordinary admission and bounded launch behavior. (FR-004, FR-006, FR-007)
+- [ ] T014 [US2] Connect the single opportunity and modal in `apps/mobile/src/app/_layout.tsx` and `apps/mobile/src/features/announcements/components/announcement-presentation.tsx`. Use the resolved Router destination, the F07 owner in `apps/mobile/src/features/notifications/native/notification-lifecycle.tsx` and the existing entry state in `apps/mobile/src/features/discovery/screens/search-screen.tsx` and `apps/mobile/src/features/following/screens/personal-screen.tsx` to end eligibility when that context changes. Reuse T009, the existing media admission and action flows, and record `SeenCard.publicationId` on native presentation as defined in the [data model](data-model.md#publication-slots). (FR-005–FR-008, FR-010, FR-013–FR-014)
+
+**Checkpoint**: A seeded card can appear in the intended entry context and a direct match retains priority at cold and warm entry.
+
+## Phase 5: User Story 3 - Read a notice in the ordinary screen (Priority: P2)
+
+**Goal**: Display a temporary banner inside the ordinary content without taking over navigation.
+
+**Independent Test**: Seed a banner and check both entry surfaces, overflow, expiry and scrolling. Exercise coexistence with a card when both integrations are available. (A10–A12)
+
+### Tests for User Story 3
+
+- [ ] T015 [US3] Define banner entry, known expiry and independence from dismissal in `apps/mobile/src/features/announcements/__tests__/banner.test.tsx` using fixture data. (A10–A12)
+
+### Implementation for User Story 3
+
+- [ ] T016 [US3] Mount T010 with the shared read from T013 in `apps/mobile/src/features/following/screens/personal-screen.tsx` and `apps/mobile/src/features/discovery/screens/search-screen.tsx`. Apply known expiry on ordinary read, entry and foreground return. (FR-004, FR-007, FR-009, FR-010)
+
+**Checkpoint**: The banner is usable with a banner-only fixture on both entry surfaces. It remains available when a card is closed.
+
+## Phase 6: Polish & Cross-Cutting Concerns
+
+**Purpose**: Qualify the integrated behavior across backend, contract and native boundaries.
+
+- [ ] T017 Run the provider and generated consumer checks for `contracts/http/mobile/openapi.yaml` and the iOS and Android scenarios in [quickstart.md](quickstart.md). Record the exercised boundaries and remaining provider limits in the implementation PRs. (SC-001–SC-003)
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- Setup establishes the generated interface. Foundation implements and qualifies shared persistence, admission and ordinary reads.
+- T003 and T004 may proceed together after T002. T005 needs both.
+- Finish the relevant story work before its integrated qualification in T017.
+
+### User Story Dependencies
+
+- **US1 (P1)**: Depends on Foundation. T008 needs the backend command regression in T006. T009 and T010 use the preview cases in T007. T011 needs the shared renderers and generated settings contract. The fully connected editor also needs T008.
+- **US2 (P1)**: T012 can use fixtures. T013 needs the provider contract and ordinary read from Foundation. T014 needs T009 and T013, and can be verified without publishing through the editor.
+- **US3 (P2)**: T015 can use fixtures. T016 needs T010 and T013. T016 follows T014 on the shared entry screens. Full coexistence is qualified once both integrations are available.
+
+### Within Each User Story
+
+- Write and observe the targeted regression tests fail before implementing their behavior.
+- Integrate each story through its ordinary entry point and run its independent test before final qualification.
+
+### Parallel Opportunities
+
+- T006 and T007 use different test files. Once the relevant tests are in place, T008, T009 and T010 use independent runtime files.
+- With Foundation available, T012 can proceed while the Administration editor is built. T015 can proceed alongside T014 with a fixture snapshot.
+
+## Parallel Example: User Story 1
+
+Run T006 for backend commands and T007 for the mounted Administration form in parallel.
+
+## Parallel Example: User Story 2
+
+Prepare T012 against local card and notification fixtures while T011 connects the operator editor.
+
+## Parallel Example: User Story 3
+
+Prepare T015 against a banner fixture while T014 connects the ordinary launch modal.
+
+## Implementation Strategy
+
+### MVP First (User Story 1 Only)
+
+Complete Setup and Foundation, then demonstrate operator preview, publication and withdrawal on the local backend.
+
+### Incremental Delivery
+
+Add the ordinary card launch and qualify US2 with a seeded card. Add the banner integration and qualify US3 alone and alongside the card. Run T017 on the combined candidate before release.

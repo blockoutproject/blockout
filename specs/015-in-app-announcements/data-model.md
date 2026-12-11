@@ -14,13 +14,17 @@ PostgreSQL owns two fixed rows keyed by format, card and banner. A slot has an i
 
 `CardContent.palette` carries optional footer and action colors as opaque RGB colors. Use theme defaults for absent values and the app contrast helper to select readable ink. `CardContent.action` carries a label paired with one typed Blockout destination or an HTTPS URL.
 
-The card's text setting selects both optional text fields together. A missing per-image field is empty. The action label and destination are supplied together. The first page's dimensions determine the common media frame. All other images retain their proportions inside it.
+The card's text setting selects both optional text fields together. A missing per-image field is empty. The first page's dimensions determine the common media frame. All other images retain their proportions inside it.
 
 ## Lifecycle
 
-Initialize both slots empty in an additive Liquibase changeset. A publication gets a fresh UUID even when the operator deliberately publishes equivalent content again. Publish compares the expected current UUID, including null for an empty slot. Withdraw matches the UUID to remove. Apply the version check and all slot, content and page writes in one transaction. Each command changes a single slot. The ordinary read returns a consistent snapshot of both slots and the ordered card pages. The server clock omits ended publications from ordinary metadata and image reads. The authorized settings read retains the slot's current UUID after expiry so the operator can replace or withdraw it.
+- **Publish** changes an empty or occupied slot to a complete snapshot with a fresh UUID. Compare the expected UUID, with null for an empty slot. Deliberate republication of equivalent content still creates a fresh UUID.
+- **Withdraw** changes a matching occupied slot to empty. Compare the target UUID before clearing it.
+- **Expire** makes the snapshot ineligible at read time. The server clock filters the ordinary snapshot and image reads. The stored UUID remains available to Administration until withdrawal or replacement.
 
-Validate file count, actual JPEG/PNG content, the existing Support decoded-image budget, 5 MiB per file and 25 MiB combined before publication. Validate each image in turn using the shared decoder and keep the original bytes in the existing private S3 bucket. Use fresh keys and reuse [F13 image cleanup](../003-shared-quality/plan.md#application-image-storage) for commit, rollback and unknown outcomes. Expiry is a read-time condition.
+Initialize the slots empty in an additive Liquibase changeset. Each command changes one slot, its content and its pages in the same versioned transaction. The ordinary read returns a consistent snapshot of both slots and the ordered card pages.
+
+Validate file count, actual JPEG/PNG content, the existing Support decoded-image budget, 5 MiB per file and 25 MiB combined before publication. Validate each image in turn using the shared decoder and keep the original bytes in the existing private S3 bucket. Use fresh keys and reuse [F13 image cleanup](../003-shared-quality/plan.md#application-image-storage) for commit, rollback and unknown outcomes.
 
 ## Draft and presentation
 

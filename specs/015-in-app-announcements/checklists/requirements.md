@@ -13,10 +13,10 @@
 
 ## Requirement Completeness
 
-- [x] No unresolved clarification markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
-- [x] Success criteria are technology-agnostic
+- [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
 - [x] Scope is clearly bounded
@@ -31,6 +31,7 @@
 
 ## Notes
 
+- Items marked incomplete require spec updates before $speckit-clarify or $speckit-plan.
 - Checked against the functional scope of Blockout #20. Checkmarks assess the written requirements.
 - A13-A15 cover preview order, image limits, whole-image framing at a consistent display size, overlaid page indicators, and shared and per-image text with optional footer fields. A09 and A12 cover unavailable media and accessible use.
-- A10 and A12 cover the banner tone and overflow behavior. A05-A09 define presentation and route priority, including the bounded local-receipt guarantee.
+- A10–A12 cover banner tone, pause and completion, expiry and stationary text. A05–A09 cover presentation, route priority and the installation-level exception. A02–A03 cover conflict, rejection and unconfirmed results.
