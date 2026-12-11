@@ -33,3 +33,4 @@
 
 - Checked against the functional scope of Blockout #20. Checkmarks assess the written requirements.
 - A13-A15 cover preview order, image limits, whole-image framing at a consistent display size, overlaid page indicators, and shared and per-image text with optional footer fields. A09 and A12 cover unavailable media and accessible use.
+- A10 and A12 cover the banner tone and overflow behavior. A05-A09 define presentation and route priority, including the bounded local-receipt guarantee.
