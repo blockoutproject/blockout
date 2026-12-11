@@ -19,8 +19,8 @@ class NotificationMessageTest {
 
   @ParameterizedTest
   @CsvSource({
-    "PLAIN_RESULT, Résultat du match, Résultat publié, Résultat confirmé, Nantes - Tours · 3-1",
-    "ENRICHED_RESULT, Résultat et lien du match, Résultat avec lien, Résultat publié avec un lien, Nantes - Tours · 3-1. Lien partagé sur la fiche du match.",
+    "PLAIN_RESULT, Résultat du match, Résultat publié, Résultat confirmé, Nantes - Tours. Le score final est de 3-1.",
+    "ENRICHED_RESULT, Résultat et lien du match, Résultat avec lien, Résultat publié avec un lien, Nantes - Tours. Le score final est de 3-1. Lien partagé sur la fiche du match.",
     "LIVE_LINK, Lien pour suivre le match, Lien partagé pour le match, Un lien pour suivre le match, Nantes - Tours. Lien partagé sur la fiche du match.",
     "POST_RESULT_LINK, Lien partagé après le résultat, Lien ajouté après le résultat, Un lien après le résultat, Nantes - Tours. Lien partagé sur la fiche du match."
   })
@@ -62,7 +62,9 @@ class NotificationMessageTest {
     NotificationMessage message =
         NotificationMessage.render(NotificationFamily.ENRICHED_RESULT, variant, special);
 
-    assertThat(message.body()).startsWith("Match de Nantes").contains("F/P").doesNotContain("3-0");
+    assertThat(message.body())
+        .isEqualTo(
+            "Match de Nantes. Résultat particulier : F/P. Lien partagé sur la fiche du match.");
     assertThat(NotificationMessage.inboxText(NotificationFamily.ENRICHED_RESULT, special))
         .contains("F/P", "Lien partagé sur la fiche du match.")
         .doesNotContain("Nantes");
@@ -77,8 +79,7 @@ class NotificationMessageTest {
     NotificationMessage message =
         NotificationMessage.render(NotificationFamily.PLAIN_RESULT, variant, unknown);
 
-    assertThat(message.body()).startsWith("Ce match").contains("Score indisponible");
-    assertThat(message.body()).doesNotContain("null", "3-0");
+    assertThat(message.body()).isEqualTo("Ce match. Score indisponible.");
     assertThat(NotificationMessage.inboxText(NotificationFamily.PLAIN_RESULT, unknown))
         .isEqualTo("Score indisponible.");
   }
@@ -96,8 +97,7 @@ class NotificationMessageTest {
 
     assertThat(result.title()).isEqualTo("Résultat non confirmé");
     assertThat(result.body())
-        .contains("Résultat non confirmé", "Le lien n’est plus disponible.")
-        .doesNotContain("3-1");
+        .isEqualTo("Nantes - Tours. Résultat non confirmé. Le lien n’est plus disponible.");
     assertThat(postMatchLink.title()).isEqualTo("Lien indisponible");
     assertThat(postMatchLink.body()).isEqualTo("Nantes - Tours. Le lien n’est plus disponible.");
     assertThat(NotificationMessage.inboxText(NotificationFamily.ENRICHED_RESULT, withdrawn))
@@ -133,6 +133,8 @@ class NotificationMessageTest {
             NotificationFamily.PLAIN_RESULT, NotificationVariant.FIRST, facts);
 
     assertThat(message)
-        .isEqualTo(new NotificationMessage("Résultat du match", home + " - " + away + " · 3-1"));
+        .isEqualTo(
+            new NotificationMessage(
+                "Résultat du match", home + " - " + away + ". Le score final est de 3-1."));
   }
 }

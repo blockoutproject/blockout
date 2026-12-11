@@ -278,7 +278,12 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
         .send(
             org.mockito.ArgumentMatchers.argThat(
                 messages ->
-                    messages.size() == 1 && messages.getFirst().text().body().endsWith(" · 1-3")));
+                    messages.size() == 1
+                        && messages
+                            .getFirst()
+                            .text()
+                            .body()
+                            .endsWith(". Le score final est de 1-3.")));
   }
 
   @Test

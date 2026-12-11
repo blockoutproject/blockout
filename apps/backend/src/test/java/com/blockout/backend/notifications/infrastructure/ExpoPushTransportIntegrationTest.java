@@ -107,7 +107,8 @@ class ExpoPushTransportIntegrationTest {
         assertThat(notification.path("to").get(0).asString()).isEqualTo(message.target().address());
         assertThat(notification.path("title").asString()).isEqualTo("Résultat et lien du match");
         assertThat(notification.path("body").asString())
-            .isEqualTo("Nantes - Tours · 3-1. Lien partagé sur la fiche du match.");
+            .isEqualTo(
+                "Nantes - Tours. Le score final est de 3-1. Lien partagé sur la fiche du match.");
         assertThat(notification.path("data").size()).isEqualTo(3);
         assertThat(notification.path("data").path("ownerAccountId").asString())
             .isEqualTo(message.ownerAccountId().toString());

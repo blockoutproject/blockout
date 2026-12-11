@@ -18,12 +18,12 @@ Use the existing message, inbox API and push delivery tests to check the 12 push
 
 Use these representative messages on iOS and Android with compatible native clients and fictional matches.
 
-| Event                  | Push title                     | Push body                                                 | Inbox                               |
-| ---------------------- | ------------------------------ | --------------------------------------------------------- | ----------------------------------- |
-| Result                 | Résultat du match              | Nantes - Tours · 3-1                                      | Teams and score                     |
-| Result with a link     | Résultat et lien du match      | Nantes - Tours · 3-1. Lien partagé sur la fiche du match. | Lien partagé sur la fiche du match. |
-| Link before the result | Lien pour suivre le match      | Nantes - Tours. Lien partagé sur la fiche du match.       | Lien partagé pour suivre le match.  |
-| Link after the result  | Lien partagé après le résultat | Nantes - Tours. Lien partagé sur la fiche du match.       | Lien ajouté après le résultat.      |
+| Event                  | Push title                     | Push body                                                                      | Inbox                               |
+| ---------------------- | ------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------- |
+| Result                 | Résultat du match              | Nantes - Tours. Le score final est de 3-1.                                     | Teams and score                     |
+| Result with a link     | Résultat et lien du match      | Nantes - Tours. Le score final est de 3-1. Lien partagé sur la fiche du match. | Lien partagé sur la fiche du match. |
+| Link before the result | Lien pour suivre le match      | Nantes - Tours. Lien partagé sur la fiche du match.                            | Lien partagé pour suivre le match.  |
+| Link after the result  | Lien partagé après le résultat | Nantes - Tours. Lien partagé sur la fiche du match.                            | Lien ajouté après le résultat.      |
 
 Observe all four families in the Notifications tab and the collapsed and expanded system views. Repeat with two long team names and enlarged text. Check that the collapsed title identifies the event, the expanded view identifies the match and its status, and the card shows only the additional facts. Record the platform, client build, accessibility setting and observed results. Distinguish a controlled system presentation from actual physical receipt through the push provider.
 

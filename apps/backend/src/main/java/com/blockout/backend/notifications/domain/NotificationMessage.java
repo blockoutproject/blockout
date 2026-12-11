@@ -23,14 +23,14 @@ public record NotificationMessage(String title, String body) {
    */
   public static NotificationMessage render(
       NotificationFamily family, NotificationVariant variant, Facts facts) {
-    String match = match(facts);
-    String body =
+    String details =
         switch (family) {
-          case PLAIN_RESULT -> match + " · " + scoreOrStatus(facts);
-          case ENRICHED_RESULT -> match + " · " + scoreOrStatus(facts) + ". " + link(facts);
-          case LIVE_LINK, POST_RESULT_LINK -> match + ". " + link(facts);
+          case PLAIN_RESULT -> pushResultSentence(facts);
+          case ENRICHED_RESULT -> pushResultSentence(facts) + " " + link(facts);
+          case LIVE_LINK, POST_RESULT_LINK -> link(facts);
         };
-    return new NotificationMessage(pushTitle(family, variant, facts), body);
+    return new NotificationMessage(
+        pushTitle(family, variant, facts), match(facts) + ". " + details);
   }
 
   /**
@@ -125,9 +125,11 @@ public record NotificationMessage(String title, String body) {
     return "Ce match";
   }
 
-  private static String scoreOrStatus(Facts facts) {
-    String status = resultStatus(facts);
-    return status.isEmpty() ? facts.homeSets() + "-" + facts.awaySets() : status;
+  private static String pushResultSentence(Facts facts) {
+    String status = resultSentence(facts);
+    return status.isEmpty()
+        ? "Le score final est de " + facts.homeSets() + "-" + facts.awaySets() + "."
+        : status;
   }
 
   private static String resultSentence(Facts facts) {
