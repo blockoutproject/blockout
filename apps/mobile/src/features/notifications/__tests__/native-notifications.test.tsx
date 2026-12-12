@@ -73,9 +73,7 @@ jest.mock("expo-constants", () => ({
 jest.mock("expo-notifications", () => ({
   DEFAULT_ACTION_IDENTIFIER: "default",
   setNotificationHandler: jest.fn(),
-  getPermissionsAsync: jest
-    .fn()
-    .mockResolvedValue({ granted: false, canAskAgain: false }),
+  getPermissionsAsync: jest.fn(),
   getDevicePushTokenAsync: jest.fn(),
   getExpoPushTokenAsync: jest.fn(),
   addPushTokenListener: jest.fn(() => ({ remove: jest.fn() })),
@@ -91,6 +89,11 @@ jest.mock("expo-notifications", () => ({
 }));
 const mockFetch = jest.fn();
 const mockOpen = jest.fn();
+const devicePushToken = { type: "ios", data: "APNS[synthetic]" } as const;
+const expoPushToken = {
+  type: "expo",
+  data: "ExponentPushToken[synthetic]",
+} as const;
 // Capture process setup before F14 initialization can delay rendering of the lifecycle component.
 const foregroundHandler = jest.mocked(Notifications.setNotificationHandler).mock
   .calls[0]?.[0];
@@ -139,7 +142,21 @@ function Root() {
   );
 }
 
-function tokenListener() {
+function registrationPuts() {
+  return mockFetch.mock.calls.filter(([, init]) => init.method === "PUT");
+}
+
+async function startRegistration() {
+  jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({
+    granted: true,
+    canAskAgain: true,
+    status: PermissionStatus.GRANTED,
+    expires: "never",
+  });
+  await render(<Root />);
+  await waitFor(() =>
+    expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(1),
+  );
   const listener = jest
     .mocked(Notifications.addPushTokenListener)
     .mock.calls.at(-1)?.[0];
@@ -187,11 +204,11 @@ beforeEach(() => {
   jest
     .mocked(Notifications.getDevicePushTokenAsync)
     .mockReset()
-    .mockResolvedValue({ type: "ios", data: "APNS[synthetic]" });
+    .mockResolvedValue(devicePushToken);
   jest
     .mocked(Notifications.getExpoPushTokenAsync)
     .mockReset()
-    .mockResolvedValue({ type: "expo", data: "ExponentPushToken[synthetic]" });
+    .mockResolvedValue(expoPushToken);
   mockFetch
     .mockReset()
     .mockImplementation(async (url: string, init: RequestInit) => {
@@ -219,38 +236,23 @@ beforeEach(() => {
 
 it("uses a native token change only to reacquire the Expo address for the same connection", async () => {
   // Given
-  jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({
-    granted: true,
-    canAskAgain: true,
-    status: PermissionStatus.GRANTED,
-    expires: "never",
-  });
-  await render(<Root />);
-  await waitFor(() =>
-    expect(
-      mockFetch.mock.calls.filter(([, init]) => init.method === "PUT"),
-    ).toHaveLength(1),
-  );
-  const changed = tokenListener();
+  const changed = await startRegistration();
+  await waitFor(() => expect(registrationPuts()).toHaveLength(1));
 
   // When
-  await act(async () =>
-    changed({ type: "ios", data: "APNS[synthetic-native-token]" }),
-  );
+  const rotated = { type: "ios", data: "APNS[rotated]" } as const;
+  await act(async () => changed(rotated));
 
   // Then
-  await waitFor(() =>
-    expect(
-      mockFetch.mock.calls.filter(([, init]) => init.method === "PUT"),
-    ).toHaveLength(2),
-  );
-  const requests = mockFetch.mock.calls.filter(
-    ([, init]) => init.method === "PUT",
-  );
-  expect(requests[0][0]).toBe(requests[1][0]);
-  expect(JSON.parse(requests[1][1].body).expoPushToken).toBe(
-    "ExponentPushToken[synthetic]",
-  );
+  await waitFor(() => expect(registrationPuts()).toHaveLength(2));
+  expect(Notifications.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
+  expect(Notifications.getExpoPushTokenAsync).toHaveBeenLastCalledWith({
+    projectId: "synthetic-project",
+    devicePushToken: rotated,
+  });
+  const [first, second] = registrationPuts();
+  expect(second[0]).toBe(first[0]);
+  expect(JSON.parse(second[1].body).expoPushToken).toBe(expoPushToken.data);
 });
 afterEach(async () => {
   expect(
@@ -601,40 +603,26 @@ it("keeps a failed passive receive refresh discreet", async () => {
 it("shares the native token event during conversion and reconciles again on foreground", async () => {
   // Given
   const foreground = jest.spyOn(AppState, "addEventListener");
-  jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({
-    granted: true,
-    canAskAgain: true,
-    status: PermissionStatus.GRANTED,
-    expires: "never",
-  });
   const conversion = Promise.withResolvers<Notifications.ExpoPushToken>();
   jest
     .mocked(Notifications.getExpoPushTokenAsync)
     .mockReturnValueOnce(conversion.promise);
-  const puts = () =>
-    mockFetch.mock.calls.filter(([, init]) => init.method === "PUT");
-  await render(<Root />);
-  await waitFor(() =>
-    expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(1),
-  );
-  const listener = tokenListener();
+  const listener = await startRegistration();
 
   // When
-  await act(async () => listener({ type: "ios", data: "APNS[synthetic]" }));
-  await act(() =>
-    conversion.resolve({ type: "expo", data: "ExponentPushToken[synthetic]" }),
-  );
+  await act(async () => listener({ ...devicePushToken }));
+  await act(() => conversion.resolve(expoPushToken));
 
   // Then
-  await waitFor(() => expect(puts()).toHaveLength(1));
+  await waitFor(() => expect(registrationPuts()).toHaveLength(1));
   expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(1);
   expect(Notifications.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
   expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledWith({
     projectId: "synthetic-project",
-    devicePushToken: { type: "ios", data: "APNS[synthetic]" },
+    devicePushToken,
   });
-  expect(JSON.parse(puts()[0][1].body).expoPushToken).toBe(
-    "ExponentPushToken[synthetic]",
+  expect(JSON.parse(registrationPuts()[0][1].body).expoPushToken).toBe(
+    expoPushToken.data,
   );
 
   // When
@@ -647,11 +635,12 @@ it("shares the native token event during conversion and reconciles again on fore
   });
 
   // Then
-  await waitFor(() => expect(puts()).toHaveLength(2));
+  await waitFor(() => expect(registrationPuts()).toHaveLength(2));
   expect(Notifications.getDevicePushTokenAsync).toHaveBeenCalledTimes(2);
   expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(2);
-  expect(puts()[1][0]).toBe(puts()[0][0]);
-  expect(puts()[1][1].body).toBe(puts()[0][1].body);
+  const [first, second] = registrationPuts();
+  expect(second[0]).toBe(first[0]);
+  expect(second[1].body).toBe(first[1].body);
 });
 
 it.each(["guest", "other-account"])(
