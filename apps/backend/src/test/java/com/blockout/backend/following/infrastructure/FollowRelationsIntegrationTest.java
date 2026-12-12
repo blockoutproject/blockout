@@ -326,8 +326,8 @@ class FollowRelationsIntegrationTest {
     assertThat(relationId(TargetType.TEAM)).isEqualTo(original);
     assertThat(store.exists(new FollowContext(ACCOUNT, new Target(TargetType.TEAM, nextTeam))))
         .isFalse();
-    assertThat(eligibility.recipients(Set.of(context(TargetType.TEAM).target())))
-        .containsExactly(ACCOUNT);
+    UUID opponent = UUID.fromString("00000000-0000-4000-8000-000000000014");
+    assertThat(eligibility.recipientsForMatch(TARGET, opponent, TARGET)).containsExactly(ACCOUNT);
   }
 
   @ParameterizedTest
@@ -523,9 +523,7 @@ class FollowRelationsIntegrationTest {
     state.replace(context(TargetType.TEAM), true);
     state.replace(context(TargetType.POOL), true);
     UUID original = relationId(TargetType.TEAM);
-    Set<UUID> recipients =
-        eligibility.recipients(
-            Set.of(context(TargetType.TEAM).target(), context(TargetType.POOL).target()));
+    Set<UUID> recipients = eligibility.recipientsForMatch(homeTeam, TARGET, TARGET);
 
     // When
     state.replace(context(TargetType.TEAM), false);

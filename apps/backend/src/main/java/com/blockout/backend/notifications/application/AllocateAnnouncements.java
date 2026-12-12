@@ -1,10 +1,10 @@
 package com.blockout.backend.notifications.application;
 
+import com.blockout.backend.following.application.ReadFollowEligibility;
 import com.blockout.backend.notifications.domain.NotificationFamily;
+import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -15,30 +15,26 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class AllocateAnnouncements {
+  private final ReadFollowEligibility follows;
   private final NotificationStore store;
+  private final AfterCommitAnnouncements handoff;
 
   /**
-   * Creates one immutable unread entry per selected original account. The producer has already
-   * consumed its allowance and holds the necessary sporting and producer account locks.
-   * Selected-account integrity uses the existing Inbox foreign keys.
+   * Selects once after the producer consumes the allowance under the sporting locks. The inbox
+   * foreign keys enforce account integrity at flush. Only committed entries reach the sender.
    *
-   * @param matchId locked original match
+   * @param match current locked match and its team and pool identities
    * @param family accepted announcement family
-   * @param recipients accounts selected once for this announcement
    * @param now original processing instant
-   * @return new allocations for transient after-commit handoff
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public List<Entry> create(
-      UUID matchId, NotificationFamily family, Set<UUID> recipients, Instant now) {
-    List<Entry> created = new ArrayList<>();
-    for (UUID recipient : recipients) {
-      UUID id = UUID.randomUUID();
-      Entry entry = new Entry(id, recipient, matchId, family, now);
-      store.create(entry);
-      created.add(entry);
-    }
-    return List.copyOf(created);
+  public void create(MatchView match, NotificationFamily family, Instant now) {
+    List<Entry> created =
+        follows.recipientsForMatch(match.homeTeamId(), match.awayTeamId(), match.poolId()).stream()
+            .map(owner -> new Entry(UUID.randomUUID(), owner, match.id(), family, now))
+            .toList();
+    store.create(created);
+    handoff.submit(created);
   }
 
   /**

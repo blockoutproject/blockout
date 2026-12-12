@@ -14,13 +14,15 @@ public class ReadFollowEligibility {
   private final FollowStore store;
 
   /**
-   * Selects each current follower once, independently of personal display-season preferences.
+   * Selects followers of either team or the pool, regardless of the displayed season.
    *
-   * @param targets actual sporting origins selected by the consumer
-   * @return immutable account union
+   * @param homeTeamId current home team
+   * @param awayTeamId current away team
+   * @param poolId current match pool
+   * @return immutable account union for this announcement
    */
-  public Set<UUID> recipients(Set<FollowContext.Target> targets) {
-    return store.recipients(targets);
+  public Set<UUID> recipientsForMatch(UUID homeTeamId, UUID awayTeamId, UUID poolId) {
+    return store.recipientsForMatch(homeTeamId, awayTeamId, poolId);
   }
 
   /**
