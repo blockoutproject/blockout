@@ -1,7 +1,8 @@
 # Blockout repository guidance
 
 - Start with the [contribution guide](CONTRIBUTING.md), [local setup](README.md#local-development) and [specifications](README.md#specifications).
-- For a change to intended behavior, follow the [constitution](.specify/memory/constitution.md) and the version of Spec Kit installed in this repository. Keep official imports intact.
+- Follow the [constitution](.specify/memory/constitution.md) for every change. Apply [KISS, DRY and YAGNI](.specify/memory/constitution.md#v-proportionate-simplicity) during planning, implementation and review, including refactors.
+- For changes to intended behavior, follow the [Spec Kit workflow](.specify/memory/constitution.md#spec-kit-integration) installed in this repository. Keep official imports intact.
 - Keep requirements in the owning specification and update affected plans, tasks and contracts. Use the [code conventions](README.md#code-readability).
 
 ## Development
@@ -12,8 +13,8 @@
 
 ## Git delivery
 
-- Use the [contribution language](CONTRIBUTING.md#contribution-language) on GitHub.
-- Follow the [pull request](CONTRIBUTING.md#pull-requests) and [maintenance branch](CONTRIBUTING.md#maintenance-fixes) workflows in the contribution guide.
+- Use [English for GitHub contributions](CONTRIBUTING.md).
+- Follow the [pull request](CONTRIBUTING.md#open-your-first-pull-request) and [maintenance branch](MAINTAINING.md#patch-production-and-bring-the-fix-back-to-main) workflows.
 
 ## Verification
 

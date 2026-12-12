@@ -43,14 +43,18 @@ alone does not establish runtime compatibility.
 
 ### V. Proportionate Simplicity
 
-Deliver the smallest useful behavior through supported library and platform
-mechanisms and ordinary configuration. A custom mechanism or stronger guarantee
-MUST answer a concrete unmet need; a possible failure or extra precision alone is
-not that need. Existing specifications, plans, code and tests do not prove the
-necessity of their mechanisms. Challenge disproportionate requirements before
+Deliver the smallest useful behavior using supported library or platform features
+and ordinary configuration (KISS). A custom mechanism or stronger guarantee MUST
+address a concrete unmet need today (YAGNI). A possible failure or extra precision
+alone is insufficient. Existing specifications, plans, code and tests do not prove
+that a mechanism is necessary. Challenge disproportionate requirements before
 implementation, state the visible consequence of the simpler behavior, and obtain
 the required owner decision before changing accepted intent. Reconcile that choice
 in the owning native artifacts.
+
+Keep one authoritative definition of each shared rule (DRY, principles II and IV).
+Change the rule at its source and verify the affected consumers. Similar code alone
+does not justify a shared abstraction.
 
 Code MUST remain clean and use recognizable responsibilities, library patterns and
 writing conventions for comparable needs. Useful service, transaction, domain and
@@ -102,4 +106,4 @@ ratification date. Use MAJOR for incompatible principle changes, MINOR for new o
 materially expanded principles, and PATCH for clarifications. Apply the official
 constitution checks and record any justified exception in the owning plan.
 
-**Version**: 9.1.2 | **Ratified**: 2026-08-29 | **Last Amended**: 2026-11-29
+**Version**: 9.1.3 | **Ratified**: 2026-08-29 | **Last Amended**: 2026-12-12
