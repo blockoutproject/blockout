@@ -1,7 +1,7 @@
 package com.blockout.backend.notifications.application;
 
 import com.blockout.backend.accounts.application.AccountAccess;
-import com.blockout.backend.sporting.application.service.MatchContributionAccess;
+import com.blockout.backend.sporting.application.ConsultationMatchSelection;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
@@ -9,21 +9,20 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Serializes monotone read intents with sporting roots then the original account lifecycle. */
+/** Keeps sporting visibility stable while marking the original account's entry read. */
 @Service
 @RequiredArgsConstructor
 public class MarkNotificationRead {
   private final InboxReadStore reads;
   private final ReadInbox inbox;
   private final NotificationStore writes;
-  private final MatchContributionAccess sporting;
+  private final ConsultationMatchSelection sporting;
   private final AccountAccess accounts;
   private final Clock clock;
 
   /**
-   * Marks the exact current entry read, independently of navigation. Acquires sporting locks in
-   * season, current division and match order before locking the account. Then checks current access
-   * through the inbox member read and reuses that projection after a successful update.
+   * Marks the exact current entry read, independently of navigation. Locks sporting visibility
+   * before the original account, then checks current access through the inbox member read.
    *
    * @param owner captured original owner
    * @param id exact personal entry
@@ -33,8 +32,7 @@ public class MarkNotificationRead {
   @Transactional
   public InboxViews.Entry mark(NotificationContext owner, UUID id) {
     UUID matchId = reads.matchId(owner, id).orElseThrow(NotificationNotFoundException::new);
-    sporting.lockMatch(matchId);
-    if (!accounts.lock(owner.accountId())) {
+    if (!sporting.lockForNotificationRead(matchId) || !accounts.lock(owner.accountId())) {
       throw new NotificationNotFoundException();
     }
     Instant now = clock.instant();

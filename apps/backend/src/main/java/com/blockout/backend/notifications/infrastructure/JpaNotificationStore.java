@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.Session;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 @Transactional(propagation = Propagation.MANDATORY)
 public class JpaNotificationStore implements NotificationStore {
+  private static final int INSERT_BATCH_SIZE = 100;
+
   private final EntityManager entities;
   private final ContributionStore contributions;
   private final ConsultationMatchSelection sporting;
@@ -87,8 +90,14 @@ public class JpaNotificationStore implements NotificationStore {
 
   /** {@inheritDoc} */
   @Override
-  public void create(Entry entry) {
-    // Allocations have caller-assigned IDs: a duplicate must fail, never merge immutable facts.
-    entities.persist(new NotificationEntity(entry));
+  public void create(List<Entry> entries) {
+    if (entries.size() > 1) {
+      // Keep batching local to the producer session until its normal flush.
+      entities.unwrap(Session.class).setJdbcBatchSize(INSERT_BATCH_SIZE);
+    }
+    for (Entry entry : entries) {
+      // Caller-assigned IDs must fail on collision, never merge into a retained entry.
+      entities.persist(new NotificationEntity(entry));
+    }
   }
 }

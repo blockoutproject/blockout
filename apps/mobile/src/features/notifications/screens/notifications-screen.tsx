@@ -160,8 +160,8 @@ function Inbox({
     await query.fetchNextPage({ cancelRefetch: false });
   }
 
-  /** Starts both independent intents once; this tap owns their first safe failure feedback. */
-  function openNotification(id: string, matchId: string) {
+  /** Navigation and any read acknowledgement share the first failure feedback for this tap. */
+  function openNotification(item: NotificationItemProps["notification"]) {
     feedback.clear();
     let reported = false;
 
@@ -174,8 +174,10 @@ function Inbox({
       feedback.error();
     }
 
-    command.mutate(id, { onError: reportFailure });
-    sporting.navigate("match", matchId, reportFailure);
+    if (!item.read) {
+      command.mutate(item.id, { onError: reportFailure });
+    }
+    sporting.navigate("match", item.match.id, reportFailure);
   }
 
   /** Presents the list's empty state without changing Query ownership or starting reads. */
@@ -263,7 +265,7 @@ function Inbox({
           <NotificationItem
             notification={item}
             pending={command.isPending && command.variables === item.id}
-            onPress={() => openNotification(item.id, item.match.id)}
+            onPress={() => openNotification(item)}
           />
         )}
       />

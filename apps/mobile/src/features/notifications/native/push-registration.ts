@@ -10,33 +10,33 @@ import { PushSubscriptionResponse } from "../../../../.generated/schemas/index.z
 import type { InboxOwner, InboxRequest } from "../api/inbox-queries";
 import { readPushInstallation } from "./installation-identity";
 
-/** The sole installation registration owner; contains no inbox, session authority or persisted credentials. */
+type GetCredentials = () => Promise<{ accessToken: string } | undefined>;
+
+interface Connection extends InboxOwner {
+  readonly accountId: string;
+  id: string;
+  putDispatched: boolean;
+  credentials: GetCredentials;
+}
+
+interface RegistrationRequest {
+  controller: AbortController;
+  projectId: string;
+  devicePushToken?: Notifications.DevicePushToken;
+}
+
 export type PushRegistration = ReturnType<typeof createPushRegistration>;
 
-/** Owns one sign-in association and controllable SDK/HTTP work; failures wait for the next ordinary occasion. */
+/** One connection per sign-in. Registration failures wait for the next ordinary occasion. */
 export function createPushRegistration() {
-  let connection:
-    | {
-        owner: InboxOwner & {
-          accountId: string;
-        };
-        id: string;
-        putDispatched: boolean;
-        credentials: () => Promise<
-          | {
-              accessToken: string;
-            }
-          | undefined
-        >;
-      }
-    | undefined;
-  let currentRequest: AbortController | undefined;
+  let connection: Connection | undefined;
+  let currentRequest: RegistrationRequest | undefined;
   // One storage read/write per process owner also prevents competing first-registration UUID creation.
   let installation: Promise<string> | undefined;
 
   /** Stops obsolete work without claiming that an already transmitted PUT can be recalled. */
   function cancel() {
-    currentRequest?.abort();
+    currentRequest?.controller.abort();
     currentRequest = undefined;
   }
 
@@ -47,71 +47,73 @@ export function createPushRegistration() {
     return original;
   }
 
+  /** Drop the association when either the native principal or the business account changes. */
+  function reset(owner: InboxOwner) {
+    if (
+      connection &&
+      (connection.subject !== owner.subject ||
+        connection.accountId !== owner.accountId)
+    ) {
+      takeConnection();
+    }
+  }
+
   return {
     cancel,
-    /** Discards in-memory association/work on external invalidation; explicit departures capture removal first. */
-    reset(owner: Pick<InboxOwner, "subject" | "accountId">) {
-      if (
-        connection &&
-        (connection.owner.subject !== owner.subject ||
-          connection.owner.accountId !== owner.accountId)
-      ) {
-        takeConnection();
-      }
-    },
-    /** Obtains an Expo address after capturing authority; a native APNs/FCM listener supplies only an occasion. */
+    reset,
+    /** Converts the acquired or listener-supplied native token for the current sign-in. */
     async register(
       owner: InboxOwner,
       projectId: string,
       request: InboxRequest,
-      credentials: () => Promise<
-        | {
-            accessToken: string;
-          }
-        | undefined
-      >,
+      credentials: GetCredentials,
       devicePushToken?: Notifications.DevicePushToken,
     ) {
       if (!owner.accountId) {
         return;
       }
+      reset(owner);
+      connection ??= {
+        subject: owner.subject,
+        accountId: owner.accountId,
+        id: randomUUID(),
+        putDispatched: false,
+        credentials,
+      };
+
+      // Only a known matching token is an echo. A new token can supersede an unfinished read.
+      const activeToken = currentRequest?.devicePushToken;
       if (
-        connection?.owner.subject !== owner.subject ||
-        connection.owner.accountId !== owner.accountId
+        currentRequest?.projectId === projectId &&
+        (!devicePushToken ||
+          (activeToken?.type === devicePushToken.type &&
+            activeToken.data === devicePushToken.data))
       ) {
-        connection = {
-          owner: { ...owner, accountId: owner.accountId },
-          id: randomUUID(),
-          putDispatched: false,
-          credentials,
-        };
+        return;
       }
-      const original = connection;
+
       cancel();
-      const controller = new AbortController();
-      currentRequest = controller;
-      /** Rechecks the original command after every native wait, independently of transport cancellation. */
-      const current = () =>
-        !controller.signal.aborted && connection === original;
+      const original = connection;
+      const pending = {
+        controller: new AbortController(),
+        projectId,
+        devicePushToken,
+      };
+      currentRequest = pending;
+      const { signal } = pending.controller;
       try {
         if (Platform.OS === "android") {
           await Notifications.setNotificationChannelAsync("default", {
             name: "Notifications",
             importance: AndroidImportance.DEFAULT,
           });
-        }
-        if (!current()) {
-          return;
+          signal.throwIfAborted();
         }
         let permission = await Notifications.getPermissionsAsync();
-        if (!current()) {
-          return;
-        }
+        signal.throwIfAborted();
         if (!permission.granted && permission.canAskAgain) {
           permission = await Notifications.requestPermissionsAsync();
-          if (!current()) {
-            return;
-          }
+          signal.throwIfAborted();
         }
         if (!permission.granted) {
           return;
@@ -121,27 +123,26 @@ export function createPushRegistration() {
           throw error;
         });
         const installationId = await installation;
-        if (!current()) {
-          return;
+        signal.throwIfAborted();
+        if (!pending.devicePushToken) {
+          pending.devicePushToken =
+            await Notifications.getDevicePushTokenAsync();
+          signal.throwIfAborted();
         }
-        // Reusing the listener's native token avoids getDevicePushTokenAsync re-emitting that listener.
-        const token = await Notifications.getExpoPushTokenAsync(
-          devicePushToken ? { projectId, devicePushToken } : { projectId },
-        );
-        if (!current()) {
-          return;
-        }
-        const options = await request(controller.signal);
-        if (!current()) {
-          return;
-        }
+        const token = await Notifications.getExpoPushTokenAsync({
+          projectId,
+          devicePushToken: pending.devicePushToken,
+        });
+        signal.throwIfAborted();
+        const options = await request(signal);
+        signal.throwIfAborted();
         await replacePushSubscription(
-          owner.accountId,
+          original.accountId,
           original.id,
           { installationId, expoPushToken: token.data },
           {
             ...options,
-            signal: options.signal ?? controller.signal,
+            signal: options.signal ?? signal,
             schema: PushSubscriptionResponse,
             onDispatch() {
               original.putDispatched = true;
@@ -150,11 +151,15 @@ export function createPushRegistration() {
         );
       } catch {
         // Best effort only: no replay, provider payload logging or new unavailable-account state.
+      } finally {
+        if (currentRequest === pending) {
+          currentRequest = undefined;
+        }
       }
     },
     /** Account erasure owns remote deletion. Retire only the erased account's local connection. */
     abandon(accountId: string) {
-      if (connection?.owner.accountId === accountId) {
+      if (connection?.accountId === accountId) {
         takeConnection();
       }
     },
@@ -178,7 +183,7 @@ export function createPushRegistration() {
         if (!credentials || controller.signal.aborted) {
           return;
         }
-        await deletePushSubscription(original.owner.accountId, original.id, {
+        await deletePushSubscription(original.accountId, original.id, {
           signal: controller.signal,
           headers: { Authorization: `Bearer ${credentials.accessToken}` },
         });
