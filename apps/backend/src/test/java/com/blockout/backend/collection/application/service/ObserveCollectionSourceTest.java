@@ -100,12 +100,7 @@ class ObserveCollectionSourceTest {
     // When / Then
     assertThatThrownBy(() -> service.observe(proposal))
         .isInstanceOf(CollectionConflictException.class);
-    verify(store)
-        .settledSourceId(
-            SEASON,
-            proposal.provider(),
-            proposal.organizerReference(),
-            proposal.candidateUrl().toString());
+    verify(store).launchedSource(SEASON, proposal.provider(), proposal.organizerReference());
     verifyNoMoreInteractions(store);
     verifyNoInteractions(events);
   }

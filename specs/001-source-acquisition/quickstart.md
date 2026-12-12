@@ -80,6 +80,8 @@ Run compatible local revisions against a disposable migrated database through th
 
 Exercise independent and overlapping work, then close one season. Verify that eligible work and retained results follow the [collection requirements](spec.md#requirements).
 
+On disposable PostgreSQL, hold the control row while submitting a result until the JDBC read times out. Verify the [shared unavailable response](../003-shared-quality/quickstart.md#application-diagnostics-and-health), no recorded result and a successful submission after release.
+
 ## Explicit cycle interruption
 
 Interrupt a synthetic run and verify that completed facts survive while further work follows the current run's eligibility.

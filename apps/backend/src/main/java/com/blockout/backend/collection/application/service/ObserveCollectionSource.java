@@ -2,6 +2,7 @@ package com.blockout.backend.collection.application.service;
 
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionState.Control;
+import com.blockout.backend.collection.application.model.CollectionState.LaunchedSource;
 import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
@@ -41,7 +42,20 @@ public class ObserveCollectionSource {
       URI evidenceUrl,
       Instant observedAt,
       String displayName,
-      CollectionSourceScopeEnum scope) {}
+      CollectionSourceScopeEnum scope) {
+    public Proposal {
+      displayName = displayName == null || displayName.isBlank() ? null : displayName.strip();
+      scope = provider == CollectionProviderEnum.FFVB ? scope : null;
+    }
+
+    private boolean enriches(String currentName, CollectionSourceScopeEnum currentScope) {
+      if (currentScope != null && scope != null && currentScope != scope) {
+        return false;
+      }
+      return (currentName == null && displayName != null)
+          || (currentScope == null && scope != null);
+    }
+  }
 
   /** Existing owner identities returned without activation or assumed sporting classification. */
   public record Resolved(UUID seasonId, UUID sourceBindingId) {}
@@ -61,13 +75,15 @@ public class ObserveCollectionSource {
     SourceReference.requireUrl(proposal.evidenceUrl(), true);
     UUID seasonId = seasons.getOrCreate(proposal.startYear()).id();
     String officialUrl = proposal.candidateUrl().toString();
-    // A settled binding's accepted URL and filled presentation survive later observations.
-    Optional<UUID> settled =
-        store.settledSourceId(
-            seasonId, proposal.provider(), proposal.organizerReference(), officialUrl);
-    if (settled.isPresent()) {
+    LaunchedSource launched =
+        store
+            .launchedSource(seasonId, proposal.provider(), proposal.organizerReference())
+            .orElse(null);
+    if (launched != null
+        && (!officialUrl.equals(launched.acceptedUrl())
+            || !proposal.enriches(launched.displayName(), launched.scope()))) {
       CollectionLifecycle.requireOpen(seasons.lockCollectionStateForShare(seasonId));
-      return new Resolved(seasonId, settled.orElseThrow());
+      return new Resolved(seasonId, launched.id());
     }
 
     CollectionSeasonView season = seasons.lockCollectionState(seasonId);
@@ -114,18 +130,12 @@ public class ObserveCollectionSource {
 
   /** Fills missing presentation evidence without renaming a known seasonal binding on a retry. */
   private Source withPresentation(Source source, Proposal proposal) {
-    CollectionSourceScopeEnum scope =
-        source.provider() == CollectionProviderEnum.FFVB ? proposal.scope() : null;
-    if (source.scope() != null && scope != null && source.scope() != scope) {
+    if (!proposal.enriches(source.displayName(), source.scope())) {
       return source;
     }
-    String name = proposal.displayName();
     return source.toBuilder()
-        .displayName(
-            source.displayName() == null && name != null && !name.isBlank()
-                ? name.strip()
-                : source.displayName())
-        .scope(scope == null ? source.scope() : scope)
+        .displayName(source.displayName() == null ? proposal.displayName() : source.displayName())
+        .scope(source.scope() == null ? proposal.scope() : source.scope())
         .build();
   }
 

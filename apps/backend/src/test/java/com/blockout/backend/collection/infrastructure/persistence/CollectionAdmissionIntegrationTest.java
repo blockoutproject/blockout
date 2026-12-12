@@ -63,9 +63,11 @@ import com.blockout.backend.testsupport.PostgresTestDatabase;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jakarta.persistence.EntityManagerFactory;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
@@ -103,6 +105,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -675,6 +678,37 @@ class CollectionAdmissionIntegrationTest {
                 ? Timestamp.from(primaryEndedAt)
                 : null);
     assertThat(store.result(CONTROL, mixed.fast(), calendar, acquisition)).isEqualTo(current);
+  }
+
+  @Test
+  @DisplayName(
+      "A blocked result submission preserves the JDBC failure and can succeed after release")
+  void recoversFromBlockedResultSubmission() throws Exception {
+    UUID pool = mixedFfvb().routine();
+    Instant observedAt = NOW.plusSeconds(301);
+    try (Connection blocker = sql.getDataSource().getConnection();
+        PreparedStatement lock =
+            blocker.prepareStatement("SELECT id FROM collection_control WHERE id = ? FOR UPDATE")) {
+      blocker.setAutoCommit(false);
+      lock.setObject(1, CONTROL);
+      lock.execute();
+      postPrimaryAcquisition(pool, 3, observedAt, CollectionOutcomeEnum.SUCCESS)
+          .andExpect(status().isServiceUnavailable())
+          .andExpect(jsonPath("$.type").value("urn:blockout:problem:unavailable"))
+          .andExpect(
+              result ->
+                  assertThat(result.getResolvedException())
+                      .isInstanceOf(DataAccessResourceFailureException.class)
+                      .hasRootCauseInstanceOf(SocketTimeoutException.class));
+      blocker.rollback();
+    }
+
+    assertThat(
+            store.result(
+                CONTROL, pool, CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION))
+        .isEmpty();
+    postPrimaryAcquisition(pool, 3, observedAt, CollectionOutcomeEnum.SUCCESS)
+        .andExpect(status().isOk());
   }
 
   private ResultActions postPrimaryAcquisition(
