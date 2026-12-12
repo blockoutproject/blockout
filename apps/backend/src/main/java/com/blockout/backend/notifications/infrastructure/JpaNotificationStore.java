@@ -6,6 +6,7 @@ import com.blockout.backend.notifications.application.NotificationContext;
 import com.blockout.backend.notifications.application.NotificationStore;
 import com.blockout.backend.notifications.domain.MatchAnnouncementFacts;
 import com.blockout.backend.notifications.domain.NotificationRetention;
+import com.blockout.backend.sporting.application.ConsultationMatchSelection;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.Session;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,15 +25,18 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 @Transactional(propagation = Propagation.MANDATORY)
 public class JpaNotificationStore implements NotificationStore {
+  private static final int INSERT_BATCH_SIZE = 100;
+
   private final EntityManager entities;
   private final ContributionStore contributions;
+  private final ConsultationMatchSelection sporting;
   private final NotificationRepository notifications;
   private final NotificationPersistenceMapper mapper;
 
   /** {@inheritDoc} */
   @Override
   @Transactional(readOnly = true)
-  public List<UUID> liveLinkCandidates(UUID afterId, int limit) {
+  public List<UUID> liveLinkCandidates(UUID afterId, int limit, Instant cutoff) {
     return contributions.activeMatches(
         afterId,
         limit,
@@ -42,8 +47,12 @@ public class JpaNotificationStore implements NotificationStore {
               .select(facts.get("matchId"))
               .where(
                   builder.equal(facts.get("matchId"), matchId),
-                  builder.isTrue(facts.get("liveProcessed")));
-          return builder.not(builder.exists(consumed));
+                  builder.or(
+                      builder.isTrue(facts.get("liveProcessed")),
+                      builder.isTrue(facts.get("postResultProcessed"))));
+          return builder.and(
+              matchId.in(sporting.dueLiveIds(query, builder, cutoff)),
+              builder.not(builder.exists(consumed)));
         });
   }
 
@@ -81,8 +90,14 @@ public class JpaNotificationStore implements NotificationStore {
 
   /** {@inheritDoc} */
   @Override
-  public void create(Entry entry) {
-    // Allocations have caller-assigned IDs: a duplicate must fail, never merge immutable facts.
-    entities.persist(new NotificationEntity(entry));
+  public void create(List<Entry> entries) {
+    if (entries.size() > 1) {
+      // Keep batching local to the producer session until its normal flush.
+      entities.unwrap(Session.class).setJdbcBatchSize(INSERT_BATCH_SIZE);
+    }
+    for (Entry entry : entries) {
+      // Caller-assigned IDs must fail on collision, never merge into a retained entry.
+      entities.persist(new NotificationEntity(entry));
+    }
   }
 }

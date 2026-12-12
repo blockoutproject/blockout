@@ -1,9 +1,7 @@
 package com.blockout.backend.following.infrastructure;
 
 import com.blockout.backend.following.application.FollowContext;
-import com.blockout.backend.following.application.FollowContext.Target;
 import com.blockout.backend.following.application.FollowStore;
-import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -58,24 +56,14 @@ public class JpaFollowStore implements FollowStore {
 
   /** {@inheritDoc} */
   @Override
-  public Set<UUID> recipients(Set<Target> targets) {
-    Set<UUID> teamIds = new HashSet<>();
-    Set<UUID> poolIds = new HashSet<>();
-    for (Target target : targets) {
-      switch (target.type()) {
-        case TEAM -> teamIds.add(target.id());
-        case POOL -> poolIds.add(target.id());
-      }
-    }
-    if (targets.isEmpty()) {
-      return Set.of();
-    }
-    return Set.copyOf(teams.findRecipientAccounts(teamIds, poolIds));
+  public Set<UUID> recipientsForMatch(UUID homeTeamId, UUID awayTeamId, UUID poolId) {
+    return Set.copyOf(teams.recipientsForMatch(homeTeamId, awayTeamId, poolId));
   }
 
   /** {@inheritDoc} */
   @Override
-  public boolean followsMatch(UUID accountId, UUID homeTeamId, UUID awayTeamId, UUID poolId) {
-    return teams.followsMatch(accountId, homeTeamId, awayTeamId, poolId);
+  public Set<UUID> followersOfMatch(
+      Set<UUID> accountIds, UUID homeTeamId, UUID awayTeamId, UUID poolId) {
+    return teams.followersOfMatch(accountIds, homeTeamId, awayTeamId, poolId);
   }
 }

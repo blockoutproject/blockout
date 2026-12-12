@@ -11,6 +11,7 @@ import com.blockout.backend.contributions.domain.ContributionVersion.Decision;
 import com.blockout.backend.contributions.domain.ContributionVersion.DecisionKind;
 import com.blockout.backend.contributions.domain.ContributionVersion.State;
 import com.blockout.backend.generated.mobile.model.StreamModerationActionEnum;
+import com.blockout.backend.notifications.application.ProcessLinkAnnouncement;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess.Facts;
@@ -31,7 +32,7 @@ public class ModerateContribution {
   private final AccountAccess accounts;
   private final CurrentPermissions permissions;
   private final ContributionStore store;
-  private final AnnounceContribution transitions;
+  private final ProcessLinkAnnouncement announcements;
   private final Clock clock;
 
   /**
@@ -122,7 +123,7 @@ public class ModerateContribution {
     requirePublication(facts);
     ContributionVersion active = store.select(versionId, actor, clock.instant(), reactivation);
     String next = Long.toString(store.advance(matchId, true).revision());
-    transitions.published(facts, clock.instant());
+    announcements.processAcceptedPublication(facts, clock.instant());
     return new SubmitContribution.Outcome(active, next, reactivation);
   }
 

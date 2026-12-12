@@ -1,7 +1,6 @@
 package com.blockout.backend.notifications.application;
 
 import com.blockout.backend.contributions.application.ReadPublicContribution;
-import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.domain.MatchAnnouncementFacts;
 import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.sporting.application.model.MatchObservation.Result;
@@ -10,7 +9,6 @@ import com.blockout.backend.sporting.application.model.SportingVisibility;
 import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import com.blockout.backend.sporting.application.service.ReadSportingData;
 import java.time.Instant;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -25,7 +23,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ProcessResultAnnouncement {
   private final NotificationStore store;
-  private final AnnouncementRecipients recipients;
   private final AllocateAnnouncements allocations;
   private final ReadSportingData sporting;
   private final ReadPublicContribution links;
@@ -36,18 +33,17 @@ public class ProcessResultAnnouncement {
    * eligible result fixes its link composition while F08 publication is excluded by the same lock.
    *
    * @param transition trusted accepted owner facts, never raw client proposals
-   * @return newly allocated entries for later transient handoff
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public List<Entry> process(Transition transition) {
+  public void process(Transition transition) {
     boolean previousFinal = Result.isFinal(transition.previous());
     if (!previousFinal && !Result.isFinal(transition.current())) {
-      return List.of();
+      return;
     }
     UUID matchId = transition.match().id();
     MatchAnnouncementFacts previous = store.facts(matchId);
     if (previous.resultProcessed()) {
-      return List.of();
+      return;
     }
     if (previousFinal
         || transition.firstObservation()
@@ -57,15 +53,14 @@ public class ProcessResultAnnouncement {
             .filter(SportingVisibility::viewable)
             .isEmpty()) {
       store.saveFacts(previous.consumeResult(null));
-      return List.of();
+      return;
     }
     NotificationFamily family =
         links.availableForConsultableMatch(matchId)
             ? NotificationFamily.ENRICHED_RESULT
             : NotificationFamily.PLAIN_RESULT;
     store.saveFacts(previous.consumeResult(family));
-    return allocations.create(
-        matchId, family, recipients.select(transition.match()), transition.occurredAt());
+    allocations.create(transition.match(), family, transition.occurredAt());
   }
 
   /**

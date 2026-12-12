@@ -9,7 +9,7 @@ Use controlled provider responses in local tests. On a compatible native client,
 ## Essential scenarios
 
 - Verify that one eligible match event produces one entry for a follower with overlapping follows. Include an ineligible event and a follower who joins after selection.
-- Open Match from the inbox, mark the entry read and exercise repeated or failed acknowledgement. The navigation and read outcomes remain independent.
+- Open an unread card, then reopen it once confirmed read. Expect two Match navigations, one PATCH and one inbox invalidation. Check navigation after a failed acknowledgement and system taps with and without a matching account.
 - Change accounts with an inbox request in flight and verify that the previous account's entries never appear under the new account.
 
 ## Sporting copy
@@ -22,11 +22,13 @@ Observe all four families in the Notifications tab and the collapsed and expande
 
 ## Inbox traversal qualification
 
+On PostgreSQL, keep one mark uncommitted. A second account must be able to commit its own mark for the same match or another in that pool. Check that repeated PATCH requests return 200 while authorized and that a waiting mark respects concurrent loss of visibility, purge and erasure.
+
 Page through entries with equal timestamps and retry a failed continuation. Verify that accepted entries and scroll position survive and that Retry loads only the failed page.
 
 ## Atomic producer and link qualification
 
-Use the existing announcement transaction tests to compare concurrent result and link publication. A required inbox failure rolls back the affected match. A push failure after commit leaves the match and its inbox entry available.
+Race result acceptance with link publication. For 1, 10, 100 and 101 recipients, `FollowRecipientDeliveryIntegrationTest` expects three JDBC preparations with push enabled and 0, 1, 1 and 2 insert batches. A collision in the second batch rolls back the result and all new entries without sending. A push failure after commit preserves both.
 
 ## Current sporting and link visibility
 
@@ -39,6 +41,8 @@ Use a controlled clock for the age boundary and disposable fixtures for older da
 ## After-commit push
 
 Use the existing push tests to check permission refusal, stale destinations, partial delivery and maintenance. Verify [stage counts](contracts/README.md#push-diagnostics) with multiple matches, mixed outcomes and a delayed receipt. Confirm that rollback emits no handoff, transport errors preserve the inbox and neither stage exposes private targets or ticket IDs.
+
+Run `PushDeliveryIntegrationTest` on disposable PostgreSQL. Verify the same SQL cost through F12 for 1, 10 and 100 owners. A withdrawal or re-follow during the first batch must take effect at device 101.
 
 ## Physical push preparation
 

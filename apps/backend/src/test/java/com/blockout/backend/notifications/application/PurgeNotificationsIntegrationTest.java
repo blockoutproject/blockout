@@ -231,8 +231,9 @@ class PurgeNotificationsIntegrationTest {
                         });
                 PostgresTestDatabase.awaitBlocked(sql, purgePid);
                 store.create(
-                    new AllocateAnnouncements.Entry(
-                        newMatch, ACCOUNT, newMatch, NotificationFamily.PLAIN_RESULT, NOW));
+                    List.of(
+                        new AllocateAnnouncements.Entry(
+                            newMatch, ACCOUNT, newMatch, NotificationFamily.PLAIN_RESULT, NOW)));
                 return pending;
               });
 

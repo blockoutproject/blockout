@@ -5,10 +5,19 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Subquery;
+import java.time.Instant;
 import java.util.UUID;
 
-/** Owner-controlled database selection for consumers that must filter before paging/counting. */
+/** Sporting visibility for shared database selections and notification acknowledgements. */
 public interface ConsultationMatchSelection {
+  /**
+   * Shares the season, current division, pool and match locks before a read acknowledgement.
+   *
+   * @param matchId original match of the owner's entry
+   * @return whether the roots exist, leaving current visibility to the subsequent member selection
+   */
+  boolean lockForNotificationRead(UUID matchId);
+
   /**
    * Composes current public match eligibility into a consumer's native Criteria query. Only scalar
    * identities cross this boundary; sporting entities and repositories remain private.
@@ -18,6 +27,9 @@ public interface ConsultationMatchSelection {
    * @return subquery of currently viewable dated match identities, with no materialized ID list
    */
   Subquery<UUID> visibleIds(CommonAbstractCriteria query, CriteriaBuilder builder);
+
+  /** Selects viewable matches with a reliable start at or before the cutoff and no final result. */
+  Subquery<UUID> dueLiveIds(CommonAbstractCriteria query, CriteriaBuilder builder, Instant cutoff);
 
   /** A consumer adds only its own selection before F03 category/day paging and visibility. */
   @FunctionalInterface

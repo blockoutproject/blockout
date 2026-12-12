@@ -1,9 +1,9 @@
 package com.blockout.backend.notifications.application;
 
-import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Outcome;
 import com.blockout.backend.notifications.application.PushProvider.Status;
+import com.blockout.backend.notifications.application.PushSubscriptionStore.Destination;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
 import com.blockout.backend.notifications.application.ReadPushEligibility.Notice;
 import com.blockout.backend.notifications.application.ReadPushEligibility.Preparation;
@@ -54,60 +54,68 @@ public class DeliverPush {
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   @Order(Ordered.HIGHEST_PRECEDENCE)
   public void onReady(AfterCommitAnnouncements.Ready ready) {
-    report(
-        "selection",
-        null,
-        ready.entries().stream()
-            .filter(entry -> ready.targets().getOrDefault(entry.accountId(), List.of()).isEmpty())
-            .map(
-                entry ->
-                    new Evidence(
-                        Notice.of(entry),
-                        "skipped",
-                        ready.pushEnabled() ? "no_target" : "disabled")));
-    if (ready.targets().isEmpty()) {
+    if (ready.entries().isEmpty()) {
       return;
     }
-    var batches = attempts(ready).gather(Gatherers.windowFixed(100)).iterator();
-    long handled = 0;
+    // AllocateAnnouncements creates one entry per owner for the same match and family.
+    Notice event = Notice.of(ready.entries().getFirst());
+    int withoutTarget = 0;
+    int remaining = 0;
+    for (var entry : ready.entries()) {
+      int count = ready.targets().getOrDefault(entry.accountId(), List.of()).size();
+      if (count == 0) {
+        withoutTarget++;
+      }
+      remaining += count;
+    }
+    if (withoutTarget > 0) {
+      new Evidence(event, "skipped", ready.pushEnabled() ? "no_target" : "disabled")
+          .logOutcome("selection", null, withoutTarget);
+    }
+    if (remaining == 0) {
+      return;
+    }
+
+    var batches =
+        ready.entries().stream()
+            .flatMap(
+                entry ->
+                    ready.targets().getOrDefault(entry.accountId(), List.of()).stream()
+                        .map(target -> new Destination(entry, target)))
+            .gather(Gatherers.windowFixed(ReadPushEligibility.BATCH_SIZE))
+            .iterator();
     while (batches.hasNext()) {
-      List<Attempt> batch = batches.next();
+      List<Destination> batch = batches.next();
       try {
-        executor.execute(() -> deliver(batch));
+        executor.execute(() -> deliver(event, batch));
       } catch (TaskRejectedException rejected) {
-        dropped(batch.stream(), "send_overload_or_shutdown");
+        new Evidence(event, "dropped", "send_overload_or_shutdown")
+            .logOutcome("preparation", null, batch.size());
       } catch (RuntimeException failure) {
-        dropped(attempts(ready).skip(handled), "handoff_unavailable");
+        new Evidence(event, "dropped", "handoff_unavailable")
+            .logOutcome("preparation", null, remaining);
         return;
       }
-      handled += batch.size();
+      remaining -= batch.size();
     }
-  }
-
-  /** Reuses the immutable selection to count only the unsubmitted tail on executor failure. */
-  private static Stream<Attempt> attempts(AfterCommitAnnouncements.Ready ready) {
-    return ready.entries().stream()
-        .flatMap(
-            entry ->
-                ready.targets().getOrDefault(entry.accountId(), List.of()).stream()
-                    .map(target -> new Attempt(entry, target)));
   }
 
   /**
-   * Runs one paced batch on the single worker. Device snapshots finish before F12's last check and
-   * the single provider call. An exception from the transport boundary leaves its outcome unknown.
+   * Runs one paced batch on the single worker. The batch snapshot finishes before F12's last check
+   * and the single provider call. An exception from the transport boundary leaves its outcome
+   * unknown.
    *
-   * @param attempts at most 100 immutable original targets
+   * @param event original match and family
+   * @param destinations at most 100 immutable original targets
    */
-  public void deliver(List<Attempt> attempts) {
+  public void deliver(Notice event, List<Destination> destinations) {
     List<Preparation> prepared = new ArrayList<>();
     List<Evidence> skipped = new ArrayList<>();
     boolean admitted;
     try {
       // One worker and at least 200 ms between batches cap this project's rate below 600/s.
       Thread.sleep(Duration.ofMillis(200));
-      for (Attempt attempt : attempts) {
-        Preparation push = eligibility.current(attempt.entry(), attempt.target());
+      for (Preparation push : eligibility.current(event, destinations)) {
         if (push.message() == null) {
           String outcome = "ineligible".equals(push.reason()) ? "skipped" : "dropped";
           skipped.add(new Evidence(push.notice(), outcome, push.reason()));
@@ -118,10 +126,13 @@ public class DeliverPush {
       admitted = !prepared.isEmpty() && admission.allowsHandoff();
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
-      preparationFailed(attempts, prepared, skipped, "interrupted");
+      new Evidence(event, "failed", "interrupted")
+          .logOutcome("preparation", null, destinations.size());
       return;
     } catch (RuntimeException failure) {
-      preparationFailed(attempts, prepared, skipped, "handoff_unavailable");
+      report("preparation", null, skipped.stream());
+      new Evidence(event, "failed", "handoff_unavailable")
+          .logOutcome("preparation", null, destinations.size() - skipped.size());
       return;
     }
 
@@ -168,13 +179,6 @@ public class DeliverPush {
     if (!tickets.isEmpty()) {
       scheduleReceipts(Map.copyOf(tickets), submittedAt);
     }
-  }
-
-  private static void dropped(Stream<Attempt> attempts, String reason) {
-    report(
-        "preparation",
-        null,
-        attempts.map(attempt -> new Evidence(Notice.of(attempt.entry()), "dropped", reason)));
   }
 
   /**
@@ -241,21 +245,6 @@ public class DeliverPush {
     }
   }
 
-  private static void preparationFailed(
-      List<Attempt> attempts, List<Preparation> prepared, List<Evidence> skipped, String reason) {
-    int checked = prepared.size() + skipped.size();
-    List<Evidence> failures = new ArrayList<>(skipped);
-    for (Preparation push : prepared) {
-      Notice notice = push.notice();
-      failures.add(
-          new Evidence(new Notice(notice.matchId(), notice.family(), null), "failed", reason));
-    }
-    for (Attempt attempt : attempts.subList(checked, attempts.size())) {
-      failures.add(new Evidence(Notice.of(attempt.entry()), "failed", reason));
-    }
-    report("preparation", null, failures.stream());
-  }
-
   private static void receiptFailure(
       Map<String, ReceiptTarget> tickets, Instant submittedAt, String outcome, String reason) {
     report(
@@ -270,9 +259,6 @@ public class DeliverPush {
         .collect(Collectors.groupingBy(item -> item, Collectors.summingInt(item -> 1)))
         .forEach((item, count) -> item.logOutcome(stage, submittedAt, count));
   }
-
-  /** One original allocation and selected association; never a durable job. */
-  public record Attempt(Entry entry, Target target) {}
 
   private record ReceiptTarget(Target target, Notice notice) {}
 

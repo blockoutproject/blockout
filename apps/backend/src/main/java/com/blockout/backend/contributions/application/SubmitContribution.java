@@ -9,6 +9,7 @@ import com.blockout.backend.contributions.domain.ContributionEligibility.Status;
 import com.blockout.backend.contributions.domain.ContributionState;
 import com.blockout.backend.contributions.domain.ContributionVersion;
 import com.blockout.backend.contributions.domain.StreamAddress;
+import com.blockout.backend.notifications.application.ProcessLinkAnnouncement;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess.Facts;
 import java.net.URI;
@@ -30,7 +31,7 @@ public class SubmitContribution {
   private final AccountAccess accounts;
   private final CurrentPermissions permissions;
   private final ContributionStore store;
-  private final AnnounceContribution transitions;
+  private final ProcessLinkAnnouncement announcements;
   private final Clock clock;
   private final AssessContribution eligibility;
 
@@ -90,7 +91,7 @@ public class SubmitContribution {
             matchId, accountId, proposed, decision.status() == Status.ACTIVE, moderator, now);
     ContributionState next = store.advance(matchId, moderator);
     if (decision.status() == Status.ACTIVE) {
-      transitions.published(facts, now);
+      announcements.processAcceptedPublication(facts, now);
     }
     return new Outcome(version, Long.toString(next.revision()), true);
   }

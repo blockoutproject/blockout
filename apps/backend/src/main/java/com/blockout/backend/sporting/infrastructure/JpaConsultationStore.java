@@ -36,6 +36,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Native JPA selection and detached inputs; public composition belongs to the application reader.
@@ -244,10 +246,38 @@ public class JpaConsultationStore implements ConsultationStore, ConsultationMatc
 
   /** {@inheritDoc} */
   @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean lockForNotificationRead(UUID matchId) {
+    // Classification is stable under the season lock. Follow calendar completion's pool
+    // then match order. Individual match observations already lock the division exclusively.
+    return matches.findSeasonForShare(matchId).isPresent()
+        && matches.findDivisionForShare(matchId).isPresent()
+        && matches.findPoolForShare(matchId).isPresent()
+        && matches.findIdForShare(matchId).isPresent();
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Subquery<UUID> visibleIds(CommonAbstractCriteria query, CriteriaBuilder builder) {
     Subquery<UUID> selected = query.subquery(UUID.class);
     Root<MatchEntity> match = selected.from(MatchEntity.class);
     return selected.select(match.get("id")).where(matchVisibility(selected, builder, match));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Subquery<UUID> dueLiveIds(
+      CommonAbstractCriteria query, CriteriaBuilder builder, Instant cutoff) {
+    Subquery<UUID> selected = query.subquery(UUID.class);
+    Root<MatchEntity> match = selected.from(MatchEntity.class);
+    return selected
+        .select(match.get("id"))
+        .where(
+            matchVisibility(selected, builder, match),
+            builder.lessThanOrEqualTo(match.get("reliableStart"), cutoff),
+            builder.or(
+                builder.isNull(match.get("resultState")),
+                builder.notEqual(match.get("resultState"), ResultStateEnum.FINAL)));
   }
 
   private Predicate matchVisibility(

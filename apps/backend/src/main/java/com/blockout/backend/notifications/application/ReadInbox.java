@@ -77,20 +77,6 @@ public class ReadInbox {
   }
 
   /**
-   * Resolves the match of an authorized entry for push preparation.
-   *
-   * @param owner original account lifecycle
-   * @param id original personal allocation
-   * @return current match data, if the original entry is still accessible
-   */
-  public Optional<MatchSummary> availableMatch(NotificationContext owner, UUID id) {
-    Instant now = clock.instant();
-    return store
-        .member(owner, id, now)
-        .map(row -> sporting.matchSummaries(Set.of(row.matchId()), now).get(row.matchId()));
-  }
-
-  /**
    * Composes the shared current-member selection without assigning error semantics to absence. The
    * inbox foreign key cascades account deletion, so a selected member also establishes the original
    * account's presence in the same snapshot.
