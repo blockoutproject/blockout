@@ -24,20 +24,17 @@ interface SourceBindingRepository extends JpaRepository<SourceBindingEntity, UUI
   Optional<SourceBindingEntity> findBySeasonIdAndProviderAndOrganizerReference(
       UUID seasonId, CollectionProviderEnum provider, String organizerReference);
 
-  /** Reads only the identity before the caller chooses a season lock. */
+  /** Avoid loading a managed binding before the caller chooses a season lock. */
   @Query(
       """
-      SELECT s.id FROM SourceBindingEntity s
+      SELECT NEW com.blockout.backend.collection.application.model.CollectionState$LaunchedSource(
+        s.id, s.acceptedUrl, s.displayName, s.scope)
+      FROM SourceBindingEntity s
       WHERE s.seasonId = :seasonId AND s.provider = :provider
-        AND s.organizerReference = :organizerReference AND s.acceptedUrl = :acceptedUrl
-        AND s.locked = TRUE AND s.launched = TRUE AND s.displayName IS NOT NULL
-        AND (s.scope IS NOT NULL OR s.provider = com.blockout.backend.generated.ingestion.model.CollectionProviderEnum.LNV)
+        AND s.organizerReference = :organizerReference AND s.locked = TRUE AND s.launched = TRUE
       """)
-  Optional<UUID> settledSourceId(
-      UUID seasonId,
-      CollectionProviderEnum provider,
-      String organizerReference,
-      String acceptedUrl);
+  Optional<CollectionState.LaunchedSource> launchedSource(
+      UUID seasonId, CollectionProviderEnum provider, String organizerReference);
 
   @Query(
       """
