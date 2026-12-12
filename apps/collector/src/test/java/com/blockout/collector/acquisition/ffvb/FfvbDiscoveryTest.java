@@ -61,7 +61,7 @@ class FfvbDiscoveryTest {
             "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026/2027&codent=LIIDF&division=YOUTH&tour=01");
 
     // When
-    SportingObservation.Catalog catalog =
+    FfvbDiscovery.PageCatalog catalog =
         discovery.parse(FfvbPage.document(html, round), "2026/2027", "LIIDF");
 
     // Then
@@ -90,7 +90,7 @@ class FfvbDiscoveryTest {
         """;
 
     // When
-    SportingObservation.Catalog catalog =
+    FfvbDiscovery.PageCatalog catalog =
         discovery.parse(
             document(html, URI.create("https://www.ffvbbeach.org/navigation/menu.html")),
             "2026/2027",
@@ -193,7 +193,7 @@ class FfvbDiscoveryTest {
             ROOT);
 
     // When
-    SportingObservation.Catalog catalog = discovery.parse(page, "2026/2027", "LIRA");
+    FfvbDiscovery.PageCatalog catalog = discovery.parse(page, "2026/2027", "LIRA");
 
     // Then
     assertThat(catalog.complete()).isFalse();
@@ -223,8 +223,7 @@ class FfvbDiscoveryTest {
         """;
 
     // When
-    SportingObservation.Catalog catalog =
-        discovery.parse(document(html, round), "2026/2027", "LIRA");
+    FfvbDiscovery.PageCatalog catalog = discovery.parse(document(html, round), "2026/2027", "LIRA");
 
     // Then
     assertThat(catalog.complete()).isTrue();
@@ -252,7 +251,7 @@ class FfvbDiscoveryTest {
         """;
 
     // When
-    SportingObservation.Catalog catalog =
+    FfvbDiscovery.PageCatalog catalog =
         discovery.parse(
             document(html, URI.create("https://www.ffvbbeach.org/ffvbapp/resu/pbscript.htm")),
             "2026/2027",
@@ -321,8 +320,7 @@ class FfvbDiscoveryTest {
             .formatted(tier);
 
     // When
-    SportingObservation.Catalog catalog =
-        discovery.parse(document(html, ROOT), "2026/2027", "LIRA");
+    FfvbDiscovery.PageCatalog catalog = discovery.parse(document(html, ROOT), "2026/2027", "LIRA");
     List<URI> rounds = discovery.roundLinks(document(html, ROOT), "2026/2027", "LIRA");
 
     // Then
@@ -339,8 +337,7 @@ class FfvbDiscoveryTest {
         "<select name=saison><option selected value='2026/2027'>2026/2027</option></select><ul id=menu><li><a>Compétitions</a></li></ul>";
 
     // When
-    SportingObservation.Catalog catalog =
-        discovery.parse(document(html, ROOT), "2026/2027", "LIRA");
+    FfvbDiscovery.PageCatalog catalog = discovery.parse(document(html, ROOT), "2026/2027", "LIRA");
 
     // Then
     assertThat(catalog.complete()).isTrue();
@@ -361,8 +358,7 @@ class FfvbDiscoveryTest {
         """;
 
     // When
-    SportingObservation.Catalog catalog =
-        discovery.parse(document(html, ROOT), "2026/2027", "LIRA");
+    FfvbDiscovery.PageCatalog catalog = discovery.parse(document(html, ROOT), "2026/2027", "LIRA");
 
     // Then
     assertThat(catalog.pools())
@@ -387,8 +383,7 @@ class FfvbDiscoveryTest {
         """;
 
     // When
-    SportingObservation.Catalog catalog =
-        discovery.parse(document(html, ROOT), "2026/2027", "LIRA");
+    FfvbDiscovery.PageCatalog catalog = discovery.parse(document(html, ROOT), "2026/2027", "LIRA");
 
     // Then
     assertThat(catalog.complete()).isTrue();
@@ -426,27 +421,66 @@ class FfvbDiscoveryTest {
         .isInstanceOf(FfvbAcquisitionException.class);
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "codent=LIRA",
+        "codent=LIRA&division=SERIES",
+        "codent=LIRA&division=SERIES&tour",
+        "codent=LIRA&poule",
+        "codent=LIRA&poule=INVALID POOL",
+        "codent=LIRA&poule=AA&poule=BB",
+        "codent&poule=BB"
+      })
   @DisplayName("A malformed covered link makes discovery partial while preserving usable pools")
-  void keepsPartialCatalog() {
+  void keepsPartialCatalog(String query) {
     // Given
     String html =
         """
         <ul id=menu><li><a>Compétitions</a><ul><li><a>REGIONAL</a><ul>
         <li><a href="vbspo_calendrier.php?saison=2026/2027&codent=LIRA&poule=AA">Pool A</a></li>
-        <li><a href="vbspo_calendrier.php?saison=2026/2027&codent=LIRA">Broken pool</a></li>
+        <li><a href="vbspo_calendrier.php?saison=2026/2027&%s">Broken pool</a></li>
         </ul></li><li><a>COUPE DE FRANCE</a><ul>
         <li><a href="vbspo_calendrier.php?saison=2026/2027&codent=LIRA&poule=CUP">Cup</a></li>
         </ul></li></ul></li></ul>
-        """;
+        """
+            .formatted(query);
+    Document page = document(html, ROOT);
+
     // When
-    SportingObservation.Catalog catalog =
-        discovery.parse(document(html, ROOT), "2026/2027", "LIRA");
+    FfvbDiscovery.PageCatalog catalog = discovery.parse(page, "2026/2027", "LIRA");
+
+    // Then
+    assertThat(catalog.complete()).isFalse();
+    assertThat(catalog.reason()).isNotBlank();
+    assertThat(discovery.roundLinks(page, "2026/2027", "LIRA")).isEmpty();
+    assertThat(catalog.pools())
+        .extracting(SportingObservation.Pool::poolReference)
+        .containsExactly("AA");
+  }
+
+  @Test
+  @DisplayName("Only unambiguous named pools qualify when a menu contradicts itself")
+  void excludesDisputedAndUnnamedPools() {
+    // Given
+    String html =
+        """
+        <form><span>Regional</span><select>
+          <option value='vbspo_calendrier.php?saison=2026/2027&codent=LIRA&poule=AA'>First</option>
+          <option value='vbspo_calendrier.php?saison=2026/2027&codent=LIRA&poule=AA'>Other</option>
+          <option value='vbspo_calendrier.php?saison=2026/2027&codent=LIRA&poule=BB'></option>
+          <option value='vbspo_calendrier.php?saison=2026/2027&codent=LIRA&poule=CC'>Pool C</option>
+        </select></form>
+        """;
+
+    // When
+    FfvbDiscovery.PageCatalog catalog = discovery.parse(document(html, ROOT), "2026/2027", "LIRA");
+
     // Then
     assertThat(catalog.complete()).isFalse();
     assertThat(catalog.pools())
         .extracting(SportingObservation.Pool::poolReference)
-        .containsExactly("AA");
+        .containsExactly("CC");
   }
 
   private Document document(String html, URI url) {

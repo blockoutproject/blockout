@@ -6,11 +6,14 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -22,6 +25,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -128,6 +133,50 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
     assertThat(entry(output, "ffvb-regional"))
         .singleElement()
         .satisfies(log -> assertThat(log.path("collection_entry_usable").asInt(-1)).isZero());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "LIRA, 2026/2027, poule=AA, 1",
+    "LIRA, 2026/2027, division=OTHER, 0",
+    "OTHER, 2026/2027, poule=AA, 0",
+    "LIRA, 2025/2026, poule=AA, 0"
+  })
+  @DisplayName("A partial FFVB menu needs a qualified pool to establish its current source")
+  void discoversPartialMenu(
+      String organizer, String season, String reference, int proposals, CapturedOutput output) {
+    // Given
+    URI entry = URI.create("https://www.ffvb.org/120-37-1-Championnats-Regionaux");
+    URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_home.php?codent=LIRA");
+    doReturn(response(entry, "<a href='" + root + "'>Ligue</a>"))
+        .when(http)
+        .currentEntryPage(entry);
+    String menu =
+        """
+        <select name=saison><option selected value='2026/2027'>Season</option></select>
+        <ul id=menu><li><a>Comp&eacute;titions</a><ul><li><a>Regional</a><ul>
+          <li><a href='vbspo_calendrier.php?saison=%1$s&codent=LIRA&division=SERIES'>Series</a></li>
+          <li><a href='vbspo_calendrier.php?saison=%1$s&codent=%2$s&%3$s'>Pool</a></li>
+        </ul></li></ul></li></ul>
+        """
+            .formatted(season, organizer, reference);
+    ProviderResponse page = response(root, menu);
+    doReturn(page).when(http).currentEntryPage(root);
+    doReturn(page).when(http).page(root);
+
+    // When
+    discovery.currentFfvbEntries();
+    DiscoverSeasonSources.Qualification historical =
+        discovery.qualify(
+            new CollectionBackend.Candidate(
+                root, "2026/2027", CollectionProviderEnum.FFVB, "LIRA"));
+
+    // Then
+    verify(backend, times(proposals)).observeSource(any());
+    assertThat(historical.state()).isEqualTo(SourceValidationStateEnum.INVALID);
+    assertThat(entry(output, "ffvb-regional"))
+        .extracting(log -> log.path("collection_entry_usable").asInt(-1))
+        .containsExactly(0);
   }
 
   @Test
