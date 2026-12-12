@@ -1,6 +1,6 @@
 # Blockout
 
-**[App Store](https://apps.apple.com/ch/app/blockout/id6752107208) · [Get it on Google Play](https://play.google.com/store/apps/details?id=com.blockoutproject.blockout)**
+**[App Store](https://apps.apple.com/fr/app/blockout/id6752107208) · [Get it on Google Play](https://play.google.com/store/apps/details?id=com.blockoutproject.blockout)**
 
 Follow French volleyball on iPhone and Android, from amateur leagues to professional competitions. Keep up with your favorite teams and find match schedules, scores, standings and club information in one place.
 
@@ -8,16 +8,21 @@ Follow French volleyball on iPhone and Android, from amateur leagues to professi
 
 This repository contains the mobile app, its HTTP backend and its data collector.
 
-[Contributing](CONTRIBUTING.md) · [Source terms](LICENSE.md) · [Security](SECURITY.md) · [Releases](https://github.com/blockoutproject/blockout/releases) · [HTTP contracts](specs/003-shared-quality/contracts/README.md)
+The source is public for review and contributions. Under the [source terms](LICENSE.md), you can clone, build, run, test and modify it locally to contribute. You retain ownership of your contributions. Independent reuse, deployment or redistribution beyond those rights requires prior written permission. [Third-party material](THIRD_PARTY_NOTICES.md) has its own terms.
+
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Releases](https://github.com/blockoutproject/blockout/releases) · [HTTP contracts](specs/003-shared-quality/contracts/README.md)
 
 ## Local development
 
-Use Node 24, npm 12, Temurin Java 25 and Docker Compose v2. The Maven wrapper provides Maven. Run commands from the repository root.
+Run commands from the repository root with Node 24 and npm 12. Install the workspace dependencies once with `npm ci --no-audit --no-fund`.
+
+Choose a [focused check](#verification) for your change. Documentation, OpenAPI linting and mobile unit tests need only Node and npm. Java checks use Temurin 25 and the included Maven wrapper. Keep Docker running for integration tests.
 
 ### Local PostgreSQL
 
+To run the backend locally, start PostgreSQL with Docker Compose v2 and apply the schema.
+
 ```sh
-npm ci --no-audit --no-fund
 docker compose up -d --wait
 LIQUIBASE_URL=jdbc:postgresql://localhost:5432/blockout \
 LIQUIBASE_USERNAME=blockout_migration \
@@ -29,6 +34,8 @@ Compose starts PostgreSQL on loopback and retains its named volume. If port 5432
 
 ### Application processes
 
+#### Backend
+
 Copy the backend [environment example](apps/backend/.env.example) to `apps/backend/.env.local`. Export the file before launching Spring.
 
 ```sh
@@ -38,7 +45,15 @@ set +a
 npx nx run backend:serve
 ```
 
-The backend defaults to port 8080. For authenticated development, configure the authorized issuer, audiences and client IDs. To run the collector, copy its [environment example](apps/collector/.env.example) to `apps/collector/.env.local`, configure its authorized OAuth client, export the file in a separate terminal and run `npx nx run collector:serve` with the backend already running. The scheduler can contact the configured sports and geocoding providers. For a provider-free check, use the [collector integration suite](specs/002-sporting-data/quickstart.md#collector-to-sporting-boundary) with controlled peers.
+The backend defaults to port 8080. For authenticated development, configure the authorized issuer, audiences and client IDs.
+
+#### Collector
+
+For a local check with synthetic data, use the [collector integration suite](specs/002-sporting-data/quickstart.md#collector-to-sporting-boundary).
+
+To run the scheduler, start the backend first. Copy the [collector environment example](apps/collector/.env.example) to `apps/collector/.env.local`, configure an authorized OAuth client and export the file in a separate terminal. Running `npx nx run collector:serve` can contact the configured sports and geocoding providers.
+
+#### Mobile
 
 Copy the [mobile environment example](apps/mobile/.env.example) to `apps/mobile/.env.local`. Expo loads it automatically. For an Android emulator, set `EXPO_PUBLIC_API_URL=http://10.0.2.2:8080` in that file. Use the Android SDK and JDK 21 for Android builds, or Xcode 26.4 or later for iOS.
 
@@ -60,14 +75,14 @@ Use the [F13 native quickstart](specs/003-shared-quality/quickstart.md#native-ui
 
 ## Verification
 
-On a fresh checkout, install dependencies with `npm ci --no-audit --no-fund`.
+After [installing dependencies](#local-development), run the checks relevant to your change.
 
-```sh
-npm run verify
-git diff --check
-```
+- Formatting, including documentation - `npm run format:check`
+- OpenAPI sources - `npm run lint:contracts`
+- Mobile unit tests - `npx nx run mobile:test`
+- Backend or collector - `npx nx run backend:test` or `npx nx run collector:test`
 
-`verify` checks formatting, OpenAPI sources and generated consumers, and runs application checks. Keep Docker running for integration tests, which start their own containers. For a focused check, use `npm run format:check`, `npm run lint:contracts`, or an application target such as `npx nx run backend:test`. The [CI workflow](.github/workflows/ci.yml) runs the required GitHub check.
+For the full local check, including generated consumers and application tests, run `npm run verify` and `git diff --check`. The [CI workflow](.github/workflows/ci.yml) runs affected application checks on pull requests and the full suite on integration pushes. The required check is `verify`.
 
 ### Code readability
 
@@ -79,7 +94,7 @@ In mobile source, use relative imports within a feature or shared module and `@/
 
 Start with the relevant specification, then use its plan, contracts and quickstart for implementation and verification. See the [source layout](specs/003-shared-quality/plan.md#source-code-repository-root) and [constitution](.specify/memory/constitution.md) for shared context.
 
-Use `specify version` to check your CLI against the [version tracked by Blockout](.specify/init-options.json). For a CLI or project integration update, follow the [official Spec Kit upgrade guide](https://github.github.io/spec-kit/upgrade.html). Check the bundled workflow separately with `specify workflow update speckit`.
+When using Spec Kit on an existing feature, set `SPECIFY_FEATURE_DIRECTORY` to its directory, for example `specs/003-shared-quality` for F13. Check `specify version` against the [tracked version](.specify/init-options.json). Maintainers follow the [official upgrade guide](https://github.github.io/spec-kit/upgrade.html) and update the bundled workflow separately with `specify workflow update speckit`.
 
 | Scope | Owning specification                                                                                 |
 | ----- | ---------------------------------------------------------------------------------------------------- |
