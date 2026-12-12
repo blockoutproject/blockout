@@ -27,18 +27,13 @@ SQL parameter per recipient.
 Registrations committed after that read cannot receive this work through the captured context. A
 deployment with push disabled publishes the allocations with no destinations and skips the read.
 
-The `DeliverPush` consumer handles the immutable event through Spring’s
-`@TransactionalEventListener(AFTER_COMMIT)` with highest precedence and its safe handoff failure
-boundary. It returns immediately when the captured destination map is empty. No wrapper event or
-republication stage is needed. Java 25 `Gatherers.windowFixed` owns
-ordered batches. Each event has one match and family, so one repeatable-read transaction
-can share the F03 summary, F06 follow check and rendered text across the batch. A follow
-change after the snapshot can affect the next batch even for another device of the same owner.
-The entry and subscription join returns at most one row per captured device because each owner
-has at most one entry for the match and family. Reconcile complete tuples in the original order.
-Use the persisted creation time for retention. PostgreSQL may round the allocation instant.
-The inbox alone reads F08 availability for its current card text.
-No owner repository/entity is imported across feature boundaries.
+Spring’s `@TransactionalEventListener(AFTER_COMMIT)` runs `DeliverPush` at highest precedence.
+A failed handoff leaves the commit intact. Java 25 `Gatherers.windowFixed` preserves capture order.
+Each event has one match and family, so all destinations can share the same match facts and text.
+The join returns at most one row per captured device because an owner has at most one entry
+for that match and family. Retention uses the stored creation time because PostgreSQL may round
+the allocation instant. Repeatable read keeps eligibility consistent across queries while allowing
+the next batch to see changes.
 
 The [SDK listed by Expo](https://docs.expo.dev/push-notifications/sending-notifications/#send-push-notifications-using-a-server)
 is [published on Maven Central](https://github.com/hlspablo/expo-server-sdk-java#installation). Version 3.1.6

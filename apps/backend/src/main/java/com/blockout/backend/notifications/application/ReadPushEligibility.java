@@ -6,7 +6,6 @@ import com.blockout.backend.following.application.ReadFollowEligibility;
 import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Destination;
-import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
 import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.notifications.domain.NotificationMessage;
 import com.blockout.backend.sporting.application.ConsultationViews.MatchSummary;
@@ -15,7 +14,6 @@ import com.blockout.backend.sporting.application.MatchDescription;
 import com.blockout.backend.sporting.application.ReadSportingResources;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -42,30 +40,21 @@ public class ReadPushEligibility {
   /**
    * Checks retained entries, exact device bindings and current follows before sharing match text.
    *
-   * @param attempts up to 100 captured destinations for one match and family
-   * @return one result per attempt in input order
+   * @param event original match and family
+   * @param destinations up to 100 captured destinations
+   * @return one result per destination in input order
    */
   @Transactional(
       readOnly = true,
       propagation = Propagation.REQUIRES_NEW,
       isolation = Isolation.REPEATABLE_READ)
-  public List<Preparation> current(List<Attempt> attempts) {
-    if (attempts.isEmpty()) {
+  public List<Preparation> current(Notice event, List<Destination> destinations) {
+    if (destinations.isEmpty()) {
       return List.of();
     }
-    Entry event = attempts.getFirst().entry();
-    if (attempts.size() > BATCH_SIZE) {
+    if (destinations.size() > BATCH_SIZE) {
       throw new IllegalArgumentException("Too many destinations for one batch");
     }
-    List<Destination> destinations = new ArrayList<>(attempts.size());
-    for (Attempt attempt : attempts) {
-      Entry entry = attempt.entry();
-      if (!entry.matchId().equals(event.matchId()) || entry.family() != event.family()) {
-        throw new IllegalArgumentException("Expected one announcement per batch");
-      }
-      destinations.add(new Destination(entry.id(), entry.accountId(), attempt.target()));
-    }
-
     Instant now = clock.instant();
     Set<Destination> current =
         subscriptions.current(destinations, event.matchId(), event.family(), now);
@@ -76,11 +65,11 @@ public class ReadPushEligibility {
             .collect(Collectors.toSet());
     Preparation ineligible = Preparation.skip(event, "ineligible");
     if (owners.isEmpty()) {
-      return Collections.nCopies(attempts.size(), ineligible);
+      return Collections.nCopies(destinations.size(), ineligible);
     }
     MatchSummary match = sporting.matchSummaries(Set.of(event.matchId()), now).get(event.matchId());
     if (match == null) {
-      return Collections.nCopies(attempts.size(), ineligible);
+      return Collections.nCopies(destinations.size(), ineligible);
     }
     Set<UUID> following =
         follows.followersOfMatch(
@@ -122,9 +111,6 @@ public class ReadPushEligibility {
     return MatchDescription.score(result.homeSets(), result.awaySets(), result.specialLabel());
   }
 
-  /** One original allocation and selected association; never a durable job. */
-  public record Attempt(Entry entry, Target target) {}
-
   /** Only public match context travels with a receipt lookup. */
   public record Notice(UUID matchId, NotificationFamily family, MatchDescription description) {
     static Notice of(Entry entry) {
@@ -134,8 +120,8 @@ public class ReadPushEligibility {
 
   /** A skipped attempt has no message and carries only a bounded reason. */
   public record Preparation(Notice notice, Message message, String reason) {
-    static Preparation skip(Entry entry, String reason) {
-      return new Preparation(Notice.of(entry), null, reason);
+    static Preparation skip(Notice event, String reason) {
+      return new Preparation(event, null, reason);
     }
   }
 }

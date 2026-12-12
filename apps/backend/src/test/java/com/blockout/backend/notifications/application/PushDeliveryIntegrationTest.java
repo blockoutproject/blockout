@@ -20,13 +20,14 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.blockout.backend.accounts.infrastructure.AccountActivityMetrics;
 import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Outcome;
 import com.blockout.backend.notifications.application.PushProvider.Status;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Destination;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
-import com.blockout.backend.notifications.application.ReadPushEligibility.Attempt;
+import com.blockout.backend.notifications.application.ReadPushEligibility.Notice;
 import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.notifications.domain.NotificationMessage;
 import com.blockout.backend.sporting.application.ReadSportingResources;
@@ -65,17 +66,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * Migrated PostgreSQL and real owner reads; only executor, clock and external HTTP are controlled.
- */
+/** Migrated PostgreSQL and real owner reads with controlled background work and transport. */
 @SpringBootTest(
     properties = {
+      "spring.jpa.properties.hibernate.generate_statistics=true",
       "blockout.notifications.push.enabled=true",
       "blockout.notifications.push.project-id=00000000-0000-4000-8000-000000000001",
       "blockout.notifications.push.access-token=synthetic-not-a-credential",
       "blockout.notifications.retention-cron=-",
       "blockout.notifications.link-announcements-cron=-"
     })
+// Exclude the hourly account purge from this context's Hibernate statistics.
+@MockitoBean(types = AccountActivityMetrics.class)
 @Import(PostgresTestConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @DisplayName("Committed push eligibility on PostgreSQL")
@@ -197,7 +199,7 @@ class PushDeliveryIntegrationTest {
   @Test
   @DisplayName("One preparation snapshot and one maintenance check for up to 100 owners")
   void boundedReads() {
-    List<Attempt> attempts = new ArrayList<>();
+    List<Destination> destinations = new ArrayList<>();
     for (int n = 0; n < 100; n++) {
       UUID owner = UUID.randomUUID();
       sql.update(
@@ -210,7 +212,7 @@ class PushDeliveryIntegrationTest {
           "INSERT INTO team_follow(id,account_id,team_id) VALUES (gen_random_uuid(),?,?)",
           owner,
           HOME);
-      attempts.add(new Attempt(allocation(owner), device(owner)));
+      destinations.add(new Destination(allocation(owner), device(owner)));
     }
     List<Integer> sizes = new ArrayList<>();
     when(provider.send(any()))
@@ -221,21 +223,13 @@ class PushDeliveryIntegrationTest {
               return Collections.nCopies(messages.size(), new Outcome(Status.UNKNOWN, null));
             });
     Statistics stats = entityManagers.unwrap(SessionFactory.class).getStatistics();
-    boolean enabled = stats.isStatisticsEnabled();
-    stats.setStatisticsEnabled(true);
-    try {
-      List<Long> statements = new ArrayList<>();
-      for (int size : List.of(1, 10, 100)) {
-        stats.clear();
-        sender.deliver(attempts.subList(0, size));
-        statements.add(stats.getPrepareStatementCount());
-        assertThat(stats.getTransactionCount()).isEqualTo(2);
-      }
-      assertThat(sizes).containsExactly(1, 10, 100);
-      assertThat(statements).containsOnly(statements.getFirst());
-    } finally {
-      stats.setStatisticsEnabled(enabled);
+    for (int size : List.of(1, 10, 100)) {
+      stats.clear();
+      sender.deliver(Notice.of(created), destinations.subList(0, size));
+      assertThat(stats.getTransactionCount()).isEqualTo(2);
+      assertThat(stats.getPrepareStatementCount()).isEqualTo(5);
     }
+    assertThat(sizes).containsExactly(1, 10, 100);
   }
 
   @ParameterizedTest
@@ -275,15 +269,17 @@ class PushDeliveryIntegrationTest {
   }
 
   @Test
-  @DisplayName("The batch read omits another device of the same owner")
+  @DisplayName("The batch read omits unrelated devices and entries for another match")
   void restrictsDeviceRead() {
-    Destination selected = new Destination(created.id(), ACCOUNT, target);
+    Destination selected = new Destination(created, target);
+    Destination otherMatch = new Destination(entry(sql, 2, ACCOUNT, NOW), ACCOUNT, target);
     device(ACCOUNT);
     var rows =
         new TransactionTemplate(transactions)
             .execute(
                 status ->
-                    subscriptions.current(List.of(selected), notification, created.family(), NOW));
+                    subscriptions.current(
+                        List.of(selected, otherMatch), created.matchId(), created.family(), NOW));
 
     assertThat(rows).containsExactly(selected);
   }
@@ -300,8 +296,6 @@ class PushDeliveryIntegrationTest {
     Target last = device(ACCOUNT);
     Target stale = device(OTHER);
     sql.update("UPDATE push_subscription SET revision=revision+1 WHERE id=?", stale.id());
-    Entry crossed =
-        new Entry(created.id(), OTHER, notification, created.family(), created.createdAt());
     Target wrongAddress = new Target(target.id(), target.revision(), first.address());
     when(provider.send(any()))
         .thenReturn(
@@ -311,14 +305,15 @@ class PushDeliveryIntegrationTest {
                 new Outcome(Status.REJECTED, null)));
 
     sender.deliver(
+        Notice.of(created),
         List.of(
-            new Attempt(other, first),
-            new Attempt(created, first),
-            new Attempt(crossed, first),
-            new Attempt(created, wrongAddress),
-            new Attempt(created, target),
-            new Attempt(other, stale),
-            new Attempt(created, last)));
+            new Destination(other, first),
+            new Destination(created, first),
+            new Destination(created.id(), OTHER, first),
+            new Destination(created, wrongAddress),
+            new Destination(created, target),
+            new Destination(other, stale),
+            new Destination(created, last)));
 
     ArgumentCaptor<List<Message>> sent = ArgumentCaptor.captor();
     verify(provider).send(sent.capture());
@@ -346,7 +341,10 @@ class PushDeliveryIntegrationTest {
   }
 
   private Message currentMessage() {
-    return eligibility.current(List.of(new Attempt(created, target))).getFirst().message();
+    return eligibility
+        .current(Notice.of(created), List.of(new Destination(created, target)))
+        .getFirst()
+        .message();
   }
 
   private Entry allocation(UUID owner) {
@@ -400,9 +398,10 @@ class PushDeliveryIntegrationTest {
   @ValueSource(
       strings = {
         "DELETE FROM notification WHERE id=?",
+        "UPDATE notification SET family='LIVE_LINK' WHERE id=?",
         "UPDATE sporting_match SET present=FALSE WHERE id=?"
       })
-  @DisplayName("Current entry removal or sporting hiding prevents handoff")
+  @DisplayName("A missing entry, a different family or a hidden match prevents handoff")
   void refusesUnavailableEntry(String change) {
     // Given
     sql.update(change, notification);
@@ -520,7 +519,9 @@ class PushDeliveryIntegrationTest {
     logger.addAppender(events);
     try {
       // When / Then
-      sender.deliver(List.of(new Attempt(created, target), new Attempt(created, device(ACCOUNT))));
+      sender.deliver(
+          Notice.of(created),
+          List.of(new Destination(created, target), new Destination(created, device(ACCOUNT))));
       assertThat(events.list)
           .singleElement()
           .satisfies(

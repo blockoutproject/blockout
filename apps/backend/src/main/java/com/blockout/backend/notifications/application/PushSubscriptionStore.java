@@ -1,5 +1,6 @@
 package com.blockout.backend.notifications.application;
 
+import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.domain.NotificationFamily;
 import java.time.Instant;
 import java.util.List;
@@ -25,7 +26,11 @@ public interface PushSubscriptionStore {
   Map<UUID, List<Target>> targets(List<UUID> accountIds);
 
   /** A personal entry and its exact original device binding. */
-  record Destination(UUID entryId, UUID accountId, Target target) {}
+  record Destination(UUID entryId, UUID accountId, Target target) {
+    Destination(Entry entry, Target target) {
+      this(entry.id(), entry.accountId(), target);
+    }
+  }
 
   /**
    * Reads retained, visible entry and device pairs for one announcement. The caller checks each
