@@ -90,7 +90,7 @@ Review synthetic diagnostic states through the app or test suite. Keep hosted re
 
 ### Admission timing
 
-Check controlled first and subsequent opportunities, including a refused admission.
+Check controlled first and subsequent opportunities, including a refused admission. On disposable PostgreSQL, compare [selection and completion](plan.md#admission-timing) for equal numbers of organizers, pools, matches and due targets. Separate the target inserts, previous cycle deletion and commit when profiling a replacement. Run `CollectionAdmissionIntegrationTest` and `SourcePreparationIntegrationTest` to check the number of reads per page, frozen bindings, independent providers, competing starts and both orders of admission and season closure.
 
 ### Publication read qualification
 

@@ -72,7 +72,7 @@ public interface SportingStore {
    * @param seasonId canonical seasonal scope
    * @param provider supported source owner
    * @param initialImport permits qualified historical references absent from the current catalog
-   * @param organizerReference exact binding context
+   * @param organizerReferences selected source bindings
    * @param now admission instant for reliable fast windows
    * @param afterId exclusive last visited pool identity, or null for the first batch
    * @param missingSetPointsAfter exclusive lower bound, or null to omit this evidence
@@ -82,7 +82,7 @@ public interface SportingStore {
   List<AcquisitionReference> acquisitionPools(
       UUID seasonId,
       CollectionProviderEnum provider,
-      String organizerReference,
+      Set<String> organizerReferences,
       boolean initialImport,
       Instant now,
       UUID afterId,

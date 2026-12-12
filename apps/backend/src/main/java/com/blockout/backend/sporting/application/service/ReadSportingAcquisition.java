@@ -143,7 +143,7 @@ public class ReadSportingAcquisition {
       Instant now,
       UUID afterId) {
     return acquisitionPools(
-        seasonId, provider, organizerReference, initialImport, now, afterId, null, null);
+        seasonId, provider, Set.of(organizerReference), initialImport, now, afterId, null, null);
   }
 
   /**
@@ -151,7 +151,7 @@ public class ReadSportingAcquisition {
    *
    * @param seasonId canonical season held by the admission transaction
    * @param provider designated provider
-   * @param organizerReference qualified source binding
+   * @param organizerReferences selected source bindings
    * @param initialImport permits qualified historical references absent from the current catalog
    * @param now admission instant
    * @param afterId exclusive last visited pool identity, or null for the first batch
@@ -162,7 +162,7 @@ public class ReadSportingAcquisition {
   public List<AcquisitionReference> acquisitionPools(
       UUID seasonId,
       CollectionProviderEnum provider,
-      String organizerReference,
+      Set<String> organizerReferences,
       boolean initialImport,
       Instant now,
       UUID afterId,
@@ -171,7 +171,7 @@ public class ReadSportingAcquisition {
     return store.acquisitionPools(
         seasonId,
         provider,
-        organizerReference,
+        organizerReferences,
         initialImport,
         now,
         afterId,
