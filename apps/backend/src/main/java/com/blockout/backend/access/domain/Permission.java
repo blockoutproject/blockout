@@ -14,8 +14,7 @@ public enum Permission {
   MANAGE_SPORTING_CLASSIFICATION("sporting-classification.manage"),
   MANAGE_DIVISION_LIFECYCLE("division-lifecycle.manage"),
   MANAGE_COLLECTION("collection.manage"),
-  MODERATE_STREAM_LINKS("stream-links.moderate"),
-  MANAGE_ANNOUNCEMENTS("announcements.manage");
+  MODERATE_STREAM_LINKS("stream-links.moderate");
 
   private final String value;
 }

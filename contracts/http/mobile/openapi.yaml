@@ -4,17 +4,13 @@ info:
   version: 0.1.0
   description:
     Backend API for application access, account lifecycle, public sporting consultation, discovery,
-    personal following, notifications, editorial announcements, private support and administration.
+    personal following, notifications, private support and administration.
 servers:
   - url: /
     description: Same-origin backend; deployment supplies its environment URL.
 tags:
   - name: Support
     description: Private problems and suggestions from guests or signed-in people.
-  - name: Announcements
-    description: Current editorial announcements and their artwork for ordinary app entry.
-  - name: AnnouncementAdministration
-    description: Authorized publication and withdrawal of editorial announcements.
   - name: CollectionSources
     description: Read-only official source catalogues and explicit season activation.
   - name: Collection
@@ -48,16 +44,6 @@ security:
 paths:
   /support-requests:
     $ref: ./support/paths.yaml#/Collection
-  /announcements:
-    $ref: ./announcements/paths.yaml#/Current
-  /announcements/{publicationId}/images/{position}:
-    $ref: ./announcements/paths.yaml#/Image
-  /administration/announcements:
-    $ref: ./announcements/paths.yaml#/Settings
-  /administration/announcements/{format}/publications:
-    $ref: ./announcements/paths.yaml#/Publications
-  /administration/announcements/{format}/publications/{publicationId}:
-    $ref: ./announcements/paths.yaml#/Publication
   /accounts/{accountId}/notifications:
     $ref: ./notifications/paths.yaml#/Collection
   /accounts/{accountId}/notifications/{notificationId}:
