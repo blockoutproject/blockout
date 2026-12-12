@@ -264,6 +264,22 @@ public class JpaConsultationStore implements ConsultationStore, ConsultationMatc
     return selected.select(match.get("id")).where(matchVisibility(selected, builder, match));
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public Subquery<UUID> dueLiveIds(
+      CommonAbstractCriteria query, CriteriaBuilder builder, Instant cutoff) {
+    Subquery<UUID> selected = query.subquery(UUID.class);
+    Root<MatchEntity> match = selected.from(MatchEntity.class);
+    return selected
+        .select(match.get("id"))
+        .where(
+            matchVisibility(selected, builder, match),
+            builder.lessThanOrEqualTo(match.get("reliableStart"), cutoff),
+            builder.or(
+                builder.isNull(match.get("resultState")),
+                builder.notEqual(match.get("resultState"), ResultStateEnum.FINAL)));
+  }
+
   private Predicate matchVisibility(
       CommonAbstractCriteria query, CriteriaBuilder builder, Root<MatchEntity> match) {
     Subquery<UUID> home = query.subquery(UUID.class);

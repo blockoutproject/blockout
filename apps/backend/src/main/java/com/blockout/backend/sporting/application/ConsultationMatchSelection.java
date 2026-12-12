@@ -5,6 +5,7 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Subquery;
+import java.time.Instant;
 import java.util.UUID;
 
 /** Sporting visibility for shared database selections and notification acknowledgements. */
@@ -26,6 +27,9 @@ public interface ConsultationMatchSelection {
    * @return subquery of currently viewable dated match identities, with no materialized ID list
    */
   Subquery<UUID> visibleIds(CommonAbstractCriteria query, CriteriaBuilder builder);
+
+  /** Selects viewable matches with a reliable start at or before the cutoff and no final result. */
+  Subquery<UUID> dueLiveIds(CommonAbstractCriteria query, CriteriaBuilder builder, Instant cutoff);
 
   /** A consumer adds only its own selection before F03 category/day paging and visibility. */
   @FunctionalInterface

@@ -9,14 +9,15 @@ import java.util.UUID;
 /** F07 announcement facts, personal allocations and live candidate selection. */
 public interface NotificationStore {
   /**
-   * Selects active-link matches whose live allowance has not been consumed in a short read
-   * transaction. The caller rechecks current eligibility under the sporting locks.
+   * Selects due active links without a processed live or replay announcement. The caller rechecks
+   * current eligibility under the sporting locks.
    *
    * @param afterId exclusive last visited match UUID, or null for the first page
    * @param limit maximum page size
+   * @param cutoff inclusive reliable start cutoff for this pass
    * @return candidate identities in database UUID order
    */
-  List<UUID> liveLinkCandidates(UUID afterId, int limit);
+  List<UUID> liveLinkCandidates(UUID afterId, int limit, Instant cutoff);
 
   /**
    * Deletes all personal rows at the inclusive cutoff across owners/read/visibility states. The
@@ -54,10 +55,10 @@ public interface NotificationStore {
   void saveFacts(MatchAnnouncementFacts facts);
 
   /**
-   * Inserts one unread personal entry under its original account lock; failures abort this match.
-   * An existing UUID must fail rather than merge into a retained entry or reset its read state.
+   * Inserts the original unread entries together. Any failure aborts this match. An existing UUID
+   * must fail rather than merge into a retained entry or reset its read state.
    *
-   * @param entry immutable allocation with no copied sporting text
+   * @param entries immutable allocations with no copied sporting text
    */
-  void create(Entry entry);
+  void create(List<Entry> entries);
 }

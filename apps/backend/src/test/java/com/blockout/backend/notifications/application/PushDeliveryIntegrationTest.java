@@ -4,11 +4,14 @@ import static com.blockout.backend.notifications.testsupport.InboxDatabaseFixtur
 import static com.blockout.backend.notifications.testsupport.InboxDatabaseFixture.HOME;
 import static com.blockout.backend.notifications.testsupport.InboxDatabaseFixture.NOW;
 import static com.blockout.backend.notifications.testsupport.InboxDatabaseFixture.OTHER;
+import static com.blockout.backend.notifications.testsupport.InboxDatabaseFixture.POOL;
 import static com.blockout.backend.notifications.testsupport.InboxDatabaseFixture.entry;
 import static com.blockout.backend.notifications.testsupport.InboxDatabaseFixture.reset;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -17,18 +20,27 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.blockout.backend.accounts.infrastructure.AccountActivityMetrics;
 import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Outcome;
 import com.blockout.backend.notifications.application.PushProvider.Status;
+import com.blockout.backend.notifications.application.PushSubscriptionStore.Destination;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
+import com.blockout.backend.notifications.application.ReadPushEligibility.Notice;
 import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.notifications.domain.NotificationMessage;
+import com.blockout.backend.sporting.application.ReadSportingResources;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
+import jakarta.persistence.EntityManagerFactory;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,23 +58,26 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * Migrated PostgreSQL and real owner reads; only executor, clock and external HTTP are controlled.
- */
+/** Migrated PostgreSQL and real owner reads with controlled background work and transport. */
 @SpringBootTest(
     properties = {
+      "spring.jpa.properties.hibernate.generate_statistics=true",
       "blockout.notifications.push.enabled=true",
       "blockout.notifications.push.project-id=00000000-0000-4000-8000-000000000001",
       "blockout.notifications.push.access-token=synthetic-not-a-credential",
       "blockout.notifications.retention-cron=-",
       "blockout.notifications.link-announcements-cron=-"
     })
+// Exclude the hourly account purge from this context's Hibernate statistics.
+@MockitoBean(types = AccountActivityMetrics.class)
 @Import(PostgresTestConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @DisplayName("Committed push eligibility on PostgreSQL")
@@ -74,6 +89,8 @@ class PushDeliveryIntegrationTest {
   @Autowired private ReadPushEligibility eligibility;
   @Autowired private PushSubscriptionStore subscriptions;
   @Autowired private PlatformTransactionManager transactions;
+  @Autowired private EntityManagerFactory entityManagers;
+  @MockitoSpyBean private ReadSportingResources sporting;
   @MockitoBean private Clock clock;
   @MockitoBean private PushProvider provider;
 
@@ -97,18 +114,7 @@ class PushDeliveryIntegrationTest {
     notification = entry(sql, 1, ACCOUNT, NOW.minusSeconds(60));
     sql.update(
         "INSERT INTO team_follow(id,account_id,team_id) VALUES (?,?,?)", RELATION, ACCOUNT, HOME);
-    UUID subscriptionId = UUID.fromString("00000000-0000-4000-8000-000000002831");
-    UUID installationId = UUID.fromString("00000000-0000-4000-8000-000000002832");
-    sql.update(
-        "INSERT INTO"
-            + " push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision)"
-            + " VALUES (?,?,?,?,?,4)",
-        subscriptionId,
-        subscriptionId,
-        installationId,
-        ACCOUNT,
-        "ExponentPushToken[synthetic]");
-    target = new Target(subscriptionId, 4, "ExponentPushToken[synthetic]");
+    target = device(ACCOUNT);
     created =
         new Entry(
             notification,
@@ -191,6 +197,185 @@ class PushDeliveryIntegrationTest {
   }
 
   @Test
+  @DisplayName("One preparation snapshot and one maintenance check for up to 100 owners")
+  void boundedReads() {
+    List<Destination> destinations = new ArrayList<>();
+    for (int n = 0; n < 100; n++) {
+      UUID owner = UUID.randomUUID();
+      sql.update(
+          "INSERT INTO account(id,issuer,subject,username,email) VALUES (?, 'https://identity.example.invalid/', ?, ?, ?)",
+          owner,
+          "user" + n,
+          "user" + n,
+          "user" + n + "@example.invalid");
+      sql.update(
+          "INSERT INTO team_follow(id,account_id,team_id) VALUES (gen_random_uuid(),?,?)",
+          owner,
+          HOME);
+      destinations.add(new Destination(allocation(owner), device(owner)));
+    }
+    List<Integer> sizes = new ArrayList<>();
+    when(provider.send(any()))
+        .thenAnswer(
+            call -> {
+              List<Message> messages = call.getArgument(0);
+              sizes.add(messages.size());
+              return Collections.nCopies(messages.size(), new Outcome(Status.UNKNOWN, null));
+            });
+    Statistics stats = entityManagers.unwrap(SessionFactory.class).getStatistics();
+    for (int size : List.of(1, 10, 100)) {
+      stats.clear();
+      sender.deliver(Notice.of(created), destinations.subList(0, size));
+      assertThat(stats.getTransactionCount()).isEqualTo(2);
+      assertThat(stats.getPrepareStatementCount()).isEqualTo(5);
+    }
+    assertThat(sizes).containsExactly(1, 10, 100);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("Withdrawal or re-follow between reads takes effect in the batch of device 101")
+  void refreshesFollowsBetweenBatches(boolean withdraw) {
+    for (int n = 0; n < 100; n++) {
+      device(ACCOUNT);
+    }
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(status -> announcements.submit(List.of(created)));
+    ArgumentCaptor<Runnable> work = ArgumentCaptor.forClass(Runnable.class);
+    verify(executor, times(2)).execute(work.capture());
+    if (withdraw) {
+      duringPreparation(() -> sql.update("DELETE FROM team_follow WHERE id=?", RELATION));
+    } else {
+      sql.update("DELETE FROM team_follow WHERE id=?", RELATION);
+      duringPreparation(
+          () ->
+              sql.update(
+                  "INSERT INTO team_follow(id,account_id,team_id) VALUES (gen_random_uuid(),?,?)",
+                  ACCOUNT,
+                  HOME));
+    }
+    int expected = withdraw ? 100 : 1;
+    when(provider.send(any()))
+        .thenReturn(Collections.nCopies(expected, new Outcome(Status.UNKNOWN, null)));
+
+    work.getAllValues().forEach(Runnable::run);
+
+    ArgumentCaptor<List<Message>> sent = ArgumentCaptor.captor();
+    verify(provider).send(sent.capture());
+    assertThat(sent.getValue())
+        .extracting(Message::target)
+        .hasSize(expected)
+        .doesNotHaveDuplicates();
+  }
+
+  @Test
+  @DisplayName("The batch read omits unrelated devices and entries for another match")
+  void restrictsDeviceRead() {
+    Destination selected = new Destination(created, target);
+    Destination otherMatch = new Destination(entry(sql, 2, ACCOUNT, NOW), ACCOUNT, target);
+    device(ACCOUNT);
+    var rows =
+        new TransactionTemplate(transactions)
+            .execute(
+                status ->
+                    subscriptions.current(
+                        List.of(selected, otherMatch), created.matchId(), created.family(), NOW));
+
+    assertThat(rows).containsExactly(selected);
+  }
+
+  @Test
+  @DisplayName("Only complete owner, entry and device tuples reach transport in capture order")
+  void routesMixedDestinations() {
+    Entry other = allocation(OTHER);
+    sql.update(
+        "INSERT INTO pool_follow(id,account_id,pool_id) VALUES (gen_random_uuid(),?,?)",
+        OTHER,
+        POOL);
+    Target first = device(OTHER);
+    Target last = device(ACCOUNT);
+    Target stale = device(OTHER);
+    sql.update("UPDATE push_subscription SET revision=revision+1 WHERE id=?", stale.id());
+    Target wrongAddress = new Target(target.id(), target.revision(), first.address());
+    when(provider.send(any()))
+        .thenReturn(
+            List.of(
+                new Outcome(Status.UNKNOWN, null),
+                new Outcome(Status.DEVICE_NOT_REGISTERED, null),
+                new Outcome(Status.REJECTED, null)));
+
+    sender.deliver(
+        Notice.of(created),
+        List.of(
+            new Destination(other, first),
+            new Destination(created, first),
+            new Destination(created.id(), OTHER, first),
+            new Destination(created, wrongAddress),
+            new Destination(created, target),
+            new Destination(other, stale),
+            new Destination(created, last)));
+
+    ArgumentCaptor<List<Message>> sent = ArgumentCaptor.captor();
+    verify(provider).send(sent.capture());
+    assertThat(sent.getValue())
+        .extracting(Message::target, Message::ownerAccountId, Message::notificationId)
+        .containsExactly(
+            tuple(first, OTHER, other.id()),
+            tuple(target, ACCOUNT, created.id()),
+            tuple(last, ACCOUNT, created.id()));
+    assertThat(sql.queryForList("SELECT id FROM push_subscription", UUID.class))
+        .containsExactlyInAnyOrder(first.id(), last.id(), stale.id());
+  }
+
+  private void duringPreparation(Runnable change) {
+    TransactionTemplate writer = new TransactionTemplate(transactions);
+    writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    doAnswer(
+            call -> {
+              writer.executeWithoutResult(status -> change.run());
+              return call.callRealMethod();
+            })
+        .doCallRealMethod()
+        .when(sporting)
+        .matchSummaries(any(), any());
+  }
+
+  private Message currentMessage() {
+    return eligibility
+        .current(Notice.of(created), List.of(new Destination(created, target)))
+        .getFirst()
+        .message();
+  }
+
+  private Entry allocation(UUID owner) {
+    Entry entry =
+        new Entry(
+            UUID.randomUUID(),
+            owner,
+            notification,
+            created.family(),
+            created.createdAt().plusNanos(123));
+    sql.update(
+        "INSERT INTO notification(id,account_id,match_id,family,variant,created_at,is_read) VALUES (?,?,?,'ENRICHED_RESULT','FIRST',?,FALSE)",
+        entry.id(),
+        owner,
+        notification,
+        java.sql.Timestamp.from(entry.createdAt()));
+    return entry;
+  }
+
+  private Target device(UUID owner) {
+    UUID id = UUID.randomUUID();
+    Target device = new Target(id, 4, "ExponentPushToken[" + id + "]");
+    sql.update(
+        "INSERT INTO push_subscription(id,subscription_id,installation_id,account_id,expo_push_token,revision) VALUES (?,gen_random_uuid(),gen_random_uuid(),?,?,4)",
+        id,
+        owner,
+        device.address());
+    return device;
+  }
+
+  @Test
   @DisplayName("A selected account can receive a prepared push after re-following")
   void permitsRecreatedFollow() {
     // Given
@@ -203,7 +388,7 @@ class PushDeliveryIntegrationTest {
         HOME);
 
     // When
-    Message result = eligibility.current(created, target).message();
+    Message result = currentMessage();
 
     // Then
     assertThat(result).isNotNull();
@@ -213,15 +398,16 @@ class PushDeliveryIntegrationTest {
   @ValueSource(
       strings = {
         "DELETE FROM notification WHERE id=?",
+        "UPDATE notification SET family='LIVE_LINK' WHERE id=?",
         "UPDATE sporting_match SET present=FALSE WHERE id=?"
       })
-  @DisplayName("Current entry removal or sporting hiding prevents handoff")
+  @DisplayName("A missing entry, a different family or a hidden match prevents handoff")
   void refusesUnavailableEntry(String change) {
     // Given
     sql.update(change, notification);
 
     // When
-    Message result = eligibility.current(created, target).message();
+    Message result = currentMessage();
 
     // Then
     assertThat(result).isNull();
@@ -234,7 +420,7 @@ class PushDeliveryIntegrationTest {
     when(clock.instant()).thenReturn(NOW.minusSeconds(60).plus(Duration.ofDays(29)));
 
     // When
-    Message result = eligibility.current(created, target).message();
+    Message result = currentMessage();
 
     // Then
     assertThat(result).isNull();
@@ -248,7 +434,7 @@ class PushDeliveryIntegrationTest {
         "UPDATE push_subscription SET account_id=?,revision=5 WHERE id=?", OTHER, target.id());
 
     // When
-    Message result = eligibility.current(created, target).message();
+    Message result = currentMessage();
 
     // Then
     assertThat(result).isNull();
@@ -262,7 +448,7 @@ class PushDeliveryIntegrationTest {
     sql.update("DELETE FROM account WHERE id=?", ACCOUNT);
 
     // When
-    Message result = eligibility.current(created, target).message();
+    Message result = currentMessage();
 
     // Then
     assertThat(result).isNull();
@@ -292,11 +478,11 @@ class PushDeliveryIntegrationTest {
         "INSERT INTO pool_follow(id,account_id,pool_id) VALUES (?,?,?)",
         poolRelation,
         ACCOUNT,
-        com.blockout.backend.notifications.testsupport.InboxDatabaseFixture.POOL);
+        POOL);
     sql.update("DELETE FROM team_follow WHERE id=?", RELATION);
 
     // When
-    Message result = eligibility.current(created, target).message();
+    Message result = currentMessage();
 
     // Then
     assertThat(result).isNotNull();
@@ -310,7 +496,7 @@ class PushDeliveryIntegrationTest {
     live(state);
 
     // When
-    Message result = eligibility.current(created, target).message();
+    Message result = currentMessage();
 
     // Then
     assertThat(result.text())
@@ -334,8 +520,8 @@ class PushDeliveryIntegrationTest {
     try {
       // When / Then
       sender.deliver(
-          List.of(
-              new DeliverPush.Attempt(created, target), new DeliverPush.Attempt(created, target)));
+          Notice.of(created),
+          List.of(new Destination(created, target), new Destination(created, device(ACCOUNT))));
       assertThat(events.list)
           .singleElement()
           .satisfies(
@@ -365,14 +551,15 @@ class PushDeliveryIntegrationTest {
   }
 
   @Test
-  @DisplayName("Maintenance after commit drops work without removing the inbox")
+  @DisplayName("Maintenance activated during preparation blocks handoff and preserves the inbox")
   void suppressesCurrentMaintenance() {
     // Given
     new TransactionTemplate(transactions)
         .executeWithoutResult(status -> announcements.submit(List.of(created)));
     ArgumentCaptor<Runnable> work = ArgumentCaptor.forClass(Runnable.class);
     verify(executor).execute(work.capture());
-    sql.update("UPDATE access_settings SET active=TRUE WHERE id='maintenance'");
+    duringPreparation(
+        () -> sql.update("UPDATE access_settings SET active=TRUE WHERE id='maintenance'"));
     try {
       // When
       work.getValue().run();
