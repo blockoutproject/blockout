@@ -151,6 +151,8 @@ public class SecurityConfiguration {
                     .requestMatchers(
                         HttpMethod.GET,
                         "/application-access",
+                        "/announcements",
+                        "/announcements/{publicationId}/images/{position}",
                         "/app-ads.txt",
                         "/legals/imprint",
                         "/legals/privacy",
@@ -209,6 +211,7 @@ public class SecurityConfiguration {
             "/legals/terms",
             "/administration/maintenance",
             "/administration/application-versions",
+            "/administration/announcements",
             "/administration/collection-seasons",
             "/administration/collection-seasons/{seasonId}",
             "/administration/collection-seasons/{seasonId}/source-bindings",
@@ -247,6 +250,7 @@ public class SecurityConfiguration {
         methods(
             HttpMethod.POST,
             "/application-openings",
+            "/administration/announcements/{format}/publications",
             "/administration/collection-seasons/{seasonId}/closure",
             "/administration/collection-seasons/{seasonId}/source-launches",
             "/administration/collection-seasons/{seasonId}/activation",
@@ -254,6 +258,9 @@ public class SecurityConfiguration {
             "/administration/source-bindings/{sourceBindingId}/validations",
             "/administration/collection-controls/{controlId}/requests",
             "/administration/divisions"),
+        methods(
+            HttpMethod.DELETE,
+            "/administration/announcements/{format}/publications/{publicationId}"),
         methods(HttpMethod.POST, "/accounts"),
         methods(HttpMethod.GET, "/accounts/{accountId:[0-9a-fA-F-]{36}}/photo"),
         methods(HttpMethod.PATCH, "/accounts/{accountId:[0-9a-fA-F-]{36}}"),

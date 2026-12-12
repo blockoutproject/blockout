@@ -17,7 +17,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public final class SupportValidation {
   private static final int MAX_FILE_BYTES = 5_242_880;
-  private static final long MAX_DECODED_BYTES = 64L * 1024 * 1024;
 
   /**
    * Existing process-owned private temporary storage, without a durable volume or user-supplied
@@ -93,10 +92,7 @@ public final class SupportValidation {
               bytes,
               true,
               header -> {
-                // Divide first to avoid overflowing on hostile source dimensions.
-                if (header.width() <= 0
-                    || header.height() <= 0
-                    || (long) header.width() * (header.height() + 3L) > MAX_DECODED_BYTES / 8) {
+                if (!header.fitsApplicationImageBudget()) {
                   throw new InvalidSubmission(Reason.INVALID_IMAGE);
                 }
               });
