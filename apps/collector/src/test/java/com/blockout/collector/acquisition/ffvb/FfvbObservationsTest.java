@@ -491,6 +491,22 @@ class FfvbObservationsTest {
     assertThat(result.complete()).isFalse();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"", "0000-00-00"})
+  @DisplayName("An explicit unknown date keeps the calendar complete and the score usable")
+  void readsUnknownDate(String date) throws IOException {
+    String csv = fixture("calendar.csv").replace("2026-10-01", date);
+
+    SportingObservation.Calendar result =
+        calendars.parse(bytes(csv), page(fixture("calendar.html")));
+
+    assertThat(result.acquisitionSuccessful()).isTrue();
+    SportingObservation.Facts facts = result.matches().getFirst().facts();
+    assertThat(facts.localDate()).isEqualTo(JsonNullable.of(null));
+    assertThat(facts.result().get())
+        .isEqualTo(new SportingObservation.Result(ResultStateEnum.FINAL, 3, 0, null));
+  }
+
   @Test
   @DisplayName("Distinguishes unknown time from an invalid date without dropping the match")
   void isolatesInvalidSecondaryValue() throws IOException {
@@ -507,11 +523,13 @@ class FfvbObservationsTest {
         .satisfies(
             match -> {
               assertThat(match.facts().localDate()).isNull();
-              assertThat(match.facts().localTime().isPresent()).isTrue();
-              assertThat(match.facts().localTime().get()).isNull();
+              assertThat(match.facts().localTime()).isEqualTo(JsonNullable.of(null));
               assertThat(match.facts().timeZone()).isNull();
             });
-    assertThat(result.failures()).hasSize(1);
+    assertThat(result.complete()).isFalse();
+    assertThat(result.failures())
+        .extracting(SportingObservation.Failure::reasonType)
+        .containsExactly(URI.create("urn:blockout:acquisition:invalid-date"));
   }
 
   @ParameterizedTest
