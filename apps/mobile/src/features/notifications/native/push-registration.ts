@@ -30,13 +30,19 @@ export function createPushRegistration() {
         >;
       }
     | undefined;
-  let currentRequest: AbortController | undefined;
+  let currentRequest:
+    | {
+        controller: AbortController;
+        projectId: string;
+        devicePushToken?: Notifications.DevicePushToken;
+      }
+    | undefined;
   // One storage read/write per process owner also prevents competing first-registration UUID creation.
   let installation: Promise<string> | undefined;
 
   /** Stops obsolete work without claiming that an already transmitted PUT can be recalled. */
   function cancel() {
-    currentRequest?.abort();
+    currentRequest?.controller.abort();
     currentRequest = undefined;
   }
 
@@ -59,7 +65,7 @@ export function createPushRegistration() {
         takeConnection();
       }
     },
-    /** Obtains an Expo address after capturing authority; a native APNs/FCM listener supplies only an occasion. */
+    /** Converts the acquired or listener-supplied native token for the current sign-in. */
     async register(
       owner: InboxOwner,
       projectId: string,
@@ -85,11 +91,22 @@ export function createPushRegistration() {
           putDispatched: false,
           credentials,
         };
+      } else if (currentRequest?.projectId === projectId) {
+        // Share an acquisition or its echo. A token arriving before the read settles can stand on its own.
+        const active = currentRequest.devicePushToken;
+        if (
+          !devicePushToken ||
+          (active?.type === devicePushToken.type &&
+            active.data === devicePushToken.data)
+        ) {
+          return;
+        }
       }
       const original = connection;
       cancel();
       const controller = new AbortController();
-      currentRequest = controller;
+      const pending = { controller, projectId, devicePushToken };
+      currentRequest = pending;
       /** Rechecks the original command after every native wait, independently of transport cancellation. */
       const current = () =>
         !controller.signal.aborted && connection === original;
@@ -124,10 +141,15 @@ export function createPushRegistration() {
         if (!current()) {
           return;
         }
-        // Reusing the listener's native token avoids getDevicePushTokenAsync re-emitting that listener.
-        const token = await Notifications.getExpoPushTokenAsync(
-          devicePushToken ? { projectId, devicePushToken } : { projectId },
-        );
+        pending.devicePushToken ??=
+          await Notifications.getDevicePushTokenAsync();
+        if (!current()) {
+          return;
+        }
+        const token = await Notifications.getExpoPushTokenAsync({
+          projectId,
+          devicePushToken: pending.devicePushToken,
+        });
         if (!current()) {
           return;
         }
@@ -150,6 +172,10 @@ export function createPushRegistration() {
         );
       } catch {
         // Best effort only: no replay, provider payload logging or new unavailable-account state.
+      } finally {
+        if (currentRequest === pending) {
+          currentRequest = undefined;
+        }
       }
     },
     /** Account erasure owns remote deletion. Retire only the erased account's local connection. */

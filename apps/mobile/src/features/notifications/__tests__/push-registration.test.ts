@@ -14,6 +14,7 @@ jest.mock("@react-native-async-storage/async-storage", () =>
 jest.mock("expo-notifications", () => ({
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),
+  getDevicePushTokenAsync: jest.fn(),
   getExpoPushTokenAsync: jest.fn(),
   setNotificationChannelAsync: jest.fn().mockResolvedValue(null),
   AndroidImportance: { DEFAULT: 3 },
@@ -34,6 +35,14 @@ function registrationContext() {
   };
 }
 
+/** One installation across overlapping registration calls. */
+function registrationAttempt() {
+  const { owner, request, credentials } = registrationContext();
+  const push = createPushRegistration();
+  return (token?: Notifications.DevicePushToken, account = owner) =>
+    push.register(account, "project", request, credentials, token);
+}
+
 beforeEach(async () => {
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
   await AsyncStorage.clear();
@@ -43,6 +52,10 @@ beforeEach(async () => {
     expires: "never",
     status: PermissionStatus.GRANTED,
   });
+  jest
+    .mocked(Notifications.getDevicePushTokenAsync)
+    .mockReset()
+    .mockResolvedValue({ type: "ios", data: "APNS[synthetic]" });
   jest
     .mocked(Notifications.getExpoPushTokenAsync)
     .mockReset()
@@ -135,7 +148,111 @@ it("keeps installation and connection through rotation, with a fresh connection 
   );
   expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledWith({
     projectId: "synthetic-project",
+    devicePushToken: { type: "ios", data: "APNS[synthetic]" },
   });
+});
+
+it.each(["returns an older token", "fails"])(
+  "uses the token event even if the outstanding native read %s",
+  async (outcome) => {
+    // Given
+    const register = registrationAttempt();
+    const native = Promise.withResolvers<Notifications.DevicePushToken>();
+    const read = jest
+      .mocked(Notifications.getDevicePushTokenAsync)
+      .mockReturnValueOnce(native.promise);
+    const pending = register();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+
+    // When
+    const latest = { type: "android", data: "FCM[latest]" } as const;
+    await register(latest);
+    if (outcome === "fails") {
+      native.reject(new Error("Native token unavailable"));
+    } else {
+      native.resolve({ type: "android", data: "FCM[old]" });
+    }
+    await pending;
+
+    // Then
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(1);
+    expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledWith({
+      projectId: "project",
+      devicePushToken: latest,
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body).expoPushToken).toBe(
+      "ExponentPushToken[synthetic]",
+    );
+  },
+);
+
+it.each([
+  { change: "rotation", data: "APNS[rotated]", account: undefined },
+  {
+    change: "account change",
+    data: "APNS[synthetic]",
+    account: {
+      subject: "auth0|other",
+      accountId: "00000000-0000-4000-8000-000000000002",
+    },
+  },
+])(
+  "discards the old conversion after $change without clearing the new request",
+  async ({ data, account }) => {
+    // Given
+    const register = registrationAttempt();
+    const old = Promise.withResolvers<Notifications.ExpoPushToken>();
+    const latest = Promise.withResolvers<Notifications.ExpoPushToken>();
+    const convert = jest
+      .mocked(Notifications.getExpoPushTokenAsync)
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(latest.promise);
+    const pending = register();
+    await waitFor(() => expect(convert).toHaveBeenCalledTimes(1));
+
+    // When
+    const device = { type: "ios", data } as const;
+    const replacement = register(device, account);
+    await waitFor(() => expect(convert).toHaveBeenCalledTimes(2));
+    old.resolve({ type: "expo", data: "ExponentPushToken[obsolete]" });
+    await pending;
+    const repeat = register({ ...device }, account);
+    latest.resolve({ type: "expo", data: "ExponentPushToken[latest]" });
+    await Promise.all([replacement, repeat]);
+
+    // Then
+    expect(convert).toHaveBeenCalledTimes(2);
+    expect(convert).toHaveBeenLastCalledWith({
+      projectId: "project",
+      devicePushToken: device,
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toContain(`/accounts/${account?.accountId ?? accountId}/`);
+    expect(JSON.parse(init.body).expoPushToken).toBe(
+      "ExponentPushToken[latest]",
+    );
+  },
+);
+
+it("shares an outstanding acquisition and releases it after conversion fails", async () => {
+  // Given
+  const register = registrationAttempt();
+  const convert = jest
+    .mocked(Notifications.getExpoPushTokenAsync)
+    .mockRejectedValueOnce(new Error("Offline"));
+
+  // When
+  await Promise.all([register(), register()]);
+  expect(convert).toHaveBeenCalledTimes(1);
+  expect(mockFetch).not.toHaveBeenCalled();
+  await register();
+
+  // Then
+  expect(convert).toHaveBeenCalledTimes(2);
+  expect(mockFetch).toHaveBeenCalledTimes(1);
 });
 
 it("discards token acquisition after its connection is removed", async () => {
@@ -196,6 +313,7 @@ it("leaves without push credentials or requests after first permission denial", 
 
   // Then
   expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  expect(Notifications.getDevicePushTokenAsync).not.toHaveBeenCalled();
   expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
   expect({
     credentialReads: context.credentials.mock.calls.length,

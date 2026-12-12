@@ -9,7 +9,7 @@ import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect } from "react";
 import * as Notifications from "expo-notifications";
 import { PermissionStatus } from "expo";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, AppState } from "react-native";
 import {
   AccessAdmissionProvider,
   useAccessAdmission,
@@ -76,9 +76,8 @@ jest.mock("expo-notifications", () => ({
   getPermissionsAsync: jest
     .fn()
     .mockResolvedValue({ granted: false, canAskAgain: false }),
-  getExpoPushTokenAsync: jest
-    .fn()
-    .mockResolvedValue({ type: "expo", data: "ExponentPushToken[synthetic]" }),
+  getDevicePushTokenAsync: jest.fn(),
+  getExpoPushTokenAsync: jest.fn(),
   addPushTokenListener: jest.fn(() => ({ remove: jest.fn() })),
   addNotificationReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
   addNotificationResponseReceivedListener: jest.fn(() => ({
@@ -140,7 +139,18 @@ function Root() {
   );
 }
 
+function tokenListener() {
+  const listener = jest
+    .mocked(Notifications.addPushTokenListener)
+    .mock.calls.at(-1)?.[0];
+  if (!listener) {
+    throw new Error("Token listener must be registered");
+  }
+  return listener;
+}
+
 beforeEach(() => {
+  jest.mocked(Notifications.addPushTokenListener).mockClear();
   jest.useFakeTimers({ now: new Date("2026-10-28T12:00:00Z") });
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
   process.env.EXPO_PUBLIC_AUTH0_DOMAIN = "identity.example.invalid";
@@ -174,6 +184,10 @@ beforeEach(() => {
     status: PermissionStatus.DENIED,
     expires: "never",
   });
+  jest
+    .mocked(Notifications.getDevicePushTokenAsync)
+    .mockReset()
+    .mockResolvedValue({ type: "ios", data: "APNS[synthetic]" });
   jest
     .mocked(Notifications.getExpoPushTokenAsync)
     .mockReset()
@@ -217,12 +231,7 @@ it("uses a native token change only to reacquire the Expo address for the same c
       mockFetch.mock.calls.filter(([, init]) => init.method === "PUT"),
     ).toHaveLength(1),
   );
-  const changed = jest
-    .mocked(Notifications.addPushTokenListener)
-    .mock.calls.at(-1)?.[0];
-  if (!changed) {
-    throw new Error("Token listener must be registered");
-  }
+  const changed = tokenListener();
 
   // When
   await act(async () =>
@@ -589,41 +598,60 @@ it("keeps a failed passive receive refresh discreet", async () => {
   expect(mockOpen).not.toHaveBeenCalled();
 });
 
-it("converts a token event without recursively reacquiring the native token", async () => {
-  // Given: native acquisition emits the listener; the SDK devicePushToken option skips that acquisition.
+it("shares the native token event during conversion and reconciles again on foreground", async () => {
+  // Given
+  const foreground = jest.spyOn(AppState, "addEventListener");
   jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({
     granted: true,
     canAskAgain: true,
     status: PermissionStatus.GRANTED,
     expires: "never",
   });
-  let acquisitions = 0;
+  const conversion = Promise.withResolvers<Notifications.ExpoPushToken>();
   jest
     .mocked(Notifications.getExpoPushTokenAsync)
-    .mockImplementation(async (options) => {
-      if (!options?.devicePushToken && ++acquisitions <= 3) {
-        const listener = jest
-          .mocked(Notifications.addPushTokenListener)
-          .mock.calls.at(-1)?.[0];
-        listener?.({ type: "ios", data: "APNS[synthetic]" });
-      }
-      return { type: "expo", data: "ExponentPushToken[synthetic]" };
-    });
+    .mockReturnValueOnce(conversion.promise);
+  const puts = () =>
+    mockFetch.mock.calls.filter(([, init]) => init.method === "PUT");
+  await render(<Root />);
+  await waitFor(() =>
+    expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(1),
+  );
+  const listener = tokenListener();
 
   // When
-  await render(<Root />);
+  await act(async () => listener({ type: "ios", data: "APNS[synthetic]" }));
+  await act(() =>
+    conversion.resolve({ type: "expo", data: "ExponentPushToken[synthetic]" }),
+  );
 
   // Then
-  await waitFor(() =>
-    expect(
-      mockFetch.mock.calls.filter(([, init]) => init.method === "PUT"),
-    ).toHaveLength(1),
-  );
-  expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(2);
-  expect(Notifications.getExpoPushTokenAsync).toHaveBeenLastCalledWith({
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(1);
+  expect(Notifications.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
+  expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledWith({
     projectId: "synthetic-project",
     devicePushToken: { type: "ios", data: "APNS[synthetic]" },
   });
+  expect(JSON.parse(puts()[0][1].body).expoPushToken).toBe(
+    "ExponentPushToken[synthetic]",
+  );
+
+  // When
+  await act(async () => {
+    for (const [event, listener] of foreground.mock.calls) {
+      if (event === "change") {
+        listener("active");
+      }
+    }
+  });
+
+  // Then
+  await waitFor(() => expect(puts()).toHaveLength(2));
+  expect(Notifications.getDevicePushTokenAsync).toHaveBeenCalledTimes(2);
+  expect(Notifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(2);
+  expect(puts()[1][0]).toBe(puts()[0][0]);
+  expect(puts()[1][1].body).toBe(puts()[0][1].body);
 });
 
 it.each(["guest", "other-account"])(
