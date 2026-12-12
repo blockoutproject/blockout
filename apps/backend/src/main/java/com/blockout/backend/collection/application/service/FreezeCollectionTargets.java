@@ -22,6 +22,7 @@ import com.blockout.backend.sporting.application.service.ReadSportingAcquisition
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -136,11 +137,7 @@ public class FreezeCollectionTargets {
         || (initialImport && sources.size() != control.sourceBindingIds().size())) {
       throw invalid();
     }
-    Instant missingPointsThrough =
-        missingPointsAfter == null
-            ? null
-            : CollectionCadence.missingPointsThrough(cycle.startedAt());
-    int selected = 0;
+    Map<String, Source> bindings = new LinkedHashMap<>();
     for (Source candidate : sources) {
       Source source;
       if (!candidate.hasQualifiedReference()) {
@@ -152,125 +149,135 @@ public class FreezeCollectionTargets {
       } else {
         source = candidate;
       }
-      if (followUp == null) {
-        retainScheduled(
-            cycle, withAttempts(control, List.of(mapper.toDiscoveryTarget(source, season))));
+      if (followUp == null || !followUp.discoveringBindings().contains(source.id())) {
+        bindings.put(source.organizerReference(), source);
       }
-      if ((!initialImport && !CollectionLifecycle.activeOrSeasonless(season))
-          || (followUp != null && followUp.discoveringBindings().contains(source.id()))) {
-        continue;
+    }
+    if (followUp == null) {
+      List<Target> discovery =
+          bindings.values().stream()
+              .map(source -> mapper.toDiscoveryTarget(source, season))
+              .toList();
+      retainScheduled(cycle, withAttempts(control, discovery));
+    }
+    if (bindings.isEmpty() || (!initialImport && !CollectionLifecycle.activeOrSeasonless(season))) {
+      return 0;
+    }
+    Function<AcquisitionReference, Target> toTarget =
+        reference ->
+            mapper.toTarget(
+                reference, bindings.get(reference.poolKey().organizerReference()), season);
+    Instant missingPointsThrough =
+        missingPointsAfter == null
+            ? null
+            : CollectionCadence.missingPointsThrough(cycle.startedAt());
+    int selected = 0;
+    UUID afterPool = null;
+    while (true) {
+      List<AcquisitionReference> references =
+          acquisitionReads.acquisitionPools(
+              season.id(),
+              provider,
+              bindings.keySet(),
+              initialImport,
+              cycle.startedAt(),
+              afterPool,
+              missingPointsAfter,
+              missingPointsThrough);
+      if (references.isEmpty()) {
+        break;
       }
-      UUID afterPool = null;
-      while (true) {
-        List<AcquisitionReference> references =
-            acquisitionReads.acquisitionPools(
-                season.id(),
-                provider,
-                source.organizerReference(),
-                initialImport,
-                cycle.startedAt(),
-                afterPool,
-                missingPointsAfter,
-                missingPointsThrough);
-        if (references.isEmpty()) {
-          break;
-        }
-        List<Target> pools =
-            references.stream()
-                .map(reference -> mapper.toTarget(reference, source, season))
+      List<Target> pools = references.stream().map(toTarget).toList();
+      if (provider == CollectionProviderEnum.FFVB && followUp != null) {
+        pools = pools.stream().filter(followUp.free()).toList();
+      }
+      pools = withAttempts(control, pools);
+      boolean lnvFollowUp = provider == CollectionProviderEnum.LNV && followUp != null;
+      List<Target> poolWork = pools;
+      if (lnvFollowUp) {
+        List<Target> freeCalendarsAndTables = followUp.freeLnvPools(pools);
+        Set<UUID> dueCalendars =
+            freeCalendarsAndTables.stream()
+                .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
+                .filter(target -> CollectionCadence.due(target, cycle.startedAt()))
+                .map(Target::poolId)
+                .collect(Collectors.toSet());
+        poolWork =
+            freeCalendarsAndTables.stream()
+                .filter(target -> dueCalendars.contains(target.poolId()))
                 .toList();
-        if (provider == CollectionProviderEnum.FFVB && followUp != null) {
-          pools = pools.stream().filter(followUp.free()).toList();
-        }
-        pools = withAttempts(control, pools);
-        boolean lnvFollowUp = provider == CollectionProviderEnum.LNV && followUp != null;
-        List<Target> poolWork = pools;
-        if (lnvFollowUp) {
-          List<Target> freeCalendarsAndTables = followUp.freeLnvPools(pools);
-          Set<UUID> dueCalendars =
-              freeCalendarsAndTables.stream()
-                  .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
-                  .filter(target -> CollectionCadence.due(target, cycle.startedAt()))
-                  .map(Target::poolId)
-                  .collect(Collectors.toSet());
-          poolWork =
-              freeCalendarsAndTables.stream()
-                  .filter(target -> dueCalendars.contains(target.poolId()))
-                  .toList();
-        }
-        List<Target> scheduled =
-            retainScheduled(
-                cycle, poolWork, missingPointsSince(references), missingPointsAfter, false);
-        selected += scheduled.size();
-        if (provider == CollectionProviderEnum.LNV) {
-          Set<UUID> scorePools = new HashSet<>();
-          scheduled.stream()
-              .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
-              .map(Target::poolId)
-              .forEach(scorePools::add);
-          Set<UUID> reservedStandingsPools =
-              lnvFollowUp
-                  ? pools.stream()
-                      .filter(target -> target.kind() == CollectionTargetKindEnum.STANDINGS)
-                      .filter(followUp.free().negate())
-                      .map(Target::poolId)
-                      .collect(Collectors.toSet())
-                  : Set.of();
-          Set<UUID> poolIds =
-              references.stream()
-                  .map(AcquisitionReference::poolId)
-                  .filter(poolId -> !reservedStandingsPools.contains(poolId))
-                  .collect(Collectors.toSet());
-          UUID afterDetailPool = null;
-          UUID afterMatch = null;
-          while (!poolIds.isEmpty()) {
-            List<AcquisitionReference> details =
-                acquisitionReads.acquisitionDetails(
-                    poolIds,
-                    cycle.startedAt(),
-                    afterDetailPool,
-                    afterMatch,
-                    lnvFollowUp ? missingPointsAfter : null,
-                    lnvFollowUp ? missingPointsThrough : null);
-            if (details.isEmpty()) {
-              break;
-            }
-            List<Target> detailTargets =
-                withAttempts(
-                    control,
-                    details.stream()
-                        .map(reference -> mapper.toTarget(reference, source, season))
-                        .filter(target -> !lnvFollowUp || followUp.free().test(target))
-                        .toList());
-            List<Target> scheduledDetails =
-                retainScheduled(
-                    cycle,
-                    detailTargets,
-                    missingPointsSince(details),
-                    missingPointsAfter,
-                    lnvFollowUp);
-            selected += scheduledDetails.size();
-            scheduledDetails.stream().map(Target::poolId).forEach(scorePools::add);
-            AcquisitionReference lastMatch = details.getLast();
-            afterDetailPool = lastMatch.poolId();
-            afterMatch = lastMatch.matchId();
-          }
-          if (cycle.mode() == CollectionModeEnum.PERIODIC) {
-            Set<Target> scheduledRoles = new HashSet<>(scheduled);
-            store.addTargets(
-                cycle.id(),
-                pools.stream()
-                    .filter(target -> target.kind() == CollectionTargetKindEnum.STANDINGS)
-                    .filter(
-                        target ->
-                            scorePools.contains(target.poolId())
-                                && !scheduledRoles.contains(target))
-                    .map(target -> target.toBuilder().afterFinalScoreOnly(true).build())
-                    .toList());
-          }
-        }
-        afterPool = references.getLast().poolId();
       }
+      List<Target> scheduled =
+          retainScheduled(
+              cycle, poolWork, missingPointsSince(references), missingPointsAfter, false);
+      selected += scheduled.size();
+      if (provider == CollectionProviderEnum.LNV) {
+        Set<UUID> scorePools = new HashSet<>();
+        scheduled.stream()
+            .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
+            .map(Target::poolId)
+            .forEach(scorePools::add);
+        Set<UUID> reservedStandingsPools =
+            lnvFollowUp
+                ? pools.stream()
+                    .filter(target -> target.kind() == CollectionTargetKindEnum.STANDINGS)
+                    .filter(followUp.free().negate())
+                    .map(Target::poolId)
+                    .collect(Collectors.toSet())
+                : Set.of();
+        Set<UUID> poolIds =
+            references.stream()
+                .map(AcquisitionReference::poolId)
+                .filter(poolId -> !reservedStandingsPools.contains(poolId))
+                .collect(Collectors.toSet());
+        UUID afterDetailPool = null;
+        UUID afterMatch = null;
+        while (!poolIds.isEmpty()) {
+          List<AcquisitionReference> details =
+              acquisitionReads.acquisitionDetails(
+                  poolIds,
+                  cycle.startedAt(),
+                  afterDetailPool,
+                  afterMatch,
+                  lnvFollowUp ? missingPointsAfter : null,
+                  lnvFollowUp ? missingPointsThrough : null);
+          if (details.isEmpty()) {
+            break;
+          }
+          List<Target> detailTargets =
+              withAttempts(
+                  control,
+                  details.stream()
+                      .map(toTarget)
+                      .filter(target -> !lnvFollowUp || followUp.free().test(target))
+                      .toList());
+          List<Target> scheduledDetails =
+              retainScheduled(
+                  cycle,
+                  detailTargets,
+                  missingPointsSince(details),
+                  missingPointsAfter,
+                  lnvFollowUp);
+          selected += scheduledDetails.size();
+          scheduledDetails.stream().map(Target::poolId).forEach(scorePools::add);
+          AcquisitionReference lastMatch = details.getLast();
+          afterDetailPool = lastMatch.poolId();
+          afterMatch = lastMatch.matchId();
+        }
+        if (cycle.mode() == CollectionModeEnum.PERIODIC) {
+          Set<Target> scheduledRoles = new HashSet<>(scheduled);
+          store.addTargets(
+              cycle.id(),
+              pools.stream()
+                  .filter(target -> target.kind() == CollectionTargetKindEnum.STANDINGS)
+                  .filter(
+                      target ->
+                          scorePools.contains(target.poolId()) && !scheduledRoles.contains(target))
+                  .map(target -> target.toBuilder().afterFinalScoreOnly(true).build())
+                  .toList());
+        }
+      }
+      afterPool = references.getLast().poolId();
     }
     return selected;
   }

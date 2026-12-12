@@ -82,7 +82,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T022 [US1] Implement the [approved read-only catalogue and season activation journey](plan.md#design-acceptance) in `apps/mobile/src/features/collection/screens/` and the `apps/mobile/src/app/(operations)/collection/` routes. Reuse the provider shell, F05/F12 access, generated reads and F13 feedback. Retire ordinary source preparation and per-source launch UI after checking its consumers. Render FFVB expansion and LNV phase context from the source detail read. Use the same binding UUID for both Source/Bilan links with the established optional focus. Make T016 pass and qualify the [actual native route cases](quickstart.md#sources-and-season-activation) on iOS and Android.
 - [x] T023 [US1] Run the [controlled catalog and season scenarios](quickstart.md#source-preparation-and-seasons) against generated clients, actual F02 identity/catalog transactions and both provider adapters. Show a later supported phase, authoritative absence and reappearance, retention after failure, activation and independent controls, and the existing historical path. Record unavailable live or native evidence at its own boundary.
 
-- [x] T287 [US1] Resolve exact repeats of settled source discoveries under the shared season lock in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/ObserveCollectionSource.java`. Verify concurrent FFVB admission and terminal closure in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/SourcePreparationIntegrationTest.java`.
+- [x] T287 [US1] Resolve unchanged discoveries under the shared season lock in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/ObserveCollectionSource.java`. Verify concurrent FFVB admission and terminal closure in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/SourcePreparationIntegrationTest.java`.
 
 **Checkpoint**: The bounded MVP establishes source eligibility, catalogue consultation and season activation. F02 owns sporting decisions. US3 supplies the professional adapter needed for full US1 acceptance and live provider coverage retains its separate qualification.
 
@@ -223,6 +223,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T282 [US5] Rotate current competition submissions by recurring cadence slot and interleave minute validations with current controls. Preserve worker capacity, upstream limits, reconciliation and admission authority. Qualify A57 and the [equal-budget load comparison](quickstart.md#scheduling-fairness-and-load) (FR-023, FR-034, FR-035, FR-037, SC-005).
 
 - [x] T283 [US5] Reuse the provider source adapters for discovery and qualification and qualify FFVB publication URLs at grouping. Run the [paired rehearsal](quickstart.md#paired-collector-and-backend-rehearsal) with the reference and candidate, A56 operator reads, reconstruction, uncertain responses and a disposable proposed-provider check.
+
+- [x] T289 [US5] Batch competition target selection across organizers in `FreezeCollectionTargets.java` and `PoolRepository.java`.
 
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 

@@ -500,12 +500,9 @@ class JpaCollectionStore implements CollectionStore {
 
   /** {@inheritDoc} */
   @Override
-  public Optional<UUID> settledSourceId(
-      UUID seasonId,
-      CollectionProviderEnum provider,
-      String organizerReference,
-      String acceptedUrl) {
-    return sources.settledSourceId(seasonId, provider, organizerReference, acceptedUrl);
+  public Optional<CollectionState.LaunchedSource> launchedSource(
+      UUID seasonId, CollectionProviderEnum provider, String organizerReference) {
+    return sources.launchedSource(seasonId, provider, organizerReference);
   }
 
   /** {@inheritDoc} */
