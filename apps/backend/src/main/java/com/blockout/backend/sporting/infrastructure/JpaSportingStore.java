@@ -202,7 +202,7 @@ public class JpaSportingStore implements SportingStore {
   public List<AcquisitionReference> acquisitionPools(
       UUID seasonId,
       CollectionProviderEnum provider,
-      String organizerReference,
+      Set<String> organizerReferences,
       boolean initialImport,
       Instant now,
       UUID afterId,
@@ -210,7 +210,12 @@ public class JpaSportingStore implements SportingStore {
       Instant missingSetPointsThrough) {
     List<PoolEntity> selected =
         pools.acquisitionPools(
-            seasonId, provider, organizerReference, initialImport, afterId, PageRequest.of(0, 200));
+            seasonId,
+            provider,
+            organizerReferences,
+            initialImport,
+            afterId,
+            PageRequest.of(0, 200));
     if (selected.isEmpty()) {
       return List.of();
     }
