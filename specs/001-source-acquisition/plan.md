@@ -83,7 +83,7 @@ Read operator requests every minute through the internal API. A pending request 
 
 Use a five-minute ordinary competition tick; backend admission selects due targets from their last actual attempts and current reliable fast windows; discovery remains on its 30-minute cadence. The seasonless controls check newly encountered clubs and changed geocoding needs on the existing minute tick, respecting daily club refresh and suppression of unchanged normal no-result localities. The admission scan uses the same geocoding attempt to assess suppression and apply cadence. These are eligibility checks, not repeated supplier calls or catch-up queues. Initial current-entry discovery runs every 30 minutes without depending on a season already having been created.
 
-For each competition control, read discovery attempts together and page eligible pools by ID across the selected organizers. This avoids repeating the pool, match and attempt queries for each source under the same locks. Exclude bindings with unfinished discovery from follow-up pages. Resolve each pool or detail to its own binding within that season and provider. Commit the frozen selection, control change and previous cycle cleanup together.
+Batch discovery attempts and page eligible pools by ID across selected organizers within one season and provider. Each pool's organizer identifies the binding for its targets, including match details.
 
 Compute each pool's fast window with the existing bounded F02 lookup over reliable starts of present matches. Its latest qualifying start determines the window end. Periodic admission uses that result for both providers, including FFVB follow-ups. Manual and initial-import admission select their requested eligible scopes independently of cadence.
 

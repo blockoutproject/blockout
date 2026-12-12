@@ -826,6 +826,10 @@ class CollectionAdmissionIntegrationTest {
               });
       result.get(10, TimeUnit.SECONDS);
     }
+    for (CollectionPhaseEnum phase : CollectionPhaseEnum.values()) {
+      assertThat(store.result(CONTROL, mixed.routine(), CollectionStageEnum.CALENDAR, phase))
+          .hasValueSatisfying(saved -> assertThat(saved.readOrdinal()).isEqualTo(3));
+    }
     assertThat(targets(fast))
         .extracting(CollectionState.Target::scopeId)
         .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
