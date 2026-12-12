@@ -6,6 +6,7 @@ import com.blockout.backend.notifications.application.NotificationContext;
 import com.blockout.backend.notifications.application.NotificationStore;
 import com.blockout.backend.notifications.domain.MatchAnnouncementFacts;
 import com.blockout.backend.notifications.domain.NotificationRetention;
+import com.blockout.backend.sporting.application.ConsultationMatchSelection;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -25,13 +26,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class JpaNotificationStore implements NotificationStore {
   private final EntityManager entities;
   private final ContributionStore contributions;
+  private final ConsultationMatchSelection sporting;
   private final NotificationRepository notifications;
   private final NotificationPersistenceMapper mapper;
 
   /** {@inheritDoc} */
   @Override
   @Transactional(readOnly = true)
-  public List<UUID> liveLinkCandidates(UUID afterId, int limit) {
+  public List<UUID> liveLinkCandidates(UUID afterId, int limit, Instant cutoff) {
     return contributions.activeMatches(
         afterId,
         limit,
@@ -42,8 +44,12 @@ public class JpaNotificationStore implements NotificationStore {
               .select(facts.get("matchId"))
               .where(
                   builder.equal(facts.get("matchId"), matchId),
-                  builder.isTrue(facts.get("liveProcessed")));
-          return builder.not(builder.exists(consumed));
+                  builder.or(
+                      builder.isTrue(facts.get("liveProcessed")),
+                      builder.isTrue(facts.get("postResultProcessed"))));
+          return builder.and(
+              matchId.in(sporting.dueLiveIds(query, builder, cutoff)),
+              builder.not(builder.exists(consumed)));
         });
   }
 
