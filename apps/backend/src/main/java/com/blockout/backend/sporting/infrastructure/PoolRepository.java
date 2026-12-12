@@ -82,7 +82,7 @@ interface PoolRepository extends JpaRepository<PoolEntity, UUID> {
    * @param seasonId locked canonical season
    * @param provider binding provider
    * @param initialImport permits qualified historical references absent from the current catalog
-   * @param organizerReference binding root
+   * @param organizerReferences selected source bindings
    * @param afterId exclusive last visited identity, or null to start
    * @param page first page limiting the next batch
    * @return only current catalog pools with complete, active effective acquisition classification
@@ -91,7 +91,7 @@ interface PoolRepository extends JpaRepository<PoolEntity, UUID> {
       """
       SELECT p FROM PoolEntity p JOIN FETCH p.pack pack
       JOIN DivisionEntity d ON d.id = COALESCE(p.setting.settingDivisionId, pack.setting.settingDivisionId)
-      WHERE p.season.id = :seasonId AND p.provider = :provider AND p.organizerReference = :organizerReference
+      WHERE p.season.id = :seasonId AND p.provider = :provider AND p.organizerReference IN :organizerReferences
       AND (:afterId IS NULL OR p.id > :afterId)
       AND (:initialImport = TRUE OR p.catalogEligible = TRUE) AND d.active = TRUE
       AND (p.calendarUrl IS NOT NULL OR p.standingsUrl IS NOT NULL)
@@ -100,7 +100,7 @@ interface PoolRepository extends JpaRepository<PoolEntity, UUID> {
   List<PoolEntity> acquisitionPools(
       UUID seasonId,
       CollectionProviderEnum provider,
-      String organizerReference,
+      Set<String> organizerReferences,
       boolean initialImport,
       UUID afterId,
       Pageable page);

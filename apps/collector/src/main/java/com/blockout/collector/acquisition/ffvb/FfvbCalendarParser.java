@@ -206,14 +206,12 @@ public class FfvbCalendarParser {
     SportingObservation.Facts.FactsBuilder facts = SportingObservation.Facts.builder();
     String reference = row.get("Match").strip();
     String date = row.get("Date").strip();
-    if (date.isEmpty()) {
-      facts.localDate(JsonNullable.of(null));
-    } else {
-      try {
-        facts.localDate(JsonNullable.of(LocalDate.parse(date)));
-      } catch (DateTimeParseException invalid) {
-        failures.add(failure(reference, "invalid-date"));
-      }
+    try {
+      LocalDate localDate =
+          date.isEmpty() || date.equals("0000-00-00") ? null : LocalDate.parse(date);
+      facts.localDate(JsonNullable.of(localDate));
+    } catch (DateTimeParseException invalid) {
+      failures.add(failure(reference, "invalid-date"));
     }
     String time = row.get("Heure").strip();
     if (time.isEmpty() || time.equals("00:00")) {

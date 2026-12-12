@@ -161,15 +161,22 @@ class SourcePreparationIntegrationTest {
   }
 
   @Test
-  @DisplayName("An unchanged LNV proposal can complete during same-season FFVB admission")
+  @DisplayName("Unchanged FFVB and LNV sources can be confirmed during FFVB admission")
   void repeatsSettledDiscoveryDuringAdmission() {
     URI url = URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=135");
-    ObserveCollectionSource.Proposal proposal =
+    ObserveCollectionSource.Proposal professional =
         new ObserveCollectionSource.Proposal(
             STARTUP, 2026, CollectionProviderEnum.LNV, "135", url, url, NOW, "Championship", null);
-    discovery.observe(officialFfvb(2026, URL));
-    ObserveCollectionSource.Resolved retained = discovery.observe(proposal);
-    Source source = store.source(retained.sourceBindingId()).orElseThrow();
+    ObserveCollectionSource.Proposal amateur =
+        officialFfvb(2026, URL, null, CollectionSourceScopeEnum.REGIONAL);
+    ObserveCollectionSource.Proposal conflictingScope =
+        officialFfvb(2026, URL, "National", CollectionSourceScopeEnum.NATIONAL);
+    ObserveCollectionSource.Proposal changedUrl =
+        officialFfvb(
+            2026, URL + "&saison=2026/2027", "Regional", CollectionSourceScopeEnum.REGIONAL);
+    ObserveCollectionSource.Resolved ffvb = discovery.observe(amateur);
+    ObserveCollectionSource.Resolved lnv = discovery.observe(professional);
+    List<Source> before = store.sources(season);
 
     TransactionTemplate observation = new TransactionTemplate(transactions);
     observation.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -177,19 +184,22 @@ class SourcePreparationIntegrationTest {
         .executeWithoutResult(
             status -> {
               admitOrdinary(CollectionFamilyEnum.FFVB, CYCLE);
-              ObserveCollectionSource.Resolved repeated =
-                  observation.execute(
-                      ignored -> {
-                        sql.execute("SET LOCAL lock_timeout = '500ms'");
-                        return discovery.observe(proposal);
-                      });
-              assertThat(repeated).isEqualTo(retained);
+              observation.executeWithoutResult(
+                  ignored -> {
+                    sql.execute("SET LOCAL lock_timeout = '500ms'");
+                    assertThat(discovery.observe(professional)).isEqualTo(lnv);
+                    assertThat(discovery.observe(amateur)).isEqualTo(ffvb);
+                    assertThat(discovery.observe(conflictingScope)).isEqualTo(ffvb);
+                    assertThat(discovery.observe(changedUrl)).isEqualTo(ffvb);
+                  });
             });
 
-    assertThat(store.source(retained.sourceBindingId())).contains(source);
+    assertThat(store.sources(season)).isEqualTo(before);
 
     sql.update("UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?", season);
-    assertThatThrownBy(() -> discovery.observe(proposal))
+    assertThatThrownBy(() -> discovery.observe(professional))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThatThrownBy(() -> discovery.observe(amateur))
         .isInstanceOf(CollectionConflictException.class);
   }
 
@@ -202,16 +212,7 @@ class SourcePreparationIntegrationTest {
     Source retained = store.source(SOURCE).orElseThrow();
     assertThat(retained.label()).isEqualTo("FFVB / ABCCS");
     ObserveCollectionSource.Proposal published =
-        new ObserveCollectionSource.Proposal(
-            STARTUP,
-            2026,
-            CollectionProviderEnum.FFVB,
-            "ABCCS",
-            URI.create(URL),
-            URI.create("https://www.ffvb.org/119-37-1-Championnats-Nationaux"),
-            NOW,
-            "Championnats nationaux",
-            CollectionSourceScopeEnum.NATIONAL);
+        officialFfvb(2026, URL, "Championnats nationaux", CollectionSourceScopeEnum.NATIONAL);
 
     // When
     discovery.observe(published);
@@ -1088,6 +1089,11 @@ class SourcePreparationIntegrationTest {
   }
 
   private ObserveCollectionSource.Proposal officialFfvb(long year, String url) {
+    return officialFfvb(year, url, null, null);
+  }
+
+  private ObserveCollectionSource.Proposal officialFfvb(
+      long year, String url, String name, CollectionSourceScopeEnum scope) {
     return new ObserveCollectionSource.Proposal(
         STARTUP,
         year,
@@ -1096,8 +1102,8 @@ class SourcePreparationIntegrationTest {
         URI.create(url),
         URI.create("https://www.ffvb.org/119-37-1-Championnats-Nationaux"),
         NOW,
-        null,
-        null);
+        name,
+        scope);
   }
 
   private Cycle admitOrdinary(CollectionFamilyEnum family, UUID cycleId) {
