@@ -527,14 +527,16 @@ class FollowRelationsIntegrationTest {
 
     // When
     state.replace(context(TargetType.TEAM), false);
+    assertThat(eligibility.followersOfMatch(Set.of(OTHER), homeTeam, TARGET, TARGET)).isEmpty();
     state.replace(context(TargetType.TEAM), true);
     state.replace(context(TargetType.POOL), false);
 
     // Then
     assertThat(recipients).containsExactly(ACCOUNT);
     assertThat(relationId(TargetType.TEAM)).isNotEqualTo(original);
-    assertThat(eligibility.followsMatch(ACCOUNT, homeTeam, TARGET, TARGET)).isTrue();
-    assertThat(eligibility.followsMatch(OTHER, homeTeam, TARGET, TARGET)).isFalse();
+    assertThat(eligibility.followersOfMatch(Set.of(ACCOUNT, OTHER), homeTeam, TARGET, TARGET))
+        .containsExactly(ACCOUNT);
+    assertThat(eligibility.followersOfMatch(Set.of(OTHER), homeTeam, TARGET, TARGET)).isEmpty();
   }
 
   /**

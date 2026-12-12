@@ -1,7 +1,11 @@
 package com.blockout.backend.notifications.application;
 
+import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
+import com.blockout.backend.notifications.domain.NotificationFamily;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -21,14 +25,25 @@ public interface PushSubscriptionStore {
    */
   Map<UUID, List<Target>> targets(List<UUID> accountIds);
 
+  /** A personal entry and its exact original device binding. */
+  record Destination(UUID entryId, UUID accountId, Target target) {
+    Destination(Entry entry, Target target) {
+      this(entry.id(), entry.accountId(), target);
+    }
+  }
+
   /**
-   * Checks a captured target without authorizing a replacement incarnation or owner.
+   * Reads retained, visible entry and device pairs for one announcement. The caller checks each
+   * complete tuple against the original selection before sending.
    *
-   * @param accountId original owner
-   * @param target captured private row/version/address
-   * @return whether all captured values still match
+   * @param destinations captured entries, owners and devices for this batch
+   * @param matchId original match
+   * @param family original announcement family
+   * @param now shared retention instant
+   * @return current bindings within the supplied IDs
    */
-  boolean current(UUID accountId, Target target);
+  Set<Destination> current(
+      List<Destination> destinations, UUID matchId, NotificationFamily family, Instant now);
 
   /**
    * Complete authenticated association intent; installation metadata supplies no account authority.
