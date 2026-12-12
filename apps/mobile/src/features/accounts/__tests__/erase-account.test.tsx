@@ -76,6 +76,9 @@ jest.mock("expo-notifications", () => ({
   })),
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),
+  getDevicePushTokenAsync: jest
+    .fn()
+    .mockResolvedValue({ type: "ios", data: "APNS[synthetic]" }),
   getExpoPushTokenAsync: jest.fn(),
 }));
 jest.mock("expo/fetch", () => ({
