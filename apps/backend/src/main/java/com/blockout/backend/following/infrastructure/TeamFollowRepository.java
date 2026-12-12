@@ -43,22 +43,22 @@ interface TeamFollowRepository extends JpaRepository<TeamFollowEntity, UUID> {
   void deleteByAccountIdAndTeamId(UUID accountId, UUID teamId);
 
   /**
-   * Projects both supported follow origins from one statement snapshot. Separate origin reads could
-   * manufacture an empty audience during a committed team/pool turnover.
+   * Selects each account once across overlapping team and pool follows.
    *
-   * @param teamIds exact selected team origins, possibly empty
-   * @param poolIds exact selected pool origins, possibly empty
-   * @return account union without loading relations, accounts or sporting resources
+   * @param homeTeamId current home team
+   * @param awayTeamId current away team
+   * @param poolId current match pool
+   * @return distinct follower account IDs
    */
   @Query(
       """
-      SELECT t.accountId
-      FROM TeamFollowEntity t WHERE t.teamId IN :teamIds
+      SELECT t.accountId FROM TeamFollowEntity t
+      WHERE t.teamId IN (:homeTeamId, :awayTeamId)
       UNION
-      SELECT p.accountId
-      FROM PoolFollowEntity p WHERE p.poolId IN :poolIds
+      SELECT p.accountId FROM PoolFollowEntity p
+      WHERE p.poolId = :poolId
       """)
-  Set<UUID> findRecipientAccounts(Set<UUID> teamIds, Set<UUID> poolIds);
+  Set<UUID> recipientsForMatch(UUID homeTeamId, UUID awayTeamId, UUID poolId);
 
   /**
    * Checks either origin type without loading relations or materializing the audience.

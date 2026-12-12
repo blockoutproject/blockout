@@ -169,9 +169,9 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
   }
 
   @ParameterizedTest
-  @CsvSource({"1, 0", "10, 1", "100, 1", "101, 2"})
+  @CsvSource({"1, 3, 0", "10, 2, 1", "100, 2, 1", "101, 2, 2"})
   @DisplayName("One audience read, one insert preparation and one destination read per allocation")
-  void allocationCost(int size, int batches) {
+  void allocationCost(int size, int directStatements, int batches) {
     // Given
     prepareAudience(size);
     SessionEventListener jdbc = mock(SessionEventListener.class);
@@ -188,7 +188,7 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
 
     // Then
     verify(jdbc, times(3)).jdbcPrepareStatementStart();
-    verify(jdbc, times(size == 1 ? 3 : 2)).jdbcExecuteStatementStart();
+    verify(jdbc, times(directStatements)).jdbcExecuteStatementStart();
     verify(jdbc, times(batches)).jdbcExecuteBatchStart();
     verify(executor).execute(any(Runnable.class));
     Ready ready = events.stream(Ready.class).findFirst().orElseThrow();
@@ -207,11 +207,6 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
     // Given
     prepareAudience(101);
     TransactionTemplate producer = new TransactionTemplate(transactions);
-    String conflict =
-        """
-        INSERT INTO notification(id,account_id,match_id,family,variant,created_at,is_read)
-        VALUES (?,?,?,'PLAIN_RESULT','FIRST',?,FALSE)
-        """;
 
     // When / Then
     assertThatThrownBy(
@@ -219,19 +214,11 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
                 producer.executeWithoutResult(
                     status -> {
                       result(2, ResultStateEnum.FINAL);
-                      // Force the last queued insert to collide when the producer flushes.
-                      Ready ready = events.stream(Ready.class).findFirst().orElseThrow();
-                      assertThat(ready.entries()).hasSize(101);
-                      Entry last = ready.entries().getLast();
+                      List<Entry> entries =
+                          events.stream(Ready.class).findFirst().orElseThrow().entries();
+                      assertThat(entries).hasSize(101);
                       assertThat(count("notification")).isZero();
-                      assertThatCode(
-                              () ->
-                                  sql.update(
-                                      conflict,
-                                      last.id(),
-                                      last.accountId(),
-                                      matchId,
-                                      Timestamp.from(NOW)))
+                      assertThatCode(() -> insertBeforeFlush(entries.getLast()))
                           .doesNotThrowAnyException();
                     }))
         .isInstanceOf(DataIntegrityViolationException.class);
@@ -243,6 +230,19 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
         .isNull();
     verify(executor, never()).execute(any(Runnable.class));
     verifyNoInteractions(provider);
+  }
+
+  private void insertBeforeFlush(Entry entry) {
+    sql.update(
+        """
+        INSERT INTO notification(id,account_id,match_id,family,variant,created_at,is_read)
+        VALUES (?,?,?,?,'FIRST',?,FALSE)
+        """,
+        entry.id(),
+        entry.accountId(),
+        entry.matchId(),
+        entry.family().name(),
+        Timestamp.from(entry.createdAt()));
   }
 
   private void prepareAudience(int size) {

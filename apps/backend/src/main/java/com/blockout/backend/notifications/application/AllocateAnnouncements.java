@@ -1,13 +1,10 @@
 package com.blockout.backend.notifications.application;
 
-import com.blockout.backend.following.application.FollowContext.Target;
-import com.blockout.backend.following.application.FollowContext.TargetType;
 import com.blockout.backend.following.application.ReadFollowEligibility;
 import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
 import java.time.Instant;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -32,14 +29,8 @@ public class AllocateAnnouncements {
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void create(MatchView match, NotificationFamily family, Instant now) {
-    Set<Target> origins =
-        Set.copyOf(
-            List.of(
-                new Target(TargetType.TEAM, match.homeTeamId()),
-                new Target(TargetType.TEAM, match.awayTeamId()),
-                new Target(TargetType.POOL, match.poolId())));
     List<Entry> created =
-        follows.recipients(origins).stream()
+        follows.recipientsForMatch(match.homeTeamId(), match.awayTeamId(), match.poolId()).stream()
             .map(owner -> new Entry(UUID.randomUUID(), owner, match.id(), family, now))
             .toList();
     store.create(created);

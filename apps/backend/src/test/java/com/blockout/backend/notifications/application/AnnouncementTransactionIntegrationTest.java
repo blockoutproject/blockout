@@ -2,8 +2,8 @@ package com.blockout.backend.notifications.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -199,14 +199,10 @@ class AnnouncementTransactionIntegrationTest {
         });
 
     // Then
-    verify(follows).recipients(anySet());
+    verify(follows).recipientsForMatch(HOME, AWAY, POOL);
     assertThat(events.stream(Ready.class).findFirst().orElseThrow().entries())
-        .singleElement()
-        .satisfies(
-            entry -> {
-              assertThat(entry.accountId()).isEqualTo(ACCOUNT);
-              assertThat(entry.createdAt()).isEqualTo(ORIGIN);
-            });
+        .extracting(Entry::accountId, Entry::createdAt)
+        .containsExactly(tuple(ACCOUNT, ORIGIN));
     assertThat(count("notification")).isEqualTo(1);
     assertThat(sql.queryForObject("SELECT is_read FROM notification", Boolean.class)).isFalse();
     assertThat(sql.queryForObject("SELECT result_processed FROM match_announcement", Boolean.class))
@@ -253,7 +249,8 @@ class AnnouncementTransactionIntegrationTest {
       "Rolls back one producer's sporting state, facts and entries on required SQL failure")
   void rollsBackOnlyFailedMatch() {
     // Given
-    UUID conflictingNotification = UUID.fromString("00000000-0000-4000-8000-000000002854");
+    Entry conflict =
+        new Entry(UUID.randomUUID(), ACCOUNT, MATCH, NotificationFamily.PLAIN_RESULT, ORIGIN);
     TransactionTemplate transaction = new TransactionTemplate(transactions);
     transaction.executeWithoutResult(
         status -> {
@@ -273,14 +270,7 @@ class AnnouncementTransactionIntegrationTest {
                           MATCH);
                       processor.process(transition(MATCH));
                       // A distinct UUID still violates the required owner/match/family invariant.
-                      notifications.create(
-                          List.of(
-                              new Entry(
-                                  conflictingNotification,
-                                  ACCOUNT,
-                                  MATCH,
-                                  NotificationFamily.PLAIN_RESULT,
-                                  ORIGIN)));
+                      notifications.create(List.of(conflict));
                     }))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThat(count("notification")).isEqualTo(1);
@@ -347,7 +337,7 @@ class AnnouncementTransactionIntegrationTest {
               return selected;
             })
         .when(follows)
-        .recipients(anySet());
+        .recipientsForMatch(HOME, AWAY, POOL);
 
     // When / Then
     assertThatThrownBy(

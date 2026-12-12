@@ -1,6 +1,5 @@
 package com.blockout.backend.notifications.application;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -27,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.mockito.ArgumentCaptor;
 
 /** Isolated accepted-transition policy; real producer binding belongs to F07 T013/T014. */
 @DisplayName("Result announcement policy")
@@ -66,8 +64,7 @@ class ResultAnnouncementTest {
   @DisplayName("Silent final processing preserves the category for a genuinely later publication")
   void suppressesHistoricOrHidden(boolean discovery, boolean reconstruction) {
     // Given
-    when(store.facts(MATCH))
-        .thenReturn(new MatchAnnouncementFacts(MATCH, false, false, false, null));
+    when(store.facts(MATCH)).thenReturn(MatchAnnouncementFacts.empty(MATCH));
     if (!discovery && !reconstruction) {
       when(sporting.visibility(Kind.MATCH, MATCH))
           .thenReturn(
@@ -80,12 +77,7 @@ class ResultAnnouncementTest {
     processor.process(transition(null, result(ResultStateEnum.FINAL), discovery, reconstruction));
 
     // Then
-    ArgumentCaptor<MatchAnnouncementFacts> recorded =
-        ArgumentCaptor.forClass(MatchAnnouncementFacts.class);
-    verify(store).saveFacts(recorded.capture());
-    assertThat(recorded.getValue().resultProcessed()).isTrue();
-    assertThat(recorded.getValue().postResultProcessed()).isFalse();
-    assertThat(recorded.getValue().resultComposition()).isNull();
+    verify(store).saveFacts(new MatchAnnouncementFacts(MATCH, false, true, false, null));
     verifyNoInteractions(links, allocations);
   }
 
@@ -105,18 +97,13 @@ class ResultAnnouncementTest {
       "An already-final accepted result cannot masquerade as a new event without stored facts")
   void suppressesAlreadyFinal() {
     // Given
-    when(store.facts(MATCH))
-        .thenReturn(new MatchAnnouncementFacts(MATCH, false, false, false, null));
+    when(store.facts(MATCH)).thenReturn(MatchAnnouncementFacts.empty(MATCH));
 
     // When
     processor.process(transition(result(ResultStateEnum.FINAL), null, false, false));
 
     // Then
-    ArgumentCaptor<MatchAnnouncementFacts> recorded =
-        ArgumentCaptor.forClass(MatchAnnouncementFacts.class);
-    verify(store).saveFacts(recorded.capture());
-    assertThat(recorded.getValue().resultProcessed()).isTrue();
-    assertThat(recorded.getValue().resultComposition()).isNull();
+    verify(store).saveFacts(new MatchAnnouncementFacts(MATCH, false, true, false, null));
     verifyNoInteractions(sporting, links, allocations);
   }
 
@@ -124,8 +111,7 @@ class ResultAnnouncementTest {
   @DisplayName("A final result after a provisional score remains eligible without a time cutoff")
   void acceptsFinalAfterProvisional() {
     // Given
-    when(store.facts(MATCH))
-        .thenReturn(new MatchAnnouncementFacts(MATCH, false, false, false, null));
+    when(store.facts(MATCH)).thenReturn(MatchAnnouncementFacts.empty(MATCH));
     when(sporting.visibility(Kind.MATCH, MATCH))
         .thenReturn(Optional.of(new SportingVisibility(MATCH, Kind.MATCH, Set.of())));
 
