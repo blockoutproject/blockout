@@ -84,7 +84,7 @@ Use disposable PostgreSQL and the existing [schema and startup verification](pla
 
 ### Restore into the new baseline
 
-Qualify the current Liquibase baseline on an empty test database. Check schema compatibility, data and sequence preservation, and recovery from a failed migration.
+On disposable PostgreSQL, apply the full changelog to an empty schema. For a schema change, also start from the running server tag's schema with synthetic data. Apply the candidate migration twice. Check the expected Liquibase history, no pending changes on the second pass, retained data and sequences, and recovery from a failed migration. Exercise the readers and writers that can overlap during replacement, including the [collector and backend](../001-source-acquisition/quickstart.md#paired-collector-and-backend-rehearsal).
 
 ### Local image testing
 
