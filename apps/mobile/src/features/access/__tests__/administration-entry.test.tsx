@@ -191,6 +191,7 @@ it.each([
     manageMaintenance: false,
     manageApplicationVersions: false,
     manageCollection: false,
+    manageAnnouncements: false,
   },
   { bypassMaintenance: true },
   {
@@ -225,6 +226,9 @@ it.each([
       screen.queryByRole("link", { name: "Collectes" }),
     ).not.toBeOnTheScreen();
     expect(
+      screen.queryByRole("link", { name: "Annonces" }),
+    ).not.toBeOnTheScreen();
+    expect(
       screen.queryByRole("link", { name: "Divisions" }),
     ).not.toBeOnTheScreen();
   },
@@ -234,6 +238,7 @@ it.each([
   ["manageMaintenance", "Maintenance"],
   ["manageApplicationVersions", "Versions minimales"],
   ["manageCollection", "Collectes"],
+  ["manageAnnouncements", "Annonces"],
 ])(
   "presents only the dedicated command granted by %s",
   async (capability, label) => {
@@ -261,6 +266,7 @@ it.each([
       "Maintenance",
       "Versions minimales",
       "Collectes",
+      "Annonces",
     ].filter((value) => value !== label)) {
       expect(screen.queryByRole("link", { name: other })).not.toBeOnTheScreen();
     }

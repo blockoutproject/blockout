@@ -1,10 +1,20 @@
 import { Platform, type TextStyle } from "react-native";
 
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
-const reference = { white: "#FFFFFF", neutral900: "#171717" };
+const reference = { white: "#FFFFFF", neutral900: "#171717", icon: "#1C1C1E" };
 const cardShadowBlurRadius = 12;
 const cardShadowGeometry = `0px 4px ${cardShadowBlurRadius}px`;
 const nestedCardShadowGeometry = "0px 2px 6px";
+
+// Announcement accents keep their approved contrast in both appearances.
+const announcementColors = {
+  close: { surface: reference.white, ink: reference.icon },
+  indicator: { surface: "#101012D9", active: "#E5FFC1", inactive: "#88888C" },
+  banner: {
+    informational: { surface: "#343F66", ink: "#F9F9FF" },
+    disruption: { surface: "#F7D8A4", ink: "#382410" },
+  },
+} as const;
 
 /** Sporting owners supply both approved appearances; the theme never derives division colors. */
 export interface ContextColors {
@@ -66,7 +76,7 @@ export const appearanceColors = {
     text: "#1C1C1E",
     accentPrimary: reference.neutral900,
     secondaryText: "#62646A",
-    icon: "#1C1C1E",
+    icon: reference.icon,
     error: "#B42340",
     // UI Library action/danger and text/on-strong-color own count badge contrast in both appearances.
     dangerAction: "#B42340",
@@ -75,6 +85,7 @@ export const appearanceColors = {
     focus: "#555555",
     overlayScrim: "#1010127A",
     onScrim: reference.white,
+    announcement: announcementColors,
     // Shared success roles include the maintenance control.
     successAction: "#287E63",
     successActionEnd: "#1F624D",
@@ -146,6 +157,7 @@ export const appearanceColors = {
     focus: "#F7F7F8",
     overlayScrim: "#1010127A",
     onScrim: reference.white,
+    announcement: announcementColors,
     // The action remains the same green; subtle feedback follows the dark semantic mode.
     successAction: "#287E63",
     successActionEnd: "#1F624D",

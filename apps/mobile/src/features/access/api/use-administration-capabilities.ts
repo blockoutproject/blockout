@@ -12,6 +12,7 @@ export function useAdministrationCapabilities() {
     permissions?.manageMaintenance === true ||
     permissions?.manageApplicationVersions === true ||
     permissions?.manageCollection === true ||
+    permissions?.manageAnnouncements === true ||
     canReadDivisions(permissions);
   return { permissions, hasCommands, account, sessionStatus: session.status };
 }

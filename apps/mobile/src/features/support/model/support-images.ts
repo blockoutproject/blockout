@@ -1,13 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
-import { File } from "expo-file-system";
+import type { File } from "expo-file-system";
 import { randomUUID } from "expo-crypto";
 import type { ImagePickerAsset } from "expo-image-picker";
-import {
-  ImageManipulator,
-  SaveFormat,
-  type ImageRef,
-} from "expo-image-manipulator";
+import { prepareAttachmentImage } from "@/shared/images/prepare-attachment-image";
 import { useImageSelection } from "@/shared/images/use-image-selection";
 import { deleteOwnedImage } from "@/shared/images/delete-owned-image";
 import type { SupportValues } from "../schemas/support-schema";
@@ -19,40 +15,6 @@ export interface SupportImage {
   uri: string;
   file?: File;
   status: "preparing" | "ready" | "error";
-}
-
-/**
- * Prepares one native PNG/JPEG, with bounded aspect-preserving decoding and no cropping or retry loop.
- * Native decoding applies orientation. PNG retains screenshot detail; other sources use high-quality JPEG.
- * Actual prepared bytes, never picker metadata, decide admission. The caller owns the returned cache file.
- */
-export async function prepareSupportImage(
-  asset: ImagePickerAsset,
-): Promise<File> {
-  const context = ImageManipulator.manipulate(asset.uri, {
-    maxWidth: 2560,
-    maxHeight: 2560,
-  });
-  let rendered: ImageRef | undefined;
-  let file: File | undefined;
-  try {
-    rendered = await context.renderAsync();
-    const output = await rendered.saveAsync({
-      format: asset.mimeType === "image/png" ? SaveFormat.PNG : SaveFormat.JPEG,
-      compress: 0.9,
-    });
-    file = new File(output.uri);
-    if (file.size < 1 || file.size > 5 * 1024 * 1024) {
-      throw new Error("Prepared image exceeds support limit");
-    }
-    return file;
-  } catch (error) {
-    deleteOwnedImage(file);
-    throw error;
-  } finally {
-    rendered?.release();
-    context.release();
-  }
 }
 
 /** Owns only native loans/cache files; RHF remains the selected-image and editable-draft owner. */
@@ -144,7 +106,7 @@ export function useSupportImages(
     image: SupportImage,
   ): Promise<boolean> {
     try {
-      const file = await prepareSupportImage(asset);
+      const { file } = await prepareAttachmentImage(asset);
       if (!active.current) {
         deleteOwnedImage(file);
         return false;

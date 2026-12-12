@@ -15,6 +15,7 @@ import { ScreenState } from "@/shared/components/screen-state";
 import { AccessFeedback, type AccessFeedbackProps } from "./access-feedback";
 
 interface AdministrationSettingsPageProps<Settings> {
+  title?: string;
   account: AccessFeedbackProps["account"] & Pick<UseQueryResult, "isLoading">;
   canManage: boolean;
   query: ReadFeedbackQuery &
@@ -26,6 +27,7 @@ interface AdministrationSettingsPageProps<Settings> {
 
 /** Hides blocked fields without replacing the same account's draft or native scroller. */
 export function AdministrationSettingsPage<Settings>({
+  title = "Administration technique",
   account,
   canManage,
   query,
@@ -52,7 +54,7 @@ export function AdministrationSettingsPage<Settings>({
   }
 
   return (
-    <Page header={<PageHeader title="Administration technique" />}>
+    <Page header={<PageHeader title={title} />}>
       <FormScrollView
         refreshControl={
           <DataRefreshControl

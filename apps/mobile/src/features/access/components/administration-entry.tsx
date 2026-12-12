@@ -1,6 +1,7 @@
 import { Link } from "expo-router";
 import {
   Funnel,
+  Megaphone,
   Play,
   Settings,
   Smartphone,
@@ -83,6 +84,21 @@ export function AdministrationEntry() {
               label="Collectes"
               icon={
                 <Funnel
+                  accessible={false}
+                  size={tokens.size.icon.md}
+                  color={colors.icon}
+                />
+              }
+              disclosure
+            />
+          </Link>
+        )}
+        {permissions?.manageAnnouncements === true && (
+          <Link href="/administration/announcements" asChild>
+            <EntryRow
+              label="Annonces"
+              icon={
+                <Megaphone
                   accessible={false}
                   size={tokens.size.icon.md}
                   color={colors.icon}

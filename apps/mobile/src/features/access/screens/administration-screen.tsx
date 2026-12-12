@@ -75,6 +75,12 @@ export function AdministrationScreen({
         {canReadDivisions(permissions) && (
           <NavigationLink href="/administration/divisions" label="Divisions" />
         )}
+        {permissions?.manageAnnouncements === true && (
+          <NavigationLink
+            href="/administration/announcements"
+            label="Annonces"
+          />
+        )}
         {permissions?.manageCollection === true && (
           <NavigationLink href="/collection" label="Collectes" />
         )}
