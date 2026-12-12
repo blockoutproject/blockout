@@ -1,6 +1,7 @@
 package com.blockout.backend.notifications.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
@@ -222,8 +223,16 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
                       Ready ready = events.stream(Ready.class).findFirst().orElseThrow();
                       assertThat(ready.entries()).hasSize(101);
                       Entry last = ready.entries().getLast();
-                      sql.update(
-                          conflict, last.id(), last.accountId(), matchId, Timestamp.from(NOW));
+                      assertThat(count("notification")).isZero();
+                      assertThatCode(
+                              () ->
+                                  sql.update(
+                                      conflict,
+                                      last.id(),
+                                      last.accountId(),
+                                      matchId,
+                                      Timestamp.from(NOW)))
+                          .doesNotThrowAnyException();
                     }))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThat(count("notification")).isZero();
