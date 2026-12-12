@@ -32,3 +32,5 @@
 ## Notes
 
 - This checklist assesses requirements quality, not implementation or design approval.
+
+- A18 and SC-004 check that overlapping team and pool follows yield one live match in the selected season. FR-021 uses F03 for the score and calendar rules.

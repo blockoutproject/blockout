@@ -34,3 +34,5 @@
 This checklist assesses requirements quality, not implementation or design approval.
 
 - the three blocking gates have consistent retry/store actions, no help/legal/sign-in bypass, and maintenance administration limited to an already usable authorized session. F05/F10/F11/F14 consumers are reconciled. Both scoped design approvals and the provisional-artwork limit are referenced in the [specification](../spec.md); runtime qualification remains separate.
+
+- A04 and FR-004 apply the existing collection-management permission to the F01 match controls. Administration access or video moderation alone grants no control over LNV coverage.

@@ -32,3 +32,5 @@
 ## Notes
 
 - This checklist assesses requirements quality, not implementation or design approval.
+
+- A02–A08 and FR-003 distinguish video contribution rights from LNV score availability. Elapsed time and a provisional score leave the existing moderation window unchanged.
