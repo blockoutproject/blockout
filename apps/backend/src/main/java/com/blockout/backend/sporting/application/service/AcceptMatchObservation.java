@@ -3,7 +3,6 @@ package com.blockout.backend.sporting.application.service;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
-import com.blockout.backend.notifications.application.AfterCommitAnnouncements;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement.Transition;
 import com.blockout.backend.sporting.application.MatchDescription;
@@ -49,7 +48,6 @@ public class AcceptMatchObservation {
   private final CheckAcquisitionClassification acquisitionClassification;
   private final MatchContributionAccess contributionContext;
   private final ProcessResultAnnouncement announcements;
-  private final AfterCommitAnnouncements handoff;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
@@ -501,15 +499,14 @@ public class AcceptMatchObservation {
     boolean previousFinal = Result.isFinal(previous.result());
     // An earlier final still needs F07 processing when it is withdrawn or replaced.
     if (previousFinal || Result.isFinal(result)) {
-      handoff.submit(
-          announcements.process(
-              new Transition(
-                  match,
-                  previous.result(),
-                  result,
-                  Boolean.TRUE.equals(created),
-                  reconstruction,
-                  clock.instant())));
+      announcements.process(
+          new Transition(
+              match,
+              previous.result(),
+              result,
+              Boolean.TRUE.equals(created),
+              reconstruction,
+              clock.instant()));
     }
     if (finalResultChanged && !reconstruction) {
       MatchDescription description = describeResult(match, calendar, result);
