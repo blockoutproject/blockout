@@ -43,31 +43,28 @@ alone does not establish runtime compatibility.
 
 ### V. Proportionate Simplicity
 
-Deliver the smallest useful behavior through supported library and platform
-mechanisms and ordinary configuration. A custom mechanism or stronger guarantee
-MUST answer a concrete unmet need; a possible failure or extra precision alone is
-not that need. Existing specifications, plans, code and tests do not prove the
-necessity of their mechanisms. Challenge disproportionate requirements before
-implementation, state the visible consequence of the simpler behavior, and obtain
-the required owner decision before changing accepted intent. Reconcile that choice
-in the owning native artifacts.
+Assess necessity during planning, implementation and review. Record verification
+in the existing review without extra reports, scores or approvals.
 
-Code MUST remain clean and use recognizable responsibilities, library patterns and
-writing conventions for comparable needs. Useful service, transaction, domain and
-provider boundaries remain legitimate. Additional layers and representations MUST
-have an identifiable responsibility; neither a template nor a file-count reduction
-justifies them. Review necessity during ordinary planning, implementation and review,
-without waiting for a separate simplification request or adding an approval stage,
-scoring system or parallel dossier. Material technical choices and their rationale
-belong in owning native artifacts; delivery verification belongs in the existing
-review record.
+- **KISS.** Deliver the smallest useful behavior with supported platform or library
+  features and ordinary configuration. Use consistent conventions for comparable
+  work. Each layer or representation MUST have a clear responsibility. Preserve
+  useful service, transaction, domain and provider boundaries regardless of file count.
+- **DRY.** Change shared rules at their source and verify affected consumers
+  (principles II and IV). Similar code alone does not justify a shared abstraction.
+- **YAGNI.** Custom mechanisms and stronger guarantees MUST meet a concrete need
+  today. Hypothetical failures, extra precision, existing code and tests alone
+  do not justify them.
 
-Do not invent availability commitments, load/capacity programmes, performance
-benchmarks, automatic recovery or speculative roadmap items. Preserve actual
-domain timing, security, data integrity and continuity requirements. Verify changed
-behavior proportionately; ordinary manual operations are acceptable where they
-meet the agreed need. Task decomposition and implementation MUST preserve accepted
-failure and manual-recovery limits unless an explicit decision changes them.
+Challenge unnecessary complexity before implementation, even in accepted plans
+and specifications. Explain the visible effect of the simpler option and obtain
+the required owner decision before changing accepted intent.
+
+Preserve agreed timing, security, data integrity, continuity and recovery limits
+when defining and implementing tasks. Do not invent roadmap items, availability
+commitments, capacity targets, benchmarks or automatic recovery requirements.
+Verify changes proportionately. Manual operations are acceptable where they meet
+the agreed need.
 
 ## Project Constraints
 
@@ -102,4 +99,4 @@ ratification date. Use MAJOR for incompatible principle changes, MINOR for new o
 materially expanded principles, and PATCH for clarifications. Apply the official
 constitution checks and record any justified exception in the owning plan.
 
-**Version**: 9.1.2 | **Ratified**: 2026-08-29 | **Last Amended**: 2026-11-29
+**Version**: 9.1.3 | **Ratified**: 2026-08-29 | **Last Amended**: 2026-12-12
