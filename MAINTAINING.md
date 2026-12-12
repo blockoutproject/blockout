@@ -1,37 +1,44 @@
 # Maintaining Blockout
 
-Repository administrators start and retry the workflows below. Organization administrators create release tags. The reviewers configured in GitHub approve deployments.
+Repository administrators start and retry delivery workflows. Organization administrators create release tags and maintenance branches. GitHub environment reviewers approve the corresponding jobs.
+
+Choose a commit on `main` or `release/X.Y` with a successful **CI** push run and a passing `verify` job. For a server release or mobile candidate, create a signed, annotated `vX.Y.Z` tag on that commit, for example `git tag -s v2.1.0 <commit-sha>` then `git push origin refs/tags/v2.1.0`.
 
 ## Validate a candidate in preproduction
 
-1. Open **Actions → CI** and find a successful **push** run for the commit you want to test on `main` or `release/X.Y`. The run and its `verify` job must pass.
-2. Open **Actions → Validate in preproduction → Run workflow** and select that branch. Check that the run resolved the intended commit. There are no fields to fill in.
-3. In the run, check the manifest under **Summary → Artifacts**, then use **Review deployments → preproduction → Approve and deploy**. Test the change and confirm the running images match the manifest.
-
-The workflow must exist on the selected branch. The GitHub `preproduction` environment allows the branch `main`, branches `release/*` and tags `v*`.
+Optional before tagging. Run [Validate in preproduction](.github/workflows/validate-preproduction.yml) on the branch. Check the commit and manifest under **Summary → Artifacts**, approve **preproduction** and [verify the rollout](#verify-the-rollout). A tagged release builds its own images. The selected branch or tag must contain the workflow.
 
 ## Release a signed tag
 
-1. Once the candidate passes, create and push a signed, annotated tag such as `v2.1.0` on that exact commit. Use `git tag -s v2.1.0 <commit-sha>` and `git push origin refs/tags/v2.1.0`. Confirm which tag is actually running in production, including after a rollback. Use the private operations guide to check.
-2. Open **Actions → Release a signed tag → Run workflow**. Select the **new** tag. For the release notes, enter the **running production tag**, which must point to an earlier commit in the new tag's history in this repository. If the tag picker is unavailable, use GitHub CLI. Use `initial` only for the first published release in a repository.
+1. Run [Release a signed tag](.github/workflows/release.yml) on the new tag. Set `previous_production_tag` to the **server tag actually running**, including after rollback. It must point to an earlier commit in the new tag's history. Use `initial` only for the first published release. Before building images, CI checks for breaking mobile API changes against that previous server tag. Review behavior with every supported client version as well.
+2. Review the English draft notes and the tag, commit and three image digests in `release.json`. Approve **preproduction** and [verify the rollout](#verify-the-rollout).
+3. While **Confirm production rollout** waits, manually promote those same digests using the private operations guide. Verify production before approving **production**. This confirmation lets Actions publish the GitHub release.
 
-   ```sh
-   gh workflow run release.yml --repo blockoutproject/blockout --ref v2.1.0 \
-     -f previous_production_tag=v2.0.1
-   ```
+If the tag picker is unavailable, use `gh workflow run release.yml --ref v2.1.0 -f previous_production_tag=v2.0.1`.
 
-3. In **Releases**, review the draft notes in English and the attached `release.json`. Maintainers can group PRs using the labels `enhancement`, `bug`, `documentation` and `dependencies`. The manifest records the tag, commit and exact images. In the run, approve **preproduction** and verify this build. The tagged run builds the images it will promote.
-4. When **Confirm production rollout** is waiting, use the private operations guide to promote those same images and verify what is running. Then approve **production** in the run. Actions publishes the notes and manifest in **Releases**. If a mobile build is needed, run **Build mobile release** on that published tag.
+## Verify the rollout
+
+Before approving preproduction or promoting to production, check the old backend against the migrated schema and the old collector against the new backend. If either is incompatible, stop the collector, then the backend, before migration. Use the [schema checks](specs/003-shared-quality/quickstart.md#data-and-schema) for migrations. Keep [admitted mobile versions compatible](specs/003-shared-quality/contracts/README.md#compatibility-and-coordinated-changes).
+
+In each environment, compare the actual images with the manifest and check these steps in order.
+
+1. Confirm Liquibase completed and the expected changesets applied.
+2. Verify one serving backend and HTTPS `/health` reporting `UP`.
+3. Confirm one collector registered and polled the backend. Test search and access to retained data and images. Record the results privately.
 
 ## Patch production and bring the fix back to main
 
-When `main` contains changes that should wait, create the maintenance branch from the **tag actually running**. For example, from `v2.0.1` create `release/2.0` if it does not exist. An organization administrator creates the branch. For an existing branch, check that it contains the deployed tag and review the changes since that tag.
+When `main` contains unrelated changes, branch `release/X.Y` from the running server tag. If the branch already exists, verify it contains that tag and review the intervening changes. Sign every commit on a maintenance PR. Merge a `fix/…` PR there and release the patch after push CI passes.
 
-Open a `fix/…` PR into the maintenance branch. After merge and successful push CI, follow the validation and release steps above with the patch tag. If the maintenance branch predates **Validate in preproduction**, bring the workflow change onto the branch through a PR or use the tagged release's preproduction step.
+From current `main`, create a `fix/…` branch, merge the live patch tag with `git merge --no-ff -S v2.0.2` and open a linked PR to `main`. Use **Create a merge commit**. Fetch `main` and confirm `git merge-base --is-ancestor v2.0.2 origin/main` exits zero.
 
-Once the patch is live, create a new `fix/…` branch from current `main`, merge the patch tag into it, and open a linked PR to `main`. Use a signed merge commit on the branch, for example `git merge --no-ff -S v2.0.2`, and **Create a merge commit** on GitHub. After merging, fetch `main` and check `git merge-base --is-ancestor v2.0.2 origin/main`. Exit code zero confirms that the next release can use this patch as its notes base.
+## Resume a failed server run
 
-## Resume a failed run
+- Reject pending promotion if checks fail. Inspect actual deployments, migrations and running digests before retrying. For transient failures use **Re-run failed jobs** on the same run. The whole preproduction job can repeat.
+- Restore previous digests only if compatible with current data, schema and clients. Replacing images leaves data changes intact. For code or migration fixes, use a PR, passing push CI and a new signed tag.
 
-- Open the failed job in **Actions**. After fixing an environment or transient problem, use **Re-run jobs → Re-run failed jobs** on the same run so successful jobs retain their outputs. If deployment might have partially run, check what is active before retrying.
-- If testing fails while the run is waiting for production, reject the production approval. If the code must change, fix it by PR, run CI on the new commit and use a new signed tag if the original tag was already pushed. Use the tag actually running as the notes base.
+## Build a mobile candidate
+
+1. Run [Build mobile release](.github/workflows/mobile-release.yml) on a signed tag for `all`, `ios` or `android`. The tag sets the app version. A mobile-only tag does not change the running server tag. Check each EAS build ID, commit, version and increasing build number. After a partial failure, check EAS, then run the workflow again on the same tag for the missing platform only.
+2. In `apps/mobile`, export `APP_VARIANT`, `EXPO_PROJECT_SLUG` and `EXPO_PROJECT_ID` from `build.production.env` in [eas.json](apps/mobile/eas.json). Export `BLOCKOUT_VERSION` to the tag version without `v`. [Submit](https://docs.expo.dev/eas/cli/#eas-submit) each build with `eas submit --profile internal --platform <ios|android> --id <build-id>`. Test the [signed upgrade](specs/014-v1-v2-transition/plan.md#cutover-and-recovery) with the serving API through TestFlight or Google Play internal testing.
+3. Manually request review and release the tested binaries in the store consoles. Verify downloads in both stores before raising a [platform minimum](specs/013-administration-app-configuration/spec.md#minimum-versions-and-stores).

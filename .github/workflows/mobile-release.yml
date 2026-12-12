@@ -1,8 +1,15 @@
 name: Build mobile release
-run-name: Build mobile release from ${{ github.ref_name }}
+run-name: Build mobile release from ${{ github.ref_name }} (${{ inputs.platform }})
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Build both platforms or retry one after checking EAS
+        type: choice
+        options: [all, ios, android]
+        default: all
+        required: true
 
 permissions:
   contents: read
@@ -16,8 +23,17 @@ concurrency:
   queue: max
 
 jobs:
+  source:
+    uses: ./.github/workflows/release-source.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      require_tag: true
+
   build:
-    name: Build iOS and Android in EAS
+    name: Build in EAS (${{ inputs.platform }})
+    needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     environment: mobile
@@ -29,25 +45,10 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission |
             grep -Fxq admin || { echo "::error::A repository administrator must start or rerun this build."; exit 1; }
 
-      - name: Verify the published release manifest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          test "$GITHUB_REF_TYPE" = tag
-          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && "$GITHUB_REF_NAME" != v0.0.0 ]]
-          [[ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == false ]] || {
-            echo "::error::Publish the verified server release for this tag before building mobile."
-            exit 1
-          }
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern release.json --output - |
-            jq -e --arg tag "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" '.tag == $tag and .commit == $commit' >/dev/null || {
-            echo "::error::The published release manifest must match this tag and commit."
-            exit 1
-          }
-
       - name: Check out the verified commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
 
       - name: Use the workspace Node.js version
@@ -76,17 +77,22 @@ jobs:
           packager: npm
           patch-watchers: false
 
-      - name: Build and verify both native binaries
+      - name: Build and verify the requested binaries
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          PLATFORM: ${{ inputs.platform }}
+          COMMIT: ${{ needs.source.outputs.commit }}
         run: |
-          eas build --profile production --platform all --non-interactive --wait --freeze-credentials --json |
-            jq -er --arg version "${GITHUB_REF_NAME#v}" --arg commit "$GITHUB_SHA" '
-              select((map(.platform) | sort) == ["ANDROID", "IOS"] and
-                all(.[]; .status == "FINISHED" and .appVersion == $version and .gitCommitHash == $commit and .id and .appBuildVersion))
-              | "| Platform | Version | Build number | EAS build ID |", "| --- | --- | --- | --- |",
-                (sort_by(.platform)[] | "| \(.platform) | \(.appVersion) | \(.appBuildVersion) | \(.id) |")' >> "$GITHUB_STEP_SUMMARY" || {
-            echo "::error::EAS must finish both builds for $GITHUB_REF_NAME at $GITHUB_SHA. Check the build statuses in EAS."
+          eas build --profile production --platform "$PLATFORM" --non-interactive --wait --freeze-credentials --json |
+            jq -er --arg version "${GITHUB_REF_NAME#v}" --arg commit "$COMMIT" --arg platform "$PLATFORM" '
+              {all: ["ANDROID", "IOS"], ios: ["IOS"], android: ["ANDROID"]}[$platform] as $expected
+              | select((map(.platform) | sort) == $expected)
+              | "| Platform | Status | Version | Build number | EAS build ID |", "| --- | --- | --- | --- | --- |",
+                (sort_by(.platform)[] | "| \(.platform) | \(.status) | \(.appVersion) | \(.appBuildVersion) | \(.id) |"),
+                (if all(.[]; .status == "FINISHED" and .appVersion == $version and .gitCommitHash == $commit
+                     and (.id | length > 0) and (.appBuildVersion | length > 0))
+                 then empty else error("Incomplete or mismatched EAS builds") end)' >> "$GITHUB_STEP_SUMMARY" || {
+            echo "::error::Check EAS for $GITHUB_REF_NAME at $COMMIT before retrying only the missing platform."
             exit 1
           }

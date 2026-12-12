@@ -1,0 +1,67 @@
+name: Verify release source
+
+on:
+  workflow_call:
+    inputs:
+      require_tag:
+        type: boolean
+        required: true
+    outputs:
+      commit:
+        value: ${{ jobs.verify.outputs.commit }}
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    name: Verify the selected commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ github.sha }}
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      INTEGRATION_BRANCH: '^(main|release/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require a repository administrator
+        run: |
+          gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission |
+            grep -Fxq admin || { echo "::error::A repository administrator must start or rerun this workflow."; exit 1; }
+
+      - name: Require an integration branch
+        if: ${{ !inputs.require_tag }}
+        run: |
+          [[ "$GITHUB_REF_TYPE" == branch && "$GITHUB_REF_NAME" =~ $INTEGRATION_BRANCH ]] || {
+            echo '::error::Select main or release/X.Y to validate in preproduction.'
+            exit 1
+          }
+
+      - name: Verify the signed release tag
+        if: inputs.require_tag
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && "$GITHUB_REF_NAME" != v0.0.0 ]] || {
+            echo "::error::Select a signed, nonzero vX.Y.Z tag."
+            exit 1
+          }
+          annotation=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" | jq -er '.object | select(.type == "tag").sha')
+          gh api "repos/$GH_REPO/git/tags/$annotation" |
+            jq -e --arg tag "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" \
+              '.verification.verified and .tag == $tag and .object.type == "commit" and .object.sha == $commit' >/dev/null || {
+            echo "::error::GitHub could not verify the tag signature for $GITHUB_SHA."
+            exit 1
+          }
+
+      - name: Require a passing integration run for this commit
+        run: |
+          run=$(gh run list --workflow ci.yml --event push --commit "$GITHUB_SHA" --status success --json databaseId,headBranch |
+            jq -r --arg branch "$INTEGRATION_BRANCH" 'map(select(.headBranch | test($branch)))[0].databaseId // empty')
+          test -n "$run" || { echo "::error::No successful integration push CI for $GITHUB_SHA."; exit 1; }
+          gh run view "$run" --json jobs | jq -e 'any(.jobs[]; .name == "verify" and .conclusion == "success")' >/dev/null
+          printf 'Commit `%s` passed [integration CI](%s/%s/actions/runs/%s).\n' \
+            "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GH_REPO" "$run" >> "$GITHUB_STEP_SUMMARY"
