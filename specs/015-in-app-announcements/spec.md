@@ -16,15 +16,15 @@ As an authorized operator, I can prepare a new message without disturbing the cu
 
 **Why this priority**: Publishing a service update or promoting a volleyball camp should take the same steps.
 
-**Independent Test**: With a camp announcement live, prepare a second announcement, leave and return, preview it, then replace the camp announcement. Compare the published version with what a guest can open.
+**Independent Test**: With a camp announcement live, prepare a second announcement, leave and return, preview it, then replace the camp announcement. Verify in administration that the live announcement matches the preview and no saved draft remains.
 
 **Acceptance Scenarios**:
 
 1. **Given** a guest, a regular member, an unrelated administrator and an authorized operator, **When** each attempts to manage announcements, **Then** only the operator can access the draft, publishing controls and results. Revoking the permission removes that access.
 2. **Given** an active announcement, **When** an operator saves a draft and another authorized operator resumes it, **Then** the draft retains its content and the active announcement remains unchanged. Discarding the draft also leaves the publication intact.
 3. **Given** two images, **When** the operator changes their order and previews shared wording or separate wording for each image, **Then** each image has the intended text and optional title. The same link, label and sponsor attribution apply throughout. Without a custom label, the action reads “En savoir plus”.
-4. **Given** a prepared draft and an active announcement, **When** the operator cancels replacement, **Then** both remain unchanged. **When** the operator confirms replacement, **Then** the draft becomes the only active announcement immediately. The operator can verify its content, audience and optional end even after personally dismissing it.
-5. **Given** a text-only message without a link or end date, **When** the operator publishes it, **Then** readers see the message without an external action. It remains available until an operator sets an end, withdraws it or replaces it.
+4. **Given** a prepared draft and an active announcement, **When** the operator cancels replacement, **Then** both remain unchanged. **When** the operator confirms replacement, **Then** the draft becomes the only active announcement immediately. The operator can verify its content, audience and optional end independently of any draft.
+5. **Given** a text-only message without a link or end date, **When** the operator publishes it, **Then** the operator can verify that the live message has no external action or end date.
 6. **Given** missing required text, an invalid link or an end that has passed, **When** the operator tries to publish or correct an announcement, **Then** they can fix the input without losing the saved draft or changing the published content.
 
 ---
@@ -35,16 +35,16 @@ As someone checking a score, I can dismiss an announcement straight away and ret
 
 **Why this priority**: People need direct access to matches even when Blockout has news to share.
 
-**Independent Test**: Compare normal launches by a guest, a free member and a Pro member with direct match openings, foreground returns and voluntary visits.
+**Independent Test**: With a known announcement live, compare what a guest, a free member and a Pro member see with the published content. Exercise normal launches, direct match openings, foreground returns and voluntary visits.
 
 **Acceptance Scenarios**:
 
-1. **Given** an unseen active announcement and discovery completed or skipped on an earlier launch, **When** a member starts on Home or a guest continues to Search, **Then** the announcement opens over that destination. Immediate dismissal leaves the destination usable.
+1. **Given** an unseen active announcement and discovery completed or skipped on an earlier launch, **When** a member starts on Home or a guest continues to Search, **Then** the published content opens over that destination. An announcement without a link shows no external action. Immediate dismissal leaves the destination usable.
 2. **Given** a displayed announcement, **When** the person relaunches, signs in, switches accounts or signs out on that installation, **Then** the announcement remains available on request without another automatic opening.
 3. **Given** first discovery, sign-in, an access restriction or a match opened by link or notification, **When** the app starts, **Then** the intended journey proceeds without an announcement interrupting it, even later in that session. An unseen publication remains eligible at a later normal launch while active.
 4. **Given** an unseen announcement, **When** someone reads it voluntarily before the next normal launch, **Then** it no longer opens automatically on that installation.
 5. **Given** a sponsored announcement with several images, **When** a reader browses them, **Then** the sponsor and commercial nature remain clear. The reader can report the content without visiting the external site. Only choosing the common action opens that site. A failed opening allows retry or dismissal.
-6. **Given** an automatic opening for a free member, **When** the member visits nine eligible sporting pages, reopens the announcement voluntarily and visits a tenth page, **Then** only the tenth offers an advertising break. A Pro member following the same journey encounters none.
+6. **Given** an automatic opening for a free member, **When** the member visits nine eligible sporting pages, reopens the announcement voluntarily and visits a tenth page without restarting the app, **Then** only the tenth offers an interstitial opportunity. A Pro member following the same journey encounters none.
 7. **Given** no active announcement, unavailable content or an announcement arriving after navigation has begun, **When** a person uses the app, **Then** the app remains usable without interruption. If only an image fails, the text, sponsorship, action and dismissal remain usable.
 
 ---
@@ -59,7 +59,7 @@ As an operator, I can fix the registration link without showing the announcement
 
 **Acceptance Scenarios**:
 
-1. **Given** a live announcement and a separate draft, **When** the operator corrects the live link, **Then** the next consultation shows the correction. Previous viewers receive no repeat opening. The draft, original publication date and totals remain unchanged.
+1. **Given** a live announcement the operator has personally dismissed and a separate draft, **When** the operator corrects the live link, **Then** the operator can verify the correction in administration and the next public consultation shows the corrected link. Previous viewers receive no repeat opening. The draft, original publication date and totals remain unchanged.
 2. **Given** an optional end, **When** the operator changes or removes it, **Then** the previous end no longer stops publication. Withdrawal or reaching the current end removes the announcement from the next public consultation. The operator can verify the outcome and resume any saved draft.
 3. **Given** a replacement that ends, **When** someone checks again, **Then** neither publication returns. Publishing another announcement starts new totals and makes that announcement eligible for automatic display.
 4. **Given** a change whose outcome is unknown, **When** the operator checks the publication and the check fails, **Then** the operator sees that verification failed. A new check shows the current publication or its confirmed absence without repeating the change.
@@ -126,7 +126,7 @@ As an operator, I can find the camp announcement by its cover and report the res
 - **SC-002**: In Story 2, the first eligible launch shows the unseen announcement once. No account change or excluded journey causes another automatic opening. Dismissing it restores the original destination. Both content modes preserve the common action and sponsor attribution when supplied.
 - **SC-003**: In Story 3, a correction causes zero repeat automatic displays and preserves all three totals. No ended announcement is available at the next public consultation.
 - **SC-004**: In Story 4, the controlled sequence yields exactly one automatic display, one voluntary opening and two clicks. Both same-day summaries are retrievable on their publication date and neither is duplicated on later dates.
-- **SC-005**: After automatic display, an eligible free user encounters zero interstitial opportunities on the next nine eligible navigations and the first opportunity on the tenth. A voluntary opening adds no delay. Pro members encounter zero navigation interstitials.
+- **SC-005**: After automatic display, an eligible free user who continues without restarting the app encounters zero interstitial opportunities on the next nine eligible navigations and the first opportunity on the tenth. A voluntary opening leaves the interval unchanged. On a cold restart, the same announcement does not open automatically and no advertising interval carries over under [F11 FR-006](../004-advertising-privacy-legal/spec.md#advertising-actions-and-frequency). Pro members encounter zero navigation interstitials.
 
 ## Assumptions
 
