@@ -7,7 +7,7 @@ import { ApiError } from "@/shared/api/api-fetch";
 /** Selects the first real destination; explicit guest navigation opens Home directly. */
 export default function EntryRoute() {
   const router = useRouter();
-  const entryActive = useSegments().length === 0;
+  const [rootSegment] = useSegments();
   const session = useAccountSession();
   const connection = session.connection;
   const connectionFailed =
@@ -22,9 +22,9 @@ export default function EntryRoute() {
       : "/sign-in";
   // A protected route can hand off to this entry before it emits a focus event.
   useEffect(() => {
-    if (entryActive) {
+    if (!rootSegment) {
       router.replace(destination);
     }
-  }, [destination, entryActive, router]);
+  }, [destination, rootSegment, router]);
   return null;
 }
