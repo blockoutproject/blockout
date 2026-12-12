@@ -1,9 +1,10 @@
 package com.blockout.backend.notifications.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -13,7 +14,6 @@ import com.blockout.backend.following.application.ReadFollowEligibility;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import java.sql.Timestamp;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -43,19 +43,17 @@ class AnnouncementAudienceIntegrationTest extends ContributionScenario {
       when(clock.instant()).thenReturn(NOW.plusSeconds(90));
     }
     follow(FOLLOWER);
-    AtomicBoolean added = new AtomicBoolean();
+    follow(AUTHOR);
     TransactionTemplate independent = new TransactionTemplate(transactions);
     independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     doAnswer(
             invocation -> {
               Object selected = invocation.callRealMethod();
-              if (added.compareAndSet(false, true)) {
-                independent.executeWithoutResult(status -> follow(OTHER));
-              }
+              independent.executeWithoutResult(status -> follow(OTHER));
               return selected;
             })
         .when(eligibility)
-        .recipients(anySet());
+        .recipientsForMatch(any(), any(), any());
 
     // When
     switch (producer) {
@@ -66,10 +64,11 @@ class AnnouncementAudienceIntegrationTest extends ContributionScenario {
     }
 
     // Then
+    verify(eligibility).recipientsForMatch(any(), any(), any());
     assertThat(sql.queryForList("SELECT account_id FROM notification", UUID.class))
-        .containsExactly(FOLLOWER);
+        .containsExactlyInAnyOrder(FOLLOWER, AUTHOR);
     assertThat(sql.queryForList("SELECT account_id FROM pool_follow", UUID.class))
-        .containsExactlyInAnyOrder(FOLLOWER, OTHER);
+        .containsExactlyInAnyOrder(FOLLOWER, AUTHOR, OTHER);
     assertThat(count("match_announcement")).isEqualTo(1);
   }
 

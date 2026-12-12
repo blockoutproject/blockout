@@ -43,41 +43,39 @@ interface TeamFollowRepository extends JpaRepository<TeamFollowEntity, UUID> {
   void deleteByAccountIdAndTeamId(UUID accountId, UUID teamId);
 
   /**
-   * Projects both supported follow origins from one statement snapshot. Separate origin reads could
-   * manufacture an empty audience during a committed team/pool turnover.
+   * Selects each account once across overlapping team and pool follows.
    *
-   * @param teamIds exact selected team origins, possibly empty
-   * @param poolIds exact selected pool origins, possibly empty
-   * @return account union without loading relations, accounts or sporting resources
+   * @param homeTeamId current home team
+   * @param awayTeamId current away team
+   * @param poolId current match pool
+   * @return distinct follower account IDs
    */
   @Query(
       """
-      SELECT t.accountId
-      FROM TeamFollowEntity t WHERE t.teamId IN :teamIds
+      SELECT t.accountId FROM TeamFollowEntity t
+      WHERE t.teamId IN (:homeTeamId, :awayTeamId)
       UNION
-      SELECT p.accountId
-      FROM PoolFollowEntity p WHERE p.poolId IN :poolIds
+      SELECT p.accountId FROM PoolFollowEntity p
+      WHERE p.poolId = :poolId
       """)
-  Set<UUID> findRecipientAccounts(Set<UUID> teamIds, Set<UUID> poolIds);
+  Set<UUID> recipientsForMatch(UUID homeTeamId, UUID awayTeamId, UUID poolId);
 
   /**
    * Checks either origin type without loading relations or materializing the audience.
    *
-   * @param accountId original selected account
+   * @param accountIds original owners in this batch
    * @param homeTeamId admitted current home team
    * @param awayTeamId admitted current away team
    * @param poolId admitted current pool
-   * @return whether the selected account follows either team or the pool
+   * @return selected accounts following either team or the pool
    */
   @Query(
       """
-      SELECT EXISTS (
-        SELECT 1 FROM TeamFollowEntity t
-        WHERE t.accountId = :accountId AND t.teamId IN (:homeTeamId, :awayTeamId)
-      ) OR EXISTS (
-        SELECT 1 FROM PoolFollowEntity p
-        WHERE p.accountId = :accountId AND p.poolId = :poolId
-      )
+      SELECT t.accountId FROM TeamFollowEntity t
+      WHERE t.accountId IN :accountIds AND t.teamId IN (:homeTeamId, :awayTeamId)
+      UNION
+      SELECT p.accountId FROM PoolFollowEntity p
+      WHERE p.accountId IN :accountIds AND p.poolId = :poolId
       """)
-  boolean followsMatch(UUID accountId, UUID homeTeamId, UUID awayTeamId, UUID poolId);
+  Set<UUID> followersOfMatch(Set<UUID> accountIds, UUID homeTeamId, UUID awayTeamId, UUID poolId);
 }

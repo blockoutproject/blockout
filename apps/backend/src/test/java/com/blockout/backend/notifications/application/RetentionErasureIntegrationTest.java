@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.blockout.backend.accounts.application.AccountStore;
@@ -97,6 +98,25 @@ class RetentionErasureIntegrationTest {
   void owners() throws Exception {
     reset(database, sql);
     when(clock.instant()).thenReturn(NOW);
+  }
+
+  @Test
+  @DisplayName("Both the first and repeated PATCH return the same retained read entry")
+  void acknowledgesRepeatedPatch() throws Exception {
+    // Given
+    UUID id = entry(sql, 1, ACCOUNT, NOW);
+
+    // When / Then
+    for (int attempt = 0; attempt < 2; attempt++) {
+      mvc.perform(
+              patch(COLLECTION + "/" + id)
+                  .with(principal())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"read\":true}"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.id").value(id.toString()))
+          .andExpect(jsonPath("$.read").value(true));
+    }
   }
 
   @ParameterizedTest

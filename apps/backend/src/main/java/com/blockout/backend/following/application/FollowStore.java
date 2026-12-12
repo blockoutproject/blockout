@@ -36,23 +36,23 @@ public interface FollowStore {
   void remove(FollowContext context);
 
   /**
-   * Reads the confirmed account union for supplied sporting origins from one statement snapshot,
-   * without display-season filtering. Split origin reads must not invent an empty audience during a
-   * committed team/pool turnover.
+   * Reads both follow types in one statement so a concurrent change cannot split the audience.
    *
-   * @param targets the actual consumer's team/pool origins, possibly empty
-   * @return immutable selected account identities, without captured follow identities
+   * @param homeTeamId current home team
+   * @param awayTeamId current away team
+   * @param poolId current match pool
+   * @return immutable set of distinct account IDs
    */
-  Set<UUID> recipients(Set<FollowContext.Target> targets);
+  Set<UUID> recipientsForMatch(UUID homeTeamId, UUID awayTeamId, UUID poolId);
 
   /**
-   * Checks both follow relation types in one read for an already selected account.
+   * Checks both follow types in one read limited to selected accounts.
    *
-   * @param accountId original selected account
+   * @param accountIds original owners in this batch
    * @param homeTeamId admitted current home team
    * @param awayTeamId admitted current away team
    * @param poolId admitted current pool
-   * @return whether a current relation to any of these origins exists
+   * @return selected owners with a current relation to any of these origins
    */
-  boolean followsMatch(UUID accountId, UUID homeTeamId, UUID awayTeamId, UUID poolId);
+  Set<UUID> followersOfMatch(Set<UUID> accountIds, UUID homeTeamId, UUID awayTeamId, UUID poolId);
 }

@@ -56,7 +56,6 @@ public class ProcessDueLinkAnnouncements {
   public static class ProcessDueMatch {
     private final MatchContributionAccess sporting;
     private final ProcessLinkAnnouncement announcements;
-    private final AfterCommitAnnouncements handoff;
     private final Clock clock;
 
     /**
@@ -66,9 +65,7 @@ public class ProcessDueLinkAnnouncements {
      */
     @Transactional
     public void process(UUID matchId) {
-      handoff.submit(
-          announcements.processDueMatch(
-              sporting.lockForLinkAnnouncement(matchId), clock.instant()));
+      announcements.processDueMatch(sporting.lockForLinkAnnouncement(matchId), clock.instant());
     }
   }
 }

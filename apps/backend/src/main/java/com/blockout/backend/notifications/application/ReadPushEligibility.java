@@ -5,75 +5,103 @@ import static org.springframework.util.StringUtils.hasText;
 import com.blockout.backend.following.application.ReadFollowEligibility;
 import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.application.PushProvider.Message;
-import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
+import com.blockout.backend.notifications.application.PushSubscriptionStore.Destination;
 import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.notifications.domain.NotificationMessage;
 import com.blockout.backend.sporting.application.ConsultationViews.MatchSummary;
 import com.blockout.backend.sporting.application.ConsultationViews.Result;
 import com.blockout.backend.sporting.application.MatchDescription;
-import java.util.Optional;
+import com.blockout.backend.sporting.application.ReadSportingResources;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Prepares one message for the original family using currently authorized match facts. */
+/** Prepares the original destinations of one announcement in a single consistent snapshot. */
 @Service
 @RequiredArgsConstructor
 public class ReadPushEligibility {
-  private final ReadInbox inbox;
+  static final int BATCH_SIZE = 100;
+
+  private final ReadSportingResources sporting;
+  private final Clock clock;
   private final ReadFollowEligibility follows;
   private final PushSubscriptionStore subscriptions;
 
   /**
-   * Rechecks the original owner, entry, age, visibility, destination and current qualifying follow
-   * in one short snapshot before composing the message for handoff.
+   * Checks retained entries, exact device bindings and current follows before sharing match text.
    *
-   * @param created newly committed personal allocation
-   * @param target trigger-time association identity/revision/address
-   * @return current message or a fixed reason for skipping this attempt
+   * @param event original match and family
+   * @param destinations up to 100 captured destinations
+   * @return one result per destination in input order
    */
   @Transactional(
       readOnly = true,
       propagation = Propagation.REQUIRES_NEW,
       isolation = Isolation.REPEATABLE_READ)
-  public Preparation current(Entry created, Target target) {
-    if (!subscriptions.current(created.accountId(), target)) {
-      return Preparation.skip(created, "ineligible");
+  public List<Preparation> current(Notice event, List<Destination> destinations) {
+    if (destinations.isEmpty()) {
+      return List.of();
     }
-    Optional<MatchSummary> available =
-        inbox.availableMatch(new NotificationContext(created.accountId()), created.id());
-    if (available.isEmpty()) {
-      return Preparation.skip(created, "ineligible");
+    if (destinations.size() > BATCH_SIZE) {
+      throw new IllegalArgumentException("Too many destinations for one batch");
     }
-    MatchSummary match = available.orElseThrow();
-    if (!match.id().equals(created.matchId())
-        || !follows.followsMatch(
-            created.accountId(), match.home().id(), match.away().id(), match.pool().pool().id())) {
-      return Preparation.skip(created, "ineligible");
+    Instant now = clock.instant();
+    Set<Destination> current =
+        subscriptions.current(destinations, event.matchId(), event.family(), now);
+    Set<UUID> owners =
+        destinations.stream()
+            .filter(current::contains)
+            .map(Destination::accountId)
+            .collect(Collectors.toSet());
+    Preparation ineligible = Preparation.skip(event, "ineligible");
+    if (owners.isEmpty()) {
+      return Collections.nCopies(destinations.size(), ineligible);
     }
+    MatchSummary match = sporting.matchSummaries(Set.of(event.matchId()), now).get(event.matchId());
+    if (match == null) {
+      return Collections.nCopies(destinations.size(), ineligible);
+    }
+    Set<UUID> following =
+        follows.followersOfMatch(
+            owners, match.home().id(), match.away().id(), match.pool().pool().id());
+    Predicate<Destination> eligible = d -> current.contains(d) && following.contains(d.accountId());
+
     String home = match.home().name();
     String away = match.away().name();
-    if (!hasText(home) || !hasText(away)) {
-      return Preparation.skip(created, "missing_team_name");
+    String score = event.family().announcesResult() ? officialScore(match.result()) : null;
+    boolean missingName = !hasText(home) || !hasText(away);
+    if (missingName || (event.family().announcesResult() && score == null)) {
+      String reason = missingName ? "missing_team_name" : "missing_official_score";
+      Preparation missing = Preparation.skip(event, reason);
+      return destinations.stream().map(d -> eligible.test(d) ? missing : ineligible).toList();
     }
-    String score = null;
-    if (created.family().announcesResult()) {
-      score = officialScore(match.result());
-      if (score == null) {
-        return Preparation.skip(created, "missing_official_score");
-      }
-    }
+
     MatchDescription description = new MatchDescription(home.strip(), away.strip(), score);
+    Notice notice = new Notice(match.id(), event.family(), description);
     NotificationMessage text =
         NotificationMessage.render(
-            created.family(), description.homeTeam() + " - " + description.awayTeam(), score);
-    return new Preparation(
-        new Notice(match.id(), created.family(), description),
-        new Message(target, created.accountId(), created.id(), match.id(), text),
-        null);
+            event.family(), description.homeTeam() + " - " + description.awayTeam(), score);
+    return destinations.stream()
+        .map(
+            d -> {
+              if (!eligible.test(d)) {
+                return ineligible;
+              }
+              Message message =
+                  new Message(d.target(), d.accountId(), d.entryId(), match.id(), text);
+              return new Preparation(notice, message, null);
+            })
+        .toList();
   }
 
   private static String officialScore(Result result) {
@@ -92,8 +120,8 @@ public class ReadPushEligibility {
 
   /** A skipped attempt has no message and carries only a bounded reason. */
   public record Preparation(Notice notice, Message message, String reason) {
-    static Preparation skip(Entry entry, String reason) {
-      return new Preparation(Notice.of(entry), null, reason);
+    static Preparation skip(Notice event, String reason) {
+      return new Preparation(event, null, reason);
     }
   }
 }

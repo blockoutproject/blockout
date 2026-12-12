@@ -33,18 +33,6 @@ interface PushSubscriptionRepository extends JpaRepository<PushSubscriptionEntit
   record AccountTarget(UUID accountId, Target target) {}
 
   /**
-   * Rechecks all private target values and ownership just before handoff.
-   *
-   * @param accountId original account
-   * @param id captured row identity
-   * @param revision captured JPA revision
-   * @param address captured private address
-   * @return whether this exact association still exists
-   */
-  boolean existsByAccountIdAndIdAndRevisionAndExpoPushToken(
-      UUID accountId, UUID id, long revision, String address);
-
-  /**
    * Reads the complete affected-owner set in one statement without hydrating private managed state.
    *
    * @param id addressed connection

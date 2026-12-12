@@ -27,18 +27,13 @@ SQL parameter per recipient.
 Registrations committed after that read cannot receive this work through the captured context. A
 deployment with push disabled publishes the allocations with no destinations and skips the read.
 
-The `DeliverPush` consumer handles the immutable event through Spring’s
-`@TransactionalEventListener(AFTER_COMMIT)` with highest precedence and its safe handoff failure
-boundary. It returns immediately when the captured destination map is empty. No wrapper event or
-republication stage is needed. Java 25 `Gatherers.windowFixed` owns
-ordered send/projection batching. `ReadPushEligibility` uses `ReadInbox.availableMatch` to select the
-current owner, age and viewability before reading the F03 match summary and one account-scoped F06
-existence check in a new repeatable-read transaction per captured device. A follow change committed
-between device checks affects the next device even when they share an account. Destination row
-identity, revision and address protect the exact association. An unavailable entry returns an empty
-selection. Push preparation uses the family captured at allocation. The inbox alone reads F08
-availability for its current card text.
-No owner repository/entity is imported across feature boundaries.
+Spring’s `@TransactionalEventListener(AFTER_COMMIT)` runs `DeliverPush` at highest precedence.
+A failed handoff leaves the commit intact. Java 25 `Gatherers.windowFixed` preserves capture order.
+Each event has one match and family, so all destinations can share the same match facts and text.
+The join returns at most one row per captured device because an owner has at most one entry
+for that match and family. Retention uses the stored creation time because PostgreSQL may round
+the allocation instant. Repeatable read keeps eligibility consistent across queries while allowing
+the next batch to see changes.
 
 The [SDK listed by Expo](https://docs.expo.dev/push-notifications/sending-notifications/#send-push-notifications-using-a-server)
 is [published on Maven Central](https://github.com/hlspablo/expo-server-sdk-java#installation). Version 3.1.6
@@ -118,11 +113,12 @@ keyset operations; both persisted sort values remain in the scalar projection. S
 `Notifications`/`PushSubscriptions` generator tags let each owning controller implement only its
 actual operations, without changing wire routes, operation IDs or shapes or adding placeholders.
 
-Read commands reuse the existing season → division → match → account locks before reselecting
-current owner/age/visibility. After the conditional update confirms success, the response reuses
-that authorized projection with read=true; rehydrating the same sporting/link facts adds no
-freshness guarantee under these locks. Already-read entries return unchanged; the update never
-merges or inserts. Cursor validation uses the JDK Base64/Instant/UUID parsers with a small input-size bound. There is no canonical re-encoding or duplicate timestamp/UUID grammar; native supported spellings are accepted, while emitted positions remain valid. Qualify actual scheduled purge, F05 erasure and restoration through [T052 and T051](tasks.md).
+The shared season lock stabilizes classification but permits calendar and catalogue writes.
+Locking the pool before the match follows calendar completion order and avoids deadlock.
+The division lock already excludes individual match observations. After a successful update,
+reuse the authorized projection with `read=true` to avoid loading sporting and link data twice.
+
+Cursor validation uses the JDK Base64/Instant/UUID parsers with a small input-size bound. There is no canonical re-encoding or duplicate timestamp/UUID grammar; native supported spellings are accepted, while emitted positions remain valid. Qualify actual scheduled purge, F05 erasure and restoration through [T052 and T051](tasks.md).
 
 ### Ordinary mobile read state
 

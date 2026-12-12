@@ -35,6 +35,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -98,6 +99,73 @@ class MarkNotificationReadIntegrationTest {
         .isFalse();
   }
 
+  @ParameterizedTest(name = "same match = {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Two accounts can mark entries in the same pool independently")
+  void overlapsMarksInOnePool(boolean sameMatch) {
+    // Given
+    UUID first = entry(sql, 1, ACCOUNT, NOW);
+    UUID second = entry(sql, 2, OTHER, NOW);
+    if (sameMatch) {
+      sql.update("UPDATE notification SET match_id=? WHERE id=?", first, second);
+    }
+    TransactionTemplate independent = new TransactionTemplate(transactions);
+    independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+    // When
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            outer -> {
+              marks.mark(new NotificationContext(ACCOUNT), first);
+              independent.executeWithoutResult(
+                  inner -> {
+                    sql.execute("SET LOCAL lock_timeout = '2s'");
+                    marks.mark(new NotificationContext(OTHER), second);
+                  });
+              outer.setRollbackOnly();
+            });
+
+    // Then
+    assertThat(reads.member(new NotificationContext(ACCOUNT), first).read()).isFalse();
+    assertThat(reads.member(new NotificationContext(OTHER), second).read()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"division", "match", "catalogue", "calendar"})
+  @DisplayName("A waiting mark rechecks visibility after a concurrent restriction commits")
+  void refusesConcurrentRestriction(String restriction) throws Exception {
+    // Given
+    UUID id = entry(sql, 1, ACCOUNT, NOW);
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      Future<InboxViews.Entry> waiting =
+          transaction.execute(
+              status -> {
+                switch (restriction) {
+                  case "division" -> sql.update("UPDATE sporting_division SET active = FALSE");
+                  case "match" -> sql.update("UPDATE sporting_match SET present = FALSE");
+                  case "catalogue" ->
+                      sql.update("UPDATE sporting_pool SET catalog_eligible = FALSE");
+                  case "calendar" -> sql.update("UPDATE sporting_pool SET calendar_empty = TRUE");
+                  default -> throw new IllegalArgumentException(restriction);
+                }
+                Future<InboxViews.Entry> mark = waitingMark(worker, id);
+                if (restriction.equals("calendar")) {
+                  // Calendar completion flushes the pool before withdrawing its matches.
+                  sql.update("UPDATE sporting_match SET present = FALSE");
+                }
+                return mark;
+              });
+
+      // When / Then
+      assertThatThrownBy(() -> waiting.get(15, TimeUnit.SECONDS))
+          .hasCauseInstanceOf(NotificationNotFoundException.class);
+      assertThat(
+              sql.queryForObject("SELECT is_read FROM notification WHERE id=?", Boolean.class, id))
+          .isFalse();
+    }
+  }
+
   @Test
   @DisplayName("Concurrent repeated read intents retain true without moving the entry")
   void serializesMarks() throws Exception {
@@ -105,23 +173,12 @@ class MarkNotificationReadIntegrationTest {
     UUID id = entry(sql, 1, ACCOUNT, NOW.minusSeconds(60));
     NotificationContext owner = new NotificationContext(ACCOUNT);
     TransactionTemplate transaction = new TransactionTemplate(transactions);
-    CompletableFuture<Integer> waitingPid = new CompletableFuture<>();
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
       Future<InboxViews.Entry> repeated =
           transaction.execute(
               status -> {
                 marks.mark(owner, id);
-                Future<InboxViews.Entry> waiting =
-                    worker.submit(
-                        () ->
-                            transaction.execute(
-                                inner -> {
-                                  waitingPid.complete(
-                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                                  return marks.mark(owner, id);
-                                }));
-                PostgresTestDatabase.awaitBlocked(sql, waitingPid);
-                return waiting;
+                return waitingMark(worker, id);
               });
 
       // When
@@ -141,22 +198,12 @@ class MarkNotificationReadIntegrationTest {
     // Given
     UUID id = entry(sql, 1, ACCOUNT, NOW);
     TransactionTemplate transaction = new TransactionTemplate(transactions);
-    CompletableFuture<Integer> waitingPid = new CompletableFuture<>();
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
       Future<?> waiting =
           transaction.execute(
               status -> {
                 accounts.lock(ACCOUNT);
-                Future<?> mark =
-                    worker.submit(
-                        () ->
-                            transaction.executeWithoutResult(
-                                inner -> {
-                                  waitingPid.complete(
-                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                                  marks.mark(new NotificationContext(ACCOUNT), id);
-                                }));
-                PostgresTestDatabase.awaitBlocked(sql, waitingPid);
+                Future<?> mark = waitingMark(worker, id);
                 if (removed.equals("account")) {
                   sql.update("DELETE FROM account WHERE id=?", ACCOUNT);
                 } else {
@@ -182,6 +229,23 @@ class MarkNotificationReadIntegrationTest {
         assertThat(reads.page(new NotificationContext(ACCOUNT), null).entries()).isEmpty();
       }
     }
+  }
+
+  /** Starts a second transaction and verifies that PostgreSQL is waiting on the first. */
+  private Future<InboxViews.Entry> waitingMark(ExecutorService worker, UUID id) {
+    CompletableFuture<Integer> waitingPid = new CompletableFuture<>();
+    Future<InboxViews.Entry> mark =
+        worker.submit(
+            () ->
+                new TransactionTemplate(transactions)
+                    .execute(
+                        status -> {
+                          waitingPid.complete(
+                              sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                          return marks.mark(new NotificationContext(ACCOUNT), id);
+                        }));
+    PostgresTestDatabase.awaitBlocked(sql, waitingPid);
+    return mark;
   }
 
   @Test
