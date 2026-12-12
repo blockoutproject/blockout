@@ -256,31 +256,28 @@ it("displays one unread card without summary requests or marking on display", as
   );
 });
 
-it.each([false, true])(
-  "opens Match and only acknowledges an unread card (read=%s)",
-  async (read) => {
-    // Given
-    rows = [{ ...row, read }];
-    await showInbox();
-    const link = await screen.findByRole("link", {
-      name: read ? /- lue$/ : /non lue$/,
-    });
-    const invalidate = jest.spyOn(privateClient, "invalidateQueries");
+it("opens Match again without repeating a confirmed read", async () => {
+  // Given
+  await showInbox();
+  const user = userEvent.setup();
+  const unread = await screen.findByRole("link", { name: /non lue$/ });
+  const invalidate = jest.spyOn(privateClient, "invalidateQueries");
 
-    // When
-    await userEvent.press(link);
+  // When
+  await user.press(unread);
+  await user.press(await screen.findByRole("link", { name: /- lue$/ }));
 
-    // Then
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: "/matches/[matchId]",
-      params: { matchId: row.match.id },
-    });
-    expect(
-      mockFetch.mock.calls.filter(([, init]) => init.method === "PATCH"),
-    ).toHaveLength(read ? 0 : 1);
-    expect(invalidate).toHaveBeenCalledTimes(read ? 0 : 1);
-  },
-);
+  // Then
+  const match = {
+    pathname: "/matches/[matchId]",
+    params: { matchId: row.match.id },
+  };
+  expect(mockPush.mock.calls).toEqual([[match], [match]]);
+  expect(
+    mockFetch.mock.calls.filter(([, init]) => init.method === "PATCH"),
+  ).toHaveLength(1);
+  expect(invalidate).toHaveBeenCalledTimes(1);
+});
 
 it("opens support from the notifications root without marking entries", async () => {
   // Given

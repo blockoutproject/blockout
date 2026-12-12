@@ -99,12 +99,16 @@ class MarkNotificationReadIntegrationTest {
         .isFalse();
   }
 
-  @Test
-  @DisplayName("Another account can mark a different match in the same pool before commit")
-  void overlapsMarksInOnePool() {
+  @ParameterizedTest(name = "same match = {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Two accounts can mark entries in the same pool independently")
+  void overlapsMarksInOnePool(boolean sameMatch) {
     // Given
     UUID first = entry(sql, 1, ACCOUNT, NOW);
     UUID second = entry(sql, 2, OTHER, NOW);
+    if (sameMatch) {
+      sql.update("UPDATE notification SET match_id=? WHERE id=?", first, second);
+    }
     TransactionTemplate independent = new TransactionTemplate(transactions);
     independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 

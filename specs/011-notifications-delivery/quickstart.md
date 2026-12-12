@@ -9,7 +9,7 @@ Use controlled provider responses in local tests. On a compatible native client,
 ## Essential scenarios
 
 - Verify that one eligible match event produces one entry for a follower with overlapping follows. Include an ineligible event and a follower who joins after selection.
-- Open an unread card and expect one PATCH. Reopen the confirmed read card and expect Match navigation without a PATCH or mutation-driven invalidation. Check navigation after a failed acknowledgement and system taps with and without a matching account.
+- Open an unread card, then reopen it once confirmed read. Expect two Match navigations, one PATCH and one inbox invalidation. Check navigation after a failed acknowledgement and system taps with and without a matching account.
 - Change accounts with an inbox request in flight and verify that the previous account's entries never appear under the new account.
 
 ## Sporting copy
@@ -22,7 +22,7 @@ Observe all four families in the Notifications tab and the collapsed and expande
 
 ## Inbox traversal qualification
 
-On PostgreSQL, hold one read transaction open while another account marks a different match in the same pool. The second mark must commit independently. Race a mark with loss of visibility, purge and erasure. Verify refusal after removal, and HTTP 200 with unchanged identity and read state on a valid repeated PATCH.
+On PostgreSQL, keep one mark uncommitted. A second account must be able to commit its own mark for the same match or another in that pool. Check that repeated PATCH requests return 200 while authorized and that a waiting mark respects concurrent loss of visibility, purge and erasure.
 
 Page through entries with equal timestamps and retry a failed continuation. Verify that accepted entries and scroll position survive and that Retry loads only the failed page.
 
