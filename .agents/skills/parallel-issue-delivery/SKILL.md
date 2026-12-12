@@ -53,15 +53,15 @@ Recheck affected behavior after corrections, then run the second round with two 
 
 ## Verify and deliver
 
-Apply the contribution guide, CI, branch protections and an installed delivery skill where applicable. Use signed commits, short conventional topics such as `perf/reduce-reads` and self-contained PR titles such as `perf: reduce repeated reads`. Link each issue in its PR. Keep drafts for work in progress or where required or requested. Attach each PR to its task when available.
+Apply the contribution guide, CI, branch protections and an installed delivery skill where applicable. Prefer short conventional topics such as `perf/reduce-reads` and self-contained PR titles such as `perf: reduce repeated reads`. Treat naming and ordinary commit signing as recommendations unless required locally. For `release/X.Y` targets, require signed commits and strict verification. Link each issue in its PR. Keep drafts for work in progress or where required or requested. Attach each PR to its task when available.
 
 Open with the problem and outcome in plain language. Record actual checks, review coverage, unresolved risks and evidence limits in the existing PR. Keep public evidence synthetic or non-sensitive. Verify each affected boundary on the final tree, including real devices or providers for claims that depend on them. Distinguish failures, skips and unavailable checks. Mocks, exports, startup and synthetic launches alone cannot establish design approval, real device behavior or provider delivery.
 
 Integrate only PRs explicitly authorized for merge by a human, one at a time in dependency order. Use the following sequence for each PR.
 
-1. Fetch the actual base again, including earlier merges. Reassess shared contracts, behavior and conflicts even if Git reports a clean merge. When an owned topic needs updating, merge the base into it with a signed commit and push normally. Avoid automatic rebases and force-pushes.
-2. Repeat affected review and verification on the resulting revision. Wait for current required checks (including strict `verify` where configured), signatures, required approvals and resolved conversations. Never reuse a previous revision's green checks.
-3. Reconfirm base and reviewed head, use a merge commit and verify the remote result and push CI on the merged SHA. Reassess remaining tasks if integration fails. Preserve active worktrees and unrelated branches. Report issue state and evidence per PR.
+1. Fetch the actual base again, including earlier merges. Reassess shared contracts, behavior and conflicts even if Git reports a clean merge. With non-strict checks, leave an unchanged, verified topic alone when only unrelated work landed. If the target requires an update or a conflict or concrete integration risk arises, merge the base into the owned topic, sign where required and push normally. Avoid automatic rebases and force-pushes.
+2. Repeat affected review and verification on changed PRs. Require green checks for the current PR head (including `verify` where configured), applicable signatures, required approvals and resolved conversations.
+3. Reconfirm base and reviewed head, use a merge commit and track push CI for each merged SHA. Independent PRs can proceed while push CI runs where the project allows it. Reassess remaining tasks if integration fails. Preserve active worktrees and unrelated branches. Report issue state and evidence per PR.
 
 Batch approval alone grants no permission to merge, start subsequent issues, promote, deploy or operate providers.
 
