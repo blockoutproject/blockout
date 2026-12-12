@@ -100,13 +100,13 @@ public final class FfvbSourceDiscovery {
               links.stream()
                   .filter(link -> !link.target().getPath().endsWith("vbspo_calendrier.php"))
                   .toList();
-          if (!organizers.isEmpty() && seasons.size() == 1) {
+          if (!organizers.isEmpty() && seasons.size() == 1 && parser.seasonal(page)) {
             for (String organizer : organizers) {
               try {
-                SportingObservation.Catalog catalog =
+                FfvbDiscovery.PageCatalog catalog =
                     parser.parse(page, seasons.getFirst(), organizer);
                 complete &= catalog.complete();
-                if (catalog.complete()) {
+                if (catalog.complete() || !catalog.pools().isEmpty()) {
                   boolean accepted =
                       propose.test(
                           new Source(
@@ -227,15 +227,10 @@ public final class FfvbSourceDiscovery {
         consume.accept(read);
         Document page = read.document();
         try {
-          SportingObservation.Catalog found = parser.parse(page, season, organizer);
-          boolean seasonal = parser.seasonal(page);
-          recognized |= seasonal;
+          FfvbDiscovery.PageCatalog found = parser.parse(page, season, organizer);
+          recognized |= parser.seasonal(page);
           if (!found.complete() && firstFailure == null) {
-            firstFailure =
-                new FfvbAcquisitionException(
-                    seasonal
-                        ? "Unqualified FFVB catalog entries"
-                        : "FFVB shared round has no published group references");
+            firstFailure = new FfvbAcquisitionException(found.reason());
           }
           pools.addAll(found.pools());
           pending.addAll(parser.roundLinks(page, season, organizer));
