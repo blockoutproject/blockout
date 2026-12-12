@@ -703,12 +703,13 @@ class CollectionAdmissionIntegrationTest {
       blocker.rollback();
     }
 
-    assertThat(
-            store.result(
-                CONTROL, pool, CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION))
-        .isEmpty();
+    CollectionStageEnum calendar = CollectionStageEnum.CALENDAR;
+    CollectionPhaseEnum acquisition = CollectionPhaseEnum.ACQUISITION;
+    assertThat(store.result(CONTROL, pool, calendar, acquisition)).isEmpty();
     postPrimaryAcquisition(pool, 3, observedAt, CollectionOutcomeEnum.SUCCESS)
         .andExpect(status().isOk());
+    assertThat(store.result(CONTROL, pool, calendar, acquisition))
+        .hasValueSatisfying(saved -> assertThat(saved.readOrdinal()).isEqualTo(3));
   }
 
   private ResultActions postPrimaryAcquisition(
