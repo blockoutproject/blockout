@@ -741,8 +741,44 @@ class CollectionAdmissionIntegrationTest {
   }
 
   @Test
-  @DisplayName("An open catalogue blocks its binding while an independent publication progresses")
-  void admitsIndependentFfvbPublicationDuringDiscovery() throws Exception {
+  @DisplayName("Competition admission shares a pool page across organizers and keeps each binding")
+  void sharesPoolPageAcrossOrganizers() {
+    UUID first = classifiedPool();
+    UUID other = classifiedPool("OTHER", "P1", "https://www.ffvb.org/other/pool");
+    UUID oneSource = UUID.randomUUID();
+    UUID bothSources = UUID.randomUUID();
+    // Compare two replacements so each admission also discards a previous cycle.
+    admitFfvb(CYCLE);
+    results.complete(CYCLE, NOW);
+    Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+    boolean enabled = statistics.isStatisticsEnabled();
+    statistics.setStatisticsEnabled(true);
+    try {
+      long before = statistics.getPrepareStatementCount();
+      admitFfvb(oneSource);
+      long statements = statistics.getPrepareStatementCount() - before;
+
+      UUID otherSource = addOtherFfvbSource();
+      assertThat(targets(oneSource))
+          .extracting(CollectionState.Target::scopeId)
+          .containsExactlyInAnyOrder(SOURCE, first);
+      results.complete(oneSource, NOW);
+      Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+
+      before = statistics.getPrepareStatementCount();
+      admitFfvb(bothSources);
+      assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(statements);
+      assertThat(targets(bothSources))
+          .extracting(CollectionState.Target::scopeId, CollectionState.Target::sourceBindingId)
+          .containsExactlyInAnyOrder(
+              tuple(SOURCE, SOURCE), tuple(otherSource, otherSource),
+              tuple(first, SOURCE), tuple(other, otherSource));
+    } finally {
+      statistics.setStatisticsEnabled(enabled);
+    }
+  }
+
+  private UUID addOtherFfvbSource() {
     UUID otherSource = UUID.randomUUID();
     sql.update(
         """
@@ -751,6 +787,56 @@ class CollectionAdmissionIntegrationTest {
         """,
         otherSource,
         season);
+    return otherSource;
+  }
+
+  @Test
+  @DisplayName("The primary can record a waiting result when follow-up admission commits")
+  void serializesResultWithFollowUp() throws Exception {
+    MixedFfvb mixed = mixedFfvb();
+    UUID fast = UUID.randomUUID();
+    CompletableFuture<Integer> resultPid = new CompletableFuture<>();
+    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    Runnable submitResult =
+        () ->
+            transaction.executeWithoutResult(
+                status -> {
+                  resultPid.complete(sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                  assertThat(
+                          sql.queryForObject(
+                              "SELECT COUNT(*) FROM collection_target WHERE cycle_id = ?",
+                              Long.class,
+                              fast))
+                      .isZero();
+                  recordObserved(
+                      CYCLE,
+                      mixed.routine(),
+                      CollectionStageEnum.CALENDAR,
+                      3,
+                      NOW.plusSeconds(301));
+                });
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      Future<?> result =
+          transaction.execute(
+              status -> {
+                assertThat(admitFfvb(fast).created()).isTrue();
+                Future<?> waiting = worker.submit(submitResult);
+                PostgresTestDatabase.awaitBlocked(sql, resultPid);
+                return waiting;
+              });
+      result.get(10, TimeUnit.SECONDS);
+    }
+    assertThat(targets(fast))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(mixed.fast(), mixed.fastSibling());
+    assertThat(results.complete(CYCLE, NOW.plusSeconds(302)).state())
+        .isEqualTo(CollectionCycleStateEnum.COMPLETED);
+  }
+
+  @Test
+  @DisplayName("An open catalogue blocks its binding while an independent publication progresses")
+  void admitsIndependentFfvbPublicationDuringDiscovery() throws Exception {
+    UUID otherSource = addOtherFfvbSource();
     createSyntheticDivision();
     String sharedUrl = "https://www.ffvb.org/synthetic/shared?calend=COMPLET";
     String alternateSharedUrl = sharedUrl.replace("COMPLET", "RECENT");
@@ -808,7 +894,7 @@ class CollectionAdmissionIntegrationTest {
         .acquisitionPools(
             Mockito.any(),
             Mockito.any(),
-            Mockito.eq("ABCCS"),
+            Mockito.argThat(organizers -> organizers.contains("ABCCS")),
             Mockito.anyBoolean(),
             Mockito.any(),
             Mockito.any(),
@@ -2563,10 +2649,10 @@ class CollectionAdmissionIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  @DisplayName("Concurrent division activity changes preserve every already eligible pool")
+  @DisplayName("Division changes preserve pool identities and bindings across organizer pages")
   void preservesPoolsAcrossDivisionActivity(boolean activate) {
     // Given
-    UUID pack = UUID.fromString("00000000-0000-4000-8000-000000000177");
+    addOtherFfvbSource();
     UUID changingDivision = UUID.fromString("00000000-0000-4000-8000-000000000176");
     sql.update(
         "INSERT INTO sporting_division(id, name, active, color) VALUES (?, 'Synthetic division', TRUE, '#112233')",
@@ -2576,21 +2662,36 @@ class CollectionAdmissionIntegrationTest {
         changingDivision,
         !activate);
     sql.update(
-        "INSERT INTO sporting_pack(id, season_id, provider, organizer_reference, reference) VALUES (?, ?, 'FFVB', 'ABCCS', 'PACK')",
-        pack,
-        season);
+        """
+        INSERT INTO sporting_pack(id, season_id, provider, organizer_reference, reference)
+        SELECT gen_random_uuid(), season_id, provider, organizer_reference, 'PACK'
+        FROM collection_source_binding
+        """);
+    // Interleave both organizers across the 200-pool boundary.
     sql.update(
-        "INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference, competition_reference, reference, source_name, setting_division_id, setting_format, setting_gender, calendar_url) SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ?, ?, 'FFVB', 'ABCCS', 'N2', n::text, 'Synthetic pool', ?, '_6X6', 'MALE', 'https://www.ffvb.org/calendar' FROM generate_series(1000, 1200) n",
-        season,
-        pack,
+        """
+        INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference,
+          competition_reference, reference, source_name, setting_division_id, setting_format,
+          setting_gender, calendar_url)
+        SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
+          season_id, id, provider, organizer_reference, 'N2', n::text, 'Synthetic pool',
+          ?, '_6X6', 'MALE', 'https://www.ffvb.org/calendar'
+        FROM generate_series(1000, 1200) n
+        JOIN sporting_pack ON organizer_reference = CASE WHEN n % 2 = 0 THEN 'ABCCS' ELSE 'OTHER' END
+        """,
         DIVISION);
     sql.update(
         "INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference, competition_reference, reference, source_name, setting_division_id, setting_format, setting_gender, calendar_url) SELECT '00000000-0000-4000-8000-000000000999', season_id, pack_id, provider, organizer_reference, competition_reference, '999', 'Changing pool', ?, setting_format, setting_gender, calendar_url FROM sporting_pool WHERE id = '00000000-0000-4000-8000-000000001000'",
         changingDivision);
-    List<UUID> initialPools =
+    var initialPools =
         sql.queryForList(
-            "SELECT p.id FROM sporting_pool p JOIN sporting_division d ON d.id = p.setting_division_id WHERE d.active ORDER BY p.id",
-            UUID.class);
+            """
+            SELECT p.id AS scope_id, s.id AS source_binding_id
+            FROM sporting_pool p
+            JOIN collection_source_binding s USING (season_id, provider, organizer_reference)
+            JOIN sporting_division d ON d.id = p.setting_division_id
+            WHERE d.active ORDER BY p.id
+            """);
     AtomicBoolean changed = new AtomicBoolean();
     TransactionTemplate independent = new TransactionTemplate(transactions);
     independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -2623,8 +2724,10 @@ class CollectionAdmissionIntegrationTest {
     assertThat(admission.created()).isTrue();
     assertThat(
             sql.queryForList(
-                "SELECT scope_id FROM collection_target WHERE cycle_id = ? AND kind = 'CALENDAR' ORDER BY scope_id",
-                UUID.class,
+                """
+                SELECT scope_id, source_binding_id FROM collection_target
+                WHERE cycle_id = ? AND kind = 'CALENDAR' ORDER BY scope_id
+                """,
                 CYCLE))
         .containsExactlyElementsOf(initialPools);
     assertThat(

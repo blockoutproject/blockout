@@ -224,6 +224,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 - [x] T283 [US5] Reuse the provider source adapters for discovery and qualification and qualify FFVB publication URLs at grouping. Run the [paired rehearsal](quickstart.md#paired-collector-and-backend-rehearsal) with the reference and candidate, A56 operator reads, reconstruction, uncertain responses and a disposable proposed-provider check.
 
+- [x] T289 [US5] Compare [admission timing](quickstart.md#admission-timing) at equal target counts. Batch eligible organizers in `FreezeCollectionTargets.java` and `PoolRepository.java`. Verify bounded reads, source attribution and concurrency in `CollectionAdmissionIntegrationTest.java` and `SourcePreparationIntegrationTest.java` (FR-030, FR-032, FR-034, FR-035).
+
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 
 ---
