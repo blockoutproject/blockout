@@ -32,13 +32,13 @@ When `main` contains unrelated changes, branch `release/X.Y` from the running se
 
 From current `main`, create a `fix/…` branch, merge the live patch tag with `git merge --no-ff -S v2.0.2` and open a linked PR to `main`. Use **Create a merge commit**. Fetch `main` and confirm `git merge-base --is-ancestor v2.0.2 origin/main` exits zero.
 
-## Resume a failed run
+## Resume a failed server run
 
 - Reject pending promotion if checks fail. Inspect actual deployments, migrations and running digests before retrying. For transient failures use **Re-run failed jobs** on the same run. The whole preproduction job can repeat.
 - Restore previous digests only if compatible with current data, schema and clients. Replacing images leaves data changes intact. For code or migration fixes, use a PR, passing push CI and a new signed tag.
 
 ## Build a mobile candidate
 
-1. Run [Build mobile release](.github/workflows/mobile-release.yml) on a signed tag for `all`, `ios` or `android`. The tag sets the app version. A mobile-only tag does not change the running server tag. Check each EAS build ID, commit, version and increasing build number. After partial failure, check EAS and rebuild only the missing platform.
-2. In `apps/mobile`, use the production project and set `BLOCKOUT_VERSION` to the tag version without `v`. [Submit](https://docs.expo.dev/eas/cli/#eas-submit) each build with `eas submit --profile internal --platform <ios|android> --id <build-id>`. Test the [signed upgrade](specs/014-v1-v2-transition/plan.md#cutover-and-recovery) with the serving API through TestFlight or Google Play internal testing.
+1. Run [Build mobile release](.github/workflows/mobile-release.yml) on a signed tag for `all`, `ios` or `android`. The tag sets the app version. A mobile-only tag does not change the running server tag. Check each EAS build ID, commit, version and increasing build number. After a partial failure, check EAS, then run the workflow again on the same tag for the missing platform only.
+2. In `apps/mobile`, export `APP_VARIANT`, `EXPO_PROJECT_SLUG` and `EXPO_PROJECT_ID` from `build.production.env` in [eas.json](apps/mobile/eas.json). Export `BLOCKOUT_VERSION` to the tag version without `v`. [Submit](https://docs.expo.dev/eas/cli/#eas-submit) each build with `eas submit --profile internal --platform <ios|android> --id <build-id>`. Test the [signed upgrade](specs/014-v1-v2-transition/plan.md#cutover-and-recovery) with the serving API through TestFlight or Google Play internal testing.
 3. Manually request review and release the tested binaries in the store consoles. Verify downloads in both stores before raising a [platform minimum](specs/013-administration-app-configuration/spec.md#minimum-versions-and-stores).
