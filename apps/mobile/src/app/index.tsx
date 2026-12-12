@@ -1,10 +1,13 @@
-import { Redirect } from "expo-router";
+import { useRouter, useSegments } from "expo-router";
+import { useEffect } from "react";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { homeHref } from "@/shared/native/home-href";
 import { ApiError } from "@/shared/api/api-fetch";
 
 /** Selects the first real destination; explicit guest navigation opens Home directly. */
 export default function EntryRoute() {
+  const router = useRouter();
+  const [rootSegment] = useSegments();
   const session = useAccountSession();
   const connection = session.connection;
   const connectionFailed =
@@ -13,13 +16,15 @@ export default function EntryRoute() {
       connection.error instanceof ApiError &&
       connection.error.kind === "cancelled"
     );
-  return (
-    <Redirect
-      href={
-        session.subject && !connection.isPending && !connectionFailed
-          ? homeHref
-          : "/sign-in"
-      }
-    />
-  );
+  const destination =
+    session.subject && !connection.isPending && !connectionFailed
+      ? homeHref
+      : "/sign-in";
+  // A protected route can hand off to this entry before it emits a focus event.
+  useEffect(() => {
+    if (!rootSegment) {
+      router.replace(destination);
+    }
+  }, [destination, rootSegment, router]);
+  return null;
 }
