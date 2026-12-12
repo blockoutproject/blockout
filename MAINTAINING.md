@@ -10,7 +10,7 @@ Optional before tagging. Run [Validate in preproduction](.github/workflows/valid
 
 ## Release a signed tag
 
-1. Run [Release a signed tag](.github/workflows/release.yml) on the new tag. Set `previous_production_tag` to the **server tag actually running**, including after rollback. It must point to an earlier commit in the new tag's history. Use `initial` only for the first published release.
+1. Run [Release a signed tag](.github/workflows/release.yml) on the new tag. Set `previous_production_tag` to the **server tag actually running**, including after rollback. It must point to an earlier commit in the new tag's history. Use `initial` only for the first published release. Before building images, CI checks for breaking mobile API changes against that previous server tag. Review behavior with every supported client version as well.
 2. Review the English draft notes and the tag, commit and three image digests in `release.json`. Approve **preproduction** and [verify the rollout](#verify-the-rollout).
 3. While **Confirm production rollout** waits, manually promote those same digests using the private operations guide. Verify production before approving **production**. This confirmation lets Actions publish the GitHub release.
 

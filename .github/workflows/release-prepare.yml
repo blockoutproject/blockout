@@ -50,7 +50,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check the base tag for release notes
+      - name: Check the previous production tag
+        id: previous
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,14 +64,25 @@ jobs:
               exit 1
             }
           else
-            git check-ref-format "refs/tags/$PREVIOUS" &&
-              test "$(git rev-parse "refs/tags/$PREVIOUS^{commit}")" != "$COMMIT" &&
-              git merge-base --is-ancestor "refs/tags/$PREVIOUS^{commit}" "$COMMIT" || {
+            [[ "$PREVIOUS" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] &&
+              previous_commit=$(git rev-parse --verify "refs/tags/$PREVIOUS^{commit}") &&
+              test "$previous_commit" != "$COMMIT" &&
+              git merge-base --is-ancestor "$previous_commit" "$COMMIT" || {
                 echo "::error::Supply the production tag on an earlier commit, or initial for the first release."
                 exit 1
               }
+            echo "commit=$previous_commit" >> "$GITHUB_OUTPUT"
           fi
           printf 'Production base for release notes: `%s`\n' "$PREVIOUS" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the mobile API against the previous production server
+        if: steps.previous.outputs.commit != ''
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: "${{ steps.previous.outputs.commit }}:contracts/http/mobile/openapi.yaml"
+          revision: "HEAD:contracts/http/mobile/openapi.yaml"
+          fail-on: ERR
+          review: "false"
 
       - name: Check deployment approvals
         env:
