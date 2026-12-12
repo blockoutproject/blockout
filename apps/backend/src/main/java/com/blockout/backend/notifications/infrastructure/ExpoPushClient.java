@@ -40,7 +40,7 @@ public class ExpoPushClient implements PushProvider {
       }
       return List.copyOf(outcomes);
     } catch (IOException failure) {
-      return java.util.Collections.nCopies(messages.size(), failed(failure));
+      return java.util.Collections.nCopies(messages.size(), sendFailure(failure));
     }
   }
 
@@ -57,12 +57,12 @@ public class ExpoPushClient implements PushProvider {
         outcomes.put(id, receipt(receipts == null ? null : receipts.get(id)));
       }
     } catch (IOException failure) {
-      Outcome unavailable = failed(failure);
+      // Even a confirmed refusal of the lookup says nothing about the earlier sends.
+      Outcome unavailable = new Outcome(Status.UNKNOWN, null);
       for (String id : ids) {
         outcomes.put(id, unavailable);
       }
     }
-    reportReceipts(List.copyOf(outcomes.values()));
     return Map.copyOf(outcomes);
   }
 
@@ -129,30 +129,10 @@ public class ExpoPushClient implements PushProvider {
    * @param failure SDK transport or decoding failure
    * @return native parsed refusal versus unavailable/uncertain evidence
    */
-  private Outcome failed(IOException failure) {
+  private Outcome sendFailure(IOException failure) {
     Throwable cause = NestedExceptionUtils.getMostSpecificCause(failure);
     return new Outcome(
         cause instanceof ErrorResponseException ? Status.REJECTED : Status.UNKNOWN, null);
-  }
-
-  /**
-   * Exposes aggregate receipt outcomes at the APNs/FCM boundary.
-   *
-   * @param outcomes bounded application evidence without raw SDK diagnostics
-   */
-  private void reportReceipts(List<Outcome> outcomes) {
-    for (Status status : Status.values()) {
-      long count = outcomes.stream().filter(value -> value.status() == status).count();
-      if (count > 0) {
-        log.atInfo()
-            .addKeyValue("operation", "expo_push_evidence")
-            .addKeyValue("stage", "receipt")
-            .addKeyValue("provider", "expo")
-            .addKeyValue("outcome", status.name().toLowerCase(java.util.Locale.ROOT))
-            .addKeyValue("affected_count", count)
-            .log("Provider boundary evidence only");
-      }
-    }
   }
 
   /** Reports a fixed category without raw SDK exceptions, bodies, addresses or ticket IDs. */

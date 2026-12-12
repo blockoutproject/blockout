@@ -33,7 +33,7 @@ public class AfterCommitAnnouncements {
         pushEnabled
             ? subscriptions.targets(created.stream().map(Entry::accountId).toList())
             : Map.of();
-    events.publishEvent(new Ready(created, targets));
+    events.publishEvent(new Ready(created, targets, pushEnabled));
   }
 
   /**
@@ -42,13 +42,15 @@ public class AfterCommitAnnouncements {
    * @param entries newly committed allocations
    * @param targets trigger-time associations per original account; later registration gets no
    *     catch-up
+   * @param pushEnabled whether destinations were selected for this commit
    */
-  public record Ready(List<Entry> entries, Map<UUID, List<Target>> targets) {
+  public record Ready(List<Entry> entries, Map<UUID, List<Target>> targets, boolean pushEnabled) {
     /**
      * Captures immutable transaction outcomes.
      *
      * @param entries committed immutable allocations
      * @param targets private immutable trigger-time targets
+     * @param pushEnabled whether the original selection was enabled
      */
     public Ready {
       entries = List.copyOf(entries);

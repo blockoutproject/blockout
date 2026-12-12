@@ -67,13 +67,7 @@ once. Shutdown, rejection and unknown responses leave only transient work and ne
 Reports distinguish unsent attempts from unresolved provider outcomes and omit notification content
 and personal destinations.
 
-The `sporting_push` diagnostic reports `stage=preparation`, `stage=transport` or `stage=receipt`.
-An unexpected exception at the provider boundary reports `outcome=unknown`.
-The bounded `affected_count` represents captured device attempts before transport, messages passed to send,
-or ticket IDs passed to the receipt lookup, respectively. `expo_push_evidence` counts returned ticket
-outcomes per batch, sporting match and notification family. The Expo adapter reports receipt outcomes
-in aggregate. `sporting_push_configuration` reports activation or credential/project status. These
-diagnostics exclude account, destination and ticket identities, content, raw provider errors and secrets.
+The [push contract](contracts/README.md#push-diagnostics) defines stage counts and outcomes. Only a typed refusal of the send itself establishes rejection of the whole batch. `sporting_push_configuration` reports activation or credential/project status. Diagnostics exclude account, destination and ticket identities, rendered content, raw provider errors and secrets.
 
 ## Fixed push wording and current inbox text
 

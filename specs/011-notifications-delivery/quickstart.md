@@ -38,7 +38,7 @@ Use a controlled clock for the age boundary and disposable fixtures for older da
 
 ## After-commit push
 
-Use the existing push tests to check permission refusal, stale destinations, partial delivery and maintenance. Push starts after commit and transport errors preserve the inbox.
+Use the existing push tests to check permission refusal, stale destinations, partial delivery and maintenance. Verify [stage counts](contracts/README.md#push-diagnostics) with multiple matches, mixed outcomes and a delayed receipt. Confirm that rollback emits no handoff, transport errors preserve the inbox and neither stage exposes private targets or ticket IDs.
 
 ## Physical push preparation
 

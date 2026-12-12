@@ -132,6 +132,21 @@ class ExpoPushClientTest {
   }
 
   @Test
+  @DisplayName("A typed refusal of the lookup leaves every delivery outcome unknown")
+  void refusesReceiptLookup() throws Exception {
+    List<String> ids = List.of("first", "second");
+    when(sdk.getPushNotificationReceipts(ids))
+        .thenThrow(
+            new IOException(new ErrorResponseException(429, "controlled refusal", List.of())));
+
+    Map<String, Outcome> outcomes = client.receipts(ids);
+
+    assertThat(outcomes).containsOnlyKeys(ids);
+    assertThat(outcomes.values()).extracting(Outcome::status).containsOnly(Status.UNKNOWN);
+    verify(sdk).getPushNotificationReceipts(ids);
+  }
+
+  @Test
   @DisplayName("A timeout remains uncertain and does not cause another SDK call")
   void keepsTimeoutUncertain() throws Exception {
     // Given

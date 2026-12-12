@@ -32,12 +32,15 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -47,6 +50,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Migrated PostgreSQL and real owner reads; only executor, clock and external HTTP are controlled.
@@ -133,7 +137,8 @@ class PushDeliveryIntegrationTest {
 
   @Test
   @DisplayName("Only a successful commit submits work and HTTP runs outside SQL")
-  void sendsAfterCommit() {
+  @ExtendWith(OutputCaptureExtension.class)
+  void sendsAfterCommit(CapturedOutput output) {
     // Given
     TransactionTemplate transaction = new TransactionTemplate(transactions);
     when(provider.send(any()))
@@ -155,6 +160,30 @@ class PushDeliveryIntegrationTest {
 
     // Then
     verify(provider).send(any());
+    JsonMapper json = JsonMapper.builder().build();
+    assertThat(
+            output
+                .getOut()
+                .lines()
+                .filter(line -> line.contains("expo_push_evidence"))
+                .map(json::readTree))
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.path("stage").asText()).isEqualTo("ticket");
+              assertThat(event.path("outcome").asText()).isEqualTo("unknown");
+              assertThat(event.path("push_submitted_at").asText()).isEqualTo(NOW.toString());
+              assertThat(event.path("home_team").asText()).isEqualTo("Team");
+              assertThat(event.path("away_team").asText()).isEqualTo("Team");
+              assertThat(event.path("official_score").asText()).isEqualTo("3-1");
+              assertThat(event.toString())
+                  .doesNotContain(
+                      target.address(),
+                      target.id().toString(),
+                      ACCOUNT.toString(),
+                      "Score final",
+                      "Rediffusion");
+            });
     assertThat(
             sql.queryForObject(
                 "SELECT count(*) FROM notification WHERE id=?", Integer.class, notification))
@@ -174,10 +203,10 @@ class PushDeliveryIntegrationTest {
         HOME);
 
     // When
-    java.util.Optional<Message> result = eligibility.current(created, target);
+    Message result = eligibility.current(created, target).message();
 
     // Then
-    assertThat(result).isPresent();
+    assertThat(result).isNotNull();
   }
 
   @ParameterizedTest
@@ -192,10 +221,10 @@ class PushDeliveryIntegrationTest {
     sql.update(change, notification);
 
     // When
-    java.util.Optional<Message> result = eligibility.current(created, target);
+    Message result = eligibility.current(created, target).message();
 
     // Then
-    assertThat(result).isEmpty();
+    assertThat(result).isNull();
   }
 
   @Test
@@ -205,10 +234,10 @@ class PushDeliveryIntegrationTest {
     when(clock.instant()).thenReturn(NOW.minusSeconds(60).plus(Duration.ofDays(29)));
 
     // When
-    java.util.Optional<Message> result = eligibility.current(created, target);
+    Message result = eligibility.current(created, target).message();
 
     // Then
-    assertThat(result).isEmpty();
+    assertThat(result).isNull();
   }
 
   @Test
@@ -219,10 +248,10 @@ class PushDeliveryIntegrationTest {
         "UPDATE push_subscription SET account_id=?,revision=5 WHERE id=?", OTHER, target.id());
 
     // When
-    java.util.Optional<Message> result = eligibility.current(created, target);
+    Message result = eligibility.current(created, target).message();
 
     // Then
-    assertThat(result).isEmpty();
+    assertThat(result).isNull();
   }
 
   @Test
@@ -233,10 +262,10 @@ class PushDeliveryIntegrationTest {
     sql.update("DELETE FROM account WHERE id=?", ACCOUNT);
 
     // When
-    java.util.Optional<Message> result = eligibility.current(created, target);
+    Message result = eligibility.current(created, target).message();
 
     // Then
-    assertThat(result).isEmpty();
+    assertThat(result).isNull();
   }
 
   @Test
@@ -267,10 +296,10 @@ class PushDeliveryIntegrationTest {
     sql.update("DELETE FROM team_follow WHERE id=?", RELATION);
 
     // When
-    java.util.Optional<Message> result = eligibility.current(created, target);
+    Message result = eligibility.current(created, target).message();
 
     // Then
-    assertThat(result).isPresent();
+    assertThat(result).isNotNull();
   }
 
   @ParameterizedTest
@@ -281,12 +310,11 @@ class PushDeliveryIntegrationTest {
     live(state);
 
     // When
-    java.util.Optional<Message> result = eligibility.current(created, target);
+    Message result = eligibility.current(created, target).message();
 
     // Then
-    assertThat(result)
-        .map(Message::text)
-        .contains(new NotificationMessage("Suivez le match en direct", "Team - Team."));
+    assertThat(result.text())
+        .isEqualTo(new NotificationMessage("Suivez le match en direct", "Team - Team."));
   }
 
   @ParameterizedTest
@@ -299,13 +327,15 @@ class PushDeliveryIntegrationTest {
     } else {
       sql.update("UPDATE sporting_match SET away_sets=NULL WHERE id=?", notification);
     }
-    Logger logger = (Logger) LoggerFactory.getLogger(ReadPushEligibility.class);
+    Logger logger = (Logger) LoggerFactory.getLogger(DeliverPush.class);
     ListAppender<ILoggingEvent> events = new ListAppender<>();
     events.start();
     logger.addAppender(events);
     try {
       // When / Then
-      sender.deliver(List.of(new DeliverPush.Attempt(created, target)));
+      sender.deliver(
+          List.of(
+              new DeliverPush.Attempt(created, target), new DeliverPush.Attempt(created, target)));
       assertThat(events.list)
           .singleElement()
           .satisfies(
@@ -318,6 +348,7 @@ class PushDeliveryIntegrationTest {
                         tuple("stage", "preparation"),
                         tuple("outcome", "dropped"),
                         tuple("reason", reason),
+                        tuple("affected_count", 2),
                         tuple("notification_family", "enriched_result"),
                         tuple("match_id", notification));
                 assertThat(event.getFormattedMessage()).doesNotContain(target.address());
