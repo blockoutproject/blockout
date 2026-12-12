@@ -158,6 +158,10 @@ logging:
         - cycleId
         - traceId
         - match_id
+        - home_team
+        - away_team
+        - official_score
+        - push_submitted_at
         - notification_family
         - team_id
         - http_method

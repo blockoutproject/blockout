@@ -11,15 +11,9 @@ import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.PublicationReads;
 import com.blockout.collector.acquisition.application.SportingObservation;
-import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
-import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
-import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
-import io.micrometer.tracing.ScopedSpan;
-import io.micrometer.tracing.Tracer;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -29,16 +23,13 @@ import java.util.concurrent.CancellationException;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 /** Groups admitted FFVB roles by physical publication for one passage. */
-@Slf4j
 public final class FfvbPublications implements CompetitionPassage {
   private final FfvbAcquisition reader;
   private final PassageObservations observations;
   private final Runnable requireActive;
   private final LongSupplier nextOrdinal;
-  private final Tracer tracer;
   private final Map<URI, Publication> publications = new LinkedHashMap<>();
 
   @RequiredArgsConstructor
@@ -64,19 +55,16 @@ public final class FfvbPublications implements CompetitionPassage {
    * @param observations original evidence and observation submissions
    * @param requireActive current collector guard
    * @param nextOrdinal pre-read order allocator for the admitted passage
-   * @param tracer internal calendar submission correlation
    */
   public FfvbPublications(
       FfvbAcquisition reader,
       PassageObservations observations,
       Runnable requireActive,
-      LongSupplier nextOrdinal,
-      Tracer tracer) {
+      LongSupplier nextOrdinal) {
     this.reader = reader;
     this.observations = observations;
     this.requireActive = requireActive;
     this.nextOrdinal = nextOrdinal;
-    this.tracer = tracer;
   }
 
   @Override
@@ -211,34 +199,7 @@ public final class FfvbPublications implements CompetitionPassage {
       observations.acquisitionFailed(target, ordinal, failure);
       return;
     }
-    SportingObservation.Calendar observation = read.observation();
-    Instant observedAt = read.observedAt();
-    // Keep supplier reads outside the correlation scope for the internal submission.
-    ScopedSpan submission = tracer.startScopedSpan("collection.calendar.submit");
-    try {
-      log.atInfo()
-          .addKeyValue("operation", "collection_calendar_read")
-          .addKeyValue("provider", target.provider().getValue())
-          .addKeyValue("stage", CollectionStageEnum.CALENDAR.getValue())
-          .addKeyValue("phase", CollectionPhaseEnum.ACQUISITION.getValue())
-          .addKeyValue("scope", target.scopeId())
-          .addKeyValue("cycleId", observations.cycleId())
-          .addKeyValue("collection_read_ordinal", ordinal)
-          .addKeyValue("collection_observed_at", observedAt)
-          .addKeyValue("collection_fast_window", target.fastWindow())
-          .addKeyValue(
-              "outcome",
-              (observation.acquisitionSuccessful()
-                      ? CollectionOutcomeEnum.SUCCESS
-                      : CollectionOutcomeEnum.PARTIAL)
-                  .getValue())
-          .addKeyValue("affected_count", observation.matches().size())
-          .addKeyValue("partial_count", observation.failures().size())
-          .log("FFVB calendar observation read");
-      observations.submitCalendar(target, ordinal, observation, observedAt);
-    } finally {
-      submission.end();
-    }
+    observations.submitCalendar(target, ordinal, read.observation(), read.observedAt());
   }
 
   private static boolean supplemental(List<Target> scopes) {

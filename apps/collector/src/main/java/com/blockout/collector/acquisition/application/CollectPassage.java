@@ -103,10 +103,11 @@ public class CollectPassage {
 
     private SelectedReads(CollectorLifecycle.AdmittedCycle context) {
       this.context = context;
-      observations = new PassageObservations(backend, sporting, context, clock, stageMapper);
+      observations =
+          new PassageObservations(backend, sporting, context, clock, stageMapper, tracer);
       Runnable active = lifecycle::requireActive;
       LongSupplier nextOrdinal = context::nextReadOrdinal;
-      ffvbReads = new FfvbPublications(ffvb, observations, active, nextOrdinal, tracer);
+      ffvbReads = new FfvbPublications(ffvb, observations, active, nextOrdinal);
       competitionReads.put(CollectionProviderEnum.FFVB, ffvbReads);
       competitionReads.put(
           CollectionProviderEnum.LNV,

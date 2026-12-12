@@ -143,7 +143,7 @@ class ResultAnnouncementIntegrationTest {
 
   @Test
   @DisplayName("Calendar points enrich the accepted FFVB result without a second announcement")
-  void enrichesCalendarResultWithLatePoints() {
+  void enrichesCalendarResultWithLatePoints(CapturedOutput output) {
     scope = SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes);
     CalendarObservation.Match scheduled =
         scheduledMatch(CollectionProviderEnum.FFVB, "M1", LocalDate.of(2026, 10, 24));
@@ -227,9 +227,67 @@ class ResultAnnouncementIntegrationTest {
         .containsEntry("home_sets", null)
         .containsEntry("away_sets", null);
     assertThat(playedSets(matchId)).isEqualTo(2);
+    assertThat(output.getOut())
+        .contains("\"official_score\":\"3/F\"")
+        .doesNotContain(follower.toString(), "follower@example.invalid");
     assertThat(
             sql.queryForList("SELECT id FROM notification WHERE match_id=?", UUID.class, matchId))
         .containsExactly(announcement);
+  }
+
+  @Test
+  @DisplayName("Initial reconstruction stores historical finals without announcing a new result")
+  void suppressesReconstruction(CapturedOutput output) {
+    scope = SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes);
+    sql.update("UPDATE collection_cycle SET mode='INITIAL_IMPORT' WHERE id=?", scope.cycle().id());
+    CalendarObservation.Match match =
+        scheduledMatch(CollectionProviderEnum.FFVB, "M1", LocalDate.of(2026, 10, 24));
+    MatchResultInternalRequest score =
+        new MatchResultInternalRequest(ResultStateEnum.FINAL).homeSets(3).awaySets(1);
+
+    var result =
+        calendars.accept(
+            scope.pool(),
+            calendar(1, withFacts(match, new MatchFactsInternalRequest().result(score))));
+
+    assertThat(homeSets(result.outcomes().getFirst().resourceId())).isEqualTo(3);
+    assertThat(output.getOut()).doesNotContain("sporting_final_result", "expo_push_evidence");
+  }
+
+  @Test
+  @DisplayName("Groups repeated calendar failures without losing individual outcomes")
+  void groupsRefusals(CapturedOutput output) {
+    // Given
+    scope = SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes);
+    calendars.accept(
+        scope.pool(), calendar(1, candidate("M1", "Home", null), candidate("M2", "Home", null)));
+
+    // When
+    ObservationOutcome.Calendar result =
+        calendars.accept(
+            scope.pool(),
+            calendar(
+                2,
+                candidate("M1", "Unknown replacement", null),
+                candidate("M2", "Unknown replacement", null)));
+
+    // Then
+    assertThat(result.rejectedCount()).isEqualTo(2);
+    JsonMapper json = JsonMapper.builder().build();
+    assertThat(
+            output
+                .getOut()
+                .lines()
+                .filter(line -> line.contains("sporting_match_acceptance"))
+                .map(json::readTree))
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.path("affected_count").asInt()).isEqualTo(2);
+              assertThat(event.path("cycleId").asText()).isEqualTo(scope.cycle().id().toString());
+              assertThat(event.path("collection_read_ordinal").asLong()).isEqualTo(2L);
+              assertThat(event.toString()).doesNotContain("Unknown replacement");
+            });
   }
 
   @Test
@@ -291,6 +349,9 @@ class ResultAnnouncementIntegrationTest {
         .allSatisfy(
             event -> {
               assertThat(event.path("provider").asText()).isEqualTo("lnv");
+              assertThat(event.path("home_team").asText()).isEqualTo("Professional home");
+              assertThat(event.path("away_team").asText()).isEqualTo("Professional away");
+              assertThat(event.toString()).doesNotContain("Synthetic arena", "referees", "venue");
               assertThat(event.path("match_id").asText()).isEqualTo(matchId.toString());
               assertThat(event.path("scope").asText()).isEqualTo(scope.pool().toString());
               assertThat(event.path("cycleId").asText()).isEqualTo(scope.cycle().id().toString());
@@ -299,8 +360,9 @@ class ResultAnnouncementIntegrationTest {
             })
         .extracting(
             event -> event.path("outcome").asText(),
-            event -> event.path("collection_read_ordinal").asLong())
-        .containsExactly(tuple("became_final", 1L), tuple("corrected_final", 2L));
+            event -> event.path("collection_read_ordinal").asLong(),
+            event -> event.path("official_score").asText())
+        .containsExactly(tuple("became_final", 1L, "3-0"), tuple("corrected_final", 2L, "3-1"));
   }
 
   @ParameterizedTest

@@ -44,6 +44,7 @@ public class AcceptCalendar {
       }
     }
     List<ObservationOutcome> outcomes = new ArrayList<>();
+    Map<String, Integer> failures = new LinkedHashMap<>();
     for (CalendarObservation.Match candidate : distinct.values()) {
       if (contradictory.contains(candidate.nativeMatchReference())) {
         outcomes.add(ObservationOutcome.refused(candidate.nativeMatchReference(), false));
@@ -52,14 +53,21 @@ public class AcceptCalendar {
       try {
         outcomes.add(ingestion.accept(poolId, observation.context(), order, candidate));
       } catch (RuntimeException failure) {
-        log.atWarn()
-            .addKeyValue("operation", "sporting_match_acceptance")
-            .addKeyValue("scope", poolId)
-            .addKeyValue("reason", failure.getClass().getSimpleName())
-            .log("Match refused; earlier commits remain accepted");
+        failures.merge(failure.getClass().getSimpleName(), 1, Integer::sum);
         outcomes.add(ObservationOutcome.refused(candidate.nativeMatchReference(), false));
       }
     }
+    failures.forEach(
+        (reason, count) ->
+            log.atWarn()
+                .addKeyValue("operation", "sporting_match_acceptance")
+                .addKeyValue("scope", poolId)
+                .addKeyValue("cycleId", observation.context().cycleId())
+                .addKeyValue("collection_read_ordinal", observation.context().readOrdinal())
+                .addKeyValue("collection_observed_at", observation.context().observedAt())
+                .addKeyValue("reason", reason)
+                .addKeyValue("affected_count", count)
+                .log("Matches refused during calendar acceptance"));
     for (CalendarObservation.Failure failure : observation.failures()) {
       outcomes.add(ObservationOutcome.refused(failure.sourceReference(), false));
     }

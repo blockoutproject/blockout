@@ -6,6 +6,8 @@ import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.notifications.application.AfterCommitAnnouncements;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement.Transition;
+import com.blockout.backend.sporting.application.MatchDescription;
+import com.blockout.backend.sporting.application.SportingProjectionChanges.Kind;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.model.CalendarObservation;
 import com.blockout.backend.sporting.application.model.CalendarState;
@@ -75,6 +77,7 @@ public class AcceptMatchObservation {
       UUID poolId,
       CollectionProviderEnum provider,
       MatchObservation.Context context,
+      MatchDescription description,
       boolean corrected) {}
 
   /**
@@ -147,6 +150,7 @@ public class AcceptMatchObservation {
         match,
         context,
         candidate.facts(),
+        candidate,
         created,
         candidate.detailUrl() == null ? schedule.detailUrl() : candidate.detailUrl().toString(),
         scope,
@@ -212,7 +216,9 @@ public class AcceptMatchObservation {
 
   @TransactionalEventListener
   void logFinalResult(FinalResultCommitted event) {
-    log.atInfo()
+    event
+        .description()
+        .describe(log.atInfo())
         .addKeyValue("operation", "sporting_final_result")
         .addKeyValue("provider", event.provider().getValue())
         .addKeyValue("match_id", event.matchId())
@@ -338,6 +344,7 @@ public class AcceptMatchObservation {
         observation.context(),
         observation.facts(),
         null,
+        null,
         schedule.detailUrl(),
         scope,
         scheduleChanged);
@@ -349,6 +356,7 @@ public class AcceptMatchObservation {
    *
    * @param match encounter already locked by the enclosing transaction
    * @param context source attribution, never precedence
+   * @param calendar accepted participants, absent when only detail facts were submitted
    * @param created whether this calendar item identified the encounter, absent on a detail read
    * @param facts supplied proposals with native presence semantics
    * @param detailUrl accepted match detail reference
@@ -360,6 +368,7 @@ public class AcceptMatchObservation {
       SportingViews.MatchView match,
       MatchObservation.Context context,
       MatchObservation.Facts facts,
+      CalendarObservation.Match calendar,
       Boolean created,
       String detailUrl,
       Scope scope,
@@ -503,15 +512,32 @@ public class AcceptMatchObservation {
                   clock.instant())));
     }
     if (finalResultChanged && !reconstruction) {
+      MatchDescription description = describeResult(match, calendar, result);
       events.publishEvent(
           new FinalResultCommitted(
-              matchId, match.poolId(), scope.provider(), context, previousFinal));
+              matchId, match.poolId(), scope.provider(), context, description, previousFinal));
     }
     FollowUp followUp = null;
     if (finalResultChanged && !Boolean.TRUE.equals(created) && missingSetPoints) {
       followUp = new FollowUp(match.poolId(), detailUrl == null ? null : URI.create(detailUrl));
     }
     return success(match, changed, created, finalResultChanged, followUp);
+  }
+
+  private MatchDescription describeResult(
+      SportingViews.MatchView match, CalendarObservation.Match calendar, Result result) {
+    String score =
+        MatchDescription.score(result.homeSets(), result.awaySets(), result.specialLabel());
+    if (calendar != null) {
+      return new MatchDescription(
+          calendar.home().sourceName(), calendar.away().sourceName(), score);
+    }
+    // A detail-only correction has no participant labels. Read both in one existing projection.
+    var teams = store.presentations(Kind.TEAM, Set.of(match.homeTeamId(), match.awayTeamId()));
+    return new MatchDescription(
+        teams.get(match.homeTeamId()).names().sourceName(),
+        teams.get(match.awayTeamId()).names().sourceName(),
+        score);
   }
 
   private boolean usableResult(Result result, CollectionProviderEnum provider) {
