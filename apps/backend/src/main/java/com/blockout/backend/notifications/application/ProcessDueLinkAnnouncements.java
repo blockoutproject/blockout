@@ -2,6 +2,7 @@ package com.blockout.backend.notifications.application;
 
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ public class ProcessDueLinkAnnouncements {
 
   private final NotificationStore store;
   private final ProcessDueMatch transaction;
+  private final Clock clock;
 
   /**
    * Reconsiders active links with an available live allowance. Mutable eligibility is checked in
@@ -26,9 +28,10 @@ public class ProcessDueLinkAnnouncements {
    */
   @Transactional(propagation = Propagation.NEVER)
   public void run() {
+    Instant cutoff = clock.instant();
     UUID after = null;
     while (true) {
-      List<UUID> candidates = store.liveLinkCandidates(after, PAGE_SIZE);
+      List<UUID> candidates = store.liveLinkCandidates(after, PAGE_SIZE, cutoff);
       for (UUID id : candidates) {
         try {
           transaction.process(id);

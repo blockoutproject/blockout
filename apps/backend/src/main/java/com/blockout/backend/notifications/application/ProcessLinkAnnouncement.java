@@ -63,7 +63,7 @@ public class ProcessLinkAnnouncement {
     }
     UUID matchId = sporting.match().id();
     MatchAnnouncementFacts facts = store.facts(matchId);
-    boolean processed = finalResult ? facts.postResultProcessed() : facts.liveProcessed();
+    boolean processed = facts.postResultProcessed() || (!finalResult && facts.liveProcessed());
     if (processed || (!acceptedPublication && !links.availableForConsultableMatch(matchId))) {
       return List.of();
     }
