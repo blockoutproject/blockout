@@ -256,6 +256,32 @@ it("displays one unread card without summary requests or marking on display", as
   );
 });
 
+it.each([false, true])(
+  "opens Match and only acknowledges an unread card (read=%s)",
+  async (read) => {
+    // Given
+    rows = [{ ...row, read }];
+    await showInbox();
+    const link = await screen.findByRole("link", {
+      name: read ? /- lue$/ : /non lue$/,
+    });
+    const invalidate = jest.spyOn(privateClient, "invalidateQueries");
+
+    // When
+    await userEvent.press(link);
+
+    // Then
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/matches/[matchId]",
+      params: { matchId: row.match.id },
+    });
+    expect(
+      mockFetch.mock.calls.filter(([, init]) => init.method === "PATCH"),
+    ).toHaveLength(read ? 0 : 1);
+    expect(invalidate).toHaveBeenCalledTimes(read ? 0 : 1);
+  },
+);
+
 it("opens support from the notifications root without marking entries", async () => {
   // Given
   await showInbox();

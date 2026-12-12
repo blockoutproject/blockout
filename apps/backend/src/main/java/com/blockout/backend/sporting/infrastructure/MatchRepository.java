@@ -127,6 +127,29 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
   @Query("SELECT m FROM MatchEntity m WHERE m.id = :id")
   Optional<MatchEntity> findByIdForUpdate(UUID id);
 
+  /** Locks only the season before resolving the pool's current classification. */
+  @Lock(LockModeType.PESSIMISTIC_READ)
+  @Query(
+      "SELECT s.id FROM SeasonEntity s WHERE s.id = (SELECT m.pool.season.id FROM MatchEntity m WHERE m.id = :id)")
+  Optional<UUID> findSeasonForShare(UUID id);
+
+  /** Holds division activity stable without loading presentation data. */
+  @Lock(LockModeType.PESSIMISTIC_READ)
+  @Query(
+      "SELECT d.id FROM DivisionEntity d WHERE d.id = (SELECT m.pool.division.id FROM MatchEntity m WHERE m.id = :id)")
+  Optional<UUID> findDivisionForShare(UUID id);
+
+  /** Holds calendar and catalogue visibility before the match lock. */
+  @Lock(LockModeType.PESSIMISTIC_READ)
+  @Query(
+      "SELECT p.id FROM PoolEntity p WHERE p.id = (SELECT m.pool.id FROM MatchEntity m WHERE m.id = :id)")
+  Optional<UUID> findPoolForShare(UUID id);
+
+  /** Holds the retained match against withdrawal and corrections. */
+  @Lock(LockModeType.PESSIMISTIC_READ)
+  @Query("SELECT m.id FROM MatchEntity m WHERE m.id = :id")
+  Optional<UUID> findIdForShare(UUID id);
+
   /**
    * Projects current visibility without loading result, document or image state.
    *

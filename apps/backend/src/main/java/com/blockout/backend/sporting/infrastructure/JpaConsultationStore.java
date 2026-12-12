@@ -36,6 +36,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Native JPA selection and detached inputs; public composition belongs to the application reader.
@@ -240,6 +242,18 @@ public class JpaConsultationStore implements ConsultationStore, ConsultationMatc
               : builder.lessThan(day, request.nextDay()));
     }
     return builder.and(conditions.toArray(Predicate[]::new));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean lockForNotificationRead(UUID matchId) {
+    // Classification is stable under the season lock. Follow calendar completion's pool
+    // then match order. Individual match observations already lock the division exclusively.
+    return matches.findSeasonForShare(matchId).isPresent()
+        && matches.findDivisionForShare(matchId).isPresent()
+        && matches.findPoolForShare(matchId).isPresent()
+        && matches.findIdForShare(matchId).isPresent();
   }
 
   /** {@inheritDoc} */

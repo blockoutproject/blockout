@@ -7,8 +7,16 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Subquery;
 import java.util.UUID;
 
-/** Owner-controlled database selection for consumers that must filter before paging/counting. */
+/** Sporting visibility for shared database selections and notification acknowledgements. */
 public interface ConsultationMatchSelection {
+  /**
+   * Shares the season, current division, pool and match locks before a read acknowledgement.
+   *
+   * @param matchId original match of the owner's entry
+   * @return whether the roots exist, leaving current visibility to the subsequent member selection
+   */
+  boolean lockForNotificationRead(UUID matchId);
+
   /**
    * Composes current public match eligibility into a consumer's native Criteria query. Only scalar
    * identities cross this boundary; sporting entities and repositories remain private.

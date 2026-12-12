@@ -118,8 +118,12 @@ keyset operations; both persisted sort values remain in the scalar projection. S
 `Notifications`/`PushSubscriptions` generator tags let each owning controller implement only its
 actual operations, without changing wire routes, operation IDs or shapes or adding placeholders.
 
-Read commands reuse the existing season → division → match → account locks before reselecting
-current owner/age/visibility. After the conditional update confirms success, the response reuses
+Read commands share the season and current division locks so separate matches can progress
+together. The season stabilizes classification. Calendar and catalogue writes also share the
+season lock, so take shared locks on the pool and match in calendar completion order.
+The division lock already excludes individual match observations in that division.
+Keep the original account lock and reselect current owner, age and visibility before marking.
+After the conditional update confirms success, the response reuses
 that authorized projection with read=true; rehydrating the same sporting/link facts adds no
 freshness guarantee under these locks. Already-read entries return unchanged; the update never
 merges or inserts. Cursor validation uses the JDK Base64/Instant/UUID parsers with a small input-size bound. There is no canonical re-encoding or duplicate timestamp/UUID grammar; native supported spellings are accepted, while emitted positions remain valid. Qualify actual scheduled purge, F05 erasure and restoration through [T052 and T051](tasks.md).

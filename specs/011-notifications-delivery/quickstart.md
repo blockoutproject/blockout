@@ -9,7 +9,7 @@ Use controlled provider responses in local tests. On a compatible native client,
 ## Essential scenarios
 
 - Verify that one eligible match event produces one entry for a follower with overlapping follows. Include an ineligible event and a follower who joins after selection.
-- Open Match from the inbox, mark the entry read and exercise repeated or failed acknowledgement. The navigation and read outcomes remain independent.
+- Open an unread card and expect one PATCH. Reopen the confirmed read card and expect Match navigation without a PATCH or mutation-driven invalidation. Check navigation after a failed acknowledgement and system taps with and without a matching account.
 - Change accounts with an inbox request in flight and verify that the previous account's entries never appear under the new account.
 
 ## Sporting copy
@@ -21,6 +21,8 @@ Use the four examples from the wording table on iOS and Android with compatible 
 Observe all four families in the Notifications tab and the collapsed and expanded system views. Repeat with two long team names and enlarged text. Check that the collapsed title identifies the event, the expanded view identifies the match and its status, and the card shows only the additional facts. Record the platform, client build, accessibility setting and observed results. Distinguish a controlled system presentation from actual physical receipt through the push provider.
 
 ## Inbox traversal qualification
+
+On PostgreSQL, hold one read transaction open while another account marks a different match in the same pool. The second mark must commit independently. Race a mark with loss of visibility, purge and erasure. Verify refusal after removal, and HTTP 200 with unchanged identity and read state on a valid repeated PATCH.
 
 Page through entries with equal timestamps and retry a failed continuation. Verify that accepted entries and scroll position survive and that Retry loads only the failed page.
 
