@@ -332,6 +332,56 @@ class CollectorSportingReadIntegrationTest {
   }
 
   @Test
+  @DisplayName("FFVB can reschedule, withdraw and restore a match date without losing its result")
+  void updatesFfvbDate() throws IOException {
+    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    FfvbPage page = ffvbPage(ffvbCalendarHtml().replace("xxxxx", "Home"));
+    SportingObservation.Outcome first =
+        submitFfvbDate(cycle, page, "2026-10-24", "3/0").outcomes().getFirst();
+    String path = "/matches/" + first.resourceId();
+    assertThat(read(path).at("/match/schedule/localDate").asString()).isEqualTo("2026-10-24");
+
+    submitFfvbDate(cycle, page, "2026-10-26", "");
+    JsonNode rescheduled = read(path).at("/match/schedule");
+    assertThat(rescheduled.get("localDate").asString()).isEqualTo("2026-10-26");
+    assertThat(rescheduled.has("instant")).isTrue();
+    submitFfvbDate(cycle, page, "2026-10-32", "");
+    assertThat(read(path).at("/match/schedule/localDate").asString()).isEqualTo("2026-10-26");
+
+    SportingObservation.CalendarOutcome withdrawn =
+        submitFfvbDate(cycle, page, "0000-00-00", "3/0");
+    assertThat(withdrawn.absenceReconciled()).isTrue();
+    assertThat(withdrawn.outcomes().getFirst().finalResultChanged()).isFalse();
+    assertThatThrownBy(() -> read(path))
+        .isInstanceOfSatisfying(
+            HttpClientErrorException.class,
+            failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT local_date IS NULL AND reliable_start IS NULL FROM sporting_match WHERE id=?",
+                Boolean.class,
+                first.resourceId()))
+        .isTrue();
+    assertThat(
+            read("/matches/" + withdrawn.outcomes().getLast().resourceId())
+                .at("/match/schedule/localDate")
+                .asString())
+        .isEqualTo("2026-10-25");
+
+    SportingObservation.Outcome restored =
+        submitFfvbDate(cycle, page, "2026-10-28", "").outcomes().getFirst();
+    assertThat(restored.resourceId()).isEqualTo(first.resourceId());
+    assertThat(restored.homeTeamId()).isEqualTo(first.homeTeamId());
+    assertThat(restored.awayTeamId()).isEqualTo(first.awayTeamId());
+    assertThat(restored.finalResultChanged()).isFalse();
+    JsonNode match = read(path).get("match");
+    assertThat(match.at("/schedule/localDate").asString()).isEqualTo("2026-10-28");
+    assertThat(match.at("/result/state").asString()).isEqualTo("final");
+    assertThat(match.at("/result/homeSets").asInt()).isEqualTo(3);
+    assertThat(match.at("/result/awaySets").asInt()).isZero();
+  }
+
+  @Test
   @DisplayName("Publishes the retained FFVB scoresheet only after an official result")
   void publishesFfvbDocuments() throws IOException {
     // Given
@@ -1334,6 +1384,23 @@ class CollectorSportingReadIntegrationTest {
         html.getBytes(FFVB_CHARSET),
         URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?calend=COMPLET"),
         FFVB_SCOPE);
+  }
+
+  /** Submits the next FFVB export with a second match whose date stays fixed. */
+  private SportingObservation.CalendarOutcome submitFfvbDate(
+      CollectorLifecycle.AdmittedCycle cycle, FfvbPage page, String date, String result) {
+    long ordinal = cycle.nextReadOrdinal();
+    String csv =
+        """
+        Entité;Jo;Match;Date;Heure;EQA_no;EQA_nom;EQB_no;EQB_nom;Set;Score;Total;Salle;Arb1;Arb2;
+        SYNTHETIC;01;POOL001;%s;20:00;000192;Home;000193;Away;%s;;;;;;
+        SYNTHETIC;02;POOL002;2026-10-25;20:00;000193;Away;000192;Home;;;;;;;
+        """
+            .formatted(date, result);
+    return sporting.calendar(
+        POOL,
+        context(cycle, ordinal, FIRST.plusSeconds(ordinal), null),
+        new FfvbCalendarParser().parse(csv.getBytes(FFVB_CHARSET), page));
   }
 
   /** Uses independently qualified calendar context for a synthetic FFVB observation. */
