@@ -17,7 +17,6 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -70,7 +69,10 @@ public final class FfvbSourceDiscovery {
       ProviderResponse root = http.currentEntryPage(entry.url());
       Set<URI> seen = new LinkedHashSet<>();
       ArrayDeque<NavigationLink> pending =
-          new ArrayDeque<>(parser.publishedNavigation(FfvbPage.document(root.body(), root.url())));
+          new ArrayDeque<>(
+              parser.publishedNavigation(FfvbPage.document(root.body(), root.url())).stream()
+                  .filter(NavigationLink::isNavigation)
+                  .toList());
       while (!pending.isEmpty()) {
         NavigationLink candidate = pending.removeFirst();
         if (!seen.add(candidate.target())) {
@@ -97,16 +99,13 @@ public final class FfvbSourceDiscovery {
                   .distinct()
                   .toList();
           List<NavigationLink> navigation =
-              links.stream()
-                  .filter(link -> !link.target().getPath().endsWith("vbspo_calendrier.php"))
-                  .toList();
+              links.stream().filter(NavigationLink::isNavigation).toList();
           if (!organizers.isEmpty() && seasons.size() == 1) {
             for (String organizer : organizers) {
               try {
-                SportingObservation.Catalog catalog =
-                    parser.parse(page, seasons.getFirst(), organizer);
-                complete &= catalog.complete();
-                if (catalog.complete()) {
+                FfvbDiscovery.Catalog catalog = parser.parse(page, seasons.getFirst(), organizer);
+                complete &= catalog.pageComplete();
+                if (catalog.seasonal() && (catalog.pageComplete() || !catalog.pools().isEmpty())) {
                   boolean accepted =
                       propose.test(
                           new Source(
@@ -206,9 +205,8 @@ public final class FfvbSourceDiscovery {
     parser.requireContext(root, season, organizer);
     ArrayDeque<URI> pending = new ArrayDeque<>(List.of(root));
     Set<URI> visited = new LinkedHashSet<>();
-    List<SportingObservation.Pool> pools = new ArrayList<>();
+    FfvbDiscovery.Catalog catalog = new FfvbDiscovery.Catalog();
     int navigationReads = 0;
-    boolean recognized = false;
     RuntimeException firstFailure = null;
     Instant observedAt = clock.instant();
     while (!pending.isEmpty()) {
@@ -225,32 +223,11 @@ public final class FfvbSourceDiscovery {
         observedAt = read.observedAt();
         parser.requireContext(read.url(), season, organizer);
         consume.accept(read);
-        Document page = read.document();
-        try {
-          SportingObservation.Catalog found = parser.parse(page, season, organizer);
-          boolean seasonal = parser.seasonal(page);
-          recognized |= seasonal;
-          if (!found.complete() && firstFailure == null) {
-            firstFailure =
-                new FfvbAcquisitionException(
-                    seasonal
-                        ? "Unqualified FFVB catalog entries"
-                        : "FFVB shared round has no published group references");
-          }
-          pools.addAll(found.pools());
-          pending.addAll(parser.roundLinks(page, season, organizer));
-          if (found.complete()) {
-            visited.add(read.url());
-          }
-        } catch (FfvbAcquisitionException unsupported) {
-          List<NavigationLink> links = parser.publishedNavigation(page);
-          if (links.isEmpty()) {
-            if (firstFailure == null) {
-              firstFailure = unsupported;
-            }
-          } else {
-            links.forEach(link -> pending.addLast(link.target()));
-          }
+        pending.addAll(parser.read(read.document(), season, organizer, catalog));
+        if (catalog.pageComplete()) {
+          visited.add(read.url());
+        } else if (firstFailure == null) {
+          firstFailure = new FfvbAcquisitionException(catalog.pageFailure());
         }
       } catch (CollectionBackendFailure failure) {
         throw failure;
@@ -261,14 +238,14 @@ public final class FfvbSourceDiscovery {
         }
       }
     }
-    if (!recognized) {
+    if (!catalog.seasonal()) {
       if (firstFailure != null) {
         throw firstFailure;
       }
       throw new FfvbAcquisitionException("No qualified FFVB catalog");
     }
     return new Read(
-        new SportingObservation.Catalog(firstFailure == null, pools.stream().distinct().toList()),
+        new SportingObservation.Catalog(firstFailure == null, catalog.pools()),
         observedAt,
         firstFailure);
   }

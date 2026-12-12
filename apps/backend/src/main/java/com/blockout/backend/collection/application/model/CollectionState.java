@@ -161,6 +161,10 @@ public final class CollectionState {
       String reason,
       URI reasonType) {}
 
+  /** Immutable reference and current presentation of a launched source before season locking. */
+  public record LaunchedSource(
+      UUID id, String acceptedUrl, String displayName, CollectionSourceScopeEnum scope) {}
+
   /** Current preparation state; proposed and accepted references remain independent. */
   @Builder(toBuilder = true)
   public record Source(

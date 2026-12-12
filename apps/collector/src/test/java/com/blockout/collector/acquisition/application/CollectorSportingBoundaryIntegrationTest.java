@@ -211,7 +211,7 @@ class CollectorSportingBoundaryIntegrationTest {
 
   @Test
   @DisplayName(
-      "Discovers FFVB packs and the three LNV championships through admitted catalogue work before activation")
+      "Discovers a partial FFVB catalogue and all three LNV championships before activation")
   void discoversCataloguesBeforeActivation() {
     // Given
     URI ffvbEntry = URI.create("https://www.ffvb.org/120-37-1-Championnats-Regionaux");
@@ -231,9 +231,10 @@ class CollectorSportingBoundaryIntegrationTest {
         providerPage(
             ffvbSource,
             """
-        <form><span>Regional</span><select>
-          <option value='vbspo_calendrier.php?saison=2027/2028&codent=LIRA&poule=AA'>Pool AA</option>
-        </select></form>
+        <ul id=menu><li><a>Comp&eacute;titions</a><ul><li><a>Regional</a><ul>
+          <li><a href='vbspo_calendrier.php?saison=2027/2028&codent=LIRA&poule=AA'>Pool AA</a></li>
+          <li><a href='vbspo_calendrier.php?saison=2027/2028&codent=LIRA&division=SERIES'>Series</a></li>
+        </ul></li></ul></li></ul>
         """);
     doReturn(ffvbMenu).when(http).currentEntryPage(ffvbSource);
     doReturn(ffvbMenu).when(http).page(ffvbSource);
@@ -294,6 +295,21 @@ class CollectorSportingBoundaryIntegrationTest {
                 String.class,
                 season))
         .containsExactly("AA");
+    assertThat(
+            runtime.sql.queryForMap(
+                """
+                SELECT c.complete, c.last_complete_read_at, r.outcome, r.reason
+                FROM collection_source_binding s
+                JOIN sporting_catalog c ON c.source_id=s.id
+                JOIN collection_result r ON r.scope_id=s.id
+                WHERE s.season_id=? AND s.provider='FFVB'
+                  AND r.stage='DISCOVERY' AND r.phase='ACQUISITION'
+                """,
+                season))
+        .containsEntry("complete", false)
+        .containsEntry("last_complete_read_at", null)
+        .containsEntry("outcome", "PARTIAL")
+        .containsEntry("reason", "FFVB calendar link has no pool or shared round");
     assertThat(
             runtime.sql.queryForList(
                 "SELECT reference FROM sporting_pool WHERE season_id=? AND provider='LNV'",

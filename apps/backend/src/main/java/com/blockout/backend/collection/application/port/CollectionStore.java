@@ -241,12 +241,9 @@ public interface CollectionStore {
   Optional<Source> source(
       UUID seasonId, CollectionProviderEnum provider, String organizerReference);
 
-  /** Finds an already launched exact binding whose discovery presentation is complete. */
-  Optional<UUID> settledSourceId(
-      UUID seasonId,
-      CollectionProviderEnum provider,
-      String organizerReference,
-      String acceptedUrl);
+  /** Reads the locked reference and its presentation without caching a mutable binding. */
+  Optional<CollectionState.LaunchedSource> launchedSource(
+      UUID seasonId, CollectionProviderEnum provider, String organizerReference);
 
   /**
    * Locks the candidate after its season.

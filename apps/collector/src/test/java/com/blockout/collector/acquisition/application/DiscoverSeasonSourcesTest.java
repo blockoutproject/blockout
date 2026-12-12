@@ -117,6 +117,77 @@ class DiscoverSeasonSourcesTest {
   }
 
   @Test
+  @DisplayName("A contradictory season cannot turn a menu into a route to a pool calendar")
+  void refusesContradictoryMenu() {
+    // Given
+    URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_home.php?codent=LIRA");
+    URI pool = root.resolve("vbspo_calendrier.php?codent=LIRA&saison=2026/2027&poule=AA");
+    doReturn(
+            response(
+                root,
+                """
+                <select name=saison><option selected value='2025/2026'>Previous season</option></select>
+                <ul id=menu><li><a>Compétitions</a><ul><li><a>Regional</a><ul>
+                  <li><a href='%s'>Pool A</a></li>
+                </ul></li></ul></li></ul>
+                """
+                    .formatted(pool)))
+        .when(http)
+        .page(root);
+
+    // When / Then
+    assertThatThrownBy(() -> readCatalog(ffvbTarget(root, "LIRA")))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    verify(http, never()).page(pool);
+  }
+
+  @Test
+  @DisplayName(
+      "A shared round disputing one menu reference keeps independent pools from both pages")
+  void isolatesConflictingRoundGroup() {
+    // Given
+    URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_home.php?codent=LIRA");
+    URI round =
+        root.resolve(
+            "vbspo_calendrier.php?codent=LIRA&division=YOUTH&saison=2026%2F2027&tour=01&calend=COMPLET");
+    doReturn(
+            response(
+                root,
+                """
+                <ul id=menu><li><a>Compétitions</a><ul><li><a>Youth</a><ul>
+                  <li><a href='vbspo_calendrier.php?codent=LIRA&saison=2026/2027&coddiv=YOUTH&tour=01&poule=AA'>Pool A</a></li>
+                  <li><a href='vbspo_calendrier.php?codent=LIRA&saison=2026/2027&poule=BB'>Pool B</a></li>
+                  <li><a href='vbspo_calendrier.php?codent=LIRA&division=YOUTH&saison=2026/2027&tour=01'>Round 1</a></li>
+                </ul></li></ul></li></ul>
+                """))
+        .when(http)
+        .page(root);
+    doReturn(
+            response(
+                round,
+                """
+                <form action='vbspo_calendrier_export.php'>
+                  <input name=cal_codent value=LIRA><input name=cal_saison value='2026/2027'>
+                  <input name=cal_codpoule value=''><input name=cal_coddiv value=YOUTH><input name=cal_codtour value=01>
+                </form>
+                <table><tr><td><input name=poule value=AA></td></tr></table>
+                <table><tr><td><input name=poule value=CC></td></tr></table>
+                """))
+        .when(http)
+        .page(round);
+
+    // When
+    DiscoverSeasonSources.Read read = readCatalog(ffvbTarget(root, "LIRA"));
+
+    // Then
+    assertThat(read.catalog().complete()).isFalse();
+    assertThat(read.catalog().pools())
+        .extracting(SportingObservation.Pool::poolReference)
+        .containsExactly("BB", "CC");
+    assertThat(read.reason()).isEqualTo("Conflicting FFVB pool references");
+  }
+
+  @Test
   @DisplayName("A shared round without group references reports why the catalog is partial")
   void reportsUnmarkedSharedRound() {
     // Given
