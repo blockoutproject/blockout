@@ -41,7 +41,6 @@ class QualifySourceTest {
       String season, SourceValidationStateEnum expectedState, String expectedEvidence) {
     // Given
     URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/pbscript.htm");
-    URI calendar = root.resolve("vbspo_calendrier.php?saison=2026/2027&codent=ABCCS&poule=EA");
     ProviderPages ffvbHttp = mock(ProviderPages.class);
     ProviderPages lnvHttp = mock(ProviderPages.class);
     when(ffvbHttp.page(root))
@@ -52,7 +51,6 @@ class QualifySourceTest {
                 """
                     .getBytes(StandardCharsets.UTF_8),
                 root));
-    when(ffvbHttp.page(calendar)).thenReturn(new ProviderResponse(new byte[0], calendar));
     Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
     CollectionBackend backend = mock(CollectionBackend.class);
     CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
@@ -70,7 +68,6 @@ class QualifySourceTest {
     assertThat(result.seasonEvidence()).isEqualTo(expectedEvidence);
     verify(ffvbHttp).page(root);
     if (expectedState == SourceValidationStateEnum.INVALID) {
-      verify(ffvbHttp).page(calendar);
       assertThat(result.reasonType()).isEqualTo(URI.create("urn:blockout:acquisition:structure"));
     }
     verifyNoMoreInteractions(ffvbHttp);

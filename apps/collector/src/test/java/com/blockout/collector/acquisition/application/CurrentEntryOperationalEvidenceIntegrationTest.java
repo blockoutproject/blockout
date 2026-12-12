@@ -135,16 +135,60 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
         .satisfies(log -> assertThat(log.path("collection_entry_usable").asInt(-1)).isZero());
   }
 
+  @Test
+  @DisplayName(
+      "An official navigation page can lead to a complete FFVB menu with a blank root season")
+  void followsNavigationToMenu(CapturedOutput output) {
+    // Given
+    URI entry = URI.create("https://www.ffvb.org/120-37-1-Championnats-Regionaux");
+    URI index = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/index.htm");
+    URI root = index.resolve("vbspo_home.php?codent=LIRA&saison=");
+    doReturn(response(entry, "<a href='" + index + "'>Regional</a>"))
+        .when(http)
+        .currentEntryPage(entry);
+    doReturn(response(index, "<iframe src='" + root + "'></iframe>"))
+        .when(http)
+        .currentEntryPage(index);
+    doReturn(
+            response(
+                root,
+                """
+        <select name=saison><option selected value='2026/2027'>Season</option></select>
+        <span>Regional</span><select>
+          <option value='vbspo_calendrier.php?saison=2026/2027&codent=LIRA&poule=AA'>Pool A</option>
+        </select>
+        """))
+        .when(http)
+        .currentEntryPage(root);
+
+    // When
+    discovery.currentFfvbEntries();
+
+    // Then
+    verify(backend).observeSource(any());
+    assertThat(entry(output, "ffvb-regional"))
+        .extracting(log -> log.path("collection_entry_usable").asInt(-1))
+        .containsExactly(1);
+  }
+
   @ParameterizedTest
   @CsvSource({
-    "LIRA, 2026/2027, poule=AA, 1",
-    "LIRA, 2026/2027, division=OTHER, 0",
-    "OTHER, 2026/2027, poule=AA, 0",
-    "LIRA, 2025/2026, poule=AA, 0"
+    "LIRA, 2026/2027, poule=AA, 2026/2027, 1",
+    "LIRA, 2026/2027, poule=AA, '', 1",
+    "LIRA, 2026/2027, poule=AA, %20, 1",
+    "LIRA, 2026/2027, poule=AA, 2025/2026, 0",
+    "LIRA, 2026/2027, division=OTHER, 2026/2027, 0",
+    "OTHER, 2026/2027, poule=AA, 2026/2027, 0",
+    "LIRA, 2025/2026, poule=AA, 2025/2026, 0"
   })
   @DisplayName("A partial FFVB menu needs a qualified pool to establish its current source")
   void discoversPartialMenu(
-      String organizer, String season, String reference, int proposals, CapturedOutput output) {
+      String organizer,
+      String season,
+      String reference,
+      String siblingSeason,
+      int proposals,
+      CapturedOutput output) {
     // Given
     URI entry = URI.create("https://www.ffvb.org/120-37-1-Championnats-Regionaux");
     URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_home.php?codent=LIRA");
@@ -155,11 +199,11 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
         """
         <select name=saison><option selected value='2026/2027'>Season</option></select>
         <ul id=menu><li><a>Comp&eacute;titions</a><ul><li><a>Regional</a><ul>
-          <li><a href='vbspo_calendrier.php?saison=%1$s&codent=LIRA&division=SERIES'>Series</a></li>
+          <li><a href='vbspo_calendrier.php?saison=%4$s&codent=LIRA&division=SERIES'>Series</a></li>
           <li><a href='vbspo_calendrier.php?saison=%1$s&codent=%2$s&%3$s'>Pool</a></li>
         </ul></li></ul></li></ul>
         """
-            .formatted(season, organizer, reference);
+            .formatted(season, organizer, reference, siblingSeason);
     ProviderResponse page = response(root, menu);
     doReturn(page).when(http).currentEntryPage(root);
     doReturn(page).when(http).page(root);

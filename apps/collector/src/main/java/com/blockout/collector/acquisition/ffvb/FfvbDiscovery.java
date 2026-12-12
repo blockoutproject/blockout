@@ -35,41 +35,66 @@ public class FfvbDiscovery {
   private static final Pattern BEACH_SERIES_TIER =
       Pattern.compile("\\bS2\\s*-\\s*(?:250|500|750|1000)\\b");
 
-  /** Qualified pools on one FFVB page and a safe explanation of any incomplete coverage. */
-  public record PageCatalog(List<SportingObservation.Pool> pools, String reason) {
-    boolean complete() {
-      return reason == null;
+  /** Accumulates one binding's menu and round pages, keeping disputed identities excluded. */
+  static final class Catalog {
+    private record Key(String competition, String tour, String pool) {}
+
+    private final Map<Key, SportingObservation.Pool> pools = new LinkedHashMap<>();
+    private final Set<Key> conflicts = new HashSet<>();
+    private boolean seasonal;
+    private String pageFailure;
+
+    private void add(SportingObservation.Pool pool) {
+      Key key = new Key(pool.competitionReference(), pool.tourReference(), pool.poolReference());
+      if (!conflicts.contains(key)) {
+        SportingObservation.Pool previous = pools.putIfAbsent(key, pool);
+        if (previous == null || previous.equals(pool)) {
+          return;
+        }
+        conflicts.add(key);
+        pools.remove(key);
+      }
+      incomplete("Conflicting FFVB pool references");
+    }
+
+    private void incomplete(String cause) {
+      if (pageFailure == null) {
+        pageFailure = cause;
+      }
+    }
+
+    boolean seasonal() {
+      return seasonal;
+    }
+
+    boolean pageComplete() {
+      return pageFailure == null;
+    }
+
+    String pageFailure() {
+      return pageFailure;
+    }
+
+    List<SportingObservation.Pool> pools() {
+      return List.copyOf(pools.values());
     }
   }
 
+  /** Interprets an ordinary entry page in isolation. */
+  Catalog parse(Document page, String season, String organizer) {
+    requireContext(URI.create(page.location()), season, organizer);
+    Catalog catalog = new Catalog();
+    read(page, season, organizer, catalog);
+    return catalog;
+  }
+
   /**
-   * Reads a native organizer menu or national selector, preserving partial-link evidence.
-   *
-   * @param page bounded native page
-   * @param season expected canonical season label
-   * @param organizer expected supported organizer
-   * @return contextual references; incomplete input cannot prove absence
-   * @throws FfvbAcquisitionException for unsupported structure or contradictory root scope
+   * Adds a menu or shared round to the catalog. Only a navigation page can lead to another menu. A
+   * recognized menu can lead only to its own qualified shared rounds.
    */
-  public PageCatalog parse(Document page, String season, String organizer) {
-    URI url = URI.create(page.location());
-    requireContext(url, season, organizer);
-    PageCatalog round = round(page, url, season, organizer);
-    if (round != null) {
-      return round;
-    }
-    Element menu = page.selectFirst("#menu");
-    List<Element> links =
-        menu == null ? page.select("select option[value]") : menu.select("a[href]");
-    boolean recognized =
-        menu != null && menu.text().contains("Compétitions")
-            || links.stream()
-                .anyMatch(
-                    link -> link.attr("value").contains(CALENDAR_SCRIPT) && pack(link) != null);
-    if (!recognized) {
-      throw invalid();
-    }
-    String reason = null;
+  List<URI> read(Document page, String season, String organizer, Catalog catalog) {
+    // A redirect covers its final URI only when this response was fully interpreted.
+    catalog.pageFailure = null;
     boolean seasonProven = false;
     for (Element control :
         page.select("select[name=saison] option[selected], input[name=saison]")) {
@@ -81,8 +106,30 @@ public class FfvbDiscovery {
         seasonProven = true;
       }
     }
-    Map<List<String>, SportingObservation.Pool> pools = new LinkedHashMap<>();
-    Set<List<String>> conflicts = new HashSet<>();
+    if (page.selectFirst(FfvbPage.EXPORT_FORM) instanceof FormElement form) {
+      round(page, form, URI.create(page.location()), season, organizer, catalog);
+      return List.of();
+    }
+    Element menu = page.selectFirst("#menu");
+    List<Element> links =
+        menu == null ? page.select("select option[value]") : menu.select("a[href]");
+    boolean recognized =
+        menu != null && menu.text().contains("Compétitions")
+            || links.stream()
+                .anyMatch(
+                    link -> link.attr("value").contains(CALENDAR_SCRIPT) && pack(link) != null);
+    if (!recognized) {
+      List<URI> navigation =
+          publishedNavigation(page).stream()
+              .filter(NavigationLink::isNavigation)
+              .map(NavigationLink::target)
+              .toList();
+      if (navigation.isEmpty()) {
+        throw invalid();
+      }
+      return navigation;
+    }
+    List<URI> rounds = new ArrayList<>();
     for (Element link : links) {
       String attribute = link.hasAttr("href") ? "href" : "value";
       String value = link.attr(attribute);
@@ -98,7 +145,7 @@ public class FfvbDiscovery {
         if (!FfvbPage.hasOfficialResultsOrigin(calendar)
             || !hasResultsPath(calendar)
             || !calendar.getPath().endsWith("/" + CALENDAR_SCRIPT)) {
-          reason = "Unsupported FFVB calendar URL";
+          catalog.incomplete("Unsupported FFVB calendar URL");
           continue;
         }
         Map<String, String> fields = query(calendar);
@@ -106,55 +153,40 @@ public class FfvbDiscovery {
           continue;
         }
         if (!matchesSeasonAndOrganizer(fields, season, organizer)) {
-          reason = "FFVB calendar link does not match the season and organizer";
+          catalog.incomplete("FFVB calendar link does not match the season and organizer");
           continue;
         }
         if (sharedRound(fields)) {
+          rounds.add(FfvbPage.completeCalendarUrl(calendar));
           seasonProven = true;
           continue;
         }
         String pool = optional(fields.get("poule"));
         if (pool == null) {
-          reason = "FFVB calendar link has no pool or shared round";
+          catalog.incomplete("FFVB calendar link has no pool or shared round");
           continue;
         }
         seasonProven = true;
         if (pack == null || pack.isBlank() || link.text().isBlank()) {
-          reason = "FFVB calendar link lacks a pack or pool name";
+          catalog.incomplete("FFVB calendar link lacks a pack or pool name");
           continue;
         }
         String tour = optional(fields.get("tour"));
         String competition = Objects.requireNonNullElse(optional(fields.get("coddiv")), pack);
         String group = tour == null ? null : pool;
         URI full = FfvbPage.completeCalendarUrl(calendar);
-        SportingObservation.Pool candidate =
+        catalog.add(
             new SportingObservation.Pool(
-                pack, competition, pool, tour, group, full, full, link.text());
-        List<String> key = List.of(competition, tour == null ? "" : tour, pool);
-        SportingObservation.Pool previous = pools.putIfAbsent(key, candidate);
-        if (previous != null && !previous.equals(candidate)) {
-          conflicts.add(key);
-          reason = "Conflicting FFVB pool references";
-        }
+                pack, competition, pool, tour, group, full, full, link.text()));
       } catch (IllegalArgumentException | URISyntaxException | FfvbAcquisitionException failure) {
-        reason = "Invalid FFVB calendar URL";
+        catalog.incomplete("Invalid FFVB calendar URL");
       }
     }
     if (!seasonProven) {
       throw invalid();
     }
-    pools.keySet().removeAll(conflicts);
-    return new PageCatalog(List.copyOf(pools.values()), reason);
-  }
-
-  /**
-   * Distinguishes a complete seasonal menu from a local calendar or round response.
-   *
-   * @param page bounded native page
-   * @return whether this page supplies seasonal navigation rather than a child calendar
-   */
-  public boolean seasonal(Document page) {
-    return page.selectFirst(FfvbPage.EXPORT_FORM) == null;
+    catalog.seasonal = true;
+    return rounds;
   }
 
   /**
@@ -169,41 +201,34 @@ public class FfvbDiscovery {
       throw invalid();
     }
     Map<String, String> fields = query(url);
-    if ((fields.containsKey("saison") && !season.equals(fields.get("saison")))
+    if ((optional(fields.get("saison")) != null && !season.equals(fields.get("saison")))
         || (fields.containsKey("codent") && !organizer.equals(fields.get("codent")))) {
       throw invalid();
     }
   }
 
-  /**
-   * Reads submitted shared-round form controls through jsoup; neither matchday nor match-code
-   * prefixes establish groups.
-   *
-   * @param page native page DOM
-   * @param url actual round page URL
-   * @param season expected sporting year
-   * @param organizer expected organizer
-   * @return contextual groups or null when this is not a shared-round page
-   */
-  private PageCatalog round(Document page, URI url, String season, String organizer) {
-    if (!(page.selectFirst(FfvbPage.EXPORT_FORM) instanceof FormElement form)) {
-      return null;
-    }
+  /** Uses submitted form controls and published group markers, never match-code prefixes. */
+  private void round(
+      Document page, FormElement form, URI url, String season, String organizer, Catalog catalog) {
     Map<String, String> fields = new LinkedHashMap<>();
-    form.formData().forEach(field -> fields.put(field.key(), field.value()));
+    for (var field : form.formData()) {
+      String previous = fields.putIfAbsent(field.key(), field.value());
+      if (previous != null && !previous.equals(field.value())) {
+        throw invalid();
+      }
+    }
+    Map<String, String> context = query(url);
     String division = fields.get("cal_coddiv");
     String tour = fields.get("cal_codtour");
     if (!"".equals(fields.get("cal_codpoule"))
         || division == null
         || division.isBlank()
         || tour == null
-        || tour.isBlank()) {
-      return null;
-    }
-    if (!season.equals(fields.get("cal_saison"))
+        || tour.isBlank()
+        || !season.equals(fields.get("cal_saison"))
         || !organizer.equals(fields.get("cal_codent"))
-        || !division.equals(query(url).get("division"))
-        || !tour.equals(query(url).get("tour"))) {
+        || !division.equals(context.get("division"))
+        || !tour.equals(context.get("tour"))) {
       throw invalid();
     }
     URI calendar;
@@ -222,39 +247,10 @@ public class FfvbDiscovery {
                     new SportingObservation.Pool(
                         division, division, group, tour, group, calendar, calendar, group))
             .toList();
-    return new PageCatalog(
-        pools, pools.isEmpty() ? "FFVB shared round has no published group references" : null);
-  }
-
-  /**
-   * Identifies published shared rounds that require their own group-context read. A seasonal menu
-   * supplies the competition headings used to qualify rounds, even when its links repeat elsewhere.
-   *
-   * @param page current catalog page
-   * @param season selected season, never a current fallback
-   * @param organizer selected organizer
-   * @return exact published round URLs in this catalog scope
-   */
-  public List<URI> roundLinks(Document page, String season, String organizer) {
-    Element menu = page.selectFirst("#menu");
-    List<NavigationLink> links =
-        menu == null ? publishedNavigation(page) : publishedNavigation(menu.select("a[href]"));
-    return links.stream()
-        .map(NavigationLink::target)
-        .filter(
-            link -> {
-              Map<String, String> fields = query(link);
-              return matchesSeasonAndOrganizer(fields, season, organizer) && sharedRound(fields);
-            })
-        .map(
-            link -> {
-              try {
-                return FfvbPage.completeCalendarUrl(link);
-              } catch (URISyntaxException invalid) {
-                throw invalid();
-              }
-            })
-        .toList();
+    if (pools.isEmpty()) {
+      catalog.incomplete("FFVB shared round has no published group references");
+    }
+    pools.forEach(catalog::add);
   }
 
   private boolean matchesSeasonAndOrganizer(
@@ -272,7 +268,11 @@ public class FfvbDiscovery {
 
   /** One navigation target with its published context and visible labels on the same page. */
   public record NavigationLink(
-      URI target, String organizerReference, String seasonLabel, List<String> labels) {}
+      URI target, String organizerReference, String seasonLabel, List<String> labels) {
+    boolean isNavigation() {
+      return !target.getPath().endsWith("/" + CALENDAR_SCRIPT);
+    }
+  }
 
   /**
    * Resolves published frames, selectors and menus against the document base. Keep the published
@@ -280,10 +280,8 @@ public class FfvbDiscovery {
    * incomplete.
    */
   public List<NavigationLink> publishedNavigation(Document page) {
-    return publishedNavigation(page.select("frame[src], iframe[src], a[href], option[value]"));
-  }
-
-  private List<NavigationLink> publishedNavigation(List<Element> links) {
+    List<Element> links =
+        page.select("frame[src], iframe[src], a[href], select:not([name=saison]) option[value]");
     Map<String, List<String>> labels = new LinkedHashMap<>();
     for (Element link : links) {
       String attribute = "value";
@@ -316,8 +314,8 @@ public class FfvbDiscovery {
           result.add(
               new NavigationLink(
                   target,
-                  context.get("codent"),
-                  context.get("saison"),
+                  optional(context.get("codent")),
+                  optional(context.get("saison")),
                   List.copyOf(link.getValue())));
         }
       } catch (IllegalArgumentException | FfvbAcquisitionException failure) {
