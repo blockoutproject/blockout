@@ -65,3 +65,9 @@ Required fields, enum additions, changed null semantics, error meaning and autho
 ## Single-image presentation interface
 
 The shared native `SingleImageField` serves F05 photo and existing F02 club/team/division logo editors. Owners supply known presence, optional preview, current authorization/preparation, safe selection and applicable removal/reset callbacks. A direct mounted `useImageChoices` hook invokes the standard iOS ActionSheetIOS or Android Alert with Choose, optional remove/reset and Cancel only. OS dismissal precedes photo-library entry. Current authorization and owner lifetime gate the returned callback; obsolete choices are inert. No provider, image-choice route, global request or serialized callback/file/image/draft is added. Selection/removal updates the owning draft, never an upload or accepted association by itself. F10 multi-image attachments and pool/name-only editing retain their existing interfaces. This adds no HTTP operation or domain persistence.
+
+## Sporting diagnostics
+
+`collection_calendar_read` records FFVB or LNV acquisition. Use the FFVB-only `collection_fast_window` for cadence. Correlate with backend integration using `traceId` or `cycleId`, scope and read ordinal. For `sporting_match_acceptance`, sum `affected_count` per refusal reason (one for older records without a count).
+
+`sporting_final_result` distinguishes `became_final` from `corrected_final`. `collection_observed_at` is the supplier read time. The log timestamp records reporting after commit. Neither establishes when play ended. Final results and [push evidence](../../011-notifications-delivery/contracts/README.md#push-diagnostics) use `match_id` for identity and only `home_team`, `away_team` and the applicable `official_score` for recognition. Keep these out of metric labels and spans.

@@ -3,8 +3,11 @@ package com.blockout.collector.acquisition.application;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
+import io.micrometer.tracing.ScopedSpan;
+import io.micrometer.tracing.Tracer;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
@@ -18,6 +21,7 @@ import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.spi.LoggingEventBuilder;
 
 /**
  * Submits observations and evidence for a single admitted passage using its original attribution.
@@ -30,11 +34,7 @@ public final class PassageObservations {
   private final CollectorLifecycle.AdmittedCycle context;
   private final Clock clock;
   private final CollectionStageMapper stageMapper;
-
-  /** Cycle identifier for correlation of the supplier read and its submission. */
-  public UUID cycleId() {
-    return context.getCycle().id();
-  }
+  private final Tracer tracer;
 
   /**
    * Submits detail facts once. The caller collects their acknowledgement with other match parts.
@@ -55,41 +55,68 @@ public final class PassageObservations {
    */
   public SportingObservation.CalendarOutcome submitCalendar(
       Target target, long ordinal, SportingObservation.Calendar observation, Instant observedAt) {
-    record(
-        target,
-        ordinal,
-        CollectionPhaseEnum.ACQUISITION,
+    CollectionOutcomeEnum acquisition =
         observation.acquisitionSuccessful()
             ? CollectionOutcomeEnum.SUCCESS
-            : CollectionOutcomeEnum.PARTIAL,
-        (long) observation.matches().size(),
-        (long) observation.failures().size(),
-        observedAt,
-        observation.failures().isEmpty()
-            ? null
-            : observation.failures().getFirst().reasonType().toString());
-    CollectionStageEnum stage = stageMapper.toStage(target.kind());
-    SportingObservation.CalendarOutcome outcome =
-        submitOnce(
+            : CollectionOutcomeEnum.PARTIAL;
+    // The internal submission scope starts only after the supplier read.
+    ScopedSpan submission = tracer.startScopedSpan("collection.calendar.submit");
+    try {
+      submission.tag("provider", target.provider().getValue());
+      LoggingEventBuilder event =
+          log.atInfo()
+              .addKeyValue("operation", "collection_calendar_read")
+              .addKeyValue("provider", target.provider().getValue())
+              .addKeyValue("stage", CollectionStageEnum.CALENDAR.getValue())
+              .addKeyValue("phase", CollectionPhaseEnum.ACQUISITION.getValue())
+              .addKeyValue("scope", target.scopeId())
+              .addKeyValue("cycleId", context.getCycle().id())
+              .addKeyValue("collection_control", context.getCycle().controlId())
+              .addKeyValue("collection_read_ordinal", ordinal)
+              .addKeyValue("collection_observed_at", observedAt)
+              .addKeyValue("outcome", acquisition.getValue())
+              .addKeyValue("affected_count", observation.matches().size())
+              .addKeyValue("partial_count", observation.failures().size());
+      if (target.provider() == CollectionProviderEnum.FFVB) {
+        event.addKeyValue("collection_fast_window", target.fastWindow());
+      }
+      event.log("Calendar observation read");
+      record(
+          target,
+          ordinal,
+          CollectionPhaseEnum.ACQUISITION,
+          acquisition,
+          (long) observation.matches().size(),
+          (long) observation.failures().size(),
+          observedAt,
+          observation.failures().isEmpty()
+              ? null
+              : observation.failures().getFirst().reasonType().toString());
+      CollectionStageEnum stage = stageMapper.toStage(target.kind());
+      SportingObservation.CalendarOutcome outcome =
+          submitOnce(
+              target.scopeId(),
+              stage,
+              ordinal,
+              () ->
+                  sporting.calendar(
+                      target.poolId(), sourceContext(ordinal, observedAt), observation));
+      if (outcome != null) {
+        long accepted = outcome.acceptedCount() + outcome.unchangedCount();
+        long rejected = outcome.rejectedCount() + outcome.staleCount();
+        recordIntegration(
             target.scopeId(),
             stage,
             ordinal,
-            () ->
-                sporting.calendar(
-                    target.poolId(), sourceContext(ordinal, observedAt), observation));
-    if (outcome != null) {
-      long accepted = outcome.acceptedCount() + outcome.unchangedCount();
-      long rejected = outcome.rejectedCount() + outcome.staleCount();
-      recordIntegration(
-          target.scopeId(),
-          stage,
-          ordinal,
-          measuredOutcome(accepted, rejected),
-          accepted,
-          rejected,
-          firstRefusal(outcome.outcomes()));
+            measuredOutcome(accepted, rejected),
+            accepted,
+            rejected,
+            firstRefusal(outcome.outcomes()));
+      }
+      return outcome;
+    } finally {
+      submission.end();
     }
-    return outcome;
   }
 
   /**

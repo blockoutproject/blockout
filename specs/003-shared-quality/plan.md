@@ -519,7 +519,7 @@ Collection freshness exposes the latest confirmed complete passage by collection
 
 Mobile openings use one best-effort report when the app first becomes active and after a return from background. React Native's lifecycle owns this definition, including Android system activities it reports as background. The public mobile `POST /application-openings` accepts an empty report before sign-in or during maintenance. Spring Boot Actuator's HTTP request count for this method, path and status `204` supplies the aggregate. Reporting stays independent of startup and navigation. [F11](../004-advertising-privacy-legal/spec.md#categories-purposes-and-responsibilities) owns the usage limitations.
 
-[F07 push diagnostics](../011-notifications-delivery/research.md#bounded-sender-construction) use these fields to distinguish unsent preparation failures from unknown outcomes after a send or receipt lookup is invoked. F07 owns the denominator for each stage and the Expo adapter owns returned ticket and receipt evidence.
+Both calendar providers share one internal submission span after the supplier read. The collector, F02 and F07 use the [sporting diagnostic fields](contracts/README.md#sporting-diagnostics). Keep match facts in structured logs only. F07 owns [per-stage counts](../011-notifications-delivery/contracts/README.md#push-diagnostics) and reports each provider outcome once in the sender.
 
 Native Spring Boot Actuator exposes aggregate readiness and database health at anonymous `GET /health` on the main API port. Only ready returns 200; non-UP states return 503, with no public components or details. [The health boundary](contracts/README.md#native-health-boundary) owns these limits. F12 maintenance must not turn a database failure into healthy readiness.
 

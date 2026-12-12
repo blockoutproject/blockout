@@ -20,6 +20,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
 import com.blockout.collector.acquisition.lnv.LnvAcquisitionException;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery;
@@ -63,6 +66,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.openapitools.jackson.nullable.JsonNullable;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -547,6 +551,44 @@ class CollectPassageTest {
     private final SportingObservation.Standings standings =
         new SportingObservation.Standings(
             StandingsPublicationStateEnum.PUBLISHED, List.of(), List.of());
+
+    @Test
+    @DisplayName("Reports LNV calendar acquisition once without supplier URLs")
+    void reportsLnvRead() {
+      // Given
+      CollectorLifecycle.AdmittedCycle cycle = admit(List.of(calendar, detail), List.of());
+      provideScores(false, false);
+      Logger logger = (Logger) LoggerFactory.getLogger(PassageObservations.class);
+      ListAppender<ILoggingEvent> events = new ListAppender<>();
+      events.start();
+      logger.addAppender(events);
+      try {
+        // When
+        passage.execute(cycle);
+
+        // Then
+        assertThat(events.list)
+            .singleElement()
+            .satisfies(
+                event -> {
+                  assertThat(event.getKeyValuePairs())
+                      .extracting(pair -> pair.key, pair -> pair.value)
+                      .contains(
+                          tuple("operation", "collection_calendar_read"),
+                          tuple("provider", "lnv"),
+                          tuple("phase", "acquisition"),
+                          tuple("scope", POOL),
+                          tuple("cycleId", cycle.getCycle().id()),
+                          tuple("outcome", "success"),
+                          tuple("collection_observed_at", NOW));
+                  assertThat(event.getKeyValuePairs().toString())
+                      .doesNotContain("https://", "collection_fast_window");
+                });
+      } finally {
+        logger.detachAppender(events);
+        events.stop();
+      }
+    }
 
     @ParameterizedTest
     @CsvSource({"true,false", "false,true", "true,true"})
