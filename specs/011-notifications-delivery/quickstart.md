@@ -40,6 +40,8 @@ Use a controlled clock for the age boundary and disposable fixtures for older da
 
 Use the existing push tests to check permission refusal, stale destinations, partial delivery and maintenance. Verify [stage counts](contracts/README.md#push-diagnostics) with multiple matches, mixed outcomes and a delayed receipt. Confirm that rollback emits no handoff, transport errors preserve the inbox and neither stage exposes private targets or ticket IDs.
 
+Compare 1, 10 and 100 eligible owners with one device each on disposable PostgreSQL. Count statements and transactions through the final maintenance check. At 101 destinations, withdraw a follow between the first batch’s reads and verify that the next batch observes it. Check routing across owners and devices with a stale association.
+
 ## Physical push preparation
 
 In an authorized test environment, check permission, foreground and background receipt, and an old notification after account change. Record the platform and observed outcome.

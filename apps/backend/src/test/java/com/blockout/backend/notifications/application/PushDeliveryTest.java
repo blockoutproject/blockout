@@ -20,6 +20,7 @@ import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Outcome;
 import com.blockout.backend.notifications.application.PushProvider.Status;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
+import com.blockout.backend.notifications.application.ReadPushEligibility.Attempt;
 import com.blockout.backend.notifications.application.ReadPushEligibility.Notice;
 import com.blockout.backend.notifications.application.ReadPushEligibility.Preparation;
 import com.blockout.backend.notifications.domain.NotificationFamily;
@@ -71,6 +72,7 @@ class PushDeliveryTest {
   private final Target target = new Target(SUBSCRIPTION_ID, 7, "ExponentPushToken[synthetic]");
   private final Entry created =
       new Entry(NOTIFICATION_ID, OWNER, MATCH_ID, NotificationFamily.PLAIN_RESULT, NOW);
+  private final List<Attempt> single = List.of(new Attempt(created, target));
   private final Message message =
       new Message(
           target,
@@ -78,6 +80,10 @@ class PushDeliveryTest {
           created.id(),
           created.matchId(),
           new NotificationMessage("Sport", "Safe current facts"));
+
+  private void prepareOne() {
+    when(eligibility.current(single)).thenReturn(List.of(prepared(created, message)));
+  }
 
   private Preparation prepared(Entry entry, Message push) {
     MatchDescription description =
@@ -89,7 +95,7 @@ class PushDeliveryTest {
   @DisplayName("Schedules exactly one receipt observation fifteen minutes after acceptance")
   void schedulesOneObservation() {
     // Given
-    when(eligibility.current(created, target)).thenReturn(prepared(created, message));
+    prepareOne();
     when(admission.allowsHandoff()).thenReturn(true);
     when(provider.send(List.of(message)))
         .thenReturn(List.of(new Outcome(Status.ACCEPTED, "ticket")));
@@ -99,7 +105,7 @@ class PushDeliveryTest {
         org.mockito.ArgumentCaptor.forClass(Runnable.class);
 
     // When
-    delivery.deliver(List.of(new DeliverPush.Attempt(created, target)));
+    delivery.deliver(single);
 
     // Then
     verify(scheduler).schedule(callback.capture(), eq(NOW.plusSeconds(900)));
@@ -113,11 +119,11 @@ class PushDeliveryTest {
   @DisplayName("Checks maintenance immediately before the provider handoff")
   void suppressesMaintenance() {
     // Given
-    when(eligibility.current(created, target)).thenReturn(prepared(created, message));
+    prepareOne();
     when(admission.allowsHandoff()).thenReturn(false);
 
     // When
-    delivery.deliver(List.of(new DeliverPush.Attempt(created, target)));
+    delivery.deliver(single);
 
     // Then
     verifyNoInteractions(provider, scheduler);
@@ -143,7 +149,8 @@ class PushDeliveryTest {
   @DisplayName("Bounds batches and stays below six hundred messages per project second")
   void boundsBatchesAndRate() {
     // Given
-    when(eligibility.current(created, target)).thenReturn(prepared(created, message));
+    when(eligibility.current(java.util.Collections.nCopies(100, new Attempt(created, target))))
+        .thenReturn(java.util.Collections.nCopies(100, prepared(created, message)));
     when(admission.allowsHandoff()).thenReturn(true);
     java.util.List<Long> handoffs = new java.util.ArrayList<>();
     when(provider.send(any()))
@@ -164,6 +171,7 @@ class PushDeliveryTest {
     work.getAllValues().forEach(Runnable::run);
 
     // Then
+    verify(admission, times(7)).allowsHandoff();
     assertThat(handoffs).hasSize(7);
     assertThat(handoffs.get(6) - handoffs.getFirst()).isGreaterThanOrEqualTo(1_000_000_000L);
     verifyNoInteractions(scheduler);
@@ -173,13 +181,13 @@ class PushDeliveryTest {
   @DisplayName("Receipt work stays bounded when old callbacks have not run")
   void dropsReceiptOverload() {
     // Given
-    when(eligibility.current(created, target)).thenReturn(prepared(created, message));
+    prepareOne();
     when(admission.allowsHandoff()).thenReturn(true);
     when(provider.send(any())).thenReturn(List.of(new Outcome(Status.ACCEPTED, "ticket")));
 
     // When
     for (int i = 0; i < 101; i++) {
-      delivery.deliver(List.of(new DeliverPush.Attempt(created, target)));
+      delivery.deliver(single);
     }
 
     // Then
@@ -192,7 +200,8 @@ class PushDeliveryTest {
   @DisplayName("Immediate invalidation failure does not discard other accepted tickets")
   void isolatesInvalidationFailure() {
     // Given
-    when(eligibility.current(created, target)).thenReturn(prepared(created, message));
+    when(eligibility.current(any()))
+        .thenReturn(java.util.Collections.nCopies(2, prepared(created, message)));
     when(admission.allowsHandoff()).thenReturn(true);
     when(provider.send(any()))
         .thenReturn(
@@ -203,9 +212,7 @@ class PushDeliveryTest {
         .thenThrow(new IllegalStateException("controlled SQL failure"));
 
     // When
-    delivery.deliver(
-        List.of(
-            new DeliverPush.Attempt(created, target), new DeliverPush.Attempt(created, target)));
+    delivery.deliver(List.of(new Attempt(created, target), new Attempt(created, target)));
 
     // Then
     verify(scheduler).schedule(any(Runnable.class), eq(NOW.plusSeconds(900)));
@@ -219,6 +226,9 @@ class PushDeliveryTest {
     private final Target secondTarget =
         new Target(
             UUID.fromString("00000000-0000-4000-8000-000000002824"), 5, "Expo[synthetic-second]");
+
+    private final List<Attempt> pair =
+        List.of(new Attempt(created, target), new Attempt(created, secondTarget));
 
     @BeforeEach
     void captureDiagnostics() {
@@ -266,16 +276,15 @@ class PushDeliveryTest {
     }
 
     @Test
-    @DisplayName("A failed preparation counts earlier exclusions separately")
+    @DisplayName("A failed maintenance check counts earlier exclusions separately")
     void excludesSkippedFromFailedBatch() {
-      when(eligibility.current(created, target))
-          .thenReturn(Preparation.skip(created, "ineligible"));
-      when(eligibility.current(created, secondTarget))
-          .thenThrow(new IllegalStateException("synthetic private"));
-      delivery.deliver(
-          List.of(
-              new DeliverPush.Attempt(created, target),
-              new DeliverPush.Attempt(created, secondTarget)));
+      when(eligibility.current(pair))
+          .thenReturn(
+              List.of(
+                  Preparation.skip(created, "ineligible"),
+                  prepared(created, messageFor(created, secondTarget))));
+      when(admission.allowsHandoff()).thenThrow(new IllegalStateException("synthetic private"));
+      delivery.deliver(pair);
       assertDiagnostic("preparation", "skipped", "ineligible", 1);
       assertDiagnostic("preparation", "failed", "handoff_unavailable", 1);
       verifyNoInteractions(provider, scheduler);
@@ -284,9 +293,11 @@ class PushDeliveryTest {
     @Test
     @DisplayName("Groups failed local invalidations separately from provider responses")
     void separatesInvalidationFailures() {
-      when(eligibility.current(created, target)).thenReturn(prepared(created, message));
-      when(eligibility.current(created, secondTarget))
-          .thenReturn(prepared(created, messageFor(created, secondTarget)));
+      when(eligibility.current(pair))
+          .thenReturn(
+              List.of(
+                  prepared(created, message),
+                  prepared(created, messageFor(created, secondTarget))));
       when(admission.allowsHandoff()).thenReturn(true);
       when(provider.send(any()))
           .thenReturn(
@@ -296,10 +307,7 @@ class PushDeliveryTest {
       when(subscriptions.invalidate(any(), org.mockito.ArgumentMatchers.anyLong(), any()))
           .thenThrow(new IllegalStateException("synthetic private"));
 
-      delivery.deliver(
-          List.of(
-              new DeliverPush.Attempt(created, target),
-              new DeliverPush.Attempt(created, secondTarget)));
+      delivery.deliver(pair);
 
       verify(subscriptions).invalidate(target.id(), target.revision(), target.address());
       verify(subscriptions)
@@ -318,14 +326,13 @@ class PushDeliveryTest {
     @Test
     @DisplayName("Reports maintenance once for all prepared devices")
     void reportsMaintenance() {
-      when(eligibility.current(created, target)).thenReturn(prepared(created, message));
-      when(eligibility.current(created, secondTarget))
-          .thenReturn(prepared(created, messageFor(created, secondTarget)));
+      when(eligibility.current(pair))
+          .thenReturn(
+              List.of(
+                  prepared(created, message),
+                  prepared(created, messageFor(created, secondTarget))));
       when(admission.allowsHandoff()).thenReturn(false);
-      delivery.deliver(
-          List.of(
-              new DeliverPush.Attempt(created, target),
-              new DeliverPush.Attempt(created, secondTarget)));
+      delivery.deliver(pair);
 
       assertDiagnostic("preparation", "skipped", "maintenance", 2);
       verifyNoInteractions(provider, scheduler);
@@ -359,21 +366,33 @@ class PushDeliveryTest {
       Message thirdMessage = messageFor(created, thirdTarget);
       Message liveMessage = messageFor(live, target);
       Message otherMessage = messageFor(otherResult, target);
-      when(eligibility.current(created, target)).thenReturn(prepared(created, message));
-      when(eligibility.current(created, secondTarget)).thenReturn(prepared(created, secondMessage));
-      when(eligibility.current(created, thirdTarget)).thenReturn(prepared(created, thirdMessage));
-      when(eligibility.current(live, target)).thenReturn(prepared(live, liveMessage));
-      when(eligibility.current(otherResult, target))
-          .thenReturn(prepared(otherResult, otherMessage));
+      List<Attempt> results =
+          List.of(
+              new Attempt(created, target),
+              new Attempt(created, secondTarget),
+              new Attempt(created, thirdTarget));
+      List<Attempt> liveBatch = List.of(new Attempt(live, target));
+      List<Attempt> otherBatch = List.of(new Attempt(otherResult, target));
+      when(eligibility.current(results))
+          .thenReturn(
+              List.of(
+                  prepared(created, message),
+                  prepared(created, secondMessage),
+                  prepared(created, thirdMessage)));
+      when(eligibility.current(liveBatch)).thenReturn(List.of(prepared(live, liveMessage)));
+      when(eligibility.current(otherBatch))
+          .thenReturn(List.of(prepared(otherResult, otherMessage)));
       when(admission.allowsHandoff()).thenReturn(true);
-      when(provider.send(List.of(message, secondMessage, thirdMessage, liveMessage, otherMessage)))
+      when(provider.send(List.of(message, secondMessage, thirdMessage)))
           .thenReturn(
               List.of(
                   new Outcome(Status.ACCEPTED, "synthetic-ticket-1"),
                   new Outcome(Status.ACCEPTED, "synthetic-ticket-2"),
-                  new Outcome(Status.REJECTED, null),
-                  new Outcome(Status.ACCEPTED, "synthetic-ticket-3"),
-                  new Outcome(Status.ACCEPTED, "synthetic-ticket-4")));
+                  new Outcome(Status.REJECTED, null)));
+      when(provider.send(List.of(liveMessage)))
+          .thenReturn(List.of(new Outcome(Status.ACCEPTED, "synthetic-ticket-3")));
+      when(provider.send(List.of(otherMessage)))
+          .thenReturn(List.of(new Outcome(Status.ACCEPTED, "synthetic-ticket-4")));
 
       when(provider.receipts(any()))
           .thenReturn(
@@ -384,15 +403,11 @@ class PushDeliveryTest {
       ArgumentCaptor<Runnable> callback = ArgumentCaptor.forClass(Runnable.class);
 
       // When
-      delivery.deliver(
-          List.of(
-              new DeliverPush.Attempt(created, target),
-              new DeliverPush.Attempt(created, secondTarget),
-              new DeliverPush.Attempt(created, thirdTarget),
-              new DeliverPush.Attempt(live, target),
-              new DeliverPush.Attempt(otherResult, target)));
-      verify(scheduler).schedule(callback.capture(), eq(NOW.plusSeconds(900)));
-      callback.getValue().run();
+      delivery.deliver(results);
+      delivery.deliver(liveBatch);
+      delivery.deliver(otherBatch);
+      verify(scheduler, times(3)).schedule(callback.capture(), eq(NOW.plusSeconds(900)));
+      callback.getAllValues().forEach(Runnable::run);
 
       // Then
       assertThat(events.list)
@@ -449,15 +464,11 @@ class PushDeliveryTest {
     @DisplayName("Preparation failure accounts for the batch before calling the provider")
     void reportsFailedPreparation() {
       // Given
-      when(eligibility.current(created, target)).thenReturn(prepared(created, message));
-      when(eligibility.current(created, secondTarget))
+      when(eligibility.current(pair))
           .thenThrow(new IllegalStateException("synthetic private database detail"));
 
       // When
-      delivery.deliver(
-          List.of(
-              new DeliverPush.Attempt(created, target),
-              new DeliverPush.Attempt(created, secondTarget)));
+      delivery.deliver(pair);
 
       // Then
       verifyNoInteractions(admission, provider, scheduler, subscriptions);
@@ -468,18 +479,14 @@ class PushDeliveryTest {
     @DisplayName("Uncertain transport accounts only for submitted messages without replay")
     void reportsUncertainTransport() {
       // Given
-      when(eligibility.current(created, target)).thenReturn(prepared(created, message));
-      when(eligibility.current(created, secondTarget))
-          .thenReturn(Preparation.skip(created, "ineligible"));
+      when(eligibility.current(pair))
+          .thenReturn(List.of(prepared(created, message), Preparation.skip(created, "ineligible")));
       when(admission.allowsHandoff()).thenReturn(true);
       when(provider.send(List.of(message)))
           .thenThrow(new IllegalStateException("synthetic private provider detail"));
 
       // When
-      delivery.deliver(
-          List.of(
-              new DeliverPush.Attempt(created, target),
-              new DeliverPush.Attempt(created, secondTarget)));
+      delivery.deliver(pair);
 
       // Then
       verify(provider).send(List.of(message));
@@ -496,13 +503,13 @@ class PushDeliveryTest {
     void reportsUncertainReceiptLookup() {
       // Given
       String ticket = "synthetic-ticket";
-      when(eligibility.current(created, target)).thenReturn(prepared(created, message));
+      prepareOne();
       when(admission.allowsHandoff()).thenReturn(true);
       when(provider.send(List.of(message)))
           .thenReturn(List.of(new Outcome(Status.ACCEPTED, ticket)));
       when(provider.receipts(List.of(ticket)))
           .thenThrow(new IllegalStateException("synthetic private receipt detail"));
-      delivery.deliver(List.of(new DeliverPush.Attempt(created, target)));
+      delivery.deliver(single);
       ArgumentCaptor<Runnable> callback = ArgumentCaptor.forClass(Runnable.class);
       verify(scheduler).schedule(callback.capture(), eq(NOW.plusSeconds(900)));
 

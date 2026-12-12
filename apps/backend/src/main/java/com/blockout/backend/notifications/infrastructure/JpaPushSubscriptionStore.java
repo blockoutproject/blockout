@@ -2,11 +2,16 @@ package com.blockout.backend.notifications.infrastructure;
 
 import com.blockout.backend.notifications.application.PushSubscriptionConflictException;
 import com.blockout.backend.notifications.application.PushSubscriptionStore;
+import com.blockout.backend.notifications.domain.NotificationFamily;
+import com.blockout.backend.notifications.domain.NotificationRetention;
 import com.blockout.backend.notifications.infrastructure.PushSubscriptionRepository.AccountTarget;
+import com.blockout.backend.sporting.application.ConsultationMatchSelection;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
@@ -15,10 +20,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * JPA association writes under application-owned account locks, with native uniqueness and
- * versioning.
- */
+/** Bounded destination checks and versioned association writes under account locks. */
 @Repository
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 @Transactional(propagation = Propagation.MANDATORY)
@@ -26,6 +28,7 @@ public class JpaPushSubscriptionStore implements PushSubscriptionStore {
   private final PushSubscriptionRepository subscriptions;
   private final PushSubscriptionPersistenceMapper mapper;
   private final EntityManager entities;
+  private final ConsultationMatchSelection sporting;
 
   /** {@inheritDoc} */
   @Override
@@ -39,9 +42,34 @@ public class JpaPushSubscriptionStore implements PushSubscriptionStore {
 
   /** {@inheritDoc} */
   @Override
-  public boolean current(UUID accountId, Target target) {
-    return subscriptions.existsByAccountIdAndIdAndRevisionAndExpoPushToken(
-        accountId, target.id(), target.revision(), target.address());
+  public Set<Destination> current(
+      List<Destination> destinations, UUID matchId, NotificationFamily family, Instant now) {
+    // One entry per owner, match and family keeps the join bounded by the device IDs.
+    var builder = entities.getCriteriaBuilder();
+    var query = builder.createQuery(Destination.class);
+    var entry = query.from(NotificationEntity.class);
+    var device = query.from(PushSubscriptionEntity.class);
+    query
+        .select(
+            builder.construct(
+                Destination.class,
+                entry.get("id"),
+                entry.get("accountId"),
+                builder.construct(
+                    Target.class,
+                    device.get("id"),
+                    device.get("revision"),
+                    device.get("expoPushToken"))))
+        .where(
+            entry.get("id").in(destinations.stream().map(Destination::entryId).toList()),
+            entry.get("accountId").in(destinations.stream().map(Destination::accountId).toList()),
+            device.get("id").in(destinations.stream().map(d -> d.target().id()).toList()),
+            builder.equal(device.get("accountId"), entry.get("accountId")),
+            builder.equal(entry.get("matchId"), matchId),
+            builder.equal(entry.get("family"), family),
+            builder.greaterThan(entry.get("createdAt"), now.minus(NotificationRetention.RETENTION)),
+            entry.get("matchId").in(sporting.visibleIds(query, builder)));
+    return Set.copyOf(entities.createQuery(query).getResultList());
   }
 
   /** {@inheritDoc} */

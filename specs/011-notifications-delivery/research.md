@@ -31,13 +31,13 @@ The `DeliverPush` consumer handles the immutable event through Spring’s
 `@TransactionalEventListener(AFTER_COMMIT)` with highest precedence and its safe handoff failure
 boundary. It returns immediately when the captured destination map is empty. No wrapper event or
 republication stage is needed. Java 25 `Gatherers.windowFixed` owns
-ordered send/projection batching. `ReadPushEligibility` uses `ReadInbox.availableMatch` to select the
-current owner, age and viewability before reading the F03 match summary and one account-scoped F06
-existence check in a new repeatable-read transaction per captured device. A follow change committed
-between device checks affects the next device even when they share an account. Destination row
-identity, revision and address protect the exact association. An unavailable entry returns an empty
-selection. Push preparation uses the family captured at allocation. The inbox alone reads F08
-availability for its current card text.
+ordered batches. Each event has one match and family, so one repeatable-read transaction
+can share the F03 summary, F06 follow check and rendered text across the batch. A follow
+change after the snapshot can affect the next batch even for another device of the same owner.
+The entry and subscription join returns at most one row per captured device because each owner
+has at most one entry for the match and family. Reconcile complete tuples in the original order.
+Use the persisted creation time for retention. PostgreSQL may round the allocation instant.
+The inbox alone reads F08 availability for its current card text.
 No owner repository/entity is imported across feature boundaries.
 
 The [SDK listed by Expo](https://docs.expo.dev/push-notifications/sending-notifications/#send-push-notifications-using-a-server)

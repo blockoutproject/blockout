@@ -75,7 +75,8 @@ public class JpaFollowStore implements FollowStore {
 
   /** {@inheritDoc} */
   @Override
-  public boolean followsMatch(UUID accountId, UUID homeTeamId, UUID awayTeamId, UUID poolId) {
-    return teams.followsMatch(accountId, homeTeamId, awayTeamId, poolId);
+  public Set<UUID> followersOfMatch(
+      Set<UUID> accountIds, UUID homeTeamId, UUID awayTeamId, UUID poolId) {
+    return teams.followersOfMatch(accountIds, homeTeamId, awayTeamId, poolId);
   }
 }

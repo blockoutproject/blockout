@@ -22,6 +22,7 @@ import com.blockout.backend.notifications.application.InboxViews.Entry;
 import com.blockout.backend.notifications.application.PushProvider.Outcome;
 import com.blockout.backend.notifications.application.PushProvider.Status;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
+import com.blockout.backend.notifications.application.ReadPushEligibility.Attempt;
 import com.blockout.backend.notifications.domain.MatchAnnouncementFacts;
 import com.blockout.backend.sporting.application.ReadSportingResources;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
@@ -102,7 +103,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
       }
       default -> throw new IllegalArgumentException(restriction);
     }
-    sender.deliver(List.of(new DeliverPush.Attempt(captured, target)));
+    sender.deliver(List.of(new Attempt(captured, target)));
 
     // Then
     assertThat(inbox.page(OWNER, null).entries()).isEmpty();
@@ -133,7 +134,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
     // When
     new TransactionTemplate(transactions)
         .executeWithoutResult(status -> seasons.closeCollectionSeason(scope.season()));
-    sender.deliver(List.of(new DeliverPush.Attempt(captured, target)));
+    sender.deliver(List.of(new Attempt(captured, target)));
 
     // Then
     assertThat(inbox.page(OWNER, null).entries()).containsExactly(original);
@@ -175,7 +176,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
       reporting.report(reporter, active.version().id(), "Synthetic unavailable-link reason");
     }
     Entry hidden = inbox.member(OWNER, original.id());
-    sender.deliver(List.of(new DeliverPush.Attempt(captured, target)));
+    sender.deliver(List.of(new Attempt(captured, target)));
 
     // Then
     assertThat(hidden.publicLink()).isFalse();
@@ -267,7 +268,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
                             .homeSets(1)
                             .awaySets(3)))));
     Entry corrected = inbox.member(OWNER, original.id());
-    sender.deliver(List.of(new DeliverPush.Attempt(captured, target)));
+    sender.deliver(List.of(new Attempt(captured, target)));
 
     // Then
     assertThat(corrected).usingRecursiveComparison().ignoringFields("match").isEqualTo(original);
@@ -301,7 +302,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
     // When
     result(3, null);
     result(4, ResultStateEnum.FINAL);
-    sender.deliver(List.of(new DeliverPush.Attempt(captured, target)));
+    sender.deliver(List.of(new Attempt(captured, target)));
 
     // Then
     assertThat(inbox.page(OWNER, null).entries()).isEmpty();
@@ -335,7 +336,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
             List.of(),
             List.of()));
     when(clock.instant()).thenReturn(NOW.plus(Duration.ofDays(29)));
-    sender.deliver(List.of(new DeliverPush.Attempt(captured, target)));
+    sender.deliver(List.of(new Attempt(captured, target)));
 
     // Then
     assertThat(inbox.page(OWNER, null).entries()).isEmpty();

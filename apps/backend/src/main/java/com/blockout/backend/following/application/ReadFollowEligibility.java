@@ -24,15 +24,16 @@ public class ReadFollowEligibility {
   }
 
   /**
-   * Checks the selected account's qualifying follow within the caller's current match snapshot.
+   * Checks selected accounts within the caller's current match snapshot.
    *
-   * @param accountId original selected account
+   * @param accountIds original owners in this batch
    * @param homeTeamId current home team
    * @param awayTeamId current away team
    * @param poolId current match pool
-   * @return whether the account follows at least one of these origins
+   * @return selected accounts following at least one of these origins
    */
-  public boolean followsMatch(UUID accountId, UUID homeTeamId, UUID awayTeamId, UUID poolId) {
-    return store.followsMatch(accountId, homeTeamId, awayTeamId, poolId);
+  public Set<UUID> followersOfMatch(
+      Set<UUID> accountIds, UUID homeTeamId, UUID awayTeamId, UUID poolId) {
+    return store.followersOfMatch(accountIds, homeTeamId, awayTeamId, poolId);
   }
 }

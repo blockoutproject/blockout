@@ -1,10 +1,10 @@
 package com.blockout.backend.notifications.application;
 
-import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Outcome;
 import com.blockout.backend.notifications.application.PushProvider.Status;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Target;
+import com.blockout.backend.notifications.application.ReadPushEligibility.Attempt;
 import com.blockout.backend.notifications.application.ReadPushEligibility.Notice;
 import com.blockout.backend.notifications.application.ReadPushEligibility.Preparation;
 import java.time.Clock;
@@ -68,7 +68,8 @@ public class DeliverPush {
     if (ready.targets().isEmpty()) {
       return;
     }
-    var batches = attempts(ready).gather(Gatherers.windowFixed(100)).iterator();
+    var batches =
+        attempts(ready).gather(Gatherers.windowFixed(ReadPushEligibility.BATCH_SIZE)).iterator();
     long handled = 0;
     while (batches.hasNext()) {
       List<Attempt> batch = batches.next();
@@ -94,8 +95,9 @@ public class DeliverPush {
   }
 
   /**
-   * Runs one paced batch on the single worker. Device snapshots finish before F12's last check and
-   * the single provider call. An exception from the transport boundary leaves its outcome unknown.
+   * Runs one paced batch on the single worker. The batch snapshot finishes before F12's last check
+   * and the single provider call. An exception from the transport boundary leaves its outcome
+   * unknown.
    *
    * @param attempts at most 100 immutable original targets
    */
@@ -106,8 +108,7 @@ public class DeliverPush {
     try {
       // One worker and at least 200 ms between batches cap this project's rate below 600/s.
       Thread.sleep(Duration.ofMillis(200));
-      for (Attempt attempt : attempts) {
-        Preparation push = eligibility.current(attempt.entry(), attempt.target());
+      for (Preparation push : eligibility.current(attempts)) {
         if (push.message() == null) {
           String outcome = "ineligible".equals(push.reason()) ? "skipped" : "dropped";
           skipped.add(new Evidence(push.notice(), outcome, push.reason()));
@@ -270,9 +271,6 @@ public class DeliverPush {
         .collect(Collectors.groupingBy(item -> item, Collectors.summingInt(item -> 1)))
         .forEach((item, count) -> item.logOutcome(stage, submittedAt, count));
   }
-
-  /** One original allocation and selected association; never a durable job. */
-  public record Attempt(Entry entry, Target target) {}
 
   private record ReceiptTarget(Target target, Notice notice) {}
 
