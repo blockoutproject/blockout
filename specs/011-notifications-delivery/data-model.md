@@ -8,6 +8,7 @@ One F07-owned record keyed by the F02 match UUID holds processed live, result an
 - Plain result consumes result and fixes plain composition.
 - Enriched result consumes result and post-result-link together and fixes enriched composition.
 - A later qualifying publication consumes post-result-link if still available.
+- A processed post-result link rules out any new live announcement. The live fact still records only actual live processing.
 - Initial discovery/reconstruction is distinguished by trusted F02 context; silent final processing consumes result without emitting a result composition or consuming an otherwise unused post-result allowance. Existing link availability is no new publication; a genuinely later accepted F08 publication may use that allowance. An unchanged observation cannot become a new announcement.
 - Every processed category is recorded even with no recipients. Corrections, hiding/restoration, contribution replacement/reactivation and personal purge cannot clear it.
 

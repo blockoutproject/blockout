@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.backend.contributions.application.ModerateContribution;
 import com.blockout.backend.contributions.support.ContributionScenario;
 import com.blockout.backend.generated.ingestion.model.MatchFactsInternalRequest;
+import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.generated.mobile.model.StreamModerationActionEnum;
 import com.blockout.backend.notifications.application.ProcessDueLinkAnnouncements.ProcessDueMatch;
 import com.blockout.backend.notifications.infrastructure.LinkAnnouncementSchedule;
@@ -89,6 +92,7 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
     follow(FOLLOWER);
     submit(AUTHOR, "0", "https://youtube.com/unknown", true);
     schedule.process();
+    verifyNoInteractions(dueMatch);
     assertThat(count("notification")).isZero();
 
     // When
@@ -112,23 +116,108 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
   }
 
   @Test
+  @DisplayName("Withdrawing a final score does not turn its later replay into a live announcement")
+  void preservesReplayAfterWithdrawal() {
+    // Given
+    follow(FOLLOWER);
+    result(2, ResultStateEnum.FINAL);
+    moderator(AUTHOR);
+    when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+    var replay = submit(AUTHOR, "0", "https://youtube.com/replay", true);
+
+    // When
+    result(3, null);
+    schedule.process();
+    result(4, ResultStateEnum.FINAL);
+    schedule.process();
+
+    // Then
+    assertThat(contributions.active(matchId)).contains(replay.version());
+    assertThat(sql.queryForList("SELECT family FROM notification", String.class))
+        .containsExactlyInAnyOrder("PLAIN_RESULT", "POST_RESULT_LINK");
+    verifyNoInteractions(dueMatch);
+  }
+
+  @Test
+  @DisplayName("Reactivation after an enriched result with no recipients keeps only the link")
+  void reactivatesWithoutAnnouncingLive() {
+    // Given
+    UUID version = publishBeforeStart(NOW.plusSeconds(60));
+    result(2, ResultStateEnum.FINAL);
+    moderation.change(AUTHOR, matchId, version, "1", StreamModerationActionEnum.WITHDRAW);
+    follow(FOLLOWER);
+    when(clock.instant()).thenReturn(NOW.plusSeconds(90));
+    result(3, ResultStateEnum.PROVISIONAL);
+
+    // When
+    var active = moderation.reactivate(AUTHOR, matchId, version, "2");
+    schedule.process();
+
+    // Then
+    assertThat(contributions.active(matchId)).contains(active.version());
+    assertThat(count("notification")).isZero();
+    assertThat(
+            sql.queryForObject(
+                "SELECT post_result_processed AND NOT live_processed FROM match_announcement WHERE match_id=?",
+                Boolean.class,
+                matchId))
+        .isTrue();
+    verifyNoInteractions(dueMatch);
+  }
+
+  @Test
   @DisplayName("A selected candidate observes a link withdrawal committed before its sporting lock")
   void rechecksPresenceAfterLockWait() throws Exception {
     // Given
     UUID version = publishBeforeStart(NOW.plusSeconds(60));
     follow(FOLLOWER);
     when(clock.instant()).thenReturn(NOW.plusSeconds(90));
+
+    // When
+    runPassDuring(
+        () ->
+            moderation.change(AUTHOR, matchId, version, "1", StreamModerationActionEnum.WITHDRAW));
+
+    // Then
+    assertThat(
+            sql.queryForObject(
+                "SELECT state FROM contribution_version WHERE id=?", String.class, version))
+        .isEqualTo("WITHDRAWN");
+    assertThat(count("notification")).isZero();
+    assertThat(count("match_announcement")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "A selected candidate rechecks replay processing even if the score has been withdrawn")
+  void rechecksReplayAfterLockWait() throws Exception {
+    // Given
+    publishBeforeStart(NOW.plusSeconds(60));
+    follow(FOLLOWER);
+    when(clock.instant()).thenReturn(NOW.plusSeconds(90));
+
+    // When
+    runPassDuring(
+        () -> {
+          result(2, ResultStateEnum.FINAL);
+          result(3, null);
+        });
+
+    // Then
+    verify(dueMatch).process(matchId);
+    assertThat(sql.queryForList("SELECT family FROM notification", String.class))
+        .containsExactly("ENRICHED_RESULT");
+  }
+
+  private void runPassDuring(Runnable change) throws Exception {
     TransactionTemplate transaction = new TransactionTemplate(transactions);
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
-      // When
       Future<?> waiting =
           transaction.execute(
               status -> {
-                moderation.change(
-                    AUTHOR, matchId, version, "1", StreamModerationActionEnum.WITHDRAW);
+                change.run();
                 int locker = sql.queryForObject("SELECT pg_backend_pid()", Integer.class);
-                // The page can see the active link until withdrawal commits; its candidate then
-                // waits.
+                // Selection sees the previous committed state, then waits for the sporting lock.
                 Future<?> pass = worker.submit(schedule::process);
                 await()
                     .atMost(Duration.ofSeconds(10))
@@ -146,14 +235,6 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
                 return pass;
               });
       waiting.get(15, TimeUnit.SECONDS);
-
-      // Then
-      assertThat(
-              sql.queryForObject(
-                  "SELECT state FROM contribution_version WHERE id=?", String.class, version))
-          .isEqualTo("WITHDRAWN");
-      assertThat(count("notification")).isZero();
-      assertThat(count("match_announcement")).isZero();
     }
   }
 
@@ -166,6 +247,7 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
     sql.update("UPDATE sporting_match SET present=FALSE WHERE id=?", matchId);
     when(clock.instant()).thenReturn(NOW.plusSeconds(90));
     schedule.process();
+    verifyNoInteractions(dueMatch);
     assertThat(count("notification")).isZero();
     assertThat(count("match_announcement")).isZero();
 
@@ -204,11 +286,56 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
   }
 
   @Test
-  @Timeout(30)
-  @DisplayName("The minute pass reaches a rescheduled candidate beyond the first UUID page")
-  void reachesRescheduledCandidateOnNextPage() {
+  @DisplayName("Only the rescheduled match needs a transaction after 101 future links")
+  void skipsFutureAndFinalMatches() {
     // Given
+    publishActiveLinks(NOW.plusSeconds(60));
     UUID last = UUID.fromString("00000000-0000-4000-8000-000000000101");
+    follow(FOLLOWER);
+    schedule.process();
+    verifyNoInteractions(dueMatch);
+    sql.update("INSERT INTO match_announcement(match_id, result_processed) VALUES (?, TRUE)", last);
+    sql.update(
+        "UPDATE sporting_match SET reliable_start=?,result_state='FINAL',home_sets=3,away_sets=1 WHERE id=?",
+        Timestamp.from(NOW),
+        last);
+    schedule.process();
+    verifyNoInteractions(dueMatch);
+
+    // When
+    sql.update("UPDATE sporting_match SET result_state='PROVISIONAL' WHERE id=?", last);
+    schedule.process();
+
+    // Then
+    verify(dueMatch).process(last);
+    verifyNoMoreInteractions(dueMatch);
+    assertThat(sql.queryForList("SELECT match_id FROM notification", UUID.class))
+        .containsExactly(last);
+    assertThat(
+            sql.queryForList(
+                "SELECT match_id FROM match_announcement WHERE live_processed AND result_processed",
+                UUID.class))
+        .containsExactly(last);
+  }
+
+  @Test
+  @Timeout(30)
+  @DisplayName("The minute pass reaches every eligible match across UUID pages")
+  void processesMultiplePages() {
+    // Given
+    publishActiveLinks(NOW);
+    follow(FOLLOWER);
+
+    // When
+    schedule.process();
+
+    // Then
+    assertThat(sql.queryForList("SELECT match_id FROM notification", UUID.class))
+        .hasSize(101)
+        .doesNotHaveDuplicates();
+  }
+
+  private void publishActiveLinks(Instant start) {
     sql.update(
         """
         INSERT INTO sporting_match(id, pool_id, reference, home_team_id, away_team_id, local_date, reliable_start)
@@ -217,7 +344,7 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
         FROM sporting_match CROSS JOIN generate_series(1, 101) AS candidate(number)
         WHERE id=?
         """,
-        Timestamp.from(NOW.plusSeconds(60)),
+        Timestamp.from(start),
         matchId);
     sql.update(
         """
@@ -226,20 +353,6 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
         FROM sporting_match WHERE reference LIKE 'page-candidate-%'
         """,
         Timestamp.from(NOW));
-    sql.update("INSERT INTO match_announcement(match_id, result_processed) VALUES (?, TRUE)", last);
-    follow(FOLLOWER);
-
-    // When
-    sql.update("UPDATE sporting_match SET reliable_start=? WHERE id=?", Timestamp.from(NOW), last);
-    schedule.process();
-
-    // Then
-    assertThat(sql.queryForList("SELECT match_id FROM notification", UUID.class))
-        .containsExactly(last);
-    assertThat(
-            sql.queryForList(
-                "SELECT match_id FROM match_announcement WHERE live_processed", UUID.class))
-        .containsExactly(last);
   }
 
   @Test
