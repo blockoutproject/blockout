@@ -18,7 +18,9 @@ Use disposable PostgreSQL fixtures to check calendar queries and transaction beh
 
 ### Collector-to-sporting boundary
 
-The opt-in suite runs a packaged backend and synthetic HTTP peers. Use a fresh disposable database because the suite resets its fixtures. Follow [local database setup](../../README.md#local-postgresql) in a separate Compose project with `POSTGRES_PORT=5484` and export the [local S3 fixture settings](../003-shared-quality/quickstart.md#local-image-testing).
+This opt-in suite runs a packaged backend and synthetic HTTP peers. It resets its fixtures, so use a fresh disposable database. Follow the [local database setup](../../README.md#local-postgresql) in a separate Compose project with `POSTGRES_PORT=5484` and use port 5484 for the migration too.
+
+In the shell that runs the test, export `BLOCKOUT_IMAGES_BUCKET` and `AWS_REGION` from the [backend example](../../apps/backend/.env.example) so the packaged backend can start without AWS credentials.
 
 From the repository root, bundle contracts and package the backend with `npx nx run backend:build`. Then run the focused integration test, using the URL and test-only credentials of that disposable database.
 

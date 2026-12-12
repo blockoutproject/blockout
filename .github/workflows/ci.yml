@@ -3,7 +3,6 @@ name: CI
 on:
   pull_request:
     branches: [main, "release/*"]
-    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main, "release/*"]
 
@@ -23,13 +22,12 @@ jobs:
     name: Check repository quality
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.selection.outputs.matrix }}
     steps:
-      - name: Check contribution conventions
+      - name: Check the target branch
         env:
           TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
-          SOURCE_BRANCH: ${{ github.head_ref }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           release_branch='^release/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           [[ "$TARGET_BRANCH" == main || "$TARGET_BRANCH" =~ $release_branch ]] || {
@@ -37,24 +35,10 @@ jobs:
             exit 1
           }
 
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            types='feat|fix|docs|chore|refactor|test|ci|build|perf|style|revert'
-            source_branch="^($types)/[a-z0-9]+(-[a-z0-9]+)*$"
-            title="^($types)(\([a-z0-9]+([./_-][a-z0-9]+)*\))?!?: [^[:space:]].*$"
-
-            if [[ "$PR_AUTHOR" != 'dependabot[bot]' && ! "$SOURCE_BRANCH" =~ $source_branch ]]; then
-              echo '::error::Use a lowercase branch name such as feat/import-retry or chore/update-ci.'
-              exit 1
-            fi
-            [[ "$PR_TITLE" =~ $title ]] || {
-              echo '::error::Use a pull request title such as feat: retry interrupted imports.'
-              exit 1
-            }
-          fi
-
       - name: Check out the exact revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Use the workspace Node.js version
@@ -71,6 +55,21 @@ jobs:
 
       - name: Check repository formatting
         run: npm run format:check
+
+      - name: Select verification jobs
+        id: selection
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            flags+=(--affected --base="$BASE" --head="$GITHUB_SHA")
+          fi
+          projects=$(npx nx show projects --with-target verify --json "${flags[@]}")
+          matrix=$(jq -ce '[.[] | if . == "backend" then
+            {project: ., suite: "search"}, {project: ., suite: "remaining"}
+          else {project: ., suite: "main"} end]' <<< "$projects")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   pull_request_checks:
     name: Review dependencies and API changes
@@ -98,46 +97,37 @@ jobs:
           revision: "HEAD:contracts/http/mobile/openapi.yaml"
           review: "false"
 
-      - name: Report legacy mobile API compatibility changes
+      - name: Report ingestion API compatibility changes
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
+        with:
+          base: "${{ github.event.pull_request.base.sha }}:contracts/http/ingestion/openapi.yaml"
+          revision: "HEAD:contracts/http/ingestion/openapi.yaml"
+          review: "false"
+
+      - name: Check legacy mobile API compatibility changes
         uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
         with:
           base: "${{ github.event.pull_request.base.sha }}:contracts/http/legacy-mobile/openapi.yaml"
           revision: "HEAD:contracts/http/legacy-mobile/openapi.yaml"
+          fail-on: ERR
           review: "false"
 
   applications:
     needs: quality
-    name: ${{ matrix.name }}
+    if: needs.quality.outputs.matrix != '[]'
+    name: ${{ matrix.project }} (${{ matrix.suite }})
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event.repository.private && 30 || 20 }}
     env:
-      MAVEN_ARGS: ${{ matrix.mavenArgs }}
       NX_PARALLEL: ${{ github.event.repository.private && matrix.project == 'mobile' && '1' || '' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Keep search API integration tests in the general partition to balance runtime.
-          - project: backend
-            name: Backend (search and infrastructure)
-            coverage: backend-search
-            mavenArgs: ${{ github.event.repository.private && '-Dbackend.integration.forks=1' || '-Dbackend.integration.forks=2' }} -Dit.test=com/blockout/backend/search/application/**/*IntegrationTest.java,com/blockout/backend/search/application/**/*JpaTest.java,com/blockout/backend/search/infrastructure/**/*IntegrationTest.java,com/blockout/backend/search/infrastructure/**/*JpaTest.java
-          - project: backend
-            name: Backend (remaining integration tests)
-            coverage: backend-remaining
-            mavenArgs: -Dbackend.integration.forks=2 -Dit.test=**/*IntegrationTest.java,**/*JpaTest.java,!com/blockout/backend/search/application/**,!com/blockout/backend/search/infrastructure/**
-          - project: collector
-            name: Collector
-            coverage: collector-main
-            mavenArgs: ""
-          - project: mobile
-            name: Mobile
-            mavenArgs: ""
+        include: ${{ fromJSON(needs.quality.outputs.matrix) }}
     steps:
-      - name: Check out the exact revision and its comparison history
+      - name: Check out the exact revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Use the workspace Node.js version
@@ -164,28 +154,27 @@ jobs:
       - name: Install locked workspace dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Verify the affected application and its contract dependencies
-        if: github.event_name == 'pull_request'
+      - name: Verify the application and its contract dependencies
         env:
           PROJECT: ${{ matrix.project }}
-          NX_BASE: ${{ github.event.pull_request.base.sha }}
-          NX_HEAD: ${{ github.sha }}
-        # Nx's documented project patterns intersect affected projects with this matrix entry.
-        run: npx nx affected -t verify --exclude="*,!$PROJECT" --output-style=static
-
-      - name: Verify the complete application on integration pushes
-        if: github.event_name != 'pull_request'
-        env:
-          PROJECT: ${{ matrix.project }}
-          MAVEN_ARGS: ${{ matrix.mavenArgs }} ${{ env.SONAR_MAIN_PUSH == 'true' && matrix.coverage && '-Pcoverage' || '' }}
-        run: npx nx run "$PROJECT:verify" --output-style=static
+          SUITE: ${{ matrix.suite }}
+        run: |
+          # Keep search API integration tests in the general partition to balance runtime.
+          case "$SUITE" in
+            search) export MAVEN_ARGS="${{ github.event.repository.private && '-Dbackend.integration.forks=1' || '-Dbackend.integration.forks=2' }} -Dit.test=com/blockout/backend/search/application/**/*IntegrationTest.java,com/blockout/backend/search/application/**/*JpaTest.java,com/blockout/backend/search/infrastructure/**/*IntegrationTest.java,com/blockout/backend/search/infrastructure/**/*JpaTest.java" ;;
+            remaining) export MAVEN_ARGS="-Dbackend.integration.forks=2 -Dit.test=**/*IntegrationTest.java,**/*JpaTest.java,!com/blockout/backend/search/application/**,!com/blockout/backend/search/infrastructure/**" ;;
+          esac
+          if [[ "$SONAR_MAIN_PUSH" == true && "$PROJECT" != mobile ]]; then
+            export MAVEN_ARGS="${MAVEN_ARGS:-} -Pcoverage"
+          fi
+          npx nx run "$PROJECT:verify" --output-style=static
 
       - name: Upload JaCoCo execution data
-        if: env.SONAR_MAIN_PUSH == 'true' && matrix.coverage
+        if: env.SONAR_MAIN_PUSH == 'true' && matrix.project != 'mobile'
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: java-coverage-${{ matrix.coverage }}
+          name: java-coverage-${{ matrix.project }}-${{ matrix.suite }}
           path: apps/${{ matrix.project }}/target/jacoco.exec
           if-no-files-found: error
           retention-days: 1
@@ -201,7 +190,8 @@ jobs:
       - name: Require the applicable verification jobs to succeed
         env:
           CHECKS_PASSED: >-
-            ${{ needs.quality.result == 'success' && needs.applications.result == 'success'
+            ${{ needs.quality.result == 'success'
+            && needs.applications.result == (github.event_name == 'pull_request' && needs.quality.outputs.matrix == '[]' && 'skipped' || 'success')
             && needs.pull_request_checks.result == (github.event_name == 'pull_request' && 'success' || 'skipped') }}
         run: test "$CHECKS_PASSED" = true
 
