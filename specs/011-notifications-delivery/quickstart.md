@@ -26,7 +26,7 @@ Page through entries with equal timestamps and retry a failed continuation. Veri
 
 ## Atomic producer and link qualification
 
-Use the existing announcement transaction tests to compare concurrent result and link publication. A required inbox failure rolls back the affected match. A push failure after commit leaves the match and its inbox entry available.
+Use the existing announcement transaction tests to compare concurrent result and link publication. In `FollowRecipientDeliveryIntegrationTest`, compare JDBC preparations and batch executions for 1, 10, 100 and 101 recipients. Expect one audience read, one insert preparation and one destination read when push is enabled. A failure in a later batch rolls back the affected match and every new entry without submitting push work. A push failure after commit leaves the match and its inbox entry available.
 
 ## Current sporting and link visibility
 

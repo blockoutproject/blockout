@@ -54,10 +54,10 @@ public interface NotificationStore {
   void saveFacts(MatchAnnouncementFacts facts);
 
   /**
-   * Inserts one unread personal entry under its original account lock; failures abort this match.
-   * An existing UUID must fail rather than merge into a retained entry or reset its read state.
+   * Inserts the original unread entries together. Any failure aborts this match. An existing UUID
+   * must fail rather than merge into a retained entry or reset its read state.
    *
-   * @param entry immutable allocation with no copied sporting text
+   * @param entries immutable allocations with no copied sporting text
    */
-  void create(Entry entry);
+  void create(List<Entry> entries);
 }

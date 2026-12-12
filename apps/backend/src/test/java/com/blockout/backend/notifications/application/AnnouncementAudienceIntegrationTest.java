@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -43,6 +44,7 @@ class AnnouncementAudienceIntegrationTest extends ContributionScenario {
       when(clock.instant()).thenReturn(NOW.plusSeconds(90));
     }
     follow(FOLLOWER);
+    follow(AUTHOR);
     AtomicBoolean added = new AtomicBoolean();
     TransactionTemplate independent = new TransactionTemplate(transactions);
     independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -66,10 +68,11 @@ class AnnouncementAudienceIntegrationTest extends ContributionScenario {
     }
 
     // Then
+    verify(eligibility).recipients(anySet());
     assertThat(sql.queryForList("SELECT account_id FROM notification", UUID.class))
-        .containsExactly(FOLLOWER);
+        .containsExactlyInAnyOrder(FOLLOWER, AUTHOR);
     assertThat(sql.queryForList("SELECT account_id FROM pool_follow", UUID.class))
-        .containsExactlyInAnyOrder(FOLLOWER, OTHER);
+        .containsExactlyInAnyOrder(FOLLOWER, AUTHOR, OTHER);
     assertThat(count("match_announcement")).isEqualTo(1);
   }
 

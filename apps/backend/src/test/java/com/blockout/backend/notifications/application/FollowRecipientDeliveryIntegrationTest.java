@@ -1,8 +1,11 @@
 package com.blockout.backend.notifications.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -23,18 +26,25 @@ import com.blockout.backend.generated.mobile.model.NotificationResponse;
 import com.blockout.backend.generated.mobile.model.StreamModerationActionEnum;
 import com.blockout.backend.notifications.api.NotificationApiMapper;
 import com.blockout.backend.notifications.application.AfterCommitAnnouncements.Ready;
+import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Outcome;
 import com.blockout.backend.notifications.application.PushProvider.Status;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Registration;
+import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.sporting.application.ConsultationRequest.CalendarWindow;
 import com.blockout.backend.sporting.application.model.MatchObservation;
+import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
+import com.blockout.backend.sporting.application.service.MatchContributionAccess;
+import jakarta.persistence.EntityManager;
 import java.sql.Timestamp;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import org.hibernate.Session;
+import org.hibernate.SessionEventListener;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +55,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
@@ -68,6 +79,9 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
   private static final UUID CONNECTION = UUID.fromString("00000000-0000-4000-8000-000000000091");
   private static final UUID INSTALLATION = UUID.fromString("00000000-0000-4000-8000-000000000092");
 
+  @Autowired private EntityManager entities;
+  @Autowired private MatchContributionAccess sporting;
+  @Autowired private AllocateAnnouncements allocations;
   @Autowired private ReadPersonalCalendar calendar;
   @Autowired private ReadInbox inbox;
   @Autowired private NotificationApiMapper inboxTransport;
@@ -151,6 +165,90 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
               assertThat(message.ownerAccountId()).isEqualTo(FOLLOWER);
               assertThat(message.matchId()).isEqualTo(matchId);
             });
+  }
+
+  @ParameterizedTest
+  @CsvSource({"1, 0", "10, 1", "100, 1", "101, 2"})
+  @DisplayName("One audience read, one insert preparation and one destination read per allocation")
+  void allocationCost(int size, int batches) {
+    // Given
+    prepareAudience(size);
+    SessionEventListener jdbc = mock(SessionEventListener.class);
+
+    // When
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              MatchView match = sporting.lock(matchId).match();
+              entities.unwrap(Session.class).addEventListeners(jdbc);
+              allocations.create(match, NotificationFamily.PLAIN_RESULT, NOW);
+              verify(executor, never()).execute(any(Runnable.class));
+            });
+
+    // Then
+    verify(jdbc, times(3)).jdbcPrepareStatementStart();
+    verify(jdbc, times(size == 1 ? 3 : 2)).jdbcExecuteStatementStart();
+    verify(jdbc, times(batches)).jdbcExecuteBatchStart();
+    verify(executor).execute(any(Runnable.class));
+    Ready ready = events.stream(Ready.class).findFirst().orElseThrow();
+    assertThat(ready.entries())
+        .hasSize(size)
+        .extracting(Entry::id)
+        .containsExactlyInAnyOrderElementsOf(
+            sql.queryForList("SELECT id FROM notification", UUID.class));
+    assertThat(ready.targets()).containsOnlyKeys(FOLLOWER);
+  }
+
+  @Test
+  @DisplayName(
+      "A collision in the second batch rolls back the result and all entries without sending")
+  void rollsBackLaterBatch() {
+    // Given
+    prepareAudience(101);
+    TransactionTemplate producer = new TransactionTemplate(transactions);
+    String conflict =
+        """
+        INSERT INTO notification(id,account_id,match_id,family,variant,created_at,is_read)
+        VALUES (?,?,?,'PLAIN_RESULT','FIRST',?,FALSE)
+        """;
+
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                producer.executeWithoutResult(
+                    status -> {
+                      result(2, ResultStateEnum.FINAL);
+                      // Force the last queued insert to collide when the producer flushes.
+                      Ready ready = events.stream(Ready.class).findFirst().orElseThrow();
+                      assertThat(ready.entries()).hasSize(101);
+                      Entry last = ready.entries().getLast();
+                      sql.update(
+                          conflict, last.id(), last.accountId(), matchId, Timestamp.from(NOW));
+                    }))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(count("notification")).isZero();
+    assertThat(count("match_announcement")).isZero();
+    assertThat(
+            sql.queryForObject(
+                "SELECT result_state FROM sporting_match WHERE id=?", String.class, matchId))
+        .isNull();
+    verify(executor, never()).execute(any(Runnable.class));
+    verifyNoInteractions(provider);
+  }
+
+  private void prepareAudience(int size) {
+    sql.update(
+        """
+        WITH owners AS (
+          INSERT INTO account(id,issuer,subject,username,email)
+          SELECT gen_random_uuid(), 'https://identity.example.invalid/', 'owner' || i,
+                 'owner' || i, 'synthetic@example.invalid'
+          FROM generate_series(2, ?) AS i RETURNING id
+        )
+        INSERT INTO pool_follow(id,account_id,pool_id) SELECT gen_random_uuid(),id,? FROM owners
+        """,
+        size,
+        scope.pool());
   }
 
   @Test

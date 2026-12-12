@@ -12,6 +12,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.blockout.backend.accounts.application.AccountAccess;
 import com.blockout.backend.following.application.ReadFollowEligibility;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
+import com.blockout.backend.notifications.application.AfterCommitAnnouncements.Ready;
+import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement.Transition;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Registration;
 import com.blockout.backend.notifications.domain.NotificationFamily;
@@ -49,6 +51,8 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -58,6 +62,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Real F07/F06/F05 SQL and public-link reads with controlled sporting, link and account writes. */
 @SpringBootTest(properties = "blockout.notifications.push.enabled=false")
+@RecordApplicationEvents
 @DisplayName("Atomic announcement and recipient transactions on PostgreSQL")
 @Import(PostgresTestConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -78,7 +83,7 @@ class AnnouncementTransactionIntegrationTest {
   private static final Instant ORIGIN = Instant.parse("2026-10-24T12:00:00Z");
   @Autowired private JdbcTemplate sql;
   @Autowired private ProcessResultAnnouncement processor;
-  @Autowired private AfterCommitAnnouncements handoff;
+  @Autowired private ApplicationEvents events;
   @Autowired private NotificationStore notifications;
   @Autowired private EntityManager entities;
   @Autowired private AccountAccess accounts;
@@ -187,15 +192,15 @@ class AnnouncementTransactionIntegrationTest {
     TransactionTemplate transaction = new TransactionTemplate(transactions);
 
     // When
-    List<AllocateAnnouncements.Entry> created =
-        transaction.execute(
-            status -> {
-              roots(MATCH);
-              return processor.process(transition(MATCH));
-            });
+    transaction.executeWithoutResult(
+        status -> {
+          roots(MATCH);
+          processor.process(transition(MATCH));
+        });
 
     // Then
-    assertThat(created)
+    verify(follows).recipients(anySet());
+    assertThat(events.stream(Ready.class).findFirst().orElseThrow().entries())
         .singleElement()
         .satisfies(
             entry -> {
@@ -224,7 +229,7 @@ class AnnouncementTransactionIntegrationTest {
                   "UPDATE sporting_match SET home_sets=3, away_sets=1, result_state='FINAL' WHERE"
                       + " id=?",
                   MATCH);
-              handoff.submit(processor.process(transition(MATCH)));
+              processor.process(transition(MATCH));
             });
 
     // Then
@@ -236,6 +241,9 @@ class AnnouncementTransactionIntegrationTest {
             sql.queryForObject(
                 "SELECT result_state FROM sporting_match WHERE id=?", String.class, MATCH))
         .isEqualTo("FINAL");
+    Ready ready = events.stream(Ready.class).findFirst().orElseThrow();
+    assertThat(ready.targets()).isEmpty();
+    assertThat(ready.entries()).extracting(Entry::accountId).containsExactly(ACCOUNT);
     verify(subscriptions, never()).targets(anyList());
     verifyNoInteractions(executor);
   }
@@ -266,12 +274,13 @@ class AnnouncementTransactionIntegrationTest {
                       processor.process(transition(MATCH));
                       // A distinct UUID still violates the required owner/match/family invariant.
                       notifications.create(
-                          new AllocateAnnouncements.Entry(
-                              conflictingNotification,
-                              ACCOUNT,
-                              MATCH,
-                              NotificationFamily.PLAIN_RESULT,
-                              ORIGIN));
+                          List.of(
+                              new Entry(
+                                  conflictingNotification,
+                                  ACCOUNT,
+                                  MATCH,
+                                  NotificationFamily.PLAIN_RESULT,
+                                  ORIGIN)));
                     }))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThat(count("notification")).isEqualTo(1);
@@ -411,6 +420,7 @@ class AnnouncementTransactionIntegrationTest {
           processor.process(correction);
         });
     assertThat(count("notification")).isZero();
+    assertThat(events.stream(Ready.class)).hasSize(1);
     assertThat(
             sql.queryForObject("SELECT result_composition FROM match_announcement", String.class))
         .isEqualTo(NotificationFamily.PLAIN_RESULT.name());
@@ -421,12 +431,12 @@ class AnnouncementTransactionIntegrationTest {
   void rejectsExistingPersonalIdentity() {
     // Given
     TransactionTemplate transaction = new TransactionTemplate(transactions);
-    AllocateAnnouncements.Entry original =
-        transaction.execute(
-            status -> {
-              roots(MATCH);
-              return processor.process(transition(MATCH)).getFirst();
-            });
+    transaction.executeWithoutResult(
+        status -> {
+          roots(MATCH);
+          processor.process(transition(MATCH));
+        });
+    Entry original = events.stream(Ready.class).findFirst().orElseThrow().entries().getFirst();
     transaction.executeWithoutResult(
         status -> {
           accounts.lock(ACCOUNT);
@@ -440,7 +450,7 @@ class AnnouncementTransactionIntegrationTest {
                     status -> {
                       roots(MATCH);
                       accounts.lock(ACCOUNT);
-                      notifications.create(original);
+                      notifications.create(List.of(original));
                     }))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThat(
@@ -476,6 +486,7 @@ class AnnouncementTransactionIntegrationTest {
 
     // Then
     assertThat(count("notification")).isZero();
+    assertThat(events.stream(Ready.class)).isEmpty();
     assertThat(
             sql.queryForObject("SELECT result_composition FROM match_announcement", String.class))
         .isEqualTo("PLAIN_RESULT");
