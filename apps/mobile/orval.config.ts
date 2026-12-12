@@ -48,7 +48,6 @@ export default defineConfig({
               name: "supportFormData",
             },
           },
-          getAnnouncementImage: { requestOptions: { responseType: "blob" } },
           getClubLogo: { requestOptions: { responseType: "blob" } },
           getTeamLogo: { requestOptions: { responseType: "blob" } },
           getDivisionLogo: { requestOptions: { responseType: "blob" } },

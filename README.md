@@ -97,4 +97,3 @@ Use `specify version` to check your CLI against the [version tracked by Blockout
 | F12   | [Shared administration and access configuration](specs/013-administration-app-configuration/spec.md) |
 | F13   | [Shared application quality](specs/003-shared-quality/spec.md)                                       |
 | F14   | [V1-to-V2 transition](specs/014-v1-v2-transition/spec.md)                                            |
-| F15   | [In-app announcements](specs/015-in-app-announcements/spec.md)                                       |

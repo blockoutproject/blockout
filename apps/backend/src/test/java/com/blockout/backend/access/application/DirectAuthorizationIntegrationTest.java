@@ -16,11 +16,6 @@ import com.blockout.backend.accounts.application.EraseAccount;
 import com.blockout.backend.accounts.application.EstablishAccount;
 import com.blockout.backend.accounts.application.PrincipalReader;
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
-import com.blockout.backend.announcements.application.AnnouncementDraft;
-import com.blockout.backend.announcements.application.AnnouncementSettings;
-import com.blockout.backend.announcements.domain.Announcement.Banner;
-import com.blockout.backend.announcements.domain.Announcement.Format;
-import com.blockout.backend.announcements.domain.Announcement.Tone;
 import com.blockout.backend.collection.application.service.ChangeCollectionControls;
 import com.blockout.backend.contributions.application.SubmitContribution;
 import com.blockout.backend.contributions.domain.ContributionVersion;
@@ -85,7 +80,6 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
   @Autowired private ChangeSportingClassification classification;
   @Autowired private ChangeDivisionLifecycle divisions;
   @Autowired private UpdateAccessSettings settings;
-  @Autowired private AnnouncementSettings announcements;
   @Autowired private MaintenanceAdmission admission;
   @Autowired private EraseAccount erasure;
   @Autowired private EstablishAccount establishment;
@@ -98,8 +92,6 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
         "UPDATE access_settings SET revision=0, active=false, message='Synthetic initial', image_url=NULL WHERE id='maintenance'");
     sql.update(
         "UPDATE access_settings SET revision=0, message=NULL, ios_minimum_version=NULL, ios_store_url=NULL, android_minimum_version=NULL, android_store_url=NULL WHERE id='versions'");
-    sql.update(
-        "UPDATE announcement_slot SET publication_id=NULL, ends_at=NULL, banner_text=NULL, banner_tone=NULL WHERE format='BANNER'");
   }
 
   @ParameterizedTest
@@ -150,10 +142,7 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
                 .value(assigned == Permission.MANAGE_COLLECTION))
         .andExpect(
             jsonPath("$.permissions.moderateStreamLinks")
-                .value(assigned == Permission.MODERATE_STREAM_LINKS))
-        .andExpect(
-            jsonPath("$.permissions.manageAnnouncements")
-                .value(assigned == Permission.MANAGE_ANNOUNCEMENTS));
+                .value(assigned == Permission.MODERATE_STREAM_LINKS));
     assertThat(
             sql.queryForObject(
                 "SELECT enabled FROM collection_control WHERE id=?",
@@ -467,13 +456,6 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
               actor, new DivisionDefinition("Synthetic direct", "#112233", null), null);
       case MODERATE_STREAM_LINKS ->
           submissions.submit(actor, matchId, "0", URI.create("https://youtu.be/direct"), true);
-      case MANAGE_ANNOUNCEMENTS ->
-          announcements.publish(
-              actor,
-              Format.BANNER,
-              new AnnouncementDraft(
-                  null, null, null, new Banner("Synthetic banner", Tone.INFORMATIONAL)),
-              List.of());
     }
   }
 
@@ -509,7 +491,6 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
                (SELECT COUNT(*) FROM contribution_version) AS versions,
                (SELECT COALESCE(SUM(revision),0) FROM contribution_state) AS contribution_revision,
                (SELECT COUNT(*) FROM match_announcement) AS announcements,
-               (SELECT publication_id FROM announcement_slot WHERE format='BANNER') AS banner_publication,
                (SELECT COUNT(*) FROM notification) AS notifications
         FROM access_settings m, access_settings v, collection_control c,
              sporting_pool p JOIN sporting_pack k ON k.id=p.pack_id,
