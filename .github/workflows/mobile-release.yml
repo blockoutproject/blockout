@@ -38,12 +38,12 @@ jobs:
     timeout-minutes: 120
     environment: mobile
     steps:
-      - name: Require a repository administrator
+      - name: Require a repository administrator on retries
+        if: github.run_attempt > 1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission |
-            grep -Fxq admin || { echo "::error::A repository administrator must start or rerun this build."; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
 
       - name: Check out the verified commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

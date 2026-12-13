@@ -48,35 +48,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_APP_BOT: ${{ vars.RELEASE_APP_BOT }}
         run: |
-          if [[ "$MODE" == promote && "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_TRIGGERING_ACTOR" == *'[bot]' &&
-                "$GITHUB_TRIGGERING_ACTOR" == "$RELEASE_APP_BOT" ]]; then exit 0; fi
-          gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission |
-            grep -Fxq admin || { echo "::error::A repository administrator must start or retry delivery."; exit 1; }
+          if [[ "$GITHUB_TRIGGERING_ACTOR" == *'[bot]' ]]; then
+            [[ "$MODE" == promote && "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_TRIGGERING_ACTOR" == "$RELEASE_APP_BOT" ]]
+          else
+            gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
+          fi
 
-      - name: Check the branch or signed release tag
+      - name: Require main or release/X.Y
+        if: inputs.mode == 'preproduction' || inputs.mode == 'sign'
+        run: '[[ "$GITHUB_REF_TYPE" == branch && "$GITHUB_REF_NAME" =~ $INTEGRATION_BRANCH ]]'
+
+      - name: Require a nonzero vX.Y.Z version
+        if: inputs.mode != 'preproduction'
+        run: '[[ "$VERSION" =~ $RELEASE_TAG && "$VERSION" != v0.0.0 ]]'
+
+      - name: Verify the signed tag for this commit
+        if: inputs.mode == 'mobile' || inputs.mode == 'promote'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          case "$MODE" in
-            preproduction|sign) [[ "$GITHUB_REF_TYPE" == branch && "$GITHUB_REF_NAME" =~ $INTEGRATION_BRANCH ]] ||
-              { echo "::error::Select main or release/X.Y."; exit 1; } ;;
-            promote|mobile) [[ "$GITHUB_REF_TYPE" == tag ]] ||
-              { echo "::error::Select a signed tag."; exit 1; } ;;
-            *) exit 1 ;;
-          esac
-          if [[ "$MODE" == preproduction ]]; then exit 0; fi
-          [[ "$VERSION" =~ $RELEASE_TAG && "$VERSION" != v0.0.0 ]] || {
-            echo "::error::Select a nonzero vX.Y.Z version."
-            exit 1
-          }
-          if [[ "$MODE" == sign ]]; then exit 0; fi
+          test "$GITHUB_REF_TYPE" = tag
           annotation=$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" | jq -er '.object | select(.type == "tag").sha')
           gh api "repos/$GH_REPO/git/tags/$annotation" |
-            jq -e --arg tag "$VERSION" --arg commit "$GITHUB_SHA" \
-              '.verification.verified and .tag == $tag and .object.type == "commit" and .object.sha == $commit' >/dev/null || {
-            echo "::error::GitHub could not verify the tag signature for $GITHUB_SHA."
-            exit 1
-          }
+            jq -e '.verification.verified and .tag == env.VERSION and .object.type == "commit" and .object.sha == env.GITHUB_SHA' >/dev/null
 
       - name: Match the candidate to its successful preproduction attempt
         if: inputs.mode == 'sign' || inputs.mode == 'promote'
@@ -89,10 +83,10 @@ jobs:
           artifact=$(gh api "repos/$GH_REPO/actions/artifacts/$CANDIDATE")
           run=$(jq -er 'select(.expired == false) | .workflow_run.id' <<< "$artifact")
           source=$(gh api "repos/$GH_REPO/actions/runs/$run")
-          jq -e --argjson artifact "$artifact" --arg branch "$INTEGRATION_BRANCH" '
+          jq -e --argjson artifact "$artifact" '
             .path == ".github/workflows/validate-preproduction.yml" and .event == "workflow_dispatch" and
             .conclusion == "success" and .repository.full_name == env.GH_REPO and .head_repository.id == .repository.id and
-            (.head_branch | test($branch)) and .head_sha == $artifact.workflow_run.head_sha and
+            (.head_branch | test(env.INTEGRATION_BRANCH)) and .head_sha == $artifact.workflow_run.head_sha and
             $artifact.name == "qualified-\(.run_attempt)"' <<< "$source" >/dev/null || {
               echo "::error::Use the Candidate ID from the latest successful attempt of a preproduction run."
               exit 1
@@ -125,7 +119,7 @@ jobs:
           printf 'Commit `%s` passed [integration CI](%s/%s/actions/runs/%s).\n' \
             "$COMMIT" "$GITHUB_SERVER_URL" "$GH_REPO" "$run" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Check deployment approvals and freeze the production mode for this run
+      - name: Check deployment approvals
         if: inputs.mode != 'mobile'
         id: approvals
         env:
@@ -139,6 +133,7 @@ jobs:
               if [[ "$MODE" == sign ]]; then targets+=(release-signing); fi
               if [[ "$AUTOMATIC" == true ]]; then targets+=(release-publication); fi
               echo "automatic=$AUTOMATIC" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
           esac
           for target in "${targets[@]}"; do
             gh api "repos/$GH_REPO/environments/$target" |
@@ -150,7 +145,7 @@ jobs:
           done
 
       - name: Check out the candidate and its history
-        if: steps.candidate.outputs.commit != '' && inputs.previous_production_tag != 'initial'
+        if: steps.candidate.outputs.commit != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.candidate.outputs.commit }}
@@ -161,25 +156,14 @@ jobs:
         if: steps.candidate.outputs.commit != ''
         id: previous
         env:
-          GH_TOKEN: ${{ github.token }}
           PREVIOUS: ${{ inputs.previous_production_tag }}
           COMMIT: ${{ steps.candidate.outputs.commit }}
         run: |
-          if [[ "$PREVIOUS" == initial ]]; then
-            test "$(gh release list --exclude-drafts --limit 1 --json tagName --jq length)" = 0 || {
-              echo "::error::A release already exists. Supply the tag last verified in production."
-              exit 1
-            }
-          else
-            [[ "$PREVIOUS" =~ $RELEASE_TAG ]] &&
-              previous_commit=$(git rev-parse --verify "refs/tags/$PREVIOUS^{commit}") &&
-              test "$previous_commit" != "$COMMIT" &&
-              git merge-base --is-ancestor "$previous_commit" "$COMMIT" || {
-                echo "::error::Supply the production tag on an earlier commit, or initial for the first release."
-                exit 1
-              }
-            echo "commit=$previous_commit" >> "$GITHUB_OUTPUT"
-          fi
+          [[ "$PREVIOUS" =~ $RELEASE_TAG ]] || { echo "::error::Supply the running server tag."; exit 1; }
+          previous=$(git rev-parse --verify "refs/tags/$PREVIOUS^{commit}")
+          test "$previous" != "$COMMIT"
+          git merge-base --is-ancestor "$previous" "$COMMIT"
+          echo "commit=$previous" >> "$GITHUB_OUTPUT"
           printf 'Production baseline `%s`\n' "$PREVIOUS" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check the mobile API against the previous production server
