@@ -30,7 +30,7 @@ The old gateway declares snake_case JSON fields and the mobile client converts t
 
 ## Subscription price and purchase continuity
 
-**Decision**: Reuse the existing store products, RevenueCat entitlement and shared paywall. F09 owns the ad-free presentation and the launch price for new and existing subscribers.
+**Decision**: Reuse the existing store products, RevenueCat entitlement and shared paywall. F09 owns the presentation of the navigation interstitial exemption and the launch price for new and existing subscribers.
 
 **Rationale**: [Apple](https://developer.apple.com/help/app-store-connect/manage-subscriptions/manage-pricing-for-auto-renewable-subscriptions/) applies a subscription decrease to existing subscribers at renewal. [Google Play](https://support.google.com/googleplay/android-developer/answer/12154973?hl=en) distinguishes the base-plan price from legacy subscriber cohorts: changing the base price alone does not move all existing subscribers. Ending the relevant cohorts applies the decrease under native renewal timing, without an application-managed refund or consent flow. [RevenueCat pricing guidance](https://www.revenuecat.com/docs/subscription-guidance/price-changes) leaves price changes to the stores. Keep localized native prices authoritative, including currency/tax effects.
 

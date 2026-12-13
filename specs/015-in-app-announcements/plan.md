@@ -1,0 +1,78 @@
+# Implementation Plan: In-app announcements
+
+**Branch**: `docs/39-announcement-plan` | **Date**: 2026-12-13 | **Spec**: [In-app announcements](spec.md)
+
+**Input**: Feature specification from `/specs/015-in-app-announcements/spec.md` for [issue #39](https://github.com/blockoutproject/blockout/issues/39).
+
+## Summary
+
+Let an authorized operator prepare one shared draft, schedule several messages and check what readers see. The existing backend selects at most one publication from its Paris dates. The mobile app reads that publication independently of startup, offers a single chance to open it automatically and lets readers return through the active announcement badge. Store only aggregate results per publication.
+
+- **Operators** use one editor under Profile for drafting, scheduling and corrections. Preview uses the same reader with the confirmed order and the external action disabled. Check the [calendar and replacement rules](data-model.md#calendar) against the original target in a single transaction. After a lost response, let the operator check the accepted state separately.
+- **Readers** enter Home or Search immediately. Keep one [launch decision](research.md#startup-and-voluntary-reading) above account changes. Freeze the visible card until dismissal. Count each accepted link press before native handoff, even on failure. Only automatic visibility starts the F11 interval.
+- **Delivery** follows the [schema lifecycle](../003-shared-quality/plan.md#runtime-data-and-consistency). Apply the additive migration and deploy the compatible backend before the mobile release. Use the existing image bucket, region and owner-managed grants. Verify subscriber commitments and store presentation before enabling sponsored content under [F11 FR-038](../004-advertising-privacy-legal/spec.md#entitlements-and-advertising-choices).
+
+## Technical Context
+
+**Language/Version**: Java 25 with Spring Boot 4.1.1 and TypeScript 6 with Expo SDK 58 and React Native 0.88, following the [F13 baseline](../003-shared-quality/plan.md#technical-context).
+
+**Primary Dependencies**: Spring MVC, Spring Data JPA, Liquibase, the existing S3 adapter, Expo Router, TanStack Query, React Hook Form, Zod, Expo ImagePicker, ImageManipulator and Image. Use the existing OpenAPI 3.0.4, Redocly, OpenAPI Generator and Orval pipeline.
+
+**Storage**: PostgreSQL for publication periods, ordered content, image references and totals. Private S3 for image bytes. AsyncStorage for the last publicly displayed publication ID on this installation.
+
+**Testing**: JUnit, Spring MVC, Testcontainers PostgreSQL and the existing S3 test double. Jest Expo and React Native Testing Library for mobile. Verify native and provider behavior at their actual boundaries using the [quickstart](quickstart.md).
+
+**Target Platform**: Existing Linux backend and native iOS and Android clients.
+
+**Project Type**: Mobile app and modular backend.
+
+**Performance Goals**: Keep announcements off the startup critical path. Read current text and image metadata separately from image bytes. Load history in pages. Never poll for activation.
+
+**Constraints**: Ordinary access gates apply to readers and operators. The audience is fixed. No receipt ledger, viewer history, push delivery or automatic write replay. A missed count cannot block a reader.
+
+**Scale/Scope**: One shared draft, multiple future publications, at most one active message, up to five images each and three totals per published message.
+
+## Constitution Check
+
+[Constitution 9.1.3](../../.specify/memory/constitution.md). The initial review established the following constraints. The post-design review found no exception to them.
+
+- **I. Specification-led intent.** [F15](spec.md#functional-requirements) owns the publication lifecycle and viewing rules. The five-image limit applies to drafts as well as confirmed content.
+- **II. Domain integrity.** [F12](../013-administration-app-configuration/plan.md#responsibilities-and-authorization) owns grants and admission, [F05](../005-accounts-identity/plan.md) the Profile entry and session, [F14](../014-v1-v2-transition/plan.md) discovery, [F10](../012-reports-feature-suggestions/plan.md) reports, [F11](../004-advertising-privacy-legal/plan.md#mediation-and-presentation) sponsorship and interstitial frequency, and [F09](../006-pro-subscriptions/plan.md) the Pro promise. F03 keeps its existing sporting navigation boundary.
+- **III. Design review.** The maintainer approved direction A, a centered card with left-aligned text, then separately approved the final reader and administration experience. The scope includes the voluntary entry, first-image framing, reading, preview, editing, schedule and history. Apply [F13 FR-034](../003-shared-quality/spec.md#functional-requirements) to shared controls, including solid white neutral buttons. Keep detailed references private. Reopen only an affected design decision if native verification requires a material change.
+- **IV. Contracts.** [Interface decisions](contracts/README.md) identify the backend provider, mobile consumers and canonical sources. Author and verify the mobile OpenAPI changes before dependent code. Generated projections stay outside Git.
+- **V. Simplicity.** The [research](research.md) and [data model](data-model.md) use the current stack, one editorial transaction and one mobile reader. No scheduler, new service, separate upload workflow or additional dependency is required.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/015-in-app-announcements/
+├── spec.md
+├── plan.md
+├── research.md
+├── data-model.md
+├── quickstart.md
+└── contracts/README.md
+```
+
+### Source Code (repository root)
+
+```text
+contracts/http/mobile/
+├── openapi.yaml
+├── announcements/
+├── access/
+└── support/
+apps/backend/src/
+├── main/java/com/blockout/backend/announcements/
+├── main/resources/db/changelog/
+└── test/java/com/blockout/backend/announcements/
+apps/mobile/src/
+├── app/(ordinary)/administration/announcements/
+├── features/announcements/
+├── features/{access,accounts,advertising,pro,support}/
+└── shared/
+```
+
+**Structure Decision**: Keep HTTP mapping, use cases, publication rules and persistence in the existing backend. Put reader and operator flows in one mobile feature with thin Expo Router routes. Reuse shared image handling, form feedback and navigation. The collector, sporting inbox and application access response are unchanged.

@@ -36,7 +36,7 @@ The existing external store gives React a stable snapshot of attributed evidence
 
 **Decision**: Select the existing offering explicitly and reuse its published native paywall, entitlement and products.
 
-**Rationale**: The shared paywall supports direct entry and presents the ad-free V2 benefit while V1 clients are still supported. Render the price from the store. [F14](../014-v1-v2-transition/research.md#subscription-price-and-purchase-continuity) owns price activation, local amounts and renewal qualification.
+**Rationale**: The shared paywall supports direct entry and describes the exemption from navigation interstitials while V1 clients are still supported. Render the price from the store. [F14](../014-v1-v2-transition/research.md#subscription-price-and-purchase-continuity) owns price activation, local amounts and renewal qualification.
 
 **Alternatives considered**: A second offering/paywall introduces parallel content and qualification without a product need. A second project or product duplicates identity/catalogue settings and adds continuity work. Recreating provider screens or adding a second support-ticket channel has no useful role.
 

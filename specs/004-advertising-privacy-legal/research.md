@@ -32,7 +32,7 @@
 
 ## Advertising lifecycle and failure limits
 
-**Decision**: One in-memory counter, one prepared interstitial and one navigation continuation only during presentation. The native `OPENED` event starts the counter after the first actual display. Until then each eligible in-app navigation offers an opportunity. Later opportunities are ten eligible navigations apart, including after misses. System notification taps and external links retain direct navigation.
+**Decision**: One in-memory counter, one prepared interstitial and one navigation continuation only during presentation. Native `OPENED` and visible automatic [F15 announcements](../015-in-app-announcements/plan.md) share one idempotent interval start. Only the former represents an interstitial opening. Until then each eligible in-app navigation offers an opportunity. Later opportunities are ten eligible navigations apart, including after misses. System notification taps and external links retain direct navigation.
 
 **Rationale**: [Google's interstitial guidance](https://support.google.com/admob/answer/6201350) locates ads at natural transitions. The [imperative React Native API](https://docs.page/invertase/react-native-google-mobile-ads/ad-formats/interstitial) preserves both failure channels: `show()` can reject separately from an `ERROR` event. The current convenience hook absorbs that rejection. Use the ordinary dismiss/failure path to resume the still-valid destination once. [Google documents one-hour expiry](https://developers.google.com/admob/ios/interstitial). Check age of the prepared ad at use and refresh it when needed.
 
