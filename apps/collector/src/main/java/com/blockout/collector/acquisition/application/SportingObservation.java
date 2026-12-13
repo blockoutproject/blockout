@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -63,9 +64,14 @@ public final class SportingObservation {
   public record ContextSlot(String sourceReference, ContextSlotKindEnum kind) {}
 
   /** Safe acquisition diagnostic and its effect on calendar coverage. */
-  public record Failure(String sourceReference, URI reasonType, boolean blocksCoverage) {
+  public record Failure(
+      String sourceReference, URI reasonType, boolean blocksCoverage, String unknownNotation) {
     public Failure(String sourceReference, URI reasonType) {
       this(sourceReference, reasonType, true);
+    }
+
+    public Failure(String sourceReference, URI reasonType, boolean blocksCoverage) {
+      this(sourceReference, reasonType, blocksCoverage, null);
     }
   }
 
@@ -87,6 +93,27 @@ public final class SportingObservation {
       matches = List.copyOf(matches);
       contextSlots = List.copyOf(contextSlots);
       failures = List.copyOf(failures);
+    }
+
+    /** Keep the first cause and a bounded sample of distinct score tokens for operators. */
+    public String acquisitionReason() {
+      if (failures.isEmpty()) {
+        return null;
+      }
+      String first = failures.getFirst().reasonType().toString();
+      int limit = 5;
+      List<String> tokens =
+          failures.stream()
+              .map(Failure::unknownNotation)
+              .filter(Objects::nonNull)
+              .distinct()
+              .limit(limit + 1)
+              .toList();
+      if (tokens.isEmpty()) {
+        return first;
+      }
+      String sample = String.join(", ", tokens.subList(0, Math.min(limit, tokens.size())));
+      return first + " (unknown notation " + sample + (tokens.size() > limit ? ", ...)" : ")");
     }
 
     /** Whether the acquisition established coverage without any recorded defect. */

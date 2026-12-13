@@ -35,6 +35,7 @@ public class FfvbCalendarParser {
           "Entité", "Jo", "Match", "Date", "Heure", "EQA_no", "EQA_nom", "EQB_no", "EQB_nom", "Set",
           "Score", "Total", "Salle", "Arb1", "Arb2", "");
   private static final Pattern SPECIAL_RESULT = Pattern.compile("[FP](?:/[1-3FP])?|[1-3]/[FP]");
+  private static final Pattern SCORE_TOKEN = Pattern.compile("[A-Z](?:/[1-3A-Z])?|[1-3]/[A-Z]");
   private static final CSVFormat FORMAT =
       CSVFormat.DEFAULT
           .builder()
@@ -248,7 +249,13 @@ public class FfvbCalendarParser {
           failures.add(failure(reference, "invalid-result"));
         }
       } else {
-        failures.add(failure(reference, "invalid-result"));
+        // Only a short score token can enter the operator explanation. Never copy free text.
+        failures.add(
+            new SportingObservation.Failure(
+                reference,
+                URI.create("urn:blockout:acquisition:invalid-result"),
+                true,
+                SCORE_TOKEN.matcher(result).matches() ? result : null));
       }
     }
     String scores = row.get("Score").strip();

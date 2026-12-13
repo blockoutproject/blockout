@@ -89,9 +89,7 @@ public final class PassageObservations {
           (long) observation.matches().size(),
           (long) observation.failures().size(),
           observedAt,
-          observation.failures().isEmpty()
-              ? null
-              : observation.failures().getFirst().reasonType().toString());
+          observation.acquisitionReason());
       CollectionStageEnum stage = stageMapper.toStage(target.kind());
       SportingObservation.CalendarOutcome outcome =
           submitOnce(

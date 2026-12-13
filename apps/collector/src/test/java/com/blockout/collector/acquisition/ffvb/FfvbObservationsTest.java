@@ -421,6 +421,53 @@ class FfvbObservationsTest {
         .containsExactly(URI.create("urn:blockout:acquisition:invalid-result"));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"X/X", "X", "3/X", "X/2", "F/X"})
+  @DisplayName("Unknown score tokens remain diagnostic even after another failure")
+  void keepsUnknownNotation(String token) throws IOException {
+    String csv =
+        fixture("calendar.csv")
+            .replace("2026-10-01", "invalid")
+            .replace("3/0;25-22,25-18,25-16;75-56", token + ";;");
+
+    SportingObservation.Calendar calendar =
+        calendars.parse(bytes(csv), page(fixture("calendar.html")));
+
+    assertThat(calendar.complete()).isFalse();
+    assertThat(calendar.failures()).hasSize(2);
+    assertThat(calendar.acquisitionReason())
+        .isEqualTo("urn:blockout:acquisition:invalid-date (unknown notation " + token + ")");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"X/X extra", "private@example.invalid", "AB/CD", "X/X/X", "4/P", "3/FP"})
+  @DisplayName("Free text and malformed scores stay out of operator diagnostics")
+  void omitsUnsafeNotation(String value) throws IOException {
+    String csv = fixture("calendar.csv").replace("3/0;25-22,25-18,25-16;75-56", value + ";;");
+
+    SportingObservation.Calendar calendar =
+        calendars.parse(bytes(csv), page(fixture("calendar.html")));
+
+    assertThat(calendar.acquisitionReason()).isEqualTo("urn:blockout:acquisition:invalid-result");
+  }
+
+  @Test
+  @DisplayName("Repeated unknown scores keep their counts and a bounded distinct sample")
+  void boundsUnknownNotations() {
+    List<SportingObservation.Failure> failures =
+        List.of("X", "X", "Y", "Z", "Q", "R", "V").stream()
+            .map(
+                token ->
+                    new SportingObservation.Failure(
+                        "TEST", URI.create("urn:blockout:acquisition:invalid-result"), true, token))
+            .toList();
+    var calendar = new SportingObservation.Calendar(false, List.of(), List.of(), failures);
+
+    assertThat(calendar.failures()).hasSize(7);
+    assertThat(calendar.acquisitionReason())
+        .isEqualTo("urn:blockout:acquisition:invalid-result (unknown notation X, Y, Z, Q, R, ...)");
+  }
+
   @Test
   @DisplayName("Collapses identical repeated match rows")
   void collapsesDuplicateMatch() throws IOException {
