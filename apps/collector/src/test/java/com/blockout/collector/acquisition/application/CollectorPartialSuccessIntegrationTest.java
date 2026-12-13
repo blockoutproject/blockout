@@ -95,6 +95,7 @@ class CollectorPartialSuccessIntegrationTest {
   private static CollectorSportingRuntime runtime;
   private final List<String> writes = new CopyOnWriteArrayList<>();
   private final List<String> calendarTraceParents = new CopyOnWriteArrayList<>();
+  private final List<String> calendarBodies = new CopyOnWriteArrayList<>();
   @Autowired private ObservationRegistry observations;
   @Autowired private Tracer tracer;
   private IngestionTestClient transport;
@@ -142,6 +143,7 @@ class CollectorPartialSuccessIntegrationTest {
                 writes.add(request.getURI().getPath());
                 if (request.getURI().getPath().endsWith("/calendar-observations")) {
                   calendarTraceParents.add(request.getHeaders().getFirst("traceparent"));
+                  calendarBodies.add(new String(body, StandardCharsets.UTF_8));
                 }
               }
               return execution.execute(request, body);
@@ -610,7 +612,11 @@ class CollectorPartialSuccessIntegrationTest {
         .containsEntry("home_sets", 3)
         .containsEntry("away_sets", 0)
         .containsEntry("local_date", java.sql.Date.valueOf("2026-10-03"));
-    assertThat(output.getOut()).doesNotContain("X/X");
+    assertThat(calendarBodies).hasSize(2);
+    assertThat(calendarBodies.getLast())
+        .contains("urn:blockout:acquisition:invalid-result")
+        .doesNotContain("X/X", "unknownNotation");
+    assertThat(output.getAll()).doesNotContain("X/X");
   }
 
   @Test

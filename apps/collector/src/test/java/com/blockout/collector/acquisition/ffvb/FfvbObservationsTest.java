@@ -384,8 +384,9 @@ class FfvbObservationsTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "F", "P", "F/P", "3/F", "3/P", "F/F", "2/F", "P/3", "P/2", "1/P", "P/1", "P/P", "2/P",
-        "F/2", "P/F"
+        "F", "P", "F/F", "F/P", "P/F", "P/P",
+        "F/1", "F/2", "F/3", "P/1", "P/2", "P/3",
+        "1/F", "2/F", "3/F", "1/P", "2/P", "3/P"
       })
   @DisplayName("Accepts official F and P notations as exact final results")
   void preservesSpecialNotation(String notation) throws IOException {
@@ -435,37 +436,35 @@ class FfvbObservationsTest {
 
     assertThat(calendar.complete()).isFalse();
     assertThat(calendar.failures()).hasSize(2);
-    assertThat(calendar.acquisitionReason())
-        .isEqualTo("urn:blockout:acquisition:invalid-date (unknown notation " + token + ")");
+    assertThat(calendar.matches().getFirst().facts().result()).isNull();
+    assertThat(calendar.failures().getFirst().unknownNotation()).isNull();
+    assertThat(calendar.failures().getLast().unknownNotation().getValue()).isEqualTo(token);
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"X/X extra", "private@example.invalid", "AB/CD", "X/X/X", "4/P", "3/FP"})
-  @DisplayName("Free text and malformed scores stay out of operator diagnostics")
+  @ValueSource(
+      strings = {
+        "X/X extra",
+        "private@example.invalid",
+        "AB/CD",
+        "X/X/X",
+        "4/P",
+        "3/FP",
+        "999999999999/0"
+      })
+  @DisplayName("Malformed and overflowing scores remain blocking failures without a token")
   void omitsUnsafeNotation(String value) throws IOException {
     String csv = fixture("calendar.csv").replace("3/0;25-22,25-18,25-16;75-56", value + ";;");
 
     SportingObservation.Calendar calendar =
         calendars.parse(bytes(csv), page(fixture("calendar.html")));
 
-    assertThat(calendar.acquisitionReason()).isEqualTo("urn:blockout:acquisition:invalid-result");
-  }
-
-  @Test
-  @DisplayName("Repeated unknown scores keep their counts and a bounded distinct sample")
-  void boundsUnknownNotations() {
-    List<SportingObservation.Failure> failures =
-        List.of("X", "X", "Y", "Z", "Q", "R", "V").stream()
-            .map(
-                token ->
-                    new SportingObservation.Failure(
-                        "TEST", URI.create("urn:blockout:acquisition:invalid-result"), true, token))
-            .toList();
-    var calendar = new SportingObservation.Calendar(false, List.of(), List.of(), failures);
-
-    assertThat(calendar.failures()).hasSize(7);
-    assertThat(calendar.acquisitionReason())
-        .isEqualTo("urn:blockout:acquisition:invalid-result (unknown notation X, Y, Z, Q, R, ...)");
+    assertThat(calendar.complete()).isFalse();
+    assertThat(calendar.matches().getFirst().facts().result()).isNull();
+    assertThat(calendar.failures())
+        .containsExactly(
+            new SportingObservation.Failure(
+                "TST001", URI.create("urn:blockout:acquisition:invalid-result")));
   }
 
   @Test
