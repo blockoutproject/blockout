@@ -17,6 +17,7 @@ import com.blockout.backend.sporting.application.SportingProjectionChanges.Kind;
 import com.blockout.backend.sporting.application.exception.SportingConflictException;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException;
+import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException.Reason;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
 import com.blockout.backend.sporting.application.model.CalendarState;
 import com.blockout.backend.sporting.application.model.CatalogObservation;
@@ -438,7 +439,7 @@ public class JpaSportingStore implements SportingStore {
   public void lockSeason(UUID id) {
     seasons
         .findByIdForUpdate(id)
-        .orElseThrow(() -> new UnresolvedSportingIdentityException("Unknown canonical season"));
+        .orElseThrow(() -> new UnresolvedSportingIdentityException(Reason.UNKNOWN_SEASON));
   }
 
   /** {@inheritDoc} */
@@ -447,7 +448,7 @@ public class JpaSportingStore implements SportingStore {
   public void lockSeasonForShare(UUID id) {
     seasons
         .findByIdForShare(id)
-        .orElseThrow(() -> new UnresolvedSportingIdentityException("Unknown canonical season"));
+        .orElseThrow(() -> new UnresolvedSportingIdentityException(Reason.UNKNOWN_SEASON));
   }
 
   /** {@inheritDoc} */

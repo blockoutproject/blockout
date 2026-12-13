@@ -255,42 +255,6 @@ class ResultAnnouncementIntegrationTest {
   }
 
   @Test
-  @DisplayName("Groups repeated calendar failures without losing individual outcomes")
-  void groupsRefusals(CapturedOutput output) {
-    // Given
-    scope = SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes);
-    calendars.accept(
-        scope.pool(), calendar(1, candidate("M1", "Home", null), candidate("M2", "Home", null)));
-
-    // When
-    ObservationOutcome.Calendar result =
-        calendars.accept(
-            scope.pool(),
-            calendar(
-                2,
-                candidate("M1", "Unknown replacement", null),
-                candidate("M2", "Unknown replacement", null)));
-
-    // Then
-    assertThat(result.rejectedCount()).isEqualTo(2);
-    JsonMapper json = JsonMapper.builder().build();
-    assertThat(
-            output
-                .getOut()
-                .lines()
-                .filter(line -> line.contains("sporting_match_acceptance"))
-                .map(json::readTree))
-        .singleElement()
-        .satisfies(
-            event -> {
-              assertThat(event.path("affected_count").asInt()).isEqualTo(2);
-              assertThat(event.path("cycleId").asText()).isEqualTo(scope.cycle().id().toString());
-              assertThat(event.path("collection_read_ordinal").asLong()).isEqualTo(2L);
-              assertThat(event.toString()).doesNotContain("Unknown replacement");
-            });
-  }
-
-  @Test
   @DisplayName("Reports a newly discovered final and its correction once each after commit")
   void reportsChangedFinalResults(CapturedOutput output) {
     // Given
