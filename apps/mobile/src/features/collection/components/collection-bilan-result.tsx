@@ -19,6 +19,7 @@ import {
   stageLabels,
 } from "../model/collection-result-presentation";
 import { formatCollectionTimestamp } from "../model/collection-time";
+import { collectionLayout } from "./collection-layout";
 import { CollectionLink } from "./collection-link";
 
 const outcomeTones = {
@@ -76,7 +77,7 @@ export function CollectionBilanResult({
 
   return (
     <Surface raised style={styles.card}>
-      <View style={styles.headline}>
+      <View style={[collectionLayout.heading, styles.headline]}>
         <View style={styles.identity}>
           <Text
             accessibilityRole="header"
@@ -165,7 +166,7 @@ export function CollectionBilanResultsLoading() {
     >
       {[0, 1].map((row) => (
         <Surface raised key={row} style={styles.card}>
-          <View style={styles.headline}>
+          <View style={[collectionLayout.heading, styles.headline]}>
             <View style={styles.identity}>
               <TextSkeleton width="80%" />
               <TextSkeleton width="88%" role="metadata" />
@@ -188,19 +189,15 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.sm,
     borderRadius: tokens.radius.panelInset,
   },
-  headline: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: tokens.spacing.sm,
-  },
-  identity: { flex: 1, minWidth: 0, gap: tokens.spacing.xs },
+  headline: { alignItems: "flex-start" },
+  identity: { flexBasis: "52%", flexGrow: 1, gap: tokens.spacing.xs },
   metadata: {
     flexDirection: "row",
     flexWrap: "wrap",
     columnGap: tokens.spacing.sm,
   },
   badge: {
-    maxWidth: "48%",
+    ...collectionLayout.badge,
     paddingHorizontal: tokens.spacing.sm - tokens.border.thin,
     paddingVertical: tokens.spacing.xs - tokens.border.thin,
   },

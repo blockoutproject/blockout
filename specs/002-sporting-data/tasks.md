@@ -95,6 +95,7 @@ The quoted data-model constraints below remain literal. Concrete Java classes gr
 
 - [x] T086 [US2] Return the effective classified pool count from the existing Mapping pack projection in `contracts/http/mobile/sporting/` and `apps/backend/src/main/java/com/blockout/backend/sporting/`. Use the generated count and nullable default for the two badges in `apps/mobile/src/features/sporting-administration/`. Adopt [F13’s shared Rechercher composition](../003-shared-quality/plan.md#shared-page-composition) on the pack index.
 - [x] T087 [US2] Qualify the two badges and pack browsing through `specs/002-sporting-data/quickstart.md#classification-and-division-editors`. Exercise effective-count accuracy independently of search, page and pack default in the Mapping integration tests and verify the existing filter and detail navigation in the native journey on iOS and Android.
+- [x] T101 [US2] Reset Divisions and Mapping criteria in `apps/mobile/src/features/sporting-administration/screens/` and verify default selections, Back and retained classification context.
 
 **Checkpoint**: Mapping reads and classification/lifecycle commands qualify at the backend boundary with current F05/F12 grants. The native qualification uses the integrated Profile, index, detail and edit-sheet journey.
 

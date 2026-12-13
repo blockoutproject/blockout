@@ -17,7 +17,7 @@ import {
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { Alert } from "react-native";
+import { Alert, Dimensions } from "react-native";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import {
   credentialsFor,
@@ -28,6 +28,7 @@ import {
   CollectionDashboardScreen,
 } from "../screens/collection-dashboard-screen";
 import { CollectionProviderScreen } from "../screens/collection-provider-screen";
+import { CollectionSeasonScreen } from "../screens/collection-season-screen";
 import {
   AccountActions,
   collectionPeer,
@@ -1214,6 +1215,63 @@ it.each([
     ).not.toBeOnTheScreen();
   },
 );
+
+it("keeps the season status intact and lets the title and badge wrap separately", async () => {
+  // Given
+  peer.season = { ...peer.season, state: "closed" };
+  await renderCollection(
+    <CollectionSeasonScreen seasonId={seasonId} />,
+    client,
+    (cache) => {
+      privateClient = cache;
+    },
+  );
+
+  // When
+  const badge = await screen.findByText("Clôturée");
+
+  // Then: native layout chooses the line break at the available width.
+  const heading = screen.getByRole("header", {
+    name: "Collectes de la saison",
+  });
+  expect(badge.parent).toBe(heading.parent);
+  expect(heading.parent).toHaveStyle({ flexWrap: "wrap" });
+  expect(badge).toHaveStyle({ flexShrink: 0, maxWidth: "100%" });
+});
+
+it("gives dates and whole-control counts a full line as text grows in place", async () => {
+  // Given
+  const window = Dimensions.get("window");
+  const display = Dimensions.get("screen");
+  peer.summary = { ...peer.summary, partial: 123 };
+  await renderCollection(ffvbSuivi, client, (cache) => {
+    privateClient = cache;
+  });
+  const count = await screen.findByLabelText("123 résultats partiels");
+  const date = screen.getByText("Dernier succès complet");
+
+  try {
+    // When
+    await act(async () =>
+      Dimensions.set({
+        window: { ...window, width: 320, fontScale: 2 },
+        screen: { ...display, width: 320, fontScale: 2 },
+      }),
+    );
+
+    // Then
+    expect(count.parent).toHaveStyle({ width: "100%" });
+    expect(date.parent?.parent).toHaveStyle({ width: "100%" });
+    expect(
+      screen.getByRole("link", { name: "Voir le bilan" }),
+    ).toBeOnTheScreen();
+    expect(
+      screen.getByRole("button", { name: "Mettre en pause" }),
+    ).toBeEnabled();
+  } finally {
+    await act(async () => Dimensions.set({ window, screen: display }));
+  }
+});
 
 it("keeps a closed season navigable with no collection command", async () => {
   // Given

@@ -11,6 +11,7 @@ export function ApplicationVersionsSettingsScreen() {
 
   return (
     <AdministrationSettingsPage
+      title="Versions minimales"
       account={account}
       canManage={canManage}
       query={editing.query}

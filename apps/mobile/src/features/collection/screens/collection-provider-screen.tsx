@@ -16,13 +16,16 @@ import { tokens } from "@/shared/theme/tokens";
 import { createCollectionQueries } from "../api/collection-queries";
 import { useCollectionSeason } from "../api/use-collection-season";
 import { CollectionProviderRead } from "../components/collection-control-read";
-import { collectionBilanHref } from "../model/collection-hrefs";
+import {
+  collectionBilanHref,
+  sourceFilterParams,
+} from "../model/collection-hrefs";
 import { collectionProviderSubtitle } from "../model/collection-operator-source";
+import type { SourceFilters } from "../model/source-catalogue";
 import {
   CollectionFollowUp,
   CollectionFollowUpLoading,
 } from "./collection-follow-up-screen";
-import type { SourceFilters } from "../model/source-catalogue";
 import {
   ProviderSourcesLoading,
   ProviderSourcesScreen,
@@ -145,6 +148,10 @@ export function CollectionProviderScreen({
                 sources={sources}
                 filters={filters}
                 search={search}
+                onClearCriteria={() => {
+                  setSearch("");
+                  router.setParams(sourceFilterParams({}));
+                }}
               />
             ),
           },

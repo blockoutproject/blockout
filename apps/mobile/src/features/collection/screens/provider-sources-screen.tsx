@@ -1,7 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { ChevronRight } from "lucide-react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type {
   CollectionProviderEnum,
   ListCollectionSources200,
@@ -11,22 +10,22 @@ import {
   AccessFeedback,
   isAccessLoading,
 } from "@/features/access/components/access-feedback";
-import { controlOpacity } from "@/shared/components/control-styles";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
+import { EntryRow } from "@/shared/components/entry-row";
+import { ListEmptyState } from "@/shared/components/list-empty-state";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { Skeleton } from "@/shared/components/skeleton";
-import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { pageContentStyle } from "@/shared/components/page";
 import { PageList } from "@/shared/components/page-list";
+import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
-import { EmptyState } from "@/shared/components/state-card";
+import { Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";
+import { TextSkeleton } from "@/shared/components/text-skeleton";
+import { searchKey } from "@/shared/forms/search-key";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import type { useCollectionSeason } from "../api/use-collection-season";
-import { ReloadButton } from "@/shared/components/reload-button";
-import { PageReadState } from "@/shared/components/page-read-state";
 import { SourceCatalogBadge } from "../components/source-catalog-badge";
 import { collectionSourceHref } from "../model/collection-hrefs";
 import { collectionOperatorSources } from "../model/collection-operator-source";
@@ -46,8 +45,12 @@ export function ProviderSourcesLoading() {
         <TextSkeleton role="navigation" width="37%" />
       </View>
       {[0, 1, 2].map((index) => (
-        <Surface raised key={index} style={styles.source}>
-          <View style={styles.labelSlot}>
+        <Surface
+          raised
+          key={index}
+          style={[styles.source, styles.row, styles.loadingRow]}
+        >
+          <View style={styles.loadingLabel}>
             <TextSkeleton width="79%" />
           </View>
           <Skeleton width={64} height={tokens.size.icon.md} />
@@ -65,6 +68,7 @@ export function ProviderSourcesScreen({
   sources,
   filters,
   search,
+  onClearCriteria,
 }: Readonly<{
   seasonId: string;
   provider: CollectionProviderEnum;
@@ -72,6 +76,7 @@ export function ProviderSourcesScreen({
   sources: UseQueryResult<ListCollectionSources200>;
   filters: SourceFilters;
   search: string;
+  onClearCriteria: () => void;
 }>) {
   const router = useRouter();
   const { colors } = useTheme();
@@ -99,8 +104,9 @@ export function ProviderSourcesScreen({
     );
   }
 
-  const needle = searchKey(search.trim());
+  const needle = searchKey(search);
   const { scope, status: filterStatus } = filters;
+  const hasCriteria = Boolean(needle || filterStatus || scope);
   const items = sources.data.items.filter((source) => {
     const status = sourceCatalogStatus(source.catalog);
     return (
@@ -173,54 +179,36 @@ export function ProviderSourcesScreen({
         const { source } = item;
         const status = sourceCatalogStatus(source.catalog);
         return (
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel={source.label}
-            accessibilityValue={{
-              text: sourceCatalogLabels[status],
-            }}
-            onPress={() => router.push(collectionSourceHref(seasonId, source))}
-            style={({ pressed }) => ({
-              opacity: controlOpacity(false, pressed),
-            })}
-          >
-            <Surface raised style={styles.source}>
-              <Text
-                style={[
-                  tokens.typography.strong,
-                  styles.labelSlot,
-                  { color: colors.text },
-                ]}
-              >
-                {source.label}
-              </Text>
-              <SourceCatalogBadge status={status} />
-              <ChevronRight
-                accessible={false}
-                color={colors.icon}
-                size={tokens.size.icon.sm}
-              />
-            </Surface>
-          </Pressable>
+          <Surface raised style={styles.source}>
+            <EntryRow
+              accessibilityRole="link"
+              label={source.label}
+              accessibilityValue={{ text: sourceCatalogLabels[status] }}
+              labelAccessory={<SourceCatalogBadge status={status} />}
+              disclosure
+              style={styles.row}
+              onPress={() =>
+                router.push(collectionSourceHref(seasonId, source))
+              }
+            />
+          </Surface>
         );
       }}
       ListEmptyComponent={
         <ScreenState>
-          {needle || filterStatus || scope ? (
-            <EmptyState title="Pas de source pour ces critères" />
-          ) : (
-            <EmptyState title="Pas encore de source découverte">
-              <ReloadButton query={sources} />
-            </EmptyState>
-          )}
+          <ListEmptyState
+            title={
+              hasCriteria
+                ? "Aucune source pour ces critères"
+                : "Pas encore de source découverte"
+            }
+            query={sources}
+            onClearCriteria={hasCriteria ? onClearCriteria : undefined}
+          />
         </ScreenState>
       }
     />
   );
-}
-
-function searchKey(value: string) {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("fr");
 }
 
 const styles = StyleSheet.create({
@@ -229,13 +217,16 @@ const styles = StyleSheet.create({
     marginBottom: tokens.spacing.sm,
   },
   sectionHeading: { marginTop: tokens.spacing.sm },
-  source: {
+  source: { padding: 0, marginBottom: tokens.spacing.sm },
+  row: {
+    paddingHorizontal: tokens.layout.surface.inset,
+    paddingVertical: tokens.spacing.sm,
+  },
+  loadingRow: {
     flexDirection: "row",
     alignItems: "center",
     minHeight: tokens.size.control.default,
-    paddingVertical: tokens.spacing.sm,
-    marginBottom: tokens.spacing.sm,
-    gap: tokens.spacing.sm,
+    gap: tokens.spacing.md,
   },
-  labelSlot: { flex: 1, minWidth: 0 },
+  loadingLabel: { flex: 1 },
 });

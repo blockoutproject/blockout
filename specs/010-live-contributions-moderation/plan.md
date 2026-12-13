@@ -30,6 +30,8 @@ Add account-owned stream contributions, exact-version reports and a complete vid
 
 ## Constitution Check
 
+For #93 follow the [shared administration review](../003-shared-quality/plan.md#constitution-check). Clear optional queue criteria in the active tab. Keep the existing first-page refresh, version history and per-match decisions.
+
 The current approach satisfies the constitution within the approved scope:
 
 | Principle             | Application                                                                                                                                                                                                |

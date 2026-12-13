@@ -1,7 +1,7 @@
 import { ChevronRight, type LucideIcon } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Surface } from "@/shared/components/surface";
 import { Skeleton } from "@/shared/components/skeleton";
+import { Surface } from "@/shared/components/surface";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -51,7 +51,7 @@ export function CollectionDestinationLink({
         </View>
         <ChevronRight
           accessible={false}
-          size={tokens.size.icon.md}
+          size={tokens.size.icon.sm}
           color={colors.icon}
         />
       </Surface>
@@ -72,7 +72,7 @@ export function CollectionDestinationLinkSkeleton() {
         <TextSkeleton width={130} />
         <TextSkeleton role="metadata" />
       </View>
-      <Skeleton width={tokens.size.icon.md} height={tokens.size.icon.md} />
+      <Skeleton width={tokens.size.icon.sm} height={tokens.size.icon.sm} />
     </Surface>
   );
 }
@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
   link: {
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.lg,
+    gap: tokens.spacing.md,
   },
   identity: { flex: 1, minWidth: 0, gap: tokens.spacing.xs },
 });

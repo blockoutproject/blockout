@@ -5,7 +5,7 @@ import { TECHNICAL_ERROR } from "@/shared/components/error-copy";
 import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
 import { applicationAccessResponse as mockApplicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { ApplicationAccessProvider } from "../queries/use-application-access";
-import { AccessibilityInfo, Alert, Linking } from "react-native";
+import { AccessibilityInfo, Alert, Dimensions, Linking } from "react-native";
 import {
   QueryClientProvider,
   useQueryClient,
@@ -188,6 +188,12 @@ it("shows loading without publishing defaults, then retries a failed initial rea
     ).toBeOnTheScreen();
   });
   expect(
+    screen.getByRole("header", { name: "Versions minimales" }),
+  ).toBeOnTheScreen();
+  expect(
+    screen.queryByRole("button", { name: "Aperçu" }),
+  ).not.toBeOnTheScreen();
+  expect(
     screen.queryByRole("button", { name: "Enregistrer" }),
   ).not.toBeOnTheScreen();
   expect(screen.getByLabelText("Actualiser les données")).toBeDisabled();
@@ -226,6 +232,82 @@ it("shows loading without publishing defaults, then retries a failed initial rea
     mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
   ).toBe(false);
 });
+it("keeps platforms in a single column and stacks summaries and actions as text grows", async () => {
+  // Given
+  const window = Dimensions.get("window");
+  const display = Dimensions.get("screen");
+
+  function resize(fontScale: number) {
+    return act(async () =>
+      Dimensions.set({
+        window: { ...window, width: 320, fontScale },
+        screen: { ...display, width: 320, fontScale },
+      }),
+    );
+  }
+
+  try {
+    await resize(1);
+    await renderSettings();
+    const ios = await screen.findByRole("button", { name: "iOS" });
+    const android = screen.getByRole("button", { name: "Android" });
+    const platforms = ios.parent!.parent!;
+    const summary = screen.getByText("iOS").parent;
+    const actions = screen.getByRole("button", { name: "Aperçu" }).parent!
+      .parent!;
+    expect(platforms.children).toEqual([ios.parent, android.parent]);
+    expect(platforms).not.toHaveStyle({ flexDirection: "row" });
+    expect(summary).toHaveStyle({ flexDirection: "row" });
+    expect(actions).toHaveStyle({ flexDirection: "row" });
+
+    // When
+    await resize(2);
+
+    // Then
+    expect(platforms).not.toHaveStyle({ flexDirection: "row" });
+    expect(summary).toHaveStyle({ flexDirection: "column" });
+    expect(actions).not.toHaveStyle({ flexDirection: "row" });
+  } finally {
+    await act(async () => Dimensions.set({ window, screen: display }));
+  }
+});
+
+it("keeps the two platform summaries and draft values independent across disclosure changes", async () => {
+  // Given
+  const user = userEvent.setup();
+  await renderSettings();
+  const ios = await screen.findByRole("button", { name: "iOS" });
+  const android = screen.getByRole("button", { name: "Android" });
+  expect(
+    screen.getByRole("header", { name: "Contenu affiché" }),
+  ).toBeOnTheScreen();
+  expect(ios).toHaveAccessibilityValue({ text: initial.ios.minimumVersion });
+  expect(android).toHaveAccessibilityValue({
+    text: initial.android.minimumVersion,
+  });
+
+  // When
+  await user.press(ios);
+  await user.clear(screen.getByLabelText("Version minimale iOS"));
+  await user.press(android);
+
+  // Then
+  expect(ios).toHaveAccessibilityValue({ text: "Aucun minimum" });
+  expect(screen.getByLabelText("Version minimale iOS")).toHaveDisplayValue("");
+  expect(screen.getByLabelText("Version minimale Android")).toHaveDisplayValue(
+    initial.android.minimumVersion,
+  );
+
+  // When
+  await user.press(ios);
+
+  // Then
+  expect(screen.queryByLabelText("Version minimale iOS")).not.toBeOnTheScreen();
+  expect(screen.getByLabelText("Version minimale Android")).toBeOnTheScreen();
+  await user.press(ios);
+  expect(screen.getByLabelText("Version minimale iOS")).toHaveDisplayValue("");
+});
+
 it("saves independent iOS and Android edits atomically", async () => {
   // Given
   const user = userEvent.setup();
