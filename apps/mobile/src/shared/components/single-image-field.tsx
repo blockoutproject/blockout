@@ -1,7 +1,6 @@
-import { controlOpacity, subtleActionSurface } from "./control-styles";
 import { Image } from "expo-image";
 import { UserRound } from "lucide-react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { ImageSelection } from "@/shared/images/use-image-selection";
 import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -10,7 +9,7 @@ import { FieldMessage } from "./field-message";
 import type { ImageFieldImage } from "./image-field";
 import { ImageFallback } from "./image-fallback";
 import { useImageChoices } from "./image-choices";
-import { LoadingIndicator } from "./loading-indicator";
+import { TextAction } from "./text-action";
 import { TextSkeleton } from "./text-skeleton";
 
 /**
@@ -112,42 +111,17 @@ export function SingleImageField({
           hasImage={hasImage}
         />
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={hasImage ? editLabel : addLabel}
+      <TextAction
+        label={hasImage ? editLabel : addLabel}
         accessibilityHint={error ?? helper}
-        accessibilityState={{ disabled: unavailable, busy: selection.pending }}
-        disabled={unavailable}
+        disabled={disabled}
+        loading={selection.pending}
         onPress={() => {
           if (!selection.isPending()) {
             openChoices();
           }
         }}
-        style={({ pressed }) => [
-          styles.entry,
-          subtleActionSurface(colors),
-          {
-            opacity: controlOpacity(disabled, pressed),
-          },
-        ]}
-      >
-        <Text
-          numberOfLines={2}
-          ellipsizeMode="tail"
-          style={[
-            styles.entryLabel,
-            { color: colors.text, opacity: selection.pending ? 0 : 1 },
-          ]}
-        >
-          {hasImage ? editLabel : addLabel}
-        </Text>
-        {selection.pending && (
-          <LoadingIndicator
-            color={colors.icon}
-            style={StyleSheet.absoluteFill}
-          />
-        )}
-      </Pressable>
+      />
       <FieldMessage error={error} />
     </View>
   );
@@ -252,12 +226,6 @@ const styles = StyleSheet.create({
   },
   entry: {
     minHeight: tokens.size.control.default,
-    borderRadius: tokens.radius.full,
-    minWidth: tokens.touch.minimum,
-    flexDirection: "row",
-    alignItems: "center",
     justifyContent: "center",
-    gap: tokens.spacing.xs,
   },
-  entryLabel: tokens.typography.strong,
 });

@@ -52,6 +52,8 @@ Compare the changed flow with the [approved design scope](spec.md#evidence-scope
 
 ### Controls, appearance and accessibility
 
+For #86 compare Login, filters, Profile, a team, a match and operator controls in both appearances against the approved action review. Check neutral solids, secondary borders, text actions, checked classification and contextual sporting contrast. At 320 logical points and enlarged text, check collection, moderation and version actions for stacking and reachable labels. Increase and restore the system text size with the form mounted. Check both the current layout and a fresh launch. Exercise pressed, disabled and pending controls, including image changes and safe Retry. Keep provider screens outside this comparison.
+
 Check light and dark appearance, enlarged text, reachable controls and the accessibility settings relevant to the change.
 
 ### Feedback and read recovery

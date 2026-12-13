@@ -1,4 +1,8 @@
-import { controlOpacity } from "./control-styles";
+import {
+  compactTarget,
+  controlOpacity,
+  secondarySurface,
+} from "./control-styles";
 import { ChevronDown } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
@@ -29,18 +33,14 @@ export function SeasonSelector({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
+        compactTarget,
         styles.target,
         {
           opacity: controlOpacity(disabled, pressed),
         },
       ]}
     >
-      <View
-        style={[
-          styles.pill,
-          { backgroundColor: colors.surface, borderColor: colors.border },
-        ]}
-      >
+      <View style={[styles.pill, secondarySurface(colors)]}>
         <Text
           style={[
             tokens.typography.label,
@@ -61,15 +61,12 @@ export function SeasonSelector({
 
 const styles = StyleSheet.create({
   target: {
-    minHeight: tokens.touch.minimum,
-    justifyContent: "center",
     flexShrink: 1,
   },
   pill: {
     minHeight: 34,
     paddingHorizontal: tokens.spacing.md,
     paddingVertical: tokens.spacing.xs,
-    borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.full,
     flexDirection: "row",
     alignItems: "center",

@@ -391,11 +391,17 @@ it("submits a complete pool override directly and excludes inactive choices", as
   });
   const user = userEvent.setup();
   await renderEditor();
-  await screen.findByRole("button", { name: "Du pack" });
+  await screen.findByRole("radio", { name: "Du pack", checked: true });
   expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
 
   // When
-  await user.press(screen.getByRole("button", { name: "Personnalisé" }));
+  await user.press(screen.getByRole("radio", { name: "Personnalisé" }));
+  expect(
+    screen.getByRole("radio", { name: "Personnalisé", checked: true }),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByRole("radio", { name: "Du pack", checked: false }),
+  ).toBeOnTheScreen();
   await user.press(await screen.findByRole("button", { name: "Division" }));
   await user.press(await screen.findByRole("radio", { name: "National 2" }));
   await screen.findByRole("button", { name: "Division" });
@@ -650,9 +656,9 @@ it("retains dirty choices and displays conflicting scopes without applying a sub
   );
   const user = userEvent.setup();
   await renderEditor();
-  await screen.findByRole("button", { name: "Personnalisé" });
+  await screen.findByRole("radio", { name: "Personnalisé" });
   // When
-  await user.press(screen.getByRole("button", { name: "Personnalisé" }));
+  await user.press(screen.getByRole("radio", { name: "Personnalisé" }));
   await user.press(await screen.findByRole("button", { name: "Division" }));
   await user.press(await screen.findByRole("radio", { name: "National 2" }));
   await screen.findByRole("button", { name: "Division" });
@@ -841,10 +847,10 @@ it("refuses an incomplete override without opening confirmation or writing", asy
   jest.spyOn(Alert, "alert");
   const user = userEvent.setup();
   await renderEditor();
-  await screen.findByRole("button", { name: "Personnalisé" });
+  await screen.findByRole("radio", { name: "Personnalisé" });
 
   // When
-  await user.press(screen.getByRole("button", { name: "Personnalisé" }));
+  await user.press(screen.getByRole("radio", { name: "Personnalisé" }));
   await user.press(screen.getByRole("button", { name: "Enregistrer" }));
 
   // Then
@@ -1545,7 +1551,7 @@ it("masks the entire editor after a division selector reload fails", async () =>
   ).not.toBeOnTheScreen();
   await user.press(screen.getByRole("button", { name: "Fermer" }));
   expect(
-    screen.queryByRole("button", { name: "Du pack" }),
+    screen.queryByRole("radio", { name: "Du pack" }),
   ).not.toBeOnTheScreen();
   mockFetch.mockClear().mockImplementation(respond);
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
@@ -1631,7 +1637,7 @@ it("uses the first-load skeleton until all consumed classification data loads", 
     screen.queryByRole("button", { name: "Enregistrer" }),
   ).not.toBeOnTheScreen();
   expect(
-    screen.queryByRole("button", { name: "Du pack" }),
+    screen.queryByRole("radio", { name: "Du pack" }),
   ).not.toBeOnTheScreen();
 
   // When
@@ -1694,7 +1700,7 @@ it("keeps the complete classification form hidden through active and repeated ca
 
   await screen.findByRole("button", { name: "Réessayer" });
   expect(
-    screen.queryByRole("button", { name: "Du pack" }),
+    screen.queryByRole("radio", { name: "Du pack" }),
   ).not.toBeOnTheScreen();
   expect(
     screen.queryByRole("button", { name: "Enregistrer" }),
@@ -1713,7 +1719,7 @@ it("keeps the complete classification form hidden through active and repeated ca
     expect(screen.getByRole("button", { name: "Réessayer" })).toBeEnabled(),
   );
   expect(
-    screen.queryByRole("button", { name: "Du pack" }),
+    screen.queryByRole("radio", { name: "Du pack" }),
   ).not.toBeOnTheScreen();
   mockFetch.mockImplementation(respond);
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
@@ -1730,7 +1736,7 @@ it("restores pool inheritance after current settings change", async () => {
   stored.setting = classification;
   const user = userEvent.setup();
   await renderEditor();
-  await user.press(await screen.findByRole("button", { name: "Du pack" }));
+  await user.press(await screen.findByRole("radio", { name: "Du pack" }));
   stored = { ...stored, setting: { ...classification, format: "4x4" } };
   mockFetch.mockImplementation((url, options) => {
     if (options?.method === "PUT") {

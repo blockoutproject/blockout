@@ -7,6 +7,7 @@ export function LoadingIndicator({
 }: Readonly<{ color: string; style?: ActivityIndicatorProps["style"] }>) {
   return (
     <ActivityIndicator
+      testID="action-progress"
       size="small"
       color={color}
       style={style}

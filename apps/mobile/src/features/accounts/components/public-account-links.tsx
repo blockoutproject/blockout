@@ -1,13 +1,7 @@
-import { controlOpacity } from "@/shared/components/control-styles";
+import { TextAction } from "@/shared/components/text-action";
 import { Link } from "expo-router";
 import { FileText } from "lucide-react-native";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type PressableProps,
-} from "react-native";
+import { StyleSheet, View, type PressableProps } from "react-native";
 import { EntryRow } from "@/shared/components/entry-row";
 import { EntryGroup } from "@/shared/components/entry-group";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -79,22 +73,18 @@ export function ProfileLegalLinks() {
 /** Preserves native support Link forwarding and the accessible browser-action semantics. */
 function PublicLinkAction({
   label,
-  ...props
-}: Readonly<PressableProps & { label: string }>) {
-  const { colors } = useTheme();
+  onPress,
+}: Readonly<Pick<PressableProps, "onPress"> & { label: string }>) {
   return (
-    <Pressable
-      {...props}
+    <TextAction
+      label={label}
+      onPress={onPress}
       accessibilityRole="link"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: props.disabled ?? false }}
-      style={({ pressed }) => [
-        styles.link,
-        { opacity: controlOpacity(props.disabled, pressed) },
-      ]}
-    >
-      <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
-    </Pressable>
+      typography="metadata"
+      underlined
+      size="compact"
+      style={styles.link}
+    />
   );
 }
 
@@ -106,21 +96,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   link: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: tokens.spacing.xs,
     paddingHorizontal: tokens.spacing.sm,
     flexShrink: 1,
-    minHeight: tokens.touch.minimum,
-    minWidth: tokens.touch.minimum,
     maxWidth: "100%",
-  },
-  label: {
-    ...tokens.typography.metadata,
-    textDecorationLine: "underline",
-    flexShrink: 1,
-    textAlign: "center",
   },
   legalGroup: { gap: tokens.spacing.sm },
 });

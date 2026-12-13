@@ -1,3 +1,4 @@
+import { controlOpacity, secondarySurface } from "./control-styles";
 import { Image } from "expo-image";
 import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -23,12 +24,11 @@ export function FilterButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        secondarySurface(colors),
         {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
           width: size,
           minHeight: size,
-          opacity: pressed ? tokens.opacity.pressed : 1,
+          opacity: controlOpacity(false, pressed),
         },
       ]}
     >
@@ -57,7 +57,6 @@ export function FilterButton({
 
 const styles = StyleSheet.create({
   button: {
-    borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.full,
     alignItems: "center",
     justifyContent: "center",

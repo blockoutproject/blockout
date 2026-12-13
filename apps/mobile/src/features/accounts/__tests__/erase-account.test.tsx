@@ -778,7 +778,9 @@ it("keeps one pending request and prevents cancellation until its result is know
     await user.press(
       screen.getByRole("button", { name: "Supprimer mon compte", busy: true }),
     );
-    await user.press(screen.getByRole("button", { name: "Annuler" }));
+    const cancel = screen.getByRole("button", { name: "Annuler", busy: false });
+    expect(cancel).toBeDisabled();
+    await user.press(cancel);
     await user.press(screen.getByRole("button", { name: "Retour" }));
 
     // Then

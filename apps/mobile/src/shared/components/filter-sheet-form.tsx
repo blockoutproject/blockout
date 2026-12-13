@@ -1,8 +1,8 @@
 import type { PropsWithChildren } from "react";
 import { StyleSheet, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
+import { ActionGroup } from "./action-group";
 import { Button } from "./button";
-import { ButtonSkeleton } from "./button-skeleton";
 
 /** The filter form keeps the same control spacing and actions while each feature owns its draft. */
 export function FilterSheetForm({
@@ -13,7 +13,7 @@ export function FilterSheetForm({
   return (
     <View style={styles.form}>
       {children}
-      <View style={styles.actions}>
+      <ActionGroup>
         <Button label="Appliquer les filtres" fullWidth onPress={onApply} />
         <Button
           label="Réinitialiser les filtres"
@@ -21,21 +21,11 @@ export function FilterSheetForm({
           variant="secondary"
           onPress={onReset}
         />
-      </View>
-    </View>
-  );
-}
-
-export function FilterSheetActionsSkeleton() {
-  return (
-    <View style={styles.actions}>
-      <ButtonSkeleton />
-      <ButtonSkeleton />
+      </ActionGroup>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   form: { gap: tokens.layout.form.gap },
-  actions: { gap: tokens.layout.actions.gap },
 });

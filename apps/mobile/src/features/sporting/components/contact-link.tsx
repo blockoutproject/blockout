@@ -2,6 +2,8 @@ import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { ChevronRight, type LucideIcon } from "lucide-react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
+import { actionState } from "@/shared/components/action";
+import { controlOpacity } from "@/shared/components/control-styles";
 import { tokens } from "@/shared/theme/tokens";
 import { LoadingIndicator } from "@/shared/components/loading-indicator";
 import { Skeleton } from "@/shared/components/skeleton";
@@ -114,11 +116,10 @@ export function InformationRow({
           accessibilityLabel={name}
           accessibilityHint={accessibilityHint}
           onPress={onPress}
-          disabled={pending}
-          accessibilityState={{ disabled: pending, busy: pending }}
+          {...actionState(false, pending)}
           style={({ pressed }) => [
             styles.informationRow,
-            { opacity: pressed ? tokens.opacity.pressed : 1 },
+            { opacity: controlOpacity(false, pressed, pending) },
           ]}
         >
           {content}
@@ -226,15 +227,11 @@ function ContactHandoff({
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={`${label} : ${value}`}
-      onPress={() => void handoff.open()}
-      disabled={handoff.pending}
-      accessibilityState={{
-        disabled: handoff.pending,
-        busy: handoff.pending,
-      }}
+      onPress={handoff.open}
+      {...actionState(false, handoff.pending)}
       style={({ pressed }) => [
         styles.row,
-        { opacity: pressed ? tokens.opacity.pressed : 1 },
+        { opacity: controlOpacity(false, pressed, handoff.pending) },
       ]}
     >
       {content}

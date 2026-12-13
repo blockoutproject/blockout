@@ -1,8 +1,10 @@
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { FieldSkeleton } from "@/shared/components/form-loading";
-import { FilterSheetActionsSkeleton } from "@/shared/components/filter-sheet-form";
-import { ButtonSkeleton } from "@/shared/components/button-skeleton";
+import {
+  ButtonPairSkeleton,
+  ButtonSkeleton,
+} from "@/shared/components/button-skeleton";
 import { Skeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { EntryGroupSeparator } from "@/shared/components/entry-group";
@@ -67,7 +69,7 @@ export function ModerationFiltersLoading() {
       {["season", "platform", "state"].map((field) => (
         <FieldSkeleton key={field} labelWidth="30%" />
       ))}
-      <FilterSheetActionsSkeleton />
+      <ButtonPairSkeleton />
     </LoadingGroup>
   );
 }

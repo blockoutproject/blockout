@@ -463,11 +463,25 @@ it("opens the native paywall from the banner without changing the originating ta
     name: offerName,
     value: { text: "4,29 €/mois" },
   });
+  const offering =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof mockPurchases.getOfferings>>
+    >();
+  mockPurchases.getOfferings.mockReturnValueOnce(offering.promise);
 
   // When
   await user.press(offer);
 
   // Then
+  expect(
+    screen.getByRole("button", { name: offerName, busy: true }),
+  ).toBeDisabled();
+  expect(
+    screen.getByTestId("action-progress", { includeHiddenElements: true }),
+  ).toBeOnTheScreen();
+  await act(() =>
+    offering.resolve({ current: null, all: { default: defaultOffering } }),
+  );
   expect(await screen.findByText("Native paywall double")).toBeOnTheScreen();
   expect(screen).toHavePathname("/search");
 });

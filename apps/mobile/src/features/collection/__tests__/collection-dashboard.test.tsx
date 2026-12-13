@@ -804,7 +804,7 @@ it.each(["ffvb", "lnv"] as const)(
   },
 );
 
-it("pauses and resumes the selected control directly against current server state", async () => {
+it("disables relaunch while the selected control is paused and allows resuming", async () => {
   // Given
   const user = userEvent.setup();
   mockFetch.mockImplementation(async (url, options) => {
@@ -821,10 +821,11 @@ it("pauses and resumes the selected control directly against current server stat
     privateClient = cache;
   });
 
+  const pause = await screen.findByRole("button", { name: "Mettre en pause" });
+  expect(screen.getByRole("button", { name: "Relancer" })).toBeEnabled();
+
   // When
-  await user.press(
-    await screen.findByRole("button", { name: "Mettre en pause" }),
-  );
+  await user.press(pause);
 
   // Then
   expect(

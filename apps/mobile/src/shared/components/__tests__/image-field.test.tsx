@@ -335,6 +335,39 @@ it("selects multiple additions and only one image for a replacement", async () =
   );
 });
 
+it.each(["Ajouter des captures", "Changer l’image : Image 2"])(
+  "shows progress only on %s and blocks all other attachment actions",
+  async (name) => {
+    // Given
+    const picker = Promise.withResolvers<ImagePicker.ImagePickerResult>();
+    launch.mockReturnValue(picker.promise);
+    const user = userEvent.setup();
+    await renderField({
+      images: [logo, { ...logo, id: "second", label: "Image 2" }],
+      multiple: true,
+      chooseLabel: "Ajouter des captures",
+      onSelect: jest.fn(),
+      onRemove: jest.fn(),
+    });
+
+    // When
+    await user.press(screen.getByRole("button", { name }));
+
+    // Then
+    expect(screen.getByRole("button", { busy: true })).toHaveAccessibleName(
+      name,
+    );
+    expect(screen.queryByRole("button", { disabled: false })).toBeNull();
+
+    // When
+    await act(async () => picker.resolve({ canceled: true, assets: null }));
+
+    // Then
+    expect(screen.queryByRole("button", { busy: true })).toBeNull();
+    expect(screen.getByRole("button", { name })).toBeEnabled();
+  },
+);
+
 it("keeps a failed attachment thumbnail in its nominal slot with its file actions", async () => {
   // Given: the field retains its caller-owned attachment and native selection actions.
   const onSelect = jest.fn();

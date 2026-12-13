@@ -1,8 +1,6 @@
 import { useOpenSignInInvitation } from "@/features/accounts/current-account";
 import { useRouter } from "expo-router";
-import { Pressable, StyleSheet, Text } from "react-native";
-import { useTheme } from "@/shared/theme/theme-provider";
-import { tokens } from "@/shared/theme/tokens";
+import { TextAction } from "@/shared/components/text-action";
 import { useOwnContributionsRead } from "../api/own-contributions";
 
 /** Keeps private read/refresh ownership mounted on the match; only the independent active projection proves public ownership. */
@@ -109,31 +107,15 @@ export function ContributionActionLink({
   accessibilityLabel?: string;
   onPress: () => void;
 }>) {
-  const { colors } = useTheme();
   return (
-    <Pressable
-      accessibilityRole="button"
+    <TextAction
+      label={label}
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
-      style={styles.manage}
-    >
-      <Text
-        style={[
-          tokens.typography.body,
-          { color: colors.secondaryText, textDecorationLine: "underline" },
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
+      typography="body"
+      tone="muted"
+      underlined
+      size="compact"
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  manage: {
-    minHeight: tokens.touch.minimum,
-    minWidth: tokens.touch.minimum,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-});

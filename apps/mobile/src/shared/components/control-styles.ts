@@ -4,37 +4,59 @@ import { solidForeground } from "@/shared/theme/solid-foreground";
 import { tokens } from "@/shared/theme/tokens";
 import type { Theme } from "@/shared/theme/theme-provider";
 
-type ActionSurface = Pick<ViewStyle, "backgroundColor" | "backgroundImage">;
+/** Compact pills and their placeholders reserve a full native touch slot. */
+export const compactTarget = {
+  minHeight: tokens.touch.minimum,
+  justifyContent: "center",
+} satisfies ViewStyle;
 
-/** The default gradient uses an opaque hex color. Translucent surfaces supply their own stops. */
-export function actionSurface(
-  color: string,
-  stops: readonly string[] = actionColorStops(color),
-): ActionSurface {
-  if (stops.every((stop) => stop === color)) {
-    return { backgroundColor: color };
-  }
+export function secondarySurface(colors: Theme["colors"]) {
   return {
-    backgroundColor: color,
-    backgroundImage: `linear-gradient(120deg, ${stops.join(", ")})`,
-  };
-}
-
-/** A thin edge separates low-contrast neutral actions from their supporting surface. */
-export function neutralActionSurface(colors: Theme["colors"]) {
-  return {
-    ...actionSurface(colors.surface, [colors.surface, colors.actionSurfaceEnd]),
+    backgroundColor: colors.surface,
     borderColor: colors.border,
     borderWidth: tokens.border.thin,
   };
 }
 
-export function subtleActionSurface(colors: Theme["colors"]): ActionSurface {
-  return actionSurface("transparent", ["transparent", colors.subtle]);
+export type ButtonVariant =
+  "primary" | "inverse" | "success" | "destructive" | "secondary";
+
+/** Only division actions can request a gradient. Every other role has one opaque surface. */
+export function buttonPaint(
+  variant: ButtonVariant,
+  colors: Theme["colors"],
+  contextColor?: string,
+  contextGradient?: readonly string[] | null,
+) {
+  switch (variant) {
+    case "primary":
+    case "inverse":
+      return contextColor
+        ? divisionPaint(contextColor, variant, contextGradient)
+        : {
+            foreground: colors.onInverse,
+            surface: { backgroundColor: colors.inverse },
+          };
+    case "success":
+      return {
+        foreground: colors.onSuccessAction,
+        surface: { backgroundColor: colors.successAction },
+      };
+    case "destructive":
+      return {
+        foreground: colors.onDangerAction,
+        surface: { backgroundColor: colors.dangerAction },
+      };
+    case "secondary":
+      return {
+        foreground: colors.text,
+        surface: secondarySurface(colors),
+      };
+  }
 }
 
 /** A small shade change keeps readable ink on a contextual inverse action. */
-export function actionColorStops(
+function actionColorStops(
   color: string,
   lighter = false,
 ): readonly [string, string] {
@@ -52,35 +74,56 @@ export function actionColorStops(
 }
 
 /** Bounds interpolated opaque colors so the primary ink remains readable across the gradient. */
-export function contextualActionPaint(
+function divisionPaint(
   color: string,
-  stops: readonly string[] = actionColorStops(color),
+  variant: "primary" | "inverse",
+  gradient?: readonly string[] | null,
 ) {
   const foreground = solidForeground(color);
-  const boundChannel = foreground === "#000000" ? Math.min : Math.max;
-  const channels = stops.map((stop) => convertToRGBA(stop));
-  const readable = channels.slice(1).every((next, stopIndex) => {
-    const previous = channels[stopIndex];
-    const bound = previous
-      .slice(0, 3)
-      .map((channel, channelIndex) =>
-        Math.round(boundChannel(channel, next[channelIndex]) * 255),
-      );
-    return solidForeground(`rgb(${bound.join(", ")})`) === foreground;
-  });
+  const stops =
+    variant === "inverse"
+      ? actionColorStops(color, foreground === "#000000")
+      : (gradient ?? actionColorStops(color));
+  const surface = { backgroundColor: color };
+  if (stops.every((stop) => stop.toLowerCase() === color.toLowerCase())) {
+    return { foreground, surface };
+  }
+  // Opaque sRGB interpolation is never brighter than both endpoints, but can be darker.
+  const readable =
+    foreground === "#FFFFFF"
+      ? stops.every((stop) => solidForeground(stop) === foreground)
+      : supportsBlackText(stops);
   return {
     foreground,
     surface: readable
-      ? actionSurface(color, stops)
-      : { backgroundColor: color },
+      ? {
+          ...surface,
+          backgroundImage: `linear-gradient(120deg, ${stops.join(", ")})`,
+        }
+      : surface,
   };
 }
 
-/** Disabled paint takes precedence over press feedback for shared native controls. */
+/** Bound the darkest interpolated shade of each segment by its channel minima. */
+function supportsBlackText(stops: readonly string[]) {
+  const channels = stops.map((stop) => convertToRGBA(stop));
+  return channels.slice(1).every((next, index) => {
+    const bound = channels[index]
+      .slice(0, 3)
+      .map((channel, i) => Math.round(Math.min(channel, next[i]) * 255));
+    return solidForeground(`rgb(${bound.join(", ")})`) === "#000000";
+  });
+}
+
+/** Keep progress at full contrast while activation is locked. */
 export function controlOpacity(
   disabled: boolean | undefined,
   pressed: boolean,
+  loading = false,
 ): number {
+  if (loading) {
+    return 1;
+  }
   if (disabled) {
     return tokens.opacity.disabled;
   }

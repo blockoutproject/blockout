@@ -1,8 +1,6 @@
 import { Link, type Href } from "expo-router";
-import { Pressable, StyleSheet, Text, type PressableProps } from "react-native";
-import { useTheme } from "@/shared/theme/theme-provider";
-import { tokens } from "@/shared/theme/tokens";
-import { neutralActionSurface } from "./control-styles";
+import type { PressableProps } from "react-native";
+import { Button } from "./button";
 
 /** A caller-authorized route destination with its full accessible label. */
 export interface NavigationLinkProps {
@@ -19,40 +17,18 @@ export function NavigationLink({ href, label }: Readonly<NavigationLinkProps>) {
   );
 }
 
-/** Keeps native dynamic styles inside the child boundary because Router's Slot merges static styles. */
+/** Router supplies the native press handler through its child. */
 function NavigationAction({
   label,
-  ...props
-}: Readonly<PressableProps & { label: string }>) {
-  const { colors } = useTheme();
+  onPress,
+}: Readonly<Pick<PressableProps, "onPress"> & { label: string }>) {
   return (
-    <Pressable
-      {...props}
+    <Button
+      label={label}
+      onPress={onPress}
       accessibilityRole="link"
-      accessibilityLabel={label}
-      style={({ pressed }) => [
-        styles.action,
-        neutralActionSurface(colors),
-        {
-          opacity: pressed ? tokens.opacity.pressed : 1,
-        },
-      ]}
-    >
-      <Text
-        numberOfLines={2}
-        style={[tokens.typography.strong, { color: colors.text }]}
-      >
-        {label}
-      </Text>
-    </Pressable>
+      variant="secondary"
+      fullWidth
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  action: {
-    minHeight: tokens.size.control.default,
-    justifyContent: "center",
-    padding: tokens.spacing.lg,
-    borderRadius: tokens.radius.full,
-  },
-});

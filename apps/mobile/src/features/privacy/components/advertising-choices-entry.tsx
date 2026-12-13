@@ -1,5 +1,5 @@
 import { ShieldCheck } from "lucide-react-native";
-import { useActionFeedback } from "@/shared/components/action-feedback";
+import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { EntryRow } from "@/shared/components/entry-row";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -15,25 +15,19 @@ export function AdvertisingChoicesEntry({
   showPrivacyOptions,
 }: Readonly<AdvertisingChoicesEntryProps>) {
   const { colors } = useTheme();
-  const feedback = useActionFeedback();
-
-  async function openChoices() {
-    feedback.clear();
-    try {
-      await showPrivacyOptions();
-    } catch {
-      feedback.error(
-        "Impossible de mettre à jour vos choix publicitaires. Réessayez.",
-      );
-    }
-  }
+  const handoff = useNativeHandoff({
+    open: showPrivacyOptions,
+    errorMessage:
+      "Impossible de mettre à jour vos choix publicitaires. Réessayez.",
+  });
 
   return (
     <EntryRow
       label="Choix publicitaires"
       disclosure
       disabled={pending}
-      onPress={() => void openChoices()}
+      loading={handoff.pending}
+      onPress={handoff.open}
       icon={
         <ShieldCheck
           accessible={false}

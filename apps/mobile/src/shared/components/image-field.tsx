@@ -7,7 +7,9 @@ import { tokens } from "@/shared/theme/tokens";
 import { LoadingIndicator } from "./loading-indicator";
 import { FieldMessage } from "./field-message";
 import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
-import { subtleActionSurface } from "./control-styles";
+import { actionState } from "./action";
+import { controlOpacity } from "./control-styles";
+import { TextAction } from "./text-action";
 
 /** Stable caller identity and accessible description for an existing or prepared local image. */
 export interface ImageFieldImage {
@@ -56,16 +58,23 @@ export function ImageField({
   error,
 }: Readonly<ImageFieldProps>) {
   const { colors } = useTheme();
-  const busy = selection.pending;
-  const unavailable = disabled || busy;
+  const unavailable = disabled || selection.pending;
+  const adding = selection.pending && selection.pendingReplaceId === undefined;
   const compact = size === "compact";
-  const actionSurface = subtleActionSurface(colors);
+  const bodyStyle = [
+    styles.body,
+    compact && styles.compact,
+    {
+      backgroundColor: colors.surface,
+      borderColor: error ? colors.error : colors.border,
+    },
+  ];
 
   return (
     <View
-      // Keep image and action parentage stable as the disabled opacity ends during a native save transition.
+      // Keep image and action parentage stable during a native save transition.
       collapsable={false}
-      style={[styles.field, disabled && styles.disabled]}
+      style={styles.field}
     >
       {label && (
         <Text style={[tokens.typography.label, { color: colors.text }]}>
@@ -74,66 +83,28 @@ export function ImageField({
       )}
       {images.map((image) => (
         <View key={image.id} style={styles.field}>
-          <View
-            style={[
-              styles.body,
-              compact && styles.compact,
-              {
-                backgroundColor: colors.surface,
-                borderColor: error ? colors.error : colors.border,
-              },
-            ]}
-          >
+          <View style={bodyStyle}>
             <ImageThumbnail image={image} compact={compact} />
-            <Pressable
-              accessibilityRole="button"
+            <TextAction
+              label={replaceLabel}
+              typography="label"
               accessibilityLabel={`${replaceLabel} : ${image.label}`}
               accessibilityHint={error ?? helper}
-              accessibilityState={{ disabled: unavailable, busy }}
+              loading={selection.pendingReplaceId === image.id}
               disabled={unavailable}
               onPress={() => selection.select(image.id)}
-              style={({ pressed }) => [
-                styles.action,
-                actionSurface,
-                { opacity: pressed ? tokens.opacity.pressed : 1 },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.label,
-                  { color: colors.text, opacity: busy ? 0 : 1 },
-                ]}
-              >
-                {replaceLabel}
-              </Text>
-              {busy && (
-                <LoadingIndicator
-                  color={colors.icon}
-                  style={StyleSheet.absoluteFill}
-                />
-              )}
-            </Pressable>
+              style={styles.action}
+            />
           </View>
           {onRemove && (
-            <Pressable
-              accessibilityRole="button"
+            <TextAction
+              label={removeLabel}
+              tone="muted"
               accessibilityLabel={`${removeLabel} : ${image.label}`}
-              accessibilityState={{ disabled: unavailable }}
               disabled={unavailable}
-              onPress={() => onRemove?.(image.id)}
-              style={({ pressed }) => [
-                styles.remove,
-                compact && styles.compactRemove,
-                actionSurface,
-                { opacity: pressed ? tokens.opacity.pressed : 1 },
-              ]}
-            >
-              <Text
-                style={[styles.removeLabel, { color: colors.secondaryText }]}
-              >
-                {removeLabel}
-              </Text>
-            </Pressable>
+              onPress={() => onRemove(image.id)}
+              style={[styles.remove, compact && styles.compactRemove]}
+            />
           )}
         </View>
       ))}
@@ -142,17 +113,11 @@ export function ImageField({
           accessibilityRole="button"
           accessibilityLabel={chooseLabel}
           accessibilityHint={error ?? helper}
-          accessibilityState={{ disabled: unavailable, busy }}
-          disabled={unavailable}
+          {...actionState(unavailable, adding)}
           onPress={() => selection.select()}
           style={({ pressed }) => [
-            styles.body,
-            compact && styles.compact,
-            {
-              backgroundColor: colors.surface,
-              borderColor: error ? colors.error : colors.border,
-              opacity: pressed ? tokens.opacity.pressed : 1,
-            },
+            bodyStyle,
+            { opacity: controlOpacity(unavailable, pressed, adding) },
           ]}
         >
           <View
@@ -166,17 +131,15 @@ export function ImageField({
               },
             ]}
           >
-            {busy ? (
+            {adding ? (
               <LoadingIndicator color={colors.icon} />
             ) : (
               <ImageFallback size={tokens.size.icon.lg} color={colors.icon} />
             )}
           </View>
-          <View style={[styles.choose, actionSurface]}>
-            <Text style={[styles.label, { color: colors.text }]}>
-              {chooseLabel}
-            </Text>
-          </View>
+          <Text style={[styles.label, { color: colors.text }]}>
+            {chooseLabel}
+          </Text>
         </Pressable>
       )}
       <FieldMessage error={error} helper={helper} />
@@ -234,7 +197,6 @@ function ImageThumbnail({
 
 const styles = StyleSheet.create({
   field: { gap: tokens.layout.form.labelGap },
-  disabled: { opacity: tokens.opacity.disabled },
   label: { ...tokens.typography.label, flexShrink: 1, textAlign: "center" },
   body: {
     minHeight: 168,
@@ -267,24 +229,10 @@ const styles = StyleSheet.create({
     height: 64,
     borderRadius: tokens.media.radius.preview,
   },
-  choose: { flexShrink: 1, borderRadius: tokens.radius.full },
-  action: {
-    minWidth: tokens.touch.minimum,
-    borderRadius: tokens.radius.full,
-    minHeight: tokens.size.control.default,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 1,
-    gap: tokens.spacing.xs,
-  },
+  action: { flexShrink: 1 },
   remove: {
-    minWidth: tokens.touch.minimum,
-    borderRadius: tokens.radius.full,
-    minHeight: tokens.size.control.default,
     paddingVertical: tokens.spacing.sm,
-    justifyContent: "center",
     alignSelf: "flex-start",
   },
   compactRemove: { alignSelf: "flex-end" },
-  removeLabel: tokens.typography.strong,
 } as const);

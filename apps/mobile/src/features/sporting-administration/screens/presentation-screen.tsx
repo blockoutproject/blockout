@@ -10,7 +10,7 @@ import { Page, PageContent } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
 import { useDivisionActivity } from "../api/classification";
 import { useClubContacts } from "../api/club-contacts";
-import { DivisionActivityAction } from "../components/division-activity-action";
+import { TextAction } from "@/shared/components/text-action";
 import { PresentationLoading } from "../components/sporting-editor-loading";
 import { ScreenState } from "@/shared/components/screen-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
@@ -189,6 +189,8 @@ function PresentationScreenContent({
       return undefined;
     }
     const division = baseline.data;
+    const verb = division.active ? "Désactiver" : "Réactiver";
+    const label = `${verb} la division`;
 
     /** Confirms the independent activity change without consuming edits to the presentation. */
     async function changeActivity() {
@@ -202,11 +204,11 @@ function PresentationScreenContent({
         return;
       }
       const confirmed = await confirmAction({
-        title: `${division.active ? "Désactiver" : "Réactiver"} la division ?`,
+        title: `${label} ?`,
         message: division.active
           ? "Les poules, équipes et matchs seront masqués sans effacer leur historique. La collecte s’arrêtera selon ses règles habituelles."
           : "Seule l’inactivité sera levée. Les autres restrictions de visibilité et de collecte restent applicables.",
-        confirmLabel: division.active ? "Désactiver" : "Réactiver",
+        confirmLabel: verb,
       });
       if (!confirmed || imageSelection.isPending()) {
         return;
@@ -233,9 +235,12 @@ function PresentationScreenContent({
     }
 
     return (
-      <DivisionActivityAction
-        division={division}
-        executing={activity.save.isPending}
+      <TextAction
+        label={label}
+        underlined
+        tone={division.active ? "destructive" : "plain"}
+        typography="metadata"
+        loading={activity.save.isPending}
         disabled={
           imageSelection.pending ||
           editing.save.isPending ||

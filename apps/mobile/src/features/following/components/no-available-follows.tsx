@@ -15,7 +15,6 @@ export function NoAvailableFollows() {
         label="Rechercher une équipe ou une poule"
         trailingIcon={Telescope}
         fullWidth
-        elevated={false}
         onPress={() => router.push("/search")}
       />
     </EmptyState>

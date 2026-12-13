@@ -28,6 +28,8 @@ export interface ImageSelection {
   /** Reads the operation handle before React renders; paired writes use this to exclude a just-started picker. */
   isPending: () => boolean;
   pending: boolean;
+  /** While pending, an absent replacement identifies the add action. */
+  pendingReplaceId?: string;
 }
 
 /** Owns one native selection/preparation loan, rejecting duplicate events before React rerenders. */
@@ -44,7 +46,7 @@ export function useImageSelection({
     current.current = { canSelect, onSelect };
   }, [canSelect, onSelect]);
   const operation = useRef<Promise<void> | undefined>(undefined);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<{ replaceId?: string }>();
   useEffect(() => {
     active.current = true;
     return () => {
@@ -85,7 +87,7 @@ export function useImageSelection({
       feedback.error();
     } finally {
       if (active.current) {
-        setPending(false);
+        setPending(undefined);
       }
       assets.forEach(({ uri }) => {
         if (isPickerCacheCopy(uri)) {
@@ -105,7 +107,7 @@ export function useImageSelection({
       return;
     }
     feedback.clear();
-    setPending(true);
+    setPending({ replaceId });
     const selection = choose(replaceId).finally(() => {
       if (operation.current === selection) {
         operation.current = undefined;
@@ -117,7 +119,8 @@ export function useImageSelection({
   return {
     select,
     isPending: () => operation.current !== undefined,
-    pending,
+    pending: pending !== undefined,
+    pendingReplaceId: pending?.replaceId,
   };
 }
 

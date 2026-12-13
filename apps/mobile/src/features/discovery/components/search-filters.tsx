@@ -4,10 +4,8 @@ import { useWatch } from "react-hook-form";
 import { StyleSheet } from "react-native";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
 import { SelectField } from "@/shared/components/select-field";
-import {
-  FilterSheetForm,
-  FilterSheetActionsSkeleton,
-} from "@/shared/components/filter-sheet-form";
+import { ButtonPairSkeleton } from "@/shared/components/button-skeleton";
+import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { FieldSkeleton } from "@/shared/components/form-loading";
@@ -116,7 +114,7 @@ function SearchFiltersLoading() {
       <FieldSkeleton />
       <FieldSkeleton />
       <FieldSkeleton />
-      <FilterSheetActionsSkeleton />
+      <ButtonPairSkeleton />
     </LoadingGroup>
   );
 }

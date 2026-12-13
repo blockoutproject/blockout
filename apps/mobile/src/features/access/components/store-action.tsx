@@ -18,7 +18,6 @@ function StoreHandoff({ url }: Readonly<StoreActionProps>) {
   return (
     <Button
       fullWidth
-      elevated={false}
       label="Mettre à jour l’application"
       onPress={handoff.open}
       disabled={!url}

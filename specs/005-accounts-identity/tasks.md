@@ -195,6 +195,8 @@ description: "Implementation tasks for F05 accounts, sessions and erasure"
 
 - [x] T088 [US2] Use F13's shared native crop mode in `apps/mobile/src/features/accounts/forms/profile-form.tsx`. Keep the size-specific feedback, optional-photo removal and explicit atomic Save. Exercise the changed picker handoff and draft behavior under [native photo qualification](quickstart.md#native-photo-and-shared-control). T049 retains broader native and transport qualification.
 
+- [x] T096 [US2] Cover the F13 #86 action roles in the Login, Profile and deletion tests under `apps/mobile/src/features/accounts/`, preserving the existing sign-out and erasure commands.
+
 **Order**: T053 precedes T054/T055 and their established presentation review T056; T057 precedes T058, with T059 at separate consumer owners and T060 retaining the initial-composition evidence. T074 owns overview-photo independence; T075 precedes T076/F13 T214 and T077’s optional-photo qualification. T078/T079 own the shared Query/read-event boundary. T082 consumes those owners and the delivered F13 foundation: nonvisual confirmed-response/field corrections may proceed independently; the affected required-read prototype and separate Figma journeys have scoped approval, and T082 owns the corresponding bounded native consumer qualification. Erasure/provider/physical-photo acceptance and T052 remain separate.
 
 **Checkpoint**: US2 supplies customization without changing the P1 lifecycle or other image owners' constraints.

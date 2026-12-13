@@ -4,7 +4,7 @@ import { FieldSkeleton } from "@/shared/components/form-loading";
 import { IdentityCard } from "@/shared/components/identity-card";
 import { EntryRowSkeleton } from "@/shared/components/list-loading";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { ButtonSkeleton } from "@/shared/components/button-skeleton";
+import { ButtonPairSkeleton } from "@/shared/components/button-skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { SingleImageFieldSkeleton } from "@/shared/components/single-image-field";
 import { Surface } from "@/shared/components/surface";
@@ -46,10 +46,7 @@ export function ProfileLoading({
           </View>
         </>
       )}
-      <View style={styles.actions}>
-        <ButtonSkeleton />
-        <ButtonSkeleton />
-      </View>
+      <ButtonPairSkeleton />
       {!editor && (
         <View style={styles.version}>
           <TextSkeleton role="metadata" width={72} />
@@ -95,7 +92,6 @@ function EditorFieldsSkeleton() {
 const styles = StyleSheet.create({
   body: { gap: tokens.spacing.lg },
   group: { gap: tokens.spacing.md },
-  actions: { gap: tokens.layout.actions.gap },
   version: { alignItems: "center" },
   form: { gap: tokens.layout.form.gap },
   field: { gap: tokens.layout.form.labelGap },

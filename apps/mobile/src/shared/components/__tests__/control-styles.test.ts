@@ -1,15 +1,72 @@
-import { actionSurface, contextualActionPaint } from "../control-styles";
+import { appearanceColors, tokens } from "@/shared/theme/tokens";
+import { buttonPaint, controlOpacity } from "../control-styles";
 
-it("keeps a neutral fill solid when both stops match it", () => {
-  // Given
-  const white = "#F7F7F8";
+it.each(["light", "dark"] as const)(
+  "uses flat neutral and semantic fills in %s appearance",
+  (scheme) => {
+    // Given
+    const colors = appearanceColors[scheme];
 
-  // When
-  const surface = actionSurface(white, [white, white]);
+    // When / Then
+    for (const variant of ["primary", "inverse"] as const) {
+      expect(buttonPaint(variant, colors)).toEqual({
+        foreground: colors.onInverse,
+        surface: { backgroundColor: colors.inverse },
+      });
+    }
+    expect(buttonPaint("success", colors)).toEqual({
+      foreground: colors.onSuccessAction,
+      surface: { backgroundColor: colors.successAction },
+    });
+    expect(buttonPaint("destructive", colors)).toEqual({
+      foreground: colors.onDangerAction,
+      surface: { backgroundColor: colors.dangerAction },
+    });
+    expect(buttonPaint("secondary", colors)).toEqual({
+      foreground: colors.text,
+      surface: {
+        backgroundColor: colors.surface,
+        borderColor: colors.border,
+        borderWidth: tokens.border.thin,
+      },
+    });
+  },
+);
 
-  // Then
-  expect(surface).toEqual({ backgroundColor: white });
+it("keeps progress legible even when the owner also disables submission", () => {
+  expect(controlOpacity(true, true, true)).toBe(1);
+  expect(controlOpacity(true, true)).toBe(tokens.opacity.disabled);
+  expect(controlOpacity(false, true)).toBe(tokens.opacity.pressed);
 });
+
+it("uses the division gradient only for the available follow action", () => {
+  // Given
+  const colors = appearanceColors.light;
+  const primary = "#808080";
+
+  // When / Then
+  expect(buttonPaint("inverse", colors, primary)).toEqual({
+    foreground: "#000000",
+    surface: {
+      backgroundColor: primary,
+      backgroundImage: "linear-gradient(120deg, #808080, #8a8a8a)",
+    },
+  });
+  expect(buttonPaint("secondary", colors, primary)).toEqual(
+    buttonPaint("secondary", colors),
+  );
+});
+
+it.each(["#FFFFFF", "#ffffff", "#000000"])(
+  "keeps a uniform division fill solid for %s",
+  (color) => {
+    // When
+    const { surface } = buttonPaint("inverse", appearanceColors.light, color);
+
+    // Then
+    expect(surface).toEqual({ backgroundColor: color });
+  },
+);
 
 it.each([
   {
@@ -26,7 +83,7 @@ it.each([
   "falls back to the division primary when $description",
   ({ primary, stops }) => {
     // When
-    const paint = contextualActionPaint(primary, stops);
+    const paint = buttonPaint("primary", appearanceColors.dark, primary, stops);
 
     // Then
     expect(paint).toEqual({
@@ -36,20 +93,25 @@ it.each([
   },
 );
 
-it("preserves authored stops when the primary ink remains readable", () => {
-  // Given
-  const primary = "#9C1A7D";
-  const stops = [primary, "#80166F", "#600E59"];
+it.each([
+  { primary: "#9C1A7D", middle: "#80166F", end: "#600E59" },
+  { primary: "#AA0000", middle: "#008000", end: "#AA0000" },
+])(
+  "preserves authored stops readable with white text over $primary",
+  ({ primary, middle, end }) => {
+    // Given
+    const stops = [primary, middle, end];
 
-  // When
-  const paint = contextualActionPaint(primary, stops);
+    // When
+    const paint = buttonPaint("primary", appearanceColors.dark, primary, stops);
 
-  // Then
-  expect(paint).toEqual({
-    foreground: "#FFFFFF",
-    surface: {
-      backgroundColor: primary,
-      backgroundImage: "linear-gradient(120deg, #9C1A7D, #80166F, #600E59)",
-    },
-  });
-});
+    // Then
+    expect(paint).toEqual({
+      foreground: "#FFFFFF",
+      surface: {
+        backgroundColor: primary,
+        backgroundImage: `linear-gradient(120deg, ${primary}, ${middle}, ${end})`,
+      },
+    });
+  },
+);

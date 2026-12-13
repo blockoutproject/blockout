@@ -663,7 +663,6 @@ function ParticipantSummary({
         accessibilityLabel={`Voir l’équipe : ${identity.name}`}
         accessibilityRole="link"
         fullWidth
-        elevated={false}
         variant="inverse"
         trailingIcon={ChevronRight}
         onPress={() => sporting.navigate("team", identity.id)}
