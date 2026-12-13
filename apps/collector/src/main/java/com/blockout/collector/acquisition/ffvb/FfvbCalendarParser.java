@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.FfvbAcquisitionException;
 import com.blockout.collector.acquisition.application.SportingObservation;
+import com.blockout.collector.acquisition.application.SportingObservation.ScoreNotation;
 import com.blockout.collector.generated.ingestion.model.ContextSlotKindEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import java.io.IOException;
@@ -34,7 +35,7 @@ public class FfvbCalendarParser {
       List.of(
           "Entité", "Jo", "Match", "Date", "Heure", "EQA_no", "EQA_nom", "EQB_no", "EQB_nom", "Set",
           "Score", "Total", "Salle", "Arb1", "Arb2", "");
-  private static final Pattern SPECIAL_RESULT = Pattern.compile("[FP](?:/[1-3FP])?|[1-3]/[FP]");
+  private static final Pattern NUMERIC_RESULT = Pattern.compile("[0-9]+/[0-9]+");
   private static final CSVFormat FORMAT =
       CSVFormat.DEFAULT
           .builder()
@@ -227,30 +228,7 @@ public class FfvbCalendarParser {
         failures.add(failure(reference, "invalid-time"));
       }
     }
-    String result = row.get("Set").strip();
-    if (!result.isEmpty()) {
-      if (SPECIAL_RESULT.matcher(result).matches()) {
-        facts.result(
-            JsonNullable.of(
-                new SportingObservation.Result(ResultStateEnum.FINAL, null, null, result)));
-      } else if (result.matches("[0-9]+/[0-9]+")) {
-        String[] values = result.split("/");
-        try {
-          // This qualified export publishes results. Its numeric result does not depend on a PDF.
-          facts.result(
-              JsonNullable.of(
-                  new SportingObservation.Result(
-                      ResultStateEnum.FINAL,
-                      Integer.valueOf(values[0]),
-                      Integer.valueOf(values[1]),
-                      null)));
-        } catch (NumberFormatException invalid) {
-          failures.add(failure(reference, "invalid-result"));
-        }
-      } else {
-        failures.add(failure(reference, "invalid-result"));
-      }
-    }
+    facts.result(readResult(row.get("Set").strip(), reference, failures));
     String scores = row.get("Score").strip();
     if (!scores.isEmpty()) {
       List<SportingObservation.SetScore> sets = new ArrayList<>();
@@ -288,6 +266,35 @@ public class FfvbCalendarParser {
       facts.scoresheetUrl(JsonNullable.of(documents.scoresheet()));
     }
     return facts.build();
+  }
+
+  /** A qualified export publishes numeric scores and F/P verdicts independently of any PDF. */
+  private static JsonNullable<SportingObservation.Result> readResult(
+      String result, String reference, List<SportingObservation.Failure> failures) {
+    if (result.isEmpty()) {
+      return null;
+    }
+    if (NUMERIC_RESULT.matcher(result).matches()) {
+      String[] values = result.split("/");
+      try {
+        return JsonNullable.of(
+            new SportingObservation.Result(
+                ResultStateEnum.FINAL,
+                Integer.valueOf(values[0]),
+                Integer.valueOf(values[1]),
+                null));
+      } catch (NumberFormatException overflow) {
+        failures.add(SportingObservation.Failure.invalidResult(reference, null));
+        return null;
+      }
+    }
+    ScoreNotation notation = ScoreNotation.parse(result);
+    if (notation != null && notation.usesOnlyLetters("FP")) {
+      return JsonNullable.of(
+          new SportingObservation.Result(ResultStateEnum.FINAL, null, null, notation.getValue()));
+    }
+    failures.add(SportingObservation.Failure.invalidResult(reference, notation));
+    return null;
   }
 
   /**

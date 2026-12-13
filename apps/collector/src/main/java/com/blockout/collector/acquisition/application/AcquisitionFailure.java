@@ -4,6 +4,9 @@ import com.blockout.collector.acquisition.lnv.LnvAcquisitionException;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.apache.hc.client5.http.HttpResponseException;
@@ -11,6 +14,31 @@ import org.apache.hc.client5.http.HttpResponseException;
 /** Safe reasons and categories for provider reads and collector exchanges. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AcquisitionFailure {
+  private static final int NOTATION_LIMIT = 5;
+
+  /** Keeps the first acquisition cause and a bounded sample of distinct notations for operators. */
+  static String calendarReason(List<SportingObservation.Failure> failures) {
+    if (failures.isEmpty()) {
+      return null;
+    }
+    String first = failures.getFirst().reasonType().toString();
+    Set<String> tokens = new LinkedHashSet<>();
+    for (SportingObservation.Failure failure : failures) {
+      if (failure.unknownNotation() == null) {
+        continue;
+      }
+      String token = failure.unknownNotation().getValue();
+      if (tokens.size() == NOTATION_LIMIT && !tokens.contains(token)) {
+        tokens.add("...");
+        break;
+      }
+      tokens.add(token);
+    }
+    return tokens.isEmpty()
+        ? first
+        : first + " (unknown notation " + String.join(", ", tokens) + ")";
+  }
+
   /**
    * Classifies transport failures separately from unsupported content.
    *

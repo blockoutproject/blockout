@@ -95,6 +95,7 @@ class CollectorPartialSuccessIntegrationTest {
   private static CollectorSportingRuntime runtime;
   private final List<String> writes = new CopyOnWriteArrayList<>();
   private final List<String> calendarTraceParents = new CopyOnWriteArrayList<>();
+  private final List<String> calendarBodies = new CopyOnWriteArrayList<>();
   @Autowired private ObservationRegistry observations;
   @Autowired private Tracer tracer;
   private IngestionTestClient transport;
@@ -142,6 +143,7 @@ class CollectorPartialSuccessIntegrationTest {
                 writes.add(request.getURI().getPath());
                 if (request.getURI().getPath().endsWith("/calendar-observations")) {
                   calendarTraceParents.add(request.getHeaders().getFirst("traceparent"));
+                  calendarBodies.add(new String(body, StandardCharsets.UTF_8));
                 }
               }
               return execution.execute(request, body);
@@ -561,6 +563,60 @@ class CollectorPartialSuccessIntegrationTest {
             runtime.sql.queryForObject(
                 "SELECT completed_read_ordinal FROM sporting_pool WHERE id=?", Long.class, POOL))
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Keeps an unknown FFVB notation in the operator reason and preserves the last score")
+  void reportsUnknownNotation(CapturedOutput output) throws IOException {
+    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Charset charset = Charset.forName("windows-1252");
+    byte[] html =
+        new ClassPathResource("acquisition/ffvb/calendar.html")
+            .getContentAsString(StandardCharsets.UTF_8)
+            .replace("ABCCS", "SYNTHETIC")
+            .replace("TST", "POOL")
+            .getBytes(charset);
+    FfvbPage page =
+        new FfvbPage(
+            html,
+            URI.create(
+                "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?calend=COMPLET"),
+            new FfvbScope("2026/2027", "SYNTHETIC", "COMP", "POOL", null, null));
+    String csv =
+        new ClassPathResource("acquisition/ffvb/calendar.csv")
+            .getContentAsString(StandardCharsets.UTF_8)
+            .replace("ABCCS", "SYNTHETIC")
+            .replace("TST", "POOL");
+    FfvbCalendarParser parser = new FfvbCalendarParser();
+    sporting.calendar(POOL, context(cycle), parser.parse(csv.getBytes(charset), page));
+    String updated =
+        csv.replace("3/0;25-22,25-18,25-16;75-56", "X/X;;").replace("2026-10-01", "2026-10-03");
+    FfvbAcquisition.Resource source = mock(FfvbAcquisition.Resource.class);
+    when(source.calendar(any()))
+        .thenReturn(new ProviderObservation<>(parser.parse(updated.getBytes(charset), page), NOW));
+
+    passage(source).execute(cycle);
+
+    assertThat(result(POOL, "CALENDAR", "ACQUISITION")).isEqualTo("PARTIAL");
+    assertThat(result(POOL, "CALENDAR", "INTEGRATION")).isEqualTo("PARTIAL");
+    assertThat(
+            runtime.sql.queryForMap(
+                "SELECT reason_type,reason,rejected_count FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='ACQUISITION'",
+                POOL))
+        .containsEntry("reason_type", "urn:blockout:acquisition:partial")
+        .containsEntry("rejected_count", 1L)
+        .containsEntry("reason", "urn:blockout:acquisition:invalid-result (unknown notation X/X)");
+    assertThat(
+            runtime.sql.queryForMap(
+                "SELECT home_sets,away_sets,local_date FROM sporting_match WHERE reference='POOL001'"))
+        .containsEntry("home_sets", 3)
+        .containsEntry("away_sets", 0)
+        .containsEntry("local_date", java.sql.Date.valueOf("2026-10-03"));
+    assertThat(calendarBodies).hasSize(2);
+    assertThat(calendarBodies.getLast())
+        .contains("urn:blockout:acquisition:invalid-result")
+        .doesNotContain("X/X", "unknownNotation");
+    assertThat(output.getAll()).doesNotContain("X/X");
   }
 
   @Test

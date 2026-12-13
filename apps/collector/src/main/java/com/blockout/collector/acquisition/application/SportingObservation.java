@@ -11,9 +11,13 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
+import lombok.ToString;
+import lombok.Value;
 import org.openapitools.jackson.nullable.JsonNullable;
 
 /** Interpreted provider facts; sporting identity, acceptance and absence effects remain in F02. */
@@ -62,10 +66,52 @@ public final class SportingObservation {
   /** Recognized non-match context without fabricated participants. */
   public record ContextSlot(String sourceReference, ContextSlotKindEnum kind) {}
 
+  /** A score-shaped token with at least one letter. Each provider qualifies its meaning. */
+  @Value
+  @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+  public static class ScoreNotation {
+    private static final Pattern TOKEN = Pattern.compile("[A-Z](?:/[1-3A-Z])?|[1-3]/[A-Z]");
+    @ToString.Exclude String value;
+
+    /** Tests the provider's alphabet after the shape and numeric side have been validated. */
+    public boolean usesOnlyLetters(String alphabet) {
+      return value
+          .chars()
+          .filter(Character::isLetter)
+          .allMatch(letter -> alphabet.indexOf(letter) >= 0);
+    }
+
+    /** Returns null for free text, malformed scores and purely numeric results. */
+    public static ScoreNotation parse(String value) {
+      return value != null && TOKEN.matcher(value).matches() ? new ScoreNotation(value) : null;
+    }
+  }
+
   /** Safe acquisition diagnostic and its effect on calendar coverage. */
-  public record Failure(String sourceReference, URI reasonType, boolean blocksCoverage) {
+  public record Failure(
+      String sourceReference,
+      URI reasonType,
+      boolean blocksCoverage,
+      ScoreNotation unknownNotation) {
+    private static final URI INVALID_RESULT = URI.create("urn:blockout:acquisition:invalid-result");
+
+    public Failure {
+      if (unknownNotation != null && (!blocksCoverage || !INVALID_RESULT.equals(reasonType))) {
+        throw new IllegalArgumentException("Only a blocking invalid result can carry a notation");
+      }
+    }
+
+    /** Retains only qualified notation for the acquisition reason. */
+    public static Failure invalidResult(String reference, ScoreNotation notation) {
+      return new Failure(reference, INVALID_RESULT, true, notation);
+    }
+
     public Failure(String sourceReference, URI reasonType) {
       this(sourceReference, reasonType, true);
+    }
+
+    public Failure(String sourceReference, URI reasonType, boolean blocksCoverage) {
+      this(sourceReference, reasonType, blocksCoverage, null);
     }
   }
 
