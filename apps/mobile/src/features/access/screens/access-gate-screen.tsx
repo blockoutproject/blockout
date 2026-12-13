@@ -15,13 +15,14 @@ import {
   ReadFeedback,
   type ReadFeedbackQuery,
 } from "@/shared/components/read-feedback";
+import { TextAction } from "@/shared/components/text-action";
 import { ScreenState } from "@/shared/components/screen-state";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useRouter } from "expo-router";
 import { Download, Wrench, X } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import type { PublicMaintenanceResponse } from "../../../../.generated/schemas/index.zod";
 import { applicationUpdateMessage } from "../application-update-message";
@@ -110,19 +111,11 @@ function GateView({
       footer={
         !update &&
         onAdministration && (
-          <Pressable
+          <TextAction
             accessibilityRole="link"
-            accessibilityLabel="Accès administrateur"
+            label="Accès administrateur"
             onPress={onAdministration}
-            style={({ pressed }) => [
-              styles.operator,
-              { opacity: pressed ? tokens.opacity.pressed : 1 },
-            ]}
-          >
-            <Text style={[tokens.typography.strong, { color: colors.text }]}>
-              Accès administrateur
-            </Text>
-          </Pressable>
+          />
         )
       }
     >
@@ -268,10 +261,5 @@ const styles = StyleSheet.create({
     ...tokens.typography.body,
     fontSize: 16,
     lineHeight: 22,
-  },
-  operator: {
-    minHeight: tokens.size.control.default,
-    alignItems: "center",
-    justifyContent: "center",
   },
 });

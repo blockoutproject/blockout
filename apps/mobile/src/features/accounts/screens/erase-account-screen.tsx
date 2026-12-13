@@ -16,12 +16,13 @@ import {
 import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
 import { ApiError } from "@/shared/api/api-fetch";
 import { useActionFeedback } from "@/shared/components/action-feedback";
+import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { Page, PageContent } from "@/shared/components/page";
 import { FormScrollView } from "@/shared/components/form-scroll-view";
 import { PageHeader } from "@/shared/components/page-header";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { ButtonSkeleton } from "@/shared/components/button-skeleton";
+import { ButtonPairSkeleton } from "@/shared/components/button-skeleton";
 import { Skeleton } from "@/shared/components/skeleton";
 
 import { ErrorState } from "@/shared/components/state-card";
@@ -140,7 +141,7 @@ export function EraseAccountScreen({
   );
 }
 
-/** Reserves the existing warning, confirmation and action without exposing a destructive control before account admission. */
+/** Reserves the existing warning, confirmation and actions without exposing a destructive control before account admission. */
 function ErasureLoading() {
   return (
     <LoadingGroup
@@ -159,7 +160,7 @@ function ErasureLoading() {
         />
         <Skeleton width="75%" />
       </View>
-      <ButtonSkeleton />
+      <ButtonPairSkeleton />
     </LoadingGroup>
   );
 }
@@ -307,25 +308,27 @@ function ErasureConfirmation({
             </Pressable>
           )}
         />
-        <Button
-          label={showRetryAction ? "Réessayer" : "Supprimer mon compte"}
-          variant={showRetryAction ? "primary" : "destructive"}
-          fullWidth
-          loading={busy}
-          disabled={busy || unavailable || (!acknowledged && !confirmed)}
-          onPress={
-            acknowledged
-              ? () => run("retryDeparture")
-              : () => void handleSubmit(() => run("eraseAccount"))()
-          }
-        />
-        <Button
-          label={acknowledged ? "Retour au profil" : "Annuler"}
-          variant="secondary"
-          fullWidth
-          disabled={busy}
-          onPress={() => navigation.goBack()}
-        />
+        <ActionGroup>
+          <Button
+            label={showRetryAction ? "Réessayer" : "Supprimer mon compte"}
+            variant={showRetryAction ? "primary" : "destructive"}
+            fullWidth
+            loading={busy}
+            disabled={busy || unavailable || (!acknowledged && !confirmed)}
+            onPress={
+              acknowledged
+                ? () => run("retryDeparture")
+                : () => void handleSubmit(() => run("eraseAccount"))()
+            }
+          />
+          <Button
+            label={acknowledged ? "Retour au profil" : "Annuler"}
+            variant="secondary"
+            fullWidth
+            disabled={busy}
+            onPress={() => navigation.goBack()}
+          />
+        </ActionGroup>
       </PageContent>
     </>
   );

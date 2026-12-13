@@ -17,7 +17,7 @@ import {
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { Alert } from "react-native";
+import { Alert, Dimensions } from "react-native";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import {
   credentialsFor,
@@ -804,8 +804,12 @@ it.each(["ffvb", "lnv"] as const)(
   },
 );
 
-it("pauses and resumes the selected control directly against current server state", async () => {
+it("keeps pause, resume and relaunch distinct at a compact width with enlarged text", async () => {
   // Given
+  const window = Dimensions.get("window");
+  jest
+    .spyOn(Dimensions, "get")
+    .mockReturnValue({ ...window, width: 320, fontScale: 2 });
   const user = userEvent.setup();
   mockFetch.mockImplementation(async (url, options) => {
     if (options?.method === "PUT") {
@@ -821,10 +825,11 @@ it("pauses and resumes the selected control directly against current server stat
     privateClient = cache;
   });
 
+  const pause = await screen.findByRole("button", { name: "Mettre en pause" });
+  expect(screen.getByRole("button", { name: "Relancer" })).toBeEnabled();
+
   // When
-  await user.press(
-    await screen.findByRole("button", { name: "Mettre en pause" }),
-  );
+  await user.press(pause);
 
   // Then
   expect(

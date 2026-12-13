@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Controller, useForm, useFormState, useWatch } from "react-hook-form";
 import { StyleSheet, Text, View } from "react-native";
 import { useActionFeedback } from "@/shared/components/action-feedback";
+import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { TextField } from "@/shared/components/text-field";
 import { useDiscardChanges } from "@/shared/forms/use-discard-changes";
@@ -117,6 +118,10 @@ export function SeasonConfirmationForm({
               />
             )}
           />
+        </>
+      )}
+      <ActionGroup>
+        {!terminal && (
           <Button
             label={seasonCommands[command].label}
             variant={activating ? "primary" : "destructive"}
@@ -125,14 +130,14 @@ export function SeasonConfirmationForm({
             loading={submit.isPending}
             onPress={() => void handleSubmit(confirm)()}
           />
-        </>
-      )}
-      <Button
-        label={terminal ? "Retour à la saison" : "Annuler"}
-        variant="secondary"
-        fullWidth
-        onPress={() => router.back()}
-      />
+        )}
+        <Button
+          label={terminal ? "Retour à la saison" : "Annuler"}
+          variant="secondary"
+          fullWidth
+          onPress={() => router.back()}
+        />
+      </ActionGroup>
     </View>
   );
 }

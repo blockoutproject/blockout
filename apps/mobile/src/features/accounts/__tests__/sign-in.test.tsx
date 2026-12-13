@@ -157,19 +157,36 @@ it("omits the Login version label when the installed version is unavailable", as
   expect(screen.queryByText(/^V/)).toBeNull();
 });
 
-it("continues as guest without opening hosted login or establishing an account", async () => {
+it("marks only the guest command busy while clearing credentials without signing in", async () => {
   // Given
+  const clearing = Promise.withResolvers<void>();
+  mockAuth0.clearCredentials.mockReturnValueOnce(clearing.promise);
   const user = userEvent.setup();
   await renderJourney();
   expect(screen.getByRole("button", { name: "Se connecter" })).toBeEnabled();
   expect(screen.queryByRole("alert")).toBeNull();
 
-  // When
-  await user.press(
-    screen.getByRole("button", { name: "Continuer en tant qu’invité" }),
-  );
+  try {
+    // When
+    await user.press(
+      screen.getByRole("button", { name: "Continuer en tant qu’invité" }),
+    );
 
-  // Then
+    // Then
+    expect(
+      screen.getByRole("button", {
+        name: "Continuer en tant qu’invité",
+        busy: true,
+      }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Se connecter", busy: false }),
+    ).toBeDisabled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  } finally {
+    await act(() => clearing.resolve());
+  }
+
   expect(mockNavigate).toHaveBeenCalledWith(home);
   expect(mockAuth0.webAuth).not.toHaveBeenCalled();
   expect(mockFetch).not.toHaveBeenCalled();
@@ -192,6 +209,12 @@ it("opens Home after explicit establishment without waiting for the independent 
     // Then
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Se connecter" })).toBeBusy();
+    expect(
+      screen.getByRole("button", {
+        name: "Continuer en tant qu’invité",
+        busy: false,
+      }),
+    ).toBeDisabled();
 
     // When: only establishment completes; the account GET remains pending.
     await act(async () => establishment.resolve(json(account, 201)));

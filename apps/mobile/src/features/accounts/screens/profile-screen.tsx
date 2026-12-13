@@ -13,6 +13,7 @@ import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
 import { useProfilePhoto } from "../api/use-profile-editing";
 import { StyleSheet, Text, View } from "react-native";
 import { useActionFeedback } from "@/shared/components/action-feedback";
+import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { AdministrationEntry } from "@/features/access/entry";
 import { useCurrentAccount } from "../api/use-current-account";
@@ -127,7 +128,7 @@ export function ProfileScreen({
         {proEntry}
       </View>
       {connected && (
-        <View style={styles.actions}>
+        <ActionGroup>
           <Button
             label="Se déconnecter"
             variant="secondary"
@@ -142,7 +143,7 @@ export function ProfileScreen({
             disabled={!account.isSuccess}
             onPress={() => router.push("/profile/erase")}
           />
-        </View>
+        </ActionGroup>
       )}
       <AppVersionLabel />
     </ProfileContent>
@@ -230,6 +231,5 @@ function ProfileHeader({
 }
 
 const styles = StyleSheet.create({
-  actions: { gap: tokens.layout.actions.gap },
   group: { gap: tokens.spacing.md },
 });

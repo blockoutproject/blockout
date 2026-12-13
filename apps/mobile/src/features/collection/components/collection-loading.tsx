@@ -1,5 +1,5 @@
 import { StyleSheet } from "react-native";
-import { ButtonSkeleton } from "@/shared/components/button-skeleton";
+import { ButtonPairSkeleton } from "@/shared/components/button-skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { FieldSkeleton } from "@/shared/components/form-loading";
@@ -25,8 +25,7 @@ export function SeasonConfirmationLoading() {
     >
       <TextSkeleton width="85%" />
       <FieldSkeleton labelWidth="58%" />
-      <ButtonSkeleton />
-      <ButtonSkeleton />
+      <ButtonPairSkeleton />
     </LoadingGroup>
   );
 }

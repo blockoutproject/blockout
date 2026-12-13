@@ -40,8 +40,8 @@ const classificationFields = Object.keys(
   classificationFieldLabels,
 ) as ClassificationField[];
 const poolModes = [
-  { custom: false, label: "Du pack" },
-  { custom: true, label: "Personnalisé" },
+  { value: false, label: "Du pack" },
+  { value: true, label: "Personnalisé" },
 ];
 const formats = SportFormatEnum.options.map((value) => ({
   value,
@@ -180,23 +180,12 @@ export function ClassificationForm({
           control={control}
           name="custom"
           render={({ field }) => (
-            <View style={styles.modes}>
-              {poolModes.map((mode) => {
-                const selected = mode.custom === field.value;
-                return (
-                  <View key={String(mode.custom)} style={styles.mode}>
-                    <Button
-                      label={mode.label}
-                      selected={selected}
-                      variant={selected ? "primary" : "secondary"}
-                      fullWidth
-                      disabled={busy}
-                      onPress={() => field.onChange(mode.custom)}
-                    />
-                  </View>
-                );
-              })}
-            </View>
+            <SelectionList
+              options={poolModes}
+              selected={field.value}
+              disabled={busy}
+              onSelect={field.onChange}
+            />
           )}
         />
       )}
@@ -244,6 +233,4 @@ export function ClassificationForm({
 
 const styles = StyleSheet.create({
   form: { gap: tokens.layout.form.gap },
-  modes: { flexDirection: "row", gap: tokens.spacing.sm },
-  mode: { flex: 1, minWidth: 0 },
 });

@@ -36,7 +36,7 @@ export function IconButton({
         styles.action,
         size === "control" && styles.control,
         {
-          opacity: controlOpacity(disabled, pressed),
+          opacity: controlOpacity(disabled, pressed, loading),
         },
       ]}
     >

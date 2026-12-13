@@ -5,11 +5,8 @@ import {
   type UseFormSetValue,
 } from "react-hook-form";
 import { ChevronRight } from "lucide-react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import {
-  controlOpacity,
-  subtleActionSurface,
-} from "@/shared/components/control-styles";
+import { StyleSheet, Text, View } from "react-native";
+import { TextAction } from "@/shared/components/text-action";
 import { TextField } from "@/shared/components/text-field";
 import { Surface } from "@/shared/components/surface";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -159,10 +156,14 @@ export function DivisionColorFields({
               />
             ))}
           </View>
-          <Pressable
-            accessibilityRole="button"
+          <TextAction
+            label={
+              custom
+                ? "Revenir au dégradé automatique"
+                : "Utiliser ces trois teintes"
+            }
+            typography="metadata"
             disabled={disabled}
-            accessibilityState={{ disabled }}
             onPress={() =>
               setValue(
                 "gradient",
@@ -170,26 +171,8 @@ export function DivisionColorFields({
                 { shouldDirty: true, shouldValidate: true },
               )
             }
-            style={({ pressed }) => [
-              styles.action,
-              subtleActionSurface(colors),
-              { opacity: controlOpacity(disabled, pressed) },
-            ]}
-          >
-            <Text
-              numberOfLines={2}
-              style={[styles.actionLabel, { color: colors.text }]}
-            >
-              {custom
-                ? "Revenir au dégradé automatique"
-                : "Utiliser ces trois teintes"}
-            </Text>
-            <ChevronRight
-              accessible={false}
-              size={tokens.size.icon.sm}
-              color={colors.icon}
-            />
-          </Pressable>
+            trailingIcon={ChevronRight}
+          />
           <Text
             style={[
               tokens.typography.metadata,
@@ -228,17 +211,4 @@ const styles = StyleSheet.create({
     padding: tokens.spacing.xs,
   },
   stops: { gap: tokens.spacing.lg },
-  action: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: tokens.spacing.xs,
-    minHeight: tokens.size.control.default,
-    borderRadius: tokens.radius.full,
-  },
-  actionLabel: {
-    ...tokens.typography.metadata,
-    flexShrink: 1,
-    textAlign: "center",
-  },
 });

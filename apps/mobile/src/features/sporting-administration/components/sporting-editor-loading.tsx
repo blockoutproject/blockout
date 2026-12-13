@@ -1,5 +1,7 @@
 import { StyleSheet, View } from "react-native";
 import { FieldSkeleton } from "@/shared/components/form-loading";
+import { EntryGroup } from "@/shared/components/entry-group";
+import { EntryRowSkeleton } from "@/shared/components/list-loading";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { ButtonSkeleton } from "@/shared/components/button-skeleton";
 import { Skeleton } from "@/shared/components/skeleton";
@@ -15,14 +17,10 @@ export function ClassificationLoading({ pool }: Readonly<{ pool: boolean }>) {
   return (
     <LoadingGroup label="Chargement de la classification" style={styles.form}>
       {pool && (
-        <View style={styles.modes}>
-          <View style={styles.mode}>
-            <ButtonSkeleton />
-          </View>
-          <View style={styles.mode}>
-            <ButtonSkeleton />
-          </View>
-        </View>
+        <EntryGroup>
+          <EntryRowSkeleton icon={false} trailing={false} />
+          <EntryRowSkeleton icon={false} />
+        </EntryGroup>
       )}
       <FieldSkeleton labelWidth="30%" />
       <FieldSkeleton />
@@ -97,8 +95,6 @@ export function PresentationLoading({
 
 const styles = StyleSheet.create({
   form: { gap: tokens.layout.form.gap },
-  modes: { flexDirection: "row", gap: tokens.spacing.sm },
-  mode: { flex: 1, minWidth: 0 },
   row: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.md },
   column: { flex: 1, minWidth: 0 },
 });

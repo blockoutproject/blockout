@@ -12,6 +12,7 @@ import type {
 } from "../../../../.generated/schemas/index.zod";
 import { ApiError } from "@/shared/api/api-fetch";
 import { useActionFeedback } from "@/shared/components/action-feedback";
+import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { FormScrollView } from "@/shared/components/form-scroll-view";
 import { Page, PageContent } from "@/shared/components/page";
@@ -248,20 +249,22 @@ function ReportForm({
               />
             )}
           />
-          <Button
-            label="Envoyer le signalement"
-            fullWidth
-            loading={command.isPending}
-            disabled={disabled}
-            onPress={() => void handleSubmit(send)()}
-          />
-          <Button
-            label="Annuler"
-            variant="secondary"
-            fullWidth
-            disabled={command.isPending}
-            onPress={cancel}
-          />
+          <ActionGroup>
+            <Button
+              label="Envoyer le signalement"
+              fullWidth
+              loading={command.isPending}
+              disabled={disabled}
+              onPress={() => void handleSubmit(send)()}
+            />
+            <Button
+              label="Annuler"
+              variant="secondary"
+              fullWidth
+              disabled={command.isPending}
+              onPress={cancel}
+            />
+          </ActionGroup>
         </View>
       )}
     </Surface>

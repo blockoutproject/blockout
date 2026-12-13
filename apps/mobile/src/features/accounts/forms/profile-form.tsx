@@ -9,6 +9,7 @@ import { StyleSheet, View } from "react-native";
 import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
 import { ApiError } from "@/shared/api/api-fetch";
 import { useActionFeedback } from "@/shared/components/action-feedback";
+import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { SingleImageField } from "@/shared/components/single-image-field";
 import { PageContent } from "@/shared/components/page";
@@ -296,7 +297,7 @@ export function ProfileForm({
             </View>
           </Surface>
 
-          <View style={styles.actions}>
+          <ActionGroup>
             <Button
               label="Enregistrer"
               fullWidth
@@ -311,7 +312,7 @@ export function ProfileForm({
               disabled={busy}
               onPress={onCancel}
             />
-          </View>
+          </ActionGroup>
         </View>
       </PageContent>
     </FormScrollView>
@@ -319,7 +320,6 @@ export function ProfileForm({
 }
 
 const styles = StyleSheet.create({
-  actions: { gap: tokens.layout.actions.gap },
   form: { gap: tokens.layout.form.gap },
   hidden: { display: "none" },
 });

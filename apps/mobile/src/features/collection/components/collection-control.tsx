@@ -7,8 +7,9 @@ import type {
   CollectionSeasonResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { useActionFeedback } from "@/shared/components/action-feedback";
+import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
-import { Skeleton } from "@/shared/components/skeleton";
+import { ButtonPairSkeleton } from "@/shared/components/button-skeleton";
 import { StatusBadge } from "@/shared/components/status-badge";
 import { Surface } from "@/shared/components/surface";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
@@ -161,29 +162,25 @@ export function CollectionControl({
   }
 
   const actions = !closed && (
-    <View style={styles.actions}>
-      <View style={styles.column}>
-        <Button
-          fullWidth
-          size="compact"
-          variant="secondary"
-          label={control.enabled ? "Mettre en pause" : "Reprendre"}
-          disabled={!canChangeActivity}
-          loading={editing.activity.isPending}
-          onPress={() => send("activity")}
-        />
-      </View>
-      <View style={styles.column}>
-        <Button
-          fullWidth
-          size="compact"
-          label={requestLabel()}
-          disabled={!canRequest}
-          loading={editing.request.isPending}
-          onPress={confirmRequest}
-        />
-      </View>
-    </View>
+    <ActionGroup adaptive>
+      <Button
+        fullWidth
+        size="compact"
+        variant="secondary"
+        label={control.enabled ? "Mettre en pause" : "Reprendre"}
+        disabled={!canChangeActivity}
+        loading={editing.activity.isPending}
+        onPress={() => send("activity")}
+      />
+      <Button
+        fullWidth
+        size="compact"
+        label={requestLabel()}
+        disabled={!canRequest}
+        loading={editing.request.isPending}
+        onPress={confirmRequest}
+      />
+    </ActionGroup>
   );
   const metadata = [
     tokens.typography.metadata,
@@ -272,16 +269,7 @@ export function CollectionExecutionSkeleton() {
           </View>
         ))}
       </View>
-      <View style={styles.actions}>
-        {[0, 1].map((column) => (
-          <View key={column} style={[styles.column, styles.compactActionSlot]}>
-            <Skeleton
-              height={tokens.size.control.compact}
-              radius={tokens.radius.full}
-            />
-          </View>
-        ))}
-      </View>
+      <ButtonPairSkeleton adaptive size="compact" />
     </Surface>
   );
 }
@@ -315,14 +303,4 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.lg,
   },
   date: { flex: 1, minWidth: 0, gap: tokens.spacing.xs },
-  column: { flex: 1, minWidth: 0 },
-  compactActionSlot: {
-    minHeight: tokens.touch.minimum,
-    justifyContent: "center",
-  },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: tokens.layout.actions.gap,
-  },
 });

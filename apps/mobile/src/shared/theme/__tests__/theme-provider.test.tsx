@@ -114,17 +114,11 @@ it("changes sporting context and Pro presentation independently without losing t
   const sportingContext = {
     light: {
       primary: "#B42340",
-      actionStart: "#B42340",
-      actionEnd: "#86192E",
       onAction: "#FFFFFF",
-      shadow: "#00000014",
     },
     dark: {
       primary: "#FFB3C3",
-      actionStart: "#FFB3C3",
-      actionEnd: "#FFDDE5",
       onAction: "#171717",
-      shadow: "#00000038",
     },
   };
   const user = userEvent.setup();

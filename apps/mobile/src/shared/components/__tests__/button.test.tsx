@@ -1,6 +1,7 @@
 import { render, screen, userEvent } from "@testing-library/react-native";
 import { ChevronRight } from "lucide-react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
+import { appearanceColors, tokens } from "@/shared/theme/tokens";
 import { Button } from "../button";
 
 it("announces one complete action independently of its decorative glyph", async () => {
@@ -25,6 +26,7 @@ it("announces one complete action independently of its decorative glyph", async 
 it.each([
   { disabled: true, loading: false },
   { disabled: false, loading: true },
+  { disabled: true, loading: true },
 ])("prevents activation while unavailable: %j", async (state) => {
   // Given
   const onPress = jest.fn();
@@ -45,4 +47,40 @@ it.each([
 
   // Then
   expect(onPress).not.toHaveBeenCalled();
+});
+
+it("preserves the compact touch slot and full contrast of a pending secondary action", async () => {
+  // Given
+  const label = "Modifier la présentation de cette compétition régionale";
+  await render(
+    <ThemeProvider>
+      <Button
+        label={label}
+        onPress={jest.fn()}
+        variant="secondary"
+        size="compact"
+        loading
+        disabled
+      />
+    </ThemeProvider>,
+  );
+
+  // When
+  const action = screen.getByRole("button", {
+    name: label,
+    busy: true,
+    disabled: true,
+  });
+  const text = screen.getByText(label);
+
+  // Then
+  expect(action).toHaveStyle({ minHeight: tokens.touch.minimum });
+  expect(text.parent).toHaveStyle({
+    opacity: 1,
+    minHeight: tokens.size.control.compact,
+    backgroundColor: appearanceColors.light.surface,
+    borderWidth: tokens.border.thin,
+    borderColor: appearanceColors.light.border,
+  });
+  expect(text).not.toHaveProp("numberOfLines");
 });
