@@ -184,6 +184,10 @@ it("shows loading before any known state can be saved", async () => {
     }),
   ).toBeOnTheScreen();
   expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+  expect(screen.getByRole("header", { name: "Maintenance" })).toBeOnTheScreen();
+  expect(
+    screen.queryByRole("button", { name: "Aperçu" }),
+  ).not.toBeOnTheScreen();
   expect(
     screen.queryByRole("button", { name: "Enregistrer" }),
   ).not.toBeOnTheScreen();
@@ -196,6 +200,10 @@ it("shows loading before any known state can be saved", async () => {
 
   // Then
   expect(await screen.findByDisplayValue(initial.message)).toBeOnTheScreen();
+  expect(
+    screen.getByRole("header", { name: "Contenu affiché" }),
+  ).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Aperçu" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
   expect(screen.queryByRole("progressbar")).not.toBeOnTheScreen();
 });
@@ -232,6 +240,8 @@ it("keeps the Android draft mounted through failed rereads and same-card retry",
     await waitFor(() =>
       expect(screen.getByLabelText("Actualiser les données")).toBeBusy(),
     );
+    await user.press(screen.getByRole("button", { name: "Aperçu" }));
+    expect(await screen.findByText("APERÇU")).toBeOnTheScreen();
     await act(() => reread.reject(new Error("Network unavailable")));
 
     // Then
@@ -295,6 +305,7 @@ it("keeps the Android draft mounted through failed rereads and same-card retry",
 
     // Then
     expect(await screen.findByDisplayValue("Mon brouillon")).toBeOnTheScreen();
+    expect(screen.queryByText("APERÇU")).not.toBeOnTheScreen();
     expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
     expect(
       mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
@@ -795,45 +806,100 @@ it("refuses blank text before sending any mutation", async () => {
     false,
   );
 });
-it("refuses an invalid image URL without losing the draft", async () => {
+it("previews the unsaved maintenance gate locally and keeps the draft on close", async () => {
   // Given
-  const user = userEvent.setup();
   await renderSettings();
-  await screen.findByDisplayValue(initial.message);
-  expect(
-    screen.getByRole("image", { name: "Aperçu absent" }),
-  ).toBeOnTheScreen();
-  await user.clear(screen.getByLabelText("Message de maintenance"));
-  await user.type(
-    screen.getByLabelText("Message de maintenance"),
-    "Mon brouillon",
-  );
-  await user.type(
-    screen.getByLabelText("URL de l’image"),
-    "http://unsafe.example.invalid/image.png",
-  );
+  const message = await screen.findByLabelText("Message de maintenance");
+  const image = screen.getByLabelText("URL de l’image");
+  const url = "https://media.example.invalid/preview.png";
+  await fireEvent.changeText(message, "Travaux en cours");
+  await fireEvent.changeText(image, url);
+  mockFetch.mockClear();
 
   // When
-  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+  await userEvent.press(screen.getByRole("button", { name: "Aperçu" }));
 
   // Then
   expect(
-    await screen.findByText(
-      "Utilisez une URL HTTPS d’image sans identifiant ni suivi personnalisé.",
-    ),
+    await screen.findByRole("header", {
+      name: "Blockout est en cours de maintenance",
+    }),
   ).toBeOnTheScreen();
-  expect(screen.getByDisplayValue("Mon brouillon")).toBeOnTheScreen();
+  expect(screen.getByText("Travaux en cours")).toBeOnTheScreen();
+  expect(screen.getByText("APERÇU")).toBeOnTheScreen();
+  const [preview] = screen.container.queryAll((node) => node.type === "Modal");
+  const [illustration] = preview.queryAll(
+    (node) => node.props.cachePolicy === "memory",
+  );
+  expect(illustration).toHaveProp(
+    "source",
+    expect.arrayContaining([{ uri: url }]),
+  );
   expect(
-    screen.getByRole("image", { name: "Aperçu absent" }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.queryByRole("image", { name: "Aperçu de l’image de maintenance" }),
+    screen.queryByRole("link", { name: "Accès administrateur" }),
   ).not.toBeOnTheScreen();
-  expect(screen.queryByRole("progressbar")).not.toBeOnTheScreen();
   expect(
-    mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
-  ).toBe(false);
+    screen.queryByRole("button", { name: "Mettre à jour l’application" }),
+  ).not.toBeOnTheScreen();
+
+  // When
+  await userEvent.press(screen.getByRole("button", { name: "Fermer" }));
+
+  // Then
+  expect(screen.queryByText("APERÇU")).not.toBeOnTheScreen();
+  expect(message).toHaveDisplayValue("Travaux en cours");
+  expect(image).toHaveDisplayValue(url);
+  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Activer la maintenance" }),
+  ).toBeEnabled();
+  expect(mockFetch).not.toHaveBeenCalled();
+  expect(Alert.alert).not.toHaveBeenCalled();
 });
+
+it.each(["Aperçu", "Enregistrer"])(
+  "refuses an invalid image URL without losing the draft on %s",
+  async (action) => {
+    // Given
+    const user = userEvent.setup();
+    await renderSettings();
+    await screen.findByDisplayValue(initial.message);
+    expect(
+      screen.getByRole("image", { name: "Aperçu absent" }),
+    ).toBeOnTheScreen();
+    await user.clear(screen.getByLabelText("Message de maintenance"));
+    await user.type(
+      screen.getByLabelText("Message de maintenance"),
+      "Mon brouillon",
+    );
+    await user.type(
+      screen.getByLabelText("URL de l’image"),
+      "http://unsafe.example.invalid/image.png",
+    );
+
+    // When
+    await user.press(screen.getByRole("button", { name: action }));
+
+    // Then
+    expect(screen.queryByText("APERÇU")).not.toBeOnTheScreen();
+    expect(
+      await screen.findByText(
+        "Utilisez une URL HTTPS d’image sans identifiant ni suivi personnalisé.",
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.getByDisplayValue("Mon brouillon")).toBeOnTheScreen();
+    expect(
+      screen.getByRole("image", { name: "Aperçu absent" }),
+    ).toBeOnTheScreen();
+    expect(
+      screen.queryByRole("image", { name: "Aperçu de l’image de maintenance" }),
+    ).not.toBeOnTheScreen();
+    expect(screen.queryByRole("progressbar")).not.toBeOnTheScreen();
+    expect(
+      mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
+    ).toBe(false);
+  },
+);
 it("clears the optional image using explicit null", async () => {
   // Given
   stored = {

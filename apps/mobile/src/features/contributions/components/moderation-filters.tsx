@@ -1,20 +1,19 @@
+import { usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { usePreventRemove, useRouter } from "expo-router";
 import { Text } from "react-native";
 import {
   StreamModerationFilterEnum,
   StreamPlatformEnum,
 } from "../../../../.generated/schemas/index.zod";
+import { AccountSessionFeedback } from "@/features/accounts/current-account";
 import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
+import { ReadFeedback } from "@/shared/components/read-feedback";
 import { SelectField } from "@/shared/components/select-field";
 import { SelectionList } from "@/shared/components/selection-list";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
-import { ReadFeedback } from "@/shared/components/read-feedback";
-import { ModerationFiltersLoading } from "./moderation-loading";
-import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { AccountSessionFeedback } from "@/features/accounts/current-account";
+import { tokens } from "@/shared/theme/tokens";
 import {
   useModerationQueue,
   type ModerationFilters as Filters,
@@ -23,6 +22,8 @@ import {
   contributionStateLabels,
   streamPlatformLabels,
 } from "../model/moderation-presentation";
+import { moderationTab } from "../model/moderation-route-filters";
+import { ModerationFiltersLoading } from "./moderation-loading";
 
 /** Current committed route criteria initialize only this contextual sheet's local RHF draft. */
 export interface ModerationFiltersProps {
@@ -174,7 +175,9 @@ export function ModerationFilters({
     return (
       <FilterSheetForm
         onApply={() => void handleSubmit(apply)()}
-        onReset={() => reset({ query: initial.query, state: "to-review" })}
+        onReset={() =>
+          reset({ query: initial.query, state: moderationTab(initial.state) })
+        }
       >
         <SelectField
           label="Saison"

@@ -8,8 +8,8 @@ import {
 } from "@/features/access/components/access-feedback";
 import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { Page } from "@/shared/components/page";
-import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { PageReadState } from "@/shared/components/page-read-state";
+import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { SearchField } from "@/shared/components/search-field";
 import {
   SearchToolbar,
@@ -50,11 +50,25 @@ export function MappingScreen() {
   const options = queries.packs(criteria, !!filters.seasonId || !!seasons.data);
   const packs = useInfiniteQuery(options);
   const seasonFailed = hasReadError(seasons) && !seasons.isFetchNextPageError;
-  const searchField = useSubmittedSearch(search, (text) =>
+  const { searchField, clearDraft } = useSubmittedSearch(search, (text) =>
     router.setParams({ search: text }),
   );
   const filtered = !!(filters.status || filters.sourceId || filters.seasonId);
+  const hasCriteria = filtered || !!search?.trim();
   const showCriteria = !isResourceReadRefused(packs.error);
+
+  function clearCriteria() {
+    clearDraft();
+    // An absent season selects the latest catalogue entry, unlike "all".
+    router.setParams({
+      search: undefined,
+      status: undefined,
+      sourceId: undefined,
+      sourceLabel: undefined,
+      seasonId: undefined,
+      seasonLabel: undefined,
+    });
+  }
 
   if (
     !authority.enabled ||
@@ -109,7 +123,12 @@ export function MappingScreen() {
         key={hashKey(options.queryKey)}
         query={packs}
         loading={loading}
-        emptyLabel="Pas de pack à afficher"
+        emptyLabel={
+          hasCriteria
+            ? "Aucun pack pour ces critères"
+            : "Pas de pack à afficher"
+        }
+        onClearCriteria={hasCriteria ? clearCriteria : undefined}
         renderItem={({ item: pack }) => {
           const { poolCount, classifiedPoolCount, defaultClassification } =
             pack;

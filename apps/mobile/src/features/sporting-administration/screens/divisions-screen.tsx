@@ -1,29 +1,28 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { Eraser, Plus } from "lucide-react-native";
+import { Plus } from "lucide-react-native";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import {
   AccessFeedback,
   isAccessLoading,
 } from "@/features/access/components/access-feedback";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
-import { Button } from "@/shared/components/button";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { IconButton } from "@/shared/components/icon-button";
+import { ListEmptyState } from "@/shared/components/list-empty-state";
 import { ListSeparator } from "@/shared/components/list-separator";
 import { Page, pageContentStyle } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
 import { PageFlatList } from "@/shared/components/page-list";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import { ReloadButton } from "@/shared/components/reload-button";
 import { ScreenState } from "@/shared/components/screen-state";
 import { SearchField } from "@/shared/components/search-field";
 import {
   SearchToolbar,
   searchToolbarMinHeight,
 } from "@/shared/components/search-toolbar";
-import { EmptyState } from "@/shared/components/state-card";
+import { searchKey } from "@/shared/forms/search-key";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useDivisions } from "../api/classification";
@@ -49,9 +48,7 @@ export function DivisionsScreen() {
     defaultValues: divisionSearchValues(),
     mode: "onChange",
   });
-  const search = useWatch({ control, name: "search" })
-    .trim()
-    .toLocaleLowerCase();
+  const search = searchKey(useWatch({ control, name: "search" }));
   const canCreate = authority.permissions?.manageDivisionLifecycle === true;
   const canEdit =
     canCreate || authority.permissions?.manageSportingPresentation === true;
@@ -59,8 +56,7 @@ export function DivisionsScreen() {
   const items =
     query.data?.items.filter(
       (division) =>
-        division.active === active &&
-        division.name.toLocaleLowerCase().includes(search),
+        division.active === active && searchKey(division.name).includes(search),
     ) ?? [];
   const header = (
     <PageHeader
@@ -90,6 +86,13 @@ export function DivisionsScreen() {
     reset(divisionSearchValues());
   }
 
+  function clearCriteria() {
+    clearSearch();
+    if (!active) {
+      router.setParams({ status: "active" });
+    }
+  }
+
   if (!authority.enabled) {
     return (
       <Page header={<PageHeader title="Divisions" />}>
@@ -100,9 +103,7 @@ export function DivisionsScreen() {
     );
   }
 
-  const noDivisionTitle = active
-    ? "Pas de division active"
-    : "Pas de division inactive";
+  const hasCriteria = !!search || !active;
 
   return (
     <Page
@@ -128,6 +129,8 @@ export function DivisionsScreen() {
                   label="Rechercher une division"
                   placeholder="Rechercher une division…"
                   value={field.value}
+                  autoCorrect={false}
+                  returnKeyType="search"
                   onChangeText={field.onChange}
                   onBlur={field.onBlur}
                   onClear={clearSearch}
@@ -165,25 +168,15 @@ export function DivisionsScreen() {
           ListFooterComponent={BottomContentSpacer}
           ListEmptyComponent={
             <ScreenState>
-              <EmptyState
+              <ListEmptyState
                 title={
-                  search ? "Rien trouvé pour cette recherche" : noDivisionTitle
+                  hasCriteria
+                    ? "Aucune division pour ces critères"
+                    : "Pas de division active"
                 }
-              >
-                {search ? (
-                  <Button
-                    label="Effacer la recherche"
-                    leadingIcon={Eraser}
-                    fullWidth
-                    onPress={clearSearch}
-                  />
-                ) : (
-                  <ReloadButton
-                    fetching={query.isFetching}
-                    onReload={refresh}
-                  />
-                )}
-              </EmptyState>
+                query={query}
+                onClearCriteria={hasCriteria ? clearCriteria : undefined}
+              />
             </ScreenState>
           }
           renderItem={({ item }) => (

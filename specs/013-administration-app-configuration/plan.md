@@ -30,6 +30,8 @@ Keep current action grants in PostgreSQL, assigned manually by the product owner
 
 ## Constitution Check
 
+For #93 follow the [shared administration review](../003-shared-quality/plan.md#constitution-check). Use one operational route guard before mounting private screens. Each destination retains its own authorization. Both settings forms reuse the existing gate rendering, local modal and adaptive action pair. Keep the two platform disclosures full width even when closed.
+
 The [constitution](../../.specify/memory/constitution.md) governs this bounded revision of the existing feature. Existing scoped design approvals retain their limits; the shared feedback and command changes grant no new design or runtime approval. Independent qualifications remain open obligations, not claimed results.
 
 | Principle          | Evidence and boundary                                                                                                                                                                                                                                                              |

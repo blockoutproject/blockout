@@ -225,6 +225,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T283 [US5] Reuse the provider source adapters for discovery and qualification and qualify FFVB publication URLs at grouping. Run the [paired rehearsal](quickstart.md#paired-collector-and-backend-rehearsal) with the reference and candidate, A56 operator reads, reconstruction, uncertain responses and a disposable proposed-provider check.
 
 - [x] T289 [US5] Batch competition target selection across organizers in `FreezeCollectionTargets.java` and `PoolRepository.java`.
+- [x] T290 [US5] Align statuses, values and loading in `apps/mobile/src/features/collection/`. Check Sources and Bilan resets with the existing route tests, including a seasonless control.
 
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 

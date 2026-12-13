@@ -1,27 +1,26 @@
-import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { hashKey, useInfiniteQuery } from "@tanstack/react-query";
 import { useIsFocused, useNavigation, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import type { CollectionResultSourceResponse } from "../../../../.generated/schemas/index.zod";
+import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { useContentReveal } from "@/shared/components/content-reveal";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { ListContinuation } from "@/shared/components/list-continuation";
+import { ListEmptyState } from "@/shared/components/list-empty-state";
 import { ListSeparator } from "@/shared/components/list-separator";
 import { Page, pageContentStyle } from "@/shared/components/page";
 import { PageList } from "@/shared/components/page-list";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import { ReloadButton } from "@/shared/components/reload-button";
 import { ScreenState } from "@/shared/components/screen-state";
 import { SearchField } from "@/shared/components/search-field";
 import {
   SearchToolbar,
   searchToolbarMinHeight,
 } from "@/shared/components/search-toolbar";
-import { EmptyState } from "@/shared/components/state-card";
-import { fetchNextPageIfReady } from "@/shared/query/infinite-pages";
 import { useSubmittedSearch } from "@/shared/forms/use-submitted-search";
+import { fetchNextPageIfReady } from "@/shared/query/infinite-pages";
 import { tokens } from "@/shared/theme/tokens";
 import {
   createCollectionQueries,
@@ -32,6 +31,7 @@ import {
   CollectionBilanResult,
   CollectionBilanResultsLoading,
 } from "../components/collection-bilan-result";
+import { collectionBilanParams } from "../model/collection-hrefs";
 import {
   collectionResultKey,
   collectionResultRows,
@@ -69,8 +69,9 @@ export function CollectionBilanScreen({
     ...options,
     enabled: (state) => authority.enabled && state.state.status !== "error",
   });
-  const searchField = useSubmittedSearch(criteria.query, (text) =>
-    router.setParams({ query: text.trim() }),
+  const { searchField, clearDraft } = useSubmittedSearch(
+    criteria.query,
+    (text) => router.setParams({ query: text.trim() }),
   );
   const reveal = useContentReveal(focused);
   const contextKey = hashKey(options.queryKey);
@@ -80,6 +81,13 @@ export function CollectionBilanScreen({
     !!query.data && query.isFetchNextPageError && !refused;
   const failed = hasReadError(query) && !continuationFailed;
   const filtered = !!(criteria.sourceId || criteria.status || criteria.stage);
+
+  const hasCriteria = filtered || !!criteria.query?.trim();
+
+  function clearCriteria() {
+    clearDraft();
+    router.setParams(collectionBilanParams({}));
+  }
 
   const rows = collectionResultRows(query.data?.pages);
   const empty = query.data && rows.length === 0 && !query.hasNextPage;
@@ -164,15 +172,16 @@ export function CollectionBilanScreen({
           ListEmptyComponent={
             empty ? (
               <ScreenState>
-                <EmptyState
+                <ListEmptyState
                   title={
-                    filtered || criteria.query
-                      ? "Rien ne correspond à ces filtres"
+                    hasCriteria
+                      ? "Aucun résultat pour ces critères"
                       : "Pas de résultat à afficher"
                   }
-                >
-                  <ReloadButton query={query} disabled={!authority.enabled} />
-                </EmptyState>
+                  query={query}
+                  disabled={!authority.enabled}
+                  onClearCriteria={hasCriteria ? clearCriteria : undefined}
+                />
               </ScreenState>
             ) : undefined
           }

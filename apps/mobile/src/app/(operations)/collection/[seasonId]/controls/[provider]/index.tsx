@@ -1,14 +1,13 @@
-import { ScreenState } from "@/shared/components/screen-state";
-import { PageHeader } from "@/shared/components/page-header";
-import { Page, PageScrollView } from "@/shared/components/page";
-import { ErrorState } from "@/shared/components/state-card";
-
 import { useLocalSearchParams } from "expo-router";
-import { CollectionProviderScreen } from "@/features/collection/screens/collection-provider-screen";
 import {
   collectionProviderFromRoute,
   sourceFiltersFromRoute,
 } from "@/features/collection/model/collection-route-params";
+import { CollectionProviderScreen } from "@/features/collection/screens/collection-provider-screen";
+import { Page } from "@/shared/components/page";
+import { PageHeader } from "@/shared/components/page-header";
+import { PageReadState } from "@/shared/components/page-read-state";
+import { ErrorState } from "@/shared/components/state-card";
 
 /** Both provider tabs share the selected canonical season. */
 export default function CollectionProviderRoute() {
@@ -29,11 +28,9 @@ export default function CollectionProviderRoute() {
     />
   ) : (
     <Page header={<PageHeader title="Collectes" />}>
-      <PageScrollView>
-        <ScreenState>
-          <ErrorState />
-        </ScreenState>
-      </PageScrollView>
+      <PageReadState>
+        <ErrorState />
+      </PageReadState>
     </Page>
   );
 }

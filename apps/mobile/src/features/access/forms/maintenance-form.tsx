@@ -1,30 +1,31 @@
-import { ImageFallback } from "@/shared/components/image-fallback";
-import { LoadingGroup } from "@/shared/components/loading-group";
-import { Skeleton } from "@/shared/components/skeleton";
-import { useDiscardChanges } from "@/shared/forms/use-discard-changes";
-import { useSettingsSaveFeedback } from "./use-settings-save-feedback";
-import { useActionConfirmation } from "@/shared/forms/use-action-confirmation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Image } from "expo-image";
-import { FileText, Wrench } from "lucide-react-native";
+import { Wrench } from "lucide-react-native";
 import { useState } from "react";
 import { Controller, useForm, useFormState, useWatch } from "react-hook-form";
 import { StyleSheet, Text, View } from "react-native";
 import type { MaintenanceSettingsResponse } from "../../../../.generated/schemas/index.zod";
+import { Button } from "@/shared/components/button";
+import { ImageFallback } from "@/shared/components/image-fallback";
+import { LoadingGroup } from "@/shared/components/loading-group";
+import { Skeleton } from "@/shared/components/skeleton";
+import { StatusBadge } from "@/shared/components/status-badge";
+import { Surface } from "@/shared/components/surface";
+import { TextField } from "@/shared/components/text-field";
+import { useActionConfirmation } from "@/shared/forms/use-action-confirmation";
+import { useDiscardChanges } from "@/shared/forms/use-discard-changes";
+import { useTheme } from "@/shared/theme/theme-provider";
+import { tokens } from "@/shared/theme/tokens";
+import { toMaintenanceRequest } from "../api/maintenance-request";
+import { type useMaintenanceSettings } from "../api/use-maintenance-settings";
+import { SettingsContent } from "../components/settings-content";
 import {
   maintenanceImageSchema,
   maintenanceSchema,
   type MaintenanceValues,
 } from "../schemas/maintenance-schema";
 import { maintenanceValues } from "./maintenance-values";
-import { toMaintenanceRequest } from "../api/maintenance-request";
-import { Button } from "@/shared/components/button";
-import { TextField } from "@/shared/components/text-field";
-import { StatusBadge } from "@/shared/components/status-badge";
-import { Surface } from "@/shared/components/surface";
-import { useTheme } from "@/shared/theme/theme-provider";
-import { tokens } from "@/shared/theme/tokens";
-import { type useMaintenanceSettings } from "../api/use-maintenance-settings";
+import { useSettingsSaveFeedback } from "./use-settings-save-feedback";
 
 /** One editable snapshot; newer remote data cannot silently replace dirty input. */
 export interface MaintenanceFormProps {
@@ -104,126 +105,103 @@ export function MaintenanceForm({
 
   return (
     <View style={styles.form}>
-      <Surface>
-        <View style={styles.form}>
-          <View style={styles.heading}>
-            <Wrench
-              accessible={false}
-              size={tokens.size.icon.lg}
-              color={colors.icon}
-            />
-            <View style={styles.state}>
-              <Text style={[tokens.typography.strong, { color: colors.text }]}>
-                Mode maintenance
-              </Text>
-              <StatusBadge
-                accessibilityLabel={
-                  settings.active
-                    ? "Maintenance active"
-                    : "Maintenance inactive"
-                }
-                label={settings.active ? "Activé" : "Désactivé"}
-                tone={settings.active ? "strong-warning" : "success"}
-                outlined={false}
-                style={styles.badge}
-              />
-            </View>
-          </View>
-          <Text style={[tokens.typography.body, { color: colors.text }]}>
-            {settings.active
-              ? "L’accès ordinaire à l’application est bloqué."
-              : "Aucun blocage de maintenance."}
-          </Text>
-          <Text
-            style={[tokens.typography.body, { color: colors.secondaryText }]}
-          >
-            Cette action utilise le contenu enregistré et conserve votre
-            brouillon.
-          </Text>
-          <Button
-            variant={settings.active ? "secondary" : "success"}
-            fullWidth
-            label={
-              settings.active
-                ? "Désactiver la maintenance"
-                : "Activer la maintenance"
-            }
-            onPress={() => void activate()}
-            disabled={busy}
-            loading={editing.activation.isPending}
+      <Surface style={styles.form}>
+        <View style={styles.heading}>
+          <Wrench
+            accessible={false}
+            size={tokens.size.icon.lg}
+            color={colors.icon}
           />
-        </View>
-      </Surface>
-      <Surface>
-        <View style={styles.form}>
-          <View style={styles.heading}>
-            <FileText
-              accessible={false}
-              size={tokens.size.icon.lg}
-              color={colors.icon}
-            />
+          <View style={styles.state}>
             <Text style={[tokens.typography.strong, { color: colors.text }]}>
-              Écran affiché
+              Mode maintenance
             </Text>
+            <StatusBadge
+              accessibilityLabel={
+                settings.active ? "Maintenance active" : "Maintenance inactive"
+              }
+              label={settings.active ? "Activé" : "Désactivé"}
+              tone={settings.active ? "strong-warning" : "success"}
+              outlined={false}
+              style={styles.badge}
+            />
           </View>
-          <Controller
-            control={control}
-            name="message"
-            render={({ field, fieldState }) => (
-              <TextField
-                ref={field.ref}
-                label="Message de maintenance"
-                multiline
-                value={field.value}
-                onChangeText={field.onChange}
-                onBlur={field.onBlur}
-                editable={!busy}
-                error={fieldState.error?.message}
-              />
-            )}
-          />
-          <Controller
-            control={control}
-            name="imageUrl"
-            render={({ field, fieldState }) => (
-              <TextField
-                ref={field.ref}
-                label="URL de l’image"
-                value={field.value}
-                onChangeText={field.onChange}
-                onBlur={field.onBlur}
-                autoCapitalize="none"
-                autoCorrect={false}
-                inputMode="url"
-                editable={!busy}
-                error={fieldState.error?.message}
-                helper="Facultatif. Une image HTTPS publique, sans identifiant ni suivi personnalisé. Videz le champ pour la retirer."
-              />
-            )}
-          />
-          <MaintenanceImagePreview
-            key={imageUrl}
-            uri={validPreview ? imageUrl : undefined}
-          />
-          {isDirty && (
-            <Text
-              style={[
-                tokens.typography.metadata,
-                { color: colors.secondaryText },
-              ]}
-            >
-              Modifications non enregistrées
-            </Text>
-          )}
-          <Button
-            fullWidth
-            label="Enregistrer"
-            onPress={() => void handleSubmit(submit)()}
-            disabled={!canSave}
-            loading={editing.content.isPending}
-          />
         </View>
+        <Text style={[tokens.typography.body, { color: colors.text }]}>
+          {settings.active
+            ? "L’accès ordinaire à l’application est bloqué."
+            : "Aucun blocage de maintenance."}
+        </Text>
+        <Text style={[tokens.typography.body, { color: colors.secondaryText }]}>
+          Cette action utilise le contenu enregistré et conserve votre
+          brouillon.
+        </Text>
+        <Button
+          variant={settings.active ? "secondary" : "success"}
+          fullWidth
+          label={
+            settings.active
+              ? "Désactiver la maintenance"
+              : "Activer la maintenance"
+          }
+          onPress={() => void activate()}
+          disabled={busy}
+          loading={editing.activation.isPending}
+        />
       </Surface>
+      <SettingsContent
+        dirty={isDirty}
+        busy={busy}
+        canSave={canSave}
+        saving={editing.content.isPending}
+        onPreview={(open) => {
+          actionFeedback.clear();
+          void handleSubmit((maintenance) =>
+            open({ gate: "maintenance", maintenance }),
+          )();
+        }}
+        onSave={() => void handleSubmit(submit)()}
+      >
+        <Controller
+          control={control}
+          name="message"
+          render={({ field, fieldState }) => (
+            <TextField
+              ref={field.ref}
+              label="Message de maintenance"
+              multiline
+              value={field.value}
+              onChangeText={field.onChange}
+              onBlur={field.onBlur}
+              editable={!busy}
+              error={fieldState.error?.message}
+            />
+          )}
+        />
+        <Controller
+          control={control}
+          name="imageUrl"
+          render={({ field, fieldState }) => (
+            <TextField
+              ref={field.ref}
+              label="URL de l’image"
+              value={field.value}
+              onChangeText={field.onChange}
+              onBlur={field.onBlur}
+              autoCapitalize="none"
+              autoCorrect={false}
+              inputMode="url"
+              editable={!busy}
+              error={fieldState.error?.message}
+              helper="Facultatif. Une image HTTPS publique, sans identifiant ni suivi personnalisé. Videz le champ pour la retirer."
+            />
+          )}
+        />
+        <MaintenanceImagePreview
+          key={imageUrl}
+          uri={validPreview ? imageUrl : undefined}
+        />
+      </SettingsContent>
     </View>
   );
 }

@@ -431,6 +431,12 @@ Construction tasks retain their stated component and consumer scope. T204/T205 c
 - [x] T266 [P] [US6] Align related actions and loading rows under `apps/mobile/src/features/` and use checked choices in `sporting-administration/forms/classification-form.tsx`.
 - [x] T267 [US6] After T264-T266 run mobile checks and record representative iOS and Android observations per [quickstart](quickstart.md#controls-appearance-and-accessibility). [PR #87](https://github.com/blockoutproject/blockout/pull/87) records the scope and limits. On iPhone SE (iOS 17.0, 375 pt), changing Dynamic Type from Large to Accessibility Extra Large and back in place stacked and restored the collection controls. On Android 10 (320 dp), both actions stacked at 100% and 200%. Login used both appearances. Operator controls were mounted with synthetic inputs, without authenticated writes. This is bounded component evidence only.
 
+### Mobile administration (#93)
+
+- [x] T268 [US6] Share filtered list feedback and submitted search resets in `apps/mobile/src/shared/`. Record representative F01, F02, F08 and F12 checks for [#93](https://github.com/blockoutproject/blockout/issues/93) per [quickstart](quickstart.md#controls-appearance-and-accessibility).
+
+On iPhone SE (iOS 17.0, 375 pt, Large and Accessibility Large) and Android 10 (320 dp, 100% and 200%), native development clients rendered the screens with synthetic reads in both appearances. Both platform rows could remain open. The maintenance preview opened and closed locally. Clearing the Divisions search restored the list. Closing classification returned to the same pack and Back restored Mapping. At enlarged sizes, the closed season badge and minimum values stayed intact. Long page titles kept the shared one-line truncation. The moderation action remained reachable by scrolling. Route tests covered grants, Back and recovery. The isolated native review did not exercise authenticated navigation, actual saves, store handoff or provider data.
+
 **Checkpoint**: US6 is complete only when its independent test has actual evidence. Unavailable owner/runtime/provider inputs leave the affected tasks pending; continue unrelated ready work using the dependencies below.
 
 ---

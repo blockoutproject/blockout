@@ -32,6 +32,8 @@ Keep one authoritative sporting model in the modular backend. The separate colle
 
 ## Constitution Check
 
+For #93 follow the [shared administration review](../003-shared-quality/plan.md#constitution-check). Restore the default catalogue criteria in the current route. Preserve the separate pack detail, classification sheet, presentation editors and their permissions.
+
 | Principle         | Assessment                                                                                                                                                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | I — Specification | Owner decisions amend F02 first; consumer corrections remain in their owning specifications.                                                                                                                |

@@ -800,6 +800,44 @@ it("searches the native FFVB reference and applies status and perimeter together
   expect(screen.queryByRole("link", { name: unscoped.label })).toBeNull();
 });
 
+it("clears a local search and route filters together without leaving Sources", async () => {
+  // Given
+  mockFetch.mockImplementation(responses({ manageCollection: true }));
+  const user = userEvent.setup();
+  await openRoute("/access");
+  await screen.findByRole("link", { name: "Accès administrateur" });
+  await act(async () =>
+    router.push(
+      `/collection/${seasonId}/controls/ffvb?tab=sources&scope=regional&status=partial`,
+    ),
+  );
+  await layoutNativeTabs();
+  const field = await screen.findByLabelText("Rechercher une source");
+  await user.type(field, "introuvable");
+  await screen.findByText("Aucune source pour ces critères");
+  expect(screen.queryByRole("button", { name: "Actualiser" })).toBeNull();
+
+  // When
+  await user.press(
+    screen.getByRole("button", { name: "Effacer les critères" }),
+  );
+
+  // Then
+  expect(
+    await screen.findByRole("link", { name: ffvbSource.label }),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByRole("tab", { name: "Sources", selected: true }),
+  ).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Filtres" })).toBeEnabled();
+  expect(screen.getByLabelText("Rechercher une source")).toHaveDisplayValue("");
+  expect(
+    mockFetch.mock.calls.filter(([url]) =>
+      String(url).includes("/source-bindings"),
+    ),
+  ).toHaveLength(1);
+});
+
 it("keeps Sources criteria after a technical failure and withdraws them after refusal", async () => {
   // Given: the admitted Sources scene has current criteria and a successfully read catalogue.
   const serve = responses({ manageCollection: true });
@@ -970,7 +1008,7 @@ it("keeps only club search and Status from a direct seasonless Bilan link", asyn
   expect(
     await screen.findByRole("header", { name: "Bilan, Fiches clubs" }),
   ).toBeOnTheScreen();
-  await screen.findByText("Rien ne correspond à ces filtres");
+  await screen.findByText("Aucun résultat pour ces critères");
   const reads = mockFetch.mock.calls.map(([url]) => new URL(String(url)));
   const [resultRead] = reads.filter(({ pathname }) =>
     pathname.endsWith("/results"),
@@ -985,6 +1023,21 @@ it("keeps only club search and Status from a direct seasonless Bilan link", asyn
   expect(
     reads.some(({ pathname }) => pathname.includes("/collection-seasons")),
   ).toBe(false);
+
+  // When
+  await userEvent
+    .setup()
+    .press(screen.getByRole("button", { name: "Effacer les critères" }));
+
+  // Then
+  await screen.findByText("Pas de résultat à afficher");
+  expect(screen.getByRole("button", { name: "Actualiser" })).toBeEnabled();
+  expect(screen.getByLabelText("Rechercher dans le bilan")).toHaveDisplayValue(
+    "",
+  );
+  expect(
+    screen.getByRole("header", { name: "Bilan, Fiches clubs" }),
+  ).toBeOnTheScreen();
 });
 
 it("presents the first Bilan result on return when its read finishes beneath the filters", async () => {

@@ -1,16 +1,18 @@
-import { StyleSheet, View, useWindowDimensions } from "react-native";
-import { FieldSkeleton } from "@/shared/components/form-loading";
-import { LoadingGroup } from "@/shared/components/loading-group";
+import { StyleSheet, View } from "react-native";
 import {
   ButtonPairSkeleton,
   ButtonSkeleton,
 } from "@/shared/components/button-skeleton";
+import { FieldSkeleton } from "@/shared/components/form-loading";
+import { LoadingGroup } from "@/shared/components/loading-group";
 import { Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
-import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { applicationVersionsLayout } from "../forms/application-versions-form";
+import {
+  VersionPlatformSummary,
+  versionPlatformLayout,
+} from "./version-platform-summary";
 
 /** Reserves the status, the saved screen editor and its image preview without implying maintenance is active. */
 export function MaintenanceLoading() {
@@ -21,25 +23,29 @@ export function MaintenanceLoading() {
     >
       <Surface style={styles.stack}>
         <View style={styles.controlHeading}>
-          <HeadingIconSkeleton />
-          <TextSkeleton width="55%" />
+          <Skeleton
+            width={tokens.size.icon.lg}
+            height={tokens.size.icon.lg}
+            shape="rectangle"
+          />
+          <View style={styles.state}>
+            <TextSkeleton width="70%" />
+            <TextSkeleton role="metadata" width={72} />
+          </View>
         </View>
         <TextSkeleton width="68%" />
         <TextSkeleton width="86%" />
         <ButtonSkeleton />
       </Surface>
       <Surface style={styles.stack}>
-        <View style={styles.controlHeading}>
-          <HeadingIconSkeleton />
-          <TextSkeleton width={110} />
-        </View>
+        <TextSkeleton role="heading" width={152} />
         <FieldSkeleton labelWidth={150} height={96} />
         <View style={styles.field}>
           <FieldSkeleton labelWidth={94} />
           <TextSkeleton role="metadata" width="84%" />
         </View>
         <Skeleton height={96} radius={tokens.media.radius.profile} />
-        <ButtonSkeleton />
+        <ButtonPairSkeleton adaptive />
       </Surface>
     </LoadingGroup>
   );
@@ -47,16 +53,14 @@ export function MaintenanceLoading() {
 
 /** Preserves the closed platform disclosures and the shared editor's two action slots. */
 export function ApplicationVersionsLoading() {
-  const { fontScale } = useWindowDimensions();
-  const largeText = fontScale > 1;
   return (
     <LoadingGroup
       label="Chargement des réglages de versions"
       style={styles.stack}
     >
-      <View style={applicationVersionsLayout.platforms}>
-        <PlatformLoading largeText={largeText} nameWidth={24} />
-        <PlatformLoading largeText={largeText} nameWidth={44} />
+      <View style={versionPlatformLayout.list}>
+        <PlatformLoading nameWidth={24} />
+        <PlatformLoading nameWidth={44} />
       </View>
       <Surface style={styles.stack}>
         <TextSkeleton role="heading" width={152} />
@@ -70,37 +74,18 @@ export function ApplicationVersionsLoading() {
   );
 }
 
-function PlatformLoading({
-  largeText,
-  nameWidth,
-}: Readonly<{ largeText: boolean; nameWidth: number }>) {
-  const { colors } = useTheme();
+function PlatformLoading({ nameWidth }: Readonly<{ nameWidth: number }>) {
   return (
-    <View
-      style={[
-        applicationVersionsLayout.platformCard,
-        largeText && applicationVersionsLayout.expandedCard,
-        { backgroundColor: colors.surface, borderColor: colors.border },
-      ]}
-    >
-      <View style={applicationVersionsLayout.disclosure}>
+    <Surface style={versionPlatformLayout.card}>
+      <VersionPlatformSummary
+        chevron={
+          <Skeleton width={tokens.size.icon.md} height={tokens.size.icon.md} />
+        }
+      >
         <TextSkeleton width={nameWidth} />
-        <View style={styles.version}>
-          <TextSkeleton width="82%" role="metadata" />
-        </View>
-        <Skeleton width={tokens.size.icon.md} height={tokens.size.icon.md} />
-      </View>
-    </View>
-  );
-}
-
-function HeadingIconSkeleton() {
-  return (
-    <Skeleton
-      width={tokens.size.icon.lg}
-      height={tokens.size.icon.lg}
-      shape="rectangle"
-    />
+        <TextSkeleton width={56} role="metadata" />
+      </VersionPlatformSummary>
+    </Surface>
   );
 }
 
@@ -112,5 +97,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.compact,
   },
-  version: { flex: 1, minWidth: 0, alignItems: "flex-end" },
+  state: { flex: 1, gap: tokens.spacing.sm },
 });
