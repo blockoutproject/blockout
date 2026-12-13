@@ -5,12 +5,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        This issue is public. Write in English and leave out personal data, credentials and private logs.
+        This issue is public. Use English and omit personal data, credentials and private logs.
   - type: textarea
     id: scope
     attributes:
-      label: What could be improved?
-      description: Describe the problem and the affected component.
+      label: What needs improving and where?
       placeholder: The local setup guide could explain how to check that the backend is ready.
     validations:
       required: true

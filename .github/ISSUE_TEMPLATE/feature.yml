@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        This issue is public. Write in English and leave out personal data, credentials and private logs.
+        This issue is public. Use English and omit personal data, credentials and private logs.
   - type: textarea
     id: outcome
     attributes:
@@ -18,6 +18,6 @@ body:
     id: acceptance
     attributes:
       label: How would you know it works?
-      placeholder: I can see all my teams' weekend matches together, sorted by start time.
+      placeholder: My teams' weekend matches appear in order of start time.
     validations:
       required: true

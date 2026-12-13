@@ -5,12 +5,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        This issue is public. Write in English and leave out personal data, credentials and private logs. [Report security vulnerabilities privately](https://github.com/blockoutproject/blockout/security/advisories/new).
+        This issue is public. Use English and omit personal data, credentials and private logs. [Report security vulnerabilities privately](https://github.com/blockoutproject/blockout/security/advisories/new).
   - type: textarea
     id: behavior
     attributes:
-      label: What happened?
-      description: Describe what you saw and what you expected.
+      label: What happened and what did you expect?
       placeholder: I selected a team and the app closed. I expected the team page to open.
     validations:
       required: true
