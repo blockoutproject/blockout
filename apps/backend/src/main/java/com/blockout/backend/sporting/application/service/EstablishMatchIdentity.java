@@ -50,89 +50,92 @@ public class EstablishMatchIdentity {
     if (pool.classification() == null) {
       throw new UnresolvedSportingIdentityException(Reason.UNCLASSIFIED_POOL);
     }
-    TeamView homeTeam = resolveTeam(pool, home, existing == null ? null : existing.homeTeamId());
-    TeamView awayTeam = resolveTeam(pool, away, existing == null ? null : existing.awayTeamId());
-    if (homeTeam.id().equals(awayTeam.id())) {
-      throw new UnresolvedSportingIdentityException(Reason.SAME_TEAM);
-    }
+    boolean discovery = existing == null;
+    TeamView homeTeam = resolveTeam(pool, home, discovery);
+    TeamView awayTeam = resolveTeam(pool, away, discovery);
+    verifyParticipants(existing, homeTeam.id(), awayTeam.id());
+
     boolean homeNameChanged = store.updateTeamSourceName(homeTeam.id(), home.sourceName());
     boolean awayNameChanged = store.updateTeamSourceName(awayTeam.id(), away.sourceName());
     store.participate(homeTeam.id(), poolId);
     store.participate(awayTeam.id(), poolId);
     MatchView match =
-        existing == null
-            ? store.createMatch(poolId, reference, homeTeam.id(), awayTeam.id())
-            : existing;
+        discovery ? store.createMatch(poolId, reference, homeTeam.id(), awayTeam.id()) : existing;
     return new IdentifiedMatch(match, homeNameChanged || awayNameChanged);
   }
 
   /** Stable match identity and the source-label effects of participant resolution. */
   public record IdentifiedMatch(MatchView match, boolean namesChanged) {}
 
-  private TeamView resolveTeam(PoolView pool, TeamCandidate candidate, UUID expectedTeam) {
+  /** Resolves a provider key in the pool. Only a new encounter can introduce a club or team. */
+  private TeamView resolveTeam(PoolView pool, TeamCandidate candidate, boolean discovery) {
     String comparisonName = new TeamName(candidate.sourceName()).comparisonKey();
-    return switch (pool.key().provider()) {
-      case FFVB -> resolveFfvbTeam(pool, candidate, comparisonName, expectedTeam);
-      case LNV -> resolveLnvTeam(pool, candidate, comparisonName, expectedTeam);
-    };
+    TeamLookup lookup =
+        switch (pool.key().provider()) {
+          case FFVB -> lookupFfvbTeam(pool, candidate, comparisonName, discovery);
+          case LNV -> lookupLnvTeam(pool, candidate);
+        };
+    if (lookup.team() == null) {
+      if (!discovery) {
+        throw new UnresolvedSportingIdentityException(Reason.UNRECOGNIZED_PARTICIPANT);
+      }
+      return store.createTeam(pool, lookup.clubId(), candidate, comparisonName);
+    }
+    if (!lookup.team().classification().equals(pool.classification())) {
+      throw new UnresolvedSportingIdentityException(Reason.INCOMPATIBLE_TEAM_CLASSIFICATION);
+    }
+    return lookup.team();
   }
 
+  /** Carries the attributable club even if discovery still needs to create its team. */
+  private record TeamLookup(UUID clubId, TeamView team) {}
+
   /** Uses the club, season, classification and comparison name secured by {@code uk_team_ffvb}. */
-  private TeamView resolveFfvbTeam(
-      PoolView pool, TeamCandidate candidate, String comparisonName, UUID expectedTeam) {
+  private TeamLookup lookupFfvbTeam(
+      PoolView pool, TeamCandidate candidate, String comparisonName, boolean discovery) {
     String clubReference = candidate.clubReference();
     if (clubReference == null || clubReference.isBlank()) {
       throw new UnresolvedSportingIdentityException(Reason.MISSING_FFVB_CLUB);
     }
     ClubView club = store.club(CollectionProviderEnum.FFVB, clubReference).orElse(null);
     if (club == null) {
-      if (expectedTeam != null) {
+      if (!discovery) {
         throw new UnresolvedSportingIdentityException(Reason.UNRECOGNIZED_FFVB_CLUB);
       }
       club =
           store.createClub(CollectionProviderEnum.FFVB, clubReference, candidate.clubSourceName());
     }
     UUID clubId = club.id();
-    TeamView knownTeam =
+    TeamView team =
         store
             .ffvbTeam(pool.key().seasonId(), clubId, pool.classification(), comparisonName)
             .or(() -> store.teamAlias(pool, clubId, comparisonName))
             .orElse(null);
-    return retainOrCreateTeam(pool, candidate, comparisonName, expectedTeam, clubId, knownTeam);
+    return new TeamLookup(clubId, team);
   }
 
   /** Uses the season, organizer, competition and native TeamID secured by {@code uk_team_lnv}. */
-  private TeamView resolveLnvTeam(
-      PoolView pool, TeamCandidate candidate, String comparisonName, UUID expectedTeam) {
+  private TeamLookup lookupLnvTeam(PoolView pool, TeamCandidate candidate) {
     String nativeReference = candidate.nativeReference();
     if (nativeReference == null || nativeReference.isBlank()) {
       throw new UnresolvedSportingIdentityException(Reason.MISSING_LNV_TEAM_REFERENCE);
     }
-    TeamView knownTeam = store.lnvTeam(pool, nativeReference).orElse(null);
-    return retainOrCreateTeam(pool, candidate, comparisonName, expectedTeam, null, knownTeam);
+    return new TeamLookup(null, store.lnvTeam(pool, nativeReference).orElse(null));
   }
 
-  /** A retained encounter fixes the participant, and a reused team must match the pool. */
-  private TeamView retainOrCreateTeam(
-      PoolView pool,
-      TeamCandidate candidate,
-      String comparisonName,
-      UUID expectedTeam,
-      UUID clubId,
-      TeamView knownTeam) {
-    if (expectedTeam != null) {
-      if (knownTeam == null) {
-        throw new UnresolvedSportingIdentityException(Reason.UNRECOGNIZED_PARTICIPANT);
-      }
-      if (!expectedTeam.equals(knownTeam.id())) {
-        throw new UnresolvedSportingIdentityException(Reason.DIFFERENT_KNOWN_PARTICIPANT);
-      }
+  /** Compares both qualified identities before any retained label or match can change. */
+  private static void verifyParticipants(MatchView existing, UUID home, UUID away) {
+    if (home.equals(away)) {
+      throw new UnresolvedSportingIdentityException(Reason.SAME_TEAM);
     }
-    if (knownTeam != null && !knownTeam.classification().equals(pool.classification())) {
-      throw new UnresolvedSportingIdentityException(Reason.INCOMPATIBLE_TEAM_CLASSIFICATION);
+    if (existing == null) {
+      return;
     }
-    return knownTeam == null
-        ? store.createTeam(pool, clubId, candidate, comparisonName)
-        : knownTeam;
+    if (home.equals(existing.awayTeamId()) && away.equals(existing.homeTeamId())) {
+      throw new UnresolvedSportingIdentityException(Reason.REVERSED_PARTICIPANTS);
+    }
+    if (!home.equals(existing.homeTeamId()) || !away.equals(existing.awayTeamId())) {
+      throw new UnresolvedSportingIdentityException(Reason.DIFFERENT_KNOWN_PARTICIPANT);
+    }
   }
 }

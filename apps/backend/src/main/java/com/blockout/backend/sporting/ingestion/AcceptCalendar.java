@@ -55,11 +55,7 @@ public class AcceptCalendar {
       try {
         outcomes.add(ingestion.accept(poolId, observation.context(), order, candidate));
       } catch (RuntimeException failure) {
-        String reason =
-            failure instanceof UnresolvedSportingIdentityException identity
-                ? identity.reason().name().toLowerCase(Locale.ROOT)
-                : failure.getClass().getSimpleName();
-        failures.merge(reason, 1, Integer::sum);
+        failures.merge(refusalCode(failure), 1, Integer::sum);
         outcomes.add(ObservationOutcome.refused(candidate.nativeMatchReference(), false));
       }
     }
@@ -101,6 +97,13 @@ public class AcceptCalendar {
     }
     return new ObservationOutcome.Calendar(
         outcomes, accepted, unchanged, stale, rejected, reconciled);
+  }
+
+  /** Keep exception messages and participant data out of the grouping key. */
+  private static String refusalCode(RuntimeException failure) {
+    return failure instanceof UnresolvedSportingIdentityException identity
+        ? identity.reason().name().toLowerCase(Locale.ROOT)
+        : failure.getClass().getSimpleName();
   }
 
   /**

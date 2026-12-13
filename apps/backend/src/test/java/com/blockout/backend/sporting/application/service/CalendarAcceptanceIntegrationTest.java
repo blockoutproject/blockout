@@ -6,6 +6,7 @@ import static com.blockout.backend.sporting.support.SportingIngestionFixture.SOU
 import static com.blockout.backend.sporting.support.SportingIngestionFixture.candidate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionState;
@@ -20,6 +21,7 @@ import com.blockout.backend.sporting.application.model.CatalogObservation;
 import com.blockout.backend.sporting.application.model.MatchObservation;
 import com.blockout.backend.sporting.application.model.ObservationOrder;
 import com.blockout.backend.sporting.application.model.ObservationOutcome;
+import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.ingestion.AcceptCalendar;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
@@ -41,11 +43,14 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
@@ -53,6 +58,8 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Real admitted F01 cycles and committed F02 transactions against the migrated PostgreSQL schema.
@@ -103,6 +110,100 @@ class CalendarAcceptanceIntegrationTest {
     assertThatThrownBy(
             () -> transaction.executeWithoutResult(status -> imageContent.validate(undecodable)))
         .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  @DisplayName("Groups repeated calendar failures without losing individual outcomes")
+  void groupsRefusals(CapturedOutput output) {
+    // Given
+    calendars.accept(
+        pool, calendar(1, List.of(candidate("M1", "Home", null), candidate("M2", "Home", null))));
+    CalendarObservation.Match valid = candidate("M3", "Home", LocalDate.of(2026, 10, 5));
+    CalendarObservation.Match missingClub =
+        new CalendarObservation.Match(
+            "UNLINKED",
+            new TeamCandidate(null, "Missing club", null, null),
+            valid.away(),
+            valid.facts(),
+            null);
+
+    // When
+    ObservationOutcome.Calendar result =
+        calendars.accept(
+            pool,
+            calendar(
+                2,
+                List.of(
+                    candidate("M1", "Unknown replacement", null),
+                    candidate("M2", "Unknown replacement", null),
+                    missingClub,
+                    valid)));
+
+    // Then
+    assertThat(result.acceptedCount()).isEqualTo(1);
+    assertThat(result.rejectedCount()).isEqualTo(3);
+    assertThat(result.outcomes().subList(0, 3))
+        .extracting(outcome -> outcome.reasonType().toString())
+        .containsOnly("urn:blockout:problem:unprocessable-content");
+    assertThat(result.absenceReconciled()).isFalse();
+    assertThat(result.outcomes())
+        .extracting(ObservationOutcome::outcome)
+        .containsExactly(
+            ObservationOutcomeEnum.REJECTED,
+            ObservationOutcomeEnum.REJECTED,
+            ObservationOutcomeEnum.REJECTED,
+            ObservationOutcomeEnum.ACCEPTED);
+    assertThat(refusals(output))
+        .allSatisfy(
+            event ->
+                assertThat(event.toString())
+                    .doesNotContain("Unknown replacement", "Missing club", "UNLINKED"))
+        .extracting(
+            event -> event.path("reason").asText(), event -> event.path("affected_count").asInt())
+        .containsExactlyInAnyOrder(
+            tuple("unrecognized_participant", 2), tuple("missing_ffvb_club", 1));
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  @DisplayName(
+      "Distinguishes an exact reversal from a known replacement and preserves both matches")
+  void checksBothRetainedSides(CapturedOutput output) {
+    // Given
+    LocalDate date = LocalDate.of(2026, 10, 4);
+    CalendarObservation.Match first = candidate("M1", "Home", date);
+    CalendarObservation.Match second = candidate("M2", "Other", date);
+    List<ObservationOutcome> retained =
+        calendars.accept(pool, calendar(1, List.of(first, second))).outcomes();
+    MatchObservation.Facts changed = candidate("M1", "Home", date.plusDays(1)).facts();
+    CalendarObservation.Match reversed =
+        new CalendarObservation.Match("M1", first.away(), first.home(), changed, null);
+    CalendarObservation.Match replacement =
+        new CalendarObservation.Match("M2", second.away(), first.home(), changed, null);
+
+    // When
+    ObservationOutcome.Calendar result =
+        calendars.accept(pool, calendar(2, List.of(reversed, replacement)));
+
+    // Then
+    assertThat(result.rejectedCount()).isEqualTo(2);
+    assertThat(result.outcomes())
+        .extracting(outcome -> outcome.reasonType().toString())
+        .containsOnly("urn:blockout:problem:unprocessable-content");
+    assertThat(result.absenceReconciled()).isFalse();
+    assertThat(refusals(output))
+        .extracting(event -> event.path("reason").asText())
+        .containsExactlyInAnyOrder("reversed_participants", "different_known_participant");
+    for (ObservationOutcome match : retained) {
+      assertThat(
+              sql.queryForMap(
+                  "SELECT home_team_id, away_team_id, local_date FROM sporting_match WHERE id=?",
+                  match.resourceId()))
+          .containsEntry("home_team_id", match.homeTeamId())
+          .containsEntry("away_team_id", match.awayTeamId())
+          .containsEntry("local_date", java.sql.Date.valueOf(date));
+    }
   }
 
   @Test
@@ -794,6 +895,25 @@ class CalendarAcceptanceIntegrationTest {
    */
   private MatchObservation.Context context(long ordinal) {
     return new MatchObservation.Context(cycle.id(), ordinal, NOW.toInstant(), null);
+  }
+
+  /** Reads only the grouped refusal events emitted by the second calendar. */
+  private List<JsonNode> refusals(CapturedOutput output) {
+    JsonMapper json = JsonMapper.builder().build();
+    List<JsonNode> events =
+        output
+            .getOut()
+            .lines()
+            .filter(line -> line.contains("sporting_match_acceptance"))
+            .map(json::readTree)
+            .toList();
+    assertThat(events)
+        .allSatisfy(
+            event -> {
+              assertThat(event.path("cycleId").asText()).isEqualTo(cycle.id().toString());
+              assertThat(event.path("collection_read_ordinal").asLong()).isEqualTo(2L);
+            });
+    return events;
   }
 
   /**
