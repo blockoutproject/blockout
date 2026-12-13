@@ -90,7 +90,7 @@ Before destroying an indispensable source, verify that all necessary historical 
 
 ## Subscription price and provider configuration
 
-F09 owns the V2 ad-free benefit and launch price. Reuse the existing store products, entitlement and shared paywall. Preserve V1 purchase continuity while adapting the shared presentation.
+[F09](../006-pro-subscriptions/plan.md) owns the V2 exemption from navigation interstitials and the launch price. Reuse the existing store products, entitlement and shared paywall. Preserve V1 purchase continuity while adapting the shared presentation.
 
 Keep existing prices until the authorized V2 cutover. Apply the launch price to both new and existing subscribers under each store’s renewal rules. Verify applicable localized prices and availability.
 

@@ -8,7 +8,7 @@ Google UMP owns advertising choices and their persistence for the installation. 
 
 ## Runtime advertising state
 
-- Each process starts without an advertising interval. The first interstitial to open starts one in-memory count that survives backgrounding. Later opportunities are ten eligible navigations apart, including after misses.
+- Each process starts without an advertising interval. The first interstitial opening or automatic [F15 display](../015-in-app-announcements/data-model.md#reading-and-results) starts one in-memory count that survives backgrounding. Later opportunities are ten eligible navigations apart, including after misses.
 - At most one prepared interstitial is held. [The plan](plan.md#mediation-and-presentation) owns expiry and provider callbacks. Loss of eligibility or an incompatible change of choices invalidates preparation.
 - A presentation attempt can retain one sporting destination. Dismissal or presentation failure releases it once if still valid. When no ad is ready, the navigation proceeds immediately.
 - F09 supplies the current entitlement and F05 supplies the active session. These determine eligibility and continuation independently of the installation's consent flow.

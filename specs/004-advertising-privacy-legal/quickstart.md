@@ -9,7 +9,7 @@ npm run test --workspace=@blockout/mobile -- --runInBand src/features/advertisin
 
 ## Interstitial lifecycle
 
-Check eligible sporting navigation, missed ad opportunities and dismissal. Verify that navigation advances exactly once and that backgrounding, route changes or lost eligibility never produce a late or duplicate ad. See the [frequency and eligibility rules](spec.md#functional-requirements).
+Check eligible sporting navigation, missed ad opportunities and dismissal. Verify that navigation advances exactly once and that backgrounding, route changes or lost eligibility never produce a late or duplicate ad. Repeat with and without a visible automatic announcement using the [F15 frequency scenarios](../015-in-app-announcements/quickstart.md#reader-and-results). See the [frequency and eligibility rules](spec.md#functional-requirements).
 
 ## Native privacy choices
 
