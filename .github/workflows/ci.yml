@@ -73,7 +73,6 @@ jobs:
 
   pull_request_checks:
     name: Review dependencies and API changes
-    needs: quality
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -90,7 +89,16 @@ jobs:
           fail-on-severity: high
           fail-on-scopes: runtime, development, unknown
 
+      - name: Detect HTTP contract or comparison changes
+        id: contracts
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files=$(git diff --name-only "$BASE" "$GITHUB_SHA" -- contracts/http/ .github/workflows/ci.yml '.oasdiff*')
+          if [[ -n "$files" ]]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
       - name: Report mobile API compatibility changes
+        if: steps.contracts.outputs.changed == 'true'
         uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
         with:
           base: "${{ github.event.pull_request.base.sha }}:contracts/http/mobile/openapi.yaml"
@@ -98,6 +106,7 @@ jobs:
           review: "false"
 
       - name: Report ingestion API compatibility changes
+        if: steps.contracts.outputs.changed == 'true'
         uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
         with:
           base: "${{ github.event.pull_request.base.sha }}:contracts/http/ingestion/openapi.yaml"
@@ -105,6 +114,7 @@ jobs:
           review: "false"
 
       - name: Check legacy mobile API compatibility changes
+        if: steps.contracts.outputs.changed == 'true'
         uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
         with:
           base: "${{ github.event.pull_request.base.sha }}:contracts/http/legacy-mobile/openapi.yaml"
