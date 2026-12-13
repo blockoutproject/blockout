@@ -4,9 +4,13 @@ changelog:
       labels: [enhancement]
     - title: Fixes
       labels: [bug]
+    - title: Performance
+      labels: [performance]
     - title: Documentation
       labels: [documentation]
     - title: Dependencies
       labels: [dependencies]
+    - title: Maintenance
+      labels: [maintenance]
     - title: Other changes
       labels: ["*"]

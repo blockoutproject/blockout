@@ -1,18 +1,23 @@
-name: Technical change
-description: Propose a maintenance or implementation change
+name: Propose a technical improvement
+description: Suggest a change to the code, tools or documentation.
 type: Tech
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Write in English and leave out personal data, credentials and private logs.
   - type: textarea
     id: scope
     attributes:
-      label: Scope
+      label: What could be improved?
       description: Describe the problem and the affected component.
+      placeholder: The local setup guide could explain how to check that the backend is ready.
     validations:
       required: true
   - type: textarea
     id: verification
     attributes:
-      label: Verification
-      description: Explain how to verify the change.
+      label: How can we verify the change?
+      placeholder: Follow the guide on a fresh checkout and confirm that /health returns HTTP 200.
     validations:
       required: true
