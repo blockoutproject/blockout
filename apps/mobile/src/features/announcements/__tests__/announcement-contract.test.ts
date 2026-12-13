@@ -17,6 +17,7 @@ const message = {
   text: "Synthetic",
   images: [],
 };
+const apiUrl = "https://api.example.invalid";
 const originalApiUrl = process.env.EXPO_PUBLIC_API_URL;
 const mockFetch = jest.fn<
   Promise<Response>,
@@ -28,7 +29,7 @@ jest.mock("expo/fetch", () => ({
 }));
 
 beforeEach(() => {
-  process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
+  process.env.EXPO_PUBLIC_API_URL = apiUrl;
   mockFetch.mockReset();
 });
 afterEach(() => {
@@ -85,15 +86,24 @@ it("sends the confirmed JSON and ordered new files for each editorial write", as
   const draft = { message: { ...message, images: [{}, {}] } };
   const publish = { ...draft, startDate: "2027-06-07", endDate: "2027-06-08" };
   const edit = { ...publish, expectedStage: "scheduled" as const };
+  const acceptedMessage = {
+    ...message,
+    images: [imageId, "00000000-0000-4000-8000-000000000003"].map((id) => ({
+      id,
+      url: `/administration/announcements/images/${id}`,
+      width: 800,
+      height: 600,
+    })),
+  };
   const publication = {
     id,
     stage: "scheduled",
     startsAt: "2027-06-06T22:00:00Z",
     endsAt,
-    message,
+    message: acceptedMessage,
   };
   mockFetch
-    .mockResolvedValueOnce(Response.json({ message }))
+    .mockResolvedValueOnce(Response.json({ message: acceptedMessage }))
     .mockResolvedValueOnce(Response.json(publication, { status: 201 }))
     .mockResolvedValueOnce(Response.json(publication));
 
@@ -118,18 +128,24 @@ it("sends the confirmed JSON and ordered new files for each editorial write", as
   }
 });
 
-it("returns public and operator images as blobs", async () => {
+it("loads public and operator image blobs from their respective routes", async () => {
   // Given
   mockFetch.mockImplementation(
     async () =>
       new Response("bytes", { headers: { "Content-Type": "image/png" } }),
   );
 
-  // When / Then
-  await expect(getAnnouncementImage(id, imageId)).resolves.toBeInstanceOf(Blob);
-  await expect(getOperatorAnnouncementImage(imageId)).resolves.toBeInstanceOf(
-    Blob,
-  );
+  // When
+  const visible = await getAnnouncementImage(id, imageId);
+  const privateImage = await getOperatorAnnouncementImage(imageId);
+
+  // Then
+  expect(visible).toBeInstanceOf(Blob);
+  expect(privateImage).toBeInstanceOf(Blob);
+  expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([
+    `${apiUrl}/announcements/${id}/images/${imageId}`,
+    `${apiUrl}/administration/announcements/images/${imageId}`,
+  ]);
 });
 
 it("sends only an event kind and expects no representation", async () => {
@@ -141,7 +157,7 @@ it("sends only an event kind and expects no representation", async () => {
 
   // Then
   expect(mockFetch).toHaveBeenCalledWith(
-    `https://api.example.invalid/announcements/${id}/events`,
+    `${apiUrl}/announcements/${id}/events`,
     expect.objectContaining({ method: "POST", body: '{"kind":"link-click"}' }),
   );
 });

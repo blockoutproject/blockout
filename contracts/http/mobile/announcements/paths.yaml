@@ -147,12 +147,7 @@ Collection:
               metadata:
                 $ref: ./schemas.yaml#/PublishAnnouncementRequest
               images:
-                type: array
-                description: Repeated PNG or JPEG files, up to 5 MiB each. Omit when all images are retained or absent.
-                maxItems: 5
-                items:
-                  type: string
-                  format: binary
+                $ref: ./schemas.yaml#/AnnouncementUploadImages
           encoding:
             metadata:
               contentType: application/json
@@ -235,12 +230,7 @@ Draft:
               metadata:
                 $ref: ./schemas.yaml#/SaveAnnouncementDraftRequest
               images:
-                type: array
-                description: Repeated PNG or JPEG files, up to 5 MiB each. Omit when all images are retained or absent.
-                maxItems: 5
-                items:
-                  type: string
-                  format: binary
+                $ref: ./schemas.yaml#/AnnouncementUploadImages
           encoding:
             metadata:
               contentType: application/json
@@ -338,12 +328,7 @@ Member:
               metadata:
                 $ref: ./schemas.yaml#/ChangeAnnouncementRequest
               images:
-                type: array
-                description: Repeated PNG or JPEG files, up to 5 MiB each. Omit when all images are retained or absent.
-                maxItems: 5
-                items:
-                  type: string
-                  format: binary
+                $ref: ./schemas.yaml#/AnnouncementUploadImages
           encoding:
             metadata:
               contentType: application/json

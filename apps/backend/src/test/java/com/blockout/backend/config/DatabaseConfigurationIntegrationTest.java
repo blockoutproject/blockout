@@ -15,6 +15,7 @@ import liquibase.Contexts;
 import liquibase.LabelExpression;
 import liquibase.Liquibase;
 import liquibase.database.jvm.JdbcConnection;
+import liquibase.exception.LiquibaseException;
 import liquibase.resource.ClassLoaderResourceAccessor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -58,23 +59,28 @@ class DatabaseConfigurationIntegrationTest {
   }
 
   @Test
-  @DisplayName("Upgrades the V2 baseline without changing existing settings or sequence state")
+  @DisplayName("Upgrades the V2 baseline without changing permissions, settings or sequence state")
   void upgradesExistingSchema() throws Exception {
     // Given the seven immutable changesets deployed in v2.0.4
     createSchema("upgrade");
     try (Connection connection = migrationConnection("upgrade");
-        Liquibase liquibase =
-            new Liquibase(
-                MASTER, new ClassLoaderResourceAccessor(), new JdbcConnection(connection))) {
+        Liquibase liquibase = openChangelog(connection, MASTER)) {
       liquibase.update(7, new Contexts(), new LabelExpression());
     }
     try (Connection connection = applicationConnection("upgrade")) {
       JdbcTemplate sql = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+      sql.update(
+          """
+          INSERT INTO account(id, issuer, subject, username, email)
+          VALUES (gen_random_uuid(), 'fixture', 'operator', 'Operator', 'operator@example.invalid')
+          """);
+      sql.update(
+          "INSERT INTO account_permission(account_id, permission) SELECT id, 'maintenance.manage' FROM account");
       sql.update("UPDATE access_settings SET message='Prepared' WHERE id='maintenance'");
       sql.execute("SELECT nextval('collection_cycle_order')");
 
       // When
-      migrateAndCheckAnnouncements("upgrade");
+      migrateAndCheckAnnouncements("upgrade", "maintenance.manage");
 
       // Then
       assertThat(
@@ -86,12 +92,11 @@ class DatabaseConfigurationIntegrationTest {
     }
   }
 
-  private void migrateAndCheckAnnouncements(String schema) throws Exception {
+  private void migrateAndCheckAnnouncements(String schema, String... expectedPermissions)
+      throws Exception {
     migrate(schema, MASTER);
     try (Connection connection = migrationConnection(schema);
-        Liquibase liquibase =
-            new Liquibase(
-                MASTER, new ClassLoaderResourceAccessor(), new JdbcConnection(connection))) {
+        Liquibase liquibase = openChangelog(connection, MASTER)) {
       Contexts contexts = new Contexts();
       LabelExpression labels = new LabelExpression();
       assertThat(liquibase.listUnrunChangeSets(contexts, labels)).isEmpty();
@@ -108,7 +113,7 @@ class DatabaseConfigurationIntegrationTest {
                   Integer.class))
           .containsExactly(1);
       assertThat(sql.queryForList("SELECT permission FROM account_permission", String.class))
-          .isEmpty();
+          .containsExactly(expectedPermissions);
       assertThat(
               sql.queryForObject(
                   "SELECT count(*) FROM databasechangelog WHERE id='announcements-initial'",
@@ -207,6 +212,12 @@ class DatabaseConfigurationIntegrationTest {
     return DriverManager.getConnection(url(schema), "blockout_migration", "harmless-migration");
   }
 
+  private Liquibase openChangelog(Connection connection, String changelog)
+      throws LiquibaseException {
+    return new Liquibase(
+        changelog, new ClassLoaderResourceAccessor(), new JdbcConnection(connection));
+  }
+
   /**
    * Runs the same Liquibase engine explicitly, before starting any application context.
    *
@@ -216,9 +227,7 @@ class DatabaseConfigurationIntegrationTest {
    */
   private void migrate(String schema, String changelog) throws Exception {
     try (Connection connection = migrationConnection(schema);
-        Liquibase liquibase =
-            new Liquibase(
-                changelog, new ClassLoaderResourceAccessor(), new JdbcConnection(connection))) {
+        Liquibase liquibase = openChangelog(connection, changelog)) {
       liquibase.update(new Contexts(), new LabelExpression());
     }
   }

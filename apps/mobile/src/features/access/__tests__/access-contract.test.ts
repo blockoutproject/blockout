@@ -110,9 +110,7 @@ it.each<[string, unknown]>([
   }
 });
 
-it.each<
-  [string, { manageMaintenance?: boolean; manageAnnouncements?: boolean }]
->([
+it.each<[string, typeof account.permissions]>([
   ["absent", {}],
   ["false", { manageMaintenance: false }],
   ["true", { manageMaintenance: true }],

@@ -22,6 +22,13 @@ AnnouncementEventRequest:
   properties:
     kind:
       $ref: "#/AnnouncementEventKindEnum"
+AnnouncementUploadImages:
+  type: array
+  description: Repeated PNG or JPEG files, up to 5 MiB each. Omit when all images are retained or absent.
+  maxItems: 5
+  items:
+    type: string
+    format: binary
 AnnouncementImageRequest:
   title: AnnouncementImageRequest
   type: object
