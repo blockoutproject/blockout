@@ -1,25 +1,21 @@
 import { useNavigation } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
+import { AccountSessionFeedback } from "@/features/accounts/current-account";
 import { isAccessDenied } from "@/shared/api/access-denied";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
-import { ReloadButton } from "@/shared/components/reload-button";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
-import { ListContinuation } from "@/shared/components/list-continuation";
 import { EntryGroupSeparator } from "@/shared/components/entry-group";
-import {
-  Page,
-  PageContent,
-  PageScrollView,
-  pageContentStyle,
-} from "@/shared/components/page";
+import { ListContinuation } from "@/shared/components/list-continuation";
+import { ListEmptyState } from "@/shared/components/list-empty-state";
+import { Page, pageContentStyle } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
 import { PageList } from "@/shared/components/page-list";
+import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import { ScreenState } from "@/shared/components/screen-state";
-import { EmptyState, ErrorState } from "@/shared/components/state-card";
+import { ErrorState } from "@/shared/components/state-card";
+import { uniquePageRows } from "@/shared/query/infinite-pages";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { AccountSessionFeedback } from "@/features/accounts/current-account";
 import { useModerationReports } from "../api/moderation";
 import { ModerationReportsLoading } from "../components/moderation-loading";
 import { moderationTime } from "../model/moderation-presentation";
@@ -41,14 +37,10 @@ export function ModerationReportsScreen({
   const { colors } = useTheme();
   const denied = isAccessDenied(query.error);
   const pages = reading.canRetain && !denied ? query.data?.pages : undefined;
-  // A report may cross page boundaries; keep its first position and most recently received representation.
-  const reports = [
-    ...new Map(
-      (pages ?? [])
-        .flatMap((page) => page.items)
-        .map((report) => [report.id, report]),
-    ).values(),
-  ];
+  const reports = uniquePageRows(
+    pages?.flatMap((page) => page.items) ?? [],
+    (report) => report.id,
+  );
   const requiredRead =
     hasReadError(reading.account) || reading.account.isPending
       ? reading.account
@@ -56,8 +48,6 @@ export function ModerationReportsScreen({
   const pending =
     reading.session.status === "restoring" ||
     (!hasReadError(requiredRead) && requiredRead.isLoading);
-  const FeedbackLayout = pending ? PageContent : ScreenState;
-  const refreshable = reading.canRetain && reports.length > 0;
 
   /** A native pull rereads this traversal; Query retains rows behind required-read feedback on failure. */
   async function refresh() {
@@ -106,9 +96,11 @@ export function ModerationReportsScreen({
       );
     }
     return (
-      <EmptyState title="Pas de signalement à afficher">
-        <ReloadButton query={query} disabled={!reading.canRetain} />
-      </EmptyState>
+      <ListEmptyState
+        title="Pas de signalement à afficher"
+        query={query}
+        disabled={!reading.canRetain}
+      />
     );
   }
 
@@ -117,9 +109,7 @@ export function ModerationReportsScreen({
       {reports.length === 0 ||
       hasReadError(reading.account) ||
       (hasReadError(query) && !query.isFetchNextPageError) ? (
-        <PageScrollView>
-          <FeedbackLayout>{renderEmptyState()}</FeedbackLayout>
-        </PageScrollView>
+        <PageReadState pending={pending}>{renderEmptyState()}</PageReadState>
       ) : (
         <PageList
           testID="moderation-reports-list"
@@ -127,15 +117,13 @@ export function ModerationReportsScreen({
           extraData={colors}
           keyExtractor={(report) => report.id}
           contentContainerStyle={pageContentStyle}
-          alwaysBounceVertical={refreshable}
+          alwaysBounceVertical
           refreshControl={
-            refreshable ? (
-              <DataRefreshControl
-                enabled={!query.isFetchingNextPage}
-                onRefresh={refresh}
-                fetching={query.isFetching}
-              />
-            ) : undefined
+            <DataRefreshControl
+              enabled={!query.isFetchingNextPage}
+              onRefresh={refresh}
+              fetching={query.isFetching}
+            />
           }
           onEndReached={() => {
             if (!query.isError) {
@@ -144,16 +132,14 @@ export function ModerationReportsScreen({
           }}
           onEndReachedThreshold={0.5}
           ListHeaderComponent={
-            reports.length ? (
-              <View style={styles.header}>
-                <Text
-                  accessibilityRole="header"
-                  style={[tokens.typography.navigation, { color: colors.text }]}
-                >
-                  Signalements ({pages?.at(-1)?.count})
-                </Text>
-              </View>
-            ) : undefined
+            <View style={styles.header}>
+              <Text
+                accessibilityRole="header"
+                style={[tokens.typography.navigation, { color: colors.text }]}
+              >
+                Signalements ({pages?.at(-1)?.count})
+              </Text>
+            </View>
           }
           ItemSeparatorComponent={EntryGroupSeparator}
           renderItem={({ item }) => (

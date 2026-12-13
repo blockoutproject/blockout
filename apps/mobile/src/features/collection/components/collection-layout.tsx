@@ -43,6 +43,8 @@ export const collectionLayout = StyleSheet.create({
     gap: tokens.spacing.sm,
   },
   badge: { flexShrink: 0, maxWidth: "100%" },
+  catalogueSummary: { gap: tokens.spacing.xl, marginBottom: tokens.spacing.sm },
+  catalogueCard: { gap: tokens.spacing.sm },
   catalogueRow: {
     minHeight: tokens.touch.minimum,
     justifyContent: "center",

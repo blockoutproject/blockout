@@ -23,6 +23,7 @@ import {
 } from "@/shared/components/search-toolbar";
 import { StatusBadge } from "@/shared/components/status-badge";
 import { useSubmittedSearch } from "@/shared/forms/use-submitted-search";
+import { uniquePageRows } from "@/shared/query/infinite-pages";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useModerationQueue, type ModerationFilters } from "../api/moderation";
@@ -47,8 +48,7 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
 
   const selected = moderationTab(filters.state);
   const specificState = filters.state !== selected ? filters.state : undefined;
-  const changed = !!filters.seasonId || !!filters.platform || !!specificState;
-  const hasCriteria = changed || !!filters.query?.trim();
+  const commonFilter = !!filters.seasonId || !!filters.platform;
   // Moderation accepts literal text without the catalogue's 200-character limit.
   const { searchField, clearDraft } = useSubmittedSearch(
     filters.query,
@@ -77,6 +77,10 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
             ...filters,
             state: id === "all" && specificState ? specificState : id,
           };
+          const hasCriteria =
+            commonFilter ||
+            !!filters.query?.trim() ||
+            sceneFilters.state !== id;
           return {
             id,
             label,
@@ -107,7 +111,7 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
             <SearchToolbar
               style={styles.toolbar}
               filter={{
-                active: changed,
+                active: commonFilter || !!specificState,
                 onPress: () => {
                   router.push({
                     pathname: "/administration/stream-links/filters",
@@ -146,19 +150,15 @@ function QueueScene({
   const { query } = queue;
   const { colors } = useTheme();
   const navigation = useNavigation();
-  const current =
+  const pages =
     queue.canRetain && !isAccessDenied(query.error)
-      ? query.data?.pages[0]
+      ? query.data?.pages
       : undefined;
-  const rows = current
-    ? [
-        ...new Map(
-          (query.data?.pages ?? [])
-            .flatMap((page) => page.items)
-            .map((item) => [item.match.id, item]),
-        ).values(),
-      ]
-    : [];
+  const current = pages?.[0];
+  const rows = uniquePageRows(
+    pages?.flatMap((page) => page.items) ?? [],
+    (item) => item.match.id,
+  );
 
   /** Refreshes this selected traversal from page zero; Query retains rows behind required-read feedback on failure. */
   async function refresh() {

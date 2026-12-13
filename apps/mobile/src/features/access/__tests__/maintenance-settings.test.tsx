@@ -1,3 +1,4 @@
+import { fetch as expoFetch } from "expo/fetch";
 import { useLayoutEffect } from "react";
 import type { PropsWithChildren } from "react";
 import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
@@ -57,10 +58,11 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ canGoBack: () => true, back: jest.fn() }),
 }));
 jest.mock("expo/fetch", () => ({
-  fetch: (url: RequestInfo | URL, options?: RequestInit) =>
+  fetch: jest.fn((url: RequestInfo | URL, options?: RequestInit) =>
     String(url).endsWith("/application-access")
       ? Promise.resolve(Response.json(mockAccessResponse))
       : mockFetch(url, options),
+  ),
 }));
 const mockFetch = jest.fn<
   Promise<Response>,
@@ -814,7 +816,7 @@ it("previews the unsaved maintenance gate locally and keeps the draft on close",
   const url = "https://media.example.invalid/preview.png";
   await fireEvent.changeText(message, "Travaux en cours");
   await fireEvent.changeText(image, url);
-  mockFetch.mockClear();
+  jest.mocked(expoFetch).mockClear();
 
   // When
   await userEvent.press(screen.getByRole("button", { name: "Aperçu" }));
@@ -853,7 +855,7 @@ it("previews the unsaved maintenance gate locally and keeps the draft on close",
   expect(
     screen.getByRole("button", { name: "Activer la maintenance" }),
   ).toBeEnabled();
-  expect(mockFetch).not.toHaveBeenCalled();
+  expect(expoFetch).not.toHaveBeenCalled();
   expect(Alert.alert).not.toHaveBeenCalled();
 });
 

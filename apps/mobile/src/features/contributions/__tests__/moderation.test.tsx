@@ -819,28 +819,38 @@ it.each(["pending", "filters"] as const)(
   },
 );
 
-it.each([
-  { state: "active", title: "Pas de lien actif" },
-  { state: "all", title: "Pas de lien vidéo" },
-] as const)(
-  "offers refresh for the unfiltered $state tab",
-  async ({ state, title }) => {
-    // Given
-    queueEmpty = true;
+it("keeps the active tab unfiltered while All is narrowed to rejected links", async () => {
+  // Given
+  queueEmpty = true;
+  const view = await mount(<ModerationScreen filters={{ state: "active" }} />);
+  await screen.findByRole("header", { name: "Pas de lien actif" });
+  expect(screen.getByRole("button", { name: "Actualiser" })).toBeEnabled();
 
-    // When
-    await mount(<ModerationScreen filters={{ state }} />);
+  // When
+  await view.rerender(<ModerationScreen filters={{ state: "rejected" }} />);
 
-    // Then
-    expect(
-      await screen.findByRole("header", { name: title }),
-    ).toBeOnTheScreen();
-    expect(screen.getByRole("button", { name: "Actualiser" })).toBeEnabled();
-    expect(
-      screen.queryByRole("button", { name: "Effacer les critères" }),
-    ).toBeNull();
-  },
-);
+  // Then: the previous page stays mounted during a swipe, with its own empty state.
+  await screen.findByText("Aucun lien pour ces critères");
+  expect(
+    screen.getByText("Pas de lien actif", { includeHiddenElements: true }),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", {
+      name: "Actualiser",
+      includeHiddenElements: true,
+    }),
+  ).toBeDisabled();
+
+  // When
+  await view.rerender(<ModerationScreen filters={{ state: "all" }} />);
+
+  // Then
+  await screen.findByRole("header", { name: "Pas de lien vidéo" });
+  expect(screen.getByRole("button", { name: "Actualiser" })).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: "Effacer les critères" }),
+  ).toBeNull();
+});
 
 it.each([
   {

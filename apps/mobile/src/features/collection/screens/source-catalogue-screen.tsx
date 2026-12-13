@@ -196,7 +196,7 @@ function SourceCatalogue({
         ) : undefined
       }
       ListHeaderComponent={
-        <View style={styles.summary}>
+        <View style={collectionLayout.catalogueSummary}>
           <CatalogSummary
             catalog={source.catalog}
             hasEntries={rows.length > 0}
@@ -310,7 +310,7 @@ function CatalogSummary({
       ? "Première lecture en attente."
       : undefined;
   return (
-    <Surface raised style={styles.catalog}>
+    <Surface raised style={collectionLayout.catalogueCard}>
       <View style={collectionLayout.heading}>
         <Text
           accessibilityRole="header"
@@ -436,8 +436,6 @@ function CatalogPack({
 }
 
 const styles = StyleSheet.create({
-  summary: { gap: tokens.spacing.xl, marginBottom: tokens.spacing.sm },
-  catalog: { gap: tokens.spacing.sm },
   catalogLabel: { ...tokens.typography.navigation, flexShrink: 1 },
   catalogInfo: { gap: tokens.spacing.xs },
   pack: {

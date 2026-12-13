@@ -51,9 +51,9 @@ export function ProviderSourcesLoading() {
           style={[styles.source, styles.row, styles.loadingRow]}
         >
           <View style={styles.loadingLabel}>
-            <TextSkeleton width="79%" />
+            <TextSkeleton width="65%" />
+            <Skeleton width={64} height={tokens.size.icon.md} />
           </View>
-          <Skeleton width={64} height={tokens.size.icon.md} />
           <Skeleton width={tokens.size.icon.sm} height={tokens.size.icon.sm} />
         </Surface>
       ))}
@@ -228,5 +228,11 @@ const styles = StyleSheet.create({
     minHeight: tokens.size.control.default,
     gap: tokens.spacing.md,
   },
-  loadingLabel: { flex: 1 },
+  loadingLabel: {
+    flex: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+  },
 });

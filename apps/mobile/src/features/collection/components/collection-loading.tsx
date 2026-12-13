@@ -38,8 +38,8 @@ export function CollectionLoading({
 export function SourceCatalogueLoading() {
   return (
     <LoadingGroup label="Chargement du catalogue">
-      <View style={styles.summary}>
-        <Surface raised style={styles.catalogue}>
+      <View style={collectionLayout.catalogueSummary}>
+        <Surface raised style={collectionLayout.catalogueCard}>
           <CollectionHeadingSkeleton />
           <TextSkeleton role="metadata" width="64%" />
           <CollectionLinkSkeleton width="62%" />
@@ -71,6 +71,4 @@ export function SeasonConfirmationLoading() {
 
 const styles = StyleSheet.create({
   rows: { gap: tokens.spacing.lg },
-  summary: { gap: tokens.spacing.xl, marginBottom: tokens.spacing.sm },
-  catalogue: { gap: tokens.spacing.sm },
 });

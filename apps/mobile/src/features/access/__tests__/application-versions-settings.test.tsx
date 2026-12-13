@@ -1,3 +1,4 @@
+import { fetch as expoFetch } from "expo/fetch";
 import { useLayoutEffect } from "react";
 import type { PropsWithChildren } from "react";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
@@ -58,10 +59,11 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ canGoBack: () => true, back: jest.fn() }),
 }));
 jest.mock("expo/fetch", () => ({
-  fetch: (url: RequestInfo | URL, options?: RequestInit) =>
+  fetch: jest.fn((url: RequestInfo | URL, options?: RequestInit) =>
     String(url).endsWith("/application-access")
       ? Promise.resolve(Response.json(mockAccessResponse))
       : mockFetch(url, options),
+  ),
 }));
 const mockFetch = jest.fn<
   Promise<Response>,
@@ -867,6 +869,7 @@ it("previews absent optional copy with the same fallback and preserves the draft
   await renderSettings();
   await screen.findByDisplayValue(initial.message);
   await user.clear(screen.getByLabelText("Message commun"));
+  jest.mocked(expoFetch).mockClear();
 
   // When
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
@@ -889,9 +892,7 @@ it("previews absent optional copy with the same fallback and preserves the draft
 
   // Then
   expect(screen.getByLabelText("Message commun")).toHaveDisplayValue("");
-  expect(mockFetch.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(
-    false,
-  );
+  expect(expoFetch).not.toHaveBeenCalled();
 });
 
 it.each([
