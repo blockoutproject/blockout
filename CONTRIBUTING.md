@@ -4,7 +4,9 @@ Blockout uses pull requests (PRs) to review changes before they enter the `main`
 
 ## Before you start
 
-Search [existing issues](https://github.com/blockoutproject/blockout/issues). For a small correction that preserves intended behavior, you can open a PR directly. To report a bug or propose a change, use an [issue form](https://github.com/blockoutproject/blockout/issues/new/choose). [Report security vulnerabilities privately](SECURITY.md).
+Looking for a first task? [Check for good first issues](https://github.com/blockoutproject/blockout/contribute). For a small correction that preserves intended behavior, you can open a PR directly.
+
+To report a bug or propose a change, search [existing issues](https://github.com/blockoutproject/blockout/issues) before choosing an [issue form](https://github.com/blockoutproject/blockout/issues/new/choose). [Report security vulnerabilities privately](SECURITY.md).
 
 Use synthetic examples or non-sensitive public data. Keep credentials, personal data, private diagnostics and raw provider payloads out of GitHub.
 

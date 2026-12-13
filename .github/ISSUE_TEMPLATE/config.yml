@@ -1,8 +1,14 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Documentation
+    url: https://github.com/blockoutproject/blockout/blob/main/README.md#local-development
+    about: Set up Blockout locally, run checks and find the project specifications.
   - name: Start contributing
     url: https://github.com/blockoutproject/blockout/blob/main/CONTRIBUTING.md
     about: Find out how to make a change and open a pull request.
+  - name: Security policy
+    url: https://github.com/blockoutproject/blockout/security/policy
+    about: Learn what to include in a private vulnerability report.
   - name: Get help
     url: https://github.com/blockoutproject/blockout#get-help
     about: Use the in-app support form for private questions about Blockout or your account.
