@@ -32,3 +32,5 @@
 ## Notes
 
 This checklist assesses requirements quality, not implementation or design approval.
+
+- A27–A28 and A53–A54 cover the first public live score, the eligible audience, push eligibility, exact match opening and duplicate prevention. Official results and video links keep their own announcement rules.

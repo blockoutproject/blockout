@@ -32,3 +32,5 @@
 ## Notes
 
 - This checklist assesses requirements quality, not implementation or design approval.
+
+- A41–A42 distinguish the first point, a corrected score, an end reported by the live source and an official result. FR-025 and FR-054–FR-055 preserve ordinary match facts when live coverage is lost.

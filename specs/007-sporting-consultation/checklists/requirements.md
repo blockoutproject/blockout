@@ -32,3 +32,5 @@
 ## Notes
 
 - FR-008 owns exact sporting opening, ordinary history/Back and direct-link Search default under F13’s shared main-navigation rule. FR-018 specifies which visible data refreshes and what survives failure without assigning an endpoint per tab. A17/A29 and SC-004 retain refresh, stale-response and context guarantees. API boundaries remain technical-planning choices.
+
+- A03 covers match details without team ranks. A23 and A36–A38 check the video action, set and point totals, loss of coverage and the pending result. A11–A15 still cover ordinary calendar boundaries, withdrawals and visibility.
