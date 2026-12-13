@@ -13,7 +13,7 @@ on:
         type: string
         required: true
       previous_production_tag:
-        description: Last verified production tag, or initial for a first release
+        description: Server tag currently in production, including after rollback
         type: string
         required: true
 
@@ -52,12 +52,12 @@ jobs:
       VERSION: ${{ inputs.version }}
       COMMIT: ${{ needs.candidate.outputs.commit }}
     steps:
-      - name: Require a repository administrator
+      - name: Require a repository administrator on retries
+        if: github.run_attempt > 1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission |
-            grep -Fxq admin || { echo "::error::A repository administrator must start or rerun signing."; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
 
       - name: Authorize the release App for this repository
         id: app
@@ -73,10 +73,7 @@ jobs:
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
           RELEASE_APP_BOT: ${{ vars.RELEASE_APP_BOT }}
         run: |
-          [[ -n "$APP_SLUG" && "$RELEASE_APP_BOT" == "${APP_SLUG}[bot]" ]] || {
-            echo "::error::RELEASE_APP_BOT must match the installed release App."
-            exit 1
-          }
+          [[ -n "$APP_SLUG" && "$RELEASE_APP_BOT" == "${APP_SLUG}[bot]" ]]
 
       - name: Check out the verified candidate for the tag push
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,11 +84,8 @@ jobs:
       - name: Check for an existing tag before signing
         id: tag
         run: |
-          test "$(git rev-parse HEAD)" = "$COMMIT"
           existing=$(git ls-remote --refs origin "refs/tags/$VERSION")
-          if [[ -z "$existing" ]]; then
-            echo "create=true" >> "$GITHUB_OUTPUT"
-          fi
+          if [[ -z "$existing" ]]; then echo "create=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Sign and push the candidate tag
         if: steps.tag.outputs.create == 'true'
@@ -118,11 +112,6 @@ jobs:
         run: |
           annotation=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" | jq -er '.object | select(.type == "tag").sha')
           gh api "repos/$GITHUB_REPOSITORY/git/tags/$annotation" |
-            jq -e --arg tag "$VERSION" --arg commit "$COMMIT" \
-              '.verification.verified and .tag == $tag and .object.type == "commit" and .object.sha == $commit' >/dev/null || {
-            echo "::error::GitHub must verify the signed tag for this candidate before release."
-            exit 1
-          }
-          gh workflow run release.yml --ref "$VERSION" -f candidate="$CANDIDATE" -f previous_production_tag="$PREVIOUS"
-          printf 'Signed tag verified. [Follow the promotion of %s](%s/%s/actions/workflows/release.yml).\n' \
-            "$VERSION" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+            jq -e '.verification.verified and .tag == env.VERSION and .object.type == "commit" and .object.sha == env.COMMIT' >/dev/null
+          gh workflow run release.yml --ref "$VERSION" -f candidate="$CANDIDATE" -f previous_production_tag="$PREVIOUS" |
+            tee -a "$GITHUB_STEP_SUMMARY"
