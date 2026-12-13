@@ -262,6 +262,15 @@ class ResultAnnouncementIntegrationTest {
     calendars.accept(
         scope.pool(), calendar(1, candidate("M1", "Home", null), candidate("M2", "Home", null)));
 
+    CalendarObservation.Match valid = candidate("M3", "Home", null);
+    CalendarObservation.Match missingClub =
+        new CalendarObservation.Match(
+            "UNLINKED",
+            new TeamCandidate(null, "Missing club", null, null),
+            valid.away(),
+            valid.facts(),
+            null);
+
     // When
     ObservationOutcome.Calendar result =
         calendars.accept(
@@ -269,10 +278,24 @@ class ResultAnnouncementIntegrationTest {
             calendar(
                 2,
                 candidate("M1", "Unknown replacement", null),
-                candidate("M2", "Unknown replacement", null)));
+                candidate("M2", "Unknown replacement", null),
+                missingClub,
+                valid));
 
     // Then
-    assertThat(result.rejectedCount()).isEqualTo(2);
+    assertThat(result.acceptedCount()).isEqualTo(1);
+    assertThat(result.rejectedCount()).isEqualTo(3);
+    assertThat(result.outcomes().subList(0, 3))
+        .extracting(outcome -> outcome.reasonType().toString())
+        .containsOnly("urn:blockout:problem:unprocessable-content");
+    assertThat(result.absenceReconciled()).isFalse();
+    assertThat(result.outcomes())
+        .extracting(ObservationOutcome::outcome)
+        .containsExactly(
+            ObservationOutcomeEnum.REJECTED,
+            ObservationOutcomeEnum.REJECTED,
+            ObservationOutcomeEnum.REJECTED,
+            ObservationOutcomeEnum.ACCEPTED);
     JsonMapper json = JsonMapper.builder().build();
     assertThat(
             output
@@ -280,14 +303,17 @@ class ResultAnnouncementIntegrationTest {
                 .lines()
                 .filter(line -> line.contains("sporting_match_acceptance"))
                 .map(json::readTree))
-        .singleElement()
-        .satisfies(
+        .allSatisfy(
             event -> {
-              assertThat(event.path("affected_count").asInt()).isEqualTo(2);
               assertThat(event.path("cycleId").asText()).isEqualTo(scope.cycle().id().toString());
               assertThat(event.path("collection_read_ordinal").asLong()).isEqualTo(2L);
-              assertThat(event.toString()).doesNotContain("Unknown replacement");
-            });
+              assertThat(event.toString())
+                  .doesNotContain("Unknown replacement", "Missing club", "UNLINKED");
+            })
+        .extracting(
+            event -> event.path("reason").asText(), event -> event.path("affected_count").asInt())
+        .containsExactlyInAnyOrder(
+            tuple("unrecognized_participant", 2), tuple("missing_ffvb_club", 1));
   }
 
   @Test

@@ -1,6 +1,7 @@
 package com.blockout.backend.sporting.ingestion;
 
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
+import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException;
 import com.blockout.backend.sporting.application.model.CalendarObservation;
 import com.blockout.backend.sporting.application.model.ObservationOrder;
 import com.blockout.backend.sporting.application.model.ObservationOutcome;
@@ -8,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -53,7 +55,11 @@ public class AcceptCalendar {
       try {
         outcomes.add(ingestion.accept(poolId, observation.context(), order, candidate));
       } catch (RuntimeException failure) {
-        failures.merge(failure.getClass().getSimpleName(), 1, Integer::sum);
+        String reason =
+            failure instanceof UnresolvedSportingIdentityException identity
+                ? identity.reason().name().toLowerCase(Locale.ROOT)
+                : failure.getClass().getSimpleName();
+        failures.merge(reason, 1, Integer::sum);
         outcomes.add(ObservationOutcome.refused(candidate.nativeMatchReference(), false));
       }
     }

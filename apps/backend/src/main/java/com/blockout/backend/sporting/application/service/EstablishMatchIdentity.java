@@ -2,6 +2,7 @@ package com.blockout.backend.sporting.application.service;
 
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException;
+import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException.Reason;
 import com.blockout.backend.sporting.application.model.SportingViews.ClubView;
 import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
 import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
@@ -43,17 +44,16 @@ public class EstablishMatchIdentity {
   public IdentifiedMatch identifyMatch(
       UUID poolId, String reference, TeamCandidate home, TeamCandidate away, MatchView existing) {
     if (home == null || away == null) {
-      throw new UnresolvedSportingIdentityException(
-          "A future place or bye is not an identified encounter");
+      throw new UnresolvedSportingIdentityException(Reason.UNDETERMINED_PARTICIPANT);
     }
     PoolView pool = store.pool(poolId).orElseThrow();
     if (pool.classification() == null) {
-      throw new UnresolvedSportingIdentityException("Pool has no accepted classification");
+      throw new UnresolvedSportingIdentityException(Reason.UNCLASSIFIED_POOL);
     }
     TeamView homeTeam = resolveTeam(pool, home, existing == null ? null : existing.homeTeamId());
     TeamView awayTeam = resolveTeam(pool, away, existing == null ? null : existing.awayTeamId());
     if (homeTeam.id().equals(awayTeam.id())) {
-      throw new UnresolvedSportingIdentityException("An encounter needs two distinct teams");
+      throw new UnresolvedSportingIdentityException(Reason.SAME_TEAM);
     }
     boolean homeNameChanged = store.updateTeamSourceName(homeTeam.id(), home.sourceName());
     boolean awayNameChanged = store.updateTeamSourceName(awayTeam.id(), away.sourceName());
@@ -82,13 +82,12 @@ public class EstablishMatchIdentity {
       PoolView pool, TeamCandidate candidate, String comparisonName, UUID expectedTeam) {
     String clubReference = candidate.clubReference();
     if (clubReference == null || clubReference.isBlank()) {
-      throw new UnresolvedSportingIdentityException("FFVB participant has no attributable club");
+      throw new UnresolvedSportingIdentityException(Reason.MISSING_FFVB_CLUB);
     }
     ClubView club = store.club(CollectionProviderEnum.FFVB, clubReference).orElse(null);
     if (club == null) {
       if (expectedTeam != null) {
-        throw new UnresolvedSportingIdentityException(
-            "Known participant has an unrecognized club reference");
+        throw new UnresolvedSportingIdentityException(Reason.UNRECOGNIZED_FFVB_CLUB);
       }
       club =
           store.createClub(CollectionProviderEnum.FFVB, clubReference, candidate.clubSourceName());
@@ -107,7 +106,7 @@ public class EstablishMatchIdentity {
       PoolView pool, TeamCandidate candidate, String comparisonName, UUID expectedTeam) {
     String nativeReference = candidate.nativeReference();
     if (nativeReference == null || nativeReference.isBlank()) {
-      throw new UnresolvedSportingIdentityException("LNV participant has no native team reference");
+      throw new UnresolvedSportingIdentityException(Reason.MISSING_LNV_TEAM_REFERENCE);
     }
     TeamView knownTeam = store.lnvTeam(pool, nativeReference).orElse(null);
     return retainOrCreateTeam(pool, candidate, comparisonName, expectedTeam, null, knownTeam);
@@ -122,12 +121,10 @@ public class EstablishMatchIdentity {
       UUID clubId,
       TeamView knownTeam) {
     if (expectedTeam != null && (knownTeam == null || !expectedTeam.equals(knownTeam.id()))) {
-      throw new UnresolvedSportingIdentityException(
-          "Known encounter has an unrecognized participant");
+      throw new UnresolvedSportingIdentityException(Reason.UNRECOGNIZED_PARTICIPANT);
     }
     if (knownTeam != null && !knownTeam.classification().equals(pool.classification())) {
-      throw new UnresolvedSportingIdentityException(
-          "Team participation has an incompatible classification");
+      throw new UnresolvedSportingIdentityException(Reason.INCOMPATIBLE_TEAM_CLASSIFICATION);
     }
     return knownTeam == null
         ? store.createTeam(pool, clubId, candidate, comparisonName)
