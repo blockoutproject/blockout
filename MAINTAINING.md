@@ -10,8 +10,8 @@ Repository administrators start or retry delivery. Organization administrators m
 
 ## Release a signed tag
 
-1. Choose `vX.Y.Z` after qualification. Create a signed, annotated tag on the candidate commit with `git tag -s v2.1.0 <commit-sha>` and `git push origin refs/tags/v2.1.0`. Use the maintenance branch's major and minor for a patch.
-2. Run [Promote a signed server release](.github/workflows/release.yml) **on that tag**. Enter the Candidate ID and the **server tag actually running**, including after rollback. Use `initial` only before the first release. Actions checks ancestry and the mobile API against that baseline. It prepares a draft with generated notes and the three tested digests.
+1. Choose `vX.Y.Z` after qualification. Use [Create server release](#create-a-server-release-in-github) when configured. To sign locally, create an annotated tag on the candidate commit with `git tag -s v2.1.0 <commit-sha>` and `git push origin refs/tags/v2.1.0`. Use the maintenance branch's major and minor for a patch.
+2. If you signed locally, run [Promote a signed server release](.github/workflows/release.yml) **on that tag**. Enter the Candidate ID and the **server tag actually running**, including after rollback. Use `initial` only before the first release. Actions checks ancestry and the mobile API against that baseline. It prepares a draft with generated notes and the three tested digests.
 3. Review the draft, compare `release.json` with preproduction and confirm the baseline is still current. Follow the run summary.
 
 | Mode             | Approval sequence                                                                                                                                      |
@@ -50,3 +50,12 @@ A mobile-only release can use its own signed tag on a commit with passing integr
 1. Run [Build mobile release](.github/workflows/mobile-release.yml) on a signed tag for `all`, `ios` or `android`. The tag sets the app version. A mobile-only tag does not change the running server tag. Check each EAS build ID, commit, version and increasing build number. After a partial failure, check EAS, then run the workflow again on the same tag for the missing platform only.
 2. In `apps/mobile`, export `APP_VARIANT`, `EXPO_PROJECT_SLUG` and `EXPO_PROJECT_ID` from `build.production.env` in [eas.json](apps/mobile/eas.json). Export `BLOCKOUT_VERSION` to the tag version without `v`. [Submit](https://docs.expo.dev/eas/cli/#eas-submit) each build with `eas submit --profile internal --platform <ios|android> --id <build-id>`. Test the [signed upgrade](specs/014-v1-v2-transition/plan.md#cutover-and-recovery) with the serving API through TestFlight or Google Play internal testing.
 3. Manually request review and release the tested binaries in the store consoles. Verify downloads in both stores before raising a [platform minimum](specs/013-administration-app-configuration/spec.md#minimum-versions-and-stores).
+
+## Create a server release in GitHub
+
+Run [Create server release](.github/workflows/create-server-release.yml) on the candidate's original `main` or `release/X.Y` branch. Enter the **Candidate ID** (the qualified manifest artifact ID), `vX.Y.Z` and the running server tag or `initial`. Check the candidate commit before approving **release-signing**. The workflow signs that commit and starts [the tagged release](.github/workflows/release.yml). If dispatch fails, first check whether the tagged run started. Retry with the same inputs only if it did not. The workflow reuses an existing signed tag only when GitHub verifies it for that commit.
+
+An organization administrator handles the one-time setup.
+
+- Install a dedicated GitHub App on this repository with **Contents** and **Actions** write access. Allow the App to bypass only the `v*` creation restriction. Keep update and deletion restrictions separate. Set the repository variable `RELEASE_APP_BOT` to the exact `<app-slug>[bot]` login.
+- Restrict `release-signing` to `main` and `release/*` branches, require maintainer approval, disable administrator bypass and allow self-review for a solo maintainer. Store `RELEASE_APP_CLIENT_ID` and `RELEASE_SIGNING_EMAIL` as environment variables and `RELEASE_APP_PRIVATE_KEY` and `RELEASE_SIGNING_KEY` as environment secrets. Use a dedicated, non-interactive ASCII-armored GPG private key. [Register its public key and verified tagger email](https://docs.github.com/en/authentication/managing-commit-signature-verification/associating-an-email-with-your-gpg-key) on the signing account.
