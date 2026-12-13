@@ -8,14 +8,13 @@ export function ActionGroup({
   adaptive = false,
 }: Readonly<PropsWithChildren<{ adaptive?: boolean }>>) {
   const { fontScale } = useWindowDimensions();
+  const horizontal = adaptive && fontScale <= 1;
   return (
-    <View style={[styles.group, adaptive && styles.row]}>
+    <View style={[styles.group, horizontal && styles.row]}>
       {adaptive
         ? Children.map(children, (child) =>
             child == null ? null : (
-              <View style={[styles.column, fontScale > 1 && styles.expanded]}>
-                {child}
-              </View>
+              <View style={horizontal && styles.column}>{child}</View>
             ),
           )
         : children}
@@ -26,6 +25,9 @@ export function ActionGroup({
 const styles = StyleSheet.create({
   group: { gap: tokens.layout.actions.gap },
   row: { flexDirection: "row", flexWrap: "wrap" },
-  column: { flexBasis: tokens.layout.actions.minColumnWidth, flexGrow: 1 },
-  expanded: { flexBasis: "100%" },
+  column: {
+    flexBasis: tokens.layout.actions.minColumnWidth,
+    flexGrow: 1,
+    flexShrink: 1,
+  },
 });

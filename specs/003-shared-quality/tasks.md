@@ -429,7 +429,7 @@ Construction tasks retain their stated component and consumer scope. T204/T205 c
 - [x] T264 [US6] Consolidate solid roles in `apps/mobile/src/shared/theme/tokens.ts` and action rendering in `apps/mobile/src/shared/components/`. Keep sporting contrast and remove button elevation.
 - [x] T265 [P] [US6] Apply shared text and image controls in `apps/mobile/src/shared/components/` and their account, access, onboarding, collection, contribution and sporting consumers.
 - [x] T266 [P] [US6] Align related actions and loading rows under `apps/mobile/src/features/` and use checked choices in `sporting-administration/forms/classification-form.tsx`.
-- [ ] T267 [US6] After T264-T266 run mobile checks and record representative iOS and Android observations per [quickstart](quickstart.md#controls-appearance-and-accessibility).
+- [x] T267 [US6] After T264-T266 run mobile checks and record representative iOS and Android observations per [quickstart](quickstart.md#controls-appearance-and-accessibility). [PR #87](https://github.com/blockoutproject/blockout/pull/87) records the scope and limits. On iPhone SE (iOS 17.0, 375 pt), changing Dynamic Type from Large to Accessibility Extra Large and back in place stacked and restored the collection controls. On Android 10 (320 dp), both actions stacked at 100% and 200%. Login used both appearances. Operator controls were mounted with synthetic inputs, without authenticated writes. This is bounded component evidence only.
 
 **Checkpoint**: US6 is complete only when its independent test has actual evidence. Unavailable owner/runtime/provider inputs leave the affected tasks pending; continue unrelated ready work using the dependencies below.
 
