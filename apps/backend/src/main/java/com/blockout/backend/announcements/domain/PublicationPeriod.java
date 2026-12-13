@@ -1,0 +1,53 @@
+package com.blockout.backend.announcements.domain;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/** A publication includes its first instant and excludes its end. */
+public record PublicationPeriod(Instant startsAt, Instant endsAt) {
+  private static final ZoneId PARIS = ZoneId.of("Europe/Paris");
+
+  public static LocalDate today(Instant now) {
+    return LocalDate.ofInstant(now, PARIS);
+  }
+
+  /** A start today takes effect at acceptance. The last selected Paris day is included in full. */
+  public static PublicationPeriod starting(LocalDate first, LocalDate last, Instant now) {
+    LocalDate today = today(now);
+    if (first == null || last == null || first.isBefore(today) || last.isBefore(first)) {
+      throw new InvalidAnnouncement();
+    }
+    Instant start = first.equals(today) ? now : first.atStartOfDay(PARIS).toInstant();
+    return new PublicationPeriod(start, last.plusDays(1).atStartOfDay(PARIS).toInstant());
+  }
+
+  /** Only an immediate start can replace a live row. Resolve every other overlap first. */
+  public void requireAvailable(
+      Instant now, UUID expectedActiveId, List<? extends Overlap> overlaps) {
+    UUID activeId = null;
+    for (Overlap row : overlaps) {
+      if (!startsAt.equals(now) || row.getStartsAt().isAfter(now) || activeId != null) {
+        throw new ScheduleConflict();
+      }
+      activeId = row.getId();
+    }
+    if (!Objects.equals(activeId, expectedActiveId)) {
+      throw new ReplacementConflict();
+    }
+  }
+
+  /** A row starting before this period ends and ending after this period starts. */
+  public interface Overlap {
+    UUID getId();
+
+    Instant getStartsAt();
+  }
+
+  public static final class ScheduleConflict extends RuntimeException {}
+
+  public static final class ReplacementConflict extends RuntimeException {}
+}

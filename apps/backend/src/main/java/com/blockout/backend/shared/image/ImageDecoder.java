@@ -56,7 +56,12 @@ public final class ImageDecoder {
   }
 
   /** Actual content metadata available to the owning feature before raster allocation. */
-  public record Header(String mediaType, int width, int height) {}
+  public record Header(String mediaType, int width, int height) {
+    /** Allow 64 MiB for 16-bit RGBA and three source rows before allocating the raster. */
+    public boolean withinDecodedBufferBudget() {
+      return width > 0 && height > 0 && (long) width * (height + 3L) <= 64L * 1024 * 1024 / 8;
+    }
+  }
 
   /** Decoded pixels for validation or re-encoding; original bytes remain with the caller. */
   public record DecodedImage(BufferedImage pixels, String mediaType) {}
