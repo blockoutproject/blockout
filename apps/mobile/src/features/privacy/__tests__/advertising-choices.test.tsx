@@ -220,15 +220,21 @@ it("prevents a duplicate opening while the native form is present and enables th
   await mountProfile();
   const user = userEvent.setup();
 
+  const choices = await screen.findByRole("button", {
+    name: "Choix publicitaires",
+  });
+
   // When
-  await user.press(
-    await screen.findByRole("button", { name: "Choix publicitaires" }),
-  );
+  await user.press(choices);
+  await user.press(choices);
 
   // Then
   expect(
-    screen.getByRole("button", { name: "Choix publicitaires" }),
+    screen.getByRole("button", { name: "Choix publicitaires", busy: true }),
   ).toBeDisabled();
+  expect(
+    screen.getByTestId("action-progress", { includeHiddenElements: true }),
+  ).toBeOnTheScreen();
   expect(AdsConsent.showPrivacyOptionsForm).toHaveBeenCalledTimes(1);
 
   // When
@@ -236,7 +242,7 @@ it("prevents a duplicate opening while the native form is present and enables th
 
   // Then
   expect(
-    screen.getByRole("button", { name: "Choix publicitaires" }),
+    screen.getByRole("button", { name: "Choix publicitaires", busy: false }),
   ).toBeEnabled();
   expect(screen).toHavePathname("/profile");
 });

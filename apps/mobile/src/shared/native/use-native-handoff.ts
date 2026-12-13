@@ -8,7 +8,7 @@ import { Linking } from "react-native";
  * A successful handoff proves neither installation nor completion in the destination application.
  */
 export function useNativeHandoff(
-  destination?: string,
+  destination?: string | { open(): Promise<void>; errorMessage?: string },
   isCurrent?: () => boolean,
 ) {
   const feedback = useActionFeedback();
@@ -24,10 +24,18 @@ export function useNativeHandoff(
     feedback.clear();
     setPending(true);
     try {
-      await Linking.openURL(destination);
+      if (typeof destination === "string") {
+        await Linking.openURL(destination);
+      } else {
+        await destination.open();
+      }
     } catch {
       if (isCurrent?.() !== false) {
-        feedback.error();
+        feedback.error(
+          typeof destination === "string"
+            ? undefined
+            : destination.errorMessage,
+        );
       }
     } finally {
       opening.current = false;

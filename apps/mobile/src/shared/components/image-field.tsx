@@ -7,6 +7,7 @@ import { tokens } from "@/shared/theme/tokens";
 import { LoadingIndicator } from "./loading-indicator";
 import { FieldMessage } from "./field-message";
 import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
+import { actionState } from "./action";
 import { controlOpacity } from "./control-styles";
 import { TextAction } from "./text-action";
 
@@ -60,6 +61,14 @@ export function ImageField({
   const unavailable = disabled || selection.pending;
   const adding = selection.pending && selection.pendingReplaceId === undefined;
   const compact = size === "compact";
+  const bodyStyle = [
+    styles.body,
+    compact && styles.compact,
+    {
+      backgroundColor: colors.surface,
+      borderColor: error ? colors.error : colors.border,
+    },
+  ];
 
   return (
     <View
@@ -74,16 +83,7 @@ export function ImageField({
       )}
       {images.map((image) => (
         <View key={image.id} style={styles.field}>
-          <View
-            style={[
-              styles.body,
-              compact && styles.compact,
-              {
-                backgroundColor: colors.surface,
-                borderColor: error ? colors.error : colors.border,
-              },
-            ]}
-          >
+          <View style={bodyStyle}>
             <ImageThumbnail image={image} compact={compact} />
             <TextAction
               label={replaceLabel}
@@ -113,17 +113,11 @@ export function ImageField({
           accessibilityRole="button"
           accessibilityLabel={chooseLabel}
           accessibilityHint={error ?? helper}
-          accessibilityState={{ disabled: unavailable, busy: adding }}
-          disabled={unavailable}
+          {...actionState(unavailable, adding)}
           onPress={() => selection.select()}
           style={({ pressed }) => [
-            styles.body,
-            compact && styles.compact,
-            {
-              backgroundColor: colors.surface,
-              borderColor: error ? colors.error : colors.border,
-              opacity: controlOpacity(unavailable, pressed, adding),
-            },
+            bodyStyle,
+            { opacity: controlOpacity(unavailable, pressed, adding) },
           ]}
         >
           <View

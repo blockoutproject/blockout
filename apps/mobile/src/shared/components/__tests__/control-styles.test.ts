@@ -93,20 +93,25 @@ it.each([
   },
 );
 
-it("preserves authored stops when the primary ink remains readable", () => {
-  // Given
-  const primary = "#9C1A7D";
-  const stops = [primary, "#80166F", "#600E59"];
+it.each([
+  { primary: "#9C1A7D", middle: "#80166F", end: "#600E59" },
+  { primary: "#AA0000", middle: "#008000", end: "#AA0000" },
+])(
+  "preserves authored stops readable with white text over $primary",
+  ({ primary, middle, end }) => {
+    // Given
+    const stops = [primary, middle, end];
 
-  // When
-  const paint = buttonPaint("primary", appearanceColors.dark, primary, stops);
+    // When
+    const paint = buttonPaint("primary", appearanceColors.dark, primary, stops);
 
-  // Then
-  expect(paint).toEqual({
-    foreground: "#FFFFFF",
-    surface: {
-      backgroundColor: primary,
-      backgroundImage: "linear-gradient(120deg, #9C1A7D, #80166F, #600E59)",
-    },
-  });
-});
+    // Then
+    expect(paint).toEqual({
+      foreground: "#FFFFFF",
+      surface: {
+        backgroundColor: primary,
+        backgroundImage: `linear-gradient(120deg, ${primary}, ${middle}, ${end})`,
+      },
+    });
+  },
+);
