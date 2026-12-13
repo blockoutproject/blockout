@@ -1,11 +1,15 @@
-name: Release a signed tag
-run-name: Release ${{ github.ref_name }}
+name: Promote a signed server release
+run-name: Promote ${{ github.ref_name }} from candidate ${{ inputs.candidate }}
 
 on:
   workflow_dispatch:
     inputs:
+      candidate:
+        description: Candidate ID from a successful preproduction deployment
+        type: string
+        required: true
       previous_production_tag:
-        description: Last verified production tag, or initial for a first release
+        description: Server tag currently in production, including after rollback
         type: string
         required: true
 
@@ -24,90 +28,114 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  prepare:
-    uses: ./.github/workflows/release-prepare.yml
+  source:
+    uses: ./.github/workflows/release-source.yml
     permissions:
       actions: read
       contents: read
     with:
-      official_release: true
+      mode: promote
+      candidate: ${{ inputs.candidate }}
       previous_production_tag: ${{ inputs.previous_production_tag }}
-    secrets:
-      GHCR_PUBLISHER_TOKEN: ${{ secrets.GHCR_PUBLISHER_TOKEN }}
 
   draft:
-    name: Prepare the draft and release notes
-    needs: prepare
+    name: Prepare the draft from the tested images
+    needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: write
+    outputs:
+      manifest: ${{ steps.manifest.outputs.manifest }}
+      digest: ${{ steps.manifest.outputs.digest }}
     steps:
-      - name: Download the exact build manifest
+      - name: Download the manifest saved after preproduction
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.prepare.outputs.manifest }}
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.source.outputs.run }}
+          artifact-ids: ${{ inputs.candidate }}
+          path: candidate
 
-      - name: Protect any existing release manifest
-        id: draft
+      - name: Bind the signed version to the unchanged image digests
+        id: manifest
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          PREVIOUS: ${{ inputs.previous_production_tag }}
+        run: |
+          jq -cse '
+            select(length == 1) | .[0] | select(.commit == env.GITHUB_SHA and .tag == null)
+            | .tag = env.GITHUB_REF_NAME | .candidate = env.CANDIDATE | .previous_production_tag = env.PREVIOUS
+          ' candidate/release.json > release.json
+          echo "manifest=$(cat release.json)" >> "$GITHUB_OUTPUT"
+          echo "digest=sha256:$(sha256sum release.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          jq -r '.images[] | "- `\(.)`"' release.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate GitHub notes or resume the same draft
         env:
           GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ inputs.previous_production_tag }}
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+          AUTOMATIC: ${{ needs.source.outputs.automatic }}
         run: |
-          gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
-          if release=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets 2>/dev/null); then
-            if jq -e 'any(.assets[]; .name == "release.json")' <<< "$release" >/dev/null; then
-              gh release download "$GITHUB_REF_NAME" --pattern release.json --dir "$RUNNER_TEMP"
-              cmp release.json "$RUNNER_TEMP/release.json" || { echo "::error::This tag already has a different release manifest."; exit 1; }
-              exit 0
-            fi
-            jq -e '.isDraft' <<< "$release" >/dev/null
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
           fi
-          echo "needed=true" >> "$GITHUB_OUTPUT"
+          tag=$GITHUB_REF_NAME
+          if release=$(gh release view "$tag" --json isDraft,assets 2>/dev/null); then
+            jq -e '.isDraft' <<< "$release" >/dev/null || { echo "::error::Already published."; exit 1; }
+            if ! jq -e 'any(.assets[]; .name == "release.json")' <<< "$release" >/dev/null; then
+              gh release upload "$tag" release.json
+            fi
+          else
+            gh release create "$tag" release.json --draft --verify-tag --generate-notes --notes-start-tag "$PREVIOUS"
+          fi
+          url=$(gh release view "$tag" --json url,assets | jq -er '
+            select(any(.assets[]; .name == "release.json" and .digest == env.DIGEST)) | .url') ||
+            { echo "::error::The draft must contain the exact release manifest."; exit 1; }
+          printf '\nReview [the draft](%s), serving baseline and installed clients.\n\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$AUTOMATIC" == true ]]; then
+            echo 'Approve **production** to deploy via Dokploy. Verify the rollout before approving **release-publication**.'
+          else
+            echo 'Promote manually and verify production before approving **production** to publish.'
+          fi >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Generate GitHub notes and attach the manifest
-        if: steps.draft.outputs.needed == 'true'
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          tag_name: ${{ github.ref_name }}
-          draft: true
-          generate_release_notes: true
-          previous_tag: ${{ inputs.previous_production_tag != 'initial' && inputs.previous_production_tag || '' }}
-          files: release.json
-          fail_on_unmatched_files: true
-          overwrite_files: false
-
-  preproduction:
-    needs: [prepare, draft]
-    uses: ./.github/workflows/release-preproduction.yml
+  production:
+    needs: [source, draft]
+    if: needs.source.outputs.automatic == 'true'
+    uses: ./.github/workflows/deploy.yml
     with:
-      commit: ${{ needs.prepare.outputs.commit }}
-      manifest: ${{ needs.prepare.outputs.manifest }}
+      target: production
+      manifest: ${{ needs.draft.outputs.manifest }}
     secrets:
       DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
 
-  production:
-    name: Confirm production rollout
-    needs: preproduction
-    runs-on: ubuntu-24.04
-    environment: production
-    steps:
-      - name: Record the administrator's confirmation
-        run: echo "Production confirmed for $GITHUB_REF_NAME." >> "$GITHUB_STEP_SUMMARY"
-
   publish:
-    name: Publish the verified release
-    needs: production
+    needs: [source, draft, production]
+    if: >-
+      ${{ !cancelled() && needs.draft.result == 'success' &&
+      ((needs.source.outputs.automatic == 'true' && needs.production.result == 'success') ||
+       (needs.source.outputs.automatic == 'false' && needs.production.result == 'skipped')) }}
+    name: Confirm the rollout and publish the release
+    environment:
+      name: ${{ needs.source.outputs.automatic == 'true' && 'release-publication' || 'production' }}
+      deployment: ${{ needs.source.outputs.automatic == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - name: Publish the GitHub draft
+      - name: Verify the draft manifest and publish
         env:
           GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.draft.outputs.digest }}
         run: |
-          gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
-          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)
-          if [[ "$draft" == true ]]; then
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            gh api "repos/$GH_REPO/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
+          fi
+          release=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets)
+          jq -e 'any(.assets[]; .name == "release.json" and .digest == env.DIGEST)' <<< "$release" >/dev/null
+          if jq -e '.isDraft' <<< "$release" >/dev/null; then
             gh release edit "$GITHUB_REF_NAME" --draft=false
           fi

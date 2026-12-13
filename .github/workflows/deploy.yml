@@ -1,0 +1,134 @@
+name: Deploy verified images
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      manifest:
+        type: string
+        required: true
+    secrets:
+      DOKPLOY_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    environment: ${{ inputs.target }}
+    env:
+      TARGET: ${{ inputs.target }}
+      DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
+      DOKPLOY_ENVIRONMENT_ID: ${{ vars.DOKPLOY_ENVIRONMENT_ID }}
+      BACKEND_URL: ${{ vars.DOKPLOY_BACKEND_URL }}
+      MIGRATIONS_ID: ${{ vars.DOKPLOY_MIGRATIONS_ID }}
+      BACKEND_ID: ${{ vars.DOKPLOY_BACKEND_ID }}
+      COLLECTOR_ID: ${{ vars.DOKPLOY_COLLECTOR_ID }}
+      IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/blockout-app
+    steps:
+      - name: Require a repository administrator on retries
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
+
+      - name: Check out the deployment script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify the release manifest and target
+        id: manifest
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          case "$TARGET/$GITHUB_REF_TYPE" in
+            preproduction/branch|production/tag) ;;
+            *) echo '::error::Unexpected deployment target for this ref.'; exit 1 ;;
+          esac
+          [[ "$DOKPLOY_URL" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ && "$BACKEND_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]] || {
+            echo '::error::Configure HTTPS URLs for Dokploy and the backend.'
+            exit 1
+          }
+          for id in "$DOKPLOY_ENVIRONMENT_ID" "$MIGRATIONS_ID" "$BACKEND_ID" "$COLLECTOR_ID"; do
+            [[ "$id" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo '::error::Check the Dokploy environment and resource IDs.'; exit 1; }
+          done
+          [[ "$MIGRATIONS_ID" != "$BACKEND_ID" && "$MIGRATIONS_ID" != "$COLLECTOR_ID" && "$BACKEND_ID" != "$COLLECTOR_ID" ]] || {
+            echo '::error::Configure three distinct Dokploy resources.'
+            exit 1
+          }
+          printf '%s\n' "$MANIFEST" > release.json
+          jq -se 'length == 1 and .[0].commit == env.GITHUB_SHA and
+            .[0].tag == (if env.TARGET == "production" then env.GITHUB_REF_NAME else null end)' release.json >/dev/null ||
+            { echo '::error::The manifest must match this commit and version.'; exit 1; }
+          for component in migrations backend collector; do
+            suffix=$component
+            if [[ "$component" == migrations ]]; then suffix=backend-migrations; fi
+            image=$(jq -er --arg key "$component" --arg prefix "$IMAGE_PREFIX-$suffix@sha256:" '
+              .images[$key] | select(startswith($prefix) and (ltrimstr($prefix) | test("^[0-9a-f]{64}\\z")))
+            ' release.json) || { echo "::error::Unexpected image or digest for $component."; exit 1; }
+            printf '%s=%s\n' "$component" "$image" >> "$GITHUB_OUTPUT"
+          done
+          printf '### %s at `%s`\n\n' "$TARGET" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run Liquibase
+        env:
+          DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
+          IMAGE: ${{ steps.manifest.outputs.migrations }}
+        run: bash .github/scripts/dokploy.sh migrations "$MIGRATIONS_ID"
+
+      - name: Deploy the backend
+        env:
+          DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
+          IMAGE: ${{ steps.manifest.outputs.backend }}
+        run: bash .github/scripts/dokploy.sh backend "$BACKEND_ID"
+
+      - name: Verify backend HTTPS readiness
+        run: |
+          for attempt in {1..12}; do
+            if curl --silent --fail --max-time 8 "${BACKEND_URL%/}/health" |
+              jq -e '.status == "UP"' >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The $TARGET backend did not become ready."
+          exit 1
+
+      - name: Deploy the collector
+        env:
+          DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
+          IMAGE: ${{ steps.manifest.outputs.collector }}
+        run: bash .github/scripts/dokploy.sh collector "$COLLECTOR_ID"
+
+      - name: Save the deployed candidate
+        if: inputs.target == 'preproduction'
+        id: candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualified-${{ github.run_attempt }}
+          path: release.json
+          if-no-files-found: error
+
+      - name: Review the rollout
+        env:
+          CANDIDATE_ID: ${{ steps.candidate.outputs.artifact-id }}
+          CANDIDATE_URL: ${{ steps.candidate.outputs.artifact-url }}
+        run: |
+          if [[ "$TARGET" == preproduction ]]; then
+            test -n "$CANDIDATE_ID"
+            printf '\n**Candidate ID** [%s](%s)\n' "$CANDIDATE_ID" "$CANDIDATE_URL"
+          fi >> "$GITHUB_STEP_SUMMARY"
+          printf '\n[Verify the rollout](%s/%s/blob/%s/MAINTAINING.md#verify-the-rollout) before proceeding.\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
