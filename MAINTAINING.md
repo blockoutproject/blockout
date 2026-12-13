@@ -12,9 +12,10 @@ Repository administrators start or retry delivery. Organization administrators m
 
 Choose `vX.Y.Z` after qualification. Match the branch's major and minor for a maintenance patch. Supply the Candidate ID and the **server tag actually running**, including after rollback.
 
-Create a signed tag on the candidate commit with `git tag -s v2.1.0 <commit-sha>` and `git push origin refs/tags/v2.1.0`. Run [Promote a signed server release](.github/workflows/release.yml) on that tag.
+- **GitHub** — Run [Create server release](.github/workflows/create-server-release.yml) on the candidate's original branch. Check the commit before approving **release-signing**. Actions signs the tag and starts promotion.
+- **Local signing** — Tag the candidate commit with `git tag -s v2.1.0 <commit-sha>` and `git push origin refs/tags/v2.1.0`. Run [Promote a signed server release](.github/workflows/release.yml) on that tag.
 
-Actions checks ancestry and mobile API compatibility. Review the draft notes, compare `release.json` with the candidate and confirm the baseline is still current.
+Both paths check ancestry and mobile API compatibility. Review the draft notes, compare `release.json` with the candidate and confirm the baseline is still current.
 
 | Mode             | Approval sequence                                                                                                                           |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39,6 +40,7 @@ From current `main`, create a `fix/…` branch, merge the live patch tag with `g
 
 ## Resume a failed server run
 
+- If dispatch fails, check whether promotion started before retrying with the same inputs. Signing accepts an existing tag only when GitHub verifies it for that commit.
 - Reject promotion if checks fail. A timeout can leave Dokploy running. Inspect deployments, migrations and running digests before **Re-run failed jobs**. Deployment retries can repeat migrations and replacement.
 - Resume promotion on its original run. Re-running the same preproduction run supersedes its Candidate ID. Requalify expired artifacts. If a draft needs a different candidate, use a fresh tag. Never move a tag or replace a manifest.
 - Restore previous digests only if compatible with current data, schema and clients. Replacing images leaves data changes intact. For code or migration fixes, use a PR, passing push CI and a new signed tag.
@@ -56,3 +58,8 @@ A mobile-only tag requires passing push CI and `verify` and leaves the server ba
 Require maintainer approval for protected jobs, allow self-review for a solo maintainer and disable administrator bypass. Restrict **preproduction** to `main` and `release/*` branches and **production** and **release-publication** to `v*` tags.
 
 Keep production manual until separate Dokploy resources, scoped environment credentials (`DOKPLOY_TOKEN`), migrations, readiness and recovery are qualified. Only then set the repository variable `DOKPLOY_PRODUCTION_ENABLED` to `true`.
+
+For signing in Actions, restrict **release-signing** to the same branches as preproduction. Use a dedicated identity, with the following one-time setup.
+
+- Install a GitHub App on this repository with **Contents** and **Actions** write access. Allow only the `v*` creation exception. Keep update and deletion restrictions intact. Set the repository variable `RELEASE_APP_BOT` to `<app-slug>[bot]`.
+- In **release-signing**, configure variables `RELEASE_APP_CLIENT_ID` and `RELEASE_SIGNING_EMAIL` and secrets `RELEASE_APP_PRIVATE_KEY` and `RELEASE_SIGNING_KEY`. Use a dedicated non-interactive ASCII-armored GPG key. [Register its public key and verified tagger email](https://docs.github.com/en/authentication/managing-commit-signature-verification/associating-an-email-with-your-gpg-key) on the signing account.
