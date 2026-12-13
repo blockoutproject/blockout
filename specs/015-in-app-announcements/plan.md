@@ -49,11 +49,13 @@ Let an authorized operator prepare one shared draft, schedule several messages a
 ```text
 specs/015-in-app-announcements/
 ├── spec.md
+├── checklists/requirements.md
 ├── plan.md
 ├── research.md
 ├── data-model.md
 ├── quickstart.md
-└── contracts/README.md
+├── contracts/README.md
+└── tasks.md
 ```
 
 ### Source Code (repository root)

@@ -2,15 +2,16 @@
 
 ## Prerequisites and commands
 
-Use the [local setup](../../README.md#local-development) with Node 24, npm 12, Temurin 25 and Docker. Run from the repository root. For a planning-only change run the formatting and diff checks. Once the [contract](contracts/README.md) and consumers exist, regenerate from clean sources and run the complete sequence.
+Use the [local setup](../../README.md#local-development) and run commands from the repository root. For documentation, check formatting and the diff. During implementation, use [focused checks](../../README.md#verification) for the changed boundary. After changing generators or multipart handling, regenerate from clean sources and exercise the existing support client against Spring.
 
 ```sh
-npm ci --no-audit --no-fund
-npm run format:check
-npm run lint:contracts
 npm run generate
-npx nx run backend:test
-npx nx run mobile:test
+BLOCKOUT_SUPPORT_CONSUMERS_TEST=true npx nx run backend:test --skip-nx-cache
+```
+
+For integrated verification, run the repository suite once.
+
+```sh
 npm run verify
 git diff --check
 ```
