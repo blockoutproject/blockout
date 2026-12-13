@@ -259,10 +259,17 @@ class ResultAnnouncementIntegrationTest {
   void groupsRefusals(CapturedOutput output) {
     // Given
     scope = SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes);
-    calendars.accept(
-        scope.pool(), calendar(1, candidate("M1", "Home", null), candidate("M2", "Home", null)));
-
-    CalendarObservation.Match valid = candidate("M3", "Home", null);
+    CalendarObservation.Match original = candidate("M3", "Home", LocalDate.of(2026, 10, 4));
+    ObservationOutcome retained =
+        calendars
+            .accept(
+                scope.pool(),
+                calendar(1, candidate("M1", "Home", null), candidate("M2", "Home", null), original))
+            .outcomes()
+            .getLast();
+    CalendarObservation.Match valid = candidate("M4", "Home", LocalDate.of(2026, 10, 5));
+    CalendarObservation.Match reversed =
+        new CalendarObservation.Match("M3", original.away(), original.home(), valid.facts(), null);
     CalendarObservation.Match missingClub =
         new CalendarObservation.Match(
             "UNLINKED",
@@ -280,18 +287,27 @@ class ResultAnnouncementIntegrationTest {
                 candidate("M1", "Unknown replacement", null),
                 candidate("M2", "Unknown replacement", null),
                 missingClub,
+                reversed,
                 valid));
 
     // Then
     assertThat(result.acceptedCount()).isEqualTo(1);
-    assertThat(result.rejectedCount()).isEqualTo(3);
-    assertThat(result.outcomes().subList(0, 3))
+    assertThat(result.rejectedCount()).isEqualTo(4);
+    assertThat(
+            sql.queryForMap(
+                "SELECT home_team_id, away_team_id, local_date FROM sporting_match WHERE id=?",
+                retained.resourceId()))
+        .containsEntry("home_team_id", retained.homeTeamId())
+        .containsEntry("away_team_id", retained.awayTeamId())
+        .containsEntry("local_date", java.sql.Date.valueOf("2026-10-04"));
+    assertThat(result.outcomes().subList(0, 4))
         .extracting(outcome -> outcome.reasonType().toString())
         .containsOnly("urn:blockout:problem:unprocessable-content");
     assertThat(result.absenceReconciled()).isFalse();
     assertThat(result.outcomes())
         .extracting(ObservationOutcome::outcome)
         .containsExactly(
+            ObservationOutcomeEnum.REJECTED,
             ObservationOutcomeEnum.REJECTED,
             ObservationOutcomeEnum.REJECTED,
             ObservationOutcomeEnum.REJECTED,
@@ -313,7 +329,9 @@ class ResultAnnouncementIntegrationTest {
         .extracting(
             event -> event.path("reason").asText(), event -> event.path("affected_count").asInt())
         .containsExactlyInAnyOrder(
-            tuple("unrecognized_participant", 2), tuple("missing_ffvb_club", 1));
+            tuple("unrecognized_participant", 2),
+            tuple("missing_ffvb_club", 1),
+            tuple("different_known_participant", 1));
   }
 
   @Test

@@ -120,8 +120,13 @@ public class EstablishMatchIdentity {
       UUID expectedTeam,
       UUID clubId,
       TeamView knownTeam) {
-    if (expectedTeam != null && (knownTeam == null || !expectedTeam.equals(knownTeam.id()))) {
-      throw new UnresolvedSportingIdentityException(Reason.UNRECOGNIZED_PARTICIPANT);
+    if (expectedTeam != null) {
+      if (knownTeam == null) {
+        throw new UnresolvedSportingIdentityException(Reason.UNRECOGNIZED_PARTICIPANT);
+      }
+      if (!expectedTeam.equals(knownTeam.id())) {
+        throw new UnresolvedSportingIdentityException(Reason.DIFFERENT_KNOWN_PARTICIPANT);
+      }
     }
     if (knownTeam != null && !knownTeam.classification().equals(pool.classification())) {
       throw new UnresolvedSportingIdentityException(Reason.INCOMPATIBLE_TEAM_CLASSIFICATION);

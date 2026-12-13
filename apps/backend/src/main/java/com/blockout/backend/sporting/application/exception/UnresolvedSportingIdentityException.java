@@ -14,6 +14,7 @@ public class UnresolvedSportingIdentityException extends RuntimeException {
     UNRECOGNIZED_FFVB_CLUB,
     MISSING_LNV_TEAM_REFERENCE,
     UNRECOGNIZED_PARTICIPANT,
+    DIFFERENT_KNOWN_PARTICIPANT,
     INCOMPATIBLE_TEAM_CLASSIFICATION
   }
 
