@@ -182,7 +182,7 @@ F14 owns protected legacy logo continuity. Verified legacy objects remain read-o
 
 ## Hosted packaging and delivery
 
-The [maintainer guide](../../MAINTAINING.md) covers optional branch validation and independent server and mobile delivery from signed tags. [Server releases](../../.github/workflows/release.yml) build the migrator, backend and collector once per candidate. Preproduction deploys those digests in order, checking backend HTTPS readiness before starting the collector. A maintainer manually promotes the same digests to production and verifies the rollout before confirming publication in GitHub. [Mobile candidates](../../.github/workflows/mobile-release.yml) require passing push CI on the tagged commit and can precede server publication.
+[Preproduction](../../.github/workflows/validate-preproduction.yml) builds the migrator, backend and collector before version selection. [Server releases](../../.github/workflows/release.yml) bind the successful deployment's exact digests to a signed tag. The [maintainer guide](../../MAINTAINING.md) covers manual promotion and the conditions for protected Dokploy automation. Each rollout runs migrations before the backend and checks HTTPS readiness before starting the collector. Publication requires rollout verification. [Mobile candidates](../../.github/workflows/mobile-release.yml) require passing push CI on the tagged commit and can precede server publication.
 
 Maintainers keep hosted configuration, release, recovery and backup procedures in the private operations guide. [F14](../014-v1-v2-transition/plan.md#cutover-and-recovery) owns the cutover criteria.
 

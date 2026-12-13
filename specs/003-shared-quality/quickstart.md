@@ -92,7 +92,7 @@ Use the existing S3 test double and synthetic files to verify upload, authorized
 
 ### Hosted preproduction
 
-Maintainers record the deployed revision, readiness and any evidence that requires an authorized environment in the private operations guide.
+Follow the [candidate and rollout checks](../../MAINTAINING.md#validate-a-candidate-in-preproduction). Record the Candidate ID, revision, running digests, readiness and behavior with supported mobile versions in the private operations guide.
 
 ### Preproduction application images
 

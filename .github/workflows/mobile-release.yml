@@ -29,7 +29,7 @@ jobs:
       actions: read
       contents: read
     with:
-      require_tag: true
+      mode: mobile
 
   build:
     name: Build in EAS (${{ inputs.platform }})

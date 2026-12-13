@@ -1,5 +1,5 @@
-name: Validate in preproduction
-run-name: Validate ${{ github.ref_name }} in preproduction
+name: Deploy to preproduction
+run-name: Deploy ${{ github.ref_name }} to preproduction
 
 on:
   workflow_dispatch:
@@ -12,19 +12,89 @@ concurrency:
   queue: max
 
 jobs:
-  prepare:
-    uses: ./.github/workflows/release-prepare.yml
+  source:
+    uses: ./.github/workflows/release-source.yml
     permissions:
       actions: read
       contents: read
-    secrets:
-      GHCR_PUBLISHER_TOKEN: ${{ secrets.GHCR_PUBLISHER_TOKEN }}
+    with:
+      mode: preproduction
+
+  build:
+    name: Build and publish the candidate images
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: ghcr-publication
+      deployment: false
+    outputs:
+      manifest: ${{ steps.manifest.outputs.artifact-id }}
+    env:
+      IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/blockout-app
+      IMAGE_TAG: build-${{ github.run_id }}-${{ github.run_attempt }}
+      REVISION: ${{ needs.source.outputs.commit }}
+    steps:
+      - name: Require a repository administrator on retries
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission | grep -Fxq admin
+
+      - name: Check out the verified commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+
+      - name: Sign in with the GHCR publishing identity
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ vars.GHCR_PUBLISHER_USERNAME }}
+          password: ${{ secrets.GHCR_PUBLISHER_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the backend, collector and migrator together
+        id: bake
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: docker-bake.hcl
+          push: true
+
+      - name: Record the exact revision and image digests
+        env:
+          METADATA: ${{ steps.bake.outputs.metadata }}
+        run: |
+          jq -e --arg prefix "$IMAGE_PREFIX" --arg commit "$REVISION" '
+            def image($target; $suffix):
+              (.[$target]["containerimage.digest"] | select(test("^sha256:[0-9a-f]{64}$"))) as $digest
+              | "\($prefix)-\($suffix)@\($digest)";
+            {tag: "preproduction", commit: $commit, images: {
+              backend: image("backend"; "backend"),
+              collector: image("collector"; "collector"),
+              migrations: image("migrations"; "backend-migrations")
+            }}' <<< "$METADATA" > release.json
+          jq -r '.images | to_entries[] | "- \(.key) `\(.value)`"' release.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save the manifest for deployment
+        id: manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ github.run_attempt }}
+          path: release.json
+          if-no-files-found: error
 
   preproduction:
-    needs: prepare
-    uses: ./.github/workflows/release-preproduction.yml
+    needs: [source, build]
+    uses: ./.github/workflows/deploy.yml
     with:
-      commit: ${{ needs.prepare.outputs.commit }}
-      manifest: ${{ needs.prepare.outputs.manifest }}
+      target: preproduction
+      commit: ${{ needs.source.outputs.commit }}
+      manifest: ${{ needs.build.outputs.manifest }}
     secrets:
       DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
