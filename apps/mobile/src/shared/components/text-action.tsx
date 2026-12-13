@@ -8,22 +8,11 @@ import {
 } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import type { ButtonProps } from "./button";
+import { actionState, type LabeledActionProps } from "./action";
 import { controlOpacity } from "./control-styles";
 import { LoadingIndicator } from "./loading-indicator";
 
-interface TextActionProps extends Pick<
-  ButtonProps,
-  | "label"
-  | "accessibilityLabel"
-  | "accessibilityRole"
-  | "size"
-  | "accessibilityHint"
-  | "onPress"
-  | "loading"
-  | "disabled"
-  | "trailingIcon"
-> {
+interface TextActionProps extends LabeledActionProps {
   tone?: "plain" | "muted" | "destructive";
   underlined?: boolean;
   typography?: "strong" | "body" | "label" | "metadata";
@@ -55,14 +44,12 @@ export function TextAction({
       : tone === "muted"
         ? colors.secondaryText
         : colors.text;
-  const unavailable = disabled || loading;
   return (
     <Pressable
       {...props}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: unavailable, busy: loading }}
-      disabled={unavailable}
+      {...actionState(disabled, loading)}
       style={({ pressed }) => [
         styles.action,
         size === "compact" && styles.compact,

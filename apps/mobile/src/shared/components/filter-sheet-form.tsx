@@ -3,7 +3,6 @@ import { StyleSheet, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
 import { ActionGroup } from "./action-group";
 import { Button } from "./button";
-import { ButtonPairSkeleton } from "./button-skeleton";
 
 /** The filter form keeps the same control spacing and actions while each feature owns its draft. */
 export function FilterSheetForm({
@@ -25,10 +24,6 @@ export function FilterSheetForm({
       </ActionGroup>
     </View>
   );
-}
-
-export function FilterSheetActionsSkeleton() {
-  return <ButtonPairSkeleton />;
 }
 
 const styles = StyleSheet.create({

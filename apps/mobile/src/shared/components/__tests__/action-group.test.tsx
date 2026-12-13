@@ -25,13 +25,18 @@ it("keeps optional commands in order and lets their columns reflow as text grows
   // Given: actual row wrapping at the available parent width belongs to native layout.
   const window = Dimensions.get("window");
   const display = Dimensions.get("screen");
-  try {
-    await act(async () =>
+
+  function setFontScale(fontScale: number) {
+    return act(async () =>
       Dimensions.set({
-        window: { ...window, fontScale: 1 },
-        screen: { ...display, fontScale: 1 },
+        window: { ...window, width: 320, fontScale },
+        screen: { ...display, width: 320, fontScale },
       }),
     );
+  }
+
+  try {
+    await setFontScale(1);
     await render(
       <ActionGroup adaptive>
         <Text>Approuver</Text>
@@ -46,9 +51,7 @@ it("keeps optional commands in order and lets their columns reflow as text grows
       flexDirection: "row",
       flexWrap: "wrap",
     });
-    expect(first.parent?.children).toHaveLength(2);
-    expect(first.parent?.children[0]).toBe(first);
-    expect(first.parent?.children[1]).toBe(second);
+    expect(first.parent?.children).toEqual([first, second]);
     expect(tokens.layout.actions.minColumnWidth).toBeGreaterThan(0);
     expect(first).toHaveStyle({
       flexBasis: tokens.layout.actions.minColumnWidth,
@@ -56,12 +59,7 @@ it("keeps optional commands in order and lets their columns reflow as text grows
     });
 
     // When
-    await act(async () =>
-      Dimensions.set({
-        window: { ...window, width: 320, fontScale: 2 },
-        screen: { ...display, width: 320, fontScale: 2 },
-      }),
-    );
+    await setFontScale(2);
 
     // Then: each command keeps its mounted slot and uses the whole line.
     expect(first.parent).not.toHaveStyle({ flexDirection: "row" });
@@ -71,12 +69,7 @@ it("keeps optional commands in order and lets their columns reflow as text grows
     expect(screen.getByText("Refuser").parent).toBe(second);
 
     // Restore the original scale in place, keeping the compact viewport.
-    await act(async () =>
-      Dimensions.set({
-        window: { ...window, width: 320, fontScale: 1 },
-        screen: { ...display, width: 320, fontScale: 1 },
-      }),
-    );
+    await setFontScale(1);
     expect(first.parent).toHaveStyle({
       flexDirection: "row",
       flexWrap: "wrap",

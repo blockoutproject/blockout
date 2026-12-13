@@ -1,3 +1,4 @@
+import { actionState } from "./action";
 import { controlOpacity } from "./control-styles";
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react-native";
@@ -60,12 +61,7 @@ export function EntryRow({
       accessibilityRole="button"
       accessibilityLabel={label}
       {...props}
-      accessibilityState={{
-        ...props.accessibilityState,
-        disabled: disabled || loading,
-        busy: loading,
-      }}
-      disabled={disabled || loading}
+      {...actionState(disabled, loading, props.accessibilityState)}
       style={(state) => [
         styles.row,
         {

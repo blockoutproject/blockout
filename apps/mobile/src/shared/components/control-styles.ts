@@ -88,6 +88,7 @@ function divisionPaint(
   if (stops.every((stop) => stop.toLowerCase() === color.toLowerCase())) {
     return { foreground, surface };
   }
+  // A per-channel bound can reject a safe gradient, but covers every interpolated shade.
   const boundChannel = foreground === "#000000" ? Math.min : Math.max;
   const channels = stops.map((stop) => convertToRGBA(stop));
   const readable = channels.slice(1).every((next, stopIndex) => {
