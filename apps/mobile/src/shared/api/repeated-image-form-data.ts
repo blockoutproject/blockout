@@ -1,10 +1,11 @@
-import type { CreateSupportRequestBody } from "../../../../.generated/schemas/index.zod";
-
 /**
  * Supplies Orval's supported FormData hook with a typed JSON part and repeated files.
  * Expo Fetch owns multipart encoding and its boundary; this function performs no I/O or validation.
  */
-export function supportFormData(body: CreateSupportRequestBody): FormData {
+export function repeatedImageFormData(body: {
+  metadata: object;
+  images?: Blob[];
+}): FormData {
   const form = new FormData();
   form.append(
     "metadata",

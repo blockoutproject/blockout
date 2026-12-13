@@ -1,0 +1,468 @@
+Current:
+  parameters:
+    - $ref: ../access/parameters.yaml#/MaintenanceBypass
+  get:
+    operationId: getCurrentAnnouncement
+    tags: [Announcements]
+    summary: Read the current announcement
+    description: Available with ordinary access, including guests. An empty result is a successful read.
+    security:
+      - {}
+      - MobileToken: []
+    responses:
+      "200":
+        description: Current content or confirmed absence.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/CurrentAnnouncementResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+PublicImage:
+  parameters:
+    - $ref: ./parameters.yaml#/Announcement
+    - $ref: ./parameters.yaml#/Image
+    - $ref: ../access/parameters.yaml#/MaintenanceBypass
+  get:
+    operationId: getAnnouncementImage
+    tags: [Announcements]
+    summary: Read an image of the current announcement
+    description: Return 404 unless this image belongs to this exact currently active publication.
+    security:
+      - {}
+      - MobileToken: []
+    responses:
+      "200":
+        description: Current announcement image.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+              description: PNG image.
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+              description: JPEG image.
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+Events:
+  parameters:
+    - $ref: ./parameters.yaml#/Announcement
+    - $ref: ../access/parameters.yaml#/MaintenanceBypass
+  post:
+    operationId: recordAnnouncementEvent
+    tags: [Announcements]
+    summary: Report one public opening or link press
+    description: Count only for a publication that has started, including one that has ended. Do not retry automatically.
+    security:
+      - {}
+      - MobileToken: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas.yaml#/AnnouncementEventRequest
+    responses:
+      "204":
+        description: No details or totals, including for an unknown or future publication.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "415":
+        $ref: ../../common/problems.yaml#/responses/UnsupportedMediaType
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+Collection:
+  parameters:
+    - $ref: ../access/parameters.yaml#/MaintenanceBypass
+  get:
+    operationId: getAnnouncementOverview
+    tags: [AnnouncementPublishing]
+    summary: Read the publication schedule
+    description: Return the Paris day, draft presence, live content with totals and upcoming summaries at one instant.
+    responses:
+      "200":
+        description: Current operator overview.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/AnnouncementOverviewResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+  post:
+    operationId: publishAnnouncement
+    tags: [AnnouncementPublishing]
+    summary: Publish today or schedule a new announcement
+    description: Confirm exactly this snapshot. Only an explicit match can replace a live publication today. Check future conflicts before replacement and clear the draft only on success.
+    requestBody:
+      required: true
+      description: One snapshot, at most 26 MiB including multipart overhead.
+      content:
+        multipart/form-data:
+          schema:
+            title: PublishAnnouncementMultipartRequest
+            type: object
+            description: JSON metadata followed by any new images in entry order.
+            additionalProperties: false
+            required: [metadata]
+            properties:
+              metadata:
+                $ref: ./schemas.yaml#/PublishAnnouncementRequest
+              images:
+                type: array
+                description: Repeated PNG or JPEG files, up to 5 MiB each. Omit when all images are retained or absent.
+                maxItems: 5
+                items:
+                  type: string
+                  format: binary
+          encoding:
+            metadata:
+              contentType: application/json
+            images:
+              contentType: image/png, image/jpeg
+    responses:
+      "201":
+        description: New publication with its own identity and zero initial counts.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+          Location:
+            description: Operator address of the new publication.
+            schema:
+              type: string
+              format: uri-reference
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/EditableAnnouncementResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "409":
+        $ref: ./problems.yaml#/responses/PublicationConflict
+      "413":
+        $ref: ../../common/problems.yaml#/responses/ContentTooLarge
+      "415":
+        $ref: ../../common/problems.yaml#/responses/UnsupportedMediaType
+      "422":
+        $ref: ../../common/problems.yaml#/responses/UnprocessableContent
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+Draft:
+  parameters:
+    - $ref: ../access/parameters.yaml#/MaintenanceBypass
+  get:
+    operationId: getAnnouncementDraft
+    tags: [AnnouncementPublishing]
+    summary: Read the shared draft
+    description: An empty slot and a saved incomplete message are distinct.
+    responses:
+      "200":
+        description: Shared draft slot.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/SharedDraftResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+  put:
+    operationId: saveAnnouncementDraft
+    tags: [AnnouncementPublishing]
+    summary: Replace the shared draft
+    description: Save the submitted fields and image order without changing any publication.
+    requestBody:
+      required: true
+      description: One snapshot, at most 26 MiB including multipart overhead.
+      content:
+        multipart/form-data:
+          schema:
+            title: SaveAnnouncementDraftMultipartRequest
+            type: object
+            description: JSON metadata followed by any new images in entry order.
+            additionalProperties: false
+            required: [metadata]
+            properties:
+              metadata:
+                $ref: ./schemas.yaml#/SaveAnnouncementDraftRequest
+              images:
+                type: array
+                description: Repeated PNG or JPEG files, up to 5 MiB each. Omit when all images are retained or absent.
+                maxItems: 5
+                items:
+                  type: string
+                  format: binary
+          encoding:
+            metadata:
+              contentType: application/json
+            images:
+              contentType: image/png, image/jpeg
+    responses:
+      "200":
+        description: Accepted draft.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/AnnouncementDraftResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "413":
+        $ref: ../../common/problems.yaml#/responses/ContentTooLarge
+      "415":
+        $ref: ../../common/problems.yaml#/responses/UnsupportedMediaType
+      "422":
+        $ref: ../../common/problems.yaml#/responses/UnprocessableContent
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+  delete:
+    operationId: discardAnnouncementDraft
+    tags: [AnnouncementPublishing]
+    summary: Discard the shared draft
+    description: Clear the shared slot without changing any publication.
+    responses:
+      "204":
+        description: Empty draft slot.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+Member:
+  parameters:
+    - $ref: ./parameters.yaml#/Announcement
+    - $ref: ../access/parameters.yaml#/MaintenanceBypass
+  get:
+    operationId: getEditableAnnouncement
+    tags: [AnnouncementPublishing]
+    summary: Read a live or scheduled announcement
+    description: Ended and cancelled targets are unavailable.
+    responses:
+      "200":
+        description: Current editable publication.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/EditableAnnouncementResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+  put:
+    operationId: changeAnnouncement
+    tags: [AnnouncementChanges]
+    summary: Correct a live announcement or change a schedule
+    description: Require the expected stage. Preserve the draft, identity, live start and totals. Moving a schedule to today follows the same replacement rules as publishing.
+    requestBody:
+      required: true
+      description: One snapshot, at most 26 MiB including multipart overhead.
+      content:
+        multipart/form-data:
+          schema:
+            title: ChangeAnnouncementMultipartRequest
+            type: object
+            description: JSON metadata followed by any new images in entry order.
+            additionalProperties: false
+            required: [metadata]
+            properties:
+              metadata:
+                $ref: ./schemas.yaml#/ChangeAnnouncementRequest
+              images:
+                type: array
+                description: Repeated PNG or JPEG files, up to 5 MiB each. Omit when all images are retained or absent.
+                maxItems: 5
+                items:
+                  type: string
+                  format: binary
+          encoding:
+            metadata:
+              contentType: application/json
+            images:
+              contentType: image/png, image/jpeg
+    responses:
+      "200":
+        description: Accepted publication.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/EditableAnnouncementResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "409":
+        $ref: ./problems.yaml#/responses/PublicationConflict
+      "413":
+        $ref: ../../common/problems.yaml#/responses/ContentTooLarge
+      "415":
+        $ref: ../../common/problems.yaml#/responses/UnsupportedMediaType
+      "422":
+        $ref: ../../common/problems.yaml#/responses/UnprocessableContent
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+  delete:
+    operationId: removeAnnouncement
+    tags: [AnnouncementChanges]
+    summary: Cancel a schedule or withdraw a live announcement
+    description: Reject a changed stage. Cancellation has no history. Withdrawal ends the publication immediately with its totals intact.
+    parameters:
+      - $ref: ./parameters.yaml#/Stage
+    responses:
+      "204":
+        description: The specified stage has ended.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "409":
+        $ref: ../../common/problems.yaml#/responses/Conflict
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+OperatorImage:
+  parameters:
+    - $ref: ./parameters.yaml#/Image
+    - $ref: ../access/parameters.yaml#/MaintenanceBypass
+  get:
+    operationId: getOperatorAnnouncementImage
+    tags: [AnnouncementPublishing]
+    summary: Read a private announcement image
+    description: Limit access to the shared draft, editable publications and the first image of each ended publication.
+    responses:
+      "200":
+        description: Authorized announcement image.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+              description: PNG image.
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+              description: JPEG image.
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable
+History:
+  parameters:
+    - $ref: ../access/parameters.yaml#/MaintenanceBypass
+  get:
+    operationId: listAnnouncementHistory
+    tags: [AnnouncementHistory]
+    summary: List ended announcements and aggregate results
+    description: Read up to twenty summaries in descending order of actual end and publication ID.
+    parameters:
+      - $ref: ./parameters.yaml#/HistoryCursor
+    responses:
+      "200":
+        description: One private history page.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/AnnouncementHistoryResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "503":
+        $ref: ../access/problems.yaml#/responses/AccessUnavailable

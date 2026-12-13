@@ -1,0 +1,394 @@
+AnnouncementWordingModeEnum:
+  title: AnnouncementWordingModeEnum
+  type: string
+  description: Shared text for the whole message or separate wording for each image.
+  enum: [shared, per-image]
+AnnouncementStageEnum:
+  title: AnnouncementStageEnum
+  type: string
+  description: Editable stage at the observation instant.
+  enum: [scheduled, active]
+AnnouncementEventKindEnum:
+  title: AnnouncementEventKindEnum
+  type: string
+  description: One visible opening or deliberate press, independent of the link handoff result.
+  enum: [automatic-display, voluntary-opening, link-click]
+AnnouncementEventRequest:
+  title: AnnouncementEventRequest
+  type: object
+  description: One aggregate event without reader, device or destination data.
+  additionalProperties: false
+  required: [kind]
+  properties:
+    kind:
+      $ref: "#/AnnouncementEventKindEnum"
+AnnouncementImageRequest:
+  title: AnnouncementImageRequest
+  type: object
+  description: One ordered entry. Without a retained ID, consume the next new multipart image.
+  additionalProperties: false
+  properties:
+    retainedImageId:
+      type: string
+      format: uuid
+      description: Existing image of this draft or edited publication. Use at most once.
+    title:
+      type: string
+      description: Optional individual title.
+    text:
+      type: string
+      description: Required nonblank wording in per-image mode on publication or correction.
+AnnouncementMessageRequest:
+  title: AnnouncementMessageRequest
+  type: object
+  description: Complete replacement. A draft can retain unfinished wording, images and link.
+  additionalProperties: false
+  required: [wordingMode, images]
+  properties:
+    wordingMode:
+      $ref: "#/AnnouncementWordingModeEnum"
+    title:
+      type: string
+      description: Optional shared title.
+    text:
+      type: string
+      description: Nonblank shared text required for publication without images or with shared wording.
+    sponsorName:
+      type: string
+      description: A nonblank name identifies sponsorship of the whole message.
+    url:
+      type: string
+      description: Optional common link. Publication requires an absolute HTTP or HTTPS address with a host.
+    actionLabel:
+      type: string
+      description: Without a link there is no action. A missing or blank label with a link uses “En savoir plus”.
+    images:
+      type: array
+      description: Final order, empty for text alone. Every new file must match exactly one entry.
+      maxItems: 5
+      items:
+        $ref: "#/AnnouncementImageRequest"
+SaveAnnouncementDraftRequest:
+  title: SaveAnnouncementDraftRequest
+  type: object
+  description: Incomplete content and optional Paris dates, independent of the schedule.
+  additionalProperties: false
+  required: [message]
+  properties:
+    message:
+      $ref: "#/AnnouncementMessageRequest"
+    startDate:
+      type: string
+      format: date
+      description: Proposed first day in Paris.
+    endDate:
+      type: string
+      format: date
+      description: Proposed last day in Paris, inclusive.
+PublishAnnouncementRequest:
+  title: PublishAnnouncementRequest
+  type: object
+  description: Confirm the submitted snapshot, including any retained images from the shared draft.
+  additionalProperties: false
+  required: [message, startDate, endDate]
+  properties:
+    message:
+      $ref: "#/AnnouncementMessageRequest"
+    startDate:
+      type: string
+      format: date
+      description: Today in Paris starts immediately. A later day starts at Paris midnight.
+    endDate:
+      type: string
+      format: date
+      description: Last day in Paris, inclusive. Cannot precede the first day.
+    expectedActiveId:
+      type: string
+      format: uuid
+      description: Supply only to confirm replacement of this exact live publication today.
+ChangeAnnouncementRequest:
+  title: ChangeAnnouncementRequest
+  type: object
+  description: Change the exact scheduled or active publication without touching the draft.
+  additionalProperties: false
+  required: [expectedStage, message, endDate]
+  properties:
+    expectedStage:
+      $ref: "#/AnnouncementStageEnum"
+    message:
+      $ref: "#/AnnouncementMessageRequest"
+    startDate:
+      type: string
+      format: date
+      description: Required for a scheduled target. Omit for an active target, whose actual start is preserved.
+    endDate:
+      type: string
+      format: date
+      description: Last day in Paris, inclusive. Cannot precede today or the first day.
+    expectedActiveId:
+      type: string
+      format: uuid
+      description: Only for confirmed replacement when moving a scheduled start to today.
+AnnouncementImageResponse:
+  title: AnnouncementImageResponse
+  type: object
+  description: Ordered media descriptor. The first image's oriented dimensions define the common frame.
+  additionalProperties: true
+  required: [id, url, width, height]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Opaque image reference.
+    url:
+      type: string
+      format: uri-reference
+      description: Backend image address within the current public or operator scope.
+    width:
+      type: integer
+      minimum: 1
+      description: Oriented width in pixels.
+    height:
+      type: integer
+      minimum: 1
+      description: Oriented height in pixels.
+    title:
+      type: string
+      description: Individual title when present.
+    text:
+      type: string
+      description: Individual wording in per-image mode.
+AnnouncementMessageResponse:
+  title: AnnouncementMessageResponse
+  type: object
+  description: Ordered content for reading or editing. Only a draft may have unfinished fields.
+  additionalProperties: true
+  required: [wordingMode, images]
+  properties:
+    wordingMode:
+      $ref: "#/AnnouncementWordingModeEnum"
+    title:
+      type: string
+      description: Shared title when present.
+    text:
+      type: string
+      description: Shared wording in shared mode.
+    sponsorName:
+      type: string
+      description: Named sponsor for every slide, omitted for unsponsored content.
+    url:
+      type: string
+      description: Common external HTTP or HTTPS destination. May be incomplete only in a draft.
+    actionLabel:
+      type: string
+      description: Common link label. The default is “En savoir plus”.
+    images:
+      type: array
+      description: Display order. Empty for text alone.
+      maxItems: 5
+      items:
+        $ref: "#/AnnouncementImageResponse"
+VisibleAnnouncementResponse:
+  title: VisibleAnnouncementResponse
+  type: object
+  description: Public snapshot without administrative fields or results.
+  additionalProperties: true
+  required: [id, endsAt, message]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Public identity preserved across corrections.
+    endsAt:
+      type: string
+      format: date-time
+      description: Exclusive end for presentation.
+    message:
+      $ref: "#/AnnouncementMessageResponse"
+CurrentAnnouncementResponse:
+  title: CurrentAnnouncementResponse
+  type: object
+  description: Omit announcement when there is no current publication.
+  additionalProperties: true
+  properties:
+    announcement:
+      $ref: "#/VisibleAnnouncementResponse"
+AnnouncementDraftResponse:
+  title: AnnouncementDraftResponse
+  type: object
+  description: Stored editor content with independent optional Paris dates.
+  additionalProperties: true
+  required: [message]
+  properties:
+    message:
+      $ref: "#/AnnouncementMessageResponse"
+    startDate:
+      type: string
+      format: date
+      description: Proposed first day.
+    endDate:
+      type: string
+      format: date
+      description: Proposed last day, inclusive.
+SharedDraftResponse:
+  title: SharedDraftResponse
+  type: object
+  description: Omit draft for an empty slot. An incomplete saved draft is present.
+  additionalProperties: true
+  properties:
+    draft:
+      $ref: "#/AnnouncementDraftResponse"
+AnnouncementTotalsResponse:
+  title: AnnouncementTotalsResponse
+  type: object
+  description: Aggregate counts for one publication, preserved across corrections.
+  additionalProperties: true
+  required: [automaticDisplays, voluntaryOpenings, linkClicks]
+  properties:
+    automaticDisplays:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Visible automatic openings.
+    voluntaryOpenings:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Visible voluntary openings.
+    linkClicks:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Deliberate link presses, including failed handoffs.
+EditableAnnouncementResponse:
+  title: EditableAnnouncementResponse
+  type: object
+  description: Authorized snapshot of a scheduled or active publication.
+  additionalProperties: true
+  required: [id, stage, startsAt, endsAt, message]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Publication identity.
+    stage:
+      $ref: "#/AnnouncementStageEnum"
+    startsAt:
+      type: string
+      format: date-time
+      description: Scheduled or actual start.
+    endsAt:
+      type: string
+      format: date-time
+      description: Exclusive end.
+    message:
+      $ref: "#/AnnouncementMessageResponse"
+ActiveAnnouncementResponse:
+  title: ActiveAnnouncementResponse
+  type: object
+  description: Live publication and its private results in the operator overview.
+  additionalProperties: true
+  required: [id, startsAt, endsAt, message, totals]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Identity to confirm when replacing this publication.
+    startsAt:
+      type: string
+      format: date-time
+      description: Actual start, preserved across corrections.
+    endsAt:
+      type: string
+      format: date-time
+      description: Exclusive end.
+    message:
+      $ref: "#/AnnouncementMessageResponse"
+    totals:
+      $ref: "#/AnnouncementTotalsResponse"
+ScheduledAnnouncementResponse:
+  title: ScheduledAnnouncementResponse
+  type: object
+  description: Future publication summary.
+  additionalProperties: true
+  required: [id, label, startsAt, endsAt]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Scheduled publication identity.
+    label:
+      type: string
+      description: First title or opening words.
+    startsAt:
+      type: string
+      format: date-time
+      description: Scheduled start.
+    endsAt:
+      type: string
+      format: date-time
+      description: Exclusive end.
+AnnouncementOverviewResponse:
+  title: AnnouncementOverviewResponse
+  type: object
+  description: One schedule snapshot. Omit active if nothing is live, otherwise include its totals.
+  additionalProperties: true
+  required: [today, hasDraft, scheduled]
+  properties:
+    today:
+      type: string
+      format: date
+      description: Current calendar day in Europe/Paris.
+    hasDraft:
+      type: boolean
+      description: Whether the shared slot contains a saved draft.
+    active:
+      $ref: "#/ActiveAnnouncementResponse"
+    scheduled:
+      type: array
+      description: Future publications in ascending start order.
+      items:
+        $ref: "#/ScheduledAnnouncementResponse"
+EndedAnnouncementResponse:
+  title: EndedAnnouncementResponse
+  type: object
+  description: Ended publication with final content label and actual period.
+  additionalProperties: true
+  required: [id, label, startsAt, endsAt, totals]
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: Public identity of the ended publication.
+    label:
+      type: string
+      description: First title or opening words from the final content.
+    cover:
+      $ref: "#/AnnouncementImageResponse"
+    startsAt:
+      type: string
+      format: date-time
+      description: Actual start.
+    endsAt:
+      type: string
+      format: date-time
+      description: Actual exclusive end, accounting for withdrawal or replacement.
+    totals:
+      $ref: "#/AnnouncementTotalsResponse"
+AnnouncementHistoryResponse:
+  title: AnnouncementHistoryResponse
+  type: object
+  description: Past publications by actual end then UUID, both descending. Cancelled schedules are excluded.
+  additionalProperties: true
+  required: [items]
+  properties:
+    items:
+      type: array
+      maxItems: 20
+      description: Ended publications in this page.
+      items:
+        $ref: "#/EndedAnnouncementResponse"
+    nextCursor:
+      type: string
+      minLength: 1
+      description: Opaque continuation omitted on the last page.

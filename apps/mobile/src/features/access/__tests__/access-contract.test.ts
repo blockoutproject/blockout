@@ -110,10 +110,14 @@ it.each<[string, unknown]>([
   }
 });
 
-it.each<[string, { manageMaintenance?: boolean }]>([
+it.each<
+  [string, { manageMaintenance?: boolean; manageAnnouncements?: boolean }]
+>([
   ["absent", {}],
   ["false", { manageMaintenance: false }],
   ["true", { manageMaintenance: true }],
+  ["disabled announcement management", { manageAnnouncements: false }],
+  ["announcement management only", { manageAnnouncements: true }],
 ])(
   "preserves %s capabilities without inferring other rights",
   async (_scenario, permissions) => {
@@ -137,6 +141,9 @@ it.each<[string, { manageMaintenance?: boolean }]>([
       permissions.manageMaintenance,
     );
     expect(result.permissions.bypassMaintenance).toBeUndefined();
+    expect(result.permissions.manageAnnouncements).toBe(
+      permissions.manageAnnouncements,
+    );
   },
 );
 
@@ -146,6 +153,8 @@ it.each([
   ["null capability", { manageMaintenance: null }],
   ["string capability", { manageMaintenance: "true" }],
   ["numeric capability", { manageMaintenance: 1 }],
+  ["null announcement capability", { manageAnnouncements: null }],
+  ["string announcement capability", { manageAnnouncements: "true" }],
 ])("rejects %s instead of granting access", async (_scenario, permissions) => {
   // Given
   mockFetch.mockResolvedValue(

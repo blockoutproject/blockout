@@ -1,5 +1,12 @@
 import { defineConfig } from "orval";
 
+const repeatedImages = {
+  formData: {
+    path: "src/shared/api/repeated-image-form-data.ts",
+    name: "repeatedImageFormData",
+  },
+};
+
 /** Generates all active mobile consumers from the same bundled contract as the server. */
 export default defineConfig({
   mobile: {
@@ -42,11 +49,13 @@ export default defineConfig({
               name: "imageFormData",
             },
           },
-          createSupportRequest: {
-            formData: {
-              path: "src/features/support/api/support-form-data.ts",
-              name: "supportFormData",
-            },
+          createSupportRequest: repeatedImages,
+          saveAnnouncementDraft: repeatedImages,
+          publishAnnouncement: repeatedImages,
+          changeAnnouncement: repeatedImages,
+          getAnnouncementImage: { requestOptions: { responseType: "blob" } },
+          getOperatorAnnouncementImage: {
+            requestOptions: { responseType: "blob" },
           },
           getClubLogo: { requestOptions: { responseType: "blob" } },
           getTeamLogo: { requestOptions: { responseType: "blob" } },

@@ -172,3 +172,4 @@ SupportTargetTypeEnum:
     - pool
     - match
     - division
+    - announcement

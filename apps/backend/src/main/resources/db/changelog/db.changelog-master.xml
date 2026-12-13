@@ -11,4 +11,5 @@
   <include file="contributions.xml" relativeToChangelogFile="true"/>
   <include file="following.xml" relativeToChangelogFile="true"/>
   <include file="notifications.xml" relativeToChangelogFile="true"/>
+  <include file="announcements.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>
