@@ -9,11 +9,16 @@ const nestedCardShadowGeometry = "0px 2px 6px";
 /** Sporting owners supply both approved appearances; the theme never derives division colors. */
 export interface ContextColors {
   primary: string;
-  actionStart: string;
-  actionEnd: string;
   onAction: string;
-  shadow: string;
 }
+
+/** These action and count badge pairs keep the same contrast in both appearances. */
+const actionColors = {
+  dangerAction: "#B42340",
+  onDangerAction: reference.white,
+  successAction: "#287E63",
+  onSuccessAction: reference.white,
+};
 
 /** Semantic color roles retain identical keys in light and dark modes. */
 export const appearanceColors = {
@@ -25,7 +30,6 @@ export const appearanceColors = {
     canvasHighlightEnd: 0.05,
     canvasTintEnd: 0.05,
     surface: reference.white,
-    actionSurfaceEnd: reference.white,
     subtle: "#2021240F",
     // Soft grouped surface approved through the native moderation review; its designated-library projection is tracked by F08.
     insetSurface: "#20212408",
@@ -51,7 +55,7 @@ export const appearanceColors = {
     onDarkAccent: reference.white,
     onLightAccent: "#000000",
     raised: "#FFFFFFF7",
-    // The follow action pairs inverse surfaces with their matching text role.
+    // Neutral primary and inverse actions share this contrast pair.
     inverse: reference.neutral900,
     onInverse: "#F7F7F8",
     contextBorderAlpha: "4D",
@@ -68,17 +72,10 @@ export const appearanceColors = {
     secondaryText: "#62646A",
     icon: "#1C1C1E",
     error: "#B42340",
-    // UI Library action/danger and text/on-strong-color own count badge contrast in both appearances.
-    dangerAction: "#B42340",
-    dangerActionEnd: "#941D34",
-    onDangerAction: reference.white,
+    ...actionColors,
     focus: "#555555",
     overlayScrim: "#1010127A",
     onScrim: reference.white,
-    // Shared success roles include the maintenance control.
-    successAction: "#287E63",
-    successActionEnd: "#1F624D",
-    onSuccessAction: reference.white,
     successSubtle: "#287E6314",
     onSuccessSubtle: "#287E63",
     warning: "#F4C66A",
@@ -103,7 +100,6 @@ export const appearanceColors = {
     canvasHighlightEnd: 0.075,
     canvasTintEnd: 0.08,
     surface: "#19191A",
-    actionSurfaceEnd: "#353538",
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
     mediaPlaceholder: "#2B2B2D",
@@ -140,16 +136,11 @@ export const appearanceColors = {
     secondaryText: "#B8B8BC",
     icon: "#F7F7F8",
     error: "#FFB3C3",
-    dangerAction: "#B42340",
-    dangerActionEnd: "#941D34",
-    onDangerAction: reference.white,
+    ...actionColors,
     focus: "#F7F7F8",
     overlayScrim: "#1010127A",
     onScrim: reference.white,
     // The action remains the same green; subtle feedback follows the dark semantic mode.
-    successAction: "#287E63",
-    successActionEnd: "#1F624D",
-    onSuccessAction: reference.white,
     successSubtle: "#76BCA614",
     onSuccessSubtle: "#76BCA6",
     warning: "#F4C66A",
@@ -168,17 +159,11 @@ export const appearanceColors = {
 export const neutralContext: { light: ContextColors; dark: ContextColors } = {
   light: {
     primary: reference.neutral900,
-    actionStart: reference.neutral900,
-    actionEnd: "#383837",
     onAction: reference.white,
-    shadow: "#00000014",
   },
   dark: {
     primary: "#F1F1F2",
-    actionStart: appearanceColors.dark.inverse,
-    actionEnd: appearanceColors.dark.inverse,
     onAction: reference.neutral900,
-    shadow: "#00000038",
   },
 };
 
@@ -247,7 +232,7 @@ export const tokens = {
     width: { compact: 320 },
     content: { start: spacing.sm, end: spacing.lg },
     form: { gap: spacing.lg, labelGap: spacing.tight },
-    actions: { gap: spacing.sm },
+    actions: { gap: spacing.sm, minColumnWidth: 128 },
     list: { gap: spacing.md },
     section: { gap: spacing["2xl"] },
     surface: { inset: spacing.lg },
@@ -307,7 +292,7 @@ export const tokens = {
       },
     },
   },
-  elevation: { offsetX: 0, offsetY: 4, blur: 10, cardShadowBlurRadius },
+  elevation: { cardShadowBlurRadius },
   motion: {
     compact: { duration: 220, easing: [0.2, 0.7, 0.2, 1] as const },
     // Stagger the first visible content units.

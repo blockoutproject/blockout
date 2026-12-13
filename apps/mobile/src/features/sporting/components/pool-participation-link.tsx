@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import type { PoolSummaryResponse } from "../../../../.generated/schemas/index.zod";
+import { compactTarget } from "@/shared/components/control-styles";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { SportingLink } from "../link";
@@ -28,7 +29,7 @@ export function PoolParticipationLink({
       id={pool.pool.id}
       label={label}
       active={active}
-      style={styles.target}
+      style={compactTarget}
     >
       <View style={[styles.entry, { backgroundColor: colors.subtle }]}>
         {division ? (
@@ -59,7 +60,6 @@ export function PoolParticipationLink({
 }
 
 const styles = StyleSheet.create({
-  target: { minHeight: tokens.touch.minimum, justifyContent: "center" },
   label: { ...tokens.typography.metadata, flex: 1, minWidth: 0 },
   entry: {
     minHeight: tokens.size.control.compact,

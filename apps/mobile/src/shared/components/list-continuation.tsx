@@ -1,13 +1,7 @@
-import { controlOpacity, subtleActionSurface } from "./control-styles";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
+import { TextAction } from "./text-action";
 
 /** Feature owners retain the cursor, data, request guards and retry; this footer only presents their state. */
 export interface ListContinuationProps {
@@ -71,31 +65,16 @@ export function ListContinuation({
       >
         Une erreur est survenue.
       </Text>
-      <Pressable
-        accessibilityRole="button"
+      <TextAction
+        label="Réessayer"
+        underlined
+        typography="metadata"
+        numberOfLines={1}
         accessibilityLiveRegion="polite"
-        accessibilityState={{ disabled: !!disabled }}
         disabled={disabled}
         onPress={onRetry}
-        style={({ pressed }) => [
-          styles.retry,
-          subtleActionSurface(colors),
-          {
-            opacity: controlOpacity(disabled, pressed),
-          },
-        ]}
-      >
-        <Text
-          numberOfLines={1}
-          style={[
-            tokens.typography.metadata,
-            styles.action,
-            { color: colors.text },
-          ]}
-        >
-          Réessayer
-        </Text>
-      </Pressable>
+        style={styles.retry}
+      />
     </View>
   );
 }
@@ -112,9 +91,5 @@ const styles = StyleSheet.create({
   retry: {
     flexShrink: 0,
     minHeight: tokens.size.control.compact,
-    minWidth: tokens.touch.minimum,
-    borderRadius: tokens.radius.full,
-    justifyContent: "center",
   },
-  action: { textDecorationLine: "underline" },
 });

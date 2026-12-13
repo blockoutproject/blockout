@@ -1,6 +1,7 @@
 import { Controller, type UseFormReturn } from "react-hook-form";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { Surface } from "@/shared/components/surface";
+import { TextAction } from "@/shared/components/text-action";
 import { TextField, type TextFieldProps } from "@/shared/components/text-field";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -94,10 +95,12 @@ export function ClubContactFields({
                     editable={!disabled}
                   />
                   {(!fromSource || !original) && (
-                    <Pressable
-                      accessibilityRole="button"
+                    <TextAction
+                      label={action}
+                      size="compact"
+                      typography="metadata"
+                      underlined
                       accessibilityLabel={`${action} pour ${input.label}`}
-                      accessibilityState={{ disabled }}
                       disabled={disabled}
                       onPress={() => {
                         if (fromSource) {
@@ -109,17 +112,7 @@ export function ClubContactFields({
                         }
                       }}
                       style={styles.action}
-                    >
-                      <Text
-                        style={[
-                          tokens.typography.metadata,
-                          styles.link,
-                          { color: colors.text },
-                        ]}
-                      >
-                        {action}
-                      </Text>
-                    </Pressable>
+                    />
                   )}
                 </View>
               );
@@ -134,10 +127,5 @@ export function ClubContactFields({
 const styles = StyleSheet.create({
   fields: { gap: tokens.layout.form.gap },
   field: { gap: tokens.spacing.xs },
-  action: {
-    alignSelf: "flex-start",
-    justifyContent: "center",
-    minHeight: tokens.touch.minimum,
-  },
-  link: { textDecorationLine: "underline" },
+  action: { alignSelf: "flex-start" },
 });

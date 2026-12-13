@@ -21,6 +21,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import type { ApplicationVersionsResponse } from "../../../../.generated/schemas/index.zod";
+import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { TextField } from "@/shared/components/text-field";
 import { Surface } from "@/shared/components/surface";
@@ -271,36 +272,32 @@ export function ApplicationVersionsForm({
               Modifications non enregistrées
             </Text>
           )}
-          <View style={styles.actions}>
-            <View style={[styles.action, largeText && styles.expandedCard]}>
-              <Button
-                fullWidth
-                variant="secondary"
-                label="Aperçu"
-                onPress={() => {
-                  actionFeedback.clear();
-                  setPreview(true);
-                }}
-                disabled={busy}
-              />
-            </View>
-            <View style={[styles.action, largeText && styles.expandedCard]}>
-              <Button
-                fullWidth
-                label="Enregistrer"
-                disabled={!canSave}
-                loading={editing.content.isPending}
-                onPress={() =>
-                  void handleSubmit(submit, (errors) =>
-                    setExpanded({
-                      ios: !!errors.ios || expanded.ios,
-                      android: !!errors.android || expanded.android,
-                    }),
-                  )()
-                }
-              />
-            </View>
-          </View>
+          <ActionGroup adaptive>
+            <Button
+              fullWidth
+              variant="secondary"
+              label="Aperçu"
+              onPress={() => {
+                actionFeedback.clear();
+                setPreview(true);
+              }}
+              disabled={busy}
+            />
+            <Button
+              fullWidth
+              label="Enregistrer"
+              disabled={!canSave}
+              loading={editing.content.isPending}
+              onPress={() =>
+                void handleSubmit(submit, (errors) =>
+                  setExpanded({
+                    ios: !!errors.ios || expanded.ios,
+                    android: !!errors.android || expanded.android,
+                  }),
+                )()
+              }
+            />
+          </ActionGroup>
         </View>
       </Surface>
       <Modal
@@ -340,12 +337,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.spacing.lg,
     paddingBottom: tokens.spacing.lg,
   },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: tokens.layout.actions.gap,
-  },
-  action: { flexBasis: 128, flexGrow: 1 },
   disclosure: {
     padding: tokens.spacing.lg,
     flexDirection: "row",
@@ -381,6 +372,4 @@ export const applicationVersionsLayout = {
   platformCard: styles.platformCard,
   expandedCard: styles.expandedCard,
   disclosure: styles.disclosure,
-  actions: styles.actions,
-  action: styles.action,
 };

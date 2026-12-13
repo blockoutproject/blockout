@@ -1,8 +1,9 @@
 import { Inbox, RotateCcw, TriangleAlert } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
+import { ActionGroup } from "./action-group";
 import { Button } from "./button";
 import { CardIcon } from "./card-icon";
 import { ERROR_CARD_TITLE, TECHNICAL_ERROR_HELP } from "./error-copy";
@@ -53,7 +54,6 @@ export function ErrorState({
             label="Réessayer"
             trailingIcon={RotateCcw}
             fullWidth
-            elevated={false}
             onPress={onRetry}
             loading={retrying}
           />
@@ -83,7 +83,7 @@ function StateCard({
           <CardIcon icon={Inbox} />
         )
       }
-      actions={children && <View style={styles.actions}>{children}</View>}
+      actions={children && <ActionGroup>{children}</ActionGroup>}
       style={[
         styles.card,
         kind === "empty" &&
@@ -114,5 +114,4 @@ const styles = StyleSheet.create({
   },
   title: tokens.typography.heading,
   description: tokens.typography.body,
-  actions: { gap: tokens.layout.actions.gap },
 });

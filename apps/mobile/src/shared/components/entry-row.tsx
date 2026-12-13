@@ -69,7 +69,7 @@ export function EntryRow({
       style={(state) => [
         styles.row,
         {
-          opacity: controlOpacity(disabled, state.pressed),
+          opacity: controlOpacity(disabled, state.pressed, loading),
         },
         typeof style === "function" ? style(state) : style,
       ]}

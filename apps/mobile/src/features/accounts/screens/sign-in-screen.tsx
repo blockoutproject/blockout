@@ -12,6 +12,7 @@ import {
   compactAccessBandHeight,
 } from "@/shared/components/access-club-band";
 import { useActionFeedback } from "@/shared/components/action-feedback";
+import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { Surface } from "@/shared/components/surface";
 
@@ -66,7 +67,8 @@ function SignInJourney({
   const feedback = useActionFeedback();
   const guest = useGuestNavigation();
   const onLayout = useNativeSplashLayout();
-  const busy = Boolean(session.operation) || session.status === "restoring";
+  const commandsDisabled =
+    Boolean(session.operation) || session.status === "restoring";
   const initialConnection = connection.variables?.invitation === undefined;
   const failure =
     (initialConnection ? connection.error : null) ?? session.error;
@@ -109,7 +111,7 @@ function SignInJourney({
 
   /** The command owner survives Auth0's subject remount; a successful process resumes its original destination. */
   async function signIn() {
-    if (busy) {
+    if (commandsDisabled) {
       return;
     }
     feedback.clear();
@@ -141,22 +143,25 @@ function SignInJourney({
           <Surface
             style={[styles.actions, { boxShadow: colors.capsuleShadow }]}
           >
-            <Button
-              label="Se connecter"
-              onPress={() => void signIn()}
-              loading={busy}
-              trailingIcon={ArrowUpRight}
-              contentAlignment="space-between"
-              fullWidth
-            />
-            <Button
-              label="Continuer en tant qu’invité"
-              variant="secondary"
-              onPress={() => void guest.continueAsGuest()}
-              disabled={busy}
-              loading={guest.pending}
-              fullWidth
-            />
+            <ActionGroup>
+              <Button
+                label="Se connecter"
+                onPress={() => void signIn()}
+                disabled={commandsDisabled}
+                loading={initialConnection && connection.isPending}
+                trailingIcon={ArrowUpRight}
+                contentAlignment="space-between"
+                fullWidth
+              />
+              <Button
+                label="Continuer en tant qu’invité"
+                variant="secondary"
+                onPress={() => void guest.continueAsGuest()}
+                disabled={commandsDisabled}
+                loading={guest.pending}
+                fullWidth
+              />
+            </ActionGroup>
           </Surface>
         </View>
         <View style={styles.links}>
@@ -180,7 +185,6 @@ const styles = StyleSheet.create({
     width: "76%",
     maxWidth: 360,
     padding: tokens.spacing.md,
-    gap: tokens.spacing.sm,
   },
   links: { paddingHorizontal: tokens.spacing.lg },
 });

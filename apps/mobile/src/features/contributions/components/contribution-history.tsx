@@ -6,6 +6,7 @@ import type {
   ModeratedStreamContributionResponse,
   StreamModerationActionEnum,
 } from "../../../../.generated/schemas/index.zod";
+import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { EntryRow } from "@/shared/components/entry-row";
 import { LoadingIndicator } from "@/shared/components/loading-indicator";
@@ -120,43 +121,37 @@ export function ContributionHistory({
                 (version.canApprove ||
                   version.canReject ||
                   version.canReactivate) && (
-                  <View style={styles.actions}>
+                  <ActionGroup adaptive>
                     {version.canApprove && (
-                      <View style={styles.action}>
-                        <Button
-                          label="Approuver"
-                          fullWidth
-                          disabled={busy}
-                          loading={pendingAction === "approve"}
-                          onPress={() => onAction(version, "approve")}
-                        />
-                      </View>
+                      <Button
+                        label="Approuver"
+                        fullWidth
+                        disabled={busy}
+                        loading={pendingAction === "approve"}
+                        onPress={() => onAction(version, "approve")}
+                      />
                     )}
                     {version.canReject && (
-                      <View style={styles.action}>
-                        <Button
-                          label="Refuser"
-                          fullWidth
-                          variant="secondary"
-                          disabled={busy}
-                          loading={pendingAction === "reject"}
-                          onPress={() => onAction(version, "reject")}
-                        />
-                      </View>
+                      <Button
+                        label="Refuser"
+                        fullWidth
+                        variant="secondary"
+                        disabled={busy}
+                        loading={pendingAction === "reject"}
+                        onPress={() => onAction(version, "reject")}
+                      />
                     )}
                     {version.canReactivate && (
-                      <View style={styles.action}>
-                        <Button
-                          label="Réactiver"
-                          fullWidth
-                          variant="secondary"
-                          disabled={busy}
-                          loading={pendingAction === "reactivate"}
-                          onPress={() => onAction(version, "reactivate")}
-                        />
-                      </View>
+                      <Button
+                        label="Réactiver"
+                        fullWidth
+                        variant="secondary"
+                        disabled={busy}
+                        loading={pendingAction === "reactivate"}
+                        onPress={() => onAction(version, "reactivate")}
+                      />
                     )}
-                  </View>
+                  </ActionGroup>
                 )}
             </View>
           )}
@@ -218,8 +213,6 @@ const styles = StyleSheet.create({
     minHeight: tokens.touch.minimum,
   },
   addressText: { flex: 1 },
-  actions: { flexDirection: "row", gap: tokens.layout.actions.gap },
-  action: { flex: 1 },
   decisions: { gap: tokens.spacing.xs },
   reports: {
     borderRadius: tokens.radius.control,

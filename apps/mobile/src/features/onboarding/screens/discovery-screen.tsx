@@ -5,11 +5,8 @@ import {
 } from "@/shared/components/access-frame";
 import { Button } from "@/shared/components/button";
 import { CardIcon } from "@/shared/components/card-icon";
-import {
-  controlOpacity,
-  subtleActionSurface,
-} from "@/shared/components/control-styles";
 import { IconButton } from "@/shared/components/icon-button";
+import { TextAction } from "@/shared/components/text-action";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import {
@@ -34,7 +31,6 @@ import {
 import {
   AccessibilityInfo,
   BackHandler,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -270,20 +266,12 @@ export function DiscoveryScreen() {
     <AccessFrame
       headerAction={
         step !== finalStep && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Passer"
+          <TextAction
+            label="Passer"
+            size="compact"
             onPress={discovery.finish}
-            style={({ pressed }) => [
-              styles.skip,
-              subtleActionSurface(colors),
-              { opacity: controlOpacity(false, pressed) },
-            ]}
-          >
-            <Text style={[tokens.typography.strong, { color: colors.text }]}>
-              Passer
-            </Text>
-          </Pressable>
+            style={styles.skip}
+          />
         )
       }
       footer={
@@ -354,7 +342,6 @@ export function DiscoveryScreen() {
               index === finalStep && (
                 <Button
                   fullWidth
-                  elevated={false}
                   label="Commencer"
                   trailingIcon={ArrowRight}
                   onPress={discovery.finish}
@@ -375,9 +362,6 @@ const styles = StyleSheet.create({
     padding: tokens.spacing.compact,
   },
   skip: {
-    minHeight: tokens.touch.minimum,
-    borderRadius: tokens.radius.full,
-    justifyContent: "center",
     paddingHorizontal: tokens.spacing.md,
   },
   viewport: { flex: 1, overflow: "hidden" },

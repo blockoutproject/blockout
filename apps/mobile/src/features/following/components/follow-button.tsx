@@ -6,7 +6,6 @@ import { StyleSheet, View } from "react-native";
 import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { Button } from "@/shared/components/button";
-import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import type { FollowStateRead } from "../api/use-follow-state-query";
 import { useFollowMutation } from "../api/follow-mutations";
@@ -64,7 +63,6 @@ function FollowAction({
   const action = useFollowMutation(target, read);
   const openSignInInvitation = useOpenSignInInvitation();
   const feedback = useActionFeedback();
-  const { colors } = useTheme();
   const { query, usable, accountUsable, sessionStatus } = read;
   const guest = sessionStatus === "guest";
   const following = accountUsable ? query.data?.following : undefined;
@@ -75,7 +73,8 @@ function FollowAction({
     query.isPending &&
     query.isFetching;
   const unavailable = !guest && following === undefined && !initialLoading;
-  const followColor = unavailable || initialLoading ? undefined : contextColor;
+  const followColor =
+    following || unavailable || initialLoading ? undefined : contextColor;
   const followIcon = following ? Check : Plus;
   let label = "Suivre";
   if (unavailable) {
@@ -89,7 +88,7 @@ function FollowAction({
       label={label}
       size="compact"
       variant={following ? "secondary" : "inverse"}
-      contextColor={following ? colors.accentPrimary : followColor}
+      contextColor={followColor}
       leadingIcon={unavailable ? undefined : followIcon}
       selected={following}
       accessibilityHint={

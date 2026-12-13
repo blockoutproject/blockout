@@ -1,7 +1,10 @@
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { FieldSkeleton } from "@/shared/components/form-loading";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { ButtonSkeleton } from "@/shared/components/button-skeleton";
+import {
+  ButtonPairSkeleton,
+  ButtonSkeleton,
+} from "@/shared/components/button-skeleton";
 import { Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
@@ -46,7 +49,6 @@ export function MaintenanceLoading() {
 export function ApplicationVersionsLoading() {
   const { fontScale } = useWindowDimensions();
   const largeText = fontScale > 1;
-  const expanded = largeText && applicationVersionsLayout.expandedCard;
   return (
     <LoadingGroup
       label="Chargement des réglages de versions"
@@ -62,16 +64,7 @@ export function ApplicationVersionsLoading() {
           <FieldSkeleton labelWidth={100} height={96} />
           <TextSkeleton role="metadata" width="74%" />
         </View>
-        <View style={applicationVersionsLayout.actions}>
-          {[0, 1].map((index) => (
-            <View
-              key={index}
-              style={[applicationVersionsLayout.action, expanded]}
-            >
-              <ButtonSkeleton />
-            </View>
-          ))}
-        </View>
+        <ButtonPairSkeleton adaptive />
       </Surface>
     </LoadingGroup>
   );

@@ -423,6 +423,14 @@ Construction tasks retain their stated component and consumer scope. T204/T205 c
 - [x] T083 Verify established form/mutation and native-resource conventions in the designated prototype and live Figma sources under their applicable unchanged design scope; changed shared read states and three references have their separate design owners T204/T205.
 - [x] T084 Independently verify established form, mutation and native-resource families at their actual consumer boundaries with affected checks and declared native/provider limits. T207 owns the changed shared read-state/reference qualification; remaining feature adoption stays with its native tasks.
 
+### Shared mobile actions (#86)
+
+- [x] T263 [US6] Cover A23 in `apps/mobile/src/shared/components/__tests__/` and feature tests for checked choices, accessible progress and narrow command pairs.
+- [x] T264 [US6] Consolidate solid roles in `apps/mobile/src/shared/theme/tokens.ts` and action rendering in `apps/mobile/src/shared/components/`. Keep sporting contrast and remove button elevation.
+- [x] T265 [P] [US6] Apply shared text and image controls in `apps/mobile/src/shared/components/` and their account, access, onboarding, collection, contribution and sporting consumers.
+- [x] T266 [P] [US6] Align related actions and loading rows under `apps/mobile/src/features/` and use checked choices in `sporting-administration/forms/classification-form.tsx`.
+- [ ] T267 [US6] After T264-T266 run mobile checks and record representative iOS and Android observations per [quickstart](quickstart.md#controls-appearance-and-accessibility).
+
 **Checkpoint**: US6 is complete only when its independent test has actual evidence. Unavailable owner/runtime/provider inputs leave the affected tasks pending; continue unrelated ready work using the dependencies below.
 
 ---

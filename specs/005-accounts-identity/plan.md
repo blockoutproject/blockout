@@ -34,6 +34,8 @@ Delete the original account and its local personal data synchronously, then atte
 
 ## Constitution Check
 
+For #86 the maintainer approved the direction and separately approved the final shared action review on 2026-12-13. Login and Profile use [F13 shared controls](../003-shared-quality/plan.md#tokens-and-appearance). Sign-out remains secondary and deletion remains destructive. Provider screens and confirmations are unchanged.
+
 | Principle                    | Evaluation                                                                                                                                                                                                                                                                                           |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | I — Specification-led intent | Owner-agreed requirements are integrated into F05 and affected F01/F07/F08/F09/F10/F11/F13/F14 sources; implementation and remaining qualification are tracked in the owning tasks.                                                                                                                  |

@@ -1,7 +1,10 @@
 import { StyleSheet, View } from "react-native";
 import { FieldSkeleton } from "@/shared/components/form-loading";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { ButtonSkeleton } from "@/shared/components/button-skeleton";
+import {
+  ButtonPairSkeleton,
+  ButtonSkeleton,
+} from "@/shared/components/button-skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { Surface } from "@/shared/components/surface";
 import { tokens } from "@/shared/theme/tokens";
@@ -31,8 +34,7 @@ export function ContributionReportLoading() {
         <View style={styles.stack}>
           <TextSkeleton width="92%" />
           <FieldSkeleton labelWidth="45%" height={96} />
-          <ButtonSkeleton />
-          <ButtonSkeleton />
+          <ButtonPairSkeleton />
         </View>
       </Surface>
     </LoadingGroup>

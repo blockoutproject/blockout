@@ -4,6 +4,7 @@ import { ScreenState } from "@/shared/components/screen-state";
 
 import { ListLoading } from "@/shared/components/list-loading";
 
+import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { PageHeader } from "@/shared/components/page-header";
 import { NavigationLink } from "@/shared/components/navigation-link";
@@ -52,7 +53,7 @@ export function AdministrationScreen({
       return <ErrorState />;
     }
     return (
-      <>
+      <ActionGroup>
         {onBypass && (
           <Button
             label="Accéder à l’application pendant la maintenance"
@@ -78,7 +79,7 @@ export function AdministrationScreen({
         {permissions?.manageCollection === true && (
           <NavigationLink href="/collection" label="Collectes" />
         )}
-      </>
+      </ActionGroup>
     );
   }
 
