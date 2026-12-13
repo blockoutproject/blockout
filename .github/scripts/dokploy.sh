@@ -12,8 +12,9 @@ dokploy() {
 }
 
 get() {
+  # Allow a full minute of Retry-After after a 15-second read.
   # A retry can append to a partial response on stdout. Require one complete JSON value.
-  dokploy "$1" --retry 2 --retry-max-time 35 \
+  dokploy "$1" --retry 2 --retry-max-time 75 \
     --write-out '%{onerror}%{stderr}::error::Dokploy read failed (curl %{exitcode}, HTTP %{response_code}, DNS %{time_namelookup}s, TCP %{time_connect}s, TLS %{time_appconnect}s).\n' |
     jq -cse 'select(length == 1) | .[0]' 2>/dev/null
 }
@@ -67,7 +68,11 @@ unset current payload
 jq -cn --arg field "$field" --arg id "$resource" --arg title "$title" '{($field):$id,title:$title}' |
   post "$kind.deploy" || fail "Check whether Dokploy queued $title before retrying."
 deadline=$((SECONDS + 900))
+# Give the queue time to start, then back off to one read per minute.
+delay=5
 while (( SECONDS < deadline )); do
+  remaining=$((deadline - SECONDS))
+  sleep "$((delay < remaining ? delay : remaining))"
   status=$(get "$history" |
     jq -er --arg title "$title" --arg field "$field" --arg id "$resource" '
       map(select(.title == $title and .[$field] == $id)) | select(length < 2)
@@ -76,7 +81,7 @@ while (( SECONDS < deadline )); do
     ' 2>/dev/null) || fail "Could not identify $title. Check Dokploy before retrying."
   case "$status" in
     done) printf -- '- %s requested image `%s`\n' "$component" "$IMAGE" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
-    queued|running) sleep 5 ;;
+    queued|running) delay=$((delay < 30 ? delay * 2 : 60)) ;;
     *) fail "Dokploy did not complete $title. Inspect that deployment before retrying." ;;
   esac
 done
