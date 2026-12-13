@@ -4,13 +4,19 @@
 
 Follow French volleyball on iPhone and Android, from amateur leagues to professional competitions. Keep up with your favorite teams and find match schedules, scores, standings and club information in one place.
 
+[Report a bug](https://github.com/blockoutproject/blockout/issues/new?template=bug.yml) · [Suggest a feature](https://github.com/blockoutproject/blockout/issues/new?template=feature.yml) · [Find a first task](https://github.com/blockoutproject/blockout/contribute) · [Start contributing](CONTRIBUTING.md)
+
+## Get help
+
+For private help with your account or the app, select **Besoin d’aide ?** on the sign-in screen or your profile in Blockout. [Report security vulnerabilities privately](SECURITY.md).
+
 ## Source code
 
 This repository contains the mobile app, its HTTP backend and its data collector.
 
 The source is public for review and contributions. Under the [source terms](LICENSE.md), you can clone, build, run, test and modify it locally to contribute. You retain ownership of your contributions. Independent reuse, deployment or redistribution beyond those rights requires prior written permission. [Third-party material](THIRD_PARTY_NOTICES.md) has its own terms.
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Releases](https://github.com/blockoutproject/blockout/releases) · [HTTP contracts](specs/003-shared-quality/contracts/README.md)
+[Releases](https://github.com/blockoutproject/blockout/releases) · [HTTP contracts](specs/003-shared-quality/contracts/README.md)
 
 ## Local development
 

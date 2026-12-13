@@ -1,29 +1,33 @@
-name: Bug report
-description: Report an observed defect
+name: Report a bug
+description: Tell us what went wrong in the app, backend or collector.
 type: Bug
 body:
   - type: markdown
     attributes:
       value: |
-        For security vulnerabilities, use the [private reporting instructions](https://github.com/blockoutproject/blockout/blob/main/SECURITY.md).
+        This issue is public. Use English and omit personal data, credentials and private logs. [Report security vulnerabilities privately](https://github.com/blockoutproject/blockout/security/advisories/new).
   - type: textarea
     id: behavior
     attributes:
-      label: What happened
-      description: Describe what you saw and what you expected.
+      label: What happened and what did you expect?
+      placeholder: I selected a team and the app closed. I expected the team page to open.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Use synthetic or non-sensitive public data. If the bug is intermittent, describe when it happens.
+      description: If the bug is intermittent, describe when it happens.
+      placeholder: |
+        1. Search for Sample Club.
+        2. Tap a team in the results.
     validations:
       required: true
   - type: input
     id: environment
     attributes:
       label: Version and platform
-      description: Include the affected app version and platform, or the component and revision if reporting a development issue.
+      description: Include the app version and platform or the affected component and revision.
+      placeholder: Blockout 2.1.0 on Android 15
     validations:
       required: true

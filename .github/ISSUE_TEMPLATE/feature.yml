@@ -1,18 +1,23 @@
-name: Feature
-description: Propose a change to product behavior
+name: Suggest a feature
+description: Describe what you would like to do in Blockout.
 type: Feature
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use English and omit personal data, credentials and private logs.
   - type: textarea
     id: outcome
     attributes:
-      label: Outcome
-      description: Describe the intended behavior and any affected user journeys. Link the relevant specification if one exists.
+      label: What would you like to do?
+      description: Explain who would benefit and why. Link a relevant specification if you know one.
+      placeholder: I follow several teams and want to see which ones play this weekend.
     validations:
       required: true
   - type: textarea
     id: acceptance
     attributes:
-      label: Acceptance
-      description: Describe how to tell that the feature works.
+      label: How would you know it works?
+      placeholder: My teams' weekend matches appear in order of start time.
     validations:
       required: true

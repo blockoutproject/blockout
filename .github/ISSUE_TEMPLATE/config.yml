@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Contributing guide
+  - name: Start contributing
     url: https://github.com/blockoutproject/blockout/blob/main/CONTRIBUTING.md
-    about: Find out how to report an issue or open a pull request.
-  - name: Report a security vulnerability
-    url: https://github.com/blockoutproject/blockout/blob/main/SECURITY.md
-    about: Send vulnerability details privately.
+    about: Find out how to make a change and open a pull request.
+  - name: Get help
+    url: https://github.com/blockoutproject/blockout#get-help
+    about: Use the in-app support form for private questions about Blockout or your account.
