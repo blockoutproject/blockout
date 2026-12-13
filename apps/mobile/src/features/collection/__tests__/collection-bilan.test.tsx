@@ -712,6 +712,39 @@ it("applies the source, stage and status draft together without removing the com
   });
 });
 
+it("clears committed Bilan filters and an unsent search in one route change", async () => {
+  // Given
+  const user = userEvent.setup();
+  await renderCollection(
+    <CollectionBilanScreen
+      header={<Text>Bilan</Text>}
+      controlId={controlId}
+      criteria={{ sourceId, stage: "calendar", status: "failed" }}
+      {...navigation}
+    />,
+    client,
+  );
+  const clear = await screen.findByRole("button", {
+    name: "Effacer les critères",
+  });
+  const field = screen.getByLabelText("Rechercher dans le bilan");
+  await user.type(field, "Poule");
+  expect(screen.queryByRole("button", { name: "Actualiser" })).toBeNull();
+
+  // When
+  await user.press(clear);
+
+  // Then
+  expect(field).toHaveDisplayValue("");
+  expect(mockSetParams).toHaveBeenCalledTimes(1);
+  expect(mockSetParams).toHaveBeenCalledWith({
+    query: "",
+    status: "",
+    sourceId: "",
+    stage: "",
+  });
+});
+
 it("commits the literal search on native submit without publishing each edited character", async () => {
   // Given
   const user = userEvent.setup();

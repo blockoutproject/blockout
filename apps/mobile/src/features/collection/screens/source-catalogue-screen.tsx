@@ -16,10 +16,10 @@ import {
 import { controlOpacity } from "@/shared/components/control-styles";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { IconButton } from "@/shared/components/icon-button";
-import { ListLoading } from "@/shared/components/list-loading";
 import { Page, pageContentStyle } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
 import { PageList } from "@/shared/components/page-list";
+import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ReloadButton } from "@/shared/components/reload-button";
 import { EmptyState, ErrorState } from "@/shared/components/state-card";
@@ -29,8 +29,9 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { createCollectionQueries } from "../api/collection-queries";
 import { useCollectionSeason } from "../api/use-collection-season";
+import { collectionLayout } from "../components/collection-layout";
 import { CollectionLink } from "../components/collection-link";
-import { PageReadState } from "@/shared/components/page-read-state";
+import { SourceCatalogueLoading } from "../components/collection-loading";
 import { SourceCatalogBadge } from "../components/source-catalog-badge";
 import { collectionBilanHref } from "../model/collection-hrefs";
 import {
@@ -41,7 +42,7 @@ import type { SourceCatalogueFocus } from "../model/collection-route-params";
 import { formatCollectionTimestamp } from "../model/collection-time";
 import { sourceCatalogStatus } from "../model/source-catalogue";
 
-const loading = <ListLoading label="Chargement du catalogue" />;
+const loading = <SourceCatalogueLoading />;
 
 type CatalogueRow =
   | { pack: SourceCataloguePackResponse }
@@ -195,7 +196,7 @@ function SourceCatalogue({
         ) : undefined
       }
       ListHeaderComponent={
-        <View style={styles.summary}>
+        <View style={collectionLayout.catalogueSummary}>
           <CatalogSummary
             catalog={source.catalog}
             hasEntries={rows.length > 0}
@@ -224,7 +225,7 @@ function SourceCatalogue({
             <Surface
               raised
               style={[
-                styles.phase,
+                collectionLayout.catalogueRow,
                 reference === target && { borderColor: colors.focus },
               ]}
             >
@@ -309,8 +310,8 @@ function CatalogSummary({
       ? "Première lecture en attente."
       : undefined;
   return (
-    <Surface raised style={styles.catalog}>
-      <View style={styles.catalogTitle}>
+    <Surface raised style={collectionLayout.catalogueCard}>
+      <View style={collectionLayout.heading}>
         <Text
           accessibilityRole="header"
           style={[styles.catalogLabel, { color: colors.text }]}
@@ -435,14 +436,6 @@ function CatalogPack({
 }
 
 const styles = StyleSheet.create({
-  summary: { gap: tokens.spacing.xl, marginBottom: tokens.spacing.sm },
-  catalog: { gap: tokens.spacing.sm },
-  catalogTitle: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: tokens.spacing.sm,
-  },
   catalogLabel: { ...tokens.typography.navigation, flexShrink: 1 },
   catalogInfo: { gap: tokens.spacing.xs },
   pack: {
@@ -480,11 +473,5 @@ const styles = StyleSheet.create({
     borderRadius: tokens.radius.sm,
     paddingHorizontal: tokens.spacing.sm,
     paddingVertical: tokens.spacing.optical,
-  },
-  phase: {
-    minHeight: tokens.touch.minimum,
-    justifyContent: "center",
-    paddingVertical: tokens.spacing.sm,
-    marginBottom: tokens.spacing.sm,
   },
 });

@@ -3,14 +3,19 @@ import type {
   CollectionResultSourceResponse,
 } from "../../../../.generated/schemas/index.zod";
 import type { CollectionResultCriteria } from "../api/collection-queries";
-import type { SourceFilters } from "./source-catalogue";
 import type { ClubCollectionFamily } from "./collection-club-family";
 import type { BilanSearchCriteria } from "./collection-route-params";
+import type { SourceFilters } from "./source-catalogue";
 
 type SourceAttribution = Pick<
   CollectionResultSourceResponse,
   "id" | "packId" | "poolId" | "phaseReference"
 >;
+
+/** An empty value removes a retained criterion on both setParams and dismissTo. */
+export function sourceFilterParams({ status, scope }: SourceFilters) {
+  return { status: status ?? "", scope: scope ?? "" };
+}
 
 export function collectionProviderHref(
   seasonId: string,
@@ -22,13 +27,19 @@ export function collectionProviderHref(
     params: {
       seasonId,
       provider,
-      // DismissTo updates the retained route. Empty values clear its applied filters.
       ...(sourceFilters && {
         tab: "sources",
-        status: sourceFilters.status ?? "",
-        scope: sourceFilters.scope ?? "",
+        ...sourceFilterParams(sourceFilters),
       }),
     },
+  };
+}
+
+export function collectionBilanParams(criteria: CollectionResultCriteria) {
+  return {
+    ...bilanSearchParams(criteria),
+    sourceId: criteria.sourceId ?? "",
+    stage: criteria.stage ?? "",
   };
 }
 
@@ -42,11 +53,7 @@ export function collectionBilanHref(
     params: {
       seasonId,
       provider,
-      ...(criteria && {
-        ...bilanSearchParams(criteria),
-        sourceId: criteria.sourceId ?? "",
-        stage: criteria.stage ?? "",
-      }),
+      ...(criteria && collectionBilanParams(criteria)),
     },
   };
 }

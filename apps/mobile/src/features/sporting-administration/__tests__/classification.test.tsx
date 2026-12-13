@@ -168,6 +168,13 @@ async function respond(
     if (String(url).includes(`/divisions/${divisionId}`)) {
       return division;
     }
+    if (String(url).includes("/packs/filter-options?")) {
+      return {
+        items: [{ id: inactiveId, label: "2026/2027" }],
+        page: 0,
+        hasNext: false,
+      };
+    }
     return stored;
   }
 
@@ -276,15 +283,6 @@ it("keeps Mapping criteria available during a pack read failure until the curren
   let failure: 403 | 503 = 503;
   mockFetch.mockImplementation((url, options) => {
     const { pathname } = new URL(String(url));
-    if (pathname.endsWith("/packs/filter-options")) {
-      return Promise.resolve(
-        json({
-          items: [{ id: inactiveId, label: "2026/2027" }],
-          page: 0,
-          hasNext: false,
-        }),
-      );
-    }
     return pathname.endsWith("/packs")
       ? Promise.resolve(
           json({ status: failure, title: "Unavailable" }, failure),
@@ -311,6 +309,65 @@ it("keeps Mapping criteria available during a pack read failure until the curren
     screen.queryByLabelText("Rechercher un pack, une poule ou une source"),
   ).toBeNull();
   expect(screen.getByRole("button", { name: "Réessayer" })).toBeOnTheScreen();
+});
+
+it("clears Mapping filters and an unsent draft in place, restoring the latest season", async () => {
+  // Given
+  const reads: URLSearchParams[] = [];
+  mockFetch.mockImplementation((url, options) => {
+    const { pathname, searchParams } = new URL(String(url));
+    if (pathname.endsWith("/packs")) {
+      reads.push(searchParams);
+      return Promise.resolve(json({ items: [], page: 0, hasNext: false }));
+    }
+    return respond(url, options);
+  });
+  const user = userEvent.setup();
+  await renderEditor("mapping");
+  await screen.findByText("Pas de pack à afficher");
+  expect(screen.getByRole("button", { name: "Actualiser" })).toBeEnabled();
+  const search = screen.getByLabelText(
+    "Rechercher un pack, une poule ou une source",
+  );
+  await user.type(search, "poule");
+  await fireEvent(search, "submitEditing");
+  await screen.findByText("Aucun pack pour ces critères");
+  expect(reads.at(-1)?.get("search")).toBe("poule");
+  await act(() =>
+    router.setParams({
+      status: "some",
+      sourceId: divisionId,
+      sourceLabel: "Source",
+      seasonId: "all",
+      seasonLabel: "Toutes les saisons",
+    }),
+  );
+  await user.press(
+    await screen.findByRole("button", { name: "Effacer la recherche" }),
+  );
+  await waitFor(() => expect(reads.at(-1)?.has("search")).toBe(false));
+  await screen.findByText("Aucun pack pour ces critères");
+  expect(screen.getByRole("button", { name: "Filtres actifs" })).toBeEnabled();
+  await user.type(search, "brouillon");
+  expect(screen.queryByRole("button", { name: "Actualiser" })).toBeNull();
+  expect(reads.at(-1)?.get("seasonId")).toBeNull();
+  expect(reads.at(-1)?.get("status")).toBe("some");
+  expect(reads.at(-1)?.get("sourceId")).toBe(divisionId);
+
+  // When
+  await user.press(
+    screen.getByRole("button", { name: "Effacer les critères" }),
+  );
+
+  // Then
+  await screen.findByText("Pas de pack à afficher");
+  expect(search).toHaveDisplayValue("");
+  expect(screen.getByRole("button", { name: "Filtres" })).toBeEnabled();
+  expect(reads.at(-1)?.get("seasonId")).toBe(inactiveId);
+  for (const key of ["search", "status", "sourceId"]) {
+    expect(reads.at(-1)?.has(key)).toBe(false);
+  }
+  expect(router.canGoBack()).toBe(false);
 });
 
 it("announces the pending division catalogue without inventing editable rows", async () => {
@@ -488,23 +545,28 @@ async function showInactiveDivisions(user: ReturnType<typeof userEvent.setup>) {
   await user.press(await screen.findByRole("radio", { name: "Inactives" }));
 }
 
-it("reloads an empty division catalogue without a search from its card while keeping its activity filter", async () => {
+it("resets the inactive filter before offering refresh for a genuinely empty catalogue", async () => {
   // Given
   let listed = false;
   mockFetch.mockImplementation((url, options) =>
     String(url).includes("/divisions?")
-      ? Promise.resolve(
-          json({ items: listed ? [{ ...division, active: false }] : [] }),
-        )
+      ? Promise.resolve(json({ items: listed ? [division] : [] }))
       : respond(url, options),
   );
   const user = userEvent.setup();
   await renderEditor("divisions");
   await screen.findByText("Pas de division active");
   await showInactiveDivisions(user);
-  listed = true;
+  await screen.findByText("Aucune division pour ces critères");
+  expect(screen.queryByRole("button", { name: "Actualiser" })).toBeNull();
 
   // When
+  await user.press(
+    screen.getByRole("button", { name: "Effacer les critères" }),
+  );
+  await screen.findByText("Pas de division active");
+  expect(screen.getByRole("button", { name: "Filtres" })).toBeEnabled();
+  listed = true;
   expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
   await user.press(screen.getByRole("button", { name: "Actualiser" }));
 
@@ -515,14 +577,9 @@ it("reloads an empty division catalogue without a search from its card while kee
   expect(screen.getByLabelText("Rechercher une division")).toHaveDisplayValue(
     "",
   );
-  await user.press(screen.getByRole("button", { name: "Filtres actifs" }));
   expect(
-    await screen.findByRole("radio", { name: "Inactives", checked: true }),
-  ).toBeOnTheScreen();
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
-  expect(
-    await screen.findByRole("link", { name: "National 2" }),
-  ).toBeOnTheScreen();
+    screen.queryByRole("button", { name: "Effacer les critères" }),
+  ).toBeNull();
 });
 
 it("blocks Back during a pack save, then closes the sheet and refreshes Mapping after acknowledgement", async () => {
@@ -1268,6 +1325,31 @@ it("shows current activity on reentry for an operator with classification permis
   ).not.toBeOnTheScreen();
 });
 
+it("matches local division names without case or accents while keeping the typed draft", async () => {
+  // Given
+  mockFetch.mockImplementation((url, options) =>
+    String(url).includes("/divisions?")
+      ? Promise.resolve(
+          json({
+            items: [division, { ...division, id: inactiveId, name: "Élite" }],
+          }),
+        )
+      : respond(url, options),
+  );
+  const user = userEvent.setup();
+  await renderEditor("divisions");
+  await screen.findByRole("link", { name: "National 2" });
+  const field = screen.getByLabelText("Rechercher une division");
+
+  // When
+  await user.type(field, " elite ");
+
+  // Then
+  expect(screen.getByRole("link", { name: "Élite" })).toBeOnTheScreen();
+  expect(screen.queryByRole("link", { name: "National 2" })).toBeNull();
+  expect(field).toHaveDisplayValue(" elite ");
+});
+
 it("filters division names within the selected activity catalogue without exposing lifecycle commands on cards", async () => {
   // Given
   const user = userEvent.setup();
@@ -1280,7 +1362,7 @@ it("filters division names within the selected activity catalogue without exposi
 
   // Then
   expect(
-    await screen.findByText("Rien trouvé pour cette recherche"),
+    await screen.findByText("Aucune division pour ces critères"),
   ).toBeOnTheScreen();
   expect(
     screen.queryByRole("button", { name: "Désactiver la division" }),
@@ -1372,18 +1454,20 @@ it("hides failed catalogue rows through Retry while retaining criteria and indep
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
 });
 
-it("clears the division search from its empty card without resetting the selected activity catalogue or reading the catalogue again", async () => {
+it("clears only division text from the field and all criteria from the card without a new read", async () => {
   // Given
   const user = userEvent.setup();
   await renderEditor("divisions");
   await screen.findByRole("link", { name: "National 2" });
   await user.type(screen.getByLabelText("Rechercher une division"), "national");
   await showInactiveDivisions(user);
-  await screen.findByText("Rien trouvé pour cette recherche");
+  await screen.findByText("Aucune division pour ces critères");
   mockFetch.mockClear();
 
   // When
-  await user.press(screen.getByText("Effacer la recherche"));
+  await user.press(
+    screen.getByRole("button", { name: "Effacer la recherche" }),
+  );
 
   // Then
   expect(screen.getByLabelText("Rechercher une division")).toHaveDisplayValue(
@@ -1398,6 +1482,18 @@ it("clears the division search from its empty card without resetting the selecte
   expect(
     screen.queryByRole("link", { name: "National 2" }),
   ).not.toBeOnTheScreen();
+  await user.type(screen.getByLabelText("Rechercher une division"), "national");
+  await user.press(
+    screen.getByRole("button", { name: "Effacer les critères" }),
+  );
+  expect(
+    await screen.findByRole("link", { name: "National 2" }),
+  ).toBeOnTheScreen();
+  expect(screen.getByLabelText("Rechercher une division")).toHaveDisplayValue(
+    "",
+  );
+  expect(screen.getByRole("button", { name: "Filtres" })).toBeEnabled();
+  expect(router.canGoBack()).toBe(false);
   expect(
     mockFetch.mock.calls.filter(([url]) => String(url).includes("/divisions?")),
   ).toHaveLength(0);

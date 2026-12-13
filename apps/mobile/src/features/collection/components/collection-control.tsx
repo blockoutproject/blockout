@@ -1,4 +1,3 @@
-import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { useNavigation } from "expo-router";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -6,6 +5,7 @@ import type {
   CollectionControlResponse,
   CollectionSeasonResponse,
 } from "../../../../.generated/schemas/index.zod";
+import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
@@ -18,6 +18,8 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import type { useCollectionControl } from "../api/use-collection-controls";
 import { formatCollectionTimestamp } from "../model/collection-time";
+import { collectionLayout, CollectionValues } from "./collection-layout";
+import { CollectionHeadingSkeleton } from "./collection-loading";
 
 /** A selected control displays its native mutation state and the applicable season facts. */
 export interface CollectionControlProps {
@@ -202,7 +204,7 @@ export function CollectionControl({
       : "Aucun cycle en cours.";
   return (
     <Surface raised style={styles.execution}>
-      <View style={styles.heading}>
+      <View style={collectionLayout.heading}>
         <Text
           accessibilityRole="header"
           style={[tokens.typography.headingSm, { color: colors.text }]}
@@ -227,7 +229,7 @@ export function CollectionControl({
       <Text style={metadata}>{execution}</Text>
       {drainMessage}
       <View style={[styles.divider, { backgroundColor: colors.border }]} />
-      <View style={styles.dates}>
+      <CollectionValues>
         <View style={styles.date}>
           <Text style={metadata}>Dernière tentative</Text>
           <Text style={[tokens.typography.label, { color: colors.text }]}>
@@ -244,7 +246,7 @@ export function CollectionControl({
               : "Aucun"}
           </Text>
         </View>
-      </View>
+      </CollectionValues>
       {actions}
     </Surface>
   );
@@ -255,20 +257,17 @@ export function CollectionExecutionSkeleton() {
   const { colors } = useTheme();
   return (
     <Surface raised style={styles.execution}>
-      <View style={styles.heading}>
-        <TextSkeleton role="title" width="38%" />
-        <TextSkeleton role="metadata" width="21%" />
-      </View>
+      <CollectionHeadingSkeleton />
       <TextSkeleton role="metadata" width="52%" />
       <View style={[styles.divider, { backgroundColor: colors.border }]} />
-      <View style={styles.dates}>
+      <CollectionValues>
         {[0, 1].map((column) => (
           <View key={column} style={styles.date}>
             <TextSkeleton role="metadata" width="88%" />
             <TextSkeleton role="label" width="66%" />
           </View>
         ))}
-      </View>
+      </CollectionValues>
       <ButtonPairSkeleton adaptive size="compact" />
     </Surface>
   );
@@ -287,20 +286,9 @@ function activityConfirmation(accepted: CollectionControlResponse) {
 const styles = StyleSheet.create({
   execution: { gap: tokens.spacing.sm },
   divider: { height: tokens.border.thin },
-  heading: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: tokens.spacing.sm,
-  },
   compactBadge: {
-    flexShrink: 0,
+    ...collectionLayout.badge,
     paddingVertical: tokens.spacing.xs - tokens.border.thin,
   },
-  dates: {
-    flexDirection: "row",
-    gap: tokens.spacing.lg,
-  },
-  date: { flex: 1, minWidth: 0, gap: tokens.spacing.xs },
+  date: { gap: tokens.spacing.xs },
 });

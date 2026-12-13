@@ -1,26 +1,27 @@
+import { useRouter } from "expo-router";
+import { Power } from "lucide-react-native";
+import { Text, View } from "react-native";
 import { CollectionProviderEnum } from "../../../../.generated/schemas/index.zod";
-import { collectionProviderHref } from "../model/collection-hrefs";
-import { collectionOperatorSources } from "../model/collection-operator-source";
-import { seasonStatus } from "../components/collection-season-summary";
-import { CollectionDestinationLink } from "../components/collection-destination-link";
 import {
   AccessFeedback,
   isAccessLoading,
 } from "@/features/access/components/access-feedback";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { IconButton } from "@/shared/components/icon-button";
-import { PageHeader } from "@/shared/components/page-header";
 import { Page, PageScrollView, PageContent } from "@/shared/components/page";
+import { PageHeader } from "@/shared/components/page-header";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { StatusBadge } from "@/shared/components/status-badge";
-import { useRouter } from "expo-router";
-import { Power } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
-import { CollectionLoading } from "../components/collection-loading";
-import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
+import { tokens } from "@/shared/theme/tokens";
 import { useCollectionSeason } from "../api/use-collection-season";
+import { CollectionDestinationLink } from "../components/collection-destination-link";
+import { collectionLayout } from "../components/collection-layout";
+import { CollectionLoading } from "../components/collection-loading";
+import { seasonStatus } from "../components/collection-season-summary";
+import { collectionProviderHref } from "../model/collection-hrefs";
+import { collectionOperatorSources } from "../model/collection-operator-source";
 import {
   seasonActionsLabel,
   seasonCommandsByState,
@@ -79,18 +80,17 @@ export function CollectionSeasonScreen({
           }
         >
           <PageContent>
-            <View style={styles.heading}>
+            <View style={collectionLayout.heading}>
               <Text
                 accessibilityRole="header"
-                style={[
-                  tokens.typography.strong,
-                  styles.headingText,
-                  { color: colors.text },
-                ]}
+                style={[tokens.typography.headingSm, { color: colors.text }]}
               >
                 Collectes de la saison
               </Text>
-              <StatusBadge {...seasonStatus(current)} />
+              <StatusBadge
+                {...seasonStatus(current)}
+                style={collectionLayout.badge}
+              />
             </View>
             {CollectionProviderEnum.options.map((provider) => {
               const { label, detail, icon } =
@@ -114,12 +114,12 @@ export function CollectionSeasonScreen({
           {authority.enabled ? (
             <ReadFeedback
               query={season}
-              loadingContent={<CollectionLoading />}
+              loadingContent={<CollectionLoading season />}
             />
           ) : (
             <AccessFeedback
               {...authority}
-              loadingContent={<CollectionLoading />}
+              loadingContent={<CollectionLoading season />}
             />
           )}
         </PageReadState>
@@ -127,13 +127,3 @@ export function CollectionSeasonScreen({
     </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  heading: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: tokens.spacing.sm,
-    justifyContent: "space-between",
-  },
-  headingText: { flexShrink: 1 },
-});

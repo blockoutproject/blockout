@@ -9,15 +9,21 @@ const schema = z.object({ search: SearchQueryText });
 export function useSubmittedSearch(
   search: string | undefined,
   onSearch: (search: string) => void,
+  validation: "bounded" | "literal" = "bounded",
 ) {
   const { control, handleSubmit, reset } = useForm({
     values: { search: search ?? "" },
-    resolver: zodResolver(schema),
+    resolver: validation === "bounded" ? zodResolver(schema) : undefined,
     mode: "onChange",
   });
   const { field, fieldState } = useController({ control, name: "search" });
 
-  return {
+  // A list-wide reset commits the route criteria together, even with an unsent draft.
+  function clearDraft() {
+    reset({ search: "" });
+  }
+
+  const searchField = {
     ref: field.ref,
     value: field.value,
     autoCorrect: false,
@@ -30,8 +36,9 @@ export function useSubmittedSearch(
     onSubmitEditing: () =>
       void handleSubmit(({ search }) => onSearch(search))(),
     onClear: () => {
-      reset({ search: "" });
+      clearDraft();
       onSearch("");
     },
   };
+  return { searchField, clearDraft };
 }

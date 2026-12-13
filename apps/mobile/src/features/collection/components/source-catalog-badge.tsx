@@ -4,6 +4,7 @@ import {
   type StatusBadgeTone,
 } from "@/shared/components/status-badge";
 import { sourceCatalogLabels } from "../model/source-catalogue";
+import { collectionLayout } from "./collection-layout";
 
 const catalogTones = {
   complete: "success",
@@ -19,6 +20,7 @@ export function SourceCatalogBadge({
     <StatusBadge
       label={sourceCatalogLabels[status]}
       tone={catalogTones[status]}
+      style={collectionLayout.badge}
     />
   );
 }

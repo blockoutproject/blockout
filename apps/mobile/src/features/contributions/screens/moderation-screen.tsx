@@ -1,40 +1,40 @@
-import {
-  SearchToolbar,
-  searchToolbarMinHeight,
-} from "@/shared/components/search-toolbar";
-import { RefreshCw } from "lucide-react-native";
-import { PageList } from "@/shared/components/page-list";
-import { Controller, useForm } from "react-hook-form";
 import { hashKey } from "@tanstack/react-query";
 import { Link, useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import type { StreamModerationItemResponse } from "../../../../.generated/schemas/index.zod";
+import { AccountSessionFeedback } from "@/features/accounts/current-account";
 import { isAccessDenied } from "@/shared/api/access-denied";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { ListContinuation } from "@/shared/components/list-continuation";
+import { ListEmptyState } from "@/shared/components/list-empty-state";
 import { ListSeparator } from "@/shared/components/list-separator";
 import { Page, PageContent, pageContentStyle } from "@/shared/components/page";
-import { PagedTabs } from "@/shared/components/paged-tabs";
 import { PageHeader } from "@/shared/components/page-header";
+import { PageList } from "@/shared/components/page-list";
+import { PagedTabs } from "@/shared/components/paged-tabs";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
 import { SearchField } from "@/shared/components/search-field";
-import { EmptyState } from "@/shared/components/state-card";
+import {
+  SearchToolbar,
+  searchToolbarMinHeight,
+} from "@/shared/components/search-toolbar";
 import { StatusBadge } from "@/shared/components/status-badge";
-import { Button } from "@/shared/components/button";
+import { useSubmittedSearch } from "@/shared/forms/use-submitted-search";
+import { uniquePageRows } from "@/shared/query/infinite-pages";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { AccountSessionFeedback } from "@/features/accounts/current-account";
-import { ModerationMatchContext } from "../components/moderation-match-context";
 import { useModerationQueue, type ModerationFilters } from "../api/moderation";
 import { ModerationQueueLoading } from "../components/moderation-loading";
+import { ModerationMatchContext } from "../components/moderation-match-context";
+import { moderationTab } from "../model/moderation-route-filters";
 
 const queueTabs = [
-  { id: "to-review", label: "À traiter" },
-  { id: "active", label: "Actifs" },
-  { id: "all", label: "Tous" },
+  { id: "to-review", label: "À traiter", emptyTitle: "Pas de lien à traiter" },
+  { id: "active", label: "Actifs", emptyTitle: "Pas de lien actif" },
+  { id: "all", label: "Tous", emptyTitle: "Pas de lien vidéo" },
 ] as const;
 
 /** Committed route criteria persist across detail navigation; RHF owns only the editable search field. */
@@ -46,56 +46,60 @@ export interface ModerationScreenProps {
 export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
   const router = useRouter();
 
-  /** Maps a committed queue filter to its supported moderation state criterion. */
-  function initialStateFilter() {
-    if (!filters.state || filters.state === "to-review") {
-      return "to-review";
-    }
-    if (filters.state === "active") {
-      return "active";
-    }
-    return "all";
+  const selected = moderationTab(filters.state);
+  const specificState = filters.state !== selected ? filters.state : undefined;
+  const commonFilter = !!filters.seasonId || !!filters.platform;
+  // Moderation accepts literal text without the catalogue's 200-character limit.
+  const { searchField, clearDraft } = useSubmittedSearch(
+    filters.query,
+    (query) => router.setParams({ query }),
+    "literal",
+  );
+
+  function clearCriteria() {
+    clearDraft();
+    router.setParams({
+      query: undefined,
+      seasonId: undefined,
+      platform: undefined,
+      state: selected,
+    });
   }
 
-  const selected = initialStateFilter();
-  const specificState =
-    filters.state && !["to-review", "active", "all"].includes(filters.state)
-      ? filters.state
-      : undefined;
-  const changed = !!filters.seasonId || !!filters.platform || !!specificState;
-  const { control, handleSubmit, setValue } = useForm<{ query: string }>({
-    defaultValues: { query: filters.query ?? "" },
-  });
   return (
     <Page fullBleed>
       <PagedTabs
         selected={selected}
         onSelect={(state) => router.setParams({ state })}
         header={<PageHeader title="Liens vidéo" />}
-        tabs={queueTabs.map(({ id, label }) => ({
-          id,
-          label,
-          preview: (
-            <PageContent>
-              <ModerationQueueLoading />
-            </PageContent>
-          ),
-          resetKey: hashKey([
-            {
-              ...filters,
-              state: id === "all" && specificState ? specificState : id,
-            },
-          ]),
-          content: (
-            <QueueScene
-              active={selected === id}
-              filters={{
-                ...filters,
-                state: id === "all" && specificState ? specificState : id,
-              }}
-            />
-          ),
-        }))}
+        tabs={queueTabs.map(({ id, label, emptyTitle }) => {
+          const sceneFilters = {
+            ...filters,
+            state: id === "all" && specificState ? specificState : id,
+          };
+          const hasCriteria =
+            commonFilter ||
+            !!filters.query?.trim() ||
+            sceneFilters.state !== id;
+          return {
+            id,
+            label,
+            preview: (
+              <PageContent>
+                <ModerationQueueLoading />
+              </PageContent>
+            ),
+            resetKey: hashKey([sceneFilters]),
+            content: (
+              <QueueScene
+                active={selected === id}
+                emptyTitle={emptyTitle}
+                onClearCriteria={hasCriteria ? clearCriteria : undefined}
+                filters={sceneFilters}
+              />
+            ),
+          };
+        })}
         tabBarMinHeight={
           tokens.touch.minimum +
           searchToolbarMinHeight +
@@ -107,7 +111,7 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
             <SearchToolbar
               style={styles.toolbar}
               filter={{
-                active: changed,
+                active: commonFilter || !!specificState,
                 onPress: () => {
                   router.push({
                     pathname: "/administration/stream-links/filters",
@@ -116,29 +120,10 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
                 },
               }}
             >
-              <Controller
-                control={control}
-                name="query"
-                render={({ field }) => (
-                  <SearchField
-                    ref={field.ref}
-                    label="Rechercher un match, un lien"
-                    placeholder="Rechercher un match, un lien…"
-                    value={field.value}
-                    onChangeText={field.onChange}
-                    onBlur={field.onBlur}
-                    onClear={() => {
-                      setValue("query", "");
-                      router.setParams({ query: "" });
-                    }}
-                    returnKeyType="search"
-                    onSubmitEditing={() =>
-                      void handleSubmit(({ query }) =>
-                        router.setParams({ query }),
-                      )()
-                    }
-                  />
-                )}
+              <SearchField
+                {...searchField}
+                label="Rechercher un match, un lien"
+                placeholder="Rechercher un match, un lien…"
               />
             </SearchToolbar>
           </>
@@ -152,28 +137,28 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
 function QueueScene({
   active,
   filters,
+  emptyTitle,
+  onClearCriteria,
 }: Readonly<{
   active: boolean;
   filters: ModerationFilters;
+  emptyTitle: string;
+  onClearCriteria?: () => void;
 }>) {
   const [refreshing, setRefreshing] = useState(false);
   const queue = useModerationQueue(filters, active);
   const { query } = queue;
   const { colors } = useTheme();
   const navigation = useNavigation();
-  const current =
+  const pages =
     queue.canRetain && !isAccessDenied(query.error)
-      ? query.data?.pages[0]
+      ? query.data?.pages
       : undefined;
-  const rows = current
-    ? [
-        ...new Map(
-          (query.data?.pages ?? [])
-            .flatMap((page) => page.items)
-            .map((item) => [item.match.id, item]),
-        ).values(),
-      ]
-    : [];
+  const current = pages?.[0];
+  const rows = uniquePageRows(
+    pages?.flatMap((page) => page.items) ?? [],
+    (item) => item.match.id,
+  );
 
   /** Refreshes this selected traversal from page zero; Query retains rows behind required-read feedback on failure. */
   async function refresh() {
@@ -250,18 +235,13 @@ function QueueScene({
       );
     }
     return (
-      <EmptyState
-        title="Pas de lien à traiter"
-        description="Aucun match ne correspond à cette sélection."
-      >
-        <Button
-          label="Actualiser"
-          leadingIcon={RefreshCw}
-          fullWidth
-          onPress={() => void refresh()}
-          loading={refreshing}
-        />
-      </EmptyState>
+      <ListEmptyState
+        title={onClearCriteria ? "Aucun lien pour ces critères" : emptyTitle}
+        onClearCriteria={onClearCriteria}
+        fetching={query.isFetching}
+        onReload={refresh}
+        disabled={!active}
+      />
     );
   }
 

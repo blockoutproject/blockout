@@ -11,6 +11,7 @@ export function MaintenanceSettingsScreen() {
 
   return (
     <AdministrationSettingsPage
+      title="Maintenance"
       account={account}
       canManage={canManage}
       query={editing.query}

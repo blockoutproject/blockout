@@ -4,6 +4,14 @@ import {
 } from "../../../../.generated/schemas/index.zod";
 import type { ModerationFilters } from "../api/moderation";
 
+/** Specific lifecycle filters narrow the All tab without adding a destination. */
+export function moderationTab(state: ModerationFilters["state"]) {
+  if (!state || state === "to-review") {
+    return "to-review";
+  }
+  return state === "active" ? "active" : "all";
+}
+
 /** Reads one committed native route selection; page remains owned by Query rather than navigation. */
 export function moderationRouteFilters(
   params: Record<string, string | string[] | undefined>,

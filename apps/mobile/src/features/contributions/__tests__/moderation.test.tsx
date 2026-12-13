@@ -72,7 +72,7 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({
     push: mockPush,
     dismissTo: mockDismissTo,
-    setParams: jest.fn(),
+    setParams: mockSetParams,
     back: jest.fn(),
     canGoBack: () => true,
   }),
@@ -87,6 +87,7 @@ const mockFetch = jest.fn<
 >();
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
+const mockSetParams = jest.fn();
 const previous = { ...process.env };
 const previousAppState = AppState.currentState;
 const sporting = matchDetail().match;
@@ -268,6 +269,7 @@ beforeEach(() => {
   reportReason = null;
   mockPush.mockReset();
   mockDismissTo.mockReset();
+  mockSetParams.mockReset();
   detail = {
     revision: "viewed:1",
     match: {
@@ -816,6 +818,120 @@ it.each(["pending", "filters"] as const)(
     }
   },
 );
+
+it("keeps the active tab unfiltered while All is narrowed to rejected links", async () => {
+  // Given
+  queueEmpty = true;
+  const view = await mount(<ModerationScreen filters={{ state: "active" }} />);
+  await screen.findByRole("header", { name: "Pas de lien actif" });
+  expect(screen.getByRole("button", { name: "Actualiser" })).toBeEnabled();
+
+  // When
+  await view.rerender(<ModerationScreen filters={{ state: "rejected" }} />);
+
+  // Then: the previous page stays mounted during a swipe, with its own empty state.
+  await screen.findByText("Aucun lien pour ces critères");
+  expect(
+    screen.getByText("Pas de lien actif", { includeHiddenElements: true }),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", {
+      name: "Actualiser",
+      includeHiddenElements: true,
+    }),
+  ).toBeDisabled();
+
+  // When
+  await view.rerender(<ModerationScreen filters={{ state: "all" }} />);
+
+  // Then
+  await screen.findByRole("header", { name: "Pas de lien vidéo" });
+  expect(screen.getByRole("button", { name: "Actualiser" })).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: "Effacer les critères" }),
+  ).toBeNull();
+});
+
+it.each([
+  {
+    filters: {
+      state: "active",
+      seasonId: sporting.pool.season.id,
+      platform: "twitch",
+    },
+    tab: "active",
+  },
+  { filters: { state: "rejected" }, tab: "all" },
+  { filters: { state: "to-review", query: "Club %_" }, tab: "to-review" },
+] as const)(
+  "resets criteria without leaving the $tab tab or pushing a route",
+  async ({ filters, tab }) => {
+    // Given
+    queueEmpty = true;
+    const user = userEvent.setup();
+    await mount(<ModerationScreen filters={filters} />);
+    await screen.findByText("Aucun lien pour ces critères");
+    expect(screen.queryByRole("button", { name: "Actualiser" })).toBeNull();
+    const search = screen.getByLabelText("Rechercher un match, un lien");
+    await user.type(search, "brouillon");
+
+    // When
+    await user.press(
+      screen.getByRole("button", { name: "Effacer les critères" }),
+    );
+
+    // Then
+    expect(search).toHaveDisplayValue("");
+    expect(mockSetParams).toHaveBeenCalledTimes(1);
+    expect(mockSetParams.mock.calls[0][0]).toStrictEqual({
+      query: undefined,
+      seasonId: undefined,
+      platform: undefined,
+      state: tab,
+    });
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+  },
+);
+
+it("commits unbounded literal moderation text only on submit", async () => {
+  // Given
+  queueEmpty = true;
+  await mount(<ModerationScreen filters={{}} />);
+  const field = await screen.findByLabelText("Rechercher un match, un lien");
+  const query = "Club %_" + "x".repeat(200);
+
+  // When
+  await fireEvent.changeText(field, query);
+  expect(mockSetParams).not.toHaveBeenCalled();
+  await fireEvent(field, "submitEditing");
+
+  // Then
+  await waitFor(() =>
+    expect(mockSetParams.mock.calls).toStrictEqual([[{ query }]]),
+  );
+});
+
+it("clears only the literal moderation text from the field", async () => {
+  // Given
+  queueEmpty = true;
+  const user = userEvent.setup();
+  await mount(
+    <ModerationScreen filters={{ query: "Club %_", state: "active" }} />,
+  );
+  await screen.findByText("Aucun lien pour ces critères");
+
+  // When
+  await user.press(
+    screen.getByRole("button", { name: "Effacer la recherche" }),
+  );
+
+  // Then
+  expect(mockSetParams.mock.calls).toStrictEqual([[{ query: "" }]]);
+  expect(
+    screen.getByLabelText("Rechercher un match, un lien"),
+  ).toHaveDisplayValue("");
+});
 
 it("shows a read error instead of a stale empty queue after a failed explicit refresh", async () => {
   // Given
@@ -1413,6 +1529,31 @@ it.each([
     expect(writes).toHaveLength(0);
   },
 );
+
+it("resets the moderation sheet within the current tab while preserving the literal search", async () => {
+  // Given
+  const user = userEvent.setup();
+  await mount(
+    <ModerationFilters
+      initial={{ query: "Club %_", platform: "twitch", state: "hidden" }}
+    />,
+  );
+
+  // When
+  await user.press(
+    await screen.findByRole("button", { name: "Réinitialiser les filtres" }),
+  );
+  expect(mockDismissTo).not.toHaveBeenCalled();
+  await user.press(
+    screen.getByRole("button", { name: "Appliquer les filtres" }),
+  );
+
+  // Then
+  expect(mockDismissTo).toHaveBeenCalledWith({
+    pathname: "/administration/stream-links",
+    params: { query: "Club %_", seasonId: "", platform: "", state: "all" },
+  });
+});
 
 it("applies the native filter draft only explicitly and retains literal search", async () => {
   // Given

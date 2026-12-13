@@ -1,6 +1,8 @@
 import { ChevronRight } from "lucide-react-native";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View, type DimensionValue } from "react-native";
+import { Skeleton } from "@/shared/components/skeleton";
 import { TextAction } from "@/shared/components/text-action";
+import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { tokens } from "@/shared/theme/tokens";
 
 export function CollectionLink({
@@ -27,7 +29,25 @@ export function CollectionLink({
   );
 }
 
+/** Preserve the centered Bilan link's touch slot and chevron while its owner loads. */
+export function CollectionLinkSkeleton({
+  width,
+}: Readonly<{ width: DimensionValue }>) {
+  return (
+    <View style={[styles.link, styles.slot]}>
+      <TextSkeleton width={width} />
+      <Skeleton width={tokens.size.icon.sm} height={tokens.size.icon.sm} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   link: { gap: tokens.spacing.sm },
   trailing: { marginLeft: "auto" },
+  slot: {
+    minHeight: tokens.touch.minimum,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

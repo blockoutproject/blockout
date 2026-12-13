@@ -1,6 +1,5 @@
-import { PageList } from "@/shared/components/page-list";
-import { useNavigation } from "expo-router";
 import { hashKey } from "@tanstack/react-query";
+import { useNavigation } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 import type {
@@ -8,31 +7,33 @@ import type {
   ModeratedStreamContributionResponse,
   StreamModerationActionEnum,
 } from "../../../../.generated/schemas/index.zod";
+import { AccountSessionFeedback } from "@/features/accounts/current-account";
 import { isAccessDenied } from "@/shared/api/access-denied";
+import { useActionFeedback } from "@/shared/components/action-feedback";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
-import { ListSeparator } from "@/shared/components/list-separator";
+import { FormScrollView } from "@/shared/components/form-scroll-view";
 import { ListContinuation } from "@/shared/components/list-continuation";
+import { ListSeparator } from "@/shared/components/list-separator";
 import {
   Page,
   PageContent,
   PageScrollView,
   pageContentStyle,
 } from "@/shared/components/page";
-import { FormScrollView } from "@/shared/components/form-scroll-view";
-import { PagedTabs } from "@/shared/components/paged-tabs";
 import { PageHeader } from "@/shared/components/page-header";
+import { PageList } from "@/shared/components/page-list";
+import { PagedTabs } from "@/shared/components/paged-tabs";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
-import { useActionFeedback } from "@/shared/components/action-feedback";
 import { useActionConfirmation } from "@/shared/forms/use-action-confirmation";
+import { uniquePageRows } from "@/shared/query/infinite-pages";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { AccountSessionFeedback } from "@/features/accounts/current-account";
 import { useModerationMatch, useModerationVersions } from "../api/moderation";
 import { ContributionHistory } from "../components/contribution-history";
-import { ModerationMatchContext } from "../components/moderation-match-context";
 import { ModerationMatchLoading } from "../components/moderation-loading";
+import { ModerationMatchContext } from "../components/moderation-match-context";
 import {
   ModerationPublicationForm,
   type ModerationPublicationFormHandle,
@@ -400,19 +401,15 @@ function VersionScene({
 }>) {
   const [refreshing, setRefreshing] = useState(false);
   const { query } = reading;
-  const current =
+  const pages =
     reading.canRetain && !isAccessDenied(query.error)
-      ? query.data?.pages[0]
+      ? query.data?.pages
       : undefined;
-  const rows = current
-    ? [
-        ...new Map(
-          (query.data?.pages ?? [])
-            .flatMap((page) => page.items)
-            .map((item) => [item.id, item]),
-        ).values(),
-      ]
-    : [];
+  const current = pages?.[0];
+  const rows = uniquePageRows(
+    pages?.flatMap((page) => page.items) ?? [],
+    (item) => item.id,
+  );
   const navigation = useNavigation();
   const identity = hashKey([
     reading.session.subject,

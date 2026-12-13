@@ -32,6 +32,8 @@ The scoped collection design is approved. [Tasks](tasks.md) track implementation
 
 ## Constitution Check
 
+For #93 follow the [shared administration review](../003-shared-quality/plan.md#constitution-check). Use the same adaptive layout for control values and their placeholders. Keep source search local and reset it together with the route filters. Bilan commits its cleared criteria in one update to the current route.
+
 | Principle      | Application                                                                                                                                                                                             |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | I — Intent     | Functional amendments belong in F01 and F02, with F12 and F13 consuming their owning rules. Technical choices do not override classifications, privacy or closed-season rules.                          |

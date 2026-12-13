@@ -166,6 +166,7 @@ description: "Implementation tasks for F08 live contributions and moderation"
 
 - [x] T063 [P] [US5] Add deterministic PostgreSQL cases in `apps/backend/src/test/java/com/blockout/backend/contributions/application/ModerateContributionIntegrationTest.java` proving REJECT/WITHDRAW do not select or wait for subscriber accounts, while retaining current actor/grants, exact revision, attribution and terminal-state rules. Reuse the actual F07 approval/publication rollback and selected-account foreign-key evidence rather than weakening atomic inbox creation.
 - [x] T064 [US5] Keep actor/attribution locking in `apps/backend/src/main/java/com/blockout/backend/contributions/application/ModerateContribution.java`, making T063 pass. Retain post-lock rights/ownership rereads for every decision; only accepted publications invoke F07, which selects the audience once when allocating an announcement inside the publication/inbox transaction. REJECT/WITHDRAW and no-ops do no audience work.
+- [x] T071 [US5] Verify the current tab, first-page recovery and criteria reset in `apps/mobile/src/features/contributions/screens/moderation-screen.tsx` and its queue tests.
 
 ---
 

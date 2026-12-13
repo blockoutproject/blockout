@@ -1,3 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
+import { StyleSheet, Text, View } from "react-native";
+import type {
+  CollectionControlResponse,
+  CollectionResultSummaryResponse,
+  CollectionSeasonResponse,
+} from "../../../../.generated/schemas/index.zod";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { PageContent, PageScrollView } from "@/shared/components/page";
@@ -8,13 +15,6 @@ import { Surface } from "@/shared/components/surface";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { useQuery } from "@tanstack/react-query";
-import { StyleSheet, Text, View } from "react-native";
-import type {
-  CollectionControlResponse,
-  CollectionResultSummaryResponse,
-  CollectionSeasonResponse,
-} from "../../../../.generated/schemas/index.zod";
 import { createCollectionQueries } from "../api/collection-queries";
 import {
   useCollectionControl,
@@ -25,7 +25,11 @@ import {
   CollectionControl,
   CollectionExecutionSkeleton,
 } from "../components/collection-control";
-import { CollectionLink } from "../components/collection-link";
+import { CollectionValues } from "../components/collection-layout";
+import {
+  CollectionLink,
+  CollectionLinkSkeleton,
+} from "../components/collection-link";
 
 interface CollectionFollowUpProps {
   control: CollectionControlResponse;
@@ -128,23 +132,17 @@ export function CollectionFollowUpLoading() {
 function ResultSummarySkeleton() {
   return (
     <Surface raised style={styles.summary}>
-      <TextSkeleton role="title" width="56%" />
+      <TextSkeleton role="navigation" width="56%" />
       <TextSkeleton role="metadata" width="36%" />
-      <View style={styles.distribution}>
-        {[0, 1].map((row) => (
-          <View key={row} style={styles.summaryRow}>
-            {[0, 1].map((column) => (
-              <View key={column} style={styles.count}>
-                <TextSkeleton role="title" width="20%" />
-                <TextSkeleton role="metadata" width="52%" />
-              </View>
-            ))}
+      <CollectionValues>
+        {[0, 1, 2, 3].map((index) => (
+          <View key={index} style={styles.count}>
+            <TextSkeleton role="title" width="20%" />
+            <TextSkeleton role="metadata" width="52%" />
           </View>
         ))}
-      </View>
-      <View style={styles.linkSlot}>
-        <TextSkeleton role="label" width="32%" />
-      </View>
+      </CollectionValues>
+      <CollectionLinkSkeleton width="32%" />
     </Surface>
   );
 }
@@ -173,34 +171,30 @@ function ResultSummary({
       >
         {total === 1 ? "1 résultat affiché" : `${total} résultats affichés`}
       </Text>
-      <View style={styles.distribution}>
-        <View style={styles.summaryRow}>
-          <OutcomeCount
-            count={summary.success}
-            label={summary.success === 1 ? "réussite" : "réussites"}
-            color={colors.onSuccessSubtle}
-          />
-          <OutcomeCount
-            count={summary.partial}
-            label={
-              summary.partial === 1 ? "résultat partiel" : "résultats partiels"
-            }
-            color={colors.warningOnSurface}
-          />
-        </View>
-        <View style={styles.summaryRow}>
-          <OutcomeCount
-            count={summary.failed}
-            label={summary.failed === 1 ? "échec" : "échecs"}
-            color={colors.error}
-          />
-          <OutcomeCount
-            count={summary.unconfirmed}
-            label={summary.unconfirmed === 1 ? "non confirmé" : "non confirmés"}
-            color={colors.warningOnSurface}
-          />
-        </View>
-      </View>
+      <CollectionValues>
+        <OutcomeCount
+          count={summary.success}
+          label={summary.success === 1 ? "réussite" : "réussites"}
+          color={colors.onSuccessSubtle}
+        />
+        <OutcomeCount
+          count={summary.partial}
+          label={
+            summary.partial === 1 ? "résultat partiel" : "résultats partiels"
+          }
+          color={colors.warningOnSurface}
+        />
+        <OutcomeCount
+          count={summary.failed}
+          label={summary.failed === 1 ? "échec" : "échecs"}
+          color={colors.error}
+        />
+        <OutcomeCount
+          count={summary.unconfirmed}
+          label={summary.unconfirmed === 1 ? "non confirmé" : "non confirmés"}
+          color={colors.warningOnSurface}
+        />
+      </CollectionValues>
       <CollectionLink label="Voir le bilan" onPress={onOpenBilan} centered />
     </Surface>
   );
@@ -220,11 +214,7 @@ function OutcomeCount({
     >
       <Text style={[tokens.typography.title, { color }]}>{count}</Text>
       <Text
-        style={[
-          tokens.typography.metadata,
-          styles.countLabel,
-          { color: colors.secondaryText },
-        ]}
+        style={[tokens.typography.metadata, { color: colors.secondaryText }]}
       >
         {label}
       </Text>
@@ -236,19 +226,10 @@ const styles = StyleSheet.create({
   sections: { gap: tokens.spacing.md },
   resultFeedback: { padding: 0 },
   summary: { gap: tokens.spacing.sm },
-  distribution: { gap: tokens.spacing.sm },
-  summaryRow: { flexDirection: "row", gap: tokens.spacing.lg },
   count: {
-    flex: 1,
-    minWidth: 0,
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: tokens.spacing.sm,
-  },
-  countLabel: { flexShrink: 1 },
-  linkSlot: {
-    minHeight: tokens.touch.minimum,
-    alignItems: "center",
-    justifyContent: "center",
   },
 });
