@@ -6,14 +6,21 @@ fail() { printf '::error::%s\n' "$1" >&2; exit 1; }
 dokploy() {
   local route=$1
   shift
-  curl --silent --fail --connect-timeout 8 --max-time 15 \
+  curl --silent --fail --max-time 15 \
     --header @<(printf 'x-api-key: %s\n' "$DOKPLOY_TOKEN") \
     --header 'Content-Type: application/json' "${DOKPLOY_URL%/}/api/$route" "$@"
 }
 
+get() {
+  # A retry can append to a partial response on stdout. Require one complete JSON value.
+  dokploy "$1" --retry 2 --retry-max-time 35 \
+    --write-out '%{onerror}%{stderr}::error::Dokploy read failed (curl %{exitcode}, HTTP %{response_code}, DNS %{time_namelookup}s, TCP %{time_connect}s, TLS %{time_appconnect}s).\n' |
+    jq -cse 'select(length == 1) | .[0]' 2>/dev/null
+}
+
 post() {
   local status
-  status=$(dokploy "$1" --data-binary @- --output /dev/null --write-out '%{http_code}') &&
+  status=$(dokploy "$1" --connect-timeout 8 --data-binary @- --output /dev/null --write-out '%{http_code}') &&
     [[ "$status" == 2[0-9][0-9] ]]
 }
 
@@ -29,11 +36,11 @@ title="Blockout $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT $component"
 history="deployment.allByType?type=$kind&id=$resource"
 
 [[ -n "$DOKPLOY_TOKEN" ]] || fail "Configure the Dokploy token for $TARGET."
-current=$(dokploy "$kind.one?$field=$resource") || fail "Could not read the $component resource."
+current=$(get "$kind.one?$field=$resource") || fail "Could not read the $component resource."
 jq -e --arg key "$field" --arg id "$resource" '
   .[$key] == $id and .environmentId == env.DOKPLOY_ENVIRONMENT_ID and .environment.name == env.TARGET and .autoDeploy == false
 ' <<< "$current" >/dev/null 2>&1 || fail 'Unexpected Dokploy resource, environment or Auto Deploy setting.'
-dokploy "$history" | jq -e --arg title "$title" '
+get "$history" | jq -e --arg title "$title" '
   type == "array" and all(.[]; .title != $title and (.status == "done" or .status == "error" or .status == "cancelled"))
 ' >/dev/null 2>&1 || fail 'Reconcile the existing Dokploy deployment before continuing.'
 
@@ -61,7 +68,7 @@ jq -cn --arg field "$field" --arg id "$resource" --arg title "$title" '{($field)
   post "$kind.deploy" || fail "Check whether Dokploy queued $title before retrying."
 deadline=$((SECONDS + 900))
 while (( SECONDS < deadline )); do
-  status=$(dokploy "$history" --retry 2 --retry-delay 2 --retry-max-time 8 |
+  status=$(get "$history" |
     jq -er --arg title "$title" --arg field "$field" --arg id "$resource" '
       map(select(.title == $title and .[$field] == $id)) | select(length < 2)
       | if length == 0 then "queued"
