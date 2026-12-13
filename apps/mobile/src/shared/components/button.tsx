@@ -1,3 +1,4 @@
+import { actionState, type LabeledActionProps } from "./action";
 import {
   buttonPaint,
   compactTarget,
@@ -5,41 +6,22 @@ import {
   type ButtonVariant,
 } from "./control-styles";
 import type { LucideIcon } from "lucide-react-native";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type PressableProps,
-} from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { LoadingIndicator } from "./loading-indicator";
 
-/** Shared action: callers own effects, busy/selected state, contextual accent and the full accessible label. */
-export interface ButtonProps {
-  label: string;
-  onPress: PressableProps["onPress"];
-  disabled?: boolean;
-  loading?: boolean;
+export interface ButtonProps extends LabeledActionProps {
   fullWidth?: boolean;
   /** A full-width action may place its glyph opposite its leading label. */
   contentAlignment?: "center" | "space-between";
-  /** Compact visuals retain a separate, non-overlapping native touch target. */
-  size?: "regular" | "compact";
   /** Selected state is announced independently of the label, colour and busy state. */
   selected?: boolean;
-  accessibilityLabel?: string;
-  accessibilityHint?: string;
-  /** Destination openings use link semantics; commands retain the default button role. */
-  accessibilityRole?: "button" | "link";
   /** Effective accent for a contextual action. */
   contextColor?: string;
   /** Three qualified authored primary-action stops; null/absence uses the primary-to-8%-darker default. */
   contextGradient?: readonly string[] | null;
   variant?: ButtonVariant;
-  /** Decorative trailing glyph from the library; busy state replaces it with the shared indicator. */
-  trailingIcon?: LucideIcon;
   /** Compact actions use this leading slot; when supplied it takes precedence over trailingIcon. */
   leadingIcon?: LucideIcon;
 }
@@ -83,12 +65,7 @@ export function Button({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{
-        disabled: disabled || loading,
-        busy: loading,
-        selected,
-      }}
-      disabled={disabled || loading}
+      {...actionState(disabled, loading, { selected })}
       onPress={onPress}
       style={[
         fullWidth ? styles.container : styles.content,

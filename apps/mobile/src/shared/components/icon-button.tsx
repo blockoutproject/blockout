@@ -1,16 +1,13 @@
+import { actionState, type ActionProps } from "./action";
 import { controlOpacity } from "./control-styles";
 import type { PropsWithChildren } from "react";
-import { Pressable, StyleSheet, View, type PressableProps } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { LoadingIndicator } from "./loading-indicator";
 
 /** Plain icon action with a required caller-owned name and decorative glyph content. */
-export interface IconButtonProps extends PropsWithChildren {
-  label: string;
-  onPress: PressableProps["onPress"];
-  disabled?: boolean;
-  loading?: boolean;
+export interface IconButtonProps extends ActionProps, PropsWithChildren {
   /** Search clear actions fill the approved 48-point control; ordinary actions use the platform minimum. */
   size?: "platform" | "control";
 }
@@ -29,8 +26,7 @@ export function IconButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: disabled || loading, busy: loading }}
-      disabled={disabled || loading}
+      {...actionState(disabled, loading)}
       onPress={onPress}
       style={({ pressed }) => [
         styles.action,

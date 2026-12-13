@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { appearanceColors, tokens } from "@/shared/theme/tokens";
 import { Button } from "../button";
+import { TextAction } from "../text-action";
 
 it("announces one complete action independently of its decorative glyph", async () => {
   // Given
@@ -48,6 +49,40 @@ it.each([
   // Then
   expect(onPress).not.toHaveBeenCalled();
 });
+
+it.each([
+  { name: "plain button", Action: Button, trailingIcon: undefined },
+  { name: "button with a glyph", Action: Button, trailingIcon: ChevronRight },
+  { name: "text action", Action: TextAction, trailingIcon: undefined },
+])(
+  "shows a single progress indicator on a pending $name",
+  async ({ Action, trailingIcon }) => {
+    // Given
+    const label = "Enregistrer";
+    await render(
+      <Action
+        label={label}
+        onPress={jest.fn()}
+        trailingIcon={trailingIcon}
+        loading
+      />,
+      { wrapper: ThemeProvider },
+    );
+
+    // When
+    const action = screen.getByRole("button", { name: label, busy: true });
+
+    // Then
+    expect(action).toBeDisabled();
+    expect(
+      screen.getByTestId("action-progress", { includeHiddenElements: true }),
+    ).toBeOnTheScreen();
+    expect(screen.queryByTestId("action-progress")).toBeNull();
+    expect(screen.getByText(label)).toHaveStyle({
+      opacity: trailingIcon ? 1 : 0,
+    });
+  },
+);
 
 it("preserves the compact touch slot and full contrast of a pending secondary action", async () => {
   // Given

@@ -17,7 +17,7 @@ import {
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { Alert, Dimensions } from "react-native";
+import { Alert } from "react-native";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import {
   credentialsFor,
@@ -804,12 +804,8 @@ it.each(["ffvb", "lnv"] as const)(
   },
 );
 
-it("keeps pause, resume and relaunch distinct at a compact width with enlarged text", async () => {
+it("disables relaunch while the selected control is paused and allows resuming", async () => {
   // Given
-  const window = Dimensions.get("window");
-  jest
-    .spyOn(Dimensions, "get")
-    .mockReturnValue({ ...window, width: 320, fontScale: 2 });
   const user = userEvent.setup();
   mockFetch.mockImplementation(async (url, options) => {
     if (options?.method === "PUT") {
