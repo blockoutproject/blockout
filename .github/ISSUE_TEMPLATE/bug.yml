@@ -1,11 +1,21 @@
 name: Report a bug
 description: Tell us what went wrong in the app, backend or collector.
 type: Bug
+labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
         This issue is public. Use English and omit personal data, credentials and private logs. [Report security vulnerabilities privately](https://github.com/blockoutproject/blockout/security/advisories/new).
+  - type: dropdown
+    id: services
+    attributes:
+      label: Affected services
+      description: Select all that apply.
+      multiple: true
+      options: [mobile, backend, collector, No service, Not sure]
+    validations:
+      required: true
   - type: textarea
     id: behavior
     attributes:

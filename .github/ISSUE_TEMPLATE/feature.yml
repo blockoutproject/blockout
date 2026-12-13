@@ -1,11 +1,21 @@
 name: Suggest a feature
 description: Describe what you would like to do in Blockout.
 type: Feature
+labels: [enhancement]
 body:
   - type: markdown
     attributes:
       value: |
         This issue is public. Use English and omit personal data, credentials and private logs.
+  - type: dropdown
+    id: services
+    attributes:
+      label: Affected services
+      description: Select all that apply.
+      multiple: true
+      options: [mobile, backend, collector, No service, Not sure]
+    validations:
+      required: true
   - type: textarea
     id: outcome
     attributes:
