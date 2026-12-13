@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
 import type { NotificationResponse } from "../../../../.generated/schemas/index.zod";
+import { actionState } from "@/shared/components/action";
+import { controlOpacity } from "@/shared/components/control-styles";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { SportingLink } from "@/features/sporting/link";
@@ -154,12 +156,11 @@ export function NotificationItem({
             accessibilityRole="link"
             accessibilityLabel={matchLabel}
             accessibilityHint="Ouvrir la fiche du match"
-            accessibilityState={{ disabled: pending, busy: pending }}
-            disabled={pending}
+            {...actionState(false, pending)}
             onPress={onPress}
             style={({ pressed }) => [
               layout.match,
-              pressed && { opacity: tokens.opacity.pressed },
+              { opacity: controlOpacity(false, pressed, pending) },
             ]}
           >
             {score && (

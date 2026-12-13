@@ -10,7 +10,7 @@ import { useOpenProEntry } from "../use-open-pro-entry";
 export function ProEntry() {
   const { colors, membership, scheme } = useTheme();
   const { state } = usePro();
-  const open = useOpenProEntry();
+  const { open, pending } = useOpenProEntry();
   const account = useAccountSession();
   const guest = account.status === "guest";
   const available =
@@ -32,6 +32,7 @@ export function ProEntry() {
         </>
       }
       disabled={!available}
+      loading={pending}
       accessibilityValue={
         membershipLabel ? { text: membershipLabel } : undefined
       }

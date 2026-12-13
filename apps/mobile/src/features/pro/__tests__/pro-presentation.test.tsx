@@ -595,9 +595,19 @@ it("discards a slower prior opening after the latest explicit paywall was dismis
   const user = userEvent.setup();
   const entry = screen.getByRole("button", { name: "Blockout Pro" });
   await user.press(entry);
+  expect(
+    screen.getByRole("button", { name: "Blockout Pro", busy: true }),
+  ).toBeDisabled();
+  expect(
+    screen.getByTestId("action-progress", { includeHiddenElements: true }),
+  ).toBeOnTheScreen();
   await user.press(entry);
+  expect(mockPurchases.getOfferings).toHaveBeenCalledTimes(1);
 
-  // When
+  // When another entry opens the same paywall while the first is still resolving.
+  await act(async () => {
+    void pro.openPaywall();
+  });
   await act(() =>
     latest.resolve({ current: null, all: { default: defaultOffering } }),
   );

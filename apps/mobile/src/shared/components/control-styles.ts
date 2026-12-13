@@ -88,18 +88,11 @@ function divisionPaint(
   if (stops.every((stop) => stop.toLowerCase() === color.toLowerCase())) {
     return { foreground, surface };
   }
-  // A per-channel bound can reject a safe gradient, but covers every interpolated shade.
-  const boundChannel = foreground === "#000000" ? Math.min : Math.max;
-  const channels = stops.map((stop) => convertToRGBA(stop));
-  const readable = channels.slice(1).every((next, stopIndex) => {
-    const previous = channels[stopIndex];
-    const bound = previous
-      .slice(0, 3)
-      .map((channel, channelIndex) =>
-        Math.round(boundChannel(channel, next[channelIndex]) * 255),
-      );
-    return solidForeground(`rgb(${bound.join(", ")})`) === foreground;
-  });
+  // Opaque sRGB interpolation is never brighter than both endpoints, but can be darker.
+  const readable =
+    foreground === "#FFFFFF"
+      ? stops.every((stop) => solidForeground(stop) === foreground)
+      : supportsBlackText(stops);
   return {
     foreground,
     surface: readable
@@ -109,6 +102,17 @@ function divisionPaint(
         }
       : surface,
   };
+}
+
+/** Bound the darkest interpolated shade of each segment by its channel minima. */
+function supportsBlackText(stops: readonly string[]) {
+  const channels = stops.map((stop) => convertToRGBA(stop));
+  return channels.slice(1).every((next, index) => {
+    const bound = channels[index]
+      .slice(0, 3)
+      .map((channel, i) => Math.round(Math.min(channel, next[i]) * 255));
+    return solidForeground(`rgb(${bound.join(", ")})`) === "#000000";
+  });
 }
 
 /** Keep progress at full contrast while activation is locked. */

@@ -42,6 +42,7 @@ export function EntryRow({
   ...props
 }: Readonly<EntryRowProps>) {
   const { colors } = useTheme();
+  const loadingWithoutIcon = loading && !icon;
   let disclosureIcon: ReactNode = null;
   if (typeof props.accessibilityState?.expanded === "boolean" && !trailing) {
     disclosureIcon = (
@@ -70,7 +71,7 @@ export function EntryRow({
         typeof style === "function" ? style(state) : style,
       ]}
     >
-      {(loading || icon) && (
+      {icon && (
         <View
           style={styles.icon}
           accessible={false}
@@ -79,12 +80,15 @@ export function EntryRow({
           {loading ? <LoadingIndicator color={colors.icon} /> : icon}
         </View>
       )}
-      <View style={styles.labelGroup}>
+      <View style={[styles.labelGroup, loadingWithoutIcon && styles.hidden]}>
         <Text style={[styles.label, { color: colors.text }]}>
           {labelContent ?? label}
         </Text>
         {labelAccessory}
       </View>
+      {loadingWithoutIcon && (
+        <LoadingIndicator color={colors.icon} style={StyleSheet.absoluteFill} />
+      )}
       {trailing && (
         <View
           accessible={false}
@@ -113,6 +117,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  hidden: { opacity: 0 },
   labelGroup: {
     flex: 1,
     minWidth: 0,

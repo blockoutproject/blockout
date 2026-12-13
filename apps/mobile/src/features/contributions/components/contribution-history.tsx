@@ -12,6 +12,8 @@ import { EntryRow } from "@/shared/components/entry-row";
 import { LoadingIndicator } from "@/shared/components/loading-indicator";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { useTheme } from "@/shared/theme/theme-provider";
+import { actionState } from "@/shared/components/action";
+import { controlOpacity } from "@/shared/components/control-styles";
 import { tokens } from "@/shared/theme/tokens";
 import {
   contributionStateLabels,
@@ -90,13 +92,12 @@ export function ContributionHistory({
               <Pressable
                 accessibilityRole="link"
                 accessibilityLabel={`Ouvrir ${version.url}`}
-                accessibilityState={{
-                  disabled: handoff.pending,
-                  busy: handoff.pending,
-                }}
-                disabled={handoff.pending}
-                onPress={() => void handoff.open()}
-                style={styles.address}
+                {...actionState(false, handoff.pending)}
+                onPress={handoff.open}
+                style={({ pressed }) => [
+                  styles.address,
+                  { opacity: controlOpacity(false, pressed, handoff.pending) },
+                ]}
               >
                 <Text
                   style={[

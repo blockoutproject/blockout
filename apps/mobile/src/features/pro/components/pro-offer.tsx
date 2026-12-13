@@ -20,6 +20,8 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { useAccountSession } from "@/features/accounts/current-account";
+import { actionState } from "@/shared/components/action";
+import { LoadingIndicator } from "@/shared/components/loading-indicator";
 import { controlOpacity } from "@/shared/components/control-styles";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { membershipColors, tokens } from "@/shared/theme/tokens";
@@ -48,7 +50,7 @@ function EligibleProOffer() {
   const { loadBannerPrice } = usePro();
   const { fontScale } = useWindowDimensions();
   const stacked = fontScale >= 1.5;
-  const open = useOpenProEntry();
+  const { open, pending } = useOpenProEntry();
   const premium = membershipColors.pro[scheme];
   const [price, setPrice] = useState<string | null>(null);
   const monthlyPrice = !reducedMotion && price ? `${price}/mois` : null;
@@ -73,6 +75,7 @@ function EligibleProOffer() {
       accessibilityRole="button"
       accessibilityLabel="Blockout Pro, sans publicité"
       accessibilityValue={monthlyPrice ? { text: monthlyPrice } : undefined}
+      {...actionState(false, pending)}
       onPress={open}
       style={({ pressed }) => [
         styles.offer,
@@ -81,7 +84,7 @@ function EligibleProOffer() {
           backgroundColor: colors.surface,
           borderColor: premium.border,
           boxShadow: colors.cardShadow,
-          opacity: controlOpacity(false, pressed),
+          opacity: controlOpacity(false, pressed, pending),
         },
       ]}
     >
@@ -112,11 +115,15 @@ function EligibleProOffer() {
             {benefit}
           </Text>
         )}
-        <ChevronRight
-          accessible={false}
-          size={tokens.size.icon.sm}
-          color={colors.icon}
-        />
+        {pending ? (
+          <LoadingIndicator color={colors.icon} style={styles.chevron} />
+        ) : (
+          <ChevronRight
+            accessible={false}
+            size={tokens.size.icon.sm}
+            color={colors.icon}
+          />
+        )}
       </View>
     </Pressable>
   );
@@ -257,6 +264,7 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.sm,
   },
   stackedBenefit: { flex: 0 },
+  chevron: { width: tokens.size.icon.sm, height: tokens.size.icon.sm },
   benefitLabel: { flexShrink: 1, textAlign: "right" },
   captionWindow: { flex: 1, minWidth: 0, overflow: "hidden" },
   captionRow: { flexGrow: 1, justifyContent: "center" },
