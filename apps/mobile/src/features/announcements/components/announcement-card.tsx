@@ -134,6 +134,9 @@ export function AnnouncementCard({
   const [index, setIndex] = useState(0);
   const story = useRef<ScrollViewInstance>(null);
   const { images } = message;
+  if (index > 0 && !images[index]) {
+    setIndex(0);
+  }
   const copy =
     message.wordingMode === "per-image" && images[index]
       ? images[index]

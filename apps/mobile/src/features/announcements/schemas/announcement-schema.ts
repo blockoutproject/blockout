@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AnnouncementOverviewResponse } from "../../../../.generated/schemas/index.zod";
+import { safeWebsite } from "@/shared/native/safe-website";
 import type { AnnouncementValues } from "../forms/announcement-values";
 import {
   announcementLabel,
@@ -7,8 +8,6 @@ import {
   isoDate,
   publicationDays,
 } from "../calendar";
-
-const link = z.url({ protocol: /^https?$/ });
 
 export const announcementDay = z.iso.date();
 
@@ -39,9 +38,7 @@ export function announcementSchema(
       const url = values.url.trim();
       if (
         url &&
-        (!/^https?:\/\/[^/\s]/i.test(url) ||
-          /\s/.test(url) ||
-          !link.safeParse(url).success)
+        (!/^https?:\/\/[^/]/i.test(url) || /\s/.test(url) || !safeWebsite(url))
       ) {
         error(
           "url",
