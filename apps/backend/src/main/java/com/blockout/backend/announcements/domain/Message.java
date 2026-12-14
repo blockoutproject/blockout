@@ -72,6 +72,7 @@ public record Message(
       URI uri = new URI(url);
       if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
           || uri.getHost() == null
+          || uri.getRawUserInfo() != null
           || uri.getPort() > 65535) {
         throw new InvalidAnnouncement();
       }

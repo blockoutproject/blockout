@@ -77,6 +77,7 @@ class MessageTest {
         "https://",
         "https:/camp",
         "ftp://example.invalid",
+        "https://operator@example.invalid/camp",
         "http://example.invalid:99999"
       })
   @DisplayName("Unfinished or unsupported links remain editable but cannot be confirmed")
