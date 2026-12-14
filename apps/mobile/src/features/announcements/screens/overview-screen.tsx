@@ -1,5 +1,5 @@
 import { useIsFocused, useNavigation, useRouter } from "expo-router";
-import { Plus, SquarePen } from "lucide-react-native";
+import { History, Plus, SquarePen } from "lucide-react-native";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,6 +13,7 @@ import { Button } from "@/shared/components/button";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { EntryGroup } from "@/shared/components/entry-group";
 import { EntryRow } from "@/shared/components/entry-row";
+import { IconButton } from "@/shared/components/icon-button";
 import { ListLoading } from "@/shared/components/list-loading";
 import { Page, PageContent, PageScrollView } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
@@ -35,6 +36,7 @@ import {
   AnnouncementCard,
   AnnouncementMedia,
 } from "../components/announcement-card";
+import { AnnouncementResults } from "../components/announcement-results";
 
 export function AnnouncementOverviewScreen() {
   const { colors } = useTheme();
@@ -49,7 +51,23 @@ export function AnnouncementOverviewScreen() {
   const upcoming = useEditableAnnouncement(scheduledId);
   const remove = useRemoveAnnouncement();
   const feedback = useActionFeedback();
-  const header = <PageHeader title="Annonces" />;
+  const header = (
+    <PageHeader
+      title="Annonces"
+      action={
+        <IconButton
+          label="Historique"
+          onPress={() => router.push("/administration/announcements/history")}
+        >
+          <History
+            accessible={false}
+            color={colors.icon}
+            size={tokens.size.icon.lg}
+          />
+        </IconButton>
+      }
+    />
+  );
   if (
     previewId &&
     (!focused ||
@@ -178,6 +196,7 @@ export function AnnouncementOverviewScreen() {
                   ],
                   active.message.images[0],
                 )}
+                <AnnouncementResults totals={active.totals} />
               </EntryGroup>
             </View>
           ) : (

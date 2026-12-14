@@ -67,3 +67,32 @@ export function publicationPeriod(item: { startsAt: string; endsAt: string }) {
   const dates = publicationDays(item);
   return period(displayDate(dates.startDate), displayDate(dates.endDate));
 }
+
+const historyDate = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Europe/Paris",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const historyTime = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Europe/Paris",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** History shows the actual end instant, including a midnight expiry or early withdrawal. */
+export function actualPeriod({
+  startsAt,
+  endsAt,
+}: {
+  startsAt: string;
+  endsAt: string;
+}) {
+  const start = Date.parse(startsAt);
+  const end = Date.parse(endsAt);
+  const first = historyDate.format(start);
+  const last = historyDate.format(end);
+  return first === last
+    ? `Le ${first}\nde ${historyTime.format(start)} à ${historyTime.format(end)}`
+    : `Du ${first} à ${historyTime.format(start)}\nau ${last} à ${historyTime.format(end)}`;
+}

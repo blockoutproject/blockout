@@ -1,5 +1,6 @@
 import {
   skipToken,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -19,10 +20,12 @@ import {
   getGetMyAccountQueryKey,
   getGetOperatorAnnouncementImageQueryKey,
   getGetOperatorAnnouncementImageUrl,
+  getListAnnouncementHistoryQueryKey,
   getOperatorAnnouncementImage,
   getPublishAnnouncementMutationKey,
   getRemoveAnnouncementMutationKey,
   getSaveAnnouncementDraftMutationKey,
+  listAnnouncementHistory,
   publishAnnouncement,
   removeAnnouncement,
   saveAnnouncementDraft,
@@ -122,6 +125,19 @@ export function useAnnouncementOverview() {
     gcTime: 0,
     queryFn: async ({ signal }) =>
       getAnnouncementOverview(await request(signal)),
+    enabled: (query) => enabled && query.state.status !== "error",
+  });
+}
+
+export function useAnnouncementHistory() {
+  const { enabled, key, request } = useOperator();
+  return useInfiniteQuery({
+    queryKey: [...key, ...getListAnnouncementHistoryQueryKey()],
+    gcTime: 0,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }) =>
+      listAnnouncementHistory({ cursor: pageParam }, await request(signal)),
+    getNextPageParam: (page) => page.nextCursor,
     enabled: (query) => enabled && query.state.status !== "error",
   });
 }
