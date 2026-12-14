@@ -11,9 +11,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.blockout.backend.announcements.application.AnnouncementImages;
+import com.blockout.backend.announcements.application.ManageAnnouncement;
 import com.blockout.backend.announcements.application.ManageDraft.Submission;
 import com.blockout.backend.announcements.application.PublishAnnouncement;
 import com.blockout.backend.announcements.domain.Message;
+import com.blockout.backend.announcements.domain.PublicationPeriod;
 import com.blockout.backend.announcements.support.PublishingScenario;
 import com.blockout.backend.generated.mobile.model.AnnouncementImageRequest;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
@@ -36,6 +38,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
   private static final UriTemplate IMAGE = new UriTemplate("/announcements/{id}/images/{imageId}");
   private static final String EVENTS = "/announcements/{id}/events";
   @Autowired private PublishAnnouncement publications;
+  @Autowired private ManageAnnouncement changes;
   @Autowired private MockMvc mvc;
 
   @Test
@@ -91,12 +94,14 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
         .andExpect(jsonPath("$.announcement.message.images[0].url").value(retiredUrl.toString()))
         .andExpect(jsonPath("$.announcement.message.images[1].title").value("Camp"));
 
-    sql.update("delete from announcement_image where id = ?", first.getId());
-    sql.update("update announcement set wording_mode='SHARED', text='Revised' where id = ?", id);
+    correctWithoutLink(publication);
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.id").value(id.toString()))
         .andExpect(jsonPath("$.announcement.message.text").value("Revised"))
         .andExpect(jsonPath("$.announcement.message.images.length()").value(1))
+        .andExpect(
+            jsonPath("$.announcement.message.images[0].id")
+                .value(publication.getMessage().getImages().getLast().getId().toString()))
         .andExpect(jsonPath("$.announcement.message.images[0].title").doesNotHaveJsonPath())
         .andExpect(jsonPath("$.announcement.message.images[0].text").doesNotHaveJsonPath());
     mvc.perform(get(retiredUrl))
@@ -106,7 +111,8 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
 
   @Test
   void countsTheDisplayedPublicationEvenAfterLinkRemovalAndTheNextStart() throws Exception {
-    var id = publish(10).getId();
+    var publication = publish(10);
+    var id = publication.getId();
     var next = publish(11);
     report(UUID.randomUUID(), "automatic-display");
     report(next.getId(), "automatic-display");
@@ -115,7 +121,11 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     report(id, "automatic-display");
     report(id, "voluntary-opening");
     report(id, "link-click");
-    sql.update("update announcement set url=null, action_label=null where id=?", id);
+    correctWithoutLink(publication);
+    mvc.perform(get(CURRENT))
+        .andExpect(jsonPath("$.announcement.id").value(id.toString()))
+        .andExpect(jsonPath("$.announcement.message.url").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.announcement.message.actionLabel").doesNotHaveJsonPath());
     when(clock.instant()).thenReturn(next.getStartsAt().toInstant());
     report(id, "link-click");
     assertTotals(id, 1, 1, 2);
@@ -185,6 +195,23 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
                 new AnnouncementImageRequest().title("Camp").text("Last")),
             List.of(image(2, 3), image(4, 2)));
     return publications.publish(OPERATOR, new Submission(message, images, date, date), null);
+  }
+
+  private void correctWithoutLink(EditableAnnouncementResponse publication) {
+    var last = publication.getMessage().getImages().getLast();
+    var retained =
+        new AnnouncementImageRequest()
+            .retainedImageId(last.getId())
+            .title(last.getTitle())
+            .text(last.getText());
+    var images = AnnouncementImages.prepare(List.of(retained), List.of());
+    var message = new Message(Message.WordingMode.SHARED, null, "Revised", "Club", null, null);
+    changes.change(
+        OPERATOR,
+        publication.getId(),
+        publication.getStage(),
+        new Submission(message, images, null, PublicationPeriod.today(NOW)),
+        null);
   }
 
   private static MockHttpServletRequestBuilder event(UUID id, String kind) {

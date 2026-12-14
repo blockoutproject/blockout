@@ -12,8 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(
-    assignableTypes = {PublishingController.class, AnnouncementChangesController.class})
+@RestControllerAdvice
 @Order(0)
 public class AnnouncementExceptionHandler {
   @ExceptionHandler(InvalidAnnouncement.class)
