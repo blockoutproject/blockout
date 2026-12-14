@@ -1,4 +1,3 @@
-import { StyleSheet, View } from "react-native";
 import type { FollowOptionsResponse } from "../../../../.generated/schemas/index.zod";
 import { SeasonSelector } from "@/shared/components/season-selector";
 
@@ -10,7 +9,7 @@ export interface PersonalSeasonSelectorProps {
   onPress: () => void;
 }
 
-/** Adapts personal labels to the shared trigger while reserving space beside Home's tabs. */
+/** Adapts personal labels to the shared trigger. */
 export function PersonalSeasonSelector({
   options,
   seasonId,
@@ -23,17 +22,11 @@ export function PersonalSeasonSelector({
     : (options.seasons.find((season) => season.id === seasonId)?.label ??
       fallbackLabel);
   return (
-    <View style={styles.container}>
-      <SeasonSelector
-        label={label}
-        accessibilityLabel="Saison des suivis"
-        disabled={disabled}
-        onPress={onPress}
-      />
-    </View>
+    <SeasonSelector
+      label={label}
+      accessibilityLabel="Saison des suivis"
+      disabled={disabled}
+      onPress={onPress}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  container: { maxWidth: "50%" },
-});
