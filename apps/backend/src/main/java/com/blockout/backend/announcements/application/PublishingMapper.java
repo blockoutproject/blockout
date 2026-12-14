@@ -1,0 +1,27 @@
+package com.blockout.backend.announcements.application;
+
+import com.blockout.backend.announcements.domain.Message;
+import com.blockout.backend.announcements.infrastructure.OrderedImageEntity;
+import com.blockout.backend.config.MappingConfiguration;
+import com.blockout.backend.generated.mobile.model.AnnouncementImageResponse;
+import com.blockout.backend.generated.mobile.model.AnnouncementMessageRequest;
+import com.blockout.backend.generated.mobile.model.AnnouncementMessageResponse;
+import java.util.List;
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+
+/** Operator snapshots contain scoped backend addresses, never private object keys. */
+@Mapper(config = MappingConfiguration.class)
+public interface PublishingMapper {
+  String ROOT = "/administration/announcements";
+
+  @Mapping(target = "confirmed", ignore = true)
+  Message message(AnnouncementMessageRequest input);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  AnnouncementMessageResponse message(Message fields, List<OrderedImageEntity> images);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  @Mapping(target = "url", expression = "java(ROOT + \"/images/\" + image.getId())")
+  AnnouncementImageResponse image(OrderedImageEntity image);
+}

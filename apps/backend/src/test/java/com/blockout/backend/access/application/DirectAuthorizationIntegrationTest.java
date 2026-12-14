@@ -16,6 +16,8 @@ import com.blockout.backend.accounts.application.EraseAccount;
 import com.blockout.backend.accounts.application.EstablishAccount;
 import com.blockout.backend.accounts.application.PrincipalReader;
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
+import com.blockout.backend.announcements.application.ManageDraft;
+import com.blockout.backend.announcements.domain.Message;
 import com.blockout.backend.collection.application.service.ChangeCollectionControls;
 import com.blockout.backend.contributions.application.SubmitContribution;
 import com.blockout.backend.contributions.domain.ContributionVersion;
@@ -60,7 +62,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * T011 exercises real F01/F02/F05/F08/F12 commands and migrated PostgreSQL. Only time, provider
+ * Exercises real F01/F02/F05/F08/F12/F15 commands and migrated PostgreSQL. Only time, provider
  * evidence and validated HTTP principals are controlled; cleanup uses the real disabled adapters.
  * No authorization is replaced.
  */
@@ -75,6 +77,7 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
   private static final String ISSUER = "https://identity.example.invalid/";
   @Autowired private MockMvc mvc;
   @Autowired private CurrentPermissions permissions;
+  @Autowired private ManageDraft drafts;
   @Autowired private ChangeCollectionControls collection;
   @Autowired private ChangeSportingPresentation presentation;
   @Autowired private ChangeSportingClassification classification;
@@ -85,9 +88,12 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
   @Autowired private EstablishAccount establishment;
   @MockitoBean private PrincipalReader principal;
 
-  /** Restores only this suite's disposable settings for independently authorized commands. */
+  /**
+   * Restores only this suite's disposable settings and draft for independently authorized commands.
+   */
   @BeforeEach
-  void resetSettings() {
+  void resetSettingsAndDraft() {
+    sql.update("UPDATE announcement_draft SET wording_mode=NULL, text=NULL WHERE id=1");
     sql.update(
         "UPDATE access_settings SET revision=0, active=false, message='Synthetic initial', image_url=NULL WHERE id='maintenance'");
     sql.update(
@@ -142,7 +148,10 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
                 .value(assigned == Permission.MANAGE_COLLECTION))
         .andExpect(
             jsonPath("$.permissions.moderateStreamLinks")
-                .value(assigned == Permission.MODERATE_STREAM_LINKS));
+                .value(assigned == Permission.MODERATE_STREAM_LINKS))
+        .andExpect(
+            jsonPath("$.permissions.manageAnnouncements")
+                .value(assigned == Permission.MANAGE_ANNOUNCEMENTS));
     assertThat(
             sql.queryForObject(
                 "SELECT enabled FROM collection_control WHERE id=?",
@@ -155,6 +164,8 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
         .isEqualTo(assigned == Permission.MANAGE_SPORTING_PRESENTATION ? "Qualified pool" : null);
     assertThat(count("contribution_version"))
         .isEqualTo(assigned == Permission.MODERATE_STREAM_LINKS ? 1 : 0);
+    assertThat(draftText())
+        .isEqualTo(assigned == Permission.MANAGE_ANNOUNCEMENTS ? "Synthetic draft" : null);
     assertThat(permissions.forAccount(OTHER))
         .containsExactlyInAnyOrderElementsOf(assigned == null ? List.of() : List.of(assigned));
   }
@@ -308,7 +319,12 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
   @ParameterizedTest
   @EnumSource(
       value = Permission.class,
-      names = {"MANAGE_COLLECTION", "MANAGE_SPORTING_PRESENTATION", "MODERATE_STREAM_LINKS"})
+      names = {
+        "MANAGE_COLLECTION",
+        "MANAGE_SPORTING_PRESENTATION",
+        "MODERATE_STREAM_LINKS",
+        "MANAGE_ANNOUNCEMENTS"
+      })
   @DisplayName("A real domain command ordered after manual withdrawal is refused without effects")
   void withdrawalPrecedesCommand(Permission action) throws Exception {
     // Given
@@ -350,7 +366,12 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
   @ParameterizedTest
   @EnumSource(
       value = Permission.class,
-      names = {"MANAGE_COLLECTION", "MANAGE_SPORTING_PRESENTATION", "MODERATE_STREAM_LINKS"})
+      names = {
+        "MANAGE_COLLECTION",
+        "MANAGE_SPORTING_PRESENTATION",
+        "MODERATE_STREAM_LINKS",
+        "MANAGE_ANNOUNCEMENTS"
+      })
   @DisplayName("A real admitted domain command commits before a waiting manual withdrawal")
   void commandPrecedesWithdrawal(Permission action) throws Exception {
     // Given
@@ -402,6 +423,7 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
                 .isEqualTo("Qualified pool");
         case MODERATE_STREAM_LINKS ->
             assertThat(contributions.active(matchId).orElseThrow().ownerId()).isEqualTo(OTHER);
+        case MANAGE_ANNOUNCEMENTS -> assertThat(draftText()).isEqualTo("Synthetic draft");
         default -> throw new IllegalArgumentException("Unsupported race action");
       }
       assertThat(permissions.forAccount(OTHER)).isEmpty();
@@ -456,6 +478,15 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
               actor, new DivisionDefinition("Synthetic direct", "#112233", null), null);
       case MODERATE_STREAM_LINKS ->
           submissions.submit(actor, matchId, "0", URI.create("https://youtu.be/direct"), true);
+      case MANAGE_ANNOUNCEMENTS ->
+          drafts.save(
+              actor,
+              new ManageDraft.Submission(
+                  new Message(
+                      Message.WordingMode.SHARED, null, "Synthetic draft", null, null, null),
+                  List.of(),
+                  null,
+                  null));
     }
   }
 
@@ -470,6 +501,10 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
     List<String> subjects =
         sql.queryForList("SELECT subject FROM account WHERE id=?", String.class, actor);
     return subjects.isEmpty() ? actor.toString() : subjects.getFirst();
+  }
+
+  private String draftText() {
+    return sql.queryForObject("SELECT text FROM announcement_draft WHERE id=1", String.class);
   }
 
   /**
@@ -491,6 +526,7 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
                (SELECT COUNT(*) FROM contribution_version) AS versions,
                (SELECT COALESCE(SUM(revision),0) FROM contribution_state) AS contribution_revision,
                (SELECT COUNT(*) FROM match_announcement) AS announcements,
+               (SELECT text FROM announcement_draft WHERE id=1) AS draft_text,
                (SELECT COUNT(*) FROM notification) AS notifications
         FROM access_settings m, access_settings v, collection_control c,
              sporting_pool p JOIN sporting_pack k ON k.id=p.pack_id,
