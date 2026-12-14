@@ -131,6 +131,11 @@ export function AnnouncementCard({
   onClose,
 }: Readonly<AnnouncementCardProps>) {
   const { colors, reducedMotion } = useTheme();
+  const { fontScale, height } = useWindowDimensions();
+  const maxBylineHeight = Math.min(
+    tokens.typography.body.lineHeight * fontScale * 4,
+    height / 3,
+  );
   const [index, setIndex] = useState(0);
   const story = useRef<ScrollViewInstance>(null);
   const { images } = message;
@@ -181,7 +186,7 @@ export function AnnouncementCard({
               <View style={styles.toolbar}>
                 <ScrollView
                   {...hiddenScrollIndicators}
-                  style={styles.byline}
+                  style={{ flex: 1, maxHeight: maxBylineHeight }}
                   alwaysBounceVertical={false}
                 >
                   <Text style={secondary}>
@@ -443,7 +448,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  byline: { flex: 1, maxHeight: tokens.typography.body.lineHeight * 4 },
   story: { flexGrow: 0, flexShrink: 1 },
   inset: {
     padding: inset,
