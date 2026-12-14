@@ -42,7 +42,7 @@ public class ReadPublishing {
         new AnnouncementOverviewResponse(
             PublicationPeriod.today(now), drafts.current().getMessage() != null, new ArrayList<>());
     for (var row : announcements.findByEndsAtAfterOrderByStartsAt(now)) {
-      if (row.getStartsAt().isAfter(now)) {
+      if (row.isScheduledAt(now)) {
         overview.addScheduledItem(scheduled(row));
       } else {
         overview.active(

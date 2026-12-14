@@ -8,12 +8,10 @@ jest.mock("../api/administration", () => ({
 }));
 
 it("keeps the sponsor and disabled common action across slides even when the first image fails", async () => {
-  const close = jest.fn();
   await render(
     <ThemeProvider>
       <AnnouncementCard
-        editor
-        onClose={close}
+        onClose={jest.fn()}
         period="Le 13 juin · Paris"
         message={{
           wordingMode: "per-image",
@@ -51,17 +49,51 @@ it("keeps the sponsor and disabled common action across slides even when the fir
     screen.getByRole("button", { name: "Image précédente" }),
   ).toBeDisabled();
   await fireEvent.press(screen.getByRole("button", { name: "Image suivante" }));
-  expect(screen.getByRole("image").parent).toHaveStyle({ aspectRatio: 4 / 5 });
+  expect(screen.getByRole("image").parent).toHaveStyle({
+    aspectRatio: 4 / 5,
+    borderRadius: 0,
+  });
   expect(screen.getByText("Les ateliers")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Image suivante" })).toBeDisabled();
   expect(screen.getByText("Sponsorisé par Club exemple")).toBeOnTheScreen();
   expect(screen.getByText("Tout le monde")).toBeOnTheScreen();
   expect(screen.getByText("Le 13 juin · Paris")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
-  await fireEvent.press(
-    screen.getByRole("button", { name: "Retour à l’éditeur" }),
-  );
-  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("returns to a visible slide when a refresh removes the current image", async () => {
+  const images = ["Stage", "Ateliers", "Finale"].map((text) => ({
+    id: text,
+    url: "/" + text,
+    width: 400,
+    height: 500,
+    text,
+  }));
+
+  function card(count: number) {
+    return (
+      <ThemeProvider>
+        <AnnouncementCard
+          onClose={jest.fn()}
+          period="Le 13 juin · Paris"
+          message={{ wordingMode: "per-image", images: images.slice(0, count) }}
+        />
+      </ThemeProvider>
+    );
+  }
+
+  await render(card(3));
+  await fireEvent.press(screen.getByLabelText("Image suivante"));
+  await fireEvent.press(screen.getByLabelText("Image suivante"));
+  expect(screen.getByText("Finale")).toBeVisible();
+
+  await screen.rerender(card(2));
+  expect(screen.getByLabelText("Image 1 sur 2")).toBeVisible();
+  expect(screen.getByRole("image")).toBeVisible();
+  expect(screen.getByText("Stage")).toBeVisible();
+  expect(screen.getByLabelText("Image précédente")).toBeDisabled();
+  await fireEvent.press(screen.getByLabelText("Image suivante"));
+  expect(screen.getByText("Ateliers")).toBeVisible();
 });
 
 it("shows a text-only live message without a carousel or an external action", async () => {

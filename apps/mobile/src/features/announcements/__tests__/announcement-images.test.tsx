@@ -5,6 +5,7 @@ import {
   userEvent,
 } from "@testing-library/react-native";
 import { useForm } from "react-hook-form";
+import { Keyboard } from "react-native";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import {
@@ -43,6 +44,9 @@ jest.mock("../components/announcement-card", () => ({
 
 beforeEach(resetNativeImages);
 afterEach(cleanup);
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 
 async function edit() {
   let values!: () => AnnouncementValues;
@@ -94,7 +98,12 @@ it("moves individual wording with the selected image, including a return to a si
   expect(screen.getByText(/1:1/)).toBeOnTheScreen();
   await press("Un texte par image");
   await user.type(screen.getAllByLabelText("Texte")[1], " du soir");
-  await press("Monter l’image 2");
+  await user.type(screen.getAllByLabelText("Titre (facultatif)")[0], " A", {
+    skipBlur: true,
+  });
+  const dismiss = jest.spyOn(Keyboard, "dismiss");
+  await press("Descendre l’image 1");
+  expect(dismiss).toHaveBeenCalled();
   expect(screen.getByText(/16:9/)).toBeOnTheScreen();
   expect(values().images).toMatchObject([
     {
@@ -102,12 +111,20 @@ it("moves individual wording with the selected image, including a return to a si
       text: "Commun du soir",
       file: { uri: "file:///cache/new.jpg" },
     },
-    { id: "cover", text: "Commun" },
+    { id: "cover", title: "Stage A", text: "Commun" },
   ]);
   await press("Un texte par image");
   expect(screen.getByLabelText("Texte")).toHaveDisplayValue("Commun");
   await press("Un texte par image");
+  await user.type(screen.getAllByLabelText("Titre (facultatif)")[0], " B", {
+    skipBlur: true,
+  });
+  dismiss.mockClear();
   await press("Retirer l’image 2");
+  expect(dismiss).toHaveBeenCalled();
+  expect(screen.getByLabelText("Titre (facultatif)")).toHaveDisplayValue(
+    "Stage B",
+  );
   expect(screen.getByLabelText("Texte")).toHaveDisplayValue("Commun du soir");
   expect(screen.queryByText(/première image/)).toBeNull();
   await press("Retirer l’image 1");

@@ -52,8 +52,8 @@ public record Message(
 
   /** Summarizes the first visible wording, ignoring fields from the other mode. */
   public String label(String firstImageTitle, String firstImageText) {
-    String heading = wordingMode == WordingMode.SHARED ? title : firstImageTitle;
-    if (!blank(heading)) {
+    String heading = TextTrimming.trim(wordingMode == WordingMode.SHARED ? title : firstImageTitle);
+    if (heading != null && !heading.isEmpty()) {
       return heading;
     }
     String opening = wordingMode == WordingMode.SHARED ? text : firstImageText;
@@ -72,6 +72,7 @@ public record Message(
       URI uri = new URI(url);
       if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
           || uri.getHost() == null
+          || uri.getRawUserInfo() != null
           || uri.getPort() > 65535) {
         throw new InvalidAnnouncement();
       }

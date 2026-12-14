@@ -70,8 +70,11 @@ export function useCurrentAnnouncement() {
     data,
     refetch,
     bypass: !!bypass,
-    // Admission may have changed before the observer updates its options.
-    prefetch: () => client.prefetchQuery(current),
+    prefetch() {
+      // Query otherwise reuses an unfinished first read, even with cancelRefetch.
+      void client.cancelQueries({ queryKey: current.queryKey, exact: true });
+      return client.prefetchQuery(current);
+    },
     ready: () => client.getQueryData(current.queryKey),
   };
 }

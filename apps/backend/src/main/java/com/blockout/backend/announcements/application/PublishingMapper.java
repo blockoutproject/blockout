@@ -44,12 +44,6 @@ public interface PublishingMapper {
   AnnouncementImageResponse image(
       OrderedImageEntity image, @Context Function<UUID, String> imageUrl);
 
-  static AnnouncementStageEnum stage(AnnouncementEntity row, Instant now) {
-    return row.getStartsAt().isAfter(now)
-        ? AnnouncementStageEnum.SCHEDULED
-        : AnnouncementStageEnum.ACTIVE;
-  }
-
   static String label(AnnouncementEntity row, OrderedImageEntity first) {
     return row.getMessage()
         .label(first == null ? null : first.getTitle(), first == null ? null : first.getText());
@@ -64,7 +58,7 @@ public interface PublishingMapper {
       AnnouncementEntity row, List<OrderedImageEntity> images, Instant now) {
     return new EditableAnnouncementResponse(
         row.getId(),
-        stage(row, now),
+        row.isScheduledAt(now) ? AnnouncementStageEnum.SCHEDULED : AnnouncementStageEnum.ACTIVE,
         toDate(row.getStartsAt()),
         toDate(row.getEndsAt()),
         message(row.getMessage(), images));

@@ -39,6 +39,9 @@ it("allows partial drafts but requires complete, applicable wording, dates and l
     publish.safeParse({ ...values, url: "https://stage.example.invalid" })
       .success,
   ).toBe(true);
+  const withUser = { ...values, url: "https://operator@stage.example.invalid" };
+  expect(draft.safeParse(withUser).success).toBe(true);
+  expect(publish.safeParse(withUser).error?.issues[0].path).toEqual(["url"]);
   expect(
     publish.safeParse({
       ...values,
