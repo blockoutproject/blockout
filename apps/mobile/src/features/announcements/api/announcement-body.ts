@@ -1,28 +1,63 @@
-import type { SaveAnnouncementDraftBody } from "../../../../.generated/schemas/index.zod";
+import type {
+  PublishAnnouncementBody,
+  SaveAnnouncementDraftBody,
+} from "../../../../.generated/schemas/index.zod";
 import { isoDate } from "../calendar";
 import type { AnnouncementValues } from "../forms/announcement-values";
 
-/** A new entry consumes the next file in order. Never submit local paths or server image URLs. */
-export function announcementBody({
-  startDate,
-  endDate,
-  images,
-  ...message
-}: AnnouncementValues): SaveAnnouncementDraftBody {
+/** Serialize internationalized authorities with the platform URL implementation only after validation. */
+function publicationUrl(url: string) {
+  return /^https?:\/\/[^/?#]*[^\p{ASCII}]/iu.test(url)
+    ? new URL(url).href
+    : url;
+}
+
+/** Preserve both wording modes in a draft. Only the previewed wording belongs in a publication. */
+function content(values: AnnouncementValues, purpose: "draft" | "publish") {
+  const draft = purpose === "draft";
+  const { wordingMode, title, text, sponsorName, actionLabel, images } = values;
+  const shared = wordingMode === "shared";
+  const url = values.url.trim();
   return {
-    metadata: {
-      startDate: isoDate(startDate) || undefined,
-      endDate: isoDate(endDate) || undefined,
-      message: {
-        ...message,
-        url: message.url.trim(),
-        images: images.map(({ id, file, title, text }) => ({
-          retainedImageId: file ? undefined : id,
-          title,
-          text,
-        })),
-      },
+    message: {
+      wordingMode,
+      sponsorName,
+      actionLabel,
+      url: draft ? url : publicationUrl(url),
+      ...((draft || shared) && { title, text }),
+      images: images.map(({ id, file, title, text }) => ({
+        retainedImageId: file ? undefined : id,
+        ...((draft || !shared) && { title, text }),
+      })),
     },
     images: images.flatMap((image) => (image.file ? [image.file] : [])),
+  };
+}
+
+export function draftBody(
+  values: AnnouncementValues,
+): SaveAnnouncementDraftBody {
+  const { message, images } = content(values, "draft");
+  return {
+    metadata: {
+      message,
+      startDate: isoDate(values.startDate) || undefined,
+      endDate: isoDate(values.endDate) || undefined,
+    },
+    images,
+  };
+}
+
+export function publicationBody(
+  values: AnnouncementValues,
+): PublishAnnouncementBody {
+  const { message, images } = content(values, "publish");
+  return {
+    metadata: {
+      message,
+      startDate: isoDate(values.startDate),
+      endDate: isoDate(values.endDate),
+    },
+    images,
   };
 }

@@ -17,7 +17,14 @@ jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 const mockPublish = jest.fn();
 const mockSave = jest.fn();
 const mockDone = jest.fn();
-const mockRead = { isError: false, refetch: jest.fn(async () => undefined) };
+const mockScheduleRead = {
+  isError: false,
+  refetch: jest.fn(async () => undefined),
+};
+const mockDraftRead = {
+  isError: false,
+  refetch: jest.fn(async () => undefined),
+};
 const mockOverview = {
   today: "2026-06-10",
   active: {
@@ -40,7 +47,7 @@ jest.mock("../api/administration", () => {
   return {
     useAnnouncementOverview: () => ({
       data: mockOverview,
-      ...mockRead,
+      ...mockScheduleRead,
     }),
     useAnnouncementDraft: () => ({
       data: {
@@ -50,7 +57,7 @@ jest.mock("../api/administration", () => {
           message: { wordingMode: "shared", text: "Nouvelle", images: [] },
         },
       },
-      ...mockRead,
+      ...mockDraftRead,
     }),
     useAnnouncementActions: () => ({
       save: useMutation({ mutationFn: mockSave }),
@@ -72,21 +79,21 @@ jest.mock("react-native-keyboard-controller", () =>
 const client = createQueryClient();
 client.setDefaultOptions({ mutations: { gcTime: Infinity } });
 
-async function editor() {
-  await render(
+function Editor() {
+  return (
     <QueryClientProvider client={client}>
       <ThemeProvider>
         <ActionFeedbackProvider scopeKey="editor">
           <AnnouncementEditorScreen />
         </ActionFeedbackProvider>
       </ThemeProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return userEvent.setup();
 }
 
 afterEach(async () => {
-  mockRead.isError = false;
+  mockScheduleRead.isError = false;
+  mockDraftRead.isError = false;
   await cleanup();
   client.clear();
   jest.restoreAllMocks();
@@ -95,7 +102,8 @@ afterEach(async () => {
 
 it("checks scheduled overlaps first and sends only the live identity confirmed in the native dialog", async () => {
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  const user = await editor();
+  const user = userEvent.setup();
+  await render(<Editor />);
   expect(screen.getByLabelText("Enregistrer le brouillon")).toBeDisabled();
   const publish = screen.getByLabelText("Publier maintenant");
   await user.press(publish);
@@ -122,7 +130,8 @@ it("checks scheduled overlaps first and sends only the live identity confirmed i
 
 it("keeps an incomplete draft on write failure and refresh only reads until explicit resubmission", async () => {
   mockSave.mockRejectedValueOnce(new Error("network"));
-  const user = await editor();
+  const user = userEvent.setup();
+  await render(<Editor />);
   await fireEvent.changeText(screen.getByLabelText("Texte"), "");
   await fireEvent.changeText(
     screen.getByLabelText("Adresse du lien"),
@@ -135,7 +144,8 @@ it("keeps an incomplete draft on write failure and refresh only reads until expl
     "https://",
   );
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
-  expect(mockRead.refetch).toHaveBeenCalledTimes(2);
+  expect(mockScheduleRead.refetch).toHaveBeenCalledTimes(1);
+  expect(mockDraftRead.refetch).toHaveBeenCalledTimes(1);
   expect(mockSave).toHaveBeenCalledTimes(1);
   expect(mockDone).not.toHaveBeenCalled();
   await user.press(save);
@@ -146,13 +156,25 @@ it("keeps an incomplete draft on write failure and refresh only reads until expl
   });
 });
 
-it("retries both failed editor reads in one gesture without submitting a change", async () => {
-  mockRead.isError = true;
-  const user = await editor();
+it("retries the displayed failed read and restores the same edited input", async () => {
+  const user = userEvent.setup();
+  await render(<Editor />);
+  await fireEvent.changeText(screen.getByLabelText("Texte"), "Modifié");
+  mockScheduleRead.isError = true;
+  mockDraftRead.isError = true;
+  await screen.rerender(<Editor />);
   expect(screen.queryByLabelText("Texte")).toBeNull();
   expect(screen.queryByLabelText("Enregistrer le brouillon")).toBeNull();
   await user.press(screen.getByLabelText("Réessayer"));
-  expect(mockRead.refetch).toHaveBeenCalledTimes(2);
+  expect(mockScheduleRead.refetch).toHaveBeenCalledTimes(1);
+  expect(mockDraftRead.refetch).not.toHaveBeenCalled();
+  mockScheduleRead.isError = false;
+  await screen.rerender(<Editor />);
+  await user.press(screen.getByLabelText("Réessayer"));
+  expect(mockDraftRead.refetch).toHaveBeenCalledTimes(1);
+  mockDraftRead.isError = false;
+  await screen.rerender(<Editor />);
+  expect(screen.getByLabelText("Texte")).toHaveDisplayValue("Modifié");
   expect(mockSave).not.toHaveBeenCalled();
   expect(mockPublish).not.toHaveBeenCalled();
 });

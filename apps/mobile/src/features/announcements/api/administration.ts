@@ -122,6 +122,8 @@ export function useOperatorImage(image: AnnouncementImageResponse) {
   const query = useQuery({
     queryKey: [...key, ...getGetOperatorAnnouncementImageQueryKey(image.id)],
     enabled: enabled && retained,
+    // The preview shares the editor's mounted private image. The last observer releases it.
+    refetchOnMount: false,
     gcTime: 0,
     queryFn: async ({ signal }) => {
       const blob = await getOperatorAnnouncementImage(

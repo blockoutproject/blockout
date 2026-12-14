@@ -8,7 +8,7 @@ import { displayDate } from "../calendar";
 
 export type AnnouncementImage = AnnouncementImageResponse & { file?: File };
 
-export interface AnnouncementValues {
+export type AnnouncementValues = {
   title: string;
   text: string;
   images: AnnouncementImage[];
@@ -18,7 +18,7 @@ export interface AnnouncementValues {
   actionLabel: string;
   startDate: string;
   endDate: string;
-}
+};
 
 /** Start a new draft today, but preserve even missing dates in a resumed draft. */
 export function announcementValues(

@@ -21,9 +21,7 @@ export function AnnouncementEditorScreen() {
       : undefined;
 
   function refresh() {
-    const required = [draft, overview];
-    const reads = failed ? required.filter(hasReadError) : required;
-    return Promise.all(reads.map((query) => query.refetch()));
+    return Promise.all([draft.refetch(), overview.refetch()]);
   }
 
   if (!overview.data || !draft.data) {
@@ -32,7 +30,7 @@ export function AnnouncementEditorScreen() {
         <PageReadState pending={!failed}>
           <ReadFeedback
             query={failed ?? (overview.data ? draft : overview)}
-            onRetry={refresh}
+            onRetry={failed?.refetch}
             loadingContent={
               <LoadingGroup label="Chargement de l’annonce">
                 <FieldSkeleton />

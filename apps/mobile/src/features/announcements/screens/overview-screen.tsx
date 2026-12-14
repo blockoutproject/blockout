@@ -12,6 +12,7 @@ import { Page, PageContent, PageScrollView } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
+import { ReloadButton } from "@/shared/components/reload-button";
 import { EmptyState } from "@/shared/components/state-card";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -52,7 +53,13 @@ export function AnnouncementOverviewScreen() {
   const detail = [tokens.typography.metadata, { color: colors.secondaryText }];
   const label = active && announcementLabel(active.message);
   const cover = active?.message.images[0];
-  const sponsor = active?.message.sponsorName;
+  const sponsor = active?.message.sponsorName?.trim();
+  const dates = active && publicationPeriod(active);
+  const details = [
+    sponsor && `Sponsorisé par ${sponsor}`,
+    "Tout le monde, invités compris",
+    dates,
+  ].filter(Boolean);
   return (
     <Page header={header} edges={["top", "right", "left"]}>
       <PageScrollView
@@ -74,14 +81,7 @@ export function AnnouncementOverviewScreen() {
               <EntryGroup>
                 <EntryRow
                   label={label}
-                  accessibilityLabel={[
-                    label,
-                    sponsor,
-                    "Tout le monde",
-                    publicationPeriod(active),
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
+                  accessibilityLabel={[label, ...details].join(", ")}
                   trailing={
                     cover && (
                       <AnnouncementMedia image={cover} style={styles.cover} />
@@ -90,14 +90,9 @@ export function AnnouncementOverviewScreen() {
                   labelContent={
                     <>
                       {label}
-                      {!!sponsor && (
-                        <Text style={detail}>
-                          {"\n"}Sponsorisé par {sponsor}
-                        </Text>
-                      )}
                       <Text style={detail}>
-                        {"\n"}Tout le monde, invités compris{"\n"}
-                        {publicationPeriod(active)}
+                        {"\n"}
+                        {details.join("\n")}
                       </Text>
                     </>
                   }
@@ -114,7 +109,9 @@ export function AnnouncementOverviewScreen() {
                   ? "Aucune annonce n’est programmée pour le moment."
                   : undefined
               }
-            />
+            >
+              {scheduled.length === 0 && <ReloadButton query={query} />}
+            </EmptyState>
           )}
           {scheduled.length > 0 ? (
             <View style={styles.section}>
@@ -149,10 +146,10 @@ export function AnnouncementOverviewScreen() {
           />
         </PageContent>
       </SafeAreaView>
-      {active && active.id === previewId && (
+      {active && dates && active.id === previewId && (
         <AnnouncementCard
           message={active.message}
-          period={publicationPeriod(active)}
+          period={dates}
           onClose={() => setPreviewId(undefined)}
         />
       )}

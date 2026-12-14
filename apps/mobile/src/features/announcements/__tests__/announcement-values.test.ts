@@ -1,5 +1,5 @@
 import { File } from "expo-file-system";
-import { announcementBody } from "../api/announcement-body";
+import { draftBody, publicationBody } from "../api/announcement-body";
 import { announcementValues } from "../forms/announcement-values";
 import { announcementSchema } from "../schemas/announcement-schema";
 import { publicationDays } from "../calendar";
@@ -109,7 +109,7 @@ it("keeps retained IDs in position and sends only new files in the chosen order"
     { message: { wordingMode: "shared", images: [image] } },
     today,
   );
-  const body = announcementBody({
+  const body = draftBody({
     ...draft,
     images: [{ ...image, file }, image, { ...image, file: other }],
   });
@@ -120,4 +120,36 @@ it("keeps retained IDs in position and sends only new files in the chosen order"
   ]);
   expect(body.images).toEqual([file, other]);
   expect(body.metadata.startDate).toBeUndefined();
+});
+
+it("preserves draft links and serializes an international host only on publication", () => {
+  const draft = { ...values, url: "https://équipe.example/" };
+  expect(draftBody(draft).metadata.message.url).toBe(draft.url);
+  expect(
+    publicationBody(announcementSchema(overview, true).parse(draft)).metadata
+      .message.url,
+  ).toBe("https://xn--quipe-9ra.example/");
+  const url = "https://Club.example:443/été?token=a%2Bb";
+  expect(publicationBody({ ...draft, url }).metadata.message.url).toBe(url);
+});
+
+it("keeps both modes in a draft but publishes only the visible wording", () => {
+  const draft = {
+    ...values,
+    images: ["first", "second"].map((id) => ({
+      id,
+      url: "/" + id,
+      width: 800,
+      height: 400,
+      text: "Légende",
+    })),
+  };
+  expect(draftBody(draft).metadata.message.images[0].text).toBe("Légende");
+  expect(
+    publicationBody(draft).metadata.message.images[0].text,
+  ).toBeUndefined();
+  const individual = publicationBody({ ...draft, wordingMode: "per-image" })
+    .metadata.message;
+  expect(individual.text).toBeUndefined();
+  expect(individual.images[0].text).toBe("Légende");
 });

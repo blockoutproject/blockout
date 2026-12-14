@@ -32,7 +32,7 @@ import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useAnnouncementActions } from "../api/administration";
-import { announcementBody } from "../api/announcement-body";
+import { draftBody, publicationBody } from "../api/announcement-body";
 import { announcementLabel, isoDate, period } from "../calendar";
 import { AnnouncementCard } from "../components/announcement-card";
 import {
@@ -105,6 +105,7 @@ export function AnnouncementForm({
 
   function accepted(message: string) {
     if (navigation.isFocused()) {
+      reset(getValues());
       disablePrevention();
       feedback.success(message);
       router.dismissTo("/administration/announcements");
@@ -128,44 +129,33 @@ export function AnnouncementForm({
   }
 
   async function send(values: AnnouncementValues) {
-    const body = announcementBody(values);
     if (submitting.current === "save") {
-      const attempt = save.mutateAsync(body, {
+      const attempt = save.mutateAsync(draftBody(values), {
         onSuccess: () => accepted("Brouillon enregistré."),
         onError: refused,
       });
       images.retainUntil(attempt);
       return attempt;
     }
-    const startDate = isoDate(values.startDate);
-    const now = startDate === overview.today;
-    const target = now ? overview.active : undefined;
-    if (
-      target &&
-      !(await confirm({
+    const body = publicationBody(values);
+    const now = body.metadata.startDate === overview.today;
+    const target = now && overview.active;
+    if (target) {
+      const confirmed = await confirm({
         title: "Remplacer l’annonce ?",
-        message: `« ${announcementLabel(target.message)} » prendra fin immédiatement. « ${announcementLabel({ ...values })} » sera visible par tous.`,
+        message: `« ${announcementLabel(target.message)} » prendra fin immédiatement. « ${announcementLabel(values)} » sera visible par tous.`,
         confirmLabel: "Remplacer et publier",
-      }))
-    ) {
-      return;
+      });
+      if (!confirmed) {
+        return;
+      }
+      body.metadata.expectedActiveId = target.id;
     }
-    const attempt = publish.mutateAsync(
-      {
-        ...body,
-        metadata: {
-          ...body.metadata,
-          startDate,
-          endDate: isoDate(values.endDate),
-          ...(target && { expectedActiveId: target.id }),
-        },
-      },
-      {
-        onSuccess: () =>
-          accepted(now ? "Annonce publiée." : "Annonce programmée."),
-        onError: refused,
-      },
-    );
+    const attempt = publish.mutateAsync(body, {
+      onSuccess: () =>
+        accepted(now ? "Annonce publiée." : "Annonce programmée."),
+      onError: refused,
+    });
     images.retainUntil(attempt);
     return attempt;
   }
@@ -246,7 +236,7 @@ export function AnnouncementForm({
             <ReadFeedback
               query={failed}
               loadingContent={null}
-              onRetry={refresh}
+              onRetry={failed.refetch}
             />
           </ScreenState>
         )}
@@ -374,7 +364,7 @@ export function AnnouncementForm({
       {preview && (
         <AnnouncementCard
           editor
-          message={{ ...preview }}
+          message={preview}
           period={period(preview.startDate, preview.endDate)}
           onClose={() => setPreview(undefined)}
         />

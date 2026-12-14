@@ -1,11 +1,21 @@
 import type { AnnouncementMessageResponse } from "../../../.generated/schemas/index.zod";
 
-const paris = new Intl.DateTimeFormat("fr-CA", {
+const paris = new Intl.DateTimeFormat("en", {
+  calendar: "gregory",
+  numberingSystem: "latn",
   timeZone: "Europe/Paris",
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
 });
+
+/** Calendar comparisons need an ISO day, independent of the platform's localized separators and order. */
+function parisDay(instant: number) {
+  const parts = paris.formatToParts(instant);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value;
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
 
 /** Server instants have an exclusive end. The operator sees the last covered Paris day. */
 export function publicationDays({
@@ -16,8 +26,8 @@ export function publicationDays({
   endsAt: string;
 }) {
   return {
-    startDate: paris.format(Date.parse(startsAt)),
-    endDate: paris.format(Date.parse(endsAt) - 1),
+    startDate: parisDay(Date.parse(startsAt)),
+    endDate: parisDay(Date.parse(endsAt) - 1),
   };
 }
 

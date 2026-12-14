@@ -667,6 +667,7 @@ it.each([
 it.each(["revocation", "account change"])(
   "withdraws a direct announcement preview on %s",
   async (change) => {
+    let wording = "Avant le changement";
     const operator = { ...account, permissions: { manageAnnouncements: true } };
     const base = "/administration/announcements";
     mockFetch.mockImplementation(async (url) => {
@@ -681,7 +682,7 @@ it.each(["revocation", "account change"])(
               message: {
                 wordingMode: "shared",
                 images: [],
-                text: "Avant le changement",
+                text: wording,
               },
             },
           });
@@ -703,13 +704,16 @@ it.each(["revocation", "account change"])(
       change === "revocation"
         ? account
         : { ...operator, accountId: "00000000-0000-4000-8000-000000000176" };
-    mockFetch.mockImplementation(async () => json({}));
+    wording = "Autre compte";
     await act(async () => {
       client.setQueryData(getGetMyAccountQueryKey(), next);
     });
     await waitFor(() =>
       expect(screen.queryByLabelText("Retour à l’éditeur")).toBeNull(),
     );
+    if (change === "account change") {
+      expect(await screen.findByDisplayValue("Autre compte")).toBeOnTheScreen();
+    }
     expect(screen.queryByDisplayValue("Avant le changement")).toBeNull();
     expect(screen.queryByText("Avant le changement")).toBeNull();
   },
