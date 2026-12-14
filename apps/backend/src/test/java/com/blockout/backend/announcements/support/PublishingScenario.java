@@ -1,0 +1,52 @@
+package com.blockout.backend.announcements.support;
+
+import static org.mockito.Mockito.when;
+
+import com.blockout.backend.testsupport.PostgresTestConfiguration;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+/** Migrated PostgreSQL, a private in-memory bucket and two independently authorized operators. */
+@SpringBootTest
+@Import(PostgresTestConfiguration.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+public abstract class PublishingScenario {
+  protected static final Instant NOW = Instant.parse("2026-06-10T09:00:00Z");
+  protected static final String ISSUER = "https://identity.example.invalid/";
+  protected static final UUID OPERATOR = UUID.randomUUID();
+  protected static final UUID OTHER = UUID.randomUUID();
+  @Autowired protected JdbcTemplate sql;
+  @MockitoBean protected Clock clock;
+
+  @BeforeEach
+  void prepareCalendar() {
+    when(clock.instant()).thenReturn(NOW);
+    sql.update("delete from announcement_image");
+    sql.update("delete from announcement");
+    sql.update(
+        "update announcement_draft set wording_mode=null, title=null, text=null, sponsor_name=null, url=null, action_label=null, start_date=null, end_date=null");
+    sql.update("update access_settings set active=false where id='maintenance'");
+    sql.update("delete from account");
+    for (UUID actor : List.of(OPERATOR, OTHER)) {
+      sql.update(
+          "insert into account(id,issuer,subject,username,email) values (?,?,?,?,?)",
+          actor,
+          ISSUER,
+          actor.toString(),
+          actor.equals(OPERATOR) ? "First_95" : "Other_95",
+          "operator@example.invalid");
+      sql.update(
+          "insert into account_permission(account_id,permission) values (?, 'announcements.manage')",
+          actor);
+    }
+  }
+}
