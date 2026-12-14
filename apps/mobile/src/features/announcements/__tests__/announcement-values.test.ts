@@ -2,7 +2,7 @@ import { File } from "expo-file-system";
 import { draftBody, publicationBody } from "../api/announcement-body";
 import { announcementValues } from "../forms/announcement-values";
 import { announcementSchema } from "../schemas/announcement-schema";
-import { publicationDays } from "../calendar";
+import { actualPeriod, publicationDays } from "../calendar";
 
 jest.mock(
   "expo-file-system",
@@ -92,6 +92,21 @@ it.each([
       startDate: day,
       endDate: day,
     });
+  },
+);
+
+it.each([
+  ["2026-03-29", "de 01:50 UTC+1 à 03:10 UTC+2"],
+  ["2026-10-25", "de 02:50 UTC+2 à 02:10 UTC+1"],
+])(
+  "distinguishes Paris offsets when the clock changes on %s",
+  (day, period) => {
+    expect(
+      actualPeriod({
+        startsAt: `${day}T00:50:00Z`,
+        endsAt: `${day}T01:10:00Z`,
+      }),
+    ).toContain(period);
   },
 );
 

@@ -319,12 +319,16 @@ function renderHistory() {
   );
 }
 
-it("retries an initial history error, reloads empty results and withdraws totals on refusal", async () => {
+it("retries an initial history error, reloads empty results and refreshes the totals", async () => {
   historyRead
     .mockResolvedValueOnce(new Response(null, { status: 400 }))
     .mockResolvedValueOnce(Response.json({ items: [] }))
     .mockResolvedValueOnce(Response.json({ items: [ended] }))
-    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    .mockResolvedValueOnce(
+      Response.json({
+        items: [{ ...ended, totals: { ...ended.totals, linkClicks: 3 } }],
+      }),
+    );
   await renderHistory();
   await fireEvent.press(
     await screen.findByRole("button", { name: "Réessayer" }),
@@ -339,8 +343,23 @@ it("retries an initial history error, reloads empty results and withdraws totals
   expect(screen.queryByRole("image")).toBeNull();
 
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
+  expect(
+    await screen.findByLabelText("Clics sur le lien, 3"),
+  ).toBeOnTheScreen();
+});
+
+it("withdraws the loaded history when the next page is forbidden", async () => {
+  historyRead
+    .mockResolvedValueOnce(
+      Response.json({ items: [ended], nextCursor: "older" }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  await renderHistory();
+  await screen.findByText(ended.label);
+  await fireEvent(screen.getByTestId("announcement-history"), "endReached");
   await waitFor(() => expect(screen.queryByText(ended.label)).toBeNull());
-  expect(screen.queryByText("Clics sur le lien")).toBeNull();
+  expect(screen.queryByLabelText("Clics sur le lien, 2")).toBeNull();
+  expect(historyRead.mock.calls).toEqual([[null], ["older"]]);
 });
 
 it("keeps the list and retries only the failed cursor before appending older results", async () => {
