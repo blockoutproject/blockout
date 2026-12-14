@@ -18,50 +18,51 @@ class MessageTest {
   @ParameterizedTest
   @NullSource
   @ValueSource(strings = {"", " \u00a0"})
-  @DisplayName("A text-only message defaults the action without contacting the destination")
-  void defaultsLinkLabel(String label) {
+  @DisplayName("A title alone is enough and a missing button label stays unset with a link")
+  void keepsTheDefaultLabelImplicit(String label) {
     String url = "https://unreachable.example.invalid/camp?week=1#dates";
-    Message draft = new Message(SHARED, null, "Camp de volley", null, url, label);
+    Message draft = new Message(SHARED, "  Camp de volley  ", null, null, url, label);
 
     Message published = draft.confirmed(List.of());
 
     assertThat(published.url()).isEqualTo(url);
-    assertThat(published.actionLabel()).isEqualTo("En savoir plus");
-    assertThat(published.label(null, null)).isEqualTo("Camp de volley");
+    assertThat(draft.actionLabel()).isNull();
+    assertThat(published.actionLabel()).isNull();
+    assertThat(published.label(null)).isEqualTo("Camp de volley");
   }
 
   @Test
-  @DisplayName("Shared wording needs no captions and omits blank sponsorship and a linkless action")
+  @DisplayName("Shared wording needs no image titles and preserves the custom dismissal label")
   void sharesWording() {
-    Message draft = new Message(SHARED, "Horaires", "Ouverture à 9 h", " ", null, "Détails");
+    Message draft = new Message(SHARED, "Horaires", "Ouverture à 9 h", " ", null, "Compris");
 
     Message published = draft.confirmed(Arrays.asList(null, null));
 
     assertThat(published.sponsorName()).isNull();
-    assertThat(published.actionLabel()).isNull();
-    assertThat(published.label("Photo", "Légende")).isEqualTo("Horaires");
+    assertThat(published.actionLabel()).isEqualTo("Compris");
+    assertThat(published.label("Photo")).isEqualTo("Horaires");
   }
 
   @Test
-  @DisplayName("Per-image wording uses the first caption for the summary and one common action")
+  @DisplayName("Individual titles use the first image for the summary and share one button")
   void usesImageWording() {
-    Message draft = new Message(PER_IMAGE, null, null, "Club", "http://example.invalid", "Voir");
+    Message draft =
+        new Message(PER_IMAGE, "Commun", null, "Club", "http://example.invalid", "En savoir plus");
 
-    Message published = draft.confirmed(List.of("Premier match", "Deuxième match"));
+    Message published = draft.confirmed(List.of("  Match  ", "Deuxième match"));
 
     assertThat(published).isEqualTo(draft);
-    assertThat(published.label("  Match  ", "Premier match")).isEqualTo("Match");
-    assertThat(published.label(" ", "La nouvelle saison de volley commence le samedi 12 juin"))
-        .isEqualTo("La nouvelle saison de volley commence le samedi");
+    assertThat(published.actionLabel()).isEqualTo("En savoir plus");
+    assertThat(published.label("  Match  ")).isEqualTo("Match");
   }
 
   @ParameterizedTest
   @NullSource
   @ValueSource(strings = {"", "\n\u00a0"})
-  @DisplayName("Incomplete wording is allowed only in drafts")
-  void requiresApplicableWording(String missing) {
-    Message shared = new Message(SHARED, "Titre", missing, null, null, null);
-    Message separate = new Message(PER_IMAGE, null, "Texte", null, null, null);
+  @DisplayName("Text or a title from the other mode cannot replace a missing title")
+  void requiresApplicableTitles(String missing) {
+    Message shared = new Message(SHARED, missing, "Texte", null, null, null);
+    Message separate = new Message(PER_IMAGE, "Titre", "Texte", null, null, null);
 
     assertThatThrownBy(() -> shared.confirmed(List.of("Photo")))
         .isInstanceOf(InvalidAnnouncement.class);
@@ -82,7 +83,7 @@ class MessageTest {
       })
   @DisplayName("Unfinished or unsupported links remain editable but cannot be confirmed")
   void rejectsInvalidLink(String url) {
-    Message draft = new Message(SHARED, null, "Camp", null, url, null);
+    Message draft = new Message(SHARED, "Camp", null, null, url, null);
 
     assertThat(draft.url()).isEqualTo(url);
     assertThatThrownBy(() -> draft.confirmed(List.of())).isInstanceOf(InvalidAnnouncement.class);
