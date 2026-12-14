@@ -50,7 +50,7 @@ class MessageTest {
     Message published = draft.confirmed(List.of("Premier match", "Deuxième match"));
 
     assertThat(published).isEqualTo(draft);
-    assertThat(published.label("Match", "Premier match")).isEqualTo("Match");
+    assertThat(published.label("  Match  ", "Premier match")).isEqualTo("Match");
     assertThat(published.label(" ", "La nouvelle saison de volley commence le samedi 12 juin"))
         .isEqualTo("La nouvelle saison de volley commence le samedi");
   }
@@ -77,6 +77,7 @@ class MessageTest {
         "https://",
         "https:/camp",
         "ftp://example.invalid",
+        "https://operator@example.invalid/camp",
         "http://example.invalid:99999"
       })
   @DisplayName("Unfinished or unsupported links remain editable but cannot be confirmed")

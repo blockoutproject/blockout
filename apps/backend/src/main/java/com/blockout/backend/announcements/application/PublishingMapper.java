@@ -47,9 +47,7 @@ public interface PublishingMapper {
       AnnouncementEntity row, List<OrderedImageEntity> images, Instant now) {
     return new EditableAnnouncementResponse(
         row.getId(),
-        row.getStartsAt().isAfter(now)
-            ? AnnouncementStageEnum.SCHEDULED
-            : AnnouncementStageEnum.ACTIVE,
+        row.isScheduledAt(now) ? AnnouncementStageEnum.SCHEDULED : AnnouncementStageEnum.ACTIVE,
         toDate(row.getStartsAt()),
         toDate(row.getEndsAt()),
         message(row.getMessage(), images));
