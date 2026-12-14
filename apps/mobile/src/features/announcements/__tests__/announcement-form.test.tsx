@@ -1,5 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -8,12 +9,17 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { Alert } from "react-native";
+import { ApiError } from "@/shared/api/api-fetch";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { AnnouncementEditorScreen } from "../screens/editor-screen";
+import { AnnouncementOverviewScreen } from "../screens/overview-screen";
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
+const mockChange = jest.fn();
+const mockRemove = jest.fn();
+const mockPush = jest.fn();
 const mockPublish = jest.fn();
 const mockSave = jest.fn();
 const mockDone = jest.fn();
@@ -25,19 +31,28 @@ const mockDraftRead = {
   isError: false,
   refetch: jest.fn(async () => undefined),
 };
+const mockScheduled = {
+  id: "next",
+  label: "Stage",
+  startsAt: "2026-06-12T22:00:00Z",
+  endsAt: "2026-06-13T22:00:00Z",
+};
 const mockOverview = {
   today: "2026-06-10",
+  hasDraft: true,
   active: {
     id: "current",
-    startsAt: "2026-06-09T22:00:00Z",
+    startsAt: "2026-06-08T22:00:00Z",
     endsAt: "2026-06-10T22:00:00Z",
     message: { wordingMode: "shared", text: "En cours", images: [] },
   },
   scheduled: [
+    mockScheduled,
     {
-      label: "Stage",
-      startsAt: "2026-06-12T22:00:00Z",
-      endsAt: "2026-06-13T22:00:00Z",
+      id: "later",
+      label: "Finale",
+      startsAt: "2026-06-13T22:00:00Z",
+      endsAt: "2026-06-14T22:00:00Z",
     },
   ],
 };
@@ -50,6 +65,19 @@ jest.mock("../api/administration", () => {
       data: mockOverview,
       ...mockScheduleRead,
     }),
+    useEditableAnnouncement: (id?: string) => ({
+      data:
+        id === "current"
+          ? { ...mockOverview.active, stage: "active" }
+          : id === "next"
+            ? {
+                ...mockScheduled,
+                stage: "scheduled",
+                message: { wordingMode: "shared", text: "Stage", images: [] },
+              }
+            : undefined,
+    }),
+    useRemoveAnnouncement: () => useMutation({ mutationFn: mockRemove }),
     useAnnouncementDraft: () => ({
       data: {
         draft: {
@@ -61,6 +89,7 @@ jest.mock("../api/administration", () => {
       ...mockDraftRead,
     }),
     useAnnouncementActions: () => ({
+      change: useMutation({ mutationFn: mockChange }),
       save: useMutation({ mutationFn: mockSave }),
       publish: useMutation({ mutationFn: mockPublish }),
       discard: useMutation({ mutationFn: jest.fn() }),
@@ -69,7 +98,8 @@ jest.mock("../api/administration", () => {
 });
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
-  useRouter: () => ({ dismissTo: mockDone }),
+  useRouter: () => ({ dismissTo: mockDone, push: mockPush }),
+  useIsFocused: () => true,
   useNavigation: () => ({ isFocused: () => true }),
   usePreventRemove: () => jest.fn(),
 }));
@@ -80,12 +110,16 @@ jest.mock("react-native-keyboard-controller", () =>
 const client = createQueryClient();
 client.setDefaultOptions({ mutations: { gcTime: Infinity } });
 
-function Editor() {
+function Editor({ id, overview }: { id?: string; overview?: boolean }) {
   return (
     <QueryClientProvider client={client}>
       <ThemeProvider>
         <ActionFeedbackProvider scopeKey="editor">
-          <AnnouncementEditorScreen />
+          {overview ? (
+            <AnnouncementOverviewScreen />
+          ) : (
+            <AnnouncementEditorScreen id={id} />
+          )}
         </ActionFeedbackProvider>
       </ThemeProvider>
     </QueryClientProvider>
@@ -99,6 +133,8 @@ afterEach(async () => {
   client.clear();
   jest.restoreAllMocks();
   jest.clearAllMocks();
+  mockChange.mockReset();
+  mockRemove.mockReset();
 });
 
 it("checks scheduled overlaps first and sends only the live identity confirmed in the native dialog", async () => {
@@ -178,4 +214,129 @@ it("retries the displayed failed read and restores the same edited input", async
   expect(screen.getByLabelText("Texte")).toHaveDisplayValue("Modifié");
   expect(mockSave).not.toHaveBeenCalled();
   expect(mockPublish).not.toHaveBeenCalled();
+});
+
+it("keeps the original live start and a failed correction separate from the shared draft", async () => {
+  const user = userEvent.setup();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  mockChange.mockRejectedValueOnce(new Error("Lost response"));
+  await render(<Editor id="current" />);
+  expect(screen.getByText(/09\/06\/2026/)).toBeOnTheScreen();
+  expect(screen.queryByLabelText("Début")).toBeNull();
+  expect(screen.queryByLabelText("Enregistrer le brouillon")).toBeNull();
+  expect(screen.queryByLabelText("Supprimer le brouillon")).toBeNull();
+  const save = screen.getByLabelText("Enregistrer les modifications");
+  expect(save).toBeDisabled();
+  const end = screen.getByLabelText("Fin incluse");
+  await fireEvent.changeText(end, "09062026");
+  await user.press(save);
+  expect(mockChange).not.toHaveBeenCalled();
+  await fireEvent.changeText(end, "13062026");
+  await user.press(save);
+  expect(await screen.findByText(/chevauchent.*Stage/)).toBeOnTheScreen();
+  await fireEvent.changeText(end, "12062026");
+  const url = "https://club.example/inscription";
+  await fireEvent.changeText(screen.getByLabelText("Adresse du lien"), url);
+  await user.press(save);
+  await waitFor(() => expect(mockChange).toHaveBeenCalledTimes(1));
+  expect(mockDone).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Adresse du lien")).toHaveDisplayValue(url);
+  await user.press(save);
+  await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
+  expect(mockChange).toHaveBeenCalledTimes(2);
+  expect(mockChange.mock.calls[1][0]).toMatchObject({
+    id: "current",
+    data: {
+      metadata: {
+        expectedStage: "active",
+        endDate: "2026-06-12",
+        message: { url, text: "En cours" },
+      },
+    },
+  });
+  const { metadata } = mockChange.mock.calls[1][0].data;
+  expect(metadata.startDate).toBeUndefined();
+  expect(metadata.expectedActiveId).toBeUndefined();
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it("excludes the edited schedule and checks other periods before confirming an immediate replacement", async () => {
+  const user = userEvent.setup();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await render(<Editor id="next" />);
+  await fireEvent.changeText(screen.getByLabelText("Début"), "10062026");
+  await fireEvent.changeText(screen.getByLabelText("Fin incluse"), "14062026");
+  const publish = screen.getByLabelText("Publier maintenant");
+  await user.press(publish);
+  expect(await screen.findByText(/chevauchent.*Finale/)).toBeOnTheScreen();
+  expect(alert).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText("Fin incluse"), "13062026");
+  await user.press(publish);
+  alert.mock.calls[0][2]?.[0].onPress?.();
+  expect(mockChange).not.toHaveBeenCalled();
+  await user.press(publish);
+  alert.mock.calls[1][2]?.[1].onPress?.();
+  await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
+  expect(mockPublish).not.toHaveBeenCalled();
+  expect(mockChange.mock.calls[0][0]).toMatchObject({
+    id: "next",
+    data: {
+      metadata: {
+        expectedStage: "scheduled",
+        expectedActiveId: "current",
+        startDate: "2026-06-10",
+        endDate: "2026-06-13",
+        message: { text: "Stage" },
+      },
+    },
+  });
+});
+
+it.each([
+  ["En cours", "current", "active", "Retirer maintenant"],
+  ["Stage", "next", "scheduled", "Annuler la programmation"],
+])(
+  "confirms removal of %s from its private preview",
+  async (label, id, stage, action) => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const user = userEvent.setup();
+    await render(<Editor overview />);
+    const removal = Promise.withResolvers<void>();
+    mockRemove.mockReturnValueOnce(removal.promise);
+    const row = screen.getByRole("button", { name: new RegExp(label) });
+    await user.press(row);
+    await user.press(screen.getByLabelText("Modifier"));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/administration/announcements/editor",
+      params: { id },
+    });
+    await user.press(row);
+    await user.press(screen.getByLabelText(action));
+    expect(alert.mock.calls[0][1]).toContain(label);
+    alert.mock.calls[0][2]?.[0].onPress?.();
+    expect(mockRemove).not.toHaveBeenCalled();
+    await user.press(screen.getByLabelText(action));
+    alert.mock.calls[1][2]?.[1].onPress?.();
+    await waitFor(() => expect(mockRemove).toHaveBeenCalledTimes(1));
+    expect(mockRemove.mock.calls[0][0]).toEqual({ id, stage });
+    await screen.findByRole("button", { name: action, busy: true });
+    expect(screen.getByLabelText("Modifier")).toBeDisabled();
+    await act(async () => removal.resolve());
+    expect(
+      await screen.findByLabelText("Reprendre le brouillon"),
+    ).toBeOnTheScreen();
+  },
+);
+
+it("reports a stale cancellation without retrying as a withdrawal", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  mockRemove.mockRejectedValueOnce(new ApiError("http", 409));
+  const user = userEvent.setup();
+  await render(<Editor overview />);
+  await user.press(screen.getByRole("button", { name: /Stage/ }));
+  await user.press(screen.getByLabelText("Annuler la programmation"));
+  alert.mock.calls[0][2]?.[1].onPress?.();
+  expect(await screen.findByText(/La diffusion a changé/)).toBeOnTheScreen();
+  expect(mockRemove).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText("Modifier")).toBeNull();
 });

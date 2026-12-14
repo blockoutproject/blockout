@@ -1,5 +1,8 @@
 import { z } from "zod";
-import type { AnnouncementOverviewResponse } from "../../../../.generated/schemas/index.zod";
+import type {
+  AnnouncementOverviewResponse,
+  EditableAnnouncementResponse,
+} from "../../../../.generated/schemas/index.zod";
 import type { AnnouncementValues } from "../forms/announcement-values";
 import {
   announcementLabel,
@@ -16,6 +19,7 @@ export const announcementDay = z.iso.date();
 export function announcementSchema(
   overview: AnnouncementOverviewResponse,
   publish: boolean,
+  target?: EditableAnnouncementResponse,
 ) {
   return z.custom<AnnouncementValues>().superRefine((values, ctx) => {
     function error(name: keyof AnnouncementValues, message: string) {
@@ -61,19 +65,27 @@ export function announcementSchema(
     if (!publish || ctx.issues.length) {
       return;
     }
-    if (start < overview.today) {
+    const live = target?.stage === "active";
+    if (live && end < overview.today) {
+      error("endDate", "La fin doit être aujourd’hui ou plus tard.");
+    } else if (!live && start < overview.today) {
       error("startDate", "Le début doit être aujourd’hui ou plus tard.");
     } else if (end < start) {
       error("endDate", "La fin ne peut pas précéder le début.");
     } else {
       const future = overview.scheduled.find((item) => {
         const dates = publicationDays(item);
-        return start <= dates.endDate && end >= dates.startDate;
+        return (
+          item.id !== target?.id &&
+          start <= dates.endDate &&
+          end >= dates.startDate
+        );
       });
       const { active } = overview;
       const conflict =
         future ??
         (active &&
+        active.id !== target?.id &&
         start !== overview.today &&
         start <= publicationDays(active).endDate
           ? { ...active, label: announcementLabel(active.message) }

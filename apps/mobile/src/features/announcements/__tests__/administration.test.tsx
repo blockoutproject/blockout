@@ -20,7 +20,9 @@ import {
   useAnnouncementActions,
   useAnnouncementDraft,
   useAnnouncementOverview,
+  useEditableAnnouncement,
   useOperatorImage,
+  useRemoveAnnouncement,
 } from "../api/administration";
 
 jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
@@ -41,10 +43,20 @@ const environment = { ...process.env };
 const client = createQueryClient();
 const imageId = "00000000-0000-4000-8000-000000000022";
 const overviewPath = "/administration/announcements";
+const id = "00000000-0000-4000-8000-000000000033";
+const publicationPath = `${overviewPath}/${id}`;
 const imagePath = `${overviewPath}/images/${imageId}`;
 const overview = { today: "2026-06-10", hasDraft: true, scheduled: [] };
 const draft = {
   message: { wordingMode: "shared", images: [], text: "Brouillon" },
+};
+
+const publication = {
+  id,
+  stage: "active" as const,
+  startsAt: "2026-06-08T22:00:00Z",
+  endsAt: "2026-06-11T22:00:00Z",
+  message: { wordingMode: "shared" as const, images: [], text: "En ligne" },
 };
 
 function Providers({ children }: PropsWithChildren) {
@@ -86,6 +98,8 @@ beforeEach(() => {
         return Response.json(overview);
       case `${overviewPath}/draft`:
         return Response.json({ draft });
+      case publicationPath:
+        return Response.json(publication);
       case imagePath:
         return new Response(null, { status: 403 });
       default:
@@ -163,6 +177,87 @@ it("permits another explicit save after a lost response and refreshes the schedu
     ["GET", overviewPath],
   ]);
 });
+
+it("retries a correction only on demand and keeps a failed refresh separate from the accepted change", async () => {
+  const { result } = await renderHook(
+    () => ({
+      ...useEditor(),
+      target: useEditableAnnouncement(id),
+    }),
+    { wrapper: Providers },
+  );
+  await waitFor(() => expect(result.current.target.data).toEqual(publication));
+  const change = {
+    id,
+    data: {
+      metadata: {
+        expectedStage: publication.stage,
+        message: { ...publication.message, text: "Correction" },
+        endDate: "2026-06-12",
+      },
+    },
+  };
+  mockFetch.mockClear().mockRejectedValueOnce(new Error("Lost response"));
+  await act(async () => {
+    await expect(
+      result.current.actions.change.mutateAsync(change),
+    ).rejects.toMatchObject({ kind: "network" });
+  });
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+
+  mockFetch
+    .mockResolvedValueOnce(
+      Response.json({ ...publication, message: change.data.metadata.message }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 400 }));
+  await act(async () => {
+    await result.current.actions.change.mutateAsync(change);
+  });
+  await waitFor(() => expect(result.current.overview.isError).toBe(true));
+  expect(result.current.actions.change.isSuccess).toBe(true);
+  expect(result.current.draft.data?.draft).toEqual(draft);
+  expect(
+    mockFetch.mock.calls.map(([url, init]) => [
+      init.method,
+      new URL(url).pathname,
+    ]),
+  ).toEqual([
+    ["PUT", publicationPath],
+    ["PUT", publicationPath],
+    ["GET", overviewPath],
+  ]);
+});
+
+it.each(["scheduled", "active"] as const)(
+  "removes only the requested %s publication",
+  async (stage) => {
+    const { result } = await renderHook(
+      () => ({
+        overview: useAnnouncementOverview(),
+        remove: useRemoveAnnouncement(),
+      }),
+      { wrapper: Providers },
+    );
+    await waitFor(() => expect(result.current.overview.data).toEqual(overview));
+    mockFetch
+      .mockClear()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await act(async () => {
+      await result.current.remove.mutateAsync({ id, stage });
+    });
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining(`${publicationPath}?stage=${stage}`),
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining(overviewPath),
+      expect.objectContaining({ method: "GET" }),
+    );
+  },
+);
 
 it("does not discard a draft if the same principal changes accounts during credential preparation", async () => {
   const { result } = await renderHook(useEditor, { wrapper: Providers });

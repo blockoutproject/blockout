@@ -5,7 +5,7 @@ import {
   ChevronRight,
   X,
 } from "lucide-react-native";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Modal,
   Pressable,
@@ -112,6 +112,7 @@ interface AnnouncementCardProps {
   message: AnnouncementMessageResponse;
   period?: string;
   editor?: boolean;
+  actions?: ReactNode;
   reader?: {
     id: string;
     visible: boolean;
@@ -127,6 +128,7 @@ export function AnnouncementCard({
   message,
   period,
   editor,
+  actions,
   reader,
   onClose,
 }: Readonly<AnnouncementCardProps>) {
@@ -278,6 +280,7 @@ export function AnnouncementCard({
                       {!!url && <Text style={secondary}>{url}</Text>}
                     </View>
                   )}
+                  {!reader && actions}
                   {editor && (
                     <Button
                       fullWidth
