@@ -205,7 +205,8 @@ class PublishingIntegrationTest extends PublishingScenario {
             .getResponse()
             .getHeader("Location");
     mvc.perform(publish("Future", 13, 13)).andExpect(status().isCreated());
-    mvc.perform(save(OPERATOR, EMPTY)).andExpect(status().isOk());
+    byte[] photo = image(2, 3);
+    String draftImage = saveImages(photo).getMessage().getImages().getFirst().getUrl();
     mvc.perform(publish("Conflict", 10, 13))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:announcement-schedule-conflict"));
@@ -218,7 +219,11 @@ class PublishingIntegrationTest extends PublishingScenario {
     overview()
         .andExpect(jsonPath("$.hasDraft").value(true))
         .andExpect(jsonPath("$.active.message.text").value("Live"));
+    mvc.perform(get(draftImage).with(actor(OPERATOR)))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(photo));
     mvc.perform(replace(live.substring(live.lastIndexOf('/') + 1))).andExpect(status().isCreated());
+    mvc.perform(get(draftImage).with(actor(OPERATOR))).andExpect(status().isNotFound());
     mvc.perform(get(live).with(actor(OPERATOR))).andExpect(status().isNotFound());
     overview()
         .andExpect(jsonPath("$.hasDraft").value(false))
@@ -267,8 +272,6 @@ class PublishingIntegrationTest extends PublishingScenario {
         .andExpect(status().isUnprocessableContent());
     mvc.perform(save(OPERATOR, ONE_IMAGE).part(photo("GIF89a".getBytes(StandardCharsets.US_ASCII))))
         .andExpect(status().isUnsupportedMediaType());
-    mvc.perform(save(OPERATOR, ONE_IMAGE).part(photo(new byte[5 * 1024 * 1024 + 1])))
-        .andExpect(status().is(413));
     overview()
         .andExpect(jsonPath("$.hasDraft").value(true))
         .andExpect(jsonPath("$.active").doesNotExist());

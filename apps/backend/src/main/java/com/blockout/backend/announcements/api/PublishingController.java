@@ -153,12 +153,6 @@ public class PublishingController implements AnnouncementPublishingApi {
         HttpStatus.UNPROCESSABLE_CONTENT, "urn:blockout:problem:unprocessable-content");
   }
 
-  @ExceptionHandler(AnnouncementImages.TooLarge.class)
-  ResponseEntity<Object> tooLarge() {
-    return HttpProblems.response(
-        HttpStatus.CONTENT_TOO_LARGE, "urn:blockout:problem:payload-too-large");
-  }
-
   @ExceptionHandler(AnnouncementImages.UnsupportedFormat.class)
   ResponseEntity<Object> unsupported() {
     return HttpProblems.response(

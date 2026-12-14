@@ -16,7 +16,6 @@ import com.blockout.backend.testsupport.InMemoryS3;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
-import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import javax.imageio.ImageIO;
@@ -46,15 +45,12 @@ class AnnouncementImagesIntegrationTest {
   @MockitoSpyBean private InMemoryS3 storage;
 
   @Test
-  void rejectsUnmatchedFilesAndACombinedSixthImage() {
+  void rejectsExtraAndMissingFiles() {
     var retained = new AnnouncementImageRequest().retainedImageId(UUID.randomUUID());
     assertThatThrownBy(() -> AnnouncementImages.prepare(List.of(retained), List.of(new byte[0])))
         .isInstanceOf(InvalidAnnouncement.class);
     assertThatThrownBy(
             () -> AnnouncementImages.prepare(List.of(new AnnouncementImageRequest()), List.of()))
-        .isInstanceOf(InvalidAnnouncement.class);
-    assertThatThrownBy(
-            () -> AnnouncementImages.prepare(Collections.nCopies(6, retained), List.of()))
         .isInstanceOf(InvalidAnnouncement.class);
   }
 

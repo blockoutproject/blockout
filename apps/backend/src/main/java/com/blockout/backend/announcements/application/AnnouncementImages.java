@@ -32,9 +32,8 @@ public class AnnouncementImages {
 
   public static List<Selection> prepare(
       List<AnnouncementImageRequest> entries, List<byte[]> files) {
-    if (entries.size() > 5
-        || entries.stream().filter(entry -> entry.getRetainedImageId() == null).count()
-            != files.size()) {
+    if (entries.stream().filter(entry -> entry.getRetainedImageId() == null).count()
+        != files.size()) {
       throw new InvalidAnnouncement();
     }
     var next = files.iterator();
@@ -48,9 +47,6 @@ public class AnnouncementImages {
   }
 
   private static Upload decode(byte[] bytes) {
-    if (bytes.length > 5 * 1024 * 1024) {
-      throw new TooLarge();
-    }
     try {
       var image =
           ImageDecoder.decode(
@@ -104,8 +100,6 @@ public class AnnouncementImages {
     }
     return ordered;
   }
-
-  public static final class TooLarge extends RuntimeException {}
 
   public static final class UnsupportedFormat extends RuntimeException {}
 }
