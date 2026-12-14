@@ -19,6 +19,14 @@ public interface OrderedImageRepository extends Repository<OrderedImageEntity, U
       """)
   Optional<OrderedImageEntity> editable(UUID id, Instant now);
 
+  @Transactional(readOnly = true)
+  @Query(
+      """
+      select i from OrderedImageEntity i join i.announcement a
+      where i.id = :imageId and a.id = :id and a.startsAt <= :now and a.endsAt > :now
+      """)
+  Optional<OrderedImageEntity> active(UUID id, UUID imageId, Instant now);
+
   OrderedImageEntity save(OrderedImageEntity image);
 
   void delete(OrderedImageEntity image);

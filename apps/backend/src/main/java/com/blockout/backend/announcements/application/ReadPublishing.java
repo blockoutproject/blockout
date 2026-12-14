@@ -14,9 +14,9 @@ import com.blockout.backend.generated.mobile.model.AnnouncementOverviewResponse;
 import com.blockout.backend.generated.mobile.model.AnnouncementTotalsResponse;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
 import com.blockout.backend.generated.mobile.model.ScheduledAnnouncementResponse;
-import com.blockout.backend.shared.image.ImageObjects;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -31,7 +31,7 @@ public class ReadPublishing {
   private final SharedDraftRepository drafts;
   private final AnnouncementRepository announcements;
   private final OrderedImageRepository images;
-  private final ImageObjects objects;
+  private final AnnouncementImages files;
   private final PublishingMapper mapper;
   private final Clock clock;
 
@@ -77,13 +77,10 @@ public class ReadPublishing {
   }
 
   /** Fetch private bytes only after both current grant and ownership reads have completed. */
-  public Image image(UUID actor, UUID id) {
+  public Optional<AnnouncementImages.Image> image(UUID actor, UUID id) {
     permissions.requireForRead(actor, MANAGE_ANNOUNCEMENTS);
-    var image = images.editable(id, clock.instant()).orElseThrow(NotFound::new);
-    return new Image(objects.read(image.getObjectKey()), image.getMediaType());
+    return images.editable(id, clock.instant()).map(files::read);
   }
-
-  public record Image(byte[] bytes, String mediaType) {}
 
   public static final class NotFound extends RuntimeException {}
 }

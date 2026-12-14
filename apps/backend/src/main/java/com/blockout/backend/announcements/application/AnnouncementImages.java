@@ -26,6 +26,12 @@ public class AnnouncementImages {
   private final OrderedImageRepository images;
   private final ImageObjects objects;
 
+  public record Image(byte[] bytes, String mediaType) {}
+
+  Image read(OrderedImageEntity image) {
+    return new Image(objects.read(image.getObjectKey()), image.getMediaType());
+  }
+
   public record Selection(UUID retainedId, String title, String text, Upload upload) {}
 
   public record Upload(byte[] bytes, String mediaType, int width, int height) {}

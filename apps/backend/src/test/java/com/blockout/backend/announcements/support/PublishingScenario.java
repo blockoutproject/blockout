@@ -1,12 +1,16 @@
 package com.blockout.backend.announcements.support;
 
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,12 +18,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Migrated PostgreSQL, a private in-memory bucket and two independently authorized operators. */
 @SpringBootTest
 @Import(PostgresTestConfiguration.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 public abstract class PublishingScenario {
+  protected static final String BYPASS = "Blockout-Maintenance-Bypass";
   protected static final Instant NOW = Instant.parse("2026-06-10T09:00:00Z");
   protected static final String ISSUER = "https://identity.example.invalid/";
   protected static final UUID OPERATOR = UUID.randomUUID();
@@ -48,5 +54,16 @@ public abstract class PublishingScenario {
           "insert into account_permission(account_id,permission) values (?, 'announcements.manage')",
           actor);
     }
+  }
+
+  protected static RequestPostProcessor actor(UUID id) {
+    return jwt()
+        .jwt(token -> token.issuer(ISSUER).subject(id.toString()).claim("azp", "mobile-test"));
+  }
+
+  protected static byte[] image(int width, int height) throws Exception {
+    var bytes = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", bytes);
+    return bytes.toByteArray();
   }
 }
