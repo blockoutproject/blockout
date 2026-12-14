@@ -36,7 +36,7 @@ public class ManageDraft {
   public record Submission(
       Message message, List<Selection> images, LocalDate startDate, LocalDate endDate) {
     Message confirmedMessage() {
-      return message.confirmed(images.stream().map(Selection::text).toList());
+      return message.confirmed(images.stream().map(Selection::title).toList());
     }
   }
 

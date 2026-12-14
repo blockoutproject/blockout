@@ -56,7 +56,7 @@ const publication = {
   stage: "active" as const,
   startsAt: "2026-06-08T22:00:00Z",
   endsAt: "2026-06-11T22:00:00Z",
-  message: { wordingMode: "shared" as const, images: [], text: "En ligne" },
+  message: { wordingMode: "shared" as const, images: [], title: "En ligne" },
 };
 
 function Providers({ children }: PropsWithChildren) {
@@ -192,7 +192,7 @@ it("retries a correction only on demand and keeps a failed refresh separate from
     data: {
       metadata: {
         expectedStage: publication.stage,
-        message: { ...publication.message, text: "Correction" },
+        message: { ...publication.message, title: "Correction" },
         endDate: "2026-06-12",
       },
     },

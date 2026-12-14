@@ -97,7 +97,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     correctWithoutLink(publication);
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.id").value(id.toString()))
-        .andExpect(jsonPath("$.announcement.message.text").value("Revised"))
+        .andExpect(jsonPath("$.announcement.message.title").value("Revised"))
         .andExpect(jsonPath("$.announcement.message.images.length()").value(1))
         .andExpect(
             jsonPath("$.announcement.message.images[0].id")
@@ -125,7 +125,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.id").value(id.toString()))
         .andExpect(jsonPath("$.announcement.message.url").doesNotHaveJsonPath())
-        .andExpect(jsonPath("$.announcement.message.actionLabel").doesNotHaveJsonPath());
+        .andExpect(jsonPath("$.announcement.message.actionLabel").value("Visit"));
     when(clock.instant()).thenReturn(next.getStartsAt().toInstant());
     report(id, "link-click");
     assertTotals(id, 1, 1, 2);
@@ -205,7 +205,14 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
             .title(last.getTitle())
             .text(last.getText());
     var images = AnnouncementImages.prepare(List.of(retained), List.of());
-    var message = new Message(Message.WordingMode.SHARED, null, "Revised", "Club", null, null);
+    var message =
+        new Message(
+            Message.WordingMode.SHARED,
+            "Revised",
+            null,
+            "Club",
+            null,
+            publication.getMessage().getActionLabel());
     changes.change(
         OPERATOR,
         publication.getId(),
