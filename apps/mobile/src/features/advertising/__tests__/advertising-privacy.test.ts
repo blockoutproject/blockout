@@ -16,7 +16,7 @@ import { controlledInterstitial } from "../test-support/interstitial";
 jest.mock("react-native-google-mobile-ads", () => ({
   __esModule: true,
   default: () => ({ initialize: mockInitialize }),
-  AdsConsentStatus: { OBTAINED: "OBTAINED" },
+  AdsConsentStatus: { OBTAINED: "OBTAINED", REQUIRED: "REQUIRED" },
   AdsConsentPrivacyOptionsRequirementStatus: {
     REQUIRED: "REQUIRED",
     NOT_REQUIRED: "NOT_REQUIRED",
@@ -58,6 +58,16 @@ function admittedUser(adUnitId?: string) {
   return { privacy, context };
 }
 
+async function prepareInterstitial() {
+  const { privacy, context } = admittedUser("test-unit");
+  const ad = controlledInterstitial();
+  jest
+    .mocked(InterstitialAd.createForAdRequest)
+    .mockReturnValueOnce(ad as unknown as InterstitialAd);
+  await privacy.synchronize();
+  return { privacy, context, ad };
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(AdsConsent.requestInfoUpdate).mockResolvedValue(consent);
@@ -90,6 +100,102 @@ it("prepares one native consent flow and loads using SDK request permission", as
   expect(InterstitialAd.createForAdRequest).toHaveBeenCalledWith("test-unit");
   expect(InterstitialAd.createForAdRequest).toHaveBeenCalledTimes(1);
   expect(privacy.getSnapshot().privacyOptionsRequired).toBe(true);
+});
+
+it("skips automatic announcements for the launch once native consent begins", async () => {
+  // Given
+  const { privacy } = admittedUser("test-unit");
+  const form = Promise.withResolvers<AdsConsentInfo>();
+  jest.mocked(AdsConsent.requestInfoUpdate).mockResolvedValueOnce({
+    ...consent,
+    status: AdsConsentStatus.REQUIRED,
+  });
+  jest
+    .mocked(AdsConsent.loadAndShowConsentFormIfRequired)
+    .mockReturnValueOnce(form.promise);
+
+  // When
+  const preparing = privacy.synchronize();
+  await Promise.resolve();
+
+  // Then
+  expect(privacy.beginAnnouncement(true)).toBe(false);
+  expect(privacy.beginAnnouncement(false)).toBe(false);
+  form.resolve(consent);
+  await preparing;
+  expect(privacy.beginAnnouncement(true)).toBe(false);
+  expect(privacy.beginAnnouncement(false)).toBe(true);
+});
+
+it.each([true, false])(
+  "refreshes consent during reading and rechecks free eligibility (%s) on dismissal",
+  async (free) => {
+    // Given
+    const { privacy, context } = admittedUser("test-unit");
+    const preparing = privacy.synchronize();
+    expect(privacy.beginAnnouncement(true)).toBe(true);
+    await preparing;
+    expect(AdsConsent.requestInfoUpdate).toHaveBeenCalledTimes(1);
+    expect(AdsConsent.loadAndShowConsentFormIfRequired).not.toHaveBeenCalled();
+    expect(mockInitialize).not.toHaveBeenCalled();
+
+    // When
+    privacy.setContext({ ...context, isFree: () => free });
+    privacy.endAnnouncement();
+
+    // Then
+    expect(AdsConsent.requestInfoUpdate).toHaveBeenCalledTimes(1);
+    expect(AdsConsent.loadAndShowConsentFormIfRequired).toHaveBeenCalledTimes(
+      free ? 1 : 0,
+    );
+  },
+);
+
+it.each([
+  { readyAfter: 0, navigation: 10 },
+  { readyAfter: 10, navigation: 20 },
+])(
+  "offers a ready ad on navigation $navigation after automatic display despite a voluntary revisit",
+  async ({ readyAfter, navigation }) => {
+    // Given
+    const { privacy, ad } = await prepareInterstitial();
+    expect(privacy.beginAnnouncement(true)).toBe(true);
+    privacy.automaticAnnouncementDisplayed();
+    privacy.endAnnouncement();
+    const open = jest.fn();
+
+    // When
+    for (let index = 0; index < navigation - 1; index++) {
+      if (index === readyAfter) {
+        ad.emit(AdEventType.LOADED);
+      }
+      privacy.openSportingDestination(open, () => true);
+    }
+    expect(open).toHaveBeenCalledTimes(navigation - 1);
+    expect(privacy.beginAnnouncement(false)).toBe(true);
+    privacy.endAnnouncement();
+    privacy.openSportingDestination(open, () => true);
+
+    // Then
+    expect(ad.show).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("forgets the interval on restart and keeps the first opportunity after voluntary reading", async () => {
+  // Given
+  const { privacy } = admittedUser("test-unit");
+  privacy.automaticAnnouncementDisplayed();
+  privacy.dispose();
+
+  // When
+  const { privacy: restarted, ad } = await prepareInterstitial();
+  ad.emit(AdEventType.LOADED);
+  expect(restarted.beginAnnouncement(false)).toBe(true);
+  restarted.endAnnouncement();
+  restarted.openSportingDestination(jest.fn(), () => true);
+
+  // Then
+  expect(ad.show).toHaveBeenCalledTimes(1);
 });
 
 it("keeps advertising options available to Pro without prompting or initializing ads", async () => {
@@ -241,12 +347,7 @@ it("retains immediate navigation and never initializes if the ad unit is missing
 
 it("retires preparation and respects changed native request permission", async () => {
   // Given
-  const { privacy } = admittedUser("test-unit");
-  const ad = controlledInterstitial();
-  jest
-    .mocked(InterstitialAd.createForAdRequest)
-    .mockReturnValueOnce(ad as unknown as InterstitialAd);
-  await privacy.synchronize();
+  const { privacy, ad } = await prepareInterstitial();
   ad.emit(AdEventType.LOADED);
   jest
     .mocked(AdsConsent.showPrivacyOptionsForm)
@@ -294,12 +395,7 @@ it.each([PermissionStatus.GRANTED, PermissionStatus.DENIED])(
 
 it("does not open a previous account's retained sporting destination", async () => {
   // Given
-  const { privacy, context } = admittedUser("test-unit");
-  const ad = controlledInterstitial();
-  jest
-    .mocked(InterstitialAd.createForAdRequest)
-    .mockReturnValueOnce(ad as unknown as InterstitialAd);
-  await privacy.synchronize();
+  const { privacy, context, ad } = await prepareInterstitial();
   ad.emit(AdEventType.LOADED);
   const oldDestination = jest.fn();
   privacy.openSportingDestination(oldDestination, () => true);

@@ -94,7 +94,8 @@ jest.mock("react-native-auth0", () => {
   return jest.requireActual("react-native-auth0");
 });
 
-const offerName = "Blockout Pro, sans publicité";
+const benefit = "Sans coupures publicitaires entre les fiches";
+const offerName = `Blockout Pro, ${benefit}`;
 const entityId = "00000000-0000-4000-8000-000000000720";
 const environment = { ...process.env };
 let client = createQueryClient();
@@ -261,7 +262,7 @@ it.each(["/", "/search", "/notifications", "/profile"])(
 it("alternates the localized price with each banner message", async () => {
   // Given
   const captions = [
-    "Sans publicité",
+    benefit,
     "4,29 €/mois",
     "Pour faire vivre l’app",
     "4,29 €/mois",
@@ -486,12 +487,14 @@ it("opens the native paywall from the banner without changing the originating ta
   expect(screen).toHavePathname("/search");
 });
 
-it("keeps the ad-free banner actionable when the monthly price read fails", async () => {
+it("keeps the Pro banner actionable when the monthly price read fails", async () => {
   // Given
   mockPurchases.getOfferings.mockRejectedValueOnce(new Error("Unavailable"));
   const user = userEvent.setup();
   await openJourney();
   const offer = await screen.findByRole("button", { name: offerName });
+
+  expect(screen.getByText(benefit)).toBeVisible();
 
   // When
   await user.press(offer);
@@ -505,7 +508,7 @@ it.each([
   { session: "guest", signedIn: false },
   { session: "free account", signedIn: true },
 ])(
-  "keeps the ad-free label fixed for a $session with reduced motion",
+  "keeps the benefit fixed for a $session with reduced motion",
   async ({ signedIn }) => {
     // Given
     mockAuth0.hasValidCredentials.mockResolvedValue(signedIn);
@@ -520,7 +523,7 @@ it.each([
     expect(
       await screen.findByRole("button", { name: offerName }),
     ).toBeVisible();
-    expect(screen.getByText("Sans publicité")).toBeVisible();
+    expect(screen.getByText(benefit)).toBeVisible();
     for (const caption of [
       "4,29 €/mois",
       "Pour faire vivre l’app",

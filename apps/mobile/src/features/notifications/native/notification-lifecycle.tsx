@@ -1,5 +1,4 @@
 import { MutationObserver, useQueryClient } from "@tanstack/react-query";
-import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { useRootNavigationState, useRouter, useSegments } from "expo-router";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
@@ -8,7 +7,7 @@ import { z } from "zod";
 import { createReadNotificationOptions } from "../api/inbox-mutations";
 import { refreshRetainedInbox } from "../api/inbox-queries";
 import { useInboxQueries } from "../api/use-inbox-queries";
-import type { PushRegistration } from "./push-registration";
+import { pushProjectId, type PushRegistration } from "./push-registration";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 
 // SDK 58 otherwise presents foreground messages while F14/native authentication is still initializing.
@@ -49,9 +48,6 @@ export function NotificationLifecycle({
   const [rootGroup] = useSegments();
   const feedback = useActionFeedback();
   const handled = useRef<string | undefined>(undefined);
-  const projectId: unknown =
-    Constants.easConfig?.projectId ??
-    Constants.expoConfig?.extra?.eas?.projectId;
   const available = enabled && !!queries;
   const ready =
     enabled &&
@@ -66,12 +62,12 @@ export function NotificationLifecycle({
   /** Current registration credentials stay with the original inbox owner and existing push boundary. */
   const register = useEffectEvent(
     (devicePushToken?: Notifications.DevicePushToken) => {
-      if (!enabled || !queries || typeof projectId !== "string" || !projectId) {
+      if (!enabled || !queries || !pushProjectId) {
         return;
       }
       void registration.register(
         owner,
-        projectId,
+        pushProjectId,
         queries.request,
         session.getCredentials,
         devicePushToken,

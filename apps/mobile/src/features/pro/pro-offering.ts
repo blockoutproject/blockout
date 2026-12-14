@@ -38,7 +38,7 @@ export async function loadProOffering(
   }
 }
 
-/** A passive banner read leaves the ad-free label in place when the SDK price is unavailable. */
+/** A passive banner read leaves the benefit caption in place when the SDK price is unavailable. */
 export async function loadProBannerPrice(
   offeringId: string,
 ): Promise<string | null> {

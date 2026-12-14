@@ -10,7 +10,7 @@ type Preparation = {
   destination?: { open: () => void; isCurrent: () => boolean };
 };
 
-/** Offers an interstitial at each eligible opening until the first ad starts the ten-opening interval. */
+/** The first interstitial or automatic announcement starts the interval for this run. */
 export function createInterstitialLifecycle({
   adUnitId,
   isFree,
@@ -20,8 +20,12 @@ export function createInterstitialLifecycle({
   isFree: () => boolean;
   canLoad: () => boolean;
 }) {
-  let countSinceFirstAd: number | null = null;
+  let navigationCount: number | null = null;
   let prepared: Preparation | null = null;
+
+  function startInterval() {
+    navigationCount ??= 0;
+  }
 
   function remove(entry: Preparation) {
     prepared = null;
@@ -79,7 +83,7 @@ export function createInterstitialLifecycle({
       });
       entry.ad.addAdEventListener(AdEventType.OPENED, () => {
         if (prepared === entry && entry.destination) {
-          countSinceFirstAd ??= 0;
+          startInterval();
         }
       });
       entry.ad.addAdEventListener(AdEventType.CLOSED, () => finish(entry));
@@ -110,10 +114,10 @@ export function createInterstitialLifecycle({
       open();
       return;
     }
-    if (countSinceFirstAd !== null) {
-      countSinceFirstAd = (countSinceFirstAd + 1) % SPORTING_NAVIGATIONS_PER_AD;
+    if (navigationCount !== null) {
+      navigationCount = (navigationCount + 1) % SPORTING_NAVIGATIONS_PER_AD;
     }
-    const isAdOpportunity = (countSinceFirstAd ?? 0) === 0;
+    const isAdOpportunity = (navigationCount ?? 0) === 0;
     if (
       prepared &&
       !prepared.destination &&
@@ -136,6 +140,7 @@ export function createInterstitialLifecycle({
   }
 
   return {
+    startInterval,
     openDestination,
     preload,
     invalidate,

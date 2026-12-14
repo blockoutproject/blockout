@@ -36,9 +36,13 @@ it("shows native opening feedback and permits an explicit retry after rejection"
     .mocked(Linking.openURL)
     .mockReturnValueOnce(opening.promise)
     .mockResolvedValue(undefined);
-  const { result } = await renderHook(() => useNativeHandoff(destination), {
-    wrapper: HandoffProviders,
-  });
+  const accepted = jest.fn();
+  const { result } = await renderHook(
+    () => useNativeHandoff(destination, undefined, accepted),
+    {
+      wrapper: HandoffProviders,
+    },
+  );
 
   // When
   await act(() => {
@@ -48,6 +52,10 @@ it("shows native opening feedback and permits an explicit retry after rejection"
 
   // Then
   expect(Linking.openURL).toHaveBeenCalledTimes(1);
+  expect(accepted).toHaveBeenCalledTimes(1);
+  expect(accepted.mock.invocationCallOrder[0]).toBeLessThan(
+    jest.mocked(Linking.openURL).mock.invocationCallOrder[0],
+  );
   expect(Linking.openURL).toHaveBeenCalledWith(destination);
   expect(result.current.pending).toBe(true);
 
@@ -70,4 +78,5 @@ it("shows native opening feedback and permits an explicit retry after rejection"
     [destination],
   ]);
   expect(screen.queryByText(TECHNICAL_ERROR)).not.toBeOnTheScreen();
+  expect(accepted).toHaveBeenCalledTimes(2);
 });

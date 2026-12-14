@@ -1,6 +1,10 @@
 import { useStackScreenOptions } from "@/shared/native/stack-screen-options";
 import { createInstallationAdvertisingPrivacy } from "@/features/advertising/advertising-privacy";
 import { AdvertisingProvider } from "@/features/advertising/advertising-provider";
+import {
+  AnnouncementProvider,
+  useAnnouncementLaunch,
+} from "@/features/announcements/announcement-provider";
 import { QueryClientProvider } from "@tanstack/react-query";
 import * as Sentry from "@sentry/react-native";
 import { SplashScreen, Stack, useSegments } from "expo-router";
@@ -142,6 +146,7 @@ function RootLayout() {
   const [queryClient] = useState(createQueryClient);
   const [registration] = useState(createPushRegistration);
   const [privacy] = useState(createInstallationAdvertisingPrivacy);
+  const launch = useAnnouncementLaunch();
   useEffect(() => () => privacy.dispose(), [privacy]);
   // Child Query observers unsubscribe before their cache is cleared, avoiding orphaned GC timers.
   useEffect(
@@ -149,7 +154,10 @@ function RootLayout() {
     [queryClient],
   );
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView
+      style={styles.root}
+      onTouchStart={launch.onTouchStart}
+    >
       <NativeSplashHandoff>
         <QueryClientProvider client={queryClient}>
           <ApplicationAccessProvider>
@@ -166,10 +174,15 @@ function RootLayout() {
                 }
               >
                 <AccessAdmissionProvider>
-                  <ProNavigation
-                    registration={registration}
-                    privacy={privacy}
-                  />
+                  <AnnouncementProvider
+                    launch={launch}
+                    beginAnnouncement={privacy.beginAnnouncement}
+                  >
+                    <ProNavigation
+                      registration={registration}
+                      privacy={privacy}
+                    />
+                  </AnnouncementProvider>
                 </AccessAdmissionProvider>
               </AccountSessionProvider>
             </DiscoveryProvider>

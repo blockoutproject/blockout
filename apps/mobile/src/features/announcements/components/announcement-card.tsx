@@ -24,27 +24,50 @@ import type {
   AnnouncementMessageResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { Button } from "@/shared/components/button";
+import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
+import { SupportFlagAction } from "@/features/support";
 import { IconButton } from "@/shared/components/icon-button";
 import { ImageFallback } from "@/shared/components/image-fallback";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";
 import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
+import { safeWebsite } from "@/shared/native/safe-website";
+import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useOperatorImage } from "../api/administration";
+import { useAnnouncementImage } from "../api/reader";
 
-/** The frame and wording remain available even if a private download or native decode fails. */
-export function AnnouncementMedia({
+interface MediaProps {
+  image: AnnouncementImageResponse;
+  style: StyleProp<ViewStyle>;
+}
+
+export function AnnouncementMedia({ image, style }: Readonly<MediaProps>) {
+  const uri = useOperatorImage(image);
+  return <Media uri={uri} style={style} />;
+}
+
+function ReaderMedia({
+  id,
   image,
   style,
+}: Readonly<MediaProps & { id: string }>) {
+  const uri = useAnnouncementImage(id, image);
+  return <Media uri={uri} style={style} />;
+}
+
+/** Preserve the frame through download and native decode failures. */
+function Media({
+  uri,
+  style,
 }: Readonly<{
-  image: AnnouncementImageResponse;
+  uri: string | null | undefined;
   style: StyleProp<ViewStyle>;
 }>) {
   const { colors } = useTheme();
-  const uri = useOperatorImage(image);
   const nativeImage = useNativeImageLifecycle(uri ?? undefined);
   return (
     <View
@@ -87,16 +110,24 @@ export function AnnouncementMedia({
 
 interface AnnouncementCardProps {
   message: AnnouncementMessageResponse;
-  period: string;
+  period?: string;
   editor?: boolean;
+  reader?: {
+    id: string;
+    visible: boolean;
+    onShow(): void;
+    onDismiss(): void;
+    onLink(): void;
+  };
   onClose(): void;
 }
 
-/** The administrative preview uses a mounted snapshot and has no external or public actions. */
+/** Preview and public reading share the same slide, attribution and frame. */
 export function AnnouncementCard({
   message,
   period,
   editor,
+  reader,
   onClose,
 }: Readonly<AnnouncementCardProps>) {
   const { colors, reducedMotion } = useTheme();
@@ -122,128 +153,188 @@ export function AnnouncementCard({
 
   return (
     <Modal
+      testID="announcement-modal"
+      visible={reader?.visible ?? true}
+      onShow={reader?.onShow}
+      onDismiss={reader?.onDismiss}
       transparent
       animationType={reducedMotion ? "none" : "fade"}
       onRequestClose={onClose}
     >
       <SafeAreaProvider style={{ backgroundColor: colors.overlayScrim }}>
-        <Pressable
-          accessible={false}
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-        />
-        <SafeAreaView pointerEvents="box-none" style={styles.center}>
-          <Surface
-            raised
-            accessibilityViewIsModal
-            onAccessibilityEscape={onClose}
-            style={styles.card}
-          >
-            <View style={styles.toolbar}>
+        <ActionFeedbackProvider scopeKey={reader?.id ?? "preview"}>
+          <Pressable
+            accessible={false}
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+          />
+          <SafeAreaView pointerEvents="box-none" style={styles.center}>
+            <Surface
+              raised
+              accessibilityViewIsModal
+              onAccessibilityEscape={onClose}
+              style={styles.card}
+            >
+              <View style={styles.toolbar}>
+                <ScrollView
+                  {...hiddenScrollIndicators}
+                  style={styles.byline}
+                  alwaysBounceVertical={false}
+                >
+                  <Text style={secondary}>
+                    {sponsor ? "Sponsorisé par " : "Annonce "}
+                    <Text
+                      style={[tokens.typography.strong, { color: colors.text }]}
+                    >
+                      {sponsor || "Blockout"}
+                    </Text>
+                  </Text>
+                </ScrollView>
+                {reader && (
+                  <SupportFlagAction
+                    beforeOpen={onClose}
+                    origin={{
+                      screen: "announcement",
+                      targetType: "announcement",
+                      targetId: reader.id,
+                    }}
+                  />
+                )}
+                <IconButton label="Fermer l’annonce" onPress={onClose}>
+                  <View
+                    style={[styles.close, { backgroundColor: colors.subtle }]}
+                  >
+                    <X
+                      accessible={false}
+                      color={colors.icon}
+                      size={tokens.size.icon.md}
+                    />
+                  </View>
+                </IconButton>
+              </View>
               <ScrollView
                 {...hiddenScrollIndicators}
-                style={styles.byline}
+                style={styles.story}
+                ref={story}
                 alwaysBounceVertical={false}
               >
-                <Text style={secondary}>
-                  {sponsor ? "Sponsorisé par " : "Annonce "}
-                  <Text
-                    style={[tokens.typography.strong, { color: colors.text }]}
-                  >
-                    {sponsor || "Blockout"}
-                  </Text>
-                </Text>
-              </ScrollView>
-              <IconButton label="Fermer l’annonce" onPress={onClose}>
-                <View
-                  style={[styles.close, { backgroundColor: colors.subtle }]}
-                >
-                  <X
-                    accessible={false}
-                    color={colors.icon}
-                    size={tokens.size.icon.md}
+                {images.length > 0 && (
+                  <Carousel
+                    id={reader?.id}
+                    images={images}
+                    index={index}
+                    onSelect={showImage}
                   />
-                </View>
-              </IconButton>
-            </View>
-            <ScrollView
-              {...hiddenScrollIndicators}
-              style={styles.story}
-              ref={story}
-              alwaysBounceVertical={false}
-            >
-              {images.length > 0 && (
-                <Carousel images={images} index={index} onSelect={showImage} />
-              )}
-              <View
-                style={[
-                  styles.inset,
-                  images.length > 1 && { paddingTop: tokens.spacing.tight },
-                ]}
-              >
-                {(!!title || !!text) && (
-                  <View accessibilityLiveRegion="polite" style={styles.copy}>
-                    {!!title && (
+                )}
+                <View
+                  style={[
+                    styles.inset,
+                    images.length > 1 && { paddingTop: tokens.spacing.tight },
+                  ]}
+                >
+                  {(!!title || !!text) && (
+                    <View accessibilityLiveRegion="polite" style={styles.copy}>
+                      {!!title && (
+                        <Text
+                          accessibilityRole="header"
+                          style={[
+                            tokens.typography.heading,
+                            { color: colors.text },
+                          ]}
+                        >
+                          {title}
+                        </Text>
+                      )}
+                      {!!text && (
+                        <Text style={[styles.body, { color: colors.text }]}>
+                          {text}
+                        </Text>
+                      )}
+                    </View>
+                  )}
+                  {!!url && (
+                    <AnnouncementLink
+                      url={url}
+                      label={message.actionLabel?.trim() || "En savoir plus"}
+                      onAccepted={reader?.onLink}
+                    />
+                  )}
+                  {!reader && (
+                    <View
+                      style={[
+                        styles.details,
+                        { backgroundColor: colors.subtle },
+                      ]}
+                    >
                       <Text
-                        accessibilityRole="header"
                         style={[
-                          tokens.typography.heading,
+                          tokens.typography.strong,
                           { color: colors.text },
                         ]}
                       >
-                        {title}
+                        Tout le monde
                       </Text>
-                    )}
-                    {!!text && (
-                      <Text style={[styles.body, { color: colors.text }]}>
-                        {text}
-                      </Text>
-                    )}
-                  </View>
-                )}
-                {!!url && (
-                  <Button
-                    fullWidth
-                    label={message.actionLabel?.trim() || "En savoir plus"}
-                    trailingIcon={ArrowUpRight}
-                    disabled
-                    onPress={undefined}
-                  />
-                )}
-                <View
-                  style={[styles.details, { backgroundColor: colors.subtle }]}
-                >
-                  <Text
-                    style={[tokens.typography.strong, { color: colors.text }]}
-                  >
-                    Tout le monde
-                  </Text>
-                  <Text style={secondary}>{period}</Text>
-                  {!!url && <Text style={secondary}>{url}</Text>}
+                      <Text style={secondary}>{period}</Text>
+                      {!!url && <Text style={secondary}>{url}</Text>}
+                    </View>
+                  )}
+                  {editor && (
+                    <Button
+                      fullWidth
+                      variant="secondary"
+                      label="Retour à l’éditeur"
+                      onPress={onClose}
+                    />
+                  )}
                 </View>
-                {editor && (
-                  <Button
-                    fullWidth
-                    variant="secondary"
-                    label="Retour à l’éditeur"
-                    onPress={onClose}
-                  />
-                )}
-              </View>
-            </ScrollView>
-          </Surface>
-        </SafeAreaView>
+              </ScrollView>
+            </Surface>
+          </SafeAreaView>
+        </ActionFeedbackProvider>
       </SafeAreaProvider>
     </Modal>
   );
 }
 
+/** Scope handoff feedback to the modal and leave the same action disabled in preview. */
+function AnnouncementLink({
+  url,
+  label,
+  onAccepted,
+}: Readonly<{
+  url: string;
+  label: string;
+  onAccepted?: () => void;
+}>) {
+  const destination = onAccepted && safeWebsite(url);
+  const { open, pending } = useNativeHandoff(
+    destination,
+    undefined,
+    onAccepted,
+  );
+  if (onAccepted && !destination) {
+    return null;
+  }
+  return (
+    <Button
+      fullWidth
+      label={label}
+      trailingIcon={ArrowUpRight}
+      disabled={!onAccepted}
+      loading={pending}
+      onPress={onAccepted ? open : undefined}
+    />
+  );
+}
+
 /** All pages occupy the first image's frame, including a failed first image. */
 function Carousel({
+  id,
   images,
   index,
   onSelect,
 }: Readonly<{
+  id?: string;
   images: AnnouncementImageResponse[];
   index: number;
   onSelect(index: number): void;
@@ -287,7 +378,18 @@ function Carousel({
                 i === index ? "auto" : "no-hide-descendants"
               }
             >
-              <AnnouncementMedia image={image} style={{ width, aspectRatio }} />
+              {id ? (
+                <ReaderMedia
+                  id={id}
+                  image={image}
+                  style={{ width, aspectRatio }}
+                />
+              ) : (
+                <AnnouncementMedia
+                  image={image}
+                  style={{ width, aspectRatio }}
+                />
+              )}
             </View>
           ))}
         </ScrollView>

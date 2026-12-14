@@ -10,6 +10,7 @@ import { Linking } from "react-native";
 export function useNativeHandoff(
   destination?: string | { open(): Promise<void>; errorMessage?: string },
   isCurrent?: () => boolean,
+  onAccepted?: () => void,
 ) {
   const feedback = useActionFeedback();
   const opening = useRef(false);
@@ -24,6 +25,7 @@ export function useNativeHandoff(
     feedback.clear();
     setPending(true);
     try {
+      onAccepted?.();
       if (typeof destination === "string") {
         await Linking.openURL(destination);
       } else {

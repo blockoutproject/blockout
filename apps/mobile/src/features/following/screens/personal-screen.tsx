@@ -16,6 +16,7 @@ import { useSingleContentReveal } from "@/shared/components/content-reveal";
 import { BrandHeader } from "@/shared/components/brand-header";
 import { IconButton } from "@/shared/components/icon-button";
 import { SupportFlagAction } from "@/features/support";
+import { useAnnouncementEntry } from "@/features/announcements/announcement-provider";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { PagedTabs } from "@/shared/components/paged-tabs";
 import { PersonalCalendar } from "../components/personal-calendar";
@@ -66,6 +67,7 @@ const Instagram = createLucideIcon({
 export function PersonalScreen() {
   const session = useAccountSession();
   const focused = useIsFocused();
+  const announcement = useAnnouncementEntry("home", focused);
   const { motion: guestRevealStyle } = useSingleContentReveal(
     focused && session.status === "guest",
   );
@@ -95,10 +97,14 @@ export function PersonalScreen() {
   }
   if (authenticated) {
     return (
-      <PersonalSpace
-        key={`${session.subject}:${scope?.owner.accountId ?? ""}`}
-        scope={scope}
-      />
+      <>
+        <PersonalSpace
+          key={`${session.subject}:${scope?.owner.accountId ?? ""}`}
+          scope={scope}
+          badge={announcement.badge}
+        />
+        {announcement.reader}
+      </>
     );
   }
   return (
@@ -147,8 +153,10 @@ function PersonalHeader() {
 /** Keeps the native pager before a business UUID exists; private reads retain their matching personal scope. */
 function PersonalSpace({
   scope,
+  badge,
 }: Readonly<{
   scope: PersonalSeasonScope | null;
+  badge: ReactNode;
 }>) {
   const profile = useCurrentAccount();
   const season = scope?.season;
@@ -175,6 +183,7 @@ function PersonalSpace({
     return (
       <View style={styles.controls}>
         <View style={styles.tabs}>{tabBar}</View>
+        {badge}
         <PersonalSeasonSelector
           options={scope?.blocked ? undefined : season?.options.data}
           seasonId={season?.seasonId}

@@ -29,7 +29,7 @@ import { canShowProOffer } from "../pro-offering";
 import { usePro } from "../pro-provider";
 import { useOpenProEntry } from "../use-open-pro-entry";
 
-const benefit = "Sans publicité";
+const benefit = "Sans coupures publicitaires entre les fiches";
 const captionInterval = 3420;
 
 /**
@@ -73,7 +73,7 @@ function EligibleProOffer() {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Blockout Pro, sans publicité"
+      accessibilityLabel={`Blockout Pro, ${benefit}`}
       accessibilityValue={monthlyPrice ? { text: monthlyPrice } : undefined}
       {...actionState(false, pending)}
       onPress={open}
