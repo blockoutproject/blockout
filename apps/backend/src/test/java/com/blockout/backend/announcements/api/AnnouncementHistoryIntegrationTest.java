@@ -135,7 +135,7 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
     publications.publish(
         OPERATOR,
         new Submission(
-            new Message(Message.WordingMode.SHARED, "Future", "Next session", null, null, null),
+            new Message(Message.WordingMode.SHARED, "Future", null, null, null, null),
             List.of(),
             day,
             day),

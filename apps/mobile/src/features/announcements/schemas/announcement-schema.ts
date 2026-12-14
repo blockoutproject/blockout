@@ -14,7 +14,7 @@ import {
 
 export const announcementDay = z.iso.date();
 
-/** Only a publication requires complete wording, a valid destination and a free period. */
+/** Only a publication requires a title, a valid optional link and a free period. */
 export function announcementSchema(
   overview: AnnouncementOverviewResponse,
   publish: boolean,
@@ -28,16 +28,16 @@ export function announcementSchema(
     if (publish) {
       if (values.wordingMode === "per-image") {
         values.images.forEach((image, index) => {
-          if (!image.text?.trim()) {
+          if (!image.title?.trim()) {
             ctx.addIssue({
               code: "custom",
-              path: ["images", index, "text"],
-              message: "Ajoutez le texte de cette image.",
+              path: ["images", index, "title"],
+              message: "Ajoutez le titre de cette image.",
             });
           }
         });
-      } else if (!values.text.trim()) {
-        error("text", "Ajoutez le texte de l’annonce.");
+      } else if (!values.title.trim()) {
+        error("title", "Ajoutez le titre de l’annonce.");
       }
       const url = values.url.trim();
       if (

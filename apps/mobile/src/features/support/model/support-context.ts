@@ -15,7 +15,6 @@ export interface SupportOrigin {
 
 const screens = {
   home: "Accueil",
-  announcement: "Annonce",
   search: "Recherche",
   "collection-bilan": "Bilan",
   "pool-mapping": "Mapping des poules",

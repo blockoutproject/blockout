@@ -58,7 +58,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
         {"announcement":{"id":"%s","endsAt":"2026-06-11T22:00:00Z",
           "message":{"wordingMode":"per-image","sponsorName":"Club",
           "url":"https://camp.invalid","actionLabel":"Visit",
-          "images":[{"id":"%s","width":2,"height":3,"text":"First","url":"%s"},
+          "images":[{"id":"%s","width":2,"height":3,"title":"First","url":"%s"},
                     {"id":"%s","width":4,"height":2,"text":"Last","title":"Camp",
                      "url":"%s"}]}}}
         """
@@ -85,6 +85,24 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  void servesASharedTitleWithACustomDismissalLabel() throws Exception {
+    var day = LocalDate.of(2026, 6, 10);
+    var message = new Message(Message.WordingMode.SHARED, "Welcome", null, null, null, "Continue");
+    var id =
+        publications.publish(OPERATOR, new Submission(message, List.of(), day, day), null).getId();
+
+    mvc.perform(get(CURRENT))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.announcement.message.wordingMode").value("shared"))
+        .andExpect(jsonPath("$.announcement.message.title").value("Welcome"))
+        .andExpect(jsonPath("$.announcement.message.text").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.announcement.message.images").isEmpty())
+        .andExpect(jsonPath("$.announcement.message.url").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.announcement.message.actionLabel").value("Continue"));
+    assertTotals(id, 0, 0, 0);
+  }
+
+  @Test
   void reflectsCorrectionsAndRetiresTheOldImageOnTheNextRead() throws Exception {
     var publication = publish(10);
     var id = publication.getId();
@@ -97,7 +115,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     correctWithoutLink(publication);
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.id").value(id.toString()))
-        .andExpect(jsonPath("$.announcement.message.text").value("Revised"))
+        .andExpect(jsonPath("$.announcement.message.title").value("Revised"))
         .andExpect(jsonPath("$.announcement.message.images.length()").value(1))
         .andExpect(
             jsonPath("$.announcement.message.images[0].id")
@@ -125,7 +143,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.id").value(id.toString()))
         .andExpect(jsonPath("$.announcement.message.url").doesNotHaveJsonPath())
-        .andExpect(jsonPath("$.announcement.message.actionLabel").doesNotHaveJsonPath());
+        .andExpect(jsonPath("$.announcement.message.actionLabel").value("Visit"));
     when(clock.instant()).thenReturn(next.getStartsAt().toInstant());
     report(id, "link-click");
     assertTotals(id, 1, 1, 2);
@@ -142,7 +160,8 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     for (String invalid :
         List.of(
             "{}",
-            "{\"kind\":\"swipe\"}",
+            "{\"kind\":\"dismiss\"}",
+            "{\"kind\":\"preview\"}",
             "{\"kind\":\"link-click\",\"url\":\"https://camp.invalid\"}")) {
       mvc.perform(post(EVENTS, id).contentType(MediaType.APPLICATION_JSON).content(invalid))
           .andExpect(status().isBadRequest());
@@ -191,7 +210,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     var images =
         AnnouncementImages.prepare(
             List.of(
-                new AnnouncementImageRequest().text("First"),
+                new AnnouncementImageRequest().title("First"),
                 new AnnouncementImageRequest().title("Camp").text("Last")),
             List.of(image(2, 3), image(4, 2)));
     return publications.publish(OPERATOR, new Submission(message, images, date, date), null);
@@ -205,7 +224,14 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
             .title(last.getTitle())
             .text(last.getText());
     var images = AnnouncementImages.prepare(List.of(retained), List.of());
-    var message = new Message(Message.WordingMode.SHARED, null, "Revised", "Club", null, null);
+    var message =
+        new Message(
+            Message.WordingMode.SHARED,
+            "Revised",
+            null,
+            "Club",
+            null,
+            publication.getMessage().getActionLabel());
     changes.change(
         OPERATOR,
         publication.getId(),

@@ -56,11 +56,7 @@ export function period(start: string, end: string) {
 
 export function announcementLabel(message: AnnouncementMessageResponse) {
   const copy = message.wordingMode === "shared" ? message : message.images[0];
-  return (
-    copy?.title?.trim() ||
-    copy?.text?.trim().split(/\s+/).slice(0, 8).join(" ") ||
-    "Sans titre"
-  );
+  return copy?.title?.trim() || "Sans titre";
 }
 
 export function publicationPeriod(item: { startsAt: string; endsAt: string }) {

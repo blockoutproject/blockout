@@ -43,7 +43,7 @@ class PublishAnnouncementIntegrationTest extends PublishingScenario {
     assertThatThrownBy(
             () -> publications.publish(OPERATOR, submission("Too long", 10, 13), second.getId()))
         .isInstanceOf(ScheduleConflict.class);
-    assertThat(drafts.read(OPERATOR).getDraft().getMessage().getText()).isEqualTo("Other draft");
+    assertThat(drafts.read(OPERATOR).getDraft().getMessage().getTitle()).isEqualTo("Other draft");
     assertThat(
             sql.queryForList(
                 "select id from announcement where ends_at > ? order by starts_at",
@@ -53,7 +53,7 @@ class PublishAnnouncementIntegrationTest extends PublishingScenario {
 
     sql.update("update announcement set link_clicks = 7 where id = ?", second.getId());
     var accepted = publications.publish(OPERATOR, confirmed, second.getId());
-    assertThat(accepted.getMessage().getText()).isEqualTo("Confirmed");
+    assertThat(accepted.getMessage().getTitle()).isEqualTo("Confirmed");
     assertThat(drafts.read(OTHER).getDraft()).isNull();
     assertThat(
             sql.queryForObject(
@@ -90,13 +90,13 @@ class PublishAnnouncementIntegrationTest extends PublishingScenario {
       assertThatThrownBy(() -> waiting.get(15, TimeUnit.SECONDS))
           .hasCauseInstanceOf(ScheduleConflict.class);
     }
-    assertThat(sql.queryForList("select text from announcement", String.class))
+    assertThat(sql.queryForList("select title from announcement", String.class))
         .containsExactly("First");
   }
 
-  private static Submission submission(String text, int start, int end) {
+  private static Submission submission(String title, int start, int end) {
     return new Submission(
-        new Message(Message.WordingMode.SHARED, null, text, null, null, null),
+        new Message(Message.WordingMode.SHARED, title, null, null, null, null),
         List.of(),
         LocalDate.of(2026, 6, start),
         LocalDate.of(2026, 6, end));

@@ -45,8 +45,7 @@ public interface PublishingMapper {
       OrderedImageEntity image, @Context Function<UUID, String> imageUrl);
 
   static String label(AnnouncementEntity row, OrderedImageEntity first) {
-    return row.getMessage()
-        .label(first == null ? null : first.getTitle(), first == null ? null : first.getText());
+    return row.getMessage().label(first == null ? null : first.getTitle());
   }
 
   static AnnouncementTotalsResponse totals(AnnouncementEntity row) {

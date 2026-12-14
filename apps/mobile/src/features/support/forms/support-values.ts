@@ -8,7 +8,7 @@ export function supportValues(
 ): SupportValues {
   let subject: SupportValues["subject"] = "";
   if (context.target) {
-    subject = context.target.type === "announcement" ? "" : "sporting-data";
+    subject = "sporting-data";
   } else if (context.screen === "Profil" || context.screen === "Connexion") {
     subject = "account";
   } else if (context.screen === "Pro") {

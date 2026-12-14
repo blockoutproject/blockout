@@ -65,6 +65,14 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
         id);
     when(clock.instant()).thenReturn(Instant.parse("2026-06-11T09:00:00Z"));
 
+    mvc.perform(
+            change(
+                id,
+                """
+        {"expectedStage":"active","endDate":"2026-06-12",
+         "message":{"wordingMode":"shared","title":"  ","text":"Details","images":[]}}
+        """))
+        .andExpect(status().isUnprocessableContent());
     mvc.perform(correct(id, 10)).andExpect(status().isUnprocessableContent());
     mvc.perform(correct(id, 14))
         .andExpect(status().isConflict())
@@ -74,7 +82,7 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
                     id,
                     """
         {"expectedStage":"active","endDate":"2026-06-13",
-         "message":{"wordingMode":"shared","text":"Correction","images":[{},{"retainedImageId":"%s"}]}}
+         "message":{"wordingMode":"shared","title":"Correction","images":[{},{"retainedImageId":"%s"}]}}
         """
                         .formatted(retained))
                 .part(photo(image(4, 2))))
@@ -87,7 +95,8 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
         .andExpect(jsonPath("$.message.images[1].id").value(retained.toString()));
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.id").value(id.toString()))
-        .andExpect(jsonPath("$.announcement.message.text").value("Correction"))
+        .andExpect(jsonPath("$.announcement.message.title").value("Correction"))
+        .andExpect(jsonPath("$.announcement.message.text").doesNotExist())
         .andExpect(jsonPath("$.announcement.message.url").doesNotExist());
     mvc.perform(get(ROOT).with(actor(OPERATOR)))
         .andExpect(jsonPath("$.active.totals.automaticDisplays").value(3))
@@ -101,6 +110,35 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
     when(clock.instant()).thenReturn(next.getStartsAt().toInstant());
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.id").value(next.getId().toString()));
+  }
+
+  @Test
+  void requiresEachScheduledImageTitleAndKeepsTheButtonWhenRemovingTheLink() throws Exception {
+    var scheduled = publish(12, 13);
+    var id = scheduled.getId();
+    var retained = scheduled.getMessage().getImages().getFirst().getId();
+    var draft = drafts.save(OTHER, submission(14, 15));
+    String edit =
+        """
+        {"expectedStage":"scheduled","startDate":"2026-06-12","endDate":"2026-06-13",
+         "message":{"wordingMode":"per-image","actionLabel":"Details",
+                    "images":[{"retainedImageId":"%s","title":"Morning"},{"title":"%s"}]}}
+        """;
+
+    mvc.perform(change(id, edit.formatted(retained, "  ")).part(photo(image(4, 2))))
+        .andExpect(status().isUnprocessableContent());
+    mvc.perform(change(id, edit.formatted(retained, "Afternoon")).part(photo(image(4, 2))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(id.toString()))
+        .andExpect(jsonPath("$.stage").value("scheduled"));
+    mvc.perform(get(TARGET, id).with(actor(OPERATOR)))
+        .andExpect(jsonPath("$.message.images[0].id").value(retained.toString()))
+        .andExpect(jsonPath("$.message.images[0].title").value("Morning"))
+        .andExpect(jsonPath("$.message.images[1].title").value("Afternoon"))
+        .andExpect(jsonPath("$.message.actionLabel").value("Details"))
+        .andExpect(jsonPath("$.message.url").doesNotExist());
+    mvc.perform(get(CURRENT)).andExpect(jsonPath("$.announcement").doesNotExist());
+    assertThat(drafts.read(OPERATOR).getDraft()).isEqualTo(draft);
   }
 
   @Test
@@ -122,6 +160,7 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
     mvc.perform(reschedule(first.getId(), 13, 15, null))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.stage").value("scheduled"))
+        .andExpect(jsonPath("$.message.actionLabel").doesNotExist())
         .andExpect(jsonPath("$.startsAt").value("2026-06-12T22:00:00Z"))
         .andExpect(jsonPath("$.endsAt").value("2026-06-15T22:00:00Z"));
     assertThat(drafts.read(OPERATOR).getDraft()).isEqualTo(draft);
@@ -129,7 +168,7 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
     mvc.perform(get(CURRENT)).andExpect(jsonPath("$.announcement").doesNotExist());
     when(clock.instant()).thenReturn(Instant.parse("2026-06-12T22:00:00Z"));
     mvc.perform(get(CURRENT))
-        .andExpect(jsonPath("$.announcement.message.text").value("Rescheduled"));
+        .andExpect(jsonPath("$.announcement.message.title").value("Rescheduled"));
   }
 
   @Test
@@ -187,13 +226,13 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
                     id,
                     """
         {"expectedStage":"scheduled","startDate":"2026-06-11","endDate":"2026-06-11",
-         "message":{"wordingMode":"shared","text":"Stale","images":[{}]}}
+         "message":{"wordingMode":"shared","title":"Stale","images":[{}]}}
         """)
                 .part(photo(image(3, 5))))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:conflict"));
     mvc.perform(remove(id, "scheduled")).andExpect(status().isConflict());
-    mvc.perform(get(CURRENT)).andExpect(jsonPath("$.announcement.message.text").value("Original"));
+    mvc.perform(get(CURRENT)).andExpect(jsonPath("$.announcement.message.title").value("Original"));
     assertThat(keys(id)).isEqualTo(original);
     assertThat(objects.read(original.getFirst())).isEqualTo(image(2, 3));
   }
@@ -209,7 +248,7 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
                 id,
                 """
         {"expectedStage":"active","startDate":"2026-06-11","endDate":"2026-06-12",
-         "message":{"wordingMode":"shared","text":"Moved","images":[]}}
+         "message":{"wordingMode":"shared","title":"Moved","images":[]}}
         """))
         .andExpect(status().isUnprocessableContent());
     mvc.perform(
@@ -217,11 +256,11 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
                 id,
                 """
         {"expectedStage":"active","endDate":"2026-06-12",
-         "message":{"wordingMode":"shared","text":"Correction","images":[{"retainedImageId":"%s"}]}}
+         "message":{"wordingMode":"shared","title":"Correction","images":[{"retainedImageId":"%s"}]}}
         """
                     .formatted(draftImage)))
         .andExpect(status().isUnprocessableContent());
-    mvc.perform(get(CURRENT)).andExpect(jsonPath("$.announcement.message.text").value("Original"));
+    mvc.perform(get(CURRENT)).andExpect(jsonPath("$.announcement.message.title").value("Original"));
     assertThat(drafts.read(OPERATOR).getDraft()).isEqualTo(draft);
   }
 
@@ -244,7 +283,7 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
   private static Submission submission(int first, int last) throws Exception {
     var message =
         new Message(
-            Message.WordingMode.SHARED, null, "Original", null, "https://camp.invalid", null);
+            Message.WordingMode.SHARED, "Original", "Details", null, "https://camp.invalid", null);
     var images =
         AnnouncementImages.prepare(List.of(new AnnouncementImageRequest()), List.of(image(2, 3)));
     return new Submission(
@@ -267,7 +306,7 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
         id,
         """
         {"expectedStage":"active","endDate":"2026-06-%d",
-         "message":{"wordingMode":"shared","text":"Correction","images":[]}}
+         "message":{"wordingMode":"shared","title":"Correction","images":[]}}
         """
             .formatted(end));
   }
@@ -278,7 +317,8 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
         id,
         """
         {"expectedStage":"scheduled","startDate":"2026-06-%d","endDate":"2026-06-%d",
-         "message":{"wordingMode":"shared","text":"Rescheduled","images":[]}%s}
+         "message":{"wordingMode":"shared","title":"Rescheduled","images":[],
+                    "url":"https://club.invalid/next","actionLabel":"  "}%s}
         """
             .formatted(
                 first, last, expected == null ? "" : ",\"expectedActiveId\":\"" + expected + "\""));
