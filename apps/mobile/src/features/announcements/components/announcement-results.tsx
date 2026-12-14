@@ -16,43 +16,52 @@ export function AnnouncementResults({
   ] as const;
 
   return (
-    <View style={[styles.results, !compact && styles.columns]}>
-      {counts.map(([label, count]) => {
-        const value = count.toLocaleString("fr-FR");
-        return (
-          <View
-            key={label}
-            accessible
-            accessibilityLabel={`${label}, ${value}`}
-            style={compact ? styles.row : styles.column}
-          >
-            <Text
-              style={[
-                tokens.typography.metadata,
-                { color: colors.secondaryText },
-                compact ? styles.label : styles.center,
-              ]}
+    <View style={styles.results}>
+      <Text
+        accessibilityRole="header"
+        style={[tokens.typography.headingSm, { color: colors.text }]}
+      >
+        Résultats
+      </Text>
+      <View style={compact ? styles.rows : styles.columns}>
+        {counts.map(([label, count]) => {
+          const value = count.toLocaleString("fr-FR");
+          return (
+            <View
+              key={label}
+              accessible
+              accessibilityLabel={`${label}, ${value}`}
+              style={compact ? styles.row : styles.column}
             >
-              {label}
-            </Text>
-            <Text
-              style={[
-                compact ? tokens.typography.strong : tokens.typography.title,
-                styles.value,
-                { color: colors.text },
-              ]}
-            >
-              {value}
-            </Text>
-          </View>
-        );
-      })}
+              <Text
+                style={[
+                  tokens.typography.metadata,
+                  { color: colors.secondaryText },
+                  compact ? styles.label : styles.center,
+                ]}
+              >
+                {label}
+              </Text>
+              <Text
+                style={[
+                  compact ? tokens.typography.strong : tokens.typography.title,
+                  styles.value,
+                  { color: colors.text },
+                ]}
+              >
+                {value}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   results: { paddingVertical: tokens.spacing.md, gap: tokens.spacing.sm },
+  rows: { gap: tokens.spacing.sm },
   columns: { flexDirection: "row", gap: tokens.spacing.xs },
   column: {
     flex: 1,

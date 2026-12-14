@@ -43,7 +43,7 @@ const mockOverview = {
   hasDraft: true,
   active: {
     id: "current",
-    totals: { automaticDisplays: 8, voluntaryOpenings: 3, linkClicks: 0 },
+    totals: { automaticDisplays: 8, voluntaryOpenings: 0, linkClicks: 2 },
     startsAt: "2026-06-08T22:00:00Z",
     endsAt: "2026-06-10T22:00:00Z",
     message: { wordingMode: "shared", text: "En cours", images: [] },
@@ -307,11 +307,12 @@ it("excludes the edited schedule and checks other periods before confirming an i
   });
 });
 
-it("shows only live totals and opens the private history from the header", async () => {
+it("shows results only for the live announcement and keeps clicks without a current link", async () => {
   await render(<Editor overview />);
+  expect(screen.getByRole("header", { name: "Résultats" })).toBeOnTheScreen();
   expect(screen.getByLabelText("Affichages automatiques, 8")).toBeOnTheScreen();
-  expect(screen.getByLabelText("Ouvertures volontaires, 3")).toBeOnTheScreen();
-  expect(screen.getByLabelText("Clics sur le lien, 0")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Ouvertures volontaires, 0")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Clics sur le lien, 2")).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole("button", { name: "Historique" }));
   expect(mockPush).toHaveBeenCalledWith(
     "/administration/announcements/history",

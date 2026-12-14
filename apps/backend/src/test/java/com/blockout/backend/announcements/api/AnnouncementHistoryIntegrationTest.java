@@ -46,14 +46,14 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
   @Autowired private JsonMapper json;
 
   @Test
-  void servesOnlyTheFinalCoverAndIncludesLateClicksAcrossMonths() throws Exception {
+  void servesTheFinalCoverAndCountsLateClicksAfterLinkRemoval() throws Exception {
     var message =
         new Message(Message.WordingMode.PER_IMAGE, null, null, null, "https://camp.invalid", null);
     var images =
         AnnouncementImages.prepare(
             List.of(
-                new AnnouncementImageRequest().text("First"),
-                new AnnouncementImageRequest().text("New opening words")),
+                new AnnouncementImageRequest().title("Morning").text("Warm-up"),
+                new AnnouncementImageRequest().title("Afternoon").text("Practice")),
             List.of(image(2, 3), image(4, 2)));
     var endDate = LocalDate.of(2026, 7, 1);
     var publication =
@@ -69,19 +69,27 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
     var reordered =
         AnnouncementImages.prepare(
             List.of(
-                new AnnouncementImageRequest().retainedImageId(cover.getId()).text(cover.getText()),
+                new AnnouncementImageRequest()
+                    .retainedImageId(cover.getId())
+                    .title(cover.getTitle())
+                    .text(cover.getText()),
                 new AnnouncementImageRequest()
                     .retainedImageId(first.getId())
+                    .title(first.getTitle())
                     .text(first.getText())),
             List.of());
-    changes.change(OPERATOR, id, ACTIVE, new Submission(message, reordered, null, endDate), null);
+    var withoutLink = new Message(Message.WordingMode.PER_IMAGE, null, null, null, null, null);
+    var corrected =
+        changes.change(
+            OPERATOR, id, ACTIVE, new Submission(withoutLink, reordered, null, endDate), null);
+    assertThat(corrected.getMessage().getUrl()).isNull();
     when(clock.instant()).thenReturn(publication.getEndsAt().toInstant());
     events.record(id, LINK_CLICK);
 
     history()
         .andExpect(jsonPath("$.items.length()").value(1))
         .andExpect(jsonPath("$.items[0].id").value(id.toString()))
-        .andExpect(jsonPath("$.items[0].label").value("New opening words"))
+        .andExpect(jsonPath("$.items[0].label").value("Afternoon"))
         .andExpect(jsonPath("$.items[0].cover.url").value(cover.getUrl()))
         .andExpect(jsonPath("$.items[0].cover.width").value(4))
         .andExpect(jsonPath("$.items[0].startsAt").value(NOW.toString()))
@@ -127,7 +135,7 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
     publications.publish(
         OPERATOR,
         new Submission(
-            new Message(Message.WordingMode.SHARED, null, "Future", null, null, null),
+            new Message(Message.WordingMode.SHARED, "Future", "Next session", null, null, null),
             List.of(),
             day,
             day),

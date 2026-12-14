@@ -367,6 +367,7 @@ it("keeps the list and retries only the failed cursor before appending older res
     ...ended,
     id: "00000000-0000-4000-8000-000000000032",
     label: "Stage",
+    totals: { automaticDisplays: 0, voluntaryOpenings: 0, linkClicks: 0 },
     cover: { id: coverId, url: coverPath, width: 200, height: 140 },
     startsAt: "2026-05-30T22:00:00Z",
     endsAt: "2026-06-01T22:00:00Z",
@@ -391,6 +392,9 @@ it("keeps the list and retries only the failed cursor before appending older res
   expect(await screen.findByLabelText("Image indisponible")).toBeOnTheScreen();
   expect(screen.getByText(/au 2 juin 2026 à 00:00/)).toBeOnTheScreen();
   expect(screen.getByText(ended.label)).toBeOnTheScreen();
+  expect(screen.getAllByRole("header", { name: "Résultats" })).toHaveLength(2);
+  expect(screen.getByLabelText("Clics sur le lien, 2")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Clics sur le lien, 0")).toBeOnTheScreen();
   expect(list).toBeOnTheScreen();
   expect(historyRead.mock.calls).toEqual([[null], ["older"], ["older"]]);
 });
