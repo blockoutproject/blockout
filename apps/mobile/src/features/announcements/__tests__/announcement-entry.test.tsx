@@ -203,24 +203,50 @@ it.each([false, true])(
   },
 );
 
+function trackAppState() {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  jest.spyOn(AppState, "addEventListener").mockImplementation((_, listener) => {
+    listeners.add(listener);
+    return { remove: () => listeners.delete(listener) };
+  });
+  return async (state: AppStateStatus) => {
+    await act(() => {
+      AppState.currentState = state;
+      listeners.forEach((listener) => listener(state));
+    });
+  };
+}
+
+it.each(["screen", "foreground"])(
+  "keeps the new badge when the initial empty read finishes after a %s return",
+  async (destination) => {
+    const change = trackAppState();
+    const initial = Promise.withResolvers<Response>();
+    mockRead.mockReturnValueOnce(initial.promise);
+    await render(<App />);
+    await screen.rerender(<App focused />);
+    expect(mockRead).toHaveBeenCalledTimes(1);
+
+    if (destination === "screen") {
+      await screen.rerender(<App />);
+      await screen.rerender(<App focused />);
+    } else {
+      await change("background");
+      await change("active");
+    }
+
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    await screen.findByLabelText(badge);
+    await act(async () => initial.resolve(Response.json({})));
+    expect(screen.getByLabelText(badge)).toBeOnTheScreen();
+    expect(mockBegin).not.toHaveBeenCalled();
+  },
+);
+
 it.each([false, true])(
   "keeps only an already visible card across a foreground return (shown %s)",
   async (shown) => {
-    const listeners = new Set<(state: AppStateStatus) => void>();
-    jest
-      .spyOn(AppState, "addEventListener")
-      .mockImplementation((_, listener) => {
-        listeners.add(listener);
-        return { remove: () => listeners.delete(listener) };
-      });
-
-    async function change(state: AppStateStatus) {
-      await act(() => {
-        AppState.currentState = state;
-        listeners.forEach((listener) => listener(state));
-      });
-    }
-
+    const change = trackAppState();
     await render(<App />);
     await screen.rerender(<App focused />);
     const card = screen.getByTestId(modal);
