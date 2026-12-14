@@ -7,8 +7,6 @@ import jakarta.persistence.Enumerated;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
  * Common editorial fields of a saved draft or a publication. Images own their individual wording.
@@ -22,45 +20,39 @@ public record Message(
     String url,
     String actionLabel) {
 
-  private static final Pattern WORD_SEPARATOR = Pattern.compile("(?U)\\s+");
+  public Message {
+    // The client chooses the default button label from the current link, including after edits.
+    if (blank(actionLabel)) {
+      actionLabel = null;
+    }
+  }
 
   public enum WordingMode {
     SHARED,
     PER_IMAGE
   }
 
-  /** Only confirmation requires complete wording and an actionable destination. */
-  public Message confirmed(List<String> imageTexts) {
+  /** Only confirmation requires complete titles and validates the optional link. */
+  public Message confirmed(List<String> imageTitles) {
     boolean incomplete =
         switch (wordingMode) {
-          case SHARED -> blank(text);
-          case PER_IMAGE -> imageTexts.isEmpty() || imageTexts.stream().anyMatch(Message::blank);
+          case SHARED -> blank(title);
+          case PER_IMAGE -> imageTitles.isEmpty() || imageTitles.stream().anyMatch(Message::blank);
         };
     if (incomplete) {
       throw new InvalidAnnouncement();
     }
 
     String link = blank(url) ? null : url;
-    String label = null;
     if (link != null) {
       validateLink(link);
-      label = blank(actionLabel) ? "En savoir plus" : actionLabel;
     }
     return new Message(
-        wordingMode, title, text, blank(sponsorName) ? null : sponsorName, link, label);
+        wordingMode, title, text, blank(sponsorName) ? null : sponsorName, link, actionLabel);
   }
 
-  /** Summarizes the first visible wording, ignoring fields from the other mode. */
-  public String label(String firstImageTitle, String firstImageText) {
-    String heading = TextTrimming.trim(wordingMode == WordingMode.SHARED ? title : firstImageTitle);
-    if (heading != null && !heading.isEmpty()) {
-      return heading;
-    }
-    String opening = wordingMode == WordingMode.SHARED ? text : firstImageText;
-    return WORD_SEPARATOR
-        .splitAsStream(TextTrimming.trim(opening))
-        .limit(8)
-        .collect(Collectors.joining(" "));
+  public String label(String firstImageTitle) {
+    return TextTrimming.trim(wordingMode == WordingMode.SHARED ? title : firstImageTitle);
   }
 
   private static boolean blank(String value) {

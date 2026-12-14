@@ -61,9 +61,7 @@ public class ReadPublishing {
 
   private static ScheduledAnnouncementResponse scheduled(AnnouncementEntity row) {
     var first = row.getImages().isEmpty() ? null : row.getImages().getFirst();
-    String label =
-        row.getMessage()
-            .label(first == null ? null : first.getTitle(), first == null ? null : first.getText());
+    String label = row.getMessage().label(first == null ? null : first.getTitle());
     return new ScheduledAnnouncementResponse(
         row.getId(), label, toDate(row.getStartsAt()), toDate(row.getEndsAt()));
   }
