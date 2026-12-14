@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import { AppState, Text } from "react-native";
+import { AppState, Text, View, type AppStateStatus } from "react-native";
 import type { MaintenanceBypass } from "@/features/access/queries/use-application-access";
 import { useGuestNavigation } from "@/features/accounts/hooks/use-guest-navigation";
 import { createQueryClient } from "@/shared/query/query-client";
@@ -57,6 +57,7 @@ jest.mock("expo-router", () => ({
   useRouter: () => mockRouter,
 }));
 jest.mock("@/features/notifications/native/push-registration", () => ({
+  ...jest.requireActual("@/features/notifications/native/push-registration"),
   pushProjectId: "synthetic",
 }));
 jest.mock("expo-notifications", () => ({
@@ -122,7 +123,9 @@ function App({ focused = false }: Readonly<{ focused?: boolean }>) {
             launch={launch}
             beginAnnouncement={mockBegin}
           >
-            <Host focused={focused} />
+            <View onTouchStart={launch.onTouchStart}>
+              <Host focused={focused} />
+            </View>
           </AnnouncementProvider>
         </ActionFeedbackProvider>
       </ThemeProvider>
@@ -177,17 +180,69 @@ it("uses the ready member read exactly once, including across account remounts",
   expect(screen.queryByTestId(modal)).toBeNull();
 });
 
-it("starts the only guest launch read at continuation without waiting for it", async () => {
-  mockSession.status = "guest";
-  mockPath = "/sign-in";
-  await render(<App />);
-  expect(mockRead).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByText("Continuer"));
-  mockPath = "/search";
-  await screen.rerender(<App focused />);
-  expect(screen.getByText("Première annonce")).toBeOnTheScreen();
-  expect(mockRead).toHaveBeenCalledTimes(1);
-});
+it.each([false, true])(
+  "reuses the guest continuation read after an intervening touch (%s)",
+  async (interrupted) => {
+    mockSession.status = "guest";
+    mockPath = "/sign-in";
+    await render(<App />);
+    expect(mockRead).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Continuer"));
+    if (interrupted) {
+      await fireEvent(screen.getByText("Continuer"), "touchStart");
+    }
+    mockPath = "/search";
+    await screen.rerender(<App focused />);
+    if (interrupted) {
+      expect(await screen.findByLabelText(badge)).toBeOnTheScreen();
+      expect(screen.queryByTestId(modal)).toBeNull();
+    } else {
+      expect(screen.getByText(active.message.text)).toBeOnTheScreen();
+    }
+    expect(mockRead).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([false, true])(
+  "keeps only an already visible card across a foreground return (shown %s)",
+  async (shown) => {
+    const listeners = new Set<(state: AppStateStatus) => void>();
+    jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_, listener) => {
+        listeners.add(listener);
+        return { remove: () => listeners.delete(listener) };
+      });
+
+    async function change(state: AppStateStatus) {
+      await act(() => {
+        AppState.currentState = state;
+        listeners.forEach((listener) => listener(state));
+      });
+    }
+
+    await render(<App />);
+    await screen.rerender(<App focused />);
+    const card = screen.getByTestId(modal);
+    if (shown) {
+      await fireEvent(card, "show");
+    }
+    await change("background");
+    mockRead.mockResolvedValueOnce(Response.json({}));
+    await change("active");
+    await waitFor(() => expect(screen.queryByLabelText(badge)).toBeNull());
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    expect(
+      mockAdvertising.automaticAnnouncementDisplayed,
+    ).toHaveBeenCalledTimes(shown ? 1 : 0);
+    if (shown) {
+      expect(screen.getByText(active.message.text)).toBeOnTheScreen();
+    } else {
+      expect(screen.queryByTestId(modal)).toBeNull();
+      expect(mockAdvertising.endAnnouncement).toHaveBeenCalledTimes(1);
+    }
+  },
+);
 
 it("starts the member read when access finishes checking before Home receives focus", async () => {
   mockAccess.ordinary = false;

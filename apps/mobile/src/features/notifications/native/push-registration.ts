@@ -19,6 +19,12 @@ const projectId: unknown =
 export const pushProjectId =
   typeof projectId === "string" ? projectId : undefined;
 
+export function needsPushPermissionPrompt(
+  permission: Notifications.NotificationPermissionsStatus,
+) {
+  return !permission.granted && permission.canAskAgain;
+}
+
 interface Connection extends InboxOwner {
   readonly accountId: string;
   id: string;
@@ -118,7 +124,7 @@ export function createPushRegistration() {
         }
         let permission = await Notifications.getPermissionsAsync();
         signal.throwIfAborted();
-        if (!permission.granted && permission.canAskAgain) {
+        if (needsPushPermissionPrompt(permission)) {
           permission = await Notifications.requestPermissionsAsync();
           signal.throwIfAborted();
         }

@@ -15,7 +15,10 @@ import {
 import { AppState, Keyboard } from "react-native";
 import { useAccessAdmission } from "@/features/access/queries/use-access-admission";
 import { useAccountSession } from "@/features/accounts/current-account";
-import { pushProjectId } from "@/features/notifications/native/push-registration";
+import {
+  needsPushPermissionPrompt,
+  pushProjectId,
+} from "@/features/notifications/native/push-registration";
 import { useDiscovery } from "@/features/onboarding/discovery-provider";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { IconButton } from "@/shared/components/icon-button";
@@ -28,6 +31,7 @@ const marker = "blockout:last-announcement";
 
 interface Launch {
   phase: "initial" | "requested" | "done";
+  interrupted: boolean;
   seen?: string | null;
   promptPossible: boolean;
 }
@@ -36,6 +40,7 @@ interface Launch {
 export function useAnnouncementLaunch() {
   const launch = useRef<Launch>({
     phase: "initial",
+    interrupted: false,
     promptPossible: !!pushProjectId,
   });
   useEffect(() => {
@@ -48,13 +53,13 @@ export function useAnnouncementLaunch() {
     if (pushProjectId) {
       void Notifications.getPermissionsAsync()
         .then((permission) => {
-          run.promptPossible = !permission.granted && permission.canAskAgain;
+          run.promptPossible = needsPushPermissionPrompt(permission);
         })
         .catch(() => undefined);
     }
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
-        run.phase = "done";
+        run.interrupted = true;
       }
     });
     return () => subscription.remove();
@@ -68,7 +73,7 @@ export function useAnnouncementLaunch() {
     skip,
     onTouchStart() {
       if (launch.current.phase === "requested") {
-        skip();
+        launch.current.interrupted = true;
       }
     },
     request(read: () => Promise<unknown>) {
@@ -78,9 +83,14 @@ export function useAnnouncementLaunch() {
       }
     },
     take() {
-      const { phase, seen, promptPossible } = launch.current;
+      const { phase, interrupted, seen, promptPossible } = launch.current;
       skip();
-      return { prepared: phase === "requested", seen, promptPossible };
+      return {
+        prepared: phase === "requested",
+        interrupted,
+        seen,
+        promptPossible,
+      };
     },
     markSeen(id: string) {
       launch.current.seen = id;
@@ -164,13 +174,14 @@ export function AnnouncementProvider({
 
   /** Read Query directly so a batched React notification cannot move the entry deadline. */
   function enter(show: (announcement: Announcement) => void) {
-    const { prepared, seen, promptPossible } = launch.take();
+    const { prepared, interrupted, seen, promptPossible } = launch.take();
     if (!prepared) {
       void prefetch();
       return;
     }
     const announcement = active(ready()?.announcement);
     if (
+      !interrupted &&
       seen !== undefined &&
       announcement &&
       announcement.id !== seen &&

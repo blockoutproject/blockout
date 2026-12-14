@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Platform } from "react-native";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AppState, Platform } from "react-native";
 import { useAdvertising } from "@/features/advertising/advertising-provider";
 import { useRecordAnnouncementEvent, type Announcement } from "../api/reader";
 import { AnnouncementCard } from "./announcement-card";
@@ -24,11 +24,27 @@ export function AnnouncementReader({
   const [visible, setVisible] = useState(true);
   useEffect(() => endAnnouncement, [endAnnouncement]);
 
+  // An interrupted presentation must not become a new opening on foreground return.
+  useLayoutEffect(() => {
+    if (shown.current) {
+      return;
+    }
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (!shown.current && state !== "active") {
+        onClose();
+      }
+    });
+    return () => subscription.remove();
+  }, [onClose]);
+
   function onShow() {
     if (shown.current || !visible) {
       return;
     }
-    if (Date.parse(endsAt) <= Date.now()) {
+    if (
+      AppState.currentState !== "active" ||
+      Date.parse(endsAt) <= Date.now()
+    ) {
       onClose();
       return;
     }

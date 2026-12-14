@@ -4,7 +4,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import { Linking } from "react-native";
+import { AppState, Linking } from "react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { AnnouncementReader } from "../components/announcement-reader";
 
@@ -32,8 +32,10 @@ const id = "00000000-0000-4000-8000-000000000022";
 const url = "https://example.test/first";
 const seen = jest.fn();
 const close = jest.fn();
+const previous = AppState.currentState;
 
 async function show(automatic: boolean) {
+  AppState.currentState = "active";
   await render(
     <ThemeProvider>
       <AnnouncementReader
@@ -62,6 +64,7 @@ async function show(automatic: boolean) {
 }
 
 afterEach(() => {
+  AppState.currentState = previous;
   jest.restoreAllMocks();
   jest.clearAllMocks();
 });
@@ -112,15 +115,24 @@ it("reports the displayed public target without a link press or an interval rese
   expect(mockAutomatic).not.toHaveBeenCalled();
 });
 
-it("discards a publication that expires before native visibility", async () => {
-  await show(true);
-  jest.spyOn(Date, "now").mockReturnValue(Date.parse("2099-06-14T22:00:00Z"));
-  await fireEvent(screen.getByTestId("announcement-modal"), "show");
-  expect(close).toHaveBeenCalledTimes(1);
-  expect(mockRecord).not.toHaveBeenCalled();
-  expect(mockAutomatic).not.toHaveBeenCalled();
-  expect(seen).not.toHaveBeenCalled();
-});
+it.each(["expiry", "background"])(
+  "discards a first native show after %s",
+  async (reason) => {
+    await show(true);
+    if (reason === "expiry") {
+      jest
+        .spyOn(Date, "now")
+        .mockReturnValue(Date.parse("2099-06-14T22:00:00Z"));
+    } else {
+      AppState.currentState = "background";
+    }
+    await fireEvent(screen.getByTestId("announcement-modal"), "show");
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(mockRecord).not.toHaveBeenCalled();
+    expect(mockAutomatic).not.toHaveBeenCalled();
+    expect(seen).not.toHaveBeenCalled();
+  },
+);
 
 it("releases a presentation lost before native visibility without counting it", async () => {
   await show(true);
