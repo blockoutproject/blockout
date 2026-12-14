@@ -29,6 +29,9 @@ import {
 } from "@/features/accounts/test-support/native-auth0";
 import { AdministrationEntry } from "../components/administration-entry";
 import { AdministrationScreen } from "../screens/administration-screen";
+import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
+import AnnouncementsLayout from "@/app/(ordinary)/administration/announcements/_layout";
+import AnnouncementEditor from "@/app/(ordinary)/administration/announcements/editor";
 import AdministrationRoute from "@/app/(operations)/administration";
 
 // The installed library controls native keyboard I/O; profile and admission behavior remain real.
@@ -193,6 +196,7 @@ it.each([
     manageCollection: false,
   },
   { bypassMaintenance: true },
+  { manageAnnouncements: true },
   {
     manageSportingClassification: false,
     manageDivisionLifecycle: false,
@@ -609,6 +613,7 @@ it("keeps Mapping and video moderation available together for both grants", asyn
 });
 
 it.each([
+  ["manageAnnouncements", "Annonces", "/administration/announcements"],
   ["manageCollection", "Collectes", "/collection"],
   [
     "manageSportingClassification",
@@ -633,6 +638,7 @@ it.each([
       {
         index: () => <AdministrationEntry />,
         collection: () => <Text>Destination collectes</Text>,
+        "administration/announcements": () => <Text>Destination annonces</Text>,
         "administration/mapping": () => <Text>Destination mapping</Text>,
         "administration/maintenance": () => (
           <Text>Destination maintenance</Text>
@@ -655,5 +661,56 @@ it.each([
     expect(
       mockFetch.mock.calls.every(([, request]) => request?.method === "GET"),
     ).toBe(true);
+  },
+);
+
+it.each(["revocation", "account change"])(
+  "withdraws a direct announcement preview on %s",
+  async (change) => {
+    const operator = { ...account, permissions: { manageAnnouncements: true } };
+    const base = "/administration/announcements";
+    mockFetch.mockImplementation(async (url) => {
+      switch (new URL(String(url)).pathname) {
+        case "/accounts/me":
+          return json(operator);
+        case base:
+          return json({ today: "2026-06-10", hasDraft: true, scheduled: [] });
+        case base + "/draft":
+          return json({
+            draft: {
+              message: {
+                wordingMode: "shared",
+                images: [],
+                text: "Avant le changement",
+              },
+            },
+          });
+        default:
+          throw new Error("Unexpected request");
+      }
+    });
+    await renderRouter(
+      {
+        "administration/announcements/_layout": AnnouncementsLayout,
+        "administration/announcements/editor": AnnouncementEditor,
+      },
+      { initialUrl: base + "/editor", wrapper: AdministrationProviders },
+    );
+    await userEvent.setup().press(await screen.findByLabelText("Aperçu"));
+    expect(await screen.findByText("Avant le changement")).toBeOnTheScreen();
+
+    const next =
+      change === "revocation"
+        ? account
+        : { ...operator, accountId: "00000000-0000-4000-8000-000000000176" };
+    mockFetch.mockImplementation(async () => json({}));
+    await act(async () => {
+      client.setQueryData(getGetMyAccountQueryKey(), next);
+    });
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Retour à l’éditeur")).toBeNull(),
+    );
+    expect(screen.queryByDisplayValue("Avant le changement")).toBeNull();
+    expect(screen.queryByText("Avant le changement")).toBeNull();
   },
 );
