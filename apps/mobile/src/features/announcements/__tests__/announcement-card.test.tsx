@@ -50,7 +50,10 @@ it("keeps the sponsor and disabled common action across slides even when the fir
     screen.getByRole("button", { name: "Image précédente" }),
   ).toBeDisabled();
   await fireEvent.press(screen.getByRole("button", { name: "Image suivante" }));
-  expect(screen.getByRole("image").parent).toHaveStyle({ aspectRatio: 4 / 5 });
+  expect(screen.getByRole("image").parent).toHaveStyle({
+    aspectRatio: 4 / 5,
+    borderRadius: 0,
+  });
   expect(screen.getByText("Les ateliers")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Image suivante" })).toBeDisabled();
   expect(screen.getByText("Sponsorisé par Club exemple")).toBeOnTheScreen();
