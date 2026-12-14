@@ -9,7 +9,7 @@ import {
 } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useWatch, type UseFormReturn } from "react-hook-form";
-import { StyleSheet, Text, View } from "react-native";
+import { Keyboard, StyleSheet, Text, View } from "react-native";
 import { announcementMessageRequestImagesMax as imageLimit } from "../../../../.generated/schemas/index.zod";
 import { EntryRow } from "@/shared/components/entry-row";
 import { IconButton } from "@/shared/components/icon-button";
@@ -203,7 +203,13 @@ export function AnnouncementImages({
     });
   }
 
+  function move(from: number, to: number) {
+    Keyboard.dismiss();
+    images.move(from, to);
+  }
+
   function remove(index: number) {
+    Keyboard.dismiss();
     if (individual && fields.length === 2) {
       share(getValues("images")[1 - index]);
       setValue("wordingMode", "shared", { shouldDirty: true });
@@ -263,14 +269,14 @@ export function AnnouncementImages({
               <>
                 <IconButton
                   label={`Monter l’image ${index + 1}`}
-                  onPress={() => images.move(index, index - 1)}
+                  onPress={() => move(index, index - 1)}
                   disabled={busy || index === 0}
                 >
                   <ArrowUp size={tokens.size.icon.md} color={colors.icon} />
                 </IconButton>
                 <IconButton
                   label={`Descendre l’image ${index + 1}`}
-                  onPress={() => images.move(index, index + 1)}
+                  onPress={() => move(index, index + 1)}
                   disabled={busy || index === fields.length - 1}
                 >
                   <ArrowDown size={tokens.size.icon.md} color={colors.icon} />
