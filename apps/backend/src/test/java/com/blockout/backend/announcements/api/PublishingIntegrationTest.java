@@ -2,7 +2,6 @@ package com.blockout.backend.announcements.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -13,12 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.blockout.backend.announcements.support.PublishingScenario;
 import com.blockout.backend.generated.mobile.model.AnnouncementDraftResponse;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
-import javax.imageio.ImageIO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +25,6 @@ import org.springframework.mock.web.MockPart;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.json.JsonMapper;
 
 @AutoConfigureMockMvc
@@ -37,7 +32,6 @@ import tools.jackson.databind.json.JsonMapper;
 class PublishingIntegrationTest extends PublishingScenario {
   private static final String ROOT = "/administration/announcements";
   private static final String DRAFT = ROOT + "/draft";
-  private static final String BYPASS = "Blockout-Maintenance-Bypass";
   private static final String ONE_IMAGE =
       """
       {"message":{"wordingMode":"shared","images":[{}]}}
@@ -326,11 +320,6 @@ class PublishingIntegrationTest extends PublishingScenario {
         .with(actor(OPERATOR));
   }
 
-  private static RequestPostProcessor actor(UUID id) {
-    return jwt()
-        .jwt(token -> token.issuer(ISSUER).subject(id.toString()).claim("azp", "mobile-test"));
-  }
-
   private static MockPart metadata(String json) {
     MockPart part = new MockPart("metadata", "blob", json.getBytes(StandardCharsets.UTF_8));
     part.getHeaders().setContentType(MediaType.APPLICATION_JSON);
@@ -341,11 +330,5 @@ class PublishingIntegrationTest extends PublishingScenario {
     MockPart part = new MockPart("images", "photo.png", bytes);
     part.getHeaders().setContentType(MediaType.IMAGE_PNG);
     return part;
-  }
-
-  private static byte[] image(int width, int height) throws Exception {
-    var bytes = new ByteArrayOutputStream();
-    ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", bytes);
-    return bytes.toByteArray();
   }
 }
