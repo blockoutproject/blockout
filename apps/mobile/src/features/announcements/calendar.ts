@@ -1,0 +1,59 @@
+import type { AnnouncementMessageResponse } from "../../../.generated/schemas/index.zod";
+
+const paris = new Intl.DateTimeFormat("fr-CA", {
+  timeZone: "Europe/Paris",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** Server instants have an exclusive end. The operator sees the last covered Paris day. */
+export function publicationDays({
+  startsAt,
+  endsAt,
+}: {
+  startsAt: string;
+  endsAt: string;
+}) {
+  return {
+    startDate: paris.format(Date.parse(startsAt)),
+    endDate: paris.format(Date.parse(endsAt) - 1),
+  };
+}
+
+export function displayDate(day = "") {
+  return day.split("-").reverse().join("/");
+}
+
+export function formatInputDate(value: string) {
+  return value
+    .replace(/\D/g, "")
+    .slice(0, 8)
+    .replace(/^(\d{2})(\d)/, "$1/$2")
+    .replace(/^(\d{2}\/\d{2})(\d)/, "$1/$2");
+}
+
+export function isoDate(value: string) {
+  return value.split("/").reverse().join("-");
+}
+
+export function period(start: string, end: string) {
+  if (start && start === end) {
+    return `Le ${start} (heure de Paris)`;
+  }
+  return `Du ${start || "…"} au ${end || "…"} inclus (heure de Paris)`;
+}
+
+export function announcementLabel(message: AnnouncementMessageResponse) {
+  const copy = message.wordingMode === "shared" ? message : message.images[0];
+  return (
+    copy?.title?.trim() ||
+    copy?.text?.trim().split(/\s+/).slice(0, 8).join(" ") ||
+    "Sans titre"
+  );
+}
+
+export function publicationPeriod(item: { startsAt: string; endsAt: string }) {
+  const dates = publicationDays(item);
+  return period(displayDate(dates.startDate), displayDate(dates.endDate));
+}

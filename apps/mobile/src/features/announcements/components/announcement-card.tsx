@@ -1,0 +1,377 @@
+import { Image } from "expo-image";
+import {
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  X,
+} from "lucide-react-native";
+import { useRef, useState } from "react";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import type {
+  AnnouncementImageResponse,
+  AnnouncementMessageResponse,
+} from "../../../../.generated/schemas/index.zod";
+import { Button } from "@/shared/components/button";
+import { IconButton } from "@/shared/components/icon-button";
+import { ImageFallback } from "@/shared/components/image-fallback";
+import { LoadingGroup } from "@/shared/components/loading-group";
+import { Skeleton } from "@/shared/components/skeleton";
+import { Surface } from "@/shared/components/surface";
+import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
+import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
+import { useTheme } from "@/shared/theme/theme-provider";
+import { tokens } from "@/shared/theme/tokens";
+import { useOperatorImage } from "../api/administration";
+
+/** The frame and wording remain available even if a private download or native decode fails. */
+export function AnnouncementMedia({
+  image,
+  style,
+}: Readonly<{
+  image: AnnouncementImageResponse;
+  style: StyleProp<ViewStyle>;
+}>) {
+  const { colors } = useTheme();
+  const uri = useOperatorImage(image);
+  const nativeImage = useNativeImageLifecycle(uri ?? undefined);
+  return (
+    <View
+      style={[
+        styles.media,
+        { backgroundColor: colors.mediaPlaceholder },
+        style,
+      ]}
+    >
+      {uri === null ? (
+        <LoadingGroup
+          label="Chargement de l’image"
+          style={StyleSheet.absoluteFill}
+        >
+          <Skeleton
+            height="100%"
+            shape="rectangle"
+            radius={tokens.media.radius.profile}
+          />
+        </LoadingGroup>
+      ) : uri && nativeImage.status !== "failed" ? (
+        <Image
+          key={nativeImage.attemptKey}
+          source={{ uri }}
+          cachePolicy="none"
+          contentFit="contain"
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel="Image de l’annonce"
+          style={StyleSheet.absoluteFill}
+          onDisplay={nativeImage.onDisplay}
+          onError={nativeImage.onError}
+        />
+      ) : (
+        <ImageFallback label="Image indisponible" />
+      )}
+    </View>
+  );
+}
+
+interface AnnouncementCardProps {
+  message: AnnouncementMessageResponse;
+  period: string;
+  editor?: boolean;
+  onClose(): void;
+}
+
+/** The administrative preview uses a mounted snapshot and has no external or public actions. */
+export function AnnouncementCard({
+  message,
+  period,
+  editor,
+  onClose,
+}: Readonly<AnnouncementCardProps>) {
+  const { colors, reducedMotion } = useTheme();
+  const [index, setIndex] = useState(0);
+  const story = useRef<ScrollViewInstance>(null);
+  const { images } = message;
+  const copy =
+    message.wordingMode === "per-image" && images[index]
+      ? images[index]
+      : message;
+  const title = copy.title?.trim();
+  const text = copy.text?.trim();
+  const sponsor = message.sponsorName?.trim();
+  const url = message.url?.trim();
+  const secondary = [tokens.typography.body, { color: colors.secondaryText }];
+
+  function showImage(next: number) {
+    if (next !== index && images[next]) {
+      setIndex(next);
+      story.current?.scrollTo({ y: 0, animated: false });
+    }
+  }
+
+  return (
+    <Modal
+      transparent
+      animationType={reducedMotion ? "none" : "fade"}
+      onRequestClose={onClose}
+    >
+      <SafeAreaProvider style={{ backgroundColor: colors.overlayScrim }}>
+        <Pressable
+          accessible={false}
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+        />
+        <SafeAreaView pointerEvents="box-none" style={styles.center}>
+          <Surface
+            raised
+            accessibilityViewIsModal
+            onAccessibilityEscape={onClose}
+            style={styles.card}
+          >
+            <View style={styles.toolbar}>
+              <ScrollView
+                {...hiddenScrollIndicators}
+                style={styles.byline}
+                alwaysBounceVertical={false}
+              >
+                <Text style={secondary}>
+                  {sponsor ? "Sponsorisé par " : "Annonce "}
+                  <Text
+                    style={[tokens.typography.strong, { color: colors.text }]}
+                  >
+                    {sponsor || "Blockout"}
+                  </Text>
+                </Text>
+              </ScrollView>
+              <IconButton label="Fermer l’annonce" onPress={onClose}>
+                <View
+                  style={[styles.close, { backgroundColor: colors.subtle }]}
+                >
+                  <X
+                    accessible={false}
+                    color={colors.icon}
+                    size={tokens.size.icon.md}
+                  />
+                </View>
+              </IconButton>
+            </View>
+            <ScrollView
+              {...hiddenScrollIndicators}
+              style={styles.story}
+              ref={story}
+              alwaysBounceVertical={false}
+            >
+              {images.length > 0 && (
+                <Carousel images={images} index={index} onSelect={showImage} />
+              )}
+              <View
+                style={[
+                  styles.inset,
+                  images.length > 1 && { paddingTop: tokens.spacing.tight },
+                ]}
+              >
+                {(!!title || !!text) && (
+                  <View accessibilityLiveRegion="polite" style={styles.copy}>
+                    {!!title && (
+                      <Text
+                        accessibilityRole="header"
+                        style={[
+                          tokens.typography.heading,
+                          { color: colors.text },
+                        ]}
+                      >
+                        {title}
+                      </Text>
+                    )}
+                    {!!text && (
+                      <Text style={[styles.body, { color: colors.text }]}>
+                        {text}
+                      </Text>
+                    )}
+                  </View>
+                )}
+                {!!url && (
+                  <Button
+                    fullWidth
+                    label={message.actionLabel?.trim() || "En savoir plus"}
+                    trailingIcon={ArrowUpRight}
+                    disabled
+                    onPress={undefined}
+                  />
+                )}
+                <View
+                  style={[styles.details, { backgroundColor: colors.subtle }]}
+                >
+                  <Text
+                    style={[tokens.typography.strong, { color: colors.text }]}
+                  >
+                    Tout le monde
+                  </Text>
+                  <Text style={secondary}>{period}</Text>
+                  {!!url && <Text style={secondary}>{url}</Text>}
+                </View>
+                {editor && (
+                  <Button
+                    fullWidth
+                    variant="secondary"
+                    label="Retour à l’éditeur"
+                    onPress={onClose}
+                  />
+                )}
+              </View>
+            </ScrollView>
+          </Surface>
+        </SafeAreaView>
+      </SafeAreaProvider>
+    </Modal>
+  );
+}
+
+/** All pages occupy the first image's frame, including a failed first image. */
+function Carousel({
+  images,
+  index,
+  onSelect,
+}: Readonly<{
+  images: AnnouncementImageResponse[];
+  index: number;
+  onSelect(index: number): void;
+}>) {
+  const { colors } = useTheme();
+  const { height } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const aspectRatio = images[0].width / images[0].height;
+  const count = images.length;
+  return (
+    <>
+      <View style={{ backgroundColor: colors.mediaPlaceholder }}>
+        <ScrollView
+          {...hiddenScrollIndicators}
+          horizontal
+          pagingEnabled
+          directionalLockEnabled
+          bounces={false}
+          scrollEnabled={count > 1}
+          onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+          style={[
+            styles.frame,
+            {
+              aspectRatio,
+              maxWidth: Math.max(172, height - 370) * aspectRatio,
+            },
+          ]}
+          contentOffset={{ x: index * width, y: 0 }}
+          onMomentumScrollEnd={({ nativeEvent }) => {
+            const next = Math.round(
+              nativeEvent.contentOffset.x / nativeEvent.layoutMeasurement.width,
+            );
+            onSelect(next);
+          }}
+        >
+          {images.map((image, i) => (
+            <View
+              key={image.id}
+              accessibilityElementsHidden={i !== index}
+              importantForAccessibility={
+                i === index ? "auto" : "no-hide-descendants"
+              }
+            >
+              <AnnouncementMedia image={image} style={{ width, aspectRatio }} />
+            </View>
+          ))}
+        </ScrollView>
+      </View>
+      {count > 1 && (
+        <View style={styles.controls}>
+          <IconButton
+            label="Image précédente"
+            disabled={index === 0}
+            onPress={() => onSelect(index - 1)}
+          >
+            <ChevronLeft
+              accessible={false}
+              color={colors.icon}
+              size={tokens.size.icon.md}
+            />
+          </IconButton>
+          <Text
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={`Image ${index + 1} sur ${count}`}
+            style={[tokens.typography.strong, { color: colors.text }]}
+          >
+            {index + 1} / {count}
+          </Text>
+          <IconButton
+            label="Image suivante"
+            disabled={index === count - 1}
+            onPress={() => onSelect(index + 1)}
+          >
+            <ChevronRight
+              accessible={false}
+              color={colors.icon}
+              size={tokens.size.icon.md}
+            />
+          </IconButton>
+        </View>
+      )}
+    </>
+  );
+}
+
+const inset = tokens.spacing.lg + tokens.spacing.optical;
+
+const styles = StyleSheet.create({
+  center: { flex: 1, justifyContent: "center", padding: tokens.spacing.screen },
+  card: { padding: 0, gap: 0, maxHeight: "100%" },
+  toolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: tokens.spacing.xs,
+    paddingLeft: inset,
+    minHeight: 54,
+    paddingRight: tokens.spacing.sm,
+  },
+  close: {
+    width: 32,
+    height: 32,
+    borderRadius: tokens.radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  byline: { flex: 1, maxHeight: tokens.typography.body.lineHeight * 4 },
+  story: { flexGrow: 0, flexShrink: 1 },
+  inset: {
+    padding: inset,
+    gap: inset,
+  },
+  copy: { gap: tokens.spacing.sm },
+  body: { ...tokens.typography.body, fontSize: 15, lineHeight: 22 },
+  details: {
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radius.control,
+    gap: tokens.spacing.xs,
+  },
+  media: {
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: tokens.media.radius.profile,
+  },
+  frame: { width: "100%", alignSelf: "center", flexGrow: 0 },
+  controls: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});
