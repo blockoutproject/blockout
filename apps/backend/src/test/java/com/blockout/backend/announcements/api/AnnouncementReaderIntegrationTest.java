@@ -27,12 +27,13 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.util.UriTemplate;
 
 @AutoConfigureMockMvc
 @DisplayName("Ordinary announcement reads and aggregate events")
 class AnnouncementReaderIntegrationTest extends PublishingScenario {
   private static final String CURRENT = "/announcements/current";
-  private static final String IMAGE = "/announcements/{id}/images/{imageId}";
+  private static final UriTemplate IMAGE = new UriTemplate("/announcements/{id}/images/{imageId}");
   private static final String EVENTS = "/announcements/{id}/events";
   @Autowired private PublishAnnouncement publications;
   @Autowired private MockMvc mvc;
@@ -43,7 +44,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     var id = publication.getId();
     var first = publication.getMessage().getImages().getFirst();
     var second = publication.getMessage().getImages().getLast();
-    String url = "/announcements/" + id + "/images/" + first.getId();
+    var url = IMAGE.expand(id, first.getId());
 
     mvc.perform(get(CURRENT)).andExpect(status().isOk()).andExpect(content().json("{}", STRICT));
     mvc.perform(get(url)).andExpect(status().isNotFound());
@@ -56,9 +57,9 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
           "url":"https://camp.invalid","actionLabel":"Visit",
           "images":[{"id":"%s","width":2,"height":3,"text":"First","url":"%s"},
                     {"id":"%s","width":4,"height":2,"text":"Last","title":"Camp",
-                     "url":"/announcements/%s/images/%s"}]}}}
+                     "url":"%s"}]}}}
         """
-            .formatted(id, first.getId(), url, second.getId(), id, second.getId());
+            .formatted(id, first.getId(), url, second.getId(), IMAGE.expand(id, second.getId()));
     mvc.perform(get(CURRENT))
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
@@ -70,7 +71,8 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(content().contentType("image/png"))
         .andExpect(content().bytes(image(2, 3)));
-    mvc.perform(get(IMAGE, UUID.randomUUID(), first.getId())).andExpect(status().isNotFound());
+    mvc.perform(get(IMAGE.expand(UUID.randomUUID(), first.getId())))
+        .andExpect(status().isNotFound());
     mvc.perform(get(first.getUrl())).andExpect(status().isUnauthorized());
 
     when(clock.instant()).thenReturn(publication.getEndsAt().toInstant());
@@ -84,14 +86,20 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     var publication = publish(10);
     var id = publication.getId();
     var first = publication.getMessage().getImages().getFirst();
+    var retiredUrl = IMAGE.expand(id, first.getId());
+    mvc.perform(get(CURRENT))
+        .andExpect(jsonPath("$.announcement.message.images[0].url").value(retiredUrl.toString()))
+        .andExpect(jsonPath("$.announcement.message.images[1].title").value("Camp"));
+
     sql.update("delete from announcement_image where id = ?", first.getId());
     sql.update("update announcement set wording_mode='SHARED', text='Revised' where id = ?", id);
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.id").value(id.toString()))
         .andExpect(jsonPath("$.announcement.message.text").value("Revised"))
         .andExpect(jsonPath("$.announcement.message.images.length()").value(1))
-        .andExpect(jsonPath("$.announcement.message.images[0].text").doesNotExist());
-    mvc.perform(get(IMAGE, id, first.getId()))
+        .andExpect(jsonPath("$.announcement.message.images[0].title").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.announcement.message.images[0].text").doesNotHaveJsonPath());
+    mvc.perform(get(retiredUrl))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:not-found"));
   }
@@ -118,7 +126,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
   void admitsOnlyTheReaderMethodsAndClosedEventBodyAnonymously() throws Exception {
     var id = publish(10).getId();
     mvc.perform(post(CURRENT)).andExpect(status().isUnauthorized());
-    mvc.perform(post(IMAGE, id, UUID.randomUUID())).andExpect(status().isUnauthorized());
+    mvc.perform(post(IMAGE.expand(id, UUID.randomUUID()))).andExpect(status().isUnauthorized());
     mvc.perform(get(EVENTS, id)).andExpect(status().isUnauthorized());
     mvc.perform(get("/administration/announcements/history")).andExpect(status().isUnauthorized());
     for (String invalid :
@@ -137,6 +145,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     var publication = publish(10);
     var id = publication.getId();
     var image = publication.getMessage().getImages().getFirst();
+    var url = IMAGE.expand(id, image.getId());
     sql.update(
         "update access_settings set active=true, message='Maintenance' where id='maintenance'");
     sql.update(
@@ -144,15 +153,14 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     mvc.perform(get(CURRENT).with(actor(OTHER)))
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:maintenance"));
-    mvc.perform(get(IMAGE, id, image.getId())).andExpect(status().isServiceUnavailable());
+    mvc.perform(get(url)).andExpect(status().isServiceUnavailable());
     mvc.perform(event(id, "automatic-display")).andExpect(status().isServiceUnavailable());
     mvc.perform(get(CURRENT).header(BYPASS, "true")).andExpect(status().isUnauthorized());
     mvc.perform(get(CURRENT).with(actor(OPERATOR)).header(BYPASS, "true"))
         .andExpect(status().isForbidden());
 
     mvc.perform(get(CURRENT).with(actor(OTHER)).header(BYPASS, "true")).andExpect(status().isOk());
-    mvc.perform(get(IMAGE, id, image.getId()).with(actor(OTHER)).header(BYPASS, "true"))
-        .andExpect(status().isOk());
+    mvc.perform(get(url).with(actor(OTHER)).header(BYPASS, "true")).andExpect(status().isOk());
     mvc.perform(event(id, "voluntary-opening").with(actor(OTHER)).header(BYPASS, "true"))
         .andExpect(status().isNoContent());
     mvc.perform(get(image.getUrl()).with(actor(OTHER)).header(BYPASS, "true"))
@@ -164,7 +172,12 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     var date = LocalDate.of(2026, 6, day);
     var message =
         new Message(
-            Message.WordingMode.PER_IMAGE, null, "Unused", "Club", "https://camp.invalid", "Visit");
+            Message.WordingMode.PER_IMAGE,
+            "Unused title",
+            "Unused text",
+            "Club",
+            "https://camp.invalid",
+            "Visit");
     var images =
         AnnouncementImages.prepare(
             List.of(
