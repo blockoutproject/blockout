@@ -130,7 +130,7 @@ description: "Implementation tasks for in-app announcements"
 
 **Purpose**: Verify the integrated feature and distinguish local evidence from native and release checks.
 
-- [ ] T036 Follow `specs/015-in-app-announcements/quickstart.md` from clean generation through repository verification. Exercise the actual generated mobile calls against the local Spring endpoints, including mixed multipart uploads, images and 204 results. Verify all four acceptance journeys. Keep generated outputs out of Git.
+- [x] T036 Follow `specs/015-in-app-announcements/quickstart.md` from clean generation through repository verification. Exercise the actual generated mobile calls against the local Spring endpoints, including mixed multipart uploads, images and 204 results. Verify all four acceptance journeys. Keep generated outputs out of Git.
 - [ ] T037 Compare both journeys with the approved design on iOS and Android using the [native scope](../003-shared-quality/quickstart.md#native-ui-and-approved-design) and `specs/015-in-app-announcements/quickstart.md`. Verify a real upload and read with the authorized isolated bucket. Identify limits of the native and provider checks.
 - [ ] T038 Apply the [sponsored release checks](quickstart.md#native-and-release-checks) under [F11 FR-038](../004-advertising-privacy-legal/spec.md#entitlements-and-advertising-choices). Reconcile `apps/backend/src/main/resources/static/legals/terms.html`, disclosures and the actual paywall with the [Pro commitment](../006-pro-subscriptions/spec.md#assumptions-and-dependencies) before sponsored use.
 
