@@ -14,11 +14,14 @@ import com.blockout.backend.generated.mobile.model.AnnouncementStageEnum;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
+import java.util.function.Function;
+import org.mapstruct.Context;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.springframework.web.util.UriTemplate;
 
-/** Operator snapshots contain scoped backend addresses, never private object keys. */
+/** Map the same ordered content with the backend image addresses for the selected operation. */
 @Mapper(config = MappingConfiguration.class)
 public interface PublishingMapper {
   UriTemplate IMAGE_PATH =
@@ -27,12 +30,18 @@ public interface PublishingMapper {
   @Mapping(target = "confirmed", ignore = true)
   Message message(AnnouncementMessageRequest input);
 
-  @Mapping(target = "additionalProperties", ignore = true)
-  AnnouncementMessageResponse message(Message fields, List<OrderedImageEntity> images);
+  default AnnouncementMessageResponse message(Message fields, List<OrderedImageEntity> images) {
+    return message(fields, images, id -> IMAGE_PATH.expand(id).toString());
+  }
 
   @Mapping(target = "additionalProperties", ignore = true)
-  @Mapping(target = "url", expression = "java(IMAGE_PATH.expand(image.getId()).toString())")
-  AnnouncementImageResponse image(OrderedImageEntity image);
+  AnnouncementMessageResponse message(
+      Message fields, List<OrderedImageEntity> images, @Context Function<UUID, String> imageUrl);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  @Mapping(target = "url", expression = "java(imageUrl.apply(image.getId()))")
+  AnnouncementImageResponse image(
+      OrderedImageEntity image, @Context Function<UUID, String> imageUrl);
 
   default EditableAnnouncementResponse editable(
       AnnouncementEntity row, List<OrderedImageEntity> images, Instant now) {
