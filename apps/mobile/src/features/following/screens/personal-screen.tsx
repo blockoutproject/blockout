@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useRouter, useIsFocused } from "expo-router";
 import { createLucideIcon } from "lucide-react-native";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
 import {
   useAccountSession,
@@ -162,6 +162,8 @@ function PersonalSpace({
   const season = scope?.season;
   const router = useRouter();
   const [tab, setTab] = useState("upcoming");
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = !!badge && width < tokens.layout.width.compact * fontScale;
   const focused = useIsFocused();
   const profileFailed = hasReadError(profile);
   const ready =
@@ -181,15 +183,17 @@ function PersonalSpace({
   /** Keeps shared tab navigation and the retained season beside their existing readiness guard. */
   function controls(tabBar: ReactNode) {
     return (
-      <View style={styles.controls}>
-        <View style={styles.tabs}>{tabBar}</View>
+      <View style={[styles.controls, stacked && styles.stacked]}>
+        <View style={stacked ? styles.fullRow : styles.fill}>{tabBar}</View>
         {badge}
-        <PersonalSeasonSelector
-          options={scope?.blocked ? undefined : season?.options.data}
-          seasonId={season?.seasonId}
-          onPress={() => router.push("/season")}
-          disabled={!ready}
-        />
+        <View style={stacked ? styles.fill : styles.season}>
+          <PersonalSeasonSelector
+            options={scope?.blocked ? undefined : season?.options.data}
+            seasonId={season?.seasonId}
+            onPress={() => router.push("/season")}
+            disabled={!ready}
+          />
+        </View>
       </View>
     );
   }
@@ -282,5 +286,8 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.sm,
     paddingRight: tokens.spacing.screen,
   },
-  tabs: { flex: 1, minWidth: 0 },
+  stacked: { flexWrap: "wrap" },
+  fullRow: { width: "100%" },
+  fill: { flex: 1, minWidth: 0 },
+  season: { maxWidth: "50%" },
 });
