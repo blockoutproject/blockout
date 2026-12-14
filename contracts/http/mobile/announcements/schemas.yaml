@@ -1,7 +1,7 @@
 AnnouncementWordingModeEnum:
   title: AnnouncementWordingModeEnum
   type: string
-  description: Shared text for the whole message or separate wording for each image.
+  description: One shared title and optional supporting text, or individual wording for each image.
   enum: [shared, per-image]
 AnnouncementStageEnum:
   title: AnnouncementStageEnum
@@ -11,7 +11,7 @@ AnnouncementStageEnum:
 AnnouncementEventKindEnum:
   title: AnnouncementEventKindEnum
   type: string
-  description: One visible opening or deliberate press, independent of the link handoff result.
+  description: One visible public opening or deliberate link press, including a failed handoff. Dismissal and preview send no events.
   enum: [automatic-display, voluntary-opening, link-click]
 AnnouncementEventRequest:
   title: AnnouncementEventRequest
@@ -41,14 +41,14 @@ AnnouncementImageRequest:
       description: Existing image of this draft or edited publication. Use at most once.
     title:
       type: string
-      description: Optional individual title.
+      description: Nonblank title required for each image in per-image mode on publication, scheduling or correction.
     text:
       type: string
-      description: Required nonblank wording in per-image mode on publication or correction.
+      description: Optional supporting text for this image.
 AnnouncementMessageRequest:
   title: AnnouncementMessageRequest
   type: object
-  description: Complete replacement. A draft can retain unfinished wording, images and link.
+  description: Complete replacement. Drafts may be incomplete. Confirmation and changes require a nonblank shared title or a nonblank title per image in per-image mode.
   additionalProperties: false
   required: [wordingMode, images]
   properties:
@@ -56,22 +56,22 @@ AnnouncementMessageRequest:
       $ref: "#/AnnouncementWordingModeEnum"
     title:
       type: string
-      description: Optional shared title.
+      description: Nonblank title required in shared mode on publication, scheduling or correction. A title alone is sufficient wording.
     text:
       type: string
-      description: Nonblank shared text required for publication without images or with shared wording.
+      description: Optional shared supporting text.
     sponsorName:
       type: string
       description: A nonblank name identifies sponsorship of the whole message.
     url:
       type: string
-      description: Optional common link. Publication requires an absolute HTTP or HTTPS address with a host.
+      description: Optional common link. If supplied on publication or correction, use an absolute HTTP or HTTPS address with a host.
     actionLabel:
       type: string
-      description: Without a link there is no action. A missing or blank label with a link uses “En savoir plus”.
+      description: Optional custom label for the common button with or without a link. Missing or blank means no customization. Preserve explicit labels across link changes.
     images:
       type: array
-      description: Final order, empty for text alone. Every new file must match exactly one entry.
+      description: Final order. A confirmed per-image message requires at least one image. Every new file must match exactly one entry.
       maxItems: 5
       items:
         $ref: "#/AnnouncementImageRequest"
@@ -161,10 +161,10 @@ AnnouncementImageResponse:
       description: Oriented height in pixels.
     title:
       type: string
-      description: Individual title when present.
+      description: Nonblank title for each image in a confirmed per-image message.
     text:
       type: string
-      description: Individual wording in per-image mode.
+      description: Optional supporting text for this image.
 AnnouncementMessageResponse:
   title: AnnouncementMessageResponse
   type: object
@@ -176,10 +176,10 @@ AnnouncementMessageResponse:
       $ref: "#/AnnouncementWordingModeEnum"
     title:
       type: string
-      description: Shared title when present.
+      description: Nonblank title for a confirmed shared message.
     text:
       type: string
-      description: Shared wording in shared mode.
+      description: Optional shared supporting text.
     sponsorName:
       type: string
       description: Named sponsor for every slide, omitted for unsponsored content.
@@ -188,10 +188,10 @@ AnnouncementMessageResponse:
       description: Common external HTTP or HTTPS destination. May be incomplete only in a draft.
     actionLabel:
       type: string
-      description: Common link label. The default is “En savoir plus”.
+      description: Explicit common button label, omitted when unset or blank. The client defaults to “Compris” to dismiss without a link or “En savoir plus” to open a link.
     images:
       type: array
-      description: Display order. Empty for text alone.
+      description: Display order. Empty for a message without images.
       maxItems: 5
       items:
         $ref: "#/AnnouncementImageResponse"
@@ -326,7 +326,7 @@ ScheduledAnnouncementResponse:
       description: Scheduled publication identity.
     label:
       type: string
-      description: First title or opening words.
+      description: Shared title or the title of the first image.
     startsAt:
       type: string
       format: date-time
@@ -369,7 +369,7 @@ EndedAnnouncementResponse:
       description: Public identity of the ended publication.
     label:
       type: string
-      description: First title or opening words from the final content.
+      description: Final shared title or the title of the first image in the final order.
     cover:
       $ref: "#/AnnouncementImageResponse"
     startsAt:
