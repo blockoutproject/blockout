@@ -347,18 +347,28 @@ function Carousel({
   index: number;
   onSelect(index: number): void;
 }>) {
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
+  const pager = useRef<ScrollViewInstance>(null);
+  const movingByArrow = useRef(false);
   const { height } = useWindowDimensions();
   const [width, setWidth] = useState(0);
   const aspectRatio = images[0].width / images[0].height;
   const maxHeight = Math.max(172, height - 370);
   const pageStyle = { width, aspectRatio, borderRadius: 0 };
   const count = images.length;
+
+  function goTo(next: number) {
+    movingByArrow.current = true;
+    pager.current?.scrollTo({ x: next * width, animated: !reducedMotion });
+    onSelect(next);
+  }
+
   return (
     <>
       <View style={{ backgroundColor: colors.mediaPlaceholder }}>
         <ScrollView
           {...hiddenScrollIndicators}
+          ref={pager}
           horizontal
           pagingEnabled
           directionalLockEnabled
@@ -373,8 +383,17 @@ function Carousel({
               maxWidth: maxHeight * aspectRatio,
             },
           ]}
-          contentOffset={{ x: index * width, y: 0 }}
+          onContentSizeChange={() =>
+            pager.current?.scrollTo({ x: index * width, animated: false })
+          }
+          onScrollBeginDrag={() => {
+            movingByArrow.current = false;
+          }}
           onMomentumScrollEnd={({ nativeEvent }) => {
+            // Interrupted arrow animations can still report an earlier page.
+            if (movingByArrow.current) {
+              return;
+            }
             const next = Math.round(
               nativeEvent.contentOffset.x / nativeEvent.layoutMeasurement.width,
             );
@@ -403,7 +422,7 @@ function Carousel({
           <IconButton
             label="Image précédente"
             disabled={index === 0}
-            onPress={() => onSelect(index - 1)}
+            onPress={() => goTo(index - 1)}
           >
             <ChevronLeft
               accessible={false}
@@ -421,7 +440,7 @@ function Carousel({
           <IconButton
             label="Image suivante"
             disabled={index === count - 1}
-            onPress={() => onSelect(index + 1)}
+            onPress={() => goTo(index + 1)}
           >
             <ChevronRight
               accessible={false}
