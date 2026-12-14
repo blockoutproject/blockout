@@ -183,16 +183,19 @@ function PersonalSpace({
   /** Keeps shared tab navigation and the retained season beside their existing readiness guard. */
   function controls(tabBar: ReactNode) {
     return (
-      <View style={[styles.controls, stacked && styles.stacked]}>
-        <View style={stacked ? styles.fullRow : styles.fill}>{tabBar}</View>
-        {badge}
-        <View style={stacked ? styles.fill : styles.season}>
-          <PersonalSeasonSelector
-            options={scope?.blocked ? undefined : season?.options.data}
-            seasonId={season?.seasonId}
-            onPress={() => router.push("/season")}
-            disabled={!ready}
-          />
+      <View style={styles.controls}>
+        {stacked && <View>{tabBar}</View>}
+        <View style={styles.row}>
+          {!stacked && <View style={styles.fill}>{tabBar}</View>}
+          {badge}
+          <View style={stacked ? styles.fill : styles.season}>
+            <PersonalSeasonSelector
+              options={scope?.blocked ? undefined : season?.options.data}
+              seasonId={season?.seasonId}
+              onPress={() => router.push("/season")}
+              disabled={!ready}
+            />
+          </View>
         </View>
       </View>
     );
@@ -279,15 +282,13 @@ const tabs = [
 const styles = StyleSheet.create({
   guest: { justifyContent: "center" },
   actions: { flexDirection: "row", alignItems: "center" },
-  controls: {
-    paddingTop: tokens.spacing.sm,
+  controls: { paddingTop: tokens.spacing.sm, gap: tokens.spacing.sm },
+  row: {
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
     paddingRight: tokens.spacing.screen,
   },
-  stacked: { flexWrap: "wrap" },
-  fullRow: { width: "100%" },
   fill: { flex: 1, minWidth: 0 },
   season: { maxWidth: "50%" },
 });

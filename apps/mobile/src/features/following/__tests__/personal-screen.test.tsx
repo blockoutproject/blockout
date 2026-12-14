@@ -407,7 +407,7 @@ it.each([
   },
 );
 
-it("keeps all three Home tabs usable beside the announcement badge as text grows", async () => {
+it("keeps Home tabs and the announcement badge usable through a round trip to large text", async () => {
   const window = Dimensions.get("window");
   const display = Dimensions.get("screen");
   const open = jest.fn();
@@ -415,31 +415,39 @@ it("keeps all three Home tabs usable beside the announcement badge as text grows
     badge: <IconButton label="Annonce du moment" onPress={open} />,
     reader: false,
   });
-  const resize = (fontScale: number) =>
+  const resize = (width: number, fontScale: number) =>
     act(async () =>
       Dimensions.set({
-        window: { ...window, width: 320, fontScale },
-        screen: { ...display, width: 320, fontScale },
+        window: { ...window, width, fontScale },
+        screen: { ...display, width, fontScale },
       }),
     );
   try {
-    await resize(1);
+    await resize(320, 1);
     await mount();
     const season = await screen.findByRole("button", {
       name: "Saison des suivis",
       disabled: false,
     });
     const badge = screen.getByRole("button", { name: "Annonce du moment" });
-    const controls = badge.parent!;
-    expect(controls).not.toHaveStyle({ flexWrap: "wrap" });
-    expect(season.parent).toHaveStyle({ maxWidth: "50%" });
+    const row = badge.parent!;
 
-    await resize(3.2);
+    function expectInline() {
+      expect(row).toHaveStyle({ flexDirection: "row" });
+      expect(row.children[0]).toHaveStyle({ flex: 1, minWidth: 0 });
+      expect(within(row).getAllByRole("tab")).toHaveLength(3);
+      expect(season.parent).toHaveStyle({ maxWidth: "50%" });
+    }
+
+    expectInline();
+
+    await resize(320, 3.2);
     await layoutNativeTabs();
-    expect(controls).toHaveStyle({ flexWrap: "wrap" });
-    expect(controls.children[0]).toHaveStyle({ width: "100%" });
+    expect(within(row).queryAllByRole("tab")).toHaveLength(0);
+    expect(row.children).toEqual([badge, season.parent]);
+    expect(row.parent?.children).toHaveLength(2);
     expect(season.parent).toHaveStyle({ flex: 1 });
-    for (const name of ["Terminés", "Suivis", "À venir"]) {
+    for (const name of ["Terminés", "À venir", "Suivis"]) {
       await userEvent.press(screen.getByRole("tab", { name }));
       expect(
         screen.getByRole("tab", { name, selected: true }),
@@ -447,6 +455,12 @@ it("keeps all three Home tabs usable beside the announcement badge as text grows
     }
     await userEvent.press(badge);
     expect(open).toHaveBeenCalledTimes(1);
+    await resize(412, 1);
+    await layoutNativeTabs();
+    expectInline();
+    expect(
+      screen.getByRole("tab", { name: "Suivis", selected: true }),
+    ).toBeOnTheScreen();
     expect(season).toHaveAccessibilityValue({ text: older.label });
   } finally {
     await act(async () => Dimensions.set({ window, screen: display }));
