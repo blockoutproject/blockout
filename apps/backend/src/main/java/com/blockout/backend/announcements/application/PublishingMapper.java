@@ -11,6 +11,7 @@ import com.blockout.backend.generated.mobile.model.AnnouncementImageResponse;
 import com.blockout.backend.generated.mobile.model.AnnouncementMessageRequest;
 import com.blockout.backend.generated.mobile.model.AnnouncementMessageResponse;
 import com.blockout.backend.generated.mobile.model.AnnouncementStageEnum;
+import com.blockout.backend.generated.mobile.model.AnnouncementTotalsResponse;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
 import java.time.Instant;
 import java.util.List;
@@ -47,6 +48,16 @@ public interface PublishingMapper {
     return row.getStartsAt().isAfter(now)
         ? AnnouncementStageEnum.SCHEDULED
         : AnnouncementStageEnum.ACTIVE;
+  }
+
+  static String label(AnnouncementEntity row, OrderedImageEntity first) {
+    return row.getMessage()
+        .label(first == null ? null : first.getTitle(), first == null ? null : first.getText());
+  }
+
+  static AnnouncementTotalsResponse totals(AnnouncementEntity row) {
+    return new AnnouncementTotalsResponse(
+        row.getAutomaticDisplays(), row.getVoluntaryOpenings(), row.getLinkClicks());
   }
 
   default EditableAnnouncementResponse editable(

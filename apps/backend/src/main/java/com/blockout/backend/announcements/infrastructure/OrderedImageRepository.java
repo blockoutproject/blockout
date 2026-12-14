@@ -15,9 +15,9 @@ public interface OrderedImageRepository extends Repository<OrderedImageEntity, U
   @Query(
       """
       select i from OrderedImageEntity i left join i.announcement a
-      where i.id = :id and (i.draft is not null or a.endsAt > :now)
+      where i.id = :id and (i.draft is not null or a.endsAt > :now or i.position = 0)
       """)
-  Optional<OrderedImageEntity> editable(UUID id, Instant now);
+  Optional<OrderedImageEntity> forOperator(UUID id, Instant now);
 
   @Transactional(readOnly = true)
   @Query(

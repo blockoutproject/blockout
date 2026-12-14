@@ -11,7 +11,6 @@ import com.blockout.backend.announcements.infrastructure.OrderedImageRepository;
 import com.blockout.backend.announcements.infrastructure.SharedDraftRepository;
 import com.blockout.backend.generated.mobile.model.ActiveAnnouncementResponse;
 import com.blockout.backend.generated.mobile.model.AnnouncementOverviewResponse;
-import com.blockout.backend.generated.mobile.model.AnnouncementTotalsResponse;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
 import com.blockout.backend.generated.mobile.model.ScheduledAnnouncementResponse;
 import java.time.Clock;
@@ -52,8 +51,7 @@ public class ReadPublishing {
                 toDate(row.getStartsAt()),
                 toDate(row.getEndsAt()),
                 mapper.message(row.getMessage(), row.getImages()),
-                new AnnouncementTotalsResponse(
-                    row.getAutomaticDisplays(), row.getVoluntaryOpenings(), row.getLinkClicks())));
+                PublishingMapper.totals(row)));
       }
     }
     return overview;
@@ -61,11 +59,11 @@ public class ReadPublishing {
 
   private static ScheduledAnnouncementResponse scheduled(AnnouncementEntity row) {
     var first = row.getImages().isEmpty() ? null : row.getImages().getFirst();
-    String label =
-        row.getMessage()
-            .label(first == null ? null : first.getTitle(), first == null ? null : first.getText());
     return new ScheduledAnnouncementResponse(
-        row.getId(), label, toDate(row.getStartsAt()), toDate(row.getEndsAt()));
+        row.getId(),
+        PublishingMapper.label(row, first),
+        toDate(row.getStartsAt()),
+        toDate(row.getEndsAt()));
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -79,7 +77,7 @@ public class ReadPublishing {
   /** Fetch private bytes only after both current grant and ownership reads have completed. */
   public Optional<AnnouncementImages.Image> image(UUID actor, UUID id) {
     permissions.requireForRead(actor, MANAGE_ANNOUNCEMENTS);
-    return images.editable(id, clock.instant()).map(files::read);
+    return images.forOperator(id, clock.instant()).map(files::read);
   }
 
   public static final class NotFound extends RuntimeException {}
