@@ -1,43 +1,24 @@
 package com.blockout.backend.announcements.api;
 
-import static com.blockout.backend.access.domain.Permission.MANAGE_ANNOUNCEMENTS;
-
-import com.blockout.backend.access.application.CurrentPermissions;
 import com.blockout.backend.accounts.api.CurrentAccount;
-import com.blockout.backend.announcements.application.AnnouncementImages;
 import com.blockout.backend.announcements.application.ManageDraft;
-import com.blockout.backend.announcements.application.ManageDraft.Submission;
 import com.blockout.backend.announcements.application.PublishAnnouncement;
-import com.blockout.backend.announcements.application.PublishingMapper;
 import com.blockout.backend.announcements.application.ReadPublishing;
-import com.blockout.backend.announcements.domain.InvalidAnnouncement;
-import com.blockout.backend.announcements.domain.PublicationPeriod;
 import com.blockout.backend.generated.mobile.api.AnnouncementPublishingApi;
 import com.blockout.backend.generated.mobile.model.AnnouncementDraftResponse;
-import com.blockout.backend.generated.mobile.model.AnnouncementMessageRequest;
 import com.blockout.backend.generated.mobile.model.AnnouncementOverviewResponse;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
 import com.blockout.backend.generated.mobile.model.PublishAnnouncementRequest;
 import com.blockout.backend.generated.mobile.model.SaveAnnouncementDraftRequest;
 import com.blockout.backend.generated.mobile.model.SharedDraftResponse;
-import com.blockout.backend.shared.http.HttpProblems;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.Part;
-import java.io.IOException;
-import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriTemplate;
 
 /** Generated private operations. Ordinary admission and explicit bypass run in the mobile chain. */
@@ -45,12 +26,10 @@ import org.springframework.web.util.UriTemplate;
 @RequiredArgsConstructor
 public class PublishingController implements AnnouncementPublishingApi {
   private final CurrentAccount account;
-  private final CurrentPermissions permissions;
+  private final AnnouncementSubmissions submissions;
   private final ManageDraft drafts;
   private final PublishAnnouncement publications;
   private final ReadPublishing reads;
-  private final PublishingMapper mapper;
-  private final HttpServletRequest request;
 
   @Override
   public ResponseEntity<AnnouncementOverviewResponse> getAnnouncementOverview(Boolean bypass) {
@@ -67,7 +46,7 @@ public class PublishingController implements AnnouncementPublishingApi {
       SaveAnnouncementDraftRequest metadata, Boolean bypass, List<MultipartFile> images) {
     UUID actor = account.id();
     var input =
-        prepare(
+        submissions.prepare(
             actor, metadata.getMessage(), metadata.getStartDate(), metadata.getEndDate(), images);
     return AnnouncementResponses.ok(drafts.save(actor, input));
   }
@@ -83,7 +62,7 @@ public class PublishingController implements AnnouncementPublishingApi {
       PublishAnnouncementRequest metadata, Boolean bypass, List<MultipartFile> images) {
     UUID actor = account.id();
     var input =
-        prepare(
+        submissions.prepare(
             actor, metadata.getMessage(), metadata.getStartDate(), metadata.getEndDate(), images);
     var created = publications.publish(actor, input, metadata.getExpectedActiveId());
     return ResponseEntity.created(
@@ -101,66 +80,5 @@ public class PublishingController implements AnnouncementPublishingApi {
   @Override
   public ResponseEntity<Resource> getOperatorAnnouncementImage(UUID imageId, Boolean bypass) {
     return AnnouncementResponses.image(reads.image(account.id(), imageId));
-  }
-
-  private Submission prepare(
-      UUID actor,
-      AnnouncementMessageRequest message,
-      LocalDate start,
-      LocalDate end,
-      List<MultipartFile> files) {
-    permissions.requireForRead(actor, MANAGE_ANNOUNCEMENTS);
-    List<byte[]> originals = new ArrayList<>();
-    try {
-      // Spring binds the first metadata part and otherwise ignores undeclared parts.
-      boolean hasMetadata = false;
-      for (Part part : request.getParts()) {
-        if ("metadata".equals(part.getName()) && !hasMetadata) {
-          hasMetadata = true;
-        } else if (!"images".equals(part.getName()) || part.getSubmittedFileName() == null) {
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        }
-      }
-      if (files != null) {
-        for (var file : files) {
-          originals.add(file.getBytes());
-        }
-      }
-    } catch (IOException | ServletException failure) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-    }
-    return new Submission(
-        mapper.message(message),
-        AnnouncementImages.prepare(message.getImages(), originals),
-        start,
-        end);
-  }
-
-  @ExceptionHandler(InvalidAnnouncement.class)
-  ResponseEntity<Object> invalid() {
-    return HttpProblems.response(
-        HttpStatus.UNPROCESSABLE_CONTENT, "urn:blockout:problem:unprocessable-content");
-  }
-
-  @ExceptionHandler(AnnouncementImages.UnsupportedFormat.class)
-  ResponseEntity<Object> unsupported() {
-    return HttpProblems.response(
-        HttpStatus.UNSUPPORTED_MEDIA_TYPE, "urn:blockout:problem:unsupported-media-type");
-  }
-
-  @ExceptionHandler(ReadPublishing.NotFound.class)
-  ResponseEntity<Object> notFound() {
-    return HttpProblems.response(HttpStatus.NOT_FOUND, "urn:blockout:problem:not-found");
-  }
-
-  @ExceptionHandler(PublicationPeriod.ScheduleConflict.class)
-  ResponseEntity<Object> conflict() {
-    return HttpProblems.response(
-        HttpStatus.CONFLICT, "urn:blockout:problem:announcement-schedule-conflict");
-  }
-
-  @ExceptionHandler(PublicationPeriod.ReplacementConflict.class)
-  ResponseEntity<Object> stale() {
-    return HttpProblems.response(HttpStatus.CONFLICT, "urn:blockout:problem:conflict");
   }
 }

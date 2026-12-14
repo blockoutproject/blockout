@@ -13,6 +13,10 @@ import org.springframework.data.repository.Repository;
 public interface AnnouncementRepository extends Repository<AnnouncementEntity, UUID> {
   AnnouncementEntity save(AnnouncementEntity publication);
 
+  void delete(AnnouncementEntity publication);
+
+  Optional<AnnouncementEntity> findById(UUID id);
+
   Optional<AnnouncementEntity> findByIdAndEndsAtAfter(UUID id, Instant now);
 
   @EntityGraph(attributePaths = "images")

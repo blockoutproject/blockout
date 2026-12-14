@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -15,7 +16,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockPart;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -65,5 +68,17 @@ public abstract class PublishingScenario {
     var bytes = new ByteArrayOutputStream();
     ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", bytes);
     return bytes.toByteArray();
+  }
+
+  protected static MockPart metadata(String json) {
+    MockPart part = new MockPart("metadata", "blob", json.getBytes(StandardCharsets.UTF_8));
+    part.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+    return part;
+  }
+
+  protected static MockPart photo(byte[] bytes) {
+    MockPart part = new MockPart("images", "photo.png", bytes);
+    part.getHeaders().setContentType(MediaType.IMAGE_PNG);
+    return part;
   }
 }

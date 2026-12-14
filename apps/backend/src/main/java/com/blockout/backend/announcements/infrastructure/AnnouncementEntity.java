@@ -41,10 +41,14 @@ public class AnnouncementEntity implements PublicationPeriod.Overlap {
   @Column(insertable = false, updatable = false)
   private long linkClicks;
 
-  public AnnouncementEntity(Message message, Instant startsAt, Instant endsAt) {
+  public AnnouncementEntity(Message message, PublicationPeriod period) {
+    replace(message, period);
+  }
+
+  public void replace(Message message, PublicationPeriod period) {
     this.message = message;
-    this.startsAt = startsAt;
-    this.endsAt = endsAt;
+    startsAt = period.startsAt();
+    endsAt = period.endsAt();
   }
 
   public void endAt(Instant instant) {

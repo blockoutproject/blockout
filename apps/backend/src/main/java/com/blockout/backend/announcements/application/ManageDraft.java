@@ -34,7 +34,11 @@ public class ManageDraft {
 
   /** The exact editor input, with new files already decoded outside the write transaction. */
   public record Submission(
-      Message message, List<Selection> images, LocalDate startDate, LocalDate endDate) {}
+      Message message, List<Selection> images, LocalDate startDate, LocalDate endDate) {
+    Message confirmedMessage() {
+      return message.confirmed(images.stream().map(Selection::text).toList());
+    }
+  }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public SharedDraftResponse read(UUID actor) {

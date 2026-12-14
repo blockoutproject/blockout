@@ -18,11 +18,23 @@ public record PublicationPeriod(Instant startsAt, Instant endsAt) {
   /** A start today takes effect at acceptance. The last selected Paris day is included in full. */
   public static PublicationPeriod starting(LocalDate first, LocalDate last, Instant now) {
     LocalDate today = today(now);
-    if (first == null || last == null || first.isBefore(today) || last.isBefore(first)) {
+    if (first == null || first.isBefore(today)) {
       throw new InvalidAnnouncement();
     }
     Instant start = first.equals(today) ? now : first.atStartOfDay(PARIS).toInstant();
-    return new PublicationPeriod(start, last.plusDays(1).atStartOfDay(PARIS).toInstant());
+    return new PublicationPeriod(start, endAfter(last, first));
+  }
+
+  /** A correction can change the last day, never the original public start. */
+  public static PublicationPeriod correcting(Instant originalStart, LocalDate last, Instant now) {
+    return new PublicationPeriod(originalStart, endAfter(last, today(now)));
+  }
+
+  private static Instant endAfter(LocalDate last, LocalDate earliest) {
+    if (last == null || last.isBefore(earliest)) {
+      throw new InvalidAnnouncement();
+    }
+    return last.plusDays(1).atStartOfDay(PARIS).toInstant();
   }
 
   /** Only an immediate start can replace a live row. Resolve every other overlap first. */

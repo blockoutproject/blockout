@@ -43,13 +43,17 @@ public interface PublishingMapper {
   AnnouncementImageResponse image(
       OrderedImageEntity image, @Context Function<UUID, String> imageUrl);
 
+  static AnnouncementStageEnum stage(AnnouncementEntity row, Instant now) {
+    return row.getStartsAt().isAfter(now)
+        ? AnnouncementStageEnum.SCHEDULED
+        : AnnouncementStageEnum.ACTIVE;
+  }
+
   default EditableAnnouncementResponse editable(
       AnnouncementEntity row, List<OrderedImageEntity> images, Instant now) {
     return new EditableAnnouncementResponse(
         row.getId(),
-        row.getStartsAt().isAfter(now)
-            ? AnnouncementStageEnum.SCHEDULED
-            : AnnouncementStageEnum.ACTIVE,
+        stage(row, now),
         toDate(row.getStartsAt()),
         toDate(row.getEndsAt()),
         message(row.getMessage(), images));

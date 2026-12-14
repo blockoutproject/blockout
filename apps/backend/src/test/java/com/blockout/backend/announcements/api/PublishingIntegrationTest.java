@@ -20,8 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockPart;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
@@ -318,17 +316,5 @@ class PublishingIntegrationTest extends PublishingScenario {
         """
                     .formatted(expected)))
         .with(actor(OPERATOR));
-  }
-
-  private static MockPart metadata(String json) {
-    MockPart part = new MockPart("metadata", "blob", json.getBytes(StandardCharsets.UTF_8));
-    part.getHeaders().setContentType(MediaType.APPLICATION_JSON);
-    return part;
-  }
-
-  private static MockPart photo(byte[] bytes) {
-    MockPart part = new MockPart("images", "photo.png", bytes);
-    part.getHeaders().setContentType(MediaType.IMAGE_PNG);
-    return part;
   }
 }
