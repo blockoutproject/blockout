@@ -6,6 +6,7 @@ import com.blockout.backend.announcements.domain.Message;
 import com.blockout.backend.announcements.infrastructure.AnnouncementEntity;
 import com.blockout.backend.announcements.infrastructure.OrderedImageEntity;
 import com.blockout.backend.config.MappingConfiguration;
+import com.blockout.backend.generated.mobile.api.AnnouncementPublishingApi;
 import com.blockout.backend.generated.mobile.model.AnnouncementImageResponse;
 import com.blockout.backend.generated.mobile.model.AnnouncementMessageRequest;
 import com.blockout.backend.generated.mobile.model.AnnouncementMessageResponse;
@@ -15,11 +16,13 @@ import java.time.Instant;
 import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.springframework.web.util.UriTemplate;
 
 /** Operator snapshots contain scoped backend addresses, never private object keys. */
 @Mapper(config = MappingConfiguration.class)
 public interface PublishingMapper {
-  String ROOT = "/administration/announcements";
+  UriTemplate IMAGE_PATH =
+      new UriTemplate(AnnouncementPublishingApi.PATH_GET_OPERATOR_ANNOUNCEMENT_IMAGE);
 
   @Mapping(target = "confirmed", ignore = true)
   Message message(AnnouncementMessageRequest input);
@@ -28,7 +31,7 @@ public interface PublishingMapper {
   AnnouncementMessageResponse message(Message fields, List<OrderedImageEntity> images);
 
   @Mapping(target = "additionalProperties", ignore = true)
-  @Mapping(target = "url", expression = "java(ROOT + \"/images/\" + image.getId())")
+  @Mapping(target = "url", expression = "java(IMAGE_PATH.expand(image.getId()).toString())")
   AnnouncementImageResponse image(OrderedImageEntity image);
 
   default EditableAnnouncementResponse editable(

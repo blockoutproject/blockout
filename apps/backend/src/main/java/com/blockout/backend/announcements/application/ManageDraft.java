@@ -57,6 +57,7 @@ public class ManageDraft {
 
   @Transactional
   public void discard(UUID actor) {
+    permissions.requireForRead(actor, MANAGE_ANNOUNCEMENTS);
     var draft = lockForWrite(actor);
     images.replaceDraft(draft, List.of());
     draft.clear();

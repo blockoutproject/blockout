@@ -33,21 +33,18 @@ public class AnnouncementImages {
   public static List<Selection> prepare(
       List<AnnouncementImageRequest> entries, List<byte[]> files) {
     if (entries.size() > 5
-        || entries.stream().anyMatch(java.util.Objects::isNull)
         || entries.stream().filter(entry -> entry.getRetainedImageId() == null).count()
             != files.size()) {
       throw new InvalidAnnouncement();
     }
     var next = files.iterator();
-    return entries.stream()
-        .map(
-            entry ->
-                new Selection(
-                    entry.getRetainedImageId(),
-                    entry.getTitle(),
-                    entry.getText(),
-                    entry.getRetainedImageId() == null ? decode(next.next()) : null))
-        .toList();
+    List<Selection> ordered = new ArrayList<>();
+    for (var entry : entries) {
+      UUID id = entry.getRetainedImageId();
+      var upload = id == null ? decode(next.next()) : null;
+      ordered.add(new Selection(id, entry.getTitle(), entry.getText(), upload));
+    }
+    return ordered;
   }
 
   private static Upload decode(byte[] bytes) {
@@ -94,9 +91,11 @@ public class AnnouncementImages {
         Upload file = entry.upload();
         String key = objects.replace(Category.ANNOUNCEMENTS, null, file.bytes(), file.mediaType());
         image = new OrderedImageEntity(draft, key, file.mediaType(), file.width(), file.height());
-        images.save(image);
       }
       image.place(ordered.size(), entry.title(), entry.text());
+      if (image.getId() == null) {
+        images.save(image);
+      }
       ordered.add(image);
     }
     for (var removed : remaining.values()) {
