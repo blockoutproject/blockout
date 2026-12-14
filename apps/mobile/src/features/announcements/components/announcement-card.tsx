@@ -3,29 +3,34 @@ import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
+  type LucideIcon,
   X,
 } from "lucide-react-native";
 import { useRef, useState, type ReactNode } from "react";
 import {
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
-  type ScrollViewInstance,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  ScrollView,
+} from "react-native-gesture-handler";
+import Animated from "react-native-reanimated";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import type {
   AnnouncementImageResponse,
   AnnouncementMessageResponse,
 } from "../../../../.generated/schemas/index.zod";
-import { Button } from "@/shared/components/button";
+import type { ActionProps } from "@/shared/components/action";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
-import { SupportFlagAction } from "@/features/support";
+import { Button } from "@/shared/components/button";
 import { IconButton } from "@/shared/components/icon-button";
 import { ImageFallback } from "@/shared/components/image-fallback";
 import { LoadingGroup } from "@/shared/components/loading-group";
@@ -39,6 +44,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useOperatorImage } from "../api/administration";
 import { useAnnouncementImage } from "../api/reader";
+import { useAnnouncementSwipe } from "./use-announcement-swipe";
 
 interface MediaProps {
   image: AnnouncementImageResponse;
@@ -108,6 +114,58 @@ function Media({
   );
 }
 
+export function defaultActionLabel(hasLink: boolean) {
+  return hasLink ? "En savoir plus" : "Compris";
+}
+
+/** Preview supplies no handler. The reader owns dismissal and external navigation. */
+export function AnnouncementAction({
+  message,
+  onPress,
+  loading,
+}: Readonly<{
+  message: AnnouncementMessageResponse;
+  onPress?: () => void;
+  loading?: boolean;
+}>) {
+  const hasLink = !!message.url?.trim();
+  return (
+    <Button
+      fullWidth
+      label={message.actionLabel?.trim() || defaultActionLabel(hasLink)}
+      trailingIcon={hasLink ? ArrowUpRight : undefined}
+      disabled={!onPress}
+      loading={loading}
+      onPress={onPress}
+    />
+  );
+}
+
+function CardControl({
+  icon: Icon,
+  ...action
+}: Readonly<ActionProps & { icon: LucideIcon }>) {
+  const { colors, scheme } = useTheme();
+  const close = Icon === X;
+  return (
+    <IconButton {...action}>
+      <View
+        style={[
+          styles.control,
+          scheme === "dark" ? styles.darkControl : styles.lightControl,
+          close && scheme === "dark" && styles.darkClose,
+        ]}
+      >
+        <Icon
+          accessible={false}
+          color={colors.icon}
+          size={close ? tokens.size.icon.sm : tokens.size.icon.md}
+        />
+      </View>
+    </IconButton>
+  );
+}
+
 interface AnnouncementCardProps {
   message: AnnouncementMessageResponse;
   period?: string;
@@ -130,14 +188,13 @@ export function AnnouncementCard({
   reader,
   onClose,
 }: Readonly<AnnouncementCardProps>) {
-  const { colors, reducedMotion } = useTheme();
+  const { colors, reducedMotion, scheme } = useTheme();
   const { fontScale, height } = useWindowDimensions();
   const maxBylineHeight = Math.min(
-    tokens.typography.body.lineHeight * fontScale * 4,
+    tokens.typography.label.lineHeight * fontScale * 4,
     height / 3,
   );
   const [index, setIndex] = useState(0);
-  const story = useRef<ScrollViewInstance>(null);
   const { images } = message;
   if (index > 0 && !images[index]) {
     setIndex(0);
@@ -151,11 +208,13 @@ export function AnnouncementCard({
   const sponsor = message.sponsorName?.trim();
   const url = message.url?.trim();
   const secondary = [tokens.typography.body, { color: colors.secondaryText }];
+  const paged = images.length > 1;
+  const swipe = useAnnouncementSwipe(paged, reducedMotion, onClose);
 
   function showImage(next: number) {
     if (next !== index && images[next]) {
       setIndex(next);
-      story.current?.scrollTo({ y: 0, animated: false });
+      swipe.story.ref.current?.scrollTo({ y: 0, animated: false });
     }
   }
 
@@ -169,183 +228,178 @@ export function AnnouncementCard({
       animationType={reducedMotion ? "none" : "fade"}
       onRequestClose={onClose}
     >
-      <SafeAreaProvider style={{ backgroundColor: colors.overlayScrim }}>
-        <ActionFeedbackProvider scopeKey={reader?.id ?? "preview"}>
-          <Pressable
-            accessible={false}
-            style={StyleSheet.absoluteFill}
-            onPress={onClose}
+      <GestureHandlerRootView>
+        <SafeAreaProvider>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: colors.overlayScrim },
+              swipe.scrim,
+            ]}
           />
-          <SafeAreaView pointerEvents="box-none" style={styles.center}>
-            <Surface
-              raised
-              accessibilityViewIsModal
-              onAccessibilityEscape={onClose}
-              style={styles.card}
-            >
-              <View style={styles.toolbar}>
-                <ScrollView
-                  {...hiddenScrollIndicators}
-                  style={{ flex: 1, maxHeight: maxBylineHeight }}
-                  alwaysBounceVertical={false}
+          <ActionFeedbackProvider scopeKey={reader?.id ?? "preview"}>
+            <Pressable
+              testID="announcement-backdrop"
+              accessible={false}
+              style={StyleSheet.absoluteFill}
+              onPress={onClose}
+            />
+            <SafeAreaView pointerEvents="box-none" style={styles.center}>
+              <GestureDetector gesture={swipe.gesture}>
+                <Animated.View
+                  testID="announcement-card"
+                  onLayout={swipe.onLayout}
+                  style={[styles.story, swipe.style]}
                 >
-                  <Text style={secondary}>
-                    {sponsor ? "Sponsorisé par " : "Annonce "}
-                    <Text
-                      style={[tokens.typography.strong, { color: colors.text }]}
-                    >
-                      {sponsor || "Blockout"}
-                    </Text>
-                  </Text>
-                </ScrollView>
-                {reader && (
-                  <SupportFlagAction
-                    beforeOpen={onClose}
-                    origin={{
-                      screen: "announcement",
-                      targetType: "announcement",
-                      targetId: reader.id,
-                    }}
-                  />
-                )}
-                <IconButton label="Fermer l’annonce" onPress={onClose}>
-                  <View
-                    style={[styles.close, { backgroundColor: colors.subtle }]}
+                  <Surface
+                    raised
+                    accessibilityViewIsModal
+                    onAccessibilityEscape={onClose}
+                    style={[styles.card, styles[scheme]]}
                   >
-                    <X
-                      accessible={false}
-                      color={colors.icon}
-                      size={tokens.size.icon.md}
-                    />
-                  </View>
-                </IconButton>
-              </View>
-              <ScrollView
-                {...hiddenScrollIndicators}
-                style={styles.story}
-                ref={story}
-                alwaysBounceVertical={false}
-              >
-                {images.length > 0 && (
-                  <Carousel
-                    id={reader?.id}
-                    images={images}
-                    index={index}
-                    onSelect={showImage}
-                  />
-                )}
-                <View
-                  style={[
-                    styles.inset,
-                    images.length > 1 && { paddingTop: tokens.spacing.tight },
-                  ]}
-                >
-                  {(!!title || !!text) && (
-                    <View accessibilityLiveRegion="polite" style={styles.copy}>
-                      {!!title && (
+                    <View style={styles.toolbar}>
+                      <ScrollView
+                        {...hiddenScrollIndicators}
+                        {...swipe.byline}
+                        style={{ flex: 1, maxHeight: maxBylineHeight }}
+                        alwaysBounceVertical={false}
+                      >
                         <Text
-                          accessibilityRole="header"
                           style={[
-                            tokens.typography.heading,
-                            { color: colors.text },
+                            tokens.typography.label,
+                            {
+                              color: scheme === "dark" ? "#ECEBF4" : "#484752",
+                            },
                           ]}
                         >
-                          {title}
+                          {sponsor ? "Sponsorisé par " : "Annonce "}
+                          <Text style={{ color: colors.text }}>
+                            {sponsor || "Blockout"}
+                          </Text>
                         </Text>
-                      )}
-                      {!!text && (
-                        <Text style={[styles.body, { color: colors.text }]}>
-                          {text}
-                        </Text>
-                      )}
+                      </ScrollView>
+                      <CardControl
+                        icon={X}
+                        label="Fermer l’annonce"
+                        onPress={onClose}
+                      />
                     </View>
-                  )}
-                  {!!url && (
-                    <AnnouncementLink
-                      url={url}
-                      label={message.actionLabel?.trim() || "En savoir plus"}
-                      onAccepted={reader?.onLink}
-                    />
-                  )}
-                  {!reader && (
-                    <View
-                      style={[
-                        styles.details,
-                        { backgroundColor: colors.subtle },
-                      ]}
+                    <ScrollView
+                      {...hiddenScrollIndicators}
+                      style={styles.story}
+                      {...swipe.story}
+                      alwaysBounceVertical={false}
                     >
-                      <Text
-                        style={[
-                          tokens.typography.strong,
-                          { color: colors.text },
-                        ]}
-                      >
-                        Tout le monde
-                      </Text>
-                      <Text style={secondary}>{period}</Text>
-                      {!!url && <Text style={secondary}>{url}</Text>}
-                    </View>
-                  )}
-                  {!reader && actions}
-                </View>
-              </ScrollView>
-            </Surface>
-          </SafeAreaView>
-        </ActionFeedbackProvider>
-      </SafeAreaProvider>
+                      <Carousel
+                        scroll={swipe.pager}
+                        id={reader?.id}
+                        images={images}
+                        index={index}
+                        onSelect={showImage}
+                        title={title}
+                      />
+                      <View style={[styles.inset, !text && styles.blockGap]}>
+                        {!!text && (
+                          <Text
+                            accessibilityLiveRegion="polite"
+                            style={[
+                              tokens.typography.body,
+                              { color: colors.text },
+                              !!title && !paged && styles.afterTitle,
+                            ]}
+                          >
+                            {text}
+                          </Text>
+                        )}
+                        {reader ? (
+                          <ReaderAction
+                            message={message}
+                            onLink={reader.onLink}
+                            onClose={onClose}
+                          />
+                        ) : (
+                          <>
+                            <AnnouncementAction message={message} />
+                            <View
+                              style={[
+                                styles.details,
+                                { backgroundColor: colors.subtle },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  tokens.typography.strong,
+                                  { color: colors.text },
+                                ]}
+                              >
+                                Tout le monde
+                              </Text>
+                              <Text style={secondary}>{period}</Text>
+                              {!!url && <Text style={secondary}>{url}</Text>}
+                            </View>
+                            {actions}
+                          </>
+                        )}
+                      </View>
+                    </ScrollView>
+                  </Surface>
+                </Animated.View>
+              </GestureDetector>
+            </SafeAreaView>
+          </ActionFeedbackProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
-/** Scope handoff feedback to the modal and leave the same action disabled in preview. */
-function AnnouncementLink({
-  url,
-  label,
-  onAccepted,
+/** Keep handoff feedback inside the reader and count only explicit link attempts. */
+function ReaderAction({
+  message,
+  onLink,
+  onClose,
 }: Readonly<{
-  url: string;
-  label: string;
-  onAccepted?: () => void;
+  message: AnnouncementMessageResponse;
+  onLink(): void;
+  onClose(): void;
 }>) {
-  const destination = onAccepted && safeWebsite(url);
-  const { open, pending } = useNativeHandoff(
-    destination,
-    undefined,
-    onAccepted,
-  );
-  if (onAccepted && !destination) {
-    return null;
-  }
-  return (
-    <Button
-      fullWidth
-      label={label}
-      trailingIcon={ArrowUpRight}
-      disabled={!onAccepted}
+  const destination = safeWebsite(message.url?.trim());
+  const { open, pending } = useNativeHandoff(destination, undefined, onLink);
+  return destination ? (
+    <AnnouncementAction
+      message={message}
+      onPress={() => void open()}
       loading={pending}
-      onPress={onAccepted ? open : undefined}
     />
+  ) : (
+    <AnnouncementAction message={message} onPress={onClose} />
   );
 }
 
 /** All pages occupy the first image's frame, including a failed first image. */
 function Carousel({
+  scroll,
   id,
   images,
   index,
   onSelect,
+  title,
 }: Readonly<{
+  scroll: ReturnType<typeof useAnnouncementSwipe>["pager"];
   id?: string;
+  title?: string;
   images: AnnouncementImageResponse[];
   index: number;
   onSelect(index: number): void;
 }>) {
   const { colors, reducedMotion } = useTheme();
-  const pager = useRef<ScrollViewInstance>(null);
+  const pager = scroll.ref;
   const movingByArrow = useRef(false);
   const { height } = useWindowDimensions();
   const [width, setWidth] = useState(0);
-  const aspectRatio = images[0].width / images[0].height;
+  const first = images[0];
+  const aspectRatio = first && first.width / first.height;
   const maxHeight = Math.max(172, height - 370);
   const pageStyle = { width, aspectRatio, borderRadius: 0 };
   const count = images.length;
@@ -358,122 +412,181 @@ function Carousel({
 
   return (
     <>
-      <View style={{ backgroundColor: colors.mediaPlaceholder }}>
-        <ScrollView
-          {...hiddenScrollIndicators}
-          ref={pager}
-          horizontal
-          pagingEnabled
-          directionalLockEnabled
-          bounces={false}
-          scrollEnabled={count > 1}
-          onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-          style={[
-            styles.frame,
-            {
-              aspectRatio,
-              maxHeight,
-              maxWidth: maxHeight * aspectRatio,
-            },
-          ]}
-          onContentSizeChange={() =>
-            pager.current?.scrollTo({ x: index * width, animated: false })
-          }
-          onScrollBeginDrag={() => {
-            movingByArrow.current = false;
-          }}
-          onMomentumScrollEnd={({ nativeEvent }) => {
-            // Interrupted arrow animations can still report an earlier page.
-            if (movingByArrow.current) {
-              return;
+      {!!first && (
+        <View style={styles.poster}>
+          <ScrollView
+            {...hiddenScrollIndicators}
+            {...scroll}
+            horizontal
+            pagingEnabled
+            directionalLockEnabled
+            bounces={false}
+            scrollEnabled={count > 1}
+            onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+            style={[
+              styles.frame,
+              {
+                aspectRatio,
+                backgroundColor: colors.mediaPlaceholder,
+                boxShadow: colors.nestedCardShadow,
+                maxHeight,
+                maxWidth: maxHeight * aspectRatio,
+              },
+            ]}
+            onContentSizeChange={() =>
+              pager.current?.scrollTo({ x: index * width, animated: false })
             }
-            const next = Math.round(
-              nativeEvent.contentOffset.x / nativeEvent.layoutMeasurement.width,
-            );
-            onSelect(next);
-          }}
-        >
-          {images.map((image, i) => (
-            <View
-              key={image.id}
-              accessibilityElementsHidden={i !== index}
-              importantForAccessibility={
-                i === index ? "auto" : "no-hide-descendants"
+            onScrollBeginDrag={() => {
+              movingByArrow.current = false;
+            }}
+            onMomentumScrollEnd={({ nativeEvent }) => {
+              // Interrupted arrow animations can still report an earlier page.
+              if (movingByArrow.current) {
+                return;
               }
+              const next = Math.round(
+                nativeEvent.contentOffset.x /
+                  nativeEvent.layoutMeasurement.width,
+              );
+              onSelect(next);
+            }}
+          >
+            {images.map((image, i) => (
+              <View
+                key={image.id}
+                accessibilityElementsHidden={i !== index}
+                importantForAccessibility={
+                  i === index ? "auto" : "no-hide-descendants"
+                }
+              >
+                {id ? (
+                  <ReaderMedia id={id} image={image} style={pageStyle} />
+                ) : (
+                  <AnnouncementMedia image={image} style={pageStyle} />
+                )}
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+      {(!!title || count > 1) && (
+        <View style={[styles.headingRow, count === 1 && styles.blockGap]}>
+          {!!title && (
+            <Text
+              accessibilityRole="header"
+              accessibilityLiveRegion="polite"
+              style={[
+                tokens.typography.heading,
+                styles.title,
+                { color: colors.text },
+              ]}
             >
-              {id ? (
-                <ReaderMedia id={id} image={image} style={pageStyle} />
-              ) : (
-                <AnnouncementMedia image={image} style={pageStyle} />
-              )}
+              {title}
+            </Text>
+          )}
+          {count > 1 && (
+            <View style={styles.controls}>
+              <CardControl
+                icon={ChevronLeft}
+                label="Image précédente"
+                disabled={index === 0}
+                onPress={() => goTo(index - 1)}
+              />
+              <Text
+                accessibilityLiveRegion="polite"
+                accessibilityLabel={`Image ${index + 1} sur ${count}`}
+                style={[tokens.typography.label, { color: colors.text }]}
+              >
+                {index + 1} / {count}
+              </Text>
+              <CardControl
+                icon={ChevronRight}
+                label="Image suivante"
+                disabled={index === count - 1}
+                onPress={() => goTo(index + 1)}
+              />
             </View>
-          ))}
-        </ScrollView>
-      </View>
-      {count > 1 && (
-        <View style={styles.controls}>
-          <IconButton
-            label="Image précédente"
-            disabled={index === 0}
-            onPress={() => goTo(index - 1)}
-          >
-            <ChevronLeft
-              accessible={false}
-              color={colors.icon}
-              size={tokens.size.icon.md}
-            />
-          </IconButton>
-          <Text
-            accessibilityLiveRegion="polite"
-            accessibilityLabel={`Image ${index + 1} sur ${count}`}
-            style={[tokens.typography.strong, { color: colors.text }]}
-          >
-            {index + 1} / {count}
-          </Text>
-          <IconButton
-            label="Image suivante"
-            disabled={index === count - 1}
-            onPress={() => goTo(index + 1)}
-          >
-            <ChevronRight
-              accessible={false}
-              color={colors.icon}
-              size={tokens.size.icon.md}
-            />
-          </IconButton>
+          )}
         </View>
       )}
     </>
   );
 }
 
-const inset = tokens.spacing.lg + tokens.spacing.optical;
+const inset = tokens.layout.surface.inset;
+const controlSize = tokens.touch.minimum - 2 * tokens.spacing.sm;
+
+// Fade each color to its transparent shade to keep the center clear.
+function pearlSurface(dark: boolean) {
+  const blue = dark ? "#455888" : "#AFCCFC";
+  const lilac = dark ? "#705892" : "#CEBAF3";
+  const mint = dark ? "#25545C" : "#98E3DD";
+  const peach = dark ? "#975E4E" : "#FFCDAF";
+  const rose = dark ? "#77395A" : "#FFD1D8";
+  const shine = dark ? "#EEE5FF20" : "#FFFFFF";
+  return {
+    backgroundColor: dark ? "#1D1E26" : "#FAF9F7",
+    backgroundImage: [
+      `radial-gradient(ellipse 42% 16% at 20% 0%, ${shine}, #FFFFFF00)`,
+      `radial-gradient(ellipse 54% 17% at 100% -1%, ${blue}, ${blue}00)`,
+      `radial-gradient(ellipse 41% 15% at 65% -4%, ${lilac}, ${lilac}00)`,
+      `radial-gradient(ellipse 30% 20% at -5% 7%, ${mint}, ${mint}00)`,
+      `radial-gradient(ellipse 18% 52% at -3% 60%, ${lilac}, ${lilac}00)`,
+      `radial-gradient(ellipse 19% 34% at 104% 39%, ${mint}, ${mint}00)`,
+      `radial-gradient(ellipse 33% 24% at 99% 101%, ${peach}, ${peach}00)`,
+      `radial-gradient(ellipse 59% 21% at 78% 105%, ${rose}, ${rose}00)`,
+      `radial-gradient(ellipse 35% 20% at 6% 104%, ${blue}, ${blue}00)`,
+    ].join(", "),
+  };
+}
 
 const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: "center", padding: tokens.spacing.screen },
-  card: { padding: 0, gap: 0, maxHeight: "100%" },
+  card: {
+    padding: 0,
+    gap: 0,
+    borderWidth: 0,
+    maxHeight: "100%",
+    flexShrink: 1,
+  },
+  light: pearlSurface(false),
+  dark: pearlSurface(true),
   toolbar: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: tokens.spacing.xs,
+    minHeight: tokens.layout.header,
     paddingLeft: inset,
-    minHeight: 54,
     paddingRight: tokens.spacing.sm,
   },
-  close: {
-    width: 32,
-    height: 32,
+  lightControl: { backgroundColor: "#FFFFFFA6", borderColor: "#18112E16" },
+  darkControl: { backgroundColor: "#FFFFFF16", borderColor: "#FFFFFF22" },
+  darkClose: { backgroundColor: "#555E78" },
+  control: {
+    width: controlSize,
+    height: controlSize,
+    borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.full,
     alignItems: "center",
     justifyContent: "center",
   },
   story: { flexGrow: 0, flexShrink: 1 },
   inset: {
-    padding: inset,
-    gap: inset,
+    paddingHorizontal: inset,
+    paddingBottom: inset,
+    gap: tokens.spacing.md,
   },
-  copy: { gap: tokens.spacing.sm },
-  body: { ...tokens.typography.body, fontSize: 15, lineHeight: 22 },
+  afterTitle: { marginTop: tokens.spacing.xs },
+  blockGap: { paddingTop: tokens.spacing.md },
+  headingRow: {
+    flexDirection: "row",
+    flexWrap: "wrap-reverse",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: inset,
+    paddingTop: tokens.spacing.xs,
+    columnGap: inset,
+  },
+  title: { flexGrow: 1, maxWidth: "100%" },
   details: {
     padding: tokens.spacing.md,
     borderRadius: tokens.radius.control,
@@ -485,8 +598,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: tokens.media.radius.profile,
   },
-  frame: { width: "100%", alignSelf: "center", flexGrow: 0 },
+  poster: {
+    marginHorizontal: tokens.spacing.sm,
+    marginVertical: tokens.spacing.optical,
+  },
+  frame: {
+    width: "100%",
+    alignSelf: "center",
+    flexGrow: 0,
+    borderRadius: tokens.media.radius.profile,
+    overflow: "hidden",
+  },
   controls: {
+    marginHorizontal: -tokens.spacing.sm,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

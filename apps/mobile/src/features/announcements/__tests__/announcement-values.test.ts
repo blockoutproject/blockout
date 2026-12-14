@@ -23,18 +23,24 @@ const scheduled = [
 const overview = { today, hasDraft: false, scheduled };
 const values = {
   ...announcementValues(undefined, today),
-  text: "Programme",
+  title: "Programme",
   endDate: "12/06/2026",
 };
 
 it("allows partial drafts but requires complete, applicable wording, dates and links to publish", () => {
   const draft = announcementSchema(overview, false);
   const publish = announcementSchema(overview, true);
-  const incomplete = { ...values, text: " ", url: "http://", endDate: "" };
+  const incomplete = {
+    ...values,
+    title: " ",
+    text: "Texte seul",
+    url: "http://",
+    endDate: "",
+  };
   expect(draft.safeParse(incomplete).success).toBe(true);
   expect(
     publish.safeParse(incomplete).error?.issues.map((issue) => issue.path),
-  ).toEqual([["text"], ["url"], ["endDate"]]);
+  ).toEqual([["title"], ["url"], ["endDate"]]);
   expect(
     publish.safeParse({ ...values, url: "https://stage.example.invalid" })
       .success,
@@ -46,9 +52,9 @@ it("allows partial drafts but requires complete, applicable wording, dates and l
     publish.safeParse({
       ...values,
       wordingMode: "per-image",
-      images: [{ text: "1" }, { text: "" }],
+      images: [{ title: "Stage" }, { title: " ", text: "Introduction" }],
     }).error?.issues[0].path,
-  ).toEqual(["images", 1, "text"]);
+  ).toEqual(["images", 1, "title"]);
   for (const endDate of ["09/06/2026", "31/06/2026", "12/06"]) {
     expect(publish.safeParse({ ...values, endDate }).success).toBe(false);
   }
@@ -62,7 +68,7 @@ it("checks inclusive future dates before today's replacement and accepts adjacen
         ...scheduled[0],
         startsAt: "2026-06-09T22:00:00Z",
         endsAt: "2026-06-11T22:00:00Z",
-        message: { wordingMode: "shared", images: [], text: "Ouverture" },
+        message: { wordingMode: "shared", images: [], title: "Ouverture" },
         totals: { automaticDisplays: 0, voluntaryOpenings: 0, linkClicks: 0 },
       },
     },
@@ -125,6 +131,14 @@ it("keeps retained IDs in position and sends only new files in the chosen order"
   expect(body.metadata.startDate).toBeUndefined();
 });
 
+it("leaves a blank button label unset and preserves an explicit choice without a link", () => {
+  const blank = { ...values, actionLabel: "   " };
+  expect(draftBody(blank).metadata.message.actionLabel).toBeUndefined();
+  expect(publicationBody(blank).metadata.message.actionLabel).toBeUndefined();
+  const custom = { ...values, actionLabel: "Compris" };
+  expect(publicationBody(custom).metadata.message.actionLabel).toBe("Compris");
+});
+
 it("preserves draft links and serializes an international host only on publication", () => {
   const draft = { ...values, url: "https://équipe.example/" };
   expect(draftBody(draft).metadata.message.url).toBe(draft.url);
@@ -144,6 +158,7 @@ it("keeps both modes in a draft but publishes only the visible wording", () => {
       url: "/" + id,
       width: 800,
       height: 400,
+      title: id,
       text: "Légende",
     })),
   };
@@ -153,6 +168,7 @@ it("keeps both modes in a draft but publishes only the visible wording", () => {
   ).toBeUndefined();
   const individual = publicationBody({ ...draft, wordingMode: "per-image" })
     .metadata.message;
-  expect(individual.text).toBeUndefined();
+  expect(individual.title).toBeUndefined();
+  expect(individual.images[0].title).toBe("first");
   expect(individual.images[0].text).toBe("Légende");
 });

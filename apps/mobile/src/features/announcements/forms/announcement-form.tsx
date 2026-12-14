@@ -44,7 +44,10 @@ import {
   period,
   publicationDays,
 } from "../calendar";
-import { AnnouncementCard } from "../components/announcement-card";
+import {
+  AnnouncementCard,
+  defaultActionLabel,
+} from "../components/announcement-card";
 import {
   announcementDay,
   announcementSchema,
@@ -109,6 +112,7 @@ export function AnnouncementForm({
     () => !submitting.current && !failed,
   );
   const [url, start] = useWatch({ control, name: ["url", "startDate"] });
+  const hasLink = !!url.trim();
   const startDay = isoDate(start);
   const busy =
     save.isPending ||
@@ -281,31 +285,34 @@ export function AnnouncementForm({
           <AnnouncementImages form={form} images={images} disabled={busy} />
           <Surface style={styles.fields}>
             <Text accessibilityRole="header" style={heading}>
-              Lien et sponsor (facultatifs)
+              Bouton et sponsor
             </Text>
             <AnnouncementField
               form={form}
               name="url"
-              label="Adresse du lien"
+              label="Adresse du lien (facultatif)"
               placeholder="https://"
               inputMode="url"
               autoCapitalize="none"
               autoCorrect={false}
               editable={!busy}
             />
-            {!!url.trim() && (
-              <AnnouncementField
-                form={form}
-                name="actionLabel"
-                label="Texte du bouton"
-                placeholder="En savoir plus"
-                editable={!busy}
-              />
-            )}
+            <AnnouncementField
+              form={form}
+              name="actionLabel"
+              label="Texte du bouton"
+              placeholder={defaultActionLabel(hasLink)}
+              helper={
+                hasLink
+                  ? "Le bouton ouvre le lien."
+                  : "Sans lien, le bouton ferme l’annonce."
+              }
+              editable={!busy}
+            />
             <AnnouncementField
               form={form}
               name="sponsorName"
-              label="Nom du sponsor"
+              label="Nom du sponsor (facultatif)"
               helper="Ce nom apparaît après « Sponsorisé par » sur toute l’annonce."
               editable={!busy}
             />

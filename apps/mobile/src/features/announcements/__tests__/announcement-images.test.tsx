@@ -97,8 +97,11 @@ it("moves individual wording with the selected image, including a return to a si
   await press("Ajouter des images");
   expect(screen.getByText(/1:1/)).toBeOnTheScreen();
   await press("Un texte par image");
-  await user.type(screen.getAllByLabelText("Texte")[1], " du soir");
-  await user.type(screen.getAllByLabelText("Titre (facultatif)")[0], " A", {
+  await user.type(
+    screen.getAllByLabelText("Sous-texte (facultatif)")[1],
+    " du soir",
+  );
+  await user.type(screen.getAllByLabelText("Titre")[0], " A", {
     skipBlur: true,
   });
   const dismiss = jest.spyOn(Keyboard, "dismiss");
@@ -114,18 +117,20 @@ it("moves individual wording with the selected image, including a return to a si
     { id: "cover", title: "Stage A", text: "Commun" },
   ]);
   await press("Un texte par image");
-  expect(screen.getByLabelText("Texte")).toHaveDisplayValue("Commun");
+  expect(screen.getByLabelText("Sous-texte (facultatif)")).toHaveDisplayValue(
+    "Commun",
+  );
   await press("Un texte par image");
-  await user.type(screen.getAllByLabelText("Titre (facultatif)")[0], " B", {
+  await user.type(screen.getAllByLabelText("Titre")[0], " B", {
     skipBlur: true,
   });
   dismiss.mockClear();
   await press("Retirer l’image 2");
   expect(dismiss).toHaveBeenCalled();
-  expect(screen.getByLabelText("Titre (facultatif)")).toHaveDisplayValue(
-    "Stage B",
+  expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Stage B");
+  expect(screen.getByLabelText("Sous-texte (facultatif)")).toHaveDisplayValue(
+    "Commun du soir",
   );
-  expect(screen.getByLabelText("Texte")).toHaveDisplayValue("Commun du soir");
   expect(screen.queryByText(/première image/)).toBeNull();
   await press("Retirer l’image 1");
   expect(files.get("file:///cache/new.jpg")?.exists).toBe(false);

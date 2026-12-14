@@ -47,7 +47,7 @@ const id = "00000000-0000-4000-8000-000000000022";
 const active = {
   id,
   endsAt: "2099-12-01T22:00:00Z",
-  message: { wordingMode: "shared", text: "Première annonce", images: [] },
+  message: { wordingMode: "shared", title: "Première annonce", images: [] },
 };
 const client = createQueryClient();
 
@@ -209,7 +209,7 @@ it.each([false, true])(
       expect(await screen.findByLabelText(badge)).toBeOnTheScreen();
       expect(screen.queryByTestId(modal)).toBeNull();
     } else {
-      expect(screen.getByText(active.message.text)).toBeOnTheScreen();
+      expect(screen.getByText(active.message.title)).toBeOnTheScreen();
     }
     expect(mockRead).toHaveBeenCalledTimes(1);
   },
@@ -274,7 +274,7 @@ it.each([false, true])(
       mockAdvertising.automaticAnnouncementDisplayed,
     ).toHaveBeenCalledTimes(shown ? 1 : 0);
     if (shown) {
-      expect(screen.getByText(active.message.text)).toBeOnTheScreen();
+      expect(screen.getByText(active.message.title)).toBeOnTheScreen();
     } else {
       expect(screen.queryByTestId(modal)).toBeNull();
       expect(mockAdvertising.endAnnouncement).toHaveBeenCalledTimes(1);
@@ -317,7 +317,7 @@ it("keeps the voluntary reader open when maintenance ends and ordinary access co
   mockAccess.bypass = undefined;
   await screen.rerender(<App focused />);
 
-  expect(screen.getByText(active.message.text)).toBeOnTheScreen();
+  expect(screen.getByText(active.message.title)).toBeOnTheScreen();
   expect(mockBegin.mock.calls).toEqual([[false]]);
   expect(mockAdvertising.endAnnouncement).not.toHaveBeenCalled();
 });
@@ -416,7 +416,7 @@ it("uses late data only for the badge, retries a failed tap and freezes the fres
     Response.json({
       announcement: {
         ...active,
-        message: { ...active.message, text: "Correction" },
+        message: { ...active.message, title: "Correction" },
       },
     }),
   );
@@ -424,8 +424,13 @@ it("uses late data only for the badge, retries a failed tap and freezes the fres
   expect(await screen.findByText("Correction")).toBeOnTheScreen();
   expect(mockBegin.mock.calls).toEqual([[false]]);
   await fireEvent(screen.getByTestId(modal), "show");
-  await fireEvent.press(screen.getByLabelText("Fermer l’annonce"));
+  const { onDismiss } = screen.getByTestId(modal).props;
+  await fireEvent.press(screen.getByRole("button", { name: "Compris" }));
   expect(screen.queryByTestId(modal)).toBeNull();
+  await act(() => onDismiss());
+  await fireEvent.press(screen.getByLabelText(badge));
+  expect(await screen.findByText(active.message.title)).toBeOnTheScreen();
+  expect(mockBegin.mock.calls).toEqual([[false], [false]]);
   await screen.unmount();
   await render(<App />);
   await screen.rerender(<App focused />);
