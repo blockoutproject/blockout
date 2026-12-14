@@ -255,6 +255,7 @@ function Carousel({
   const { height } = useWindowDimensions();
   const [width, setWidth] = useState(0);
   const aspectRatio = images[0].width / images[0].height;
+  const maxHeight = Math.max(172, height - 370);
   const count = images.length;
   return (
     <>
@@ -271,7 +272,8 @@ function Carousel({
             styles.frame,
             {
               aspectRatio,
-              maxWidth: Math.max(172, height - 370) * aspectRatio,
+              maxHeight,
+              maxWidth: maxHeight * aspectRatio,
             },
           ]}
           contentOffset={{ x: index * width, y: 0 }}
@@ -290,7 +292,10 @@ function Carousel({
                 i === index ? "auto" : "no-hide-descendants"
               }
             >
-              <AnnouncementMedia image={image} style={{ width, aspectRatio }} />
+              <AnnouncementMedia
+                image={image}
+                style={{ width, aspectRatio, borderRadius: 0 }}
+              />
             </View>
           ))}
         </ScrollView>
