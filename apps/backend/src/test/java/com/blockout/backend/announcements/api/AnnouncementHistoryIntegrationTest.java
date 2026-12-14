@@ -3,6 +3,7 @@ package com.blockout.backend.announcements.api;
 import static com.blockout.backend.generated.mobile.model.AnnouncementEventKindEnum.AUTOMATIC_DISPLAY;
 import static com.blockout.backend.generated.mobile.model.AnnouncementEventKindEnum.LINK_CLICK;
 import static com.blockout.backend.generated.mobile.model.AnnouncementEventKindEnum.VOLUNTARY_OPENING;
+import static com.blockout.backend.generated.mobile.model.AnnouncementStageEnum.ACTIVE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.blockout.backend.announcements.application.AnnouncementImages;
+import com.blockout.backend.announcements.application.ManageAnnouncement;
 import com.blockout.backend.announcements.application.ManageDraft.Submission;
 import com.blockout.backend.announcements.application.PublishAnnouncement;
 import com.blockout.backend.announcements.application.RecordAnnouncementEvent;
@@ -38,6 +40,7 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
   private static final String HISTORY = "/administration/announcements/history";
   @Autowired private MockMvc mvc;
   @Autowired private PublishAnnouncement publications;
+  @Autowired private ManageAnnouncement changes;
   @Autowired private RecordAnnouncementEvent events;
   @Autowired private ImageObjects objects;
   @Autowired private JsonMapper json;
@@ -52,11 +55,10 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
                 new AnnouncementImageRequest().text("First"),
                 new AnnouncementImageRequest().text("New opening words")),
             List.of(image(2, 3), image(4, 2)));
+    var endDate = LocalDate.of(2026, 7, 1);
     var publication =
         publications.publish(
-            OPERATOR,
-            new Submission(message, images, LocalDate.of(2026, 6, 10), LocalDate.of(2026, 7, 1)),
-            null);
+            OPERATOR, new Submission(message, images, LocalDate.of(2026, 6, 10), endDate), null);
     var id = publication.getId();
     var first = publication.getMessage().getImages().getFirst();
     var cover = publication.getMessage().getImages().getLast();
@@ -64,7 +66,15 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
     events.record(id, AUTOMATIC_DISPLAY);
     events.record(id, VOLUNTARY_OPENING);
     events.record(id, LINK_CLICK);
-    sql.update("update announcement_image set position=1-position where announcement_id=?", id);
+    var reordered =
+        AnnouncementImages.prepare(
+            List.of(
+                new AnnouncementImageRequest().retainedImageId(cover.getId()).text(cover.getText()),
+                new AnnouncementImageRequest()
+                    .retainedImageId(first.getId())
+                    .text(first.getText())),
+            List.of());
+    changes.change(OPERATOR, id, ACTIVE, new Submission(message, reordered, null, endDate), null);
     when(clock.instant()).thenReturn(publication.getEndsAt().toInstant());
     events.record(id, LINK_CLICK);
 
