@@ -17,6 +17,7 @@ import { AnnouncementEditorScreen } from "../screens/editor-screen";
 import { AnnouncementOverviewScreen } from "../screens/overview-screen";
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
+let mockFocused = true;
 const mockChange = jest.fn();
 const mockRemove = jest.fn();
 const mockPush = jest.fn();
@@ -99,8 +100,8 @@ jest.mock("../api/administration", () => {
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useRouter: () => ({ dismissTo: mockDone, push: mockPush }),
-  useIsFocused: () => true,
-  useNavigation: () => ({ isFocused: () => true }),
+  useIsFocused: () => mockFocused,
+  useNavigation: () => ({ isFocused: () => mockFocused }),
   usePreventRemove: () => jest.fn(),
 }));
 jest.mock("react-native-keyboard-controller", () =>
@@ -127,6 +128,7 @@ function Editor({ id, overview }: { id?: string; overview?: boolean }) {
 }
 
 afterEach(async () => {
+  mockFocused = true;
   mockScheduleRead.isError = false;
   mockDraftRead.isError = false;
   await cleanup();
@@ -328,15 +330,24 @@ it.each([
   },
 );
 
-it("reports a stale cancellation without retrying as a withdrawal", async () => {
-  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  mockRemove.mockRejectedValueOnce(new ApiError("http", 409));
-  const user = userEvent.setup();
-  await render(<Editor overview />);
-  await user.press(screen.getByRole("button", { name: /Stage/ }));
-  await user.press(screen.getByLabelText("Annuler la programmation"));
-  alert.mock.calls[0][2]?.[1].onPress?.();
-  expect(await screen.findByText(/La diffusion a changé/)).toBeOnTheScreen();
-  expect(mockRemove).toHaveBeenCalledTimes(1);
-  expect(screen.queryByLabelText("Modifier")).toBeNull();
-});
+it.each([true, false])(
+  "reports a stale cancellation only on the visible overview (focused %s) without retrying",
+  async (focused) => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const removal = Promise.withResolvers<void>();
+    mockRemove.mockReturnValueOnce(removal.promise);
+    const user = userEvent.setup();
+    await render(<Editor overview />);
+    const row = screen.getByRole("button", { name: /Stage/ });
+    await user.press(row);
+    await user.press(screen.getByLabelText("Annuler la programmation"));
+    alert.mock.calls[0][2]?.[1].onPress?.();
+    await waitFor(() => expect(row).toBeDisabled());
+    mockFocused = focused;
+    await act(async () => removal.reject(new ApiError("http", 409)));
+    await waitFor(() => expect(row).toBeEnabled());
+    expect(!!screen.queryByText(/La diffusion a changé/)).toBe(focused);
+    expect(mockRemove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Modifier")).toBeNull();
+  },
+);

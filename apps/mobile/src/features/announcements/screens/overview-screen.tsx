@@ -1,4 +1,4 @@
-import { useIsFocused, useRouter } from "expo-router";
+import { useIsFocused, useNavigation, useRouter } from "expo-router";
 import { Plus, SquarePen } from "lucide-react-native";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -41,6 +41,7 @@ export function AnnouncementOverviewScreen() {
   const router = useRouter();
   const query = useAnnouncementOverview();
   const focused = useIsFocused();
+  const navigation = useNavigation();
   const [previewId, setPreviewId] = useState<string>();
   const scheduledId = query.data?.scheduled.find(
     (item) => item.id === previewId,
@@ -83,12 +84,21 @@ export function AnnouncementOverviewScreen() {
     remove.mutate(
       { id, stage },
       {
-        onSuccess: () =>
-          feedback.success(
-            stage === "active" ? "Annonce retirée." : "Programmation annulée.",
-          ),
-        onError: (error) => feedback.error(announcementFailure(error)),
-        onSettled: () => setPreviewId(undefined),
+        onSettled: (_, error) => {
+          setPreviewId(undefined);
+          if (!navigation.isFocused()) {
+            return;
+          }
+          if (error) {
+            feedback.error(announcementFailure(error));
+          } else {
+            feedback.success(
+              stage === "active"
+                ? "Annonce retirée."
+                : "Programmation annulée.",
+            );
+          }
+        },
       },
     );
   }
