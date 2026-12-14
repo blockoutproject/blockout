@@ -14,7 +14,7 @@ const imageId = "00000000-0000-4000-8000-000000000002";
 const endsAt = "2027-06-08T22:00:00Z";
 const message = {
   wordingMode: "shared" as const,
-  text: "Synthetic",
+  title: "Synthetic",
   images: [],
 };
 const apiUrl = "https://api.example.invalid";
@@ -50,12 +50,26 @@ it("distinguishes confirmed absence from malformed content", async () => {
 
   // When / Then
   await expect(getCurrentAnnouncement()).resolves.toEqual({});
-  await expect(getCurrentAnnouncement()).resolves.toMatchObject({
-    announcement,
-  });
+  const current = await getCurrentAnnouncement();
+  expect(current.announcement).toEqual(announcement);
   await expect(getCurrentAnnouncement()).rejects.toMatchObject({
     kind: "schema",
   });
+});
+
+it.each([
+  { url: "https://example.invalid" },
+  { actionLabel: "Fermer" },
+  { url: "https://example.invalid", actionLabel: "En savoir plus" },
+])("preserves the supplied button fields for %j", async (button) => {
+  const snapshot = { ...message, ...button };
+  mockFetch.mockResolvedValue(
+    Response.json({ announcement: { id, endsAt, message: snapshot } }),
+  );
+
+  const current = await getCurrentAnnouncement();
+
+  expect(current.announcement?.message).toEqual(snapshot);
 });
 
 it("requires the live totals in the private overview", async () => {
@@ -83,17 +97,31 @@ it("sends the confirmed JSON and ordered new files for each editorial write", as
   const images = ["first", "second"].map(
     (part) => new Blob([part], { type: "image/png" }),
   );
-  const draft = { message: { ...message, images: [{}, {}] } };
-  const publish = { ...draft, startDate: "2027-06-07", endDate: "2027-06-08" };
-  const edit = { ...publish, expectedStage: "scheduled" as const };
-  const acceptedMessage = {
-    ...message,
-    images: [imageId, "00000000-0000-4000-8000-000000000003"].map((id) => ({
+  const draft = {
+    message: { wordingMode: "per-image" as const, images: [{}, {}] },
+  };
+  const titles = [{ title: "First" }, { title: "Second", text: "Details" }];
+  const publish = {
+    message: { ...draft.message, images: titles, actionLabel: "Compris" },
+    startDate: "2027-06-07",
+    endDate: "2027-06-08",
+  };
+  const edit = {
+    ...publish,
+    expectedStage: "scheduled" as const,
+    message: { ...publish.message, url: "https://example.invalid" },
+  };
+  const savedImages = [imageId, "00000000-0000-4000-8000-000000000003"].map(
+    (id) => ({
       id,
       url: `/administration/announcements/images/${id}`,
       width: 800,
       height: 600,
-    })),
+    }),
+  );
+  const acceptedMessage = {
+    ...publish.message,
+    images: savedImages.map((image, index) => ({ ...image, ...titles[index] })),
   };
   const publication = {
     id,
@@ -103,16 +131,29 @@ it("sends the confirmed JSON and ordered new files for each editorial write", as
     message: acceptedMessage,
   };
   mockFetch
-    .mockResolvedValueOnce(Response.json({ message: acceptedMessage }))
+    .mockResolvedValueOnce(
+      Response.json({ message: { ...draft.message, images: savedImages } }),
+    )
     .mockResolvedValueOnce(Response.json(publication, { status: 201 }))
-    .mockResolvedValueOnce(Response.json(publication));
+    .mockResolvedValueOnce(
+      Response.json({
+        ...publication,
+        message: { ...acceptedMessage, url: edit.message.url },
+      }),
+    );
 
   // When
-  await saveAnnouncementDraft({ metadata: draft, images });
-  await publishAnnouncement({ metadata: publish, images });
-  await changeAnnouncement(id, { metadata: edit, images });
+  const saved = await saveAnnouncementDraft({ metadata: draft, images });
+  const created = await publishAnnouncement({ metadata: publish, images });
+  const updated = await changeAnnouncement(id, { metadata: edit, images });
 
   // Then
+  expect(saved.message).toEqual({ ...draft.message, images: savedImages });
+  expect(created.message).toEqual(acceptedMessage);
+  expect(updated.message).toEqual({
+    ...acceptedMessage,
+    url: edit.message.url,
+  });
   for (const [index, metadata] of [draft, publish, edit].entries()) {
     const [, request] = mockFetch.mock.calls[index];
     expect(new Headers(request?.headers).has("Content-Type")).toBe(false);

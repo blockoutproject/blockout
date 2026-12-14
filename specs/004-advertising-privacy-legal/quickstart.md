@@ -27,7 +27,7 @@ Use the [supported local native clients](../../README.md#application-processes).
 
 ### Support privacy cases
 
-Use [F10’s support scenarios](../012-reports-feature-suggestions/quickstart.md#essential-scenarios) with fictional contact details and images. Verify retained edits and useful current context after failure. Automatic context and technical diagnostics exclude private payloads, and only complete receipt counts as submission.
+Use [F10’s support scenarios](../012-reports-feature-suggestions/quickstart.md#essential-scenarios) with fictional contact details and images. Verify retained edits and useful current context after failure. Automatic context and technical diagnostics exclude private payloads, and only complete receipt counts as submission. Follow the [F15 native and release checks](../015-in-app-announcements/quickstart.md#native-and-release-checks) for general support after dismissal and the store review before sponsored use.
 
 ### Manual rights cases
 
