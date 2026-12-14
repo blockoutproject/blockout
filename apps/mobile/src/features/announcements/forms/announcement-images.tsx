@@ -151,13 +151,13 @@ function CopyFields({
       <AnnouncementField
         form={form}
         name={index === undefined ? "title" : `images.${index}.title`}
-        label="Titre (facultatif)"
+        label="Titre"
         editable={!disabled}
       />
       <AnnouncementField
         form={form}
         name={index === undefined ? "text" : `images.${index}.text`}
-        label="Texte"
+        label="Sous-texte (facultatif)"
         multiline
         editable={!disabled}
       />

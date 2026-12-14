@@ -75,7 +75,7 @@ Events:
     operationId: recordAnnouncementEvent
     tags: [Announcements]
     summary: Report one public opening or link press
-    description: Count only for a publication that has started, including one that has ended. Do not retry automatically.
+    description: Count only for a publication that has started, including one that has ended. A button without a link dismisses and sends no event. Do not retry automatically.
     security:
       - {}
       - MobileToken: []
@@ -131,7 +131,7 @@ Collection:
     operationId: publishAnnouncement
     tags: [AnnouncementPublishing]
     summary: Publish today or schedule a new announcement
-    description: Confirm exactly this snapshot. Only an explicit match can replace a live publication today. Check future conflicts before replacement and clear the draft only on success.
+    description: Confirm exactly this snapshot. A missing or blank required title returns 422. Only an explicit match can replace a live publication today. Check future conflicts before replacement and clear the draft only on success.
     requestBody:
       required: true
       description: One snapshot, at most 26 MiB including multipart overhead.
@@ -312,7 +312,7 @@ Member:
     operationId: changeAnnouncement
     tags: [AnnouncementChanges]
     summary: Correct a live announcement or change a schedule
-    description: Require the expected stage. Preserve the draft, identity, live start and totals. Moving a schedule to today follows the same replacement rules as publishing.
+    description: Require the expected stage and validate titles as on publication. Preserve the draft, identity, live start and totals. Moving a schedule to today follows the same replacement rules as publishing.
     requestBody:
       required: true
       description: One snapshot, at most 26 MiB including multipart overhead.
