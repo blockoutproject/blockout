@@ -15,7 +15,6 @@ export interface SupportOrigin {
 
 const screens = {
   home: "Accueil",
-  announcement: "Annonce",
   search: "Recherche",
   "collection-bilan": "Bilan",
   "pool-mapping": "Mapping des poules",
@@ -40,7 +39,7 @@ function originParams(origin: SupportOrigin) {
   }
   const type = SupportTargetTypeEnum.safeParse(origin.targetType);
   const id = z.string().uuid().safeParse(origin.targetId);
-  if (type.success && id.success) {
+  if (origin.targetType !== "announcement" && type.success && id.success) {
     params.targetType = type.data;
     params.targetId = id.data;
   }

@@ -142,20 +142,20 @@ it("keeps the selected page across rapid presses, swipes, resizing and a shorter
   expect(screen.getByText("Ateliers")).toBeVisible();
 });
 
-it("shows a text-only live message without a carousel or an external action", async () => {
+it("keeps the title-only preview action inert", async () => {
   const close = jest.fn();
   await render(
     <ThemeProvider>
       <AnnouncementCard
         onClose={close}
         period="Le 13 juin · Paris"
-        message={{ wordingMode: "shared", text: "Les résultats", images: [] }}
+        message={{ wordingMode: "shared", title: "Les résultats", images: [] }}
       />
     </ThemeProvider>,
   );
   expect(screen.getByText("Les résultats")).toBeOnTheScreen();
   expect(screen.queryByRole("image")).toBeNull();
-  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
   await fireEvent.press(
     screen.getByRole("button", { name: "Fermer l’annonce" }),
   );

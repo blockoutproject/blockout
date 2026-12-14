@@ -157,12 +157,22 @@ it("retains the attempted UUID after failed loading and omits unrelated payloads
   expect(supportValues(context).subject).toBe("sporting-data");
 });
 
-it("keeps the announcement identity without suggesting a sporting subject", () => {
+it("drops obsolete announcement details from general support", () => {
   const targetId = "00000000-0000-4000-8000-000000000240";
-  const context = supportContext({ targetType: "announcement", targetId });
+  const origin = {
+    screen: "announcement",
+    targetType: "announcement",
+    targetId,
+  };
 
-  expect(context.target).toEqual({ type: "announcement", id: targetId });
-  expect(supportValues(context).subject).toBe("");
+  expect(supportHref(origin).params).toEqual({});
+  expect(supportContext(origin)).toEqual({});
+  expect(supportContext({ ...origin, screen: "home" })).toEqual({
+    screen: "Accueil",
+  });
+  expect(supportContext({ ...origin, screen: "search" })).toEqual({
+    screen: "Recherche",
+  });
 });
 
 it("keeps the Bilan origin without transferring collection criteria", () => {

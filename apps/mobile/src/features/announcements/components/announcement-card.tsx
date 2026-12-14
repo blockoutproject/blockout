@@ -9,15 +9,19 @@ import { useRef, useState } from "react";
 import {
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
-  type ScrollViewInstance,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  ScrollView,
+} from "react-native-gesture-handler";
+import Animated from "react-native-reanimated";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import type {
   AnnouncementImageResponse,
@@ -25,7 +29,6 @@ import type {
 } from "../../../../.generated/schemas/index.zod";
 import { Button } from "@/shared/components/button";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
-import { SupportFlagAction } from "@/features/support";
 import { IconButton } from "@/shared/components/icon-button";
 import { ImageFallback } from "@/shared/components/image-fallback";
 import { LoadingGroup } from "@/shared/components/loading-group";
@@ -39,6 +42,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useOperatorImage } from "../api/administration";
 import { useAnnouncementImage } from "../api/reader";
+import { useAnnouncementSwipe } from "./use-announcement-swipe";
 
 interface MediaProps {
   image: AnnouncementImageResponse;
@@ -137,8 +141,8 @@ export function AnnouncementCard({
     height / 3,
   );
   const [index, setIndex] = useState(0);
-  const story = useRef<ScrollViewInstance>(null);
   const { images } = message;
+  const swipe = useAnnouncementSwipe(images.length > 1, reducedMotion, onClose);
   if (index > 0 && !images[index]) {
     setIndex(0);
   }
@@ -155,7 +159,7 @@ export function AnnouncementCard({
   function showImage(next: number) {
     if (next !== index && images[next]) {
       setIndex(next);
-      story.current?.scrollTo({ y: 0, animated: false });
+      swipe.story.ref.current?.scrollTo({ y: 0, animated: false });
     }
   }
 
@@ -169,186 +173,231 @@ export function AnnouncementCard({
       animationType={reducedMotion ? "none" : "fade"}
       onRequestClose={onClose}
     >
-      <SafeAreaProvider style={{ backgroundColor: colors.overlayScrim }}>
-        <ActionFeedbackProvider scopeKey={reader?.id ?? "preview"}>
-          <Pressable
-            accessible={false}
-            style={StyleSheet.absoluteFill}
-            onPress={onClose}
+      <GestureHandlerRootView>
+        <SafeAreaProvider>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: colors.overlayScrim },
+              swipe.scrim,
+            ]}
           />
-          <SafeAreaView pointerEvents="box-none" style={styles.center}>
-            <Surface
-              raised
-              accessibilityViewIsModal
-              onAccessibilityEscape={onClose}
-              style={styles.card}
-            >
-              <View style={styles.toolbar}>
-                <ScrollView
-                  {...hiddenScrollIndicators}
-                  style={{ flex: 1, maxHeight: maxBylineHeight }}
-                  alwaysBounceVertical={false}
+          <ActionFeedbackProvider scopeKey={reader?.id ?? "preview"}>
+            <Pressable
+              testID="announcement-backdrop"
+              accessible={false}
+              style={StyleSheet.absoluteFill}
+              onPress={onClose}
+            />
+            <SafeAreaView pointerEvents="box-none" style={styles.center}>
+              <GestureDetector gesture={swipe.gesture}>
+                <Animated.View
+                  testID="announcement-card"
+                  onLayout={swipe.onLayout}
+                  style={[styles.story, swipe.style]}
                 >
-                  <Text style={secondary}>
-                    {sponsor ? "Sponsorisé par " : "Annonce "}
-                    <Text
-                      style={[tokens.typography.strong, { color: colors.text }]}
-                    >
-                      {sponsor || "Blockout"}
-                    </Text>
-                  </Text>
-                </ScrollView>
-                {reader && (
-                  <SupportFlagAction
-                    beforeOpen={onClose}
-                    origin={{
-                      screen: "announcement",
-                      targetType: "announcement",
-                      targetId: reader.id,
-                    }}
-                  />
-                )}
-                <IconButton label="Fermer l’annonce" onPress={onClose}>
-                  <View
-                    style={[styles.close, { backgroundColor: colors.subtle }]}
+                  <Surface
+                    raised
+                    accessibilityViewIsModal
+                    onAccessibilityEscape={onClose}
+                    style={styles.card}
                   >
-                    <X
-                      accessible={false}
-                      color={colors.icon}
-                      size={tokens.size.icon.md}
-                    />
-                  </View>
-                </IconButton>
-              </View>
-              <ScrollView
-                {...hiddenScrollIndicators}
-                style={styles.story}
-                ref={story}
-                alwaysBounceVertical={false}
-              >
-                {images.length > 0 && (
-                  <Carousel
-                    id={reader?.id}
-                    images={images}
-                    index={index}
-                    onSelect={showImage}
-                  />
-                )}
-                <View
-                  style={[
-                    styles.inset,
-                    images.length > 1 && { paddingTop: tokens.spacing.tight },
-                  ]}
-                >
-                  {(!!title || !!text) && (
-                    <View accessibilityLiveRegion="polite" style={styles.copy}>
-                      {!!title && (
-                        <Text
-                          accessibilityRole="header"
+                    <View style={styles.toolbar}>
+                      <ScrollView
+                        {...hiddenScrollIndicators}
+                        {...swipe.byline}
+                        style={{ flex: 1, maxHeight: maxBylineHeight }}
+                        alwaysBounceVertical={false}
+                      >
+                        <Text style={secondary}>
+                          {sponsor ? "Sponsorisé par " : "Annonce "}
+                          <Text
+                            style={[
+                              tokens.typography.strong,
+                              { color: colors.text },
+                            ]}
+                          >
+                            {sponsor || "Blockout"}
+                          </Text>
+                        </Text>
+                      </ScrollView>
+                      <IconButton label="Fermer l’annonce" onPress={onClose}>
+                        <View
                           style={[
-                            tokens.typography.heading,
-                            { color: colors.text },
+                            styles.close,
+                            { backgroundColor: colors.subtle },
                           ]}
                         >
-                          {title}
-                        </Text>
-                      )}
-                      {!!text && (
-                        <Text style={[styles.body, { color: colors.text }]}>
-                          {text}
-                        </Text>
-                      )}
+                          <X
+                            accessible={false}
+                            color={colors.icon}
+                            size={tokens.size.icon.md}
+                          />
+                        </View>
+                      </IconButton>
                     </View>
-                  )}
-                  {!!url && (
-                    <AnnouncementLink
-                      url={url}
-                      label={message.actionLabel?.trim() || "En savoir plus"}
-                      onAccepted={reader?.onLink}
-                    />
-                  )}
-                  {!reader && (
-                    <View
-                      style={[
-                        styles.details,
-                        { backgroundColor: colors.subtle },
-                      ]}
+                    <ScrollView
+                      {...hiddenScrollIndicators}
+                      style={styles.story}
+                      {...swipe.story}
+                      alwaysBounceVertical={false}
                     >
-                      <Text
+                      {images.length > 0 && (
+                        <Carousel
+                          scroll={swipe.pager}
+                          id={reader?.id}
+                          images={images}
+                          index={index}
+                          onSelect={showImage}
+                        />
+                      )}
+                      <View
                         style={[
-                          tokens.typography.strong,
-                          { color: colors.text },
+                          styles.inset,
+                          images.length > 1 && {
+                            paddingTop: tokens.spacing.tight,
+                          },
                         ]}
                       >
-                        Tout le monde
-                      </Text>
-                      <Text style={secondary}>{period}</Text>
-                      {!!url && <Text style={secondary}>{url}</Text>}
-                    </View>
-                  )}
-                  {editor && (
-                    <Button
-                      fullWidth
-                      variant="secondary"
-                      label="Retour à l’éditeur"
-                      onPress={onClose}
-                    />
-                  )}
-                </View>
-              </ScrollView>
-            </Surface>
-          </SafeAreaView>
-        </ActionFeedbackProvider>
-      </SafeAreaProvider>
+                        {(!!title || !!text) && (
+                          <View
+                            accessibilityLiveRegion="polite"
+                            style={styles.copy}
+                          >
+                            {!!title && (
+                              <Text
+                                accessibilityRole="header"
+                                style={[
+                                  tokens.typography.heading,
+                                  { color: colors.text },
+                                ]}
+                              >
+                                {title}
+                              </Text>
+                            )}
+                            {!!text && (
+                              <Text
+                                style={[styles.body, { color: colors.text }]}
+                              >
+                                {text}
+                              </Text>
+                            )}
+                          </View>
+                        )}
+                        {reader ? (
+                          <ReaderAction
+                            message={message}
+                            onLink={reader.onLink}
+                            onClose={onClose}
+                          />
+                        ) : (
+                          <AnnouncementAction message={message} />
+                        )}
+                        {!reader && (
+                          <View
+                            style={[
+                              styles.details,
+                              { backgroundColor: colors.subtle },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                tokens.typography.strong,
+                                { color: colors.text },
+                              ]}
+                            >
+                              Tout le monde
+                            </Text>
+                            <Text style={secondary}>{period}</Text>
+                            {!!url && <Text style={secondary}>{url}</Text>}
+                          </View>
+                        )}
+                        {editor && (
+                          <Button
+                            fullWidth
+                            variant="secondary"
+                            label="Retour à l’éditeur"
+                            onPress={onClose}
+                          />
+                        )}
+                      </View>
+                    </ScrollView>
+                  </Surface>
+                </Animated.View>
+              </GestureDetector>
+            </SafeAreaView>
+          </ActionFeedbackProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
-/** Scope handoff feedback to the modal and leave the same action disabled in preview. */
-function AnnouncementLink({
-  url,
-  label,
-  onAccepted,
+/** Keep handoff feedback inside the reader and count only explicit link attempts. */
+function ReaderAction({
+  message,
+  onLink,
+  onClose,
 }: Readonly<{
-  url: string;
-  label: string;
-  onAccepted?: () => void;
+  message: AnnouncementMessageResponse;
+  onLink(): void;
+  onClose(): void;
 }>) {
-  const destination = onAccepted && safeWebsite(url);
-  const { open, pending } = useNativeHandoff(
-    destination,
-    undefined,
-    onAccepted,
+  const destination = safeWebsite(message.url?.trim());
+  const { open, pending } = useNativeHandoff(destination, undefined, onLink);
+  return destination ? (
+    <AnnouncementAction
+      message={message}
+      onPress={() => void open()}
+      loading={pending}
+    />
+  ) : (
+    <AnnouncementAction message={message} onPress={onClose} />
   );
-  if (onAccepted && !destination) {
-    return null;
-  }
+}
+
+function AnnouncementAction({
+  message,
+  onPress,
+  loading,
+}: Readonly<{
+  message: AnnouncementMessageResponse;
+  onPress?: () => void;
+  loading?: boolean;
+}>) {
+  const destination = safeWebsite(message.url?.trim());
   return (
     <Button
       fullWidth
-      label={label}
-      trailingIcon={ArrowUpRight}
-      disabled={!onAccepted}
-      loading={pending}
-      onPress={onAccepted ? open : undefined}
+      label={
+        message.actionLabel?.trim() ||
+        (destination ? "En savoir plus" : "Compris")
+      }
+      trailingIcon={destination ? ArrowUpRight : undefined}
+      disabled={!onPress}
+      loading={loading}
+      onPress={onPress}
     />
   );
 }
 
 /** All pages occupy the first image's frame, including a failed first image. */
 function Carousel({
+  scroll,
   id,
   images,
   index,
   onSelect,
 }: Readonly<{
+  scroll: ReturnType<typeof useAnnouncementSwipe>["pager"];
   id?: string;
   images: AnnouncementImageResponse[];
   index: number;
   onSelect(index: number): void;
 }>) {
   const { colors, reducedMotion } = useTheme();
-  const pager = useRef<ScrollViewInstance>(null);
+  const pager = scroll.ref;
   const movingByArrow = useRef(false);
   const { height } = useWindowDimensions();
   const [width, setWidth] = useState(0);
@@ -368,7 +417,7 @@ function Carousel({
       <View style={{ backgroundColor: colors.mediaPlaceholder }}>
         <ScrollView
           {...hiddenScrollIndicators}
-          ref={pager}
+          {...scroll}
           horizontal
           pagingEnabled
           directionalLockEnabled
@@ -458,7 +507,7 @@ const inset = tokens.spacing.lg + tokens.spacing.optical;
 
 const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: "center", padding: tokens.spacing.screen },
-  card: { padding: 0, gap: 0, maxHeight: "100%" },
+  card: { padding: 0, gap: 0, maxHeight: "100%", flexShrink: 1 },
   toolbar: {
     flexDirection: "row",
     alignItems: "center",
