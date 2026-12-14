@@ -31,4 +31,6 @@
 
 ## Notes
 
+- Story 2, scenario 5 and FR-005 cover disclosure and dismissal. General support remains on the underlying screen for all announcements.
+
 - This review covers the requirements and acceptance scenarios. It does not certify design approval, store compliance or runtime behavior.

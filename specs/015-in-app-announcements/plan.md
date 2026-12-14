@@ -37,7 +37,7 @@ Let an authorized operator prepare one shared draft, schedule several messages a
 [Constitution 9.1.3](../../.specify/memory/constitution.md). The initial review established the following constraints. The post-design review found no exception to them.
 
 - **I. Specification-led intent.** [F15](spec.md#functional-requirements) owns the publication lifecycle and viewing rules. The five-image limit applies to drafts as well as confirmed content.
-- **II. Domain integrity.** [F12](../013-administration-app-configuration/plan.md#responsibilities-and-authorization) owns grants and admission, [F05](../005-accounts-identity/plan.md) the Profile entry and session, [F14](../014-v1-v2-transition/plan.md) discovery, [F10](../012-reports-feature-suggestions/plan.md) reports, [F11](../004-advertising-privacy-legal/plan.md#mediation-and-presentation) sponsorship and interstitial frequency, and [F09](../006-pro-subscriptions/plan.md) the Pro promise. F03 keeps its existing sporting navigation boundary.
+- **II. Domain integrity.** [F12](../013-administration-app-configuration/plan.md#responsibilities-and-authorization) owns grants and admission, [F05](../005-accounts-identity/plan.md) the Profile entry and session, [F14](../014-v1-v2-transition/plan.md) discovery, [F10](../012-reports-feature-suggestions/plan.md) general support on Search and Home, [F11](../004-advertising-privacy-legal/plan.md#mediation-and-presentation) sponsorship and interstitial frequency, and [F09](../006-pro-subscriptions/plan.md) the Pro promise. F03 keeps its existing sporting navigation boundary.
 - **III. Design review.** The maintainer approved direction A, a centered card with left-aligned text, then separately approved the final reader and administration experience. The scope includes the voluntary entry, first-image framing, reading, preview, editing, schedule and history. Apply [F13 FR-034](../003-shared-quality/spec.md#functional-requirements) to shared controls, including solid white neutral buttons. Keep detailed references private. Reopen only an affected design decision if native verification requires a material change.
 - **IV. Contracts.** [Interface decisions](contracts/README.md) identify the backend provider, mobile consumers and canonical sources. Author and verify the mobile OpenAPI changes before dependent code. Generated projections stay outside Git.
 - **V. Simplicity.** The [research](research.md) and [data model](data-model.md) use the current stack, one editorial transaction and one mobile reader. No scheduler, new service, separate upload workflow or additional dependency is required.
@@ -64,8 +64,7 @@ specs/015-in-app-announcements/
 contracts/http/mobile/
 ├── openapi.yaml
 ├── announcements/
-├── access/
-└── support/
+└── access/
 apps/backend/src/
 ├── main/java/com/blockout/backend/announcements/
 ├── main/resources/db/changelog/

@@ -41,4 +41,4 @@ When starting a new publication today or moving a scheduled one to today, check 
 
 ## Shared consumers
 
-Extend the [access schema](../../../contracts/http/mobile/access/schemas.yaml) with optional `permissions.manageAnnouncements` on all account producers. Only literal true enables controls. Add `announcement` to the [support target enum](../../../contracts/http/mobile/support/schemas.yaml) and the originating screen to F10's allowed context. Deploy the provider before clients send this new request value. Preserve old account readers, existing support targets and the public access-check shape.
+Extend the [access schema](../../../contracts/http/mobile/access/schemas.yaml) with optional `permissions.manageAnnouncements` on all account producers. Only literal true enables controls. Preserve old account readers and the public access-check shape. The [F10 support contract](../../012-reports-feature-suggestions/contracts/README.md) stays unchanged.

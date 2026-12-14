@@ -29,7 +29,7 @@ description: "Implementation tasks for in-app announcements"
 
 - [x] T001 Extend `contracts/http/mobile/access/schemas.yaml` with the [optional account permission](contracts/README.md#shared-consumers). Before regeneration, verify the old reader with the additive case in `apps/mobile/src/features/access/__tests__/access-contract.test.ts`. Preserve the public access response.
 - [x] T002 Author the [operator and reader operations](contracts/README.md) in `contracts/http/mobile/announcements/paths.yaml` and `contracts/http/mobile/announcements/schemas.yaml`. Define the 409 schedule conflict in `contracts/http/mobile/announcements/problems.yaml`. Register the operations in `contracts/http/mobile/openapi.yaml`. Use separate Spring tags for publishing and operator reads, public reads and events, edits and removals, and history.
-- [x] T003 Add the [F10 announcement target](contracts/README.md#shared-consumers) in `contracts/http/mobile/support/schemas.yaml`. Lint and bundle the updated mobile contract with `npm run bundle:contracts`.
+- [x] T003 Lint and bundle the updated mobile contract with `npm run bundle:contracts`.
 
 ---
 
@@ -84,7 +84,7 @@ description: "Implementation tasks for in-app announcements"
 - [ ] T022 [P] [US2] Connect automatic visibility and native interstitial opening to the same one-time interval start in `apps/mobile/src/features/advertising/interstitial-lifecycle.ts` and `apps/mobile/src/features/advertising/advertising-provider.tsx`. Coordinate presentation with `apps/mobile/src/features/advertising/advertising-privacy.ts` in both arrival orders while leaving consent information refresh independent. Verify misses, opportunities ten and twenty, voluntary access and cold restart.
 - [ ] T023 [P] [US2] Apply the [F09 benefit](../006-pro-subscriptions/plan.md) to visible, accessible and static copy in `apps/mobile/src/features/pro/components/pro-offer.tsx`. Check the no-price and reduced-motion cases in `apps/mobile/src/features/pro/__tests__/pro-offer-navigation.test.tsx`. Keep Pro and unresolved rights out of interstitials while preserving announcement access.
 - [ ] T024 [US2] Present the shared card in `apps/mobile/src/features/announcements/components/announcement-reader.tsx` with the opening snapshot. On first native visibility mark the installation in memory and AsyncStorage, send the matching opening event once and signal F11 only for automatic display. Preserve the original content, link and ID through dismissal. Verify no count on a slide change, preview, failed presentation or return from a handoff.
-- [ ] T025 [US2] Let `apps/mobile/src/shared/native/use-native-handoff.ts` notify `apps/mobile/src/features/announcements/components/announcement-reader.tsx` of each accepted press after the existing guard and before native opening. Count it even if opening fails. Show failures inside the modal with retry and dismissal. Allow the originating screen in `apps/mobile/src/features/support/model/support-context.ts`. Capture the displayed ID before dismissing and open F10 directly for reporting, including as a guest.
+- [ ] T025 [US2] Let `apps/mobile/src/shared/native/use-native-handoff.ts` notify `apps/mobile/src/features/announcements/components/announcement-reader.tsx` of each accepted press after the existing guard and before native opening. Count it even if opening fails. Show failures inside the modal with retry and dismissal.
 - [ ] T026 [US2] Own the [single launch decision](research.md#startup-and-voluntary-reading) above account remounts in `apps/mobile/src/app/_layout.tsx` and `apps/mobile/src/features/announcements/announcement-provider.tsx`. Read the installation marker independently. Start the publication read alongside ordinary startup or, for known guests, once at initial continuation in `apps/mobile/src/features/accounts/hooks/use-guest-navigation.ts`. Check the [launch exclusions](quickstart.md#reader-and-results) at entry. Never delay navigation or open automatically later.
 - [ ] T027 [US2] Connect first focused entry and the fixed badge in `apps/mobile/src/features/following/screens/personal-screen.tsx` and `apps/mobile/src/features/discovery/screens/search-screen.tsx` for members and guests respectively. Preserve support and scroll position. Apply the [return and tap rules](research.md#presentation-and-recovery) and discard stale results [before opening](contracts/README.md#ordinary-reading). Exercise background failure without blocking the host, in-place retry on a failed tap and confirmed absence in `apps/mobile/src/features/announcements/__tests__/announcement-entry.test.tsx`.
 
@@ -132,7 +132,7 @@ description: "Implementation tasks for in-app announcements"
 
 - [ ] T036 Follow `specs/015-in-app-announcements/quickstart.md` from clean generation through repository verification. Exercise the actual generated mobile calls against the local Spring endpoints, including mixed multipart uploads, images and 204 results. Verify all four acceptance journeys. Keep generated outputs out of Git.
 - [ ] T037 Compare both journeys with the approved design on iOS and Android using the [native scope](../003-shared-quality/quickstart.md#native-ui-and-approved-design) and `specs/015-in-app-announcements/quickstart.md`. Verify a real upload and read with the authorized isolated bucket. Identify limits of the native and provider checks.
-- [ ] T038 Apply the [sponsored release checks](quickstart.md#native-and-release-checks) under [F11 FR-038](../004-advertising-privacy-legal/spec.md#entitlements-and-advertising-choices). Reconcile `apps/backend/src/main/resources/static/legals/terms.html`, disclosures and the actual paywall with the [Pro commitment](../006-pro-subscriptions/spec.md#assumptions-and-dependencies) before sponsored use.
+- [ ] T038 Apply the [sponsored release checks](quickstart.md#native-and-release-checks) under [F11 FR-038](../004-advertising-privacy-legal/spec.md#entitlements-and-advertising-choices). Check the existing general support route after dismissal for guests and members against store requirements for reporting inappropriate ads. Reconcile `apps/backend/src/main/resources/static/legals/terms.html`, disclosures and the actual paywall with the [Pro commitment](../006-pro-subscriptions/spec.md#assumptions-and-dependencies) before sponsored use.
 
 ---
 
@@ -203,7 +203,7 @@ Stack each review on its predecessor. Once that predecessor merges, target `main
 2. Persistence and operator API for preparing and publishing (T006–T012).
 3. Operator editor, preview and overview (T013–T017).
 4. Public reads, images and aggregate events (T018–T020).
-5. Mobile reading, reporting and navigation interval (T021–T027).
+5. Mobile reading and navigation interval (T021–T027).
 6. Live and scheduled changes (T028–T031).
 7. Results, history and integrated verification (T032–T037).
 

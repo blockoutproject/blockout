@@ -13,7 +13,7 @@ One permanent draft and each confirmed announcement own the same content structu
 
 Use shared wording for text alone or a common caption. For separate wording each image carries its own text. Require nonblank text in each applicable place on confirmation and correction. Titles are optional. Accept only complete HTTP or HTTPS links with a host, without contacting the destination. Omit the action without a link. Use “En savoir plus” for an omitted or blank label. Incomplete drafts can retain unfinished fields and images without wording. File admission and ownership checks always apply.
 
-The first image in the current order defines the common frame from its dimensions, even if its download fails. Fit every image proportionally inside it without cropping. Recalculate the frame after changing the first image. A failed image leaves text, sponsorship, reporting, dismissal and the optional action usable.
+The first image in the current order defines the common frame from its dimensions, even if its download fails. Fit every image proportionally inside it without cropping. Recalculate the frame after changing the first image. A failed image leaves text, sponsorship, dismissal and the optional action usable.
 
 ## Calendar
 
