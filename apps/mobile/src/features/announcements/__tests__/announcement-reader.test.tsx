@@ -93,6 +93,7 @@ it("counts actual visibility once and each accepted press, including a failed ha
   expect(screen.getByText("Ateliers")).toBeOnTheScreen();
   expect(screen.getByText("Sponsorisé par Club exemple")).toBeOnTheScreen();
   expect(screen.queryByText("Tout le monde")).toBeNull();
+  expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
   const action = screen.getByRole("button", { name: "En savoir plus" });
   await fireEvent.press(action);
   expect(screen.getByRole("alert")).toBeOnTheScreen();
@@ -176,6 +177,7 @@ it.each(["close", "backdrop", "back", "escape"])(
 );
 
 async function showForSwipe(automatic: boolean) {
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   await show(automatic);
   const modal = screen.getByTestId("announcement-modal");
   await fireEvent(modal, "show");
@@ -184,7 +186,7 @@ async function showForSwipe(automatic: boolean) {
   });
   const pan = createGestureController("announcement-swipe");
   const timing = jest.mocked(Reanimated.withTiming).mockClear();
-  return { pan, timing, modal };
+  return { pan, timing, modal, open };
 }
 
 it.each([
@@ -200,7 +202,7 @@ it.each([
     jest
       .mocked(AccessibilityInfo.isReduceMotionEnabled)
       .mockResolvedValueOnce(reducedMotion);
-    const { pan, timing } = await showForSwipe(false);
+    const { pan, timing, open } = await showForSwipe(false);
     await act(() => {
       pan.begin();
       pan.activate();
@@ -217,12 +219,13 @@ it.each([
       );
     }
     expect(screen.queryByTestId("announcement-modal")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
     expect(mockRecord.mock.calls).toEqual([[id, "voluntary-opening"]]);
   },
 );
 
 it("returns a short, reversed or cancelled drag to rest without a click", async () => {
-  const { pan, timing, modal } = await showForSwipe(true);
+  const { pan, timing, modal, open } = await showForSwipe(true);
   await act(() => {
     pan.begin();
     pan.activate();
@@ -239,6 +242,7 @@ it("returns a short, reversed or cancelled drag to rest without a click", async 
     expect(target).toMatchObject({ x: 0, y: 0, opacity: 1 });
   }
   expect(modal).toBeOnTheScreen();
+  expect(open).not.toHaveBeenCalled();
   expect(mockRecord.mock.calls).toEqual([[id, "automatic-display"]]);
 });
 

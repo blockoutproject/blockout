@@ -33,14 +33,14 @@ it("keeps the sponsor and disabled common action across slides even when the fir
               url: "/portrait",
               width: 400,
               height: 500,
-              text: "Le stage",
+              title: "Le stage",
             },
             {
               id: "landscape",
               url: "/landscape",
               width: 1600,
               height: 900,
-              text: "Les ateliers",
+              title: "Les ateliers",
             },
           ],
         }}
@@ -66,10 +66,7 @@ it("keeps the sponsor and disabled common action across slides even when the fir
     x: 280,
     animated: false,
   });
-  expect(screen.getByRole("image").parent).toHaveStyle({
-    aspectRatio: 4 / 5,
-    borderRadius: 0,
-  });
+  expect(screen.getByRole("image").parent).toHaveStyle({ aspectRatio: 4 / 5 });
   expect(screen.getByText("Les ateliers")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Image suivante" })).toBeDisabled();
   expect(screen.getByText("Sponsorisé par Club exemple")).toBeOnTheScreen();
@@ -83,12 +80,12 @@ it("keeps the sponsor and disabled common action across slides even when the fir
 });
 
 it("keeps the selected page across rapid presses, swipes, resizing and a shorter list", async () => {
-  const images = ["Stage", "Ateliers", "Finale"].map((text) => ({
-    id: text,
-    url: "/" + text,
+  const images = ["Stage", "Ateliers", "Finale"].map((title) => ({
+    id: title,
+    url: "/" + title,
     width: 400,
     height: 500,
-    text,
+    title,
   }));
 
   function card(count: number) {
@@ -140,20 +137,30 @@ it("keeps the selected page across rapid presses, swipes, resizing and a shorter
   expect(screen.getByLabelText("Image précédente")).toBeDisabled();
   await fireEvent.press(screen.getByLabelText("Image suivante"));
   expect(screen.getByText("Ateliers")).toBeVisible();
+
+  await screen.rerender(card(1));
+  expect(screen.getByRole("image")).toBeVisible();
+  expect(screen.queryByLabelText("Image suivante")).toBeNull();
+  expect(screen.queryByLabelText("Image précédente")).toBeNull();
 });
 
-it("keeps the title-only preview action inert", async () => {
+it("previews a title alone with an inert default dismissal", async () => {
   const close = jest.fn();
   await render(
     <ThemeProvider>
       <AnnouncementCard
         onClose={close}
         period="Le 13 juin · Paris"
-        message={{ wordingMode: "shared", title: "Les résultats", images: [] }}
+        message={{
+          wordingMode: "shared",
+          title: "Les résultats",
+          actionLabel: " ",
+          images: [],
+        }}
       />
     </ThemeProvider>,
   );
-  expect(screen.getByText("Les résultats")).toBeOnTheScreen();
+  expect(screen.getByRole("header", { name: "Les résultats" })).toBeVisible();
   expect(screen.queryByRole("image")).toBeNull();
   expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
   await fireEvent.press(

@@ -26,7 +26,7 @@ public class PublishAnnouncement {
   @Transactional
   public EditableAnnouncementResponse publish(UUID actor, Submission input, UUID expectedActiveId) {
     var draft = drafts.lockForWrite(actor);
-    var message = input.message().confirmed(input.images().stream().map(Selection::text).toList());
+    var message = input.message().confirmed(input.images().stream().map(Selection::title).toList());
     var ordered = images.replaceDraft(draft, input.images());
 
     // Uploads can cross midnight. Decide against the Paris day at acceptance, at SQL precision.

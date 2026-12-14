@@ -39,7 +39,7 @@ function originParams(origin: SupportOrigin) {
   }
   const type = SupportTargetTypeEnum.safeParse(origin.targetType);
   const id = z.string().uuid().safeParse(origin.targetId);
-  if (origin.targetType !== "announcement" && type.success && id.success) {
+  if (type.success && id.success) {
     params.targetType = type.data;
     params.targetId = id.data;
   }

@@ -100,16 +100,25 @@ class PublishingIntegrationTest extends PublishingScenario {
             save(
                 OPERATOR,
                 """
-        {"message":{"wordingMode":"shared","url":"https:/","images":[]},"startDate":"2026-06-15"}
+        {"message":{"wordingMode":"shared","url":"https:/","actionLabel":"  ","images":[]},
+         "startDate":"2026-06-15"}
         """))
         .andExpect(status().isOk());
     mvc.perform(get(DRAFT).with(actor(OTHER)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.draft.message.url").value("https:/"));
-    mvc.perform(save(OTHER, EMPTY)).andExpect(status().isOk());
+        .andExpect(jsonPath("$.draft.message.url").value("https:/"))
+        .andExpect(jsonPath("$.draft.message.actionLabel").doesNotExist());
+    mvc.perform(
+            save(
+                OTHER,
+                """
+        {"message":{"wordingMode":"shared","actionLabel":"Fermer","images":[]}}
+        """))
+        .andExpect(status().isOk());
     mvc.perform(get(DRAFT).with(actor(OPERATOR)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.draft.message.wordingMode").value("shared"))
+        .andExpect(jsonPath("$.draft.message.actionLabel").value("Fermer"))
         .andExpect(jsonPath("$.draft.message.url").doesNotExist())
         .andExpect(jsonPath("$.draft.startDate").doesNotExist());
     overview().andExpect(jsonPath("$.hasDraft").value(true));
@@ -118,7 +127,7 @@ class PublishingIntegrationTest extends PublishingScenario {
         .andExpect(header().string("Cache-Control", "no-store"));
     overview()
         .andExpect(jsonPath("$.hasDraft").value(false))
-        .andExpect(jsonPath("$.active.message.text").value("Live"))
+        .andExpect(jsonPath("$.active.message.title").value("Live"))
         .andExpect(jsonPath("$.scheduled[0].label").value("Next"));
   }
 
@@ -147,7 +156,7 @@ class PublishingIntegrationTest extends PublishingScenario {
                     """
         {"message":{"wordingMode":"per-image","sponsorName":"Club","url":"https://camp.invalid",
           "images":[{"retainedImageId":"%s","text":"Landscape","title":"Camp"},
-                    {"text":"New"},{"retainedImageId":"%s","text":"Portrait"}]},
+                    {"title":"New"},{"retainedImageId":"%s","title":"Portrait"}]},
           "startDate":"2026-06-10","endDate":"2026-06-12"}
         """
                         .formatted(second.getId(), first.getId())),
@@ -157,10 +166,10 @@ class PublishingIntegrationTest extends PublishingScenario {
             .andExpect(status().isCreated())
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.stage").value("active"))
-            .andExpect(jsonPath("$.message.actionLabel").value("En savoir plus"))
+            .andExpect(jsonPath("$.message.actionLabel").doesNotExist())
             .andExpect(jsonPath("$.message.images[0].width").value(5))
             .andExpect(jsonPath("$.message.images[0].id").value(second.getId().toString()))
-            .andExpect(jsonPath("$.message.images[1].text").value("New"))
+            .andExpect(jsonPath("$.message.images[1].title").value("New"))
             .andExpect(jsonPath("$.message.images[2].id").value(first.getId().toString()))
             .andExpect(jsonPath("$.message.images[0].objectKey").doesNotExist())
             .andReturn()
@@ -191,6 +200,28 @@ class PublishingIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  void schedulesAnImageByTitleAndKeepsTheCustomDismissalLabel() throws Exception {
+    var id = saveImages(image(2, 3)).getMessage().getImages().getFirst().getId();
+    String schedule =
+        """
+        {"message":{"wordingMode":"per-image","actionLabel":"Fermer",
+          "images":[{"retainedImageId":"%s","title":"%s","text":"Camp"}]},
+          "startDate":"2026-06-13","endDate":"2026-06-13"}
+        """;
+    mvc.perform(multipart(ROOT).part(metadata(schedule.formatted(id, " "))).with(actor(OTHER)))
+        .andExpect(status().isUnprocessableContent());
+    mvc.perform(
+            multipart(ROOT).part(metadata(schedule.formatted(id, "  Match  "))).with(actor(OTHER)))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.stage").value("scheduled"))
+        .andExpect(jsonPath("$.message.actionLabel").value("Fermer"))
+        .andExpect(jsonPath("$.message.url").doesNotExist());
+    overview().andExpect(jsonPath("$.scheduled[0].label").value("Match"));
+    when(clock.instant()).thenReturn(Instant.parse("2026-06-12T22:00:00Z"));
+    overview().andExpect(jsonPath("$.active.message.actionLabel").value("Fermer"));
+  }
+
+  @Test
   void distinguishesAConflictingPeriodFromAStaleOrMissingTarget() throws Exception {
     var live =
         mvc.perform(publish("Live", 10, 12))
@@ -212,7 +243,7 @@ class PublishingIntegrationTest extends PublishingScenario {
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:conflict"));
     overview()
         .andExpect(jsonPath("$.hasDraft").value(true))
-        .andExpect(jsonPath("$.active.message.text").value("Live"));
+        .andExpect(jsonPath("$.active.message.title").value("Live"));
     mvc.perform(get(draftImage).with(actor(OPERATOR)))
         .andExpect(status().isOk())
         .andExpect(content().bytes(photo));
@@ -221,7 +252,7 @@ class PublishingIntegrationTest extends PublishingScenario {
     mvc.perform(get(live).with(actor(OPERATOR))).andExpect(status().isNotFound());
     overview()
         .andExpect(jsonPath("$.hasDraft").value(false))
-        .andExpect(jsonPath("$.active.message.text").value("Replacement"))
+        .andExpect(jsonPath("$.active.message.title").value("Replacement"))
         .andExpect(jsonPath("$.scheduled[0].label").value("Future"));
   }
 
@@ -245,12 +276,12 @@ class PublishingIntegrationTest extends PublishingScenario {
     when(clock.instant()).thenReturn(Instant.parse("2026-06-12T22:00:00Z"));
     overview()
         .andExpect(jsonPath("$.today").value("2026-06-13"))
-        .andExpect(jsonPath("$.active.message.text").value("Second"));
+        .andExpect(jsonPath("$.active.message.title").value("Second"));
     when(clock.instant()).thenReturn(Instant.parse("2026-06-13T22:00:00Z"));
     overview().andExpect(jsonPath("$.active").doesNotExist());
     when(clock.instant()).thenReturn(Instant.parse("2026-06-14T22:00:00Z"));
     overview()
-        .andExpect(jsonPath("$.active.message.text").value("Last"))
+        .andExpect(jsonPath("$.active.message.title").value("Last"))
         .andExpect(jsonPath("$.scheduled").isEmpty());
   }
 
@@ -296,15 +327,15 @@ class PublishingIntegrationTest extends PublishingScenario {
     return multipart(HttpMethod.PUT, DRAFT).part(metadata(body)).with(actor(id));
   }
 
-  private static MockMultipartHttpServletRequestBuilder publish(String text, int start, int end) {
+  private static MockMultipartHttpServletRequestBuilder publish(String title, int start, int end) {
     return multipart(ROOT)
         .part(
             metadata(
                 """
-        {"message":{"wordingMode":"shared","text":"%s","images":[]},
+        {"message":{"wordingMode":"shared","title":"%s","images":[]},
          "startDate":"2026-06-%d","endDate":"2026-06-%d"}
         """
-                    .formatted(text, start, end)))
+                    .formatted(title, start, end)))
         .with(actor(OPERATOR));
   }
 
@@ -313,7 +344,7 @@ class PublishingIntegrationTest extends PublishingScenario {
         .part(
             metadata(
                 """
-        {"message":{"wordingMode":"shared","text":"Replacement","images":[]},
+        {"message":{"wordingMode":"shared","title":"Replacement","images":[]},
          "startDate":"2026-06-10","endDate":"2026-06-12","expectedActiveId":"%s"}
         """
                     .formatted(expected)))

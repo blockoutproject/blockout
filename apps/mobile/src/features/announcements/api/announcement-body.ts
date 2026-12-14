@@ -22,7 +22,7 @@ function content(values: AnnouncementValues, purpose: "draft" | "publish") {
     message: {
       wordingMode,
       sponsorName,
-      actionLabel,
+      actionLabel: actionLabel.trim() ? actionLabel : undefined,
       url: draft ? url : publicationUrl(url),
       ...((draft || shared) && { title, text }),
       images: images.map(({ id, file, title, text }) => ({
