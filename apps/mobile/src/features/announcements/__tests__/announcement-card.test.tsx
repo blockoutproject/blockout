@@ -8,12 +8,10 @@ jest.mock("../api/administration", () => ({
 }));
 
 it("keeps the sponsor and disabled common action across slides even when the first image fails", async () => {
-  const close = jest.fn();
   await render(
     <ThemeProvider>
       <AnnouncementCard
-        editor
-        onClose={close}
+        onClose={jest.fn()}
         period="Le 13 juin · Paris"
         message={{
           wordingMode: "per-image",
@@ -58,10 +56,6 @@ it("keeps the sponsor and disabled common action across slides even when the fir
   expect(screen.getByText("Tout le monde")).toBeOnTheScreen();
   expect(screen.getByText("Le 13 juin · Paris")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
-  await fireEvent.press(
-    screen.getByRole("button", { name: "Retour à l’éditeur" }),
-  );
-  expect(close).toHaveBeenCalledTimes(1);
 });
 
 it("shows a text-only live message without a carousel or an external action", async () => {

@@ -139,6 +139,18 @@ afterEach(async () => {
   mockRemove.mockReset();
 });
 
+it("returns from the preview to the same unsaved correction", async () => {
+  const user = userEvent.setup();
+  await render(<Editor id="current" />);
+  await fireEvent.changeText(screen.getByLabelText("Texte"), "Modifié");
+  await user.press(screen.getByLabelText("Aperçu"));
+  expect(screen.getByText("Modifié")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Retour à l’éditeur" }));
+  expect(screen.queryByTestId("announcement-modal")).toBeNull();
+  expect(screen.getByLabelText("Texte")).toHaveDisplayValue("Modifié");
+  expect(mockChange).not.toHaveBeenCalled();
+});
+
 it("checks scheduled overlaps first and sends only the live identity confirmed in the native dialog", async () => {
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   const user = userEvent.setup();

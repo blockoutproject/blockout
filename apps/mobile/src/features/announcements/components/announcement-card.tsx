@@ -111,7 +111,6 @@ function Media({
 interface AnnouncementCardProps {
   message: AnnouncementMessageResponse;
   period?: string;
-  editor?: boolean;
   actions?: ReactNode;
   reader?: {
     id: string;
@@ -127,7 +126,6 @@ interface AnnouncementCardProps {
 export function AnnouncementCard({
   message,
   period,
-  editor,
   actions,
   reader,
   onClose,
@@ -281,14 +279,6 @@ export function AnnouncementCard({
                     </View>
                   )}
                   {!reader && actions}
-                  {editor && (
-                    <Button
-                      fullWidth
-                      variant="secondary"
-                      label="Retour à l’éditeur"
-                      onPress={onClose}
-                    />
-                  )}
                 </View>
               </ScrollView>
             </Surface>

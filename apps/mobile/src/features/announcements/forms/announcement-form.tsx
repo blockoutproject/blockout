@@ -122,6 +122,10 @@ export function AnnouncementForm({
     setPreview(undefined);
   }
 
+  function closePreview() {
+    setPreview(undefined);
+  }
+
   function accepted(message: string) {
     if (navigation.isFocused()) {
       reset(getValues());
@@ -407,10 +411,17 @@ export function AnnouncementForm({
       )}
       {preview && (
         <AnnouncementCard
-          editor
           message={preview}
           period={period(preview.startDate, preview.endDate)}
-          onClose={() => setPreview(undefined)}
+          onClose={closePreview}
+          actions={
+            <Button
+              fullWidth
+              variant="secondary"
+              label="Retour à l’éditeur"
+              onPress={closePreview}
+            />
+          }
         />
       )}
     </Page>
