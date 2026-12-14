@@ -241,9 +241,6 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
   const enter = useEffectEvent(() => {
     reader?.enter((announcement) => present(announcement, true));
   });
-  const refresh = useEffectEvent(() => {
-    void reader?.refresh().catch(() => undefined);
-  });
   useLayoutEffect(() => {
     if (!enabled) {
       return;
@@ -263,7 +260,7 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
       request.current = null;
       setPending(false);
       if (state === "active") {
-        refresh();
+        enter();
       }
     });
     return () => {

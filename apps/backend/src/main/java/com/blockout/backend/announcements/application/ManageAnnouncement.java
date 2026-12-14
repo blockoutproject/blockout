@@ -79,7 +79,8 @@ public class ManageAnnouncement {
     if (!target.getEndsAt().isAfter(now)) {
       throw new ReadPublishing.NotFound();
     }
-    if (PublishingMapper.stage(target, now) != expected) {
+    boolean expectScheduled = expected == AnnouncementStageEnum.SCHEDULED;
+    if (target.isScheduledAt(now) != expectScheduled) {
       throw new StageConflict();
     }
   }
