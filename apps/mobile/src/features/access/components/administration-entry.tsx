@@ -1,6 +1,7 @@
 import { Link } from "expo-router";
 import {
   Funnel,
+  Megaphone,
   Play,
   Settings,
   Smartphone,
@@ -19,7 +20,8 @@ export function AdministrationEntry() {
   const { permissions, hasCommands } = useAdministrationCapabilities();
   const { colors } = useTheme();
   const canModerate = permissions?.moderateStreamLinks === true;
-  if (!hasCommands && !canModerate) {
+  const canManageAnnouncements = permissions?.manageAnnouncements === true;
+  if (!hasCommands && !canModerate && !canManageAnnouncements) {
     return null;
   }
 
@@ -68,6 +70,21 @@ export function AdministrationEntry() {
               label="Liens vidéo"
               icon={
                 <Play
+                  accessible={false}
+                  size={tokens.size.icon.md}
+                  color={colors.icon}
+                />
+              }
+              disclosure
+            />
+          </Link>
+        )}
+        {canManageAnnouncements && (
+          <Link href="/administration/announcements" asChild>
+            <EntryRow
+              label="Annonces"
+              icon={
+                <Megaphone
                   accessible={false}
                   size={tokens.size.icon.md}
                   color={colors.icon}
