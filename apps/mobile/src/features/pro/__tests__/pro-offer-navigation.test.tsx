@@ -79,9 +79,11 @@ jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("@/shared/components/selection-indicator", () => {
   const { Text } = jest.requireActual("react-native");
   return {
-    SelectionIndicator: ({ fill }: { fill: string }) => (
-      <Text>{`Selected capsule fill: ${fill}`}</Text>
-    ),
+    SelectionIndicator: ({
+      animatedFill,
+    }: {
+      animatedFill: { value: string };
+    }) => <Text>{`Selected capsule fill: ${animatedFill.value}`}</Text>,
   };
 });
 jest.mock("@/features/onboarding/initialize-v2-installation", () => ({

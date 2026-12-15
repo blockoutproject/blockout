@@ -152,7 +152,9 @@ export const lightSelection = "#F1F1F2";
 
 /** Preserve the foreground even at the strongest highlight or shade. Translucent choices stay flat. */
 function selection(fill: string) {
-  if (fill.length !== 7) {return undefined;}
+  if (fill.length !== 7) {
+    return undefined;
+  }
   if (fill === lightSelection) {
     return {
       backgroundImage:
@@ -164,7 +166,9 @@ function selection(fill: string) {
     ink === "#FFFFFF"
       ? mixHex(fill, "#FFFFFF", 0x36 / 255)
       : mixHex(fill, "#020C21", 0x1a / 255);
-  if (solidForeground(extreme) !== ink) {return undefined;}
+  if (solidForeground(extreme) !== ink) {
+    return undefined;
+  }
   return {
     backgroundImage:
       "linear-gradient(145deg, #FFFFFF36, #FFFFFF06 38%, #020C211A 75%, #FFFFFF08)",

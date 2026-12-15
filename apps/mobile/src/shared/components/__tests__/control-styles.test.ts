@@ -122,6 +122,7 @@ it.each([
     });
   },
 );
+
 it("keeps the selection flat when the reflection would change its readable foreground", () => {
   // Given
   const { selection } = appearanceColors.light.navigation;
