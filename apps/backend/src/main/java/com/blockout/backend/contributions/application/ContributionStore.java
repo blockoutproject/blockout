@@ -237,9 +237,10 @@ public interface ContributionStore {
    * @param afterId exclusive last visited match UUID, or null for the first page
    * @param limit maximum page size
    * @param filter caller-owned selection on the scalar match identity
-   * @return candidate identities in database UUID order
+   * @return publishable match identities and the continuation of the unfiltered page
    */
-  List<UUID> activeMatches(UUID afterId, int limit, ActiveMatchFilter filter);
+  ReadPublicContribution.ActiveMatches activeMatches(
+      UUID afterId, int limit, ActiveMatchFilter filter);
 
   /** Composes another owner's predicate without exposing contribution entities to the caller. */
   @FunctionalInterface

@@ -1,6 +1,7 @@
 package com.blockout.backend.contributions.application;
 
 import com.blockout.backend.contributions.domain.StreamAddress;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -26,7 +27,9 @@ public class ReadPublicContribution {
    * @return identities with an active public contribution
    */
   public Set<UUID> availableForConsultableMatches(Set<UUID> matchIds) {
-    return available(matchIds).map(Link::matchId).collect(Collectors.toUnmodifiableSet());
+    return available(store.activeLinks(matchIds))
+        .map(Link::matchId)
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   /** Reads current presence for a match whose visibility the caller has checked under lock. */
@@ -41,15 +44,24 @@ public class ReadPublicContribution {
    * @return exact contributed identity/address when publicly permitted
    */
   public Optional<Link> readForConsultableMatch(UUID matchId) {
-    return available(Set.of(matchId)).findFirst();
+    return available(store.activeLinks(Set.of(matchId))).findFirst();
   }
 
   /** Match detail and notification eligibility must agree even for previously stored links. */
-  private Stream<Link> available(Set<UUID> matchIds) {
-    return store.activeLinks(matchIds).stream()
-        .filter(link -> new StreamAddress(link.address()).isPublishable());
+  private static Stream<Link> available(List<Link> candidates) {
+    return candidates.stream().filter(link -> new StreamAddress(link.address()).isPublishable());
   }
 
   /** Active candidate, without historical addresses or attribution. */
   public record Link(UUID matchId, UUID contributionId, String address) {}
+
+  /** F07 visits only publishable candidates, even when none qualify on a full database page. */
+  public record ActiveMatches(List<UUID> matchIds, UUID nextAfter) {
+    /** Advance by the last visited row, independently of how many links passed validation. */
+    public static ActiveMatches from(List<Link> page, int limit) {
+      return new ActiveMatches(
+          available(page).map(Link::matchId).toList(),
+          page.size() == limit ? page.getLast().matchId() : null);
+    }
+  }
 }

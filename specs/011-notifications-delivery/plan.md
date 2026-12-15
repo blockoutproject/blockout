@@ -80,7 +80,7 @@ For an eligible result, read the current public F08 link under the match lock to
 
 After activating a version and advancing its revision, F08 calls `ProcessLinkAnnouncement.processAcceptedPublication` under the same locks. The write establishes link presence. At F08's processing instant, a publication can consume the live category from the reliable start until finality, or the post-result-link category after finality.
 
-Each minute, sample one cutoff for the pass. Select active F08 links in ascending match UUID pages of 100, continuing strictly after the last ID. Apply the [F03 match selection](contracts/README.md#in-process-interfaces) and exclude matches with a processed live or replay announcement before limiting each page.
+Each minute, sample one cutoff for the pass. Select active F08 links in ascending match UUID pages of 100, continuing strictly after the last visited ID. Apply the [F03 match selection](contracts/README.md#in-process-interfaces) and exclude matches with a processed live or replay announcement before limiting each page. [F08](../010-live-contributions-moderation/plan.md#interfaces-and-compatibility) returns only publishable match IDs for processing, along with the cursor of the original page. An entire page of unusable links therefore starts no match transactions and cannot hide later candidates.
 
 Process each candidate in its own transaction. Lock the season, current division when classified and match in F02 order. Recheck visibility and FR-005 at the current processing instant before confirming the link is still active. Only then select followers for a live announcement. A failed candidate can qualify on a later pass without a per-match timer or historical audience.
 

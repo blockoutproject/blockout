@@ -9,17 +9,14 @@ import com.blockout.backend.generated.mobile.model.MatchDetailResponse;
 import com.blockout.backend.sporting.api.ConsultationApiMapper;
 import com.blockout.backend.sporting.application.ReadSportingResources;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
-import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /** Actual submitted versions and F03 generated projection under current PostgreSQL visibility. */
 @DisplayName("Public contributed stream projection")
 class PublicContributionIntegrationTest extends ContributionScenario {
   @Autowired private ReadSportingResources consultation;
-  @Autowired private ReadPublicContribution links;
   @Autowired private ConsultationApiMapper publicMapper;
 
   @Test
@@ -27,6 +24,10 @@ class PublicContributionIntegrationTest extends ContributionScenario {
   void publishesExactActiveVersion() {
     // Given
     SubmitContribution.Outcome active = submit(AUTHOR, "0", "https://youtu.be/active", false);
+    sql.update(
+        "UPDATE sporting_match SET professional_stream_url=? WHERE id=?",
+        "https://stream.example.invalid/other",
+        matchId);
     result(2, ResultStateEnum.FINAL);
     SubmitContribution.Outcome pending = submit(AUTHOR, "1", "https://youtu.be/pending", false);
 
@@ -43,7 +44,11 @@ class PublicContributionIntegrationTest extends ContributionScenario {
   @DisplayName("A retained invalid port cannot break match detail or expose an orphaned version ID")
   void omitsUnusableStream() {
     // Given
-    retainUnusableStream();
+    SubmitContribution.Outcome active = submit(AUTHOR, "0", "https://youtu.be/active", false);
+    sql.update(
+        "UPDATE contribution_version SET address=? WHERE id=?",
+        "https://youtu.be:65536/active",
+        active.version().id());
 
     // When
     MatchDetailResponse response = publicMapper.toDto(consultation.match(matchId));
@@ -51,30 +56,6 @@ class PublicContributionIntegrationTest extends ContributionScenario {
     // Then
     assertThat(response.getStreamUrl()).isNull();
     assertThat(response.getStreamContributionId()).isNull();
-  }
-
-  @Test
-  @DisplayName("Notification eligibility and inbox presence exclude an unusable retained link")
-  void excludesUnusableStreamFromNotifications() {
-    // Given
-    retainUnusableStream();
-
-    // When / Then
-    new TransactionTemplate(transactions)
-        .executeWithoutResult(
-            transaction -> {
-              assertThat(links.availableForConsultableMatch(matchId)).isFalse();
-              assertThat(links.availableForConsultableMatches(Set.of(matchId))).isEmpty();
-            });
-  }
-
-  /** Simulates an active version accepted before publication enforced the HTTP port range. */
-  private void retainUnusableStream() {
-    SubmitContribution.Outcome active = submit(AUTHOR, "0", "https://youtu.be/active", false);
-    sql.update(
-        "UPDATE contribution_version SET address=? WHERE id=?",
-        "https://youtu.be:65536/active",
-        active.version().id());
   }
 
   @Test

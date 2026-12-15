@@ -1,6 +1,7 @@
 package com.blockout.backend.contributions.infrastructure;
 
 import com.blockout.backend.contributions.application.ContributionStore;
+import com.blockout.backend.contributions.application.ReadPublicContribution.ActiveMatches;
 import com.blockout.backend.contributions.application.ReadPublicContribution.Link;
 import com.blockout.backend.contributions.domain.ContributionQuota;
 import com.blockout.backend.contributions.domain.ContributionState;
@@ -285,9 +286,9 @@ public class JpaContributionStore implements ContributionStore {
 
   /** {@inheritDoc} */
   @Override
-  public List<UUID> activeMatches(UUID afterId, int limit, ActiveMatchFilter filter) {
+  public ActiveMatches activeMatches(UUID afterId, int limit, ActiveMatchFilter filter) {
     CriteriaBuilder builder = entities.getCriteriaBuilder();
-    CriteriaQuery<UUID> query = builder.createQuery(UUID.class);
+    CriteriaQuery<Link> query = builder.createQuery(Link.class);
     Root<ContributionVersionEntity> version = query.from(ContributionVersionEntity.class);
     Path<UUID> matchId = version.get("matchId");
     Predicate active = builder.equal(version.get("state"), State.ACTIVE);
@@ -295,9 +296,10 @@ public class JpaContributionStore implements ContributionStore {
       active = builder.and(active, builder.greaterThan(matchId, afterId));
     }
     query
-        .select(matchId)
+        .select(builder.construct(Link.class, matchId, version.get("id"), version.get("address")))
         .where(active, filter.select(query, builder, matchId))
         .orderBy(builder.asc(matchId));
-    return entities.createQuery(query).setMaxResults(limit).getResultList();
+    return ActiveMatches.from(
+        entities.createQuery(query).setMaxResults(limit).getResultList(), limit);
   }
 }
