@@ -1,28 +1,11 @@
 import { StyleSheet } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
-import type { Theme } from "@/shared/theme/theme-provider";
-import { divisionBorderColor } from "../presentation";
 
-/** Fade the heading once. Virtualized continuations start and end on the same wash. */
-export function calendarPoolSurface(
-  colors: Theme["colors"],
-  divisionColor: string | undefined,
-  first: boolean,
-) {
-  const tint =
-    divisionColor && `${divisionColor}${colors.calendarPoolSurfaceAlpha}`;
-  const start =
-    first && divisionColor
-      ? `${divisionColor}${colors.calendarPoolHeaderAlpha}`
-      : tint;
-  return {
-    backgroundColor: colors.surface,
-    backgroundImage: divisionColor
-      ? `linear-gradient(${start}, ${tint} 60%)`
-      : undefined,
-    borderColor: divisionBorderColor(colors, divisionColor),
-    boxShadow: colors.cardShadow,
-  };
+/** Keep the unframed time column aligned with the team inset as text grows. */
+export function calendarTimeWidth(fontScale: number) {
+  return (
+    tokens.sporting.calendarMatch.timeWidth * fontScale + tokens.border.thin
+  );
 }
 
 /** Layout shared by the virtualized calendar and its initial placeholders. */
@@ -43,7 +26,7 @@ export const calendarStyles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.layout.surface.gap,
     paddingHorizontal: tokens.layout.surface.inset,
-    paddingTop: tokens.layout.surface.inset,
+    paddingTop: tokens.spacing.md,
   },
   poolCopy: { flex: 1, minWidth: 0, gap: tokens.spacing.xs },
   matchInset: {
@@ -51,15 +34,19 @@ export const calendarStyles = StyleSheet.create({
     // Adjacent virtual rows contribute half of the same list gap.
     paddingVertical: tokens.layout.list.gap / 2,
   },
-  firstMatch: { paddingTop: tokens.layout.surface.inset },
-  lastMatch: { paddingBottom: tokens.layout.surface.inset },
+  firstMatch: { paddingTop: tokens.spacing.md },
+  lastMatch: { paddingBottom: tokens.spacing.md },
   matchCard: {
-    borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.control,
     overflow: "hidden",
   },
   matchContent: { flexDirection: "row", alignItems: "stretch" },
-  matchTeams: { flex: 1, minWidth: 0 },
+  matchTeams: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: tokens.border.thin,
+    paddingLeft: tokens.border.thin,
+  },
   matchTeam: {
     flexDirection: "row",
     alignItems: "center",

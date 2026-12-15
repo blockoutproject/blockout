@@ -32,7 +32,7 @@ import { Button } from "@/shared/components/button";
 import { EmptyState } from "@/shared/components/state-card";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { CalendarLoading } from "./calendar-loading";
-import { calendarPoolSurface, calendarStyles } from "./calendar-styles";
+import { calendarStyles } from "./calendar-styles";
 import { useCalendarLayout } from "../hooks/use-calendar-layout";
 import { ScreenState } from "@/shared/components/screen-state";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
@@ -448,7 +448,7 @@ function CalendarGroupPart({
   PropsWithChildren<{
     divisionColor?: string;
     first?: boolean;
-    last?: boolean;
+    last: boolean;
   }>
 >) {
   const { colors } = useTheme();
@@ -465,7 +465,7 @@ function CalendarGroupPart({
           styles.groupPart,
           first ? styles.groupStart : styles.groupContinueAbove,
           last ? styles.groupEnd : styles.groupContinueBelow,
-          calendarPoolSurface(colors, divisionColor, first),
+          colors.card.pool(divisionColor, first, last),
         ]}
       >
         {children}
@@ -588,17 +588,16 @@ const styles = StyleSheet.create({
   },
   groupClipEnd: { paddingBottom: tokens.layout.list.gap },
   groupPart: {
-    borderLeftWidth: tokens.border.thin,
-    borderRightWidth: tokens.border.thin,
+    paddingHorizontal: tokens.border.thin,
     overflow: "hidden",
   },
   groupStart: {
-    borderTopWidth: tokens.border.thin,
+    paddingTop: tokens.border.thin,
     borderTopLeftRadius: tokens.radius.panel,
     borderTopRightRadius: tokens.radius.panel,
   },
   groupEnd: {
-    borderBottomWidth: tokens.border.thin,
+    paddingBottom: tokens.border.thin,
     borderBottomLeftRadius: tokens.radius.panel,
     borderBottomRightRadius: tokens.radius.panel,
   },

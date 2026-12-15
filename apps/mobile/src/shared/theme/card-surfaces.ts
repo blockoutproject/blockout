@@ -1,4 +1,4 @@
-import { neutralSurface } from "./finishes";
+import { neutralSurface, raisedDark } from "./finishes";
 import { mixHex } from "./solid-foreground";
 
 /** Keep the artwork halo independent from the tint on the card behind it. */
@@ -15,7 +15,19 @@ export function cardSurfaces(dark: boolean) {
     ? { top: "21", body: "10" }
     : { top: "1E", body: "10" };
 
-  function identity(tone = fallback, borderColor?: string) {
+  const poolTint = dark ? { top: "3D", body: "21" } : { top: "2F", body: "1D" };
+
+  const raised = {
+    backgroundColor: neutral,
+    boxShadow: dark ? "0px 4px 10px #03030655" : "0px 3px 9px #1725441A",
+  };
+
+  function panel(
+    tone: string,
+    tint: typeof identityTint,
+    axis: number,
+    borderColor?: string,
+  ) {
     const edge =
       borderColor ??
       (dark
@@ -27,19 +39,42 @@ export function cardSurfaces(dark: boolean) {
     return {
       backgroundColor: dark ? "#202128" : neutralSurface.light,
       backgroundImage: [
-        `linear-gradient(137deg, ${reflection})`,
-        `linear-gradient(180deg, ${tone}${identityTint.top}, ${tone}${identityTint.body} 59%)`,
-        `linear-gradient(137deg, ${base})`,
+        `linear-gradient(${axis}deg, ${reflection})`,
+        `linear-gradient(180deg, ${tone}${tint.top}, ${tone}${tint.body} 59%)`,
+        `linear-gradient(${axis}deg, ${base})`,
       ].join(", "),
       boxShadow: `inset 0px 0px 0px 0.63px ${edge}, ${cast}`,
     };
   }
 
   return {
-    identity,
-    raised: {
-      backgroundColor: neutral,
-      boxShadow: dark ? "0px 4px 10px #03030655" : "0px 3px 9px #1725441A",
+    identity(tone = fallback, borderColor?: string) {
+      return panel(tone, identityTint, 137, borderColor);
     },
+    // Multiple virtual cells share a horizontal reflection. Only the first has a tinted heading.
+    pool(tone: string | undefined, first: boolean, last: boolean) {
+      if (!tone) {
+        return raised;
+      }
+      const tint = first
+        ? poolTint
+        : { top: poolTint.body, body: poolTint.body };
+      return panel(tone, tint, first && last ? 137 : 90);
+    },
+    heading(tone?: string) {
+      if (!tone) {
+        return undefined;
+      }
+      return {
+        backgroundImage: `linear-gradient(122deg, ${tone}2D, ${tone}15)`,
+      };
+    },
+    match: {
+      backgroundColor: dark ? raisedDark : neutral,
+      backgroundImage: dark
+        ? undefined
+        : "linear-gradient(149deg, #FFFFFF 37%, #FCFDFF)",
+    },
+    raised,
   };
 }

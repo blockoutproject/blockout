@@ -39,7 +39,7 @@ export function MatchInformation({
     .filter(Boolean)
     .join(" - ");
   return (
-    <MatchSurface division={division} raised revealBlock="information">
+    <MatchSurface raised revealBlock="information">
       <View style={styles.heading}>
         <Text
           accessibilityRole="header"

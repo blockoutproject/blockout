@@ -93,7 +93,6 @@ export function MatchSummary({
   );
   return (
     <MatchSurface
-      division={division}
       raised={!contextual}
       revealBlock={contextual ? undefined : "summary"}
     >
@@ -108,7 +107,10 @@ export function MatchSummary({
           kind="pool"
           id={match.pool.pool.id}
           label={match.pool.pool.name}
-          style={sportingCardStyle(colors, styles.pool)}
+          style={sportingCardStyle(colors, [
+            styles.pool,
+            colors.card.heading(division?.color),
+          ])}
         >
           {poolContent}
           <ChevronRight
@@ -339,7 +341,6 @@ const styles = StyleSheet.create({
   score: { ...tokens.typography.heading, textAlign: "center" },
   separator: {
     height: tokens.border.thin,
-    opacity: tokens.sporting.separatorOpacity,
   },
   note: { ...tokens.typography.metadata, padding: tokens.spacing.md },
 });

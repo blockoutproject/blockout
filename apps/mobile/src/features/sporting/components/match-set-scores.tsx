@@ -23,11 +23,7 @@ export function MatchSetScores({ match, sets }: Readonly<MatchSetScoresProps>) {
     return null;
   }
   return (
-    <MatchSurface
-      division={match.pool.classification.division}
-      raised
-      revealBlock="scores"
-    >
+    <MatchSurface raised revealBlock="scores">
       <View style={matchPanelContent}>
         <Text
           accessibilityRole="header"

@@ -6,7 +6,7 @@ import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { useCalendarLayout } from "../hooks/use-calendar-layout";
-import { calendarStyles } from "./calendar-styles";
+import { calendarStyles, calendarTimeWidth } from "./calendar-styles";
 
 /** Two initial dated groups use the owning calendar's measured native geometry. */
 export interface CalendarLoadingProps {
@@ -93,7 +93,7 @@ function PoolGroupSkeleton({
       style={[
         styles.poolGroup,
         stacked ? styles.fullWidth : styles.fillColumn,
-        { backgroundColor: colors.surface, borderColor: colors.border },
+        colors.card.raised,
       ]}
     >
       <View style={calendarStyles.poolHeading}>
@@ -114,12 +114,7 @@ function PoolGroupSkeleton({
           calendarStyles.lastMatch,
         ]}
       >
-        <View
-          style={[
-            calendarStyles.matchCard,
-            { backgroundColor: colors.raised, borderColor: colors.border },
-          ]}
-        >
+        <View style={[calendarStyles.matchCard, colors.card.match]}>
           <View style={calendarStyles.matchContent}>
             <View style={calendarStyles.matchTeams}>
               <TeamSkeleton scoreHeight={scoreHeight} />
@@ -131,7 +126,7 @@ function PoolGroupSkeleton({
                   calendarStyles.matchTime,
                   styles.time,
                   {
-                    width: tokens.sporting.calendarMatch.timeWidth * fontScale,
+                    width: calendarTimeWidth(fontScale),
                   },
                 ]}
               >
@@ -192,7 +187,7 @@ const styles = StyleSheet.create({
   stackedGroup: { flexDirection: "column" },
   poolGroup: {
     minWidth: 0,
-    borderWidth: tokens.border.thin,
+    padding: tokens.border.thin,
     borderRadius: tokens.radius.panel,
     overflow: "hidden",
   },

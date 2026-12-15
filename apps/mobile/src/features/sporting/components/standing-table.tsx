@@ -219,8 +219,7 @@ function StandingRow({
         {
           minHeight:
             podium && medal ? card[`${medal}MinHeight`] : card.rowMinHeight,
-          backgroundColor: colors.surface,
-          boxShadow: colors.cardShadow,
+          ...colors.card.raised,
           borderColor: podium ? rankFill : colors.border,
         },
       ];

@@ -38,7 +38,7 @@ export function ModerationMatchContext({
     : undefined;
   const scheduleSeparator = match.schedule?.instant ? " à " : "\n";
   return (
-    <MatchSurface division={division}>
+    <MatchSurface>
       <View
         style={[
           matchContextLayout.ribbon,

@@ -1,9 +1,5 @@
 import { genderLabel, formatLabel } from "../classification-presentation";
-import {
-  divisionBorderColor,
-  divisionTextColor,
-  sportingCardStyle,
-} from "../presentation";
+import { divisionTextColor, sportingCardStyle } from "../presentation";
 import { SportingDivisionAtmosphere, SportingLogo } from "./sporting-identity";
 import { SportingMedia } from "./sporting-media";
 import type { ReactNode } from "react";
@@ -73,14 +69,10 @@ export function SportingEntityCard({
   ]
     .filter(Boolean)
     .join(", ");
-  const outline = divisionBorderColor(
-    colors,
-    clubTeam ? undefined : division?.color,
-  );
   const style = [
     styles.card,
     clubTeam && styles.clubTeam,
-    { backgroundColor: colors.surface, boxShadow: colors.cardShadow },
+    colors.card.identity(clubTeam ? undefined : division?.color),
   ];
   const badges = metadata.length > 0 && (
     <View style={clubTeam ? styles.clubBadges : styles.metadata}>
@@ -184,13 +176,6 @@ export function SportingEntityCard({
         )}
       </>
     );
-    const border = (
-      <View
-        pointerEvents="none"
-        accessible={false}
-        style={[StyleSheet.absoluteFill, styles.edge, { borderColor: outline }]}
-      />
-    );
     return onOpen ? (
       <Pressable
         accessible
@@ -201,13 +186,11 @@ export function SportingEntityCard({
       >
         {atmosphere}
         {content}
-        {border}
       </Pressable>
     ) : (
       <View accessible accessibilityLabel={label} style={style}>
         {atmosphere}
         {content}
-        {border}
       </View>
     );
   }
@@ -262,7 +245,7 @@ export function SportingEntityCardLoading({
   );
 }
 
-/** Uses that card's ready media, badges and overlay border without painting division color or logos. */
+/** Reserve the media and badge slots on a neutral card until the identity is known. */
 function EntityCardSkeleton({
   clubTeam,
   kind,
@@ -277,11 +260,7 @@ function EntityCardSkeleton({
     kind === "club" ? [80] : kind ? [92, 72, 46, 60] : [96, 76, 52];
   return (
     <View
-      style={[
-        styles.card,
-        clubTeam && styles.clubTeam,
-        { backgroundColor: colors.surface },
-      ]}
+      style={[styles.card, clubTeam && styles.clubTeam, colors.card.identity()]}
     >
       {clubTeam ? (
         <>
@@ -329,13 +308,6 @@ function EntityCardSkeleton({
           </View>
         </>
       )}
-      <View
-        style={[
-          StyleSheet.absoluteFill,
-          styles.edge,
-          { borderColor: colors.border },
-        ]}
-      />
     </View>
   );
 }
@@ -369,11 +341,6 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.xs,
   },
   clubBadge: { borderRadius: tokens.radius.full },
-  // The inside stroke overlays the content without changing the header or classification geometry.
-  edge: {
-    borderWidth: tokens.border.thin,
-    borderRadius: tokens.radius.panel,
-  },
   identity: {
     flexDirection: "row",
     alignItems: "center",

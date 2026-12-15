@@ -111,8 +111,7 @@ function StandingCardSkeleton({
         {
           minHeight: podiumHeight ?? podium.rowMinHeight,
           borderColor: colors.border,
-          backgroundColor: colors.surface,
-          boxShadow: colors.cardShadow,
+          ...colors.card.raised,
         },
       ]}
     >
