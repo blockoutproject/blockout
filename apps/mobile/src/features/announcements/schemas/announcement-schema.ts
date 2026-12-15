@@ -1,0 +1,87 @@
+import { z } from "zod";
+import type { AnnouncementOverviewResponse } from "../../../../.generated/schemas/index.zod";
+import { safeWebsite } from "@/shared/native/safe-website";
+import type { AnnouncementValues } from "../forms/announcement-values";
+import {
+  announcementLabel,
+  publicationPeriod,
+  isoDate,
+  publicationDays,
+} from "../calendar";
+
+export const announcementDay = z.iso.date();
+
+/** Only a publication requires a title, a valid optional link and a free period. */
+export function announcementSchema(
+  overview: AnnouncementOverviewResponse,
+  publish: boolean,
+) {
+  return z.custom<AnnouncementValues>().superRefine((values, ctx) => {
+    function error(name: keyof AnnouncementValues, message: string) {
+      ctx.addIssue({ code: "custom", path: [name], message });
+    }
+
+    if (publish) {
+      if (values.wordingMode === "per-image") {
+        values.images.forEach((image, index) => {
+          if (!image.title?.trim()) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["images", index, "title"],
+              message: "Ajoutez le titre de cette image.",
+            });
+          }
+        });
+      } else if (!values.title.trim()) {
+        error("title", "Ajoutez le titre de l’annonce.");
+      }
+      const url = values.url.trim();
+      if (
+        url &&
+        (!/^https?:\/\/[^/]/i.test(url) || /\s/.test(url) || !safeWebsite(url))
+      ) {
+        error(
+          "url",
+          "Indiquez une adresse complète commençant par https:// ou http://.",
+        );
+      }
+    }
+
+    const start = isoDate(values.startDate);
+    const end = isoDate(values.endDate);
+    if ((publish || start) && !announcementDay.safeParse(start).success) {
+      error("startDate", "Indiquez une date de début valide.");
+    }
+    if ((publish || end) && !announcementDay.safeParse(end).success) {
+      error("endDate", "Indiquez une date de fin valide.");
+    }
+    if (!publish || ctx.issues.length) {
+      return;
+    }
+    if (start < overview.today) {
+      error("startDate", "Le début doit être aujourd’hui ou plus tard.");
+    } else if (end < start) {
+      error("endDate", "La fin ne peut pas précéder le début.");
+    } else {
+      const future = overview.scheduled.find((item) => {
+        const dates = publicationDays(item);
+        return start <= dates.endDate && end >= dates.startDate;
+      });
+      const { active } = overview;
+      const conflict =
+        future ??
+        (active &&
+        start !== overview.today &&
+        start <= publicationDays(active).endDate
+          ? { ...active, label: announcementLabel(active.message) }
+          : undefined);
+      if (conflict) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["root", "schedule"],
+          message: `Ces dates chevauchent « ${conflict.label} ». ${publicationPeriod(conflict)}`,
+        });
+      }
+    }
+  });
+}
