@@ -90,7 +90,10 @@ class AnnouncementImagesIntegrationTest {
         .isInstanceOf(DataAccessResourceFailureException.class);
     assertThat(sql.queryForList("select id from announcement_image", UUID.class))
         .containsExactly(original.getId());
-    assertThat(objects.read(original.getObjectKey())).isEqualTo(png);
+    var uploaded = first.getFirst().upload();
+    var restored = images.read(original);
+    assertThat(restored).isEqualTo(uploaded).hasSameHashCodeAs(uploaded);
+    assertThat(restored.bytes()).isEqualTo(png);
     tx.executeWithoutResult(status -> images.replaceDraft(drafts.currentForUpdate(), List.of()));
     assertThatThrownBy(() -> objects.read(original.getObjectKey()))
         .isInstanceOf(DataAccessResourceFailureException.class);
