@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.SportingObservation;
-import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.GeocodingOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
@@ -76,9 +75,7 @@ class SportingObservationClientIntegrationTest {
         });
     server.start();
     transport = IngestionTestClient.connect("http://127.0.0.1:" + server.getAddress().getPort());
-    client =
-        new SportingObservationClient(
-            new SportingApi(transport.api()), new SportingObservationMapperImpl());
+    client = transport.sportingBackend();
   }
 
   /**

@@ -12,16 +12,9 @@ import static org.mockito.Mockito.when;
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
 import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
 import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
-import com.blockout.collector.generated.ingestion.api.CollectionApi;
-import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
-import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
@@ -37,8 +30,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
-import java.sql.Connection;
-import java.sql.DriverManager;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -70,7 +61,6 @@ import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.http.client.ClientHttpResponse;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.scheduling.TaskScheduler;
 
 /**
@@ -124,13 +114,7 @@ class CollectorUncertaintyIntegrationTest {
   /** Resets only the explicitly selected disposable database and installs a local fault peer. */
   @BeforeEach
   void connectThroughPeer() throws Exception {
-    try (Connection connection =
-        DriverManager.getConnection(
-            System.getProperty("qualification.database-url"),
-            System.getProperty("qualification.migration-user"),
-            System.getProperty("qualification.migration-password"))) {
-      ScriptUtils.executeSqlScript(connection, new ClassPathResource("collector-sporting.sql"));
-    }
+    runtime.resetSportingDatabase();
     forwarding = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     workers = Executors.newFixedThreadPool(2);
     peer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -159,11 +143,7 @@ class CollectorUncertaintyIntegrationTest {
               return response;
             });
     transport.api().setBasePath("http://127.0.0.1:" + peer.getAddress().getPort());
-    backend =
-        new CollectionBackendClient(
-            new CollectorOperationsApi(transport.api()),
-            new CollectionApi(transport.api()),
-            new CollectionBackendMapperImpl());
+    backend = transport.collectionBackend();
     lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
   }
@@ -788,7 +768,8 @@ class CollectorUncertaintyIntegrationTest {
 
   private void seedScheduledMatch() {
     CollectorLifecycle.AdmittedCycle planned = lifecycle.admit(CONTROL, null, 0, null);
-    sporting()
+    transport
+        .sportingBackend()
         .calendar(
             POOL,
             new SportingObservation.Context(
@@ -816,18 +797,13 @@ class CollectorUncertaintyIntegrationTest {
     return new SportingObservation.Calendar(true, List.of(match), List.of(), List.of());
   }
 
-  private SportingObservationClient sporting() {
-    return new SportingObservationClient(
-        new SportingApi(transport.api()), new SportingObservationMapperImpl());
-  }
-
   private CollectPassage passage(FfvbAcquisition reader) {
     DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
     when(discovery.catalog(any(), anyBoolean(), any(), any()))
         .thenThrow(new FfvbAcquisitionException("Synthetic unavailable discovery"));
     return new CollectPassage(
         backend,
-        sporting(),
+        transport.sportingBackend(),
         reader,
         mock(LnvAcquisition.class),
         mock(ClubSheets.class),
