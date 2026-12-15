@@ -4,6 +4,7 @@ import {
   actionFinish,
   lightSelection,
   navigationFinish,
+  neutralSurface,
   raisedDark,
 } from "./finishes";
 
@@ -112,7 +113,7 @@ export const appearanceColors = {
     canvasTintStart: 0.01,
     canvasHighlightEnd: 0.075,
     canvasTintEnd: 0.08,
-    surface: "#19191A",
+    surface: neutralSurface.dark,
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
     mediaPlaceholder: "#2B2B2D",
