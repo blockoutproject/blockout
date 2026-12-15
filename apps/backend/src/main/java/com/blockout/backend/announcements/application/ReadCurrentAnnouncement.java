@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriTemplate;
 
@@ -49,6 +50,7 @@ public class ReadCurrentAnnouncement {
     return new VisibleAnnouncementResponse(row.getId(), toDate(row.getEndsAt()), message);
   }
 
+  @Transactional(propagation = Propagation.NEVER)
   public Optional<AnnouncementImages.Image> image(UUID id, UUID imageId) {
     return images.active(id, imageId, clock.instant()).map(files::read);
   }

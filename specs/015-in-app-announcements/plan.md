@@ -18,7 +18,7 @@ Let an authorized operator prepare one shared draft, schedule several messages a
 
 **Primary Dependencies**: Spring MVC, Spring Data JPA, Liquibase, the existing S3 adapter, Expo Router, TanStack Query, React Hook Form, Zod, Expo ImagePicker, ImageManipulator and Image. Use the existing OpenAPI 3.0.4, Redocly, OpenAPI Generator and Orval pipeline.
 
-**Storage**: PostgreSQL for publication periods, ordered content, image references and totals. Private S3 for image bytes. AsyncStorage for the last publicly displayed publication ID on this installation.
+**Storage**: PostgreSQL for publication periods, ordered content, image references and totals. Transfer image bytes through private S3 outside the editorial transaction. Apply the [file ownership rules](data-model.md#consistency-and-files) under the draft lock. AsyncStorage for the last publicly displayed publication ID on this installation.
 
 **Testing**: JUnit, Spring MVC, Testcontainers PostgreSQL and the existing S3 test double. Jest Expo and React Native Testing Library for mobile. Verify native and provider behavior at their actual boundaries using the [quickstart](quickstart.md).
 

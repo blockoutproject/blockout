@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Calendar lookups use half-open periods, including the start and excluding the end. */
 public interface AnnouncementRepository extends Repository<AnnouncementEntity, UUID> {
@@ -18,6 +19,9 @@ public interface AnnouncementRepository extends Repository<AnnouncementEntity, U
   void delete(AnnouncementEntity publication);
 
   Optional<AnnouncementEntity> findById(UUID id);
+
+  @Transactional(readOnly = true)
+  boolean existsByIdAndEndsAtAfter(UUID id, Instant now);
 
   Optional<AnnouncementEntity> findByIdAndEndsAtAfter(UUID id, Instant now);
 

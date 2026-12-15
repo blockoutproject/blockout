@@ -3,6 +3,7 @@ package com.blockout.backend.access.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.blockout.backend.access.domain.Permission;
+import com.blockout.backend.accounts.application.AccountAccess;
 import com.blockout.backend.accounts.application.EraseAccount;
 import com.blockout.backend.accounts.application.EstablishAccount;
 import com.blockout.backend.accounts.application.PrincipalReader;
@@ -56,6 +58,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -87,6 +91,7 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
   @Autowired private EraseAccount erasure;
   @Autowired private EstablishAccount establishment;
   @MockitoBean private PrincipalReader principal;
+  @MockitoSpyBean private AccountAccess accounts;
 
   /**
    * Restores only this suite's disposable settings and draft for independently authorized commands.
@@ -330,7 +335,6 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
     // Given
     grant(OTHER, action);
     Map<String, Object> before = protectedState();
-    CompletableFuture<Integer> pid = new CompletableFuture<>();
     TransactionTemplate tx = new TransactionTemplate(transactions);
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
       // When
@@ -339,16 +343,9 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
               status -> {
                 sql.queryForObject(
                     "SELECT id FROM account WHERE id=? FOR UPDATE", UUID.class, OTHER);
-                Future<?> future =
-                    worker.submit(
-                        () ->
-                            tx.executeWithoutResult(
-                                inner -> {
-                                  pid.complete(
-                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                                  command(action, OTHER);
-                                }));
-                PostgresTestDatabase.awaitBlocked(sql, pid);
+                int blocker = sql.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                Future<?> future = worker.submit(() -> command(action, OTHER));
+                PostgresTestDatabase.awaitContender(sql, blocker);
                 sql.update(
                     "DELETE FROM account_permission WHERE account_id=? AND permission=?",
                     OTHER,
@@ -376,33 +373,38 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
   void commandPrecedesWithdrawal(Permission action) throws Exception {
     // Given
     grant(OTHER, action);
-    CompletableFuture<Integer> pid = new CompletableFuture<>();
+    CompletableFuture<Void> locked = new CompletableFuture<>();
     TransactionTemplate tx = new TransactionTemplate(transactions);
+    // Pause at the real lock so the command still owns its transaction through commit.
+    doAnswer(
+            invocation -> {
+              Object result = invocation.callRealMethod();
+              int blocker = sql.queryForObject("SELECT pg_backend_pid()", Integer.class);
+              locked.complete(null);
+              PostgresTestDatabase.awaitContender(sql, blocker);
+              return result;
+            })
+        .when(AopTestUtils.<AccountAccess>getUltimateTargetObject(accounts))
+        .lock(OTHER);
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
-      // When
       Future<?> waiting =
-          tx.execute(
-              status -> {
-                command(action, OTHER);
-                Future<?> future =
-                    worker.submit(
-                        () ->
-                            tx.executeWithoutResult(
-                                inner -> {
-                                  pid.complete(
-                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                                  sql.queryForObject(
-                                      "SELECT id FROM account WHERE id=? FOR UPDATE",
-                                      UUID.class,
-                                      OTHER);
-                                  sql.update(
-                                      "DELETE FROM account_permission WHERE account_id=? AND permission=?",
-                                      OTHER,
-                                      action.getValue());
-                                }));
-                PostgresTestDatabase.awaitBlocked(sql, pid);
-                return future;
+          worker.submit(
+              () -> {
+                locked.get(10, TimeUnit.SECONDS);
+                tx.executeWithoutResult(
+                    status -> {
+                      sql.queryForObject(
+                          "SELECT id FROM account WHERE id=? FOR UPDATE", UUID.class, OTHER);
+                      sql.update(
+                          "DELETE FROM account_permission WHERE account_id=? AND permission=?",
+                          OTHER,
+                          action.getValue());
+                    });
+                return null;
               });
+
+      // When
+      command(action, OTHER);
       waiting.get(15, TimeUnit.SECONDS);
 
       // Then
