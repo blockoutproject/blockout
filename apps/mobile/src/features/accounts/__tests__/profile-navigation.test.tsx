@@ -961,13 +961,9 @@ it("treats a failed authentication restoration as a whole-page recovery rather t
   expect(mockAuth0.clearCredentials).not.toHaveBeenCalled();
 });
 
-it.each([
-  ["/profile", "expired native session"],
-  ["/profile/edit", "expired native session"],
-  ["/profile/erase", "expired native session"],
-] as const)(
-  "%s names sign-in navigation explicitly after a %s",
-  async (initialUrl, reason) => {
+it.each(["/profile", "/profile/edit", "/profile/erase"] as const)(
+  "%s names sign-in navigation explicitly after the native session expires",
+  async (initialUrl) => {
     // Given: account reads and session state remain real; only HTTP/native I/O fails.
     mockAuth0.getCredentials.mockRejectedValue({
       code: "invalid_grant",

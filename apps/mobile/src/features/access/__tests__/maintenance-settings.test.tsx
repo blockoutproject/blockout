@@ -21,6 +21,7 @@ import {
   userEvent,
   waitFor,
   fireEvent,
+  within,
 } from "@testing-library/react-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
@@ -389,7 +390,7 @@ it("separates content preparation from explicit activation", async () => {
     "Mon brouillon",
   );
   const response = Promise.withResolvers<Response>();
-  mockFetch.mockImplementation((url, options) =>
+  mockFetch.mockImplementation((_url, options) =>
     options?.method === "PATCH"
       ? response.promise
       : Promise.resolve(json(stored)),
@@ -425,6 +426,10 @@ it("separates content preparation from explicit activation", async () => {
     }),
   ).toBeDisabled();
   const writes = mockFetch.mock.calls.filter(([, o]) => o?.method === "PATCH");
+  expect(writes).toHaveLength(1);
+  expect(new URL(String(writes[0][0])).pathname).toBe(
+    "/administration/maintenance",
+  );
   expect(JSON.parse(String(writes[0][1]?.body))).toEqual({
     message: "Mon brouillon",
   });
@@ -808,18 +813,19 @@ it("refuses blank text before sending any mutation", async () => {
     false,
   );
 });
-it("previews the unsaved maintenance gate locally and keeps the draft on close", async () => {
+it("keeps the maintenance preview usable after an image failure and preserves the draft on close", async () => {
   // Given
+  const user = userEvent.setup();
   await renderSettings();
   const message = await screen.findByLabelText("Message de maintenance");
   const image = screen.getByLabelText("URL de l’image");
   const url = "https://media.example.invalid/preview.png";
-  await fireEvent.changeText(message, "Travaux en cours");
-  await fireEvent.changeText(image, url);
+  await user.paste(message, "Travaux en cours");
+  await user.paste(image, url);
   jest.mocked(expoFetch).mockClear();
 
   // When
-  await userEvent.press(screen.getByRole("button", { name: "Aperçu" }));
+  await user.press(screen.getByRole("button", { name: "Aperçu" }));
 
   // Then
   expect(
@@ -827,10 +833,11 @@ it("previews the unsaved maintenance gate locally and keeps the draft on close",
       name: "Blockout est en cours de maintenance",
     }),
   ).toBeOnTheScreen();
-  expect(screen.getByText("Travaux en cours")).toBeOnTheScreen();
-  expect(screen.getByText("APERÇU")).toBeOnTheScreen();
-  const [preview] = screen.container.queryAll((node) => node.type === "Modal");
-  const [illustration] = preview.queryAll(
+  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
+  const preview = within(modal);
+  expect(preview.getByText("Travaux en cours")).toBeVisible();
+  expect(preview.getByText("APERÇU")).toBeVisible();
+  const [illustration] = modal.queryAll(
     (node) => node.props.cachePolicy === "memory",
   );
   expect(illustration).toHaveProp(
@@ -844,8 +851,13 @@ it("previews the unsaved maintenance gate locally and keeps the draft on close",
     screen.queryByRole("button", { name: "Mettre à jour l’application" }),
   ).not.toBeOnTheScreen();
 
-  // When
-  await userEvent.press(screen.getByRole("button", { name: "Fermer" }));
+  // When native decoding fails, the preview still offers the message and close action.
+  await fireEvent(illustration, "error", {
+    nativeEvent: { error: "Decode failed" },
+  });
+  expect(illustration).not.toBeOnTheScreen();
+  expect(preview.getByText("Travaux en cours")).toBeVisible();
+  await user.press(preview.getByRole("button", { name: "Fermer" }));
 
   // Then
   expect(screen.queryByText("APERÇU")).not.toBeOnTheScreen();

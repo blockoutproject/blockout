@@ -236,11 +236,10 @@ function SearchOwners({
 
 /** Keeps screen scenarios under the same query, session and native presentation owners. */
 async function renderSearch() {
-  const result = await render(<SearchScreen />, {
+  await render(<SearchScreen />, {
     wrapper: SearchOwners,
   });
   await layoutNativeTabs();
-  return result;
 }
 
 it("defers public search options until enabled and retains them while paused", async () => {
@@ -290,8 +289,6 @@ it.each(["guest", "unresolved"])(
     const restoration = Promise.withResolvers<boolean>();
     if (access === "unresolved") {
       mockAuth0.hasValidCredentials.mockReturnValue(restoration.promise);
-    } else {
-      mockAuth0.hasValidCredentials.mockResolvedValue(access !== "guest");
     }
     const user = userEvent.setup();
     try {
@@ -437,16 +434,17 @@ it("reads changed text only for the selected resource and preserves equivalent n
   const results = screen.getByLabelText("Résultats de recherche");
   mockFetch.mockClear();
 
-  // When: the user enters equivalent normalized criteria.
-  await fireEvent.changeText(screen.getByLabelText("Rechercher"), "VOLLEY");
+  // When only the case changes.
+  await user.paste(screen.getByLabelText("Rechercher"), "VOLLEY");
 
-  // Then: the same list and its results remain without another read.
+  // Then the field keeps the new spelling while the list reuses its results.
+  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("VOLLEY");
   expect(mockFetch).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Résultats de recherche")).toBe(results);
   expect(screen.getByText("Volley professionnel")).toBeOnTheScreen();
 
   // When: the shared text changes while Teams is selected.
-  await fireEvent.changeText(screen.getByLabelText("Rechercher"), "Nouveau");
+  await user.paste(screen.getByLabelText("Rechercher"), "Nouveau");
 
   // Then: only Teams reads and shows the new results.
   expect(await screen.findByText("Nouvelle équipe")).toBeOnTheScreen();
@@ -462,7 +460,7 @@ it("reads changed text only for the selected resource and preserves equivalent n
 
   // When: the user returns to earlier criteria while Teams stays selected.
   mockFetch.mockClear();
-  await fireEvent.changeText(screen.getByLabelText("Rechercher"), "Volley");
+  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
   await screen.findByText("Volley professionnel");
 
   // Then: returning reuses this valid text context; native position is qualified separately.
@@ -508,17 +506,23 @@ it("accepts 200 Unicode code points and rejects longer input without truncation,
   await screen.findByText("Volley professionnel");
 
   // Then
-  expect(screen.getByDisplayValue(accepted)).toBeOnTheScreen();
+  const teams = mockFetch.mock.calls
+    .map(([url]) => new URL(url))
+    .findLast((url) => url.pathname === "/teams");
+  expect(teams?.searchParams.get("q")).toBe(accepted);
+  expect(input).toHaveDisplayValue(accepted);
   expect(screen.queryByText(/200|caractères/)).not.toBeOnTheScreen();
   expect(screen.queryByHintText(/200|caractères/)).not.toBeOnTheScreen();
   mockFetch.mockClear();
-  // When
-  await user.paste(input, accepted + "🏐");
+
+  // When the next keystroke crosses the limit.
+  await user.type(input, "x");
+
   // Then
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "La recherche est limitée à 200 caractères.",
   );
-  expect(screen.getByDisplayValue(accepted + "🏐")).toBeOnTheScreen();
+  expect(input).toHaveDisplayValue(accepted + "x");
   expect(mockFetch).not.toHaveBeenCalled();
   expect(screen.queryByText("Volley professionnel")).not.toBeOnTheScreen();
 });

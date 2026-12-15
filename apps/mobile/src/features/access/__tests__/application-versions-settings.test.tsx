@@ -20,6 +20,7 @@ import {
   userEvent,
   waitFor,
   fireEvent,
+  within,
 } from "@testing-library/react-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
@@ -234,8 +235,9 @@ it("shows loading without publishing defaults, then retries a failed initial rea
     mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
   ).toBe(false);
 });
-it("keeps platforms in a single column and stacks summaries and actions as text grows", async () => {
+it("keeps an edited platform open and the preview usable as text grows", async () => {
   // Given
+  const user = userEvent.setup();
   const window = Dimensions.get("window");
   const display = Dimensions.get("screen");
 
@@ -251,24 +253,31 @@ it("keeps platforms in a single column and stacks summaries and actions as text 
   try {
     await resize(1);
     await renderSettings();
-    const ios = await screen.findByRole("button", { name: "iOS" });
-    const android = screen.getByRole("button", { name: "Android" });
-    const platforms = ios.parent!.parent!;
-    const summary = screen.getByText("iOS").parent;
-    const actions = screen.getByRole("button", { name: "Aperçu" }).parent!
-      .parent!;
-    expect(platforms.children).toEqual([ios.parent, android.parent]);
-    expect(platforms).not.toHaveStyle({ flexDirection: "row" });
-    expect(summary).toHaveStyle({ flexDirection: "row" });
-    expect(actions).toHaveStyle({ flexDirection: "row" });
+    await user.press(
+      await screen.findByRole("button", { name: "iOS", expanded: false }),
+    );
+    await user.paste(screen.getByLabelText("Version minimale iOS"), "1.8.0");
 
     // When
     await resize(2);
 
     // Then
-    expect(platforms).not.toHaveStyle({ flexDirection: "row" });
-    expect(summary).toHaveStyle({ flexDirection: "column" });
-    expect(actions).not.toHaveStyle({ flexDirection: "row" });
+    expect(
+      screen.getByRole("button", { name: "iOS", expanded: true }),
+    ).toHaveAccessibilityValue({ text: "1.8.0" });
+    expect(screen.getByLabelText("Version minimale iOS")).toHaveDisplayValue(
+      "1.8.0",
+    );
+    expect(
+      screen.getByRole("button", { name: "Android", expanded: false }),
+    ).toHaveAccessibilityValue({ text: initial.android.minimumVersion });
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+    await user.press(screen.getByRole("button", { name: "Aperçu" }));
+    expect(
+      await screen.findByRole("header", {
+        name: "Place à la nouvelle version",
+      }),
+    ).toBeVisible();
   } finally {
     await act(async () => Dimensions.set({ window, screen: display }));
   }
@@ -875,23 +884,28 @@ it("previews absent optional copy with the same fallback and preserves the draft
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
 
   // Then
+  const heading = await screen.findByRole("header", {
+    name: "Place à la nouvelle version",
+  });
+  // The form underneath also displays the fallback as field guidance.
+  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
+  const preview = within(modal);
   expect(
-    await screen.findByRole("header", { name: "Place à la nouvelle version" }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getAllByText(
+    preview.getByText(
       "Pour continuer, installez la dernière version de Blockout.",
-    ).length,
-  ).toBeGreaterThan(0);
+    ),
+  ).toBeVisible();
   expect(
-    screen.getByRole("button", { name: "Mettre à jour l’application" }),
+    preview.getByRole("button", { name: "Mettre à jour l’application" }),
   ).toBeDisabled();
 
   // When
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await user.press(preview.getByRole("button", { name: "Fermer" }));
 
   // Then
+  expect(heading).not.toBeOnTheScreen();
   expect(screen.getByLabelText("Message commun")).toHaveDisplayValue("");
+  expect(screen.getByLabelText("Message commun")).toBeEnabled();
   expect(expoFetch).not.toHaveBeenCalled();
 });
 
@@ -923,29 +937,55 @@ it.each([
   },
 );
 
-it("hands the validated current-platform preview link to the existing native store action without saving", async () => {
+it("opens the edited store link and keeps the unsaved draft after a native close", async () => {
   // Given
+  const user = userEvent.setup();
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   await renderSettings();
-  await screen.findByDisplayValue(initial.message);
-  const user = userEvent.setup();
-
-  // When
+  await user.press(await screen.findByRole("button", { name: "iOS" }));
+  const field = screen.getByLabelText("URL App Store iOS");
+  await user.paste(field, initial.android.storeUrl);
+  jest.mocked(expoFetch).mockClear();
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
-  await user.press(
-    await screen.findByRole("button", { name: "Mettre à jour l’application" }),
+  const disabled = screen.getByRole("button", {
+    name: "Mettre à jour l’application",
+  });
+  expect(disabled).toBeDisabled();
+  await user.press(disabled);
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(screen.queryByText("APERÇU")).toBeNull();
+
+  // When the operator corrects the wrong-platform URL without saving.
+  const link = "https://apps.apple.com/app/id0";
+  await user.paste(field, link);
+  await user.paste(
+    screen.getByLabelText("Message commun"),
+    "Mise à jour requise",
   );
+  await user.press(screen.getByRole("button", { name: "Aperçu" }));
+  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
+  const preview = within(modal);
+  expect(preview.getByText("Mise à jour requise")).toBeVisible();
+  expect(open).not.toHaveBeenCalled();
+  await user.press(
+    preview.getByRole("button", { name: "Mettre à jour l’application" }),
+  );
+  expect(open.mock.calls).toEqual([[link]]);
+  await fireEvent(modal, "requestClose");
 
   // Then
-  expect(open).toHaveBeenCalledWith(initial.ios.storeUrl);
-  expect(
-    mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
-  ).toBe(false);
+  expect(screen.queryByText("APERÇU")).toBeNull();
+  expect(screen.getByLabelText("URL App Store iOS")).toHaveDisplayValue(link);
+  expect(screen.getByLabelText("Message commun")).toHaveDisplayValue(
+    "Mise à jour requise",
+  );
+  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+  expect(expoFetch).not.toHaveBeenCalled();
 });
 
 it("shows a store failure in the native preview and retires it when the preview closes", async () => {
   // Given
-  jest
+  const open = jest
     .spyOn(Linking, "openURL")
     .mockRejectedValue(new Error("Store unavailable"));
   await renderSettings();
@@ -959,19 +999,24 @@ it("shows a store failure in the native preview and retires it when the preview 
   );
 
   // Then
+  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
   expect(
-    await screen.findByRole("alert", { name: TECHNICAL_ERROR }),
-  ).toBeOnTheScreen();
+    await within(modal).findByRole("alert", { name: TECHNICAL_ERROR }),
+  ).toBeVisible();
+  expect(open.mock.calls).toEqual([[initial.ios.storeUrl]]);
   expect(
     screen.getByRole("button", { name: "Mettre à jour l’application" }),
   ).toBeEnabled();
 
   // When
   await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(screen.queryByText("APERÇU")).toBeNull();
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
 
   // Then
+  expect(screen.getByText("APERÇU")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  expect(open).toHaveBeenCalledTimes(1);
   expect(
     mockFetch.mock.calls.some(([, request]) => request?.method === "PATCH"),
   ).toBe(false);
@@ -980,21 +1025,28 @@ it("shows a store failure in the native preview and retires it when the preview 
 it("ignores a late store failure from a previously closed native preview", async () => {
   // Given
   const opening = Promise.withResolvers<void>();
-  jest.spyOn(Linking, "openURL").mockReturnValueOnce(opening.promise);
+  const open = jest.spyOn(Linking, "openURL").mockReturnValue(opening.promise);
   await renderSettings();
   await screen.findByDisplayValue(initial.message);
   const user = userEvent.setup();
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
-  await user.press(
-    screen.getByRole("button", { name: "Mettre à jour l’application" }),
-  );
+  const update = screen.getByRole("button", {
+    name: "Mettre à jour l’application",
+  });
+  await user.press(update);
+  expect(update).toBeBusy();
 
   // When
   await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(screen.queryByText("APERÇU")).toBeNull();
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
+  expect(
+    screen.getByRole("button", { name: "Mettre à jour l’application" }),
+  ).toBeEnabled();
   await act(() => opening.reject(new Error("Late native failure")));
 
   // Then
+  expect(open.mock.calls).toEqual([[initial.ios.storeUrl]]);
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Mettre à jour l’application" }),

@@ -1358,7 +1358,7 @@ it("keeps dirty input and ordinary failure feedback after a lost save response",
   await screen.findByDisplayValue("Original");
   await user.clear(screen.getByLabelText("Pseudo"));
   await user.type(screen.getByLabelText("Pseudo"), "My_draft");
-  mockFetch.mockImplementation(async (url, request) => {
+  mockFetch.mockImplementation(async (_url, request) => {
     if (request?.method === "PATCH") {
       throw new TypeError("Lost response");
     }

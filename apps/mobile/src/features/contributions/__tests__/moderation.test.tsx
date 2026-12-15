@@ -897,16 +897,20 @@ it.each([
 it("commits unbounded literal moderation text only on submit", async () => {
   // Given
   queueEmpty = true;
+  const user = userEvent.setup();
   await mount(<ModerationScreen filters={{}} />);
   const field = await screen.findByLabelText("Rechercher un match, un lien");
-  const query = "Club %_" + "x".repeat(200);
+  const prefix = "x".repeat(200);
+  const fragment = "Club %_";
 
-  // When
-  await fireEvent.changeText(field, query);
+  // When the moderator types past the public search limit and submits.
+  await user.paste(field, prefix);
   expect(mockSetParams).not.toHaveBeenCalled();
-  await fireEvent(field, "submitEditing");
+  await user.type(field, fragment, { submitEditing: true });
 
   // Then
+  const query = prefix + fragment;
+  expect(field).toHaveDisplayValue(query);
   await waitFor(() =>
     expect(mockSetParams.mock.calls).toStrictEqual([[{ query }]]),
   );
