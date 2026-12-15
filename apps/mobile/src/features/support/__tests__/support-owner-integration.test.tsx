@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { AppState, Text, type AppStateStatus } from "react-native";
+import { Alert, AppState, Text, type AppStateStatus } from "react-native";
 import {
   act,
   cleanup,
@@ -360,8 +360,9 @@ it("lets the pending profile read retry while Support is open", async () => {
   expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Demande en cours");
 });
 
-it("keeps the open Support draft when the signed-in account first becomes known", async () => {
+it("preserves edits on late email prefill and closes directly after undoing them", async () => {
   // Given
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   mockAuth0.hasValidCredentials.mockResolvedValue(true);
   const firstAccount = Promise.withResolvers<Response>();
   accountHttp.mockReturnValueOnce(firstAccount.promise);
@@ -377,6 +378,14 @@ it("keeps the open Support draft when the signed-in account first becomes known"
   expect(screen.getByLabelText("Titre")).toHaveDisplayValue(
     "Commencé avant la lecture",
   );
+
+  // When
+  await user.clear(screen.getByLabelText("Titre"));
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+
+  // Then
+  expect(alert).not.toHaveBeenCalled();
+  expect(await screen.findByText("Ordinary home")).toBeOnTheScreen();
   expect(supportHttp).not.toHaveBeenCalled();
 });
 
