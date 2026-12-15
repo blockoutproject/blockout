@@ -37,7 +37,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -61,7 +60,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.core.exception.SdkClientException;
@@ -92,18 +90,16 @@ class ChangeAccountProfileIntegrationTest {
   @Autowired private EstablishAccount establishment;
   @MockitoBean private PrincipalReader provider;
   @Autowired private JdbcTemplate sql;
-  @Autowired private PlatformTransactionManager transactions;
+  @Autowired private TransactionTemplate transaction;
   @Autowired private MockMvc mvc;
   @MockitoBean private MaintenanceAdmission admission;
   @MockitoSpyBean private ProfilePhotoProcessor photos;
-  private TransactionTemplate transaction;
   private UUID id;
 
   /** Creates the scenario's original lifecycle through its real persistence port. */
   @BeforeEach
   void prepare() {
     sql.update("DELETE FROM account");
-    transaction = new TransactionTemplate(transactions);
     id =
         transaction.execute(
             status -> accounts.create(ISSUER, "auth0|one", "Original", "one@example.invalid").id());
@@ -188,8 +184,7 @@ class ChangeAccountProfileIntegrationTest {
     assertThat(reads.photo(ISSUER, "auth0|one", id).bytes()).isEqualTo(PHOTO.bytes());
     ArgumentCaptor<PutObjectRequest> uploads = ArgumentCaptor.forClass(PutObjectRequest.class);
     verify(storage, times(2)).putObject(uploads.capture(), any(RequestBody.class));
-    assertThatThrownBy(() -> images.read(uploads.getValue().key()))
-        .hasRootCauseInstanceOf(NoSuchKeyException.class);
+    storage.assertDiscarded(uploads.getValue());
   }
 
   @Test
@@ -198,19 +193,14 @@ class ChangeAccountProfileIntegrationTest {
     // Given
     changes.change(ISSUER, "auth0|one", id, null, ProfilePhotoActionEnum.REPLACE, PHOTO);
     ProfilePhoto replacement = new ProfilePhoto(new byte[] {4, 5}, "image/jpeg");
-    AtomicReference<PutObjectRequest> uploaded = new AtomicReference<>();
+    ArgumentCaptor<PutObjectRequest> uploaded = ArgumentCaptor.forClass(PutObjectRequest.class);
     doAnswer(
             invocation -> {
               invocation.callRealMethod();
-              uploaded.set(invocation.getArgument(0));
               throw SdkClientException.create("synthetic lost upload response");
             })
         .when(storage)
-        .putObject(
-            argThat(
-                (PutObjectRequest request) ->
-                    replacement.mediaType().equals(request.contentType())),
-            any(RequestBody.class));
+        .putObject(uploaded.capture(), any(RequestBody.class));
 
     // When / Then
     assertThatThrownBy(
@@ -225,9 +215,7 @@ class ChangeAccountProfileIntegrationTest {
         .isInstanceOf(DataAccessResourceFailureException.class);
     assertThat(reads.original(ISSUER, "auth0|one", id).account().username()).isEqualTo("Original");
     assertThat(reads.photo(ISSUER, "auth0|one", id).bytes()).isEqualTo(PHOTO.bytes());
-    assertThat(uploaded.get()).isNotNull();
-    assertThatThrownBy(() -> images.read(uploaded.get().key()))
-        .hasRootCauseInstanceOf(NoSuchKeyException.class);
+    storage.assertDiscarded(uploaded.getValue());
   }
 
   @Test
@@ -268,6 +256,10 @@ class ChangeAccountProfileIntegrationTest {
   @Test
   @DisplayName("Refuses a foreign account before uploading a photo")
   void refusesForeignUpload() {
+    // Given
+    transaction.executeWithoutResult(
+        status -> accounts.create(ISSUER, "auth0|other", "Other", "other@example.invalid"));
+
     // When / Then
     assertThatThrownBy(
             () ->

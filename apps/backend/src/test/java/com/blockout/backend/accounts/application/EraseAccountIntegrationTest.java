@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -28,7 +29,7 @@ import com.blockout.backend.generated.mobile.model.ProfilePhotoActionEnum;
 import com.blockout.backend.generated.mobile.model.StreamModerationActionEnum;
 import com.blockout.backend.notifications.application.ChangePushSubscriptions;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Registration;
-import com.blockout.backend.shared.image.ImageObjects;
+import com.blockout.backend.testsupport.InMemoryS3;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -49,6 +50,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -63,7 +65,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 /**
  * Real F05/F06/F07/F08/F12 owners on migrated PostgreSQL, with controlled provider I/O and time.
@@ -81,6 +84,7 @@ class EraseAccountIntegrationTest extends ContributionScenario {
   private static final UUID CONNECTION = UUID.fromString("10000000-0000-4000-8000-000000000280");
   private static final UUID INSTALLATION = UUID.fromString("20000000-0000-4000-8000-000000000280");
   private static final String ISSUER = "https://identity.example.invalid/";
+  private static final ProfilePhoto REPLACEMENT = new ProfilePhoto(new byte[] {2}, "image/png");
   @Autowired private EraseAccount erasure;
   @MockitoSpyBean private AccountStore accounts;
   @Autowired private AccountAccess locks;
@@ -89,7 +93,7 @@ class EraseAccountIntegrationTest extends ContributionScenario {
   @Autowired private ReportContribution reports;
   @Autowired private ModerateContribution moderation;
   @Autowired private ReadAccount readsAccount;
-  @Autowired private ImageObjects images;
+  @MockitoSpyBean private InMemoryS3 storage;
   @Autowired private MockMvc mvc;
   @MockitoSpyBean private ProfilePhotoProcessor photos;
   @Autowired private EstablishAccount establishment;
@@ -119,8 +123,6 @@ class EraseAccountIntegrationTest extends ContributionScenario {
         null,
         ProfilePhotoActionEnum.REPLACE,
         new ProfilePhoto(new byte[] {1}, "image/png"));
-    String originalPhotoKey =
-        sql.queryForObject("SELECT photo_key FROM account WHERE id = ?", String.class, FOLLOWER);
     destinations.replace(new Registration(CONNECTION, INSTALLATION, FOLLOWER, "Expo[original]"));
     moderator(FOLLOWER);
     sql.update(
@@ -148,25 +150,9 @@ class EraseAccountIntegrationTest extends ContributionScenario {
     erasure.erase(ISSUER, FOLLOWER.toString(), FOLLOWER);
 
     // Then
-    for (String table :
-        List.of(
-            "account_permission",
-            "pool_follow",
-            "team_follow",
-            "notification",
-            "push_subscription")) {
-      assertThat(
-              sql.queryForObject(
-                  "SELECT COUNT(*) FROM " + table + " WHERE account_id=?", Long.class, FOLLOWER))
-          .as(table)
-          .isZero();
-    }
-    assertThat(accounts.findById(FOLLOWER)).isEmpty();
-    assertThat(accounts.hasPhoto(FOLLOWER)).isFalse();
+    assertOriginalErased(1);
     assertThatThrownBy(() -> readsAccount.photo(ISSUER, FOLLOWER.toString(), FOLLOWER))
         .isInstanceOf(AccountNotFoundException.class);
-    assertThatThrownBy(() -> images.read(originalPhotoKey))
-        .hasRootCauseInstanceOf(NoSuchKeyException.class);
     assertThat(accounts.findById(OTHER)).isPresent();
     verify(auth0).remove(ISSUER, FOLLOWER.toString());
     verify(revenueCat).remove(FOLLOWER.toString());
@@ -294,16 +280,7 @@ class EraseAccountIntegrationTest extends ContributionScenario {
   @DisplayName("A real writer commits first and erasure removes its accepted effects")
   void removesWriterThatCommitsFirst(String writer) throws Exception {
     // Given
-    ProfilePhoto photo = photos.prepare(png(8), "image/png");
-    profiles.change(
-        ISSUER,
-        FOLLOWER.toString(),
-        FOLLOWER,
-        null,
-        ProfilePhotoActionEnum.REPLACE,
-        photos.prepare(png(4), "image/png"));
-    when(auth0.remove(any(), any())).thenReturn(AccountCleanup.Outcome.REMOVED);
-    when(revenueCat.remove(any())).thenReturn(AccountCleanup.Outcome.QUEUED);
+    prepareWriterRace(writer);
     CompletableFuture<Void> locked = new CompletableFuture<>();
     CompletableFuture<Void> checked = new CompletableFuture<>();
     AccountStore target = AopTestUtils.getUltimateTargetObject(accounts);
@@ -346,7 +323,7 @@ class EraseAccountIntegrationTest extends ContributionScenario {
                 FOLLOWER,
                 "PhotoWriter",
                 replace ? ProfilePhotoActionEnum.REPLACE : ProfilePhotoActionEnum.REMOVE,
-                replace ? photo : null);
+                replace ? REPLACEMENT : null);
             assertThat(
                     readsAccount
                         .original(ISSUER, FOLLOWER.toString(), FOLLOWER)
@@ -356,7 +333,7 @@ class EraseAccountIntegrationTest extends ContributionScenario {
             assertThat(accounts.hasPhoto(FOLLOWER)).isEqualTo(replace);
             if (replace) {
               assertThat(readsAccount.photo(ISSUER, FOLLOWER.toString(), FOLLOWER).bytes())
-                  .isEqualTo(photo.bytes());
+                  .isEqualTo(REPLACEMENT.bytes());
             }
           }
           case "follow" -> follow(FOLLOWER);
@@ -374,20 +351,7 @@ class EraseAccountIntegrationTest extends ContributionScenario {
     }
 
     // Then
-    assertThat(accounts.findById(FOLLOWER)).isEmpty();
-    assertThat(accounts.hasPhoto(FOLLOWER)).isFalse();
-    assertThat(
-            sql.queryForObject(
-                "SELECT COUNT(*) FROM account_permission WHERE account_id=?", Long.class, FOLLOWER))
-        .isZero();
-    assertThat(
-            sql.queryForObject(
-                "SELECT COUNT(*) FROM pool_follow WHERE account_id=?", Long.class, FOLLOWER))
-        .isZero();
-    assertThat(
-            sql.queryForObject(
-                "SELECT COUNT(*) FROM push_subscription WHERE account_id=?", Long.class, FOLLOWER))
-        .isZero();
+    assertOriginalErased(expectedUploads(writer));
   }
 
   @ParameterizedTest
@@ -396,16 +360,7 @@ class EraseAccountIntegrationTest extends ContributionScenario {
   @DisplayName("A real writer ordered after erasure cannot resurrect an association")
   void rejectsWriterAfterErasure(String writer) throws Exception {
     // Given
-    ProfilePhoto photo = photos.prepare(png(8), "image/png");
-    profiles.change(
-        ISSUER,
-        FOLLOWER.toString(),
-        FOLLOWER,
-        null,
-        ProfilePhotoActionEnum.REPLACE,
-        photos.prepare(png(4), "image/png"));
-    when(auth0.remove(any(), any())).thenReturn(AccountCleanup.Outcome.REMOVED);
-    when(revenueCat.remove(any())).thenReturn(AccountCleanup.Outcome.QUEUED);
+    prepareWriterRace(writer);
     CompletableFuture<Void> deleteScheduled = new CompletableFuture<>();
     AccountStore target = AopTestUtils.getUltimateTargetObject(accounts);
     doAnswer(
@@ -443,7 +398,7 @@ class EraseAccountIntegrationTest extends ContributionScenario {
                           writer.equals("photo-replace")
                               ? ProfilePhotoActionEnum.REPLACE
                               : ProfilePhotoActionEnum.REMOVE,
-                          writer.equals("photo-replace") ? photo : null);
+                          writer.equals("photo-replace") ? REPLACEMENT : null);
                   case "follow" -> follow(FOLLOWER);
                   case "destination" ->
                       destinations.replace(
@@ -454,16 +409,52 @@ class EraseAccountIntegrationTest extends ContributionScenario {
               })
           .isInstanceOf(refusal);
       erasing.get(10, TimeUnit.SECONDS);
-      assertThat(accounts.findById(FOLLOWER)).isEmpty();
-      assertThat(accounts.hasPhoto(FOLLOWER)).isFalse();
-      for (String table : List.of("account_permission", "pool_follow", "push_subscription")) {
-        assertThat(
-                sql.queryForObject(
-                    "SELECT COUNT(*) FROM " + table + " WHERE account_id=?", Long.class, FOLLOWER))
-            .as(table)
-            .isZero();
-      }
+      assertOriginalErased(expectedUploads(writer));
     }
+  }
+
+  private void prepareWriterRace(String writer) {
+    if (expectedUploads(writer) > 0) {
+      profiles.change(
+          ISSUER,
+          FOLLOWER.toString(),
+          FOLLOWER,
+          null,
+          ProfilePhotoActionEnum.REPLACE,
+          new ProfilePhoto(new byte[] {1}, "image/png"));
+    }
+    when(auth0.remove(any(), any())).thenReturn(AccountCleanup.Outcome.REMOVED);
+    when(revenueCat.remove(any())).thenReturn(AccountCleanup.Outcome.QUEUED);
+  }
+
+  private static int expectedUploads(String writer) {
+    return switch (writer) {
+      case "photo-replace" -> 2;
+      case "photo-remove" -> 1;
+      default -> 0;
+    };
+  }
+
+  /** Account erasure and a refused writer together must retire every attempted photo. */
+  private void assertOriginalErased(int expectedUploads) {
+    for (String table :
+        List.of(
+            "account_permission",
+            "pool_follow",
+            "team_follow",
+            "notification",
+            "push_subscription")) {
+      assertThat(
+              sql.queryForObject(
+                  "SELECT COUNT(*) FROM " + table + " WHERE account_id=?", Long.class, FOLLOWER))
+          .as(table)
+          .isZero();
+    }
+    assertThat(accounts.findById(FOLLOWER)).isEmpty();
+    assertThat(accounts.hasPhoto(FOLLOWER)).isFalse();
+    ArgumentCaptor<PutObjectRequest> uploads = ArgumentCaptor.forClass(PutObjectRequest.class);
+    verify(storage, times(expectedUploads)).putObject(uploads.capture(), any(RequestBody.class));
+    uploads.getAllValues().forEach(storage::assertDiscarded);
   }
 
   /** Only the grant fixture needs an explicit transaction, as the real writers own theirs. */

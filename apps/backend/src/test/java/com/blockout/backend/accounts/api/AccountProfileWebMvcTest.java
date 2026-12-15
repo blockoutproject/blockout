@@ -154,6 +154,7 @@ class AccountProfileWebMvcTest {
         .andExpect(status().isOk())
         .andExpect(header().string("Accept-Patch", "multipart/form-data"))
         .andExpect(jsonPath("$.username").value("Original"));
+    verify(store).changeProfile(ID, "Original", null, null);
   }
 
   @Test
