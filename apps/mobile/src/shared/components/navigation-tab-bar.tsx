@@ -77,6 +77,14 @@ export function NavigationTabBar({
     };
   });
 
+  const selectionIndicator = (
+    <SelectionIndicator
+      radius={tokens.layout.selection.tabRadius}
+      style={target ? indicator : styles.initialIndicator}
+      fill={selection.fill}
+    />
+  );
+
   return (
     <ScrollView
       horizontal
@@ -86,11 +94,7 @@ export function NavigationTabBar({
       contentContainerStyle={styles.rail}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
-      <SelectionIndicator
-        radius={tokens.layout.selection.tabRadius}
-        style={target ? indicator : undefined}
-        fill={selection.fill}
-      />
+      {target && selectionIndicator}
       {tabs.map(({ id, label }, index) => (
         <Pressable
           key={id}
@@ -116,13 +120,7 @@ export function NavigationTabBar({
             pressed && selectionPress,
           ]}
         >
-          {selected === index && !target && (
-            <SelectionIndicator
-              style={styles.initialIndicator}
-              radius={tokens.layout.selection.tabRadius}
-              fill={selection.fill}
-            />
-          )}
+          {selected === index && !target && selectionIndicator}
           <NavigationTabLabel
             index={index}
             page={reducedMotion ? selected : position}
