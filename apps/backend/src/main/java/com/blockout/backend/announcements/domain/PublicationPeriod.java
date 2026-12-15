@@ -30,7 +30,7 @@ public record PublicationPeriod(Instant startsAt, Instant endsAt) {
       Instant now, UUID expectedActiveId, List<? extends Overlap> overlaps) {
     UUID activeId = null;
     for (Overlap row : overlaps) {
-      if (!startsAt.equals(now) || row.getStartsAt().isAfter(now) || activeId != null) {
+      if (!startsAt.equals(now) || row.isScheduledAt(now) || activeId != null) {
         throw new ScheduleConflict();
       }
       activeId = row.getId();
@@ -45,6 +45,10 @@ public record PublicationPeriod(Instant startsAt, Instant endsAt) {
     UUID getId();
 
     Instant getStartsAt();
+
+    default boolean isScheduledAt(Instant now) {
+      return getStartsAt().isAfter(now);
+    }
   }
 
   public static final class ScheduleConflict extends RuntimeException {}

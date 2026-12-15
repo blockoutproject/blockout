@@ -1,6 +1,7 @@
 package com.blockout.backend.sporting.infrastructure;
 
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
+import com.blockout.backend.sporting.domain.MatchFacts;
 import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.AttributeOverrides;
 import jakarta.persistence.CollectionTable;
@@ -158,5 +159,23 @@ public class MatchEntity {
     this.reference = reference;
     this.homeTeam = homeTeam;
     this.awayTeam = awayTeam;
+  }
+
+  /** Keep each team's retained facts together before comparing any new proposals. */
+  void reverseSides() {
+    TeamEntity previousHome = homeTeam;
+    homeTeam = awayTeam;
+    awayTeam = previousHome;
+
+    Integer previousHomeSets = homeSets;
+    homeSets = awaySets;
+    awaySets = previousHomeSets;
+    specialLabel = MatchFacts.reverseFfvbVerdict(specialLabel);
+
+    for (MatchSetValue set : sets) {
+      int previousHomePoints = set.getHome();
+      set.setHome(set.getAway());
+      set.setAway(previousHomePoints);
+    }
   }
 }
