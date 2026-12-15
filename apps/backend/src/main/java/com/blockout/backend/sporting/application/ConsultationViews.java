@@ -8,6 +8,7 @@ import com.blockout.backend.generated.mobile.model.SportGenderEnum;
 import com.blockout.backend.generated.mobile.model.StandingsAvailabilityEnum;
 import com.blockout.backend.sporting.application.model.SportingViews.SeasonView;
 import com.blockout.backend.sporting.domain.MatchFacts.SetScore;
+import com.blockout.backend.sporting.domain.SportingReferences;
 import java.net.URI;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -48,7 +49,14 @@ public final class ConsultationViews {
 
   /** Effective permitted contacts only; a deliberate absence carries no source fallback. */
   public record Contacts(
-      String address, String city, String postalCode, String email, String phone, URI website) {}
+      String address, String city, String postalCode, String email, String phone, URI website) {
+    /** An unusable retained website must not prevent the mobile client from reading the club. */
+    public Contacts {
+      if (!SportingReferences.qualified(website)) {
+        website = null;
+      }
+    }
+  }
 
   /** Reliable club point with municipality fallback, independent of a match venue or standings. */
   public record Location(double latitude, double longitude, String label) {}

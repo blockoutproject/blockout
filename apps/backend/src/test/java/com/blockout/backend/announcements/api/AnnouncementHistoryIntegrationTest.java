@@ -1,9 +1,5 @@
 package com.blockout.backend.announcements.api;
 
-import static com.blockout.backend.generated.mobile.model.AnnouncementEventKindEnum.AUTOMATIC_DISPLAY;
-import static com.blockout.backend.generated.mobile.model.AnnouncementEventKindEnum.LINK_CLICK;
-import static com.blockout.backend.generated.mobile.model.AnnouncementEventKindEnum.VOLUNTARY_OPENING;
-import static com.blockout.backend.generated.mobile.model.AnnouncementStageEnum.ACTIVE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -19,7 +15,11 @@ import com.blockout.backend.announcements.application.PublishAnnouncement;
 import com.blockout.backend.announcements.application.RecordAnnouncementEvent;
 import com.blockout.backend.announcements.domain.Message;
 import com.blockout.backend.announcements.support.PublishingScenario;
+import com.blockout.backend.generated.mobile.model.AnnouncementEventKindEnum;
 import com.blockout.backend.generated.mobile.model.AnnouncementImageRequest;
+import com.blockout.backend.generated.mobile.model.AnnouncementImageResponse;
+import com.blockout.backend.generated.mobile.model.AnnouncementStageEnum;
+import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
 import com.blockout.backend.shared.image.ImageObjects;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -30,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.json.JsonMapper;
@@ -46,36 +47,49 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
   @Autowired private JsonMapper json;
 
   @Test
+  @DisplayName("History retains the final cover and counts late clicks after link removal")
   void servesTheFinalCoverAndCountsLateClicksAfterLinkRemoval() throws Exception {
-    var message =
+    // Given
+    Message message =
         new Message(Message.WordingMode.PER_IMAGE, null, null, null, "https://camp.invalid", null);
-    var images =
+    List<AnnouncementImages.Selection> images =
         AnnouncementImages.prepare(
             List.of(
                 new AnnouncementImageRequest().title("Morning").text("Warm-up"),
                 new AnnouncementImageRequest().title("Afternoon").text("Practice")),
             List.of(image(2, 3), image(4, 2)));
-    var endDate = LocalDate.of(2026, 7, 1);
-    var publication =
+    LocalDate endDate = LocalDate.of(2026, 7, 1);
+    EditableAnnouncementResponse publication =
         publications.publish(
             OPERATOR, new Submission(message, images, LocalDate.of(2026, 6, 10), endDate), null);
-    var id = publication.getId();
-    var first = publication.getMessage().getImages().getFirst();
-    var cover = publication.getMessage().getImages().getLast();
-    history().andExpect(jsonPath("$.items").isEmpty());
-    events.record(id, AUTOMATIC_DISPLAY);
-    events.record(id, VOLUNTARY_OPENING);
-    events.record(id, LINK_CLICK);
-    var reordered =
+    UUID id = publication.getId();
+    AnnouncementImageResponse first = publication.getMessage().getImages().getFirst();
+    AnnouncementImageResponse cover = publication.getMessage().getImages().getLast();
+    events.record(id, AnnouncementEventKindEnum.AUTOMATIC_DISPLAY);
+    events.record(id, AnnouncementEventKindEnum.VOLUNTARY_OPENING);
+    events.record(id, AnnouncementEventKindEnum.LINK_CLICK);
+    List<AnnouncementImages.Selection> reordered =
         AnnouncementImages.prepare(List.of(retained(cover), retained(first)), List.of());
-    var withoutLink = new Message(Message.WordingMode.PER_IMAGE, null, null, null, null, null);
-    var corrected =
+    Message withoutLink = new Message(Message.WordingMode.PER_IMAGE, null, null, null, null, null);
+    EditableAnnouncementResponse corrected =
         changes.change(
-            OPERATOR, id, ACTIVE, new Submission(withoutLink, reordered, null, endDate), null);
+            OPERATOR,
+            id,
+            AnnouncementStageEnum.ACTIVE,
+            new Submission(withoutLink, reordered, null, endDate),
+            null);
     assertThat(corrected.getMessage().getUrl()).isNull();
-    when(clock.instant()).thenReturn(publication.getEndsAt().toInstant());
-    events.record(id, LINK_CLICK);
+    when(clock.instant()).thenReturn(publication.getEndsAt().toInstant().minusNanos(1));
+    history().andExpect(jsonPath("$.items").isEmpty());
+    mvc.perform(get(first.getUrl()).with(actor(OPERATOR))).andExpect(status().isOk());
+    mvc.perform(get("/administration/announcements/{id}", id).with(actor(OPERATOR)))
+        .andExpect(status().isOk());
 
+    // When
+    when(clock.instant()).thenReturn(publication.getEndsAt().toInstant());
+    events.record(id, AnnouncementEventKindEnum.LINK_CLICK);
+
+    // Then
     history()
         .andExpect(jsonPath("$.items.length()").value(1))
         .andExpect(jsonPath("$.items[0].id").value(id.toString()))
@@ -91,37 +105,42 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(content().bytes(image(4, 2)));
+    mvc.perform(get("/administration/announcements/{id}", id).with(actor(OPERATOR)))
+        .andExpect(status().isNotFound());
     mvc.perform(get(first.getUrl()).with(actor(OPERATOR))).andExpect(status().isNotFound());
     assertThat(
             objects.read(
                 sql.queryForObject(
-                    "select object_key from announcement_image where id=?",
+                    "SELECT object_key FROM announcement_image WHERE id=?",
                     String.class,
                     first.getId())))
         .isEqualTo(image(2, 3));
 
     sql.update(
-        "update account_permission set permission='maintenance.manage' where account_id=?",
+        "UPDATE account_permission SET permission='maintenance.manage' WHERE account_id=?",
         OPERATOR);
     mvc.perform(get(HISTORY).with(actor(OPERATOR))).andExpect(status().isForbidden());
     mvc.perform(get(cover.getUrl()).with(actor(OPERATOR))).andExpect(status().isForbidden());
   }
 
   @Test
+  @DisplayName("A new ending between pages cannot displace the second row in an end-time tie")
   void pagesByActualEndThenIdEvenWhenAnotherPublicationEndsBetweenReads() throws Exception {
+    // Given
+    // Entries 20 and 21 share the earliest end, on opposite sides of the page boundary.
     for (int i = 1; i <= 21; i++) {
-      var end = NOW.minusSeconds(Math.min(i, 20));
+      Instant end = NOW.minusSeconds(Math.min(i, 20));
       sql.update(
           """
-          insert into announcement(id, wording_mode, title, text, starts_at, ends_at)
-          values (?, 'SHARED', ?, 'Body', ?, ?)
+          INSERT INTO announcement(id, wording_mode, title, text, starts_at, ends_at)
+          VALUES (?, 'SHARED', ?, 'Body', ?, ?)
           """,
           new UUID(0, i),
           "Entry " + i,
           end.minusSeconds(i == 21 ? 0 : 1).atOffset(ZoneOffset.UTC),
           end.atOffset(ZoneOffset.UTC));
     }
-    var day = LocalDate.of(2026, 6, 11);
+    LocalDate day = LocalDate.of(2026, 6, 11);
     publications.publish(
         OPERATOR,
         new Submission(
@@ -130,7 +149,7 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
             day,
             day),
         null);
-    var response =
+    MockHttpServletResponse response =
         history()
             .andExpect(jsonPath("$.items.length()").value(20))
             .andExpect(jsonPath("$.items[0].label").value("Entry 1"))
@@ -139,13 +158,26 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
             .andReturn()
             .getResponse();
     String cursor = json.readTree(response.getContentAsByteArray()).get("nextCursor").asString();
+
+    // When
     when(clock.instant()).thenReturn(Instant.parse("2026-06-12T09:00:00Z"));
+
+    // Then
     mvc.perform(get(HISTORY).with(actor(OPERATOR)).param("cursor", cursor))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.items.length()").value(1))
         .andExpect(jsonPath("$.items[0].label").value("Entry 20"))
         .andExpect(jsonPath("$.nextCursor").doesNotHaveJsonPath());
-    mvc.perform(get(HISTORY).with(actor(OPERATOR)).param("cursor", "invalid"))
+  }
+
+  @Test
+  @DisplayName("A malformed cursor is rejected even with an empty history")
+  void rejectsMalformedCursor() throws Exception {
+    // Given
+    String cursor = "invalid";
+
+    // When / Then
+    mvc.perform(get(HISTORY).with(actor(OPERATOR)).param("cursor", cursor))
         .andExpect(status().isBadRequest());
   }
 

@@ -49,7 +49,7 @@ public class AssessContribution {
         proposed == null ? null : store.pending(matchId, owner).orElse(null);
     ContributionEligibility.Decision decision =
         ContributionEligibility.evaluate(
-            new ContributionEligibility.Actor(owner, true, moderator),
+            new ContributionEligibility.Actor(owner, moderator),
             new ContributionEligibility.Match(
                 facts.viewable(),
                 facts.professional(),

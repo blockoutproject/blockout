@@ -2,7 +2,6 @@ package com.blockout.backend.contributions.application;
 
 import com.blockout.backend.access.application.CurrentPermissions;
 import com.blockout.backend.access.domain.Permission;
-import com.blockout.backend.accounts.application.AccountAccess;
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
 import com.blockout.backend.contributions.domain.ContributionDecision;
 import com.blockout.backend.contributions.domain.ContributionEligibility.Status;
@@ -16,8 +15,6 @@ import com.blockout.backend.sporting.application.exception.SportingResourceNotFo
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess.Facts;
 import java.time.Clock;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
@@ -29,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ModerateContribution {
   private final MatchContributionAccess sporting;
-  private final AccountAccess accounts;
+  private final ContributionAccountLocks accountLocks;
   private final CurrentPermissions permissions;
   private final ContributionStore store;
   private final ProcessLinkAnnouncement announcements;
@@ -59,7 +56,13 @@ public class ModerateContribution {
       String revision,
       StreamModerationActionEnum action) {
     sporting.lockMatch(matchId);
-    lockAccountsAndRequireModeration(actor, matchId, versionId);
+    boolean approval = action == StreamModerationActionEnum.APPROVE;
+    if (approval) {
+      accountLocks.lockForPublication(actor, matchId, null);
+    } else {
+      accountLocks.lockVersion(actor, matchId, versionId);
+    }
+    requireModeration(actor);
     ContributionVersion target = target(matchId, versionId, revision);
     State terminal =
         switch (action) {
@@ -74,8 +77,8 @@ public class ModerateContribution {
     if (target.state() != required) {
       throw new ContributionConflictException();
     }
-    if (action == StreamModerationActionEnum.APPROVE) {
-      return publish(actor, matchId, versionId, false);
+    if (approval) {
+      return publish(actor, target, false);
     }
     ContributionVersion changed =
         store.decide(
@@ -109,43 +112,36 @@ public class ModerateContribution {
   public SubmitContribution.Outcome reactivate(
       UUID actor, UUID matchId, UUID versionId, String revision) {
     sporting.lockMatch(matchId);
-    lockAccountsAndRequireModeration(actor, matchId, versionId);
+    accountLocks.lockForPublication(actor, matchId, versionId);
+    requireModeration(actor);
     ContributionVersion source = target(matchId, versionId, revision);
     if (!ContributionDecision.canReactivate(source.state())) {
       throw new ContributionConflictException();
     }
-    return publish(actor, matchId, versionId, true);
+    return publish(actor, source, true);
   }
 
   private SubmitContribution.Outcome publish(
-      UUID actor, UUID matchId, UUID versionId, boolean reactivation) {
+      UUID actor, ContributionVersion source, boolean reactivation) {
+    UUID matchId = source.matchId();
     Facts facts = sporting.read(matchId);
     requirePublication(facts);
-    ContributionVersion active = store.select(versionId, actor, clock.instant(), reactivation);
+    if (!source.address().isPublishable()) {
+      throw new ContributionRejectedException(Status.INVALID_ADDRESS);
+    }
+    ContributionVersion active = store.select(source.id(), actor, clock.instant(), reactivation);
     String next = Long.toString(store.advance(matchId, true).revision());
     announcements.processAcceptedPublication(facts, clock.instant());
     return new SubmitContribution.Outcome(active, next, reactivation);
   }
 
   /**
-   * Locks sorted actor and scalar attributions before loading a mutable version.
+   * Checks current grants after locking the original actor and affected accounts.
    *
-   * @param actor original actor to retain
-   * @param matchId match under already locked sporting roots
-   * @param versionId historical source whose attribution also needs erasure coordination
-   * @throws AccountNotFoundException when the original actor was erased before locking
+   * @param actor locked original account
    * @throws AccessDeniedException when the current moderation grant is absent
    */
-  private void lockAccountsAndRequireModeration(UUID actor, UUID matchId, UUID versionId) {
-    Set<UUID> affected = new HashSet<>(store.attributionAccounts(matchId));
-    affected.addAll(store.versionAttributionAccounts(versionId));
-    affected.add(actor);
-    for (UUID account : affected.stream().sorted().toList()) {
-      boolean exists = accounts.lock(account);
-      if (account.equals(actor) && !exists) {
-        throw new AccountNotFoundException();
-      }
-    }
+  private void requireModeration(UUID actor) {
     if (!permissions.forAccount(actor).contains(Permission.MODERATE_STREAM_LINKS)) {
       throw new AccessDeniedException("Action is not permitted");
     }

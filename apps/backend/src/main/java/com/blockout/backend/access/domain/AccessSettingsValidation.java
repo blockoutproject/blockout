@@ -1,5 +1,6 @@
 package com.blockout.backend.access.domain;
 
+import com.blockout.backend.shared.validation.HttpUrl;
 import com.blockout.backend.shared.validation.TextTrimming;
 import java.math.BigInteger;
 import java.net.URI;
@@ -135,11 +136,8 @@ public final class AccessSettingsValidation {
    * @throws IllegalArgumentException for unsupported or malformed input
    */
   private static URI https(String value) {
-    URI uri = URI.create(value);
-    if (!"https".equalsIgnoreCase(uri.getScheme())
-        || uri.getHost() == null
-        || uri.getRawUserInfo() != null
-        || uri.getPort() > 65535) {
+    URI uri = HttpUrl.parse(value);
+    if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) {
       throw new IllegalArgumentException("Invalid HTTPS URL");
     }
     return uri;

@@ -1,6 +1,7 @@
 package com.blockout.backend.contributions.infrastructure;
 
 import com.blockout.backend.contributions.application.ContributionStore;
+import com.blockout.backend.contributions.application.ReadPublicContribution.ActiveMatches;
 import com.blockout.backend.contributions.application.ReadPublicContribution.Link;
 import com.blockout.backend.contributions.domain.ContributionQuota;
 import com.blockout.backend.contributions.domain.ContributionState;
@@ -16,11 +17,13 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
@@ -38,6 +41,8 @@ public class JpaContributionStore implements ContributionStore {
   public void redactReports(UUID accountId) {
     reports.redactReasons(accountId);
   }
+
+  private static final List<State> CURRENT_STATES = List.of(State.ACTIVE, State.PENDING);
 
   private final EntityManager entities;
   private final ContributionVersionRepository versions;
@@ -73,17 +78,8 @@ public class JpaContributionStore implements ContributionStore {
 
   /** {@inheritDoc} */
   @Override
-  public Set<UUID> activeMatchIds(Set<UUID> matchIds) {
-    if (matchIds.isEmpty()) {
-      return Set.of();
-    }
-    return Set.copyOf(versions.findMatchIdsByMatchIdInAndState(matchIds, State.ACTIVE));
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public Optional<Link> activeLink(UUID matchId) {
-    return versions.findLink(matchId, State.ACTIVE);
+  public List<Link> activeLinks(Set<UUID> matchIds) {
+    return matchIds.isEmpty() ? List.of() : versions.findLinks(matchIds, State.ACTIVE);
   }
 
   /** {@inheritDoc} */
@@ -116,41 +112,22 @@ public class JpaContributionStore implements ContributionStore {
   /** {@inheritDoc} */
   @Override
   public Set<UUID> attributionAccounts(UUID matchId) {
-    Set<UUID> accounts = new HashSet<>();
-    for (ContributionVersionRepository.Attribution row :
-        versions.findAttributions(matchId, List.of(State.ACTIVE, State.PENDING))) {
-      if (row.getOwnerId() != null) {
-        accounts.add(row.getOwnerId());
-      }
-      if (row.getPublicationActorId() != null) {
-        accounts.add(row.getPublicationActorId());
-      }
-      if (row.getDecisionActorId() != null) {
-        accounts.add(row.getDecisionActorId());
-      }
-    }
-    return Set.copyOf(accounts);
+    return retainedAccounts(versions.findAttributions(matchId, CURRENT_STATES).stream());
   }
 
   /** {@inheritDoc} */
   @Override
-  public Set<UUID> versionAttributionAccounts(UUID versionId) {
-    Set<UUID> accounts = new HashSet<>();
-    versions
-        .findAttribution(versionId)
-        .ifPresent(
-            row -> {
-              if (row.getOwnerId() != null) {
-                accounts.add(row.getOwnerId());
-              }
-              if (row.getPublicationActorId() != null) {
-                accounts.add(row.getPublicationActorId());
-              }
-              if (row.getDecisionActorId() != null) {
-                accounts.add(row.getDecisionActorId());
-              }
-            });
-    return Set.copyOf(accounts);
+  public Set<UUID> versionAttributionAccounts(UUID matchId, UUID versionId) {
+    return retainedAccounts(versions.findAttribution(matchId, versionId).stream());
+  }
+
+  private static Set<UUID> retainedAccounts(
+      Stream<ContributionVersionRepository.Attribution> rows) {
+    return rows.flatMap(
+            row ->
+                Stream.of(row.getOwnerId(), row.getPublicationActorId(), row.getDecisionActorId()))
+        .filter(Objects::nonNull)
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   /** {@inheritDoc} */
@@ -160,8 +137,7 @@ public class JpaContributionStore implements ContributionStore {
     ContributionVersionEntity source = versions.findById(versionId).orElseThrow();
     List<ContributionVersionEntity> replaced = new ArrayList<>();
     for (ContributionVersionEntity current :
-        versions.findByMatchIdAndStateIn(
-            source.getMatchId(), List.of(State.ACTIVE, State.PENDING))) {
+        versions.findByMatchIdAndStateIn(source.getMatchId(), CURRENT_STATES)) {
       if (!reactivate && current.getId().equals(versionId)) {
         continue;
       }
@@ -230,7 +206,7 @@ public class JpaContributionStore implements ContributionStore {
       boolean moderator,
       Instant now) {
     List<ContributionVersionEntity> current =
-        versions.findByMatchIdAndStateIn(matchId, List.of(State.ACTIVE, State.PENDING));
+        versions.findByMatchIdAndStateIn(matchId, CURRENT_STATES);
     List<ContributionVersionEntity> replaced = new ArrayList<>();
     for (ContributionVersionEntity old : current) {
       if (old.getState() == State.ACTIVE && active) {
@@ -310,9 +286,9 @@ public class JpaContributionStore implements ContributionStore {
 
   /** {@inheritDoc} */
   @Override
-  public List<UUID> activeMatches(UUID afterId, int limit, ActiveMatchFilter filter) {
+  public ActiveMatches activeMatches(UUID afterId, int limit, ActiveMatchFilter filter) {
     CriteriaBuilder builder = entities.getCriteriaBuilder();
-    CriteriaQuery<UUID> query = builder.createQuery(UUID.class);
+    CriteriaQuery<Link> query = builder.createQuery(Link.class);
     Root<ContributionVersionEntity> version = query.from(ContributionVersionEntity.class);
     Path<UUID> matchId = version.get("matchId");
     Predicate active = builder.equal(version.get("state"), State.ACTIVE);
@@ -320,9 +296,10 @@ public class JpaContributionStore implements ContributionStore {
       active = builder.and(active, builder.greaterThan(matchId, afterId));
     }
     query
-        .select(matchId)
+        .select(builder.construct(Link.class, matchId, version.get("id"), version.get("address")))
         .where(active, filter.select(query, builder, matchId))
         .orderBy(builder.asc(matchId));
-    return entities.createQuery(query).setMaxResults(limit).getResultList();
+    return ActiveMatches.from(
+        entities.createQuery(query).setMaxResults(limit).getResultList(), limit);
   }
 }

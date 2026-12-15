@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.blockout.backend.contributions.support.ContributionScenario;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
+import com.blockout.backend.generated.mobile.model.MatchDetailResponse;
 import com.blockout.backend.sporting.api.ConsultationApiMapper;
 import com.blockout.backend.sporting.application.ReadSportingResources;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
@@ -23,17 +24,38 @@ class PublicContributionIntegrationTest extends ContributionScenario {
   void publishesExactActiveVersion() {
     // Given
     SubmitContribution.Outcome active = submit(AUTHOR, "0", "https://youtu.be/active", false);
+    sql.update(
+        "UPDATE sporting_match SET professional_stream_url=? WHERE id=?",
+        "https://stream.example.invalid/other",
+        matchId);
     result(2, ResultStateEnum.FINAL);
     SubmitContribution.Outcome pending = submit(AUTHOR, "1", "https://youtu.be/pending", false);
 
     // When
-    com.blockout.backend.generated.mobile.model.MatchDetailResponse response =
-        publicMapper.toDto(consultation.match(matchId));
+    MatchDetailResponse response = publicMapper.toDto(consultation.match(matchId));
 
     // Then
     assertThat(response.getStreamUrl().toString()).isEqualTo(active.version().address().value());
     assertThat(response.getStreamContributionId()).isEqualTo(active.version().id());
     assertThat(response.getStreamContributionId()).isNotEqualTo(pending.version().id());
+  }
+
+  @Test
+  @DisplayName("A retained invalid port cannot break match detail or expose an orphaned version ID")
+  void omitsUnusableStream() {
+    // Given
+    SubmitContribution.Outcome active = submit(AUTHOR, "0", "https://youtu.be/active", false);
+    sql.update(
+        "UPDATE contribution_version SET address=? WHERE id=?",
+        "https://youtu.be:65536/active",
+        active.version().id());
+
+    // When
+    MatchDetailResponse response = publicMapper.toDto(consultation.match(matchId));
+
+    // Then
+    assertThat(response.getStreamUrl()).isNull();
+    assertThat(response.getStreamContributionId()).isNull();
   }
 
   @Test
@@ -44,8 +66,7 @@ class PublicContributionIntegrationTest extends ContributionScenario {
     submit(AUTHOR, "0", "https://youtu.be/pending", false);
 
     // When
-    com.blockout.backend.generated.mobile.model.MatchDetailResponse response =
-        publicMapper.toDto(consultation.match(matchId));
+    MatchDetailResponse response = publicMapper.toDto(consultation.match(matchId));
 
     // Then
     assertThat(response.getStreamUrl()).isNull();

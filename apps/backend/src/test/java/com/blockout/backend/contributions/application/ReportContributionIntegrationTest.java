@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.blockout.backend.contributions.domain.ContributionVersion.State;
 import com.blockout.backend.contributions.support.ContributionScenario;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
+import com.blockout.backend.generated.mobile.model.CreateStreamReportRequest;
 import com.blockout.backend.sporting.application.service.ChangeDivisionLifecycle;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
@@ -31,12 +32,14 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Real HTTP, current account/sporting owners and disposable migrated PostgreSQL report facts. */
 @AutoConfigureMockMvc
 @DisplayName("Exact-version reports")
 class ReportContributionIntegrationTest extends ContributionScenario {
   @Autowired private MockMvc mvc;
+  @Autowired private JsonMapper json;
   @Autowired private ReportContribution reporting;
   @Autowired private ChangeDivisionLifecycle divisions;
 
@@ -48,7 +51,7 @@ class ReportContributionIntegrationTest extends ContributionScenario {
   void repeatsAfterHiding() throws Exception {
     // Given
     UUID version = submit(AUTHOR, "0", "https://youtu.be/viewed", false).version().id();
-    report(FOLLOWER, version, "  First reason  ")
+    report(FOLLOWER, version, " \u00a0First reason\u202f ")
         .andExpect(status().isCreated())
         .andExpect(header().string("Location", path(FOLLOWER, version)))
         .andExpect(header().string("Cache-Control", "no-store"));
@@ -410,8 +413,8 @@ class ReportContributionIntegrationTest extends ContributionScenario {
     assertThat(count("contribution_report")).isEqualTo(1);
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {" ", "   "})
+  @ParameterizedTest(name = "[{index}] whitespace-only input")
+  @ValueSource(strings = {" ", "   ", "\u00a0\u202f", " \ufeff ", "\u00a0\u001c\u202f"})
   @DisplayName("Whitespace-only reasons never record a report")
   void refusesBlankReason(String reason) throws Exception {
     // Given
@@ -445,7 +448,7 @@ class ReportContributionIntegrationTest extends ContributionScenario {
                                 .claim("azp", "mobile-test")
                                 .subject(actor.toString())))
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"reason\":\"" + reason + "\"}"));
+            .content(json.writeValueAsBytes(new CreateStreamReportRequest(reason))));
   }
 
   /**

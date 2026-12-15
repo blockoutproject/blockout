@@ -45,7 +45,7 @@ class MaintenanceAdmissionWebMvcTest {
   @Autowired private MockMvc mvc;
   @MockitoBean private MaintenanceAdmission admission;
 
-  @ParameterizedTest
+  @ParameterizedTest(name = "{0} {1}")
   @CsvSource({
     "GET,/clubs",
     "POST,/support-requests",
@@ -78,7 +78,7 @@ class MaintenanceAdmissionWebMvcTest {
         .andExpect(header().doesNotExist("Retry-After"));
   }
 
-  @ParameterizedTest
+  @ParameterizedTest(name = "{0} {1}")
   @CsvSource({
     "GET,/application-access",
     "GET,/accounts/me",
@@ -147,6 +147,7 @@ class MaintenanceAdmissionWebMvcTest {
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:unavailable"))
         .andExpect(jsonPath("$.maintenance").doesNotExist())
+        .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(header().doesNotExist("Retry-After"));
   }
 

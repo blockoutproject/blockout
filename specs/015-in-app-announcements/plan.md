@@ -68,6 +68,7 @@ contracts/http/mobile/
 apps/backend/src/
 ├── main/java/com/blockout/backend/announcements/
 ├── main/resources/db/changelog/
+├── main/resources/META-INF/orm.xml
 └── test/java/com/blockout/backend/announcements/
 apps/mobile/src/
 ├── app/(ordinary)/administration/announcements/

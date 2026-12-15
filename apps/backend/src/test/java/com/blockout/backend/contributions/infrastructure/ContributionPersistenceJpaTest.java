@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.blockout.backend.contributions.application.ContributionStore;
+import com.blockout.backend.contributions.application.ReadPublicContribution.ActiveMatches;
 import com.blockout.backend.contributions.domain.ContributionQuota;
 import com.blockout.backend.contributions.domain.ContributionState;
 import com.blockout.backend.contributions.domain.ContributionVersion;
@@ -15,7 +16,6 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -124,13 +124,15 @@ class ContributionPersistenceJpaTest {
 
     // When
     ContributionStore.ActiveMatchFilter all = (query, builder, matchId) -> builder.conjunction();
-    List<UUID> first = store.activeMatches(null, 100, all);
-    List<UUID> next = store.activeMatches(first.getLast(), 100, all);
+    ActiveMatches first = store.activeMatches(null, 100, all);
+    ActiveMatches next = store.activeMatches(first.nextAfter(), 100, all);
 
     // Then
-    assertThat(first).hasSize(100).isSorted().doesNotContain(MATCH);
-    assertThat(next).containsExactly(UUID.fromString("00000000-0000-4000-9000-000000000065"));
-    assertThat(store.activeMatches(next.getLast(), 100, all)).isEmpty();
+    assertThat(first.matchIds()).hasSize(100).isSorted().doesNotContain(MATCH);
+    assertThat(first.nextAfter()).isEqualTo(first.matchIds().getLast());
+    assertThat(next.matchIds())
+        .containsExactly(UUID.fromString("00000000-0000-4000-9000-000000000065"));
+    assertThat(next.nextAfter()).isNull();
   }
 
   @Test

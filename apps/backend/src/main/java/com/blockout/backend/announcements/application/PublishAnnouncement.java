@@ -48,6 +48,11 @@ public class PublishAnnouncement {
 
   /** Uploads can cross midnight. Decide against the Paris day at acceptance, at SQL precision. */
   Instant acceptanceTime() {
+    return observationTime(clock);
+  }
+
+  /** Use the publication precision on reads too, before JDBC can round into the next period. */
+  static Instant observationTime(Clock clock) {
     return clock.instant().truncatedTo(ChronoUnit.MICROS);
   }
 

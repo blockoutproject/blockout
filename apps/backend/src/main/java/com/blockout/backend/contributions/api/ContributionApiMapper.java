@@ -160,10 +160,7 @@ public interface ContributionApiMapper {
     if (page.activeContribution() != null) {
       response.activeContribution(toDto(page.activeContribution()));
     }
-    if (page.versions().hasNext()) {
-      response.nextPage(page.page() + 1);
-    }
-    return response;
+    return response.nextPage(page.nextPage());
   }
 
   /**

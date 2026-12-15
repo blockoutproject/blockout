@@ -8,9 +8,12 @@ import com.blockout.backend.generated.mobile.model.StreamModerationFilterEnum;
 import com.blockout.backend.generated.mobile.model.StreamPlatformEnum;
 import com.blockout.backend.generated.mobile.model.StreamVersionFilterEnum;
 import java.sql.Timestamp;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /** Actual PostgreSQL literal search, independent counts and deterministic native private pages. */
@@ -60,8 +63,50 @@ class ModerationReadIntegrationTest extends ContributionScenario {
         .isInstanceOf(
             com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException
                 .class);
-    assertThatThrownBy(() -> moderation.queue(OTHER, null, "", null, null, 107374183))
-        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @ParameterizedTest(name = "[{index}] fragment = «{0}»")
+  @ValueSource(strings = {"literal%25!", "literal_%_5!", " literal_", " literal_"})
+  @DisplayName("Metacharacters and spaces in nonblank queries are part of the literal fragment")
+  void preservesLiteralFragment(String query) {
+    // Given
+    moderator(OTHER);
+    submit(AUTHOR, "0", "https://youtu.be/Literal_%25!fragment", false);
+
+    // When
+    ReadModeration.Queue queue =
+        moderation.queue(OTHER, null, query, null, StreamModerationFilterEnum.ACTIVE, 0);
+
+    // Then
+    assertThat(queue.items()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Moderation rejects a requested offset outside the native page range")
+  void rejectsUnsupportedOffset() {
+    // Given
+    moderator(OTHER);
+
+    // When / Then
+    assertThatThrownBy(() -> moderation.queue(OTHER, null, "", null, null, 107_374_183))
+        .isInstanceOf(ContributionStore.UnsupportedPage.class);
+  }
+
+  @Test
+  @DisplayName("Moderation rejects a continuation beyond the last supported offset")
+  void rejectsUnsupportedContinuation() {
+    // Given
+    moderator(OTHER);
+    submit(AUTHOR, "0", "https://youtu.be/last", false);
+    int lastPage = 107_374_182;
+    org.mockito.Mockito.doReturn(new ModerationStore.QueuePage(List.of(matchId), true))
+        .when(readStore)
+        .queue(null, "", null, StreamModerationFilterEnum.ALL, lastPage);
+
+    // When / Then
+    assertThatThrownBy(
+            () -> moderation.queue(OTHER, null, "", null, StreamModerationFilterEnum.ALL, lastPage))
+        .isInstanceOf(ContributionStore.UnsupportedPage.class);
   }
 
   @Test
@@ -122,7 +167,6 @@ class ModerationReadIntegrationTest extends ContributionScenario {
     assertThat(reports.items()).hasSize(20).allMatch(report -> report.reason() == null);
     assertThat(reports.items()).extracting(ModerationStore.Report::id).isSorted();
     assertThat(reports.nextPage()).isEqualTo(1);
-    assertThat(moderation.queue(OTHER, null, "", null, null, 0).items()).hasSize(1);
     assertThat(moderation.queue(OTHER, null, "", null, null, 0).items()).hasSize(1);
   }
 
@@ -246,7 +290,7 @@ class ModerationReadIntegrationTest extends ContributionScenario {
                 return page;
               })
           .when(readStore)
-          .queue(null, "", null, "ALL", 0);
+          .queue(null, "", null, StreamModerationFilterEnum.ALL, 0);
 
       // When
       ReadModeration.Queue snapshot =
@@ -256,7 +300,9 @@ class ModerationReadIntegrationTest extends ContributionScenario {
       assertThat(snapshot.items())
           .singleElement()
           .satisfies(item -> assertThat(item.activity().counts().reports()).isZero());
-      org.mockito.Mockito.doCallRealMethod().when(readStore).queue(null, "", null, "ALL", 0);
+      org.mockito.Mockito.doCallRealMethod()
+          .when(readStore)
+          .queue(null, "", null, StreamModerationFilterEnum.ALL, 0);
       assertThat(moderation.queue(OTHER, null, "", null, StreamModerationFilterEnum.ALL, 0).items())
           .singleElement()
           .satisfies(item -> assertThat(item.activity().counts().reports()).isEqualTo(1));

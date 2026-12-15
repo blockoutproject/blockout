@@ -43,25 +43,26 @@ public interface AnnouncementRepository extends Repository<AnnouncementEntity, U
   /** Ended periods are immutable, so the last ID identifies both continuation keys. */
   @Query(
       """
-      select a as publication, i as cover from AnnouncementEntity a
-      left join a.images i on i.position = 0
-      where a.endsAt <= :now and (:cursor is null or (a.endsAt, a.id) <
-        (select p.endsAt, p.id from AnnouncementEntity p where p.id = :cursor))
-      order by a.endsAt desc, a.id desc
+      SELECT a AS publication, i AS cover FROM AnnouncementEntity a
+      LEFT JOIN a.images i ON i.position = 0
+      WHERE a.endsAt <= :now AND (:cursor IS NULL OR (a.endsAt, a.id) <
+        (SELECT p.endsAt, p.id FROM AnnouncementEntity p WHERE p.id = :cursor))
+      ORDER BY a.endsAt DESC, a.id DESC
       """)
   Slice<HistoryEntry> history(Instant now, UUID cursor, Pageable page);
 
-  String STARTED = " where id = :id and startsAt <= :now";
+  /** A delayed interaction still belongs to the original publication after it ends. */
+  String STARTED = " WHERE id = :id AND startsAt <= :now";
 
   @Modifying
-  @Query("update AnnouncementEntity set automaticDisplays = automaticDisplays + 1" + STARTED)
+  @Query("UPDATE AnnouncementEntity SET automaticDisplays = automaticDisplays + 1" + STARTED)
   void countAutomaticDisplay(UUID id, Instant now);
 
   @Modifying
-  @Query("update AnnouncementEntity set voluntaryOpenings = voluntaryOpenings + 1" + STARTED)
+  @Query("UPDATE AnnouncementEntity SET voluntaryOpenings = voluntaryOpenings + 1" + STARTED)
   void countVoluntaryOpening(UUID id, Instant now);
 
   @Modifying
-  @Query("update AnnouncementEntity set linkClicks = linkClicks + 1" + STARTED)
+  @Query("UPDATE AnnouncementEntity SET linkClicks = linkClicks + 1" + STARTED)
   void countLinkClick(UUID id, Instant now);
 }

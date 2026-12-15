@@ -1,5 +1,6 @@
 package com.blockout.backend.contributions.domain;
 
+import com.blockout.backend.shared.validation.HttpUrl;
 import java.net.URI;
 import java.util.Locale;
 
@@ -13,6 +14,11 @@ public record StreamAddress(String value) {
    */
   public StreamAddress {
     recognize(value);
+  }
+
+  /** Keep retained addresses readable by the backend even if they can no longer be published. */
+  public boolean isPublishable() {
+    return HttpUrl.isValid(URI.create(value));
   }
 
   /** Recognized providers, independent of transport and provider APIs. */
@@ -48,11 +54,7 @@ public record StreamAddress(String value) {
     } catch (IllegalArgumentException invalid) {
       throw new IllegalArgumentException("Stream address is not permitted");
     }
-    if (!uri.isAbsolute()
-        || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
-        || uri.getHost() == null
-        || uri.getHost().isEmpty()
-        || uri.getRawUserInfo() != null) {
+    if (!HttpUrl.hasCredentialFreeHost(uri)) {
       throw new IllegalArgumentException("Stream address is not permitted");
     }
     String host = uri.getHost().toLowerCase(Locale.ROOT);

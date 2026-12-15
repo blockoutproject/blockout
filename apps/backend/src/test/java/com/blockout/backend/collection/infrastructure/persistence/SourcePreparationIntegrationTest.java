@@ -912,9 +912,10 @@ class SourcePreparationIntegrationTest {
       strings = {
         "https://user:secret@www.ffvb.org/source",
         "file:///etc/passwd",
+        "https://source.example.invalid:65536/calendar",
         "/relative/source"
       })
-  @DisplayName("Candidate creation refuses credentials and non-HTTP addresses")
+  @DisplayName("Candidate creation refuses credentials, invalid ports and non-HTTP addresses")
   void refusesUnusableCandidate(String url) {
     // Given
     URI candidate = URI.create(url);

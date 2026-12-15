@@ -105,6 +105,31 @@ class SportingIngestionWebMvcTest {
   }
 
   @Test
+  @DisplayName("A non-HTTP detail URI rejects the calendar before any match is processed")
+  void refusesNonHttpDetailReference() throws Exception {
+    // Given
+    String body =
+        """
+        {"context":{"cycleId":"00000000-0000-4000-8000-000000000001","readOrdinal":1,
+        "observedAt":"2026-10-19T12:00:00Z"},"complete":true,"contextSlots":[],"failures":[],
+        "matches":[{"nativeMatchReference":"M1","detailUrl":"ftp://sport.example.invalid/match",
+        "home":{"sourceName":"Home"},"away":{"sourceName":"Away"},"facts":{}}]}
+        """;
+
+    // When
+    ResultActions response =
+        mvc.perform(
+            post("/ingestion/pools/00000000-0000-4000-8000-000000000002/calendar-observations")
+                .with(collector())
+                .contentType("application/json")
+                .content(body));
+
+    // Then
+    response.andExpect(status().isBadRequest());
+    verifyNoInteractions(calendars, ingestion);
+  }
+
+  @Test
   @DisplayName("Refuses more than 8 MiB before parsing or invoking an acceptance service")
   void refusesOversizedJson() throws Exception {
     // Given

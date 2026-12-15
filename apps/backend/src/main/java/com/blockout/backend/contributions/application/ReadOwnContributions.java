@@ -9,7 +9,6 @@ import com.blockout.backend.contributions.domain.ContributionEligibility;
 import com.blockout.backend.contributions.domain.ContributionQuota;
 import com.blockout.backend.contributions.domain.ContributionState;
 import com.blockout.backend.contributions.domain.ContributionVersion;
-import com.blockout.backend.shared.pagination.PageOffset;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
@@ -44,14 +43,12 @@ public class ReadOwnContributions {
    * @param matchId currently viewable match
    * @param page zero-based bounded page index
    * @return one coherent detached response
-   * @throws IllegalArgumentException when the page exceeds the supported database offset range
+   * @throws ContributionStore.UnsupportedPage when the requested offset cannot be represented
    * @throws AccountNotFoundException when the original owner no longer exists
    * @throws SportingResourceNotFoundException when the exact match is unknown or hidden
    */
   public Page read(UUID owner, UUID matchId, long page) {
-    if (page < 0 || page > PageOffset.maxPage(ContributionStore.PAGE_SIZE)) {
-      throw new IllegalArgumentException("Invalid page");
-    }
+    int index = ContributionStore.pageIndex(page);
     requireOwner(owner);
     Facts facts = sporting.read(matchId);
     if (!facts.viewable()) {
@@ -78,7 +75,7 @@ public class ReadOwnContributions {
         assessment.day().endsAt(),
         store.ownProposalCount(matchId, owner),
         assessment.ownActive(),
-        store.own(matchId, owner, (int) page),
+        store.own(matchId, owner, index),
         page);
   }
 
@@ -136,7 +133,15 @@ public class ReadOwnContributions {
       long proposalCount,
       ContributionVersion activeContribution,
       ContributionStore.VersionPage versions,
-      long page) {}
+      long page) {
+    /**
+     * @return the supported continuation, or null when the personal slice is exhausted
+     * @throws ContributionStore.UnsupportedPage when the following offset cannot be represented
+     */
+    public Long nextPage() {
+      return ContributionStore.nextPage(page, versions.hasNext());
+    }
+  }
 
   /**
    * Exact authorized version with its current match revision.

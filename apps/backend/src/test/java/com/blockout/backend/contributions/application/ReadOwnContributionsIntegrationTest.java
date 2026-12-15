@@ -2,8 +2,10 @@ package com.blockout.backend.contributions.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -22,6 +24,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Real caller-only native paging and derived current context; no test transaction encloses actions.
  */
 @AutoConfigureMockMvc
+@MockitoSpyBean(types = ContributionStore.class)
 @DisplayName("Private contribution owner reads")
 class ReadOwnContributionsIntegrationTest extends ContributionScenario {
   @Autowired private MockMvc mvc;
@@ -72,8 +76,14 @@ class ReadOwnContributionsIntegrationTest extends ContributionScenario {
     ResultActions secondResponse = readPage(AUTHOR, 1);
 
     // Then
-    firstResponse.andExpect(status().isOk()).andExpect(jsonPath("$.proposalCount").value(22));
-    secondResponse.andExpect(status().isOk()).andExpect(jsonPath("$.proposalCount").value(22));
+    firstResponse
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.proposalCount").value(22))
+        .andExpect(jsonPath("$.nextPage").value(1));
+    secondResponse
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.proposalCount").value(22))
+        .andExpect(jsonPath("$.nextPage").doesNotHaveJsonPath());
     assertThat(first.versions().items()).hasSize(20);
     assertThat(first.versions().hasNext()).isTrue();
     assertThat(second.versions().items()).hasSize(2);
@@ -86,6 +96,40 @@ class ReadOwnContributionsIntegrationTest extends ContributionScenario {
     // PostgreSQL UUID ordering is unsigned byte order, independent of Java UUID.compareTo.
     assertThat(ids.stream().map(UUID::toString).toList()).isSorted().doesNotHaveDuplicates();
     assertThat(first.usage().versionsUsed()).isZero();
+  }
+
+  @Test
+  @DisplayName("The last supported personal page may be empty without a continuation")
+  void acceptsExhaustedLastPage() throws Exception {
+    // When
+    ResultActions response = readPage(AUTHOR, 107_374_182);
+
+    // Then
+    response
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items").isEmpty())
+        .andExpect(jsonPath("$.nextPage").doesNotHaveJsonPath());
+  }
+
+  @Test
+  @DisplayName("A personal continuation outside the native offset range is a bad request")
+  void rejectsUnsupportedContinuation() throws Exception {
+    // Given
+    int lastPage = 107_374_182;
+    ContributionVersion version = submit(AUTHOR, "0", "https://youtu.be/last", false).version();
+    // Simulate only the slice lookahead, without seeding billions of historical rows.
+    doReturn(new ContributionStore.VersionPage(List.of(version), true))
+        .when(contributions)
+        .own(matchId, AUTHOR, lastPage);
+
+    // When
+    ResultActions response = readPage(AUTHOR, lastPage);
+
+    // Then
+    response
+        .andExpect(status().isBadRequest())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.type").value("urn:blockout:problem:invalid-request"));
   }
 
   @Test

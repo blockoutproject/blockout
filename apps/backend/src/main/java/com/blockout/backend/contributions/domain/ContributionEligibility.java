@@ -31,9 +31,6 @@ public final class ContributionEligibility {
       StreamAddress proposed,
       ContributionQuota.Usage usage,
       Instant now) {
-    if (!actor.moderator() && !actor.mayPublish()) {
-      return new Decision(Status.FORBIDDEN, null);
-    }
     if (!match.viewable() || match.date() == null) {
       return new Decision(Status.MATCH_UNAVAILABLE, null);
     }
@@ -42,7 +39,7 @@ public final class ContributionEligibility {
     }
     if (!actor.moderator()) {
       if (current.active() != null && !actor.accountId().equals(current.active().ownerId())) {
-        return new Decision(Status.NOT_OWNER, null);
+        return new Decision(Status.FORBIDDEN, null);
       }
       if (!match.definitiveResult()) {
         if (match.confirmedStart() == null) {
@@ -104,13 +101,12 @@ public final class ContributionEligibility {
   }
 
   /**
-   * Current account context; F05 resolves usable profiles before this boundary.
+   * F05 and F12 admit the usable account before this policy checks ordinary publication conditions.
    *
    * @param accountId original business lifecycle
-   * @param mayPublish exact ordinary publication capability
    * @param moderator exact stream-links.moderate capability, never a generic role
    */
-  public record Actor(UUID accountId, boolean mayPublish, boolean moderator) {}
+  public record Actor(UUID accountId, boolean moderator) {}
 
   /**
    * Current facts supplied by their owners, with no duplicate sporting classifier or account
@@ -149,7 +145,6 @@ public final class ContributionEligibility {
     MATCH_UNAVAILABLE,
     PROFESSIONAL_MATCH,
     STALE_REVISION,
-    NOT_OWNER,
     START_UNCONFIRMED,
     WINDOW_NOT_OPEN,
     VERSION_LIMIT,

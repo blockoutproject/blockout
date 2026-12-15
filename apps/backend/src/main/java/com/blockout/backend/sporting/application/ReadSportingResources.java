@@ -1,11 +1,13 @@
 package com.blockout.backend.sporting.application;
 
 import com.blockout.backend.contributions.application.ReadPublicContribution;
+import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.StandingsPublicationStateEnum;
 import com.blockout.backend.generated.mobile.model.StandingsAvailabilityEnum;
 import com.blockout.backend.generated.mobile.model.TeamLogoSelectionEnum;
 import com.blockout.backend.shared.image.ImageObjects;
 import com.blockout.backend.shared.mapping.TemporalMapping;
+import com.blockout.backend.shared.validation.HttpUrl;
 import com.blockout.backend.sporting.application.ConsultationRequest.ClubSeasonRequest;
 import com.blockout.backend.sporting.application.ConsultationStore.MatchDetailInput;
 import com.blockout.backend.sporting.application.ConsultationStore.MatchInput;
@@ -24,6 +26,7 @@ import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import com.blockout.backend.sporting.application.model.StandingsView;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import com.blockout.backend.sporting.application.service.ReadSportingData;
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Collection;
@@ -234,9 +237,21 @@ public class ReadSportingResources {
         details.venueName(),
         details.venueAddress(),
         details.referees(),
-        contributions.readForConsultableMatch(id).map(mapper::toView).orElse(null),
+        stream(input),
         input.officialCalendarUrl(),
         documents.actions(details, input.provider()));
+  }
+
+  /** The pool identifies the source of professional media independently of club membership. */
+  private ConsultationViews.StreamLink stream(MatchDetailInput input) {
+    if (input.provider() == CollectionProviderEnum.LNV) {
+      URI official = HttpUrl.parse(input.details().professionalStreamUrl());
+      return official == null ? null : new ConsultationViews.StreamLink(official, null);
+    }
+    return contributions
+        .readForConsultableMatch(input.summary().id())
+        .map(mapper::toView)
+        .orElse(null);
   }
 
   /**

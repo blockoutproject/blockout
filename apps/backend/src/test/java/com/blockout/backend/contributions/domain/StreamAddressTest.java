@@ -24,7 +24,8 @@ class StreamAddressTest {
     "https://facebook.com/page/live, FACEBOOK",
     "https://www.facebook.com/watch?v=1, FACEBOOK",
     "https://fb.watch/a, FACEBOOK",
-    "https://youtube.com:8443/, YOUTUBE"
+    "https://youtube.com:8443/, YOUTUBE",
+    "https://youtube.com:65535/, YOUTUBE"
   })
   @DisplayName("Recognizes exact providers, their delimited subdomains and exact short hosts")
   void recognizesAuthorizedHosts(String literal, StreamAddress.Platform platform) {
@@ -35,6 +36,7 @@ class StreamAddressTest {
     StreamAddress address = new StreamAddress(literal);
 
     // Then
+    assertThat(address.isPublishable()).isTrue();
     assertThat(address.platform()).isEqualTo(platform);
     assertThat(address.value()).isEqualTo(literal);
   }

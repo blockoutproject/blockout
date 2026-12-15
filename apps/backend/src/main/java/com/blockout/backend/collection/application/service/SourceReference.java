@@ -5,6 +5,7 @@ import com.blockout.backend.collection.application.exception.InvalidSourceExcept
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.shared.validation.HttpUrl;
 import java.net.URI;
 import java.net.URISyntaxException;
 import org.apache.hc.core5.net.URIBuilder;
@@ -52,12 +53,7 @@ public class SourceReference {
    * @param qualified whether collector provenance additionally forbids a fragment
    */
   static void requireUrl(URI uri, boolean qualified) {
-    if (uri == null
-        || uri.getHost() == null
-        || uri.getUserInfo() != null
-        || (qualified && uri.getFragment() != null)
-        || !("https".equalsIgnoreCase(uri.getScheme())
-            || "http".equalsIgnoreCase(uri.getScheme()))) {
+    if (!HttpUrl.isValid(uri) || (qualified && uri.getFragment() != null)) {
       throw new InvalidSourceException();
     }
   }

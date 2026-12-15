@@ -9,11 +9,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** The slot is created once by the migration and is never deleted. */
 public interface SharedDraftRepository extends Repository<SharedDraftEntity, Integer> {
-  @Query("select d from SharedDraftEntity d where d.id = 1")
+  String CURRENT = "SELECT d FROM SharedDraftEntity d WHERE d.id = 1";
+
+  @Query(CURRENT)
   SharedDraftEntity current();
 
   @Transactional(propagation = Propagation.MANDATORY)
   @Lock(LockModeType.PESSIMISTIC_WRITE)
-  @Query("select d from SharedDraftEntity d where d.id = 1")
+  @Query(CURRENT)
   SharedDraftEntity currentForUpdate();
 }

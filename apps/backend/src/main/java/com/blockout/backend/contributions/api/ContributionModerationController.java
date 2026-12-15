@@ -43,9 +43,7 @@ public class ContributionModerationController implements StreamContributionsApi 
       Boolean bypass) {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(
-            mapper.toDto(
-                reads.queue(actor(), seasonId, query, platform, state, page == null ? 0 : page)));
+        .body(mapper.toDto(reads.queue(actor(), seasonId, query, platform, state, page)));
   }
 
   /** {@inheritDoc} */
@@ -54,7 +52,7 @@ public class ContributionModerationController implements StreamContributionsApi 
       UUID matchId, Boolean bypass, Long page, StreamVersionFilterEnum state) {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(mapper.toDto(reads.read(actor(), matchId, state, page == null ? 0 : page)));
+        .body(mapper.toDto(reads.read(actor(), matchId, state, page)));
   }
 
   /** {@inheritDoc} */
@@ -107,8 +105,7 @@ public class ContributionModerationController implements StreamContributionsApi 
       UUID matchId, UUID contributionId, Long page, Boolean bypass) {
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(
-            mapper.toDto(reads.reports(actor(), matchId, contributionId, page == null ? 0 : page)));
+        .body(mapper.toDto(reads.reports(actor(), matchId, contributionId, page)));
   }
 
   /**

@@ -2,6 +2,7 @@ package com.blockout.backend.sporting.infrastructure;
 
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.generated.mobile.model.CalendarCategoryEnum;
+import com.blockout.backend.shared.validation.HttpUrl;
 import com.blockout.backend.sporting.application.ConsultationMatchSelection;
 import com.blockout.backend.sporting.application.ConsultationRequest.CalendarRequest;
 import com.blockout.backend.sporting.application.ConsultationRequest.CalendarWindow;
@@ -12,7 +13,6 @@ import com.blockout.backend.sporting.application.model.SportingViews.DivisionDet
 import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.application.model.SportingViews.SeasonView;
 import com.blockout.backend.sporting.application.model.SportingViews.TeamView;
-import com.blockout.backend.sporting.domain.SportingReferences;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import jakarta.persistence.criteria.CommonAbstractCriteria;
@@ -23,7 +23,6 @@ import jakarta.persistence.criteria.Fetch;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
-import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -63,16 +62,11 @@ public class JpaConsultationStore implements ConsultationStore, ConsultationMatc
         .map(
             match -> {
               PoolEntity pool = match.getPool();
-              URI calendar =
-                  Optional.ofNullable(pool.getCalendarUrl())
-                      .map(URI::create)
-                      .filter(SportingReferences::qualified)
-                      .orElse(null);
               return new MatchDetailInput(
                   mapper.toMatchInput(match),
                   mapper.toDetails(match),
                   pool.getProvider(),
-                  calendar);
+                  HttpUrl.parse(pool.getCalendarUrl()));
             });
   }
 

@@ -5,6 +5,7 @@ import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement.Transition;
+import com.blockout.backend.shared.validation.HttpUrl;
 import com.blockout.backend.sporting.application.MatchDescription;
 import com.blockout.backend.sporting.application.SportingProjectionChanges.Kind;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
@@ -122,7 +123,8 @@ public class AcceptMatchObservation {
     if (expected.equals(state.completed()) && !expected.equals(previous)) {
       return MatchAcceptance.refused(candidate.nativeMatchReference(), true);
     }
-    if (!acquisitionClassification.acceptsObservation(poolId, scope.classification())) {
+    if (!SportingReferences.qualified(candidate.detailUrl())
+        || !acquisitionClassification.acceptsObservation(poolId, scope.classification())) {
       return MatchAcceptance.refused(candidate.nativeMatchReference(), false);
     }
     if (previous != null && expected.equals(previous)) {
@@ -516,7 +518,7 @@ public class AcceptMatchObservation {
     }
     FollowUp followUp = null;
     if (finalResultChanged && !Boolean.TRUE.equals(created) && missingSetPoints) {
-      followUp = new FollowUp(match.poolId(), detailUrl == null ? null : URI.create(detailUrl));
+      followUp = new FollowUp(match.poolId(), HttpUrl.parse(detailUrl));
     }
     return success(match, changed, created, finalResultChanged, followUp);
   }

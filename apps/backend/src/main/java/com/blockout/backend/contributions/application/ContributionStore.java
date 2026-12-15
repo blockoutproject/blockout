@@ -3,6 +3,7 @@ package com.blockout.backend.contributions.application;
 import com.blockout.backend.contributions.domain.ContributionQuota;
 import com.blockout.backend.contributions.domain.ContributionState;
 import com.blockout.backend.contributions.domain.ContributionVersion;
+import com.blockout.backend.shared.pagination.PageOffset;
 import jakarta.persistence.criteria.CommonAbstractCriteria;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Expression;
@@ -19,6 +20,28 @@ import java.util.UUID;
 public interface ContributionStore {
   /** Fixed page size for personal contribution and moderation reads. */
   int PAGE_SIZE = 20;
+
+  /** The requested or following page exceeds the native twenty-item offset range. */
+  final class UnsupportedPage extends IllegalArgumentException {}
+
+  /**
+   * @return the requested page as a JPA page index
+   * @throws UnsupportedPage when the starting offset cannot be represented
+   */
+  static int pageIndex(long page) {
+    if (page < 0 || page > PageOffset.maxPage(PAGE_SIZE)) {
+      throw new UnsupportedPage();
+    }
+    return (int) page;
+  }
+
+  /**
+   * @return the following index, or null only at exhaustion
+   * @throws UnsupportedPage when a known continuation cannot be requested
+   */
+  static Long nextPage(long page, boolean hasNext) {
+    return hasNext ? (long) pageIndex(page + 1) : null;
+  }
 
   /**
    * Clears the original reporter's reasons while retaining each counted report and its timestamp.
@@ -64,20 +87,12 @@ public interface ContributionStore {
   void hold(UUID matchId, UUID versionId);
 
   /**
-   * Reads active-link presence for a bounded set of already consultable sporting matches.
+   * Projects the active version identity and address per match without any attribution.
    *
-   * @param matchIds identities admitted by F03 in the caller's consistent transaction
-   * @return matches with a currently active contributed link, without address or attribution
+   * @param matchIds bounded selection admitted by F03 in the caller's consistent transaction
+   * @return active candidates for public address validation
    */
-  Set<UUID> activeMatchIds(Set<UUID> matchIds);
-
-  /**
-   * Reads only the active version's public identity and literal address.
-   *
-   * @param matchId sporting identity already admitted in the current transaction
-   * @return the public pair, or empty when no version is active
-   */
-  Optional<ReadPublicContribution.Link> activeLink(UUID matchId);
+  List<ReadPublicContribution.Link> activeLinks(Set<UUID> matchIds);
 
   /**
    * Reads state without creating activity; absence means initial revision and no hold.
@@ -121,17 +136,18 @@ public interface ContributionStore {
    * included. Implementations must not attach mutable versions during this projection.
    *
    * @param matchId match already protected by the sporting roots
-   * @return non-null owner/publication/decision identities to unite with actor and audience
+   * @return non-null owner/publication/decision identities to lock alongside the actor
    */
   Set<UUID> attributionAccounts(UUID matchId);
 
   /**
-   * Projects historical source attribution without attaching a version before account locking.
+   * Projects a target's attribution without attaching a mutable version before account locking.
    *
-   * @param versionId exact source, including terminal versions
+   * @param matchId match already protected by the sporting roots
+   * @param versionId exact target, including historical reactivation sources
    * @return existing owner and useful decision actors, excluding nulls
    */
-  Set<UUID> versionAttributionAccounts(UUID versionId);
+  Set<UUID> versionAttributionAccounts(UUID matchId, UUID versionId);
 
   /**
    * Selects an existing pending version or creates a source-linked exempt reactivation, replacing
@@ -221,9 +237,10 @@ public interface ContributionStore {
    * @param afterId exclusive last visited match UUID, or null for the first page
    * @param limit maximum page size
    * @param filter caller-owned selection on the scalar match identity
-   * @return candidate identities in database UUID order
+   * @return publishable match identities and the continuation of the unfiltered page
    */
-  List<UUID> activeMatches(UUID afterId, int limit, ActiveMatchFilter filter);
+  ReadPublicContribution.ActiveMatches activeMatches(
+      UUID afterId, int limit, ActiveMatchFilter filter);
 
   /** Composes another owner's predicate without exposing contribution entities to the caller. */
   @FunctionalInterface
