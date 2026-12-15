@@ -374,6 +374,14 @@ public interface SportingStore {
   MatchView createMatch(UUID poolId, String reference, UUID homeTeamId, UUID awayTeamId);
 
   /**
+   * Exchanges the two established sides and their retained scores under the match lock.
+   *
+   * @param matchId existing encounter with a verified reversal
+   * @return the same encounter in the corrected order
+   */
+  MatchView reverseMatchSides(UUID matchId);
+
+  /**
    * Locks the pack's canonical season before reading mutable classification.
    *
    * @param packId established native grouping

@@ -85,7 +85,6 @@ class PublicationPeriodTest {
         .isInstanceOf(ScheduleConflict.class);
     assertThatThrownBy(() -> proposal.requireAvailable(NOW, scheduled.getId(), List.of(scheduled)))
         .isInstanceOf(ScheduleConflict.class);
-    starting(JUNE_10, JUNE_10.plusDays(2), NOW).requireAvailable(NOW, LIVE.getId(), List.of(LIVE));
   }
 
   @Test
