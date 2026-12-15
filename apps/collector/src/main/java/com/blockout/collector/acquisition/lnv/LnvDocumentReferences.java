@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.lnv;
 
+import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.config.AcquisitionProperties.DocumentTeamAssociation;
 import java.net.URI;
@@ -72,10 +73,15 @@ public class LnvDocumentReferences {
    *
    * @param document decoded match page
    * @param page qualified response URL independently of the HTML base
-   * @param label exact published Scoresheet or DataVolley label
+   * @param tab document to identify by its exact native label
    * @return source form, or null when that document tab is not published
    */
-  public Form form(Document document, URI page, String label) {
+  public Form form(Document document, URI page, DocumentTab tab) {
+    String label =
+        switch (tab) {
+          case SCORESHEET -> "Scoresheet";
+          case DATA_VOLLEY -> "DataVolley";
+        };
     for (Element script : document.select("script")) {
       Matcher controls = TAB.matcher(script.data());
       while (controls.find()) {

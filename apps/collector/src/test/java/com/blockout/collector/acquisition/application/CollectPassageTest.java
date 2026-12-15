@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
 import com.blockout.collector.acquisition.lnv.LnvAcquisitionException;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery;
@@ -830,18 +831,25 @@ class CollectPassageTest {
           SportingObservation.Facts.builder()
               .scoresheetUrl(JsonNullable.of(detail.url().resolve("Scoresheet.pdf")))
               .build();
+      SportingObservation.Facts statistics =
+          SportingObservation.Facts.builder()
+              .statisticsUrl(JsonNullable.of(detail.url().resolve("Statistics.pdf")))
+              .build();
       when(lnv.read(detail.url())).thenReturn(first, second);
       when(first.detail(detail)).thenReturn(new LnvAcquisition.Detail(initial, NOW));
       when(second.detail(detail)).thenReturn(new LnvAcquisition.Detail(corrected, NOW));
-      when(first.prepareDocument(detail, "Scoresheet"))
+      when(first.prepareDocument(detail, DocumentTab.SCORESHEET))
           .thenReturn(() -> new LnvAcquisition.Detail(scoresheet, NOW));
+      when(first.prepareDocument(detail, DocumentTab.DATA_VOLLEY))
+          .thenReturn(() -> new LnvAcquisition.Detail(statistics, NOW));
       when(sporting.detail(eq(detailMatch), any(), eq(initial))).thenReturn(followUp(detail, null));
       when(sporting.detail(eq(detailMatch), any(), eq(corrected)))
           .thenReturn(followUp(detail, null));
-      when(sporting.detail(eq(detailMatch), any(), eq(scoresheet)))
-          .thenReturn(
-              new SportingObservation.Outcome(
-                  "2", ObservationOutcomeEnum.ACCEPTED, detailMatch, null, null, null));
+      SportingObservation.Outcome accepted =
+          new SportingObservation.Outcome(
+              "2", ObservationOutcomeEnum.ACCEPTED, detailMatch, null, null, null);
+      when(sporting.detail(eq(detailMatch), any(), eq(scoresheet))).thenReturn(accepted);
+      when(sporting.detail(eq(detailMatch), any(), eq(statistics))).thenReturn(accepted);
       when(lnv.read(table.url())).thenReturn(tablePage);
       provideTable(tablePage, table);
 
@@ -861,14 +869,14 @@ class CollectPassageTest {
       order.verify(lnv).read(table.url());
       order.verify(sporting).standings(eq(POOL), any(), eq(standings));
       order.verify(sporting).detail(eq(detailMatch), any(), eq(scoresheet));
+      order.verify(sporting).detail(eq(detailMatch), any(), eq(statistics));
       assertThat(laterRead.getValue().readOrdinal())
           .isGreaterThan(firstRead.getValue().readOrdinal());
       verify(lnv, times(2)).read(detail.url());
       verify(lnv).read(table.url());
-      verify(first).prepareDocument(detail, "Scoresheet");
-      verify(first).prepareDocument(detail, "DataVolley");
       verify(second, never()).prepareDocument(any(), any());
       verify(sporting).detail(eq(detailMatch), any(), eq(scoresheet));
+      verify(sporting).detail(eq(detailMatch), any(), eq(statistics));
     }
 
     private SportingObservation.Outcome followUp(CollectionBackend.Target target, Boolean created) {

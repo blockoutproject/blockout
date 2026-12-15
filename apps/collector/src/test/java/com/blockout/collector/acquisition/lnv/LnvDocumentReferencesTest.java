@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.config.AcquisitionProperties;
 import java.net.URI;
@@ -66,7 +67,9 @@ class LnvDocumentReferencesTest {
     assertThatThrownBy(
             () ->
                 references.form(
-                    LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page), page, "Scoresheet"))
+                    LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page),
+                    page,
+                    DocumentTab.SCORESHEET))
         .isInstanceOf(LnvAcquisitionException.class);
   }
 
@@ -102,7 +105,7 @@ class LnvDocumentReferencesTest {
 
     // When
     LnvDocumentReferences.Form form =
-        new LnvDocumentReferences().form(document, page, "Scoresheet");
+        new LnvDocumentReferences().form(document, page, DocumentTab.SCORESHEET);
 
     // Then
     assertThat(form.fields())
@@ -151,7 +154,10 @@ class LnvDocumentReferencesTest {
     // When
     LnvDocumentReferences.Form form =
         new LnvDocumentReferences()
-            .form(LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page), page, "Scoresheet");
+            .form(
+                LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page),
+                page,
+                DocumentTab.SCORESHEET);
 
     // Then
     assertThat(form.action()).isEqualTo(page);

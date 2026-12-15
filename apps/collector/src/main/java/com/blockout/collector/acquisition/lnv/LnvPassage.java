@@ -11,6 +11,7 @@ import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CompetitionPassage;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.LnvAcquisition;
+import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.PublicationReads;
 import com.blockout.collector.acquisition.application.SportingObservation;
@@ -345,17 +346,17 @@ public final class LnvPassage implements CompetitionPassage {
       standingsAfter.put(target.poolId(), ordinal);
     }
     if (includeDocuments) {
-      deferDocument(target, resource, ordinal, "Scoresheet");
-      deferDocument(target, resource, ordinal, "DataVolley");
+      deferDocument(target, resource, ordinal, DocumentTab.SCORESHEET);
+      deferDocument(target, resource, ordinal, DocumentTab.DATA_VOLLEY);
     }
     return outcome;
   }
 
   private void deferDocument(
-      Target target, LnvAcquisition.Resource resource, long pageOrdinal, String label) {
+      Target target, LnvAcquisition.Resource resource, long pageOrdinal, DocumentTab tab) {
     Supplier<LnvAcquisition.Detail> submission;
     try {
-      submission = resource.prepareDocument(target, label);
+      submission = resource.prepareDocument(target, tab);
     } catch (RuntimeException failure) {
       detailAcquisitionFailed(target, pageOrdinal, failure, false);
       return;

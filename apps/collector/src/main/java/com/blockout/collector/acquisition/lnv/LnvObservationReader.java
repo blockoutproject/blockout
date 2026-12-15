@@ -116,22 +116,22 @@ public class LnvObservationReader implements LnvAcquisition {
 
       /** {@inheritDoc} */
       @Override
-      public Supplier<Detail> prepareDocument(CollectionBackend.Target target, String label) {
+      public Supplier<Detail> prepareDocument(CollectionBackend.Target target, DocumentTab tab) {
         requireSeason(seasonHeading.value(), target);
         requireMatch(url, target);
-        LnvDocumentReferences.Form form = documents.form(page, url, label);
+        LnvDocumentReferences.Form form = documents.form(page, url, tab);
         if (form == null) {
           return null;
         }
         requireMatch(form.action(), target);
-        return documentSubmission(target, label, form);
+        return documentSubmission(target, tab, form);
       }
     };
   }
 
   /** Detaches execution from the resource so queued work never holds the match DOM. */
   private Supplier<Detail> documentSubmission(
-      CollectionBackend.Target target, String label, LnvDocumentReferences.Form form) {
+      CollectionBackend.Target target, DocumentTab tab, LnvDocumentReferences.Form form) {
     return () -> {
       ProviderResponse document = http.postPage(form.action(), form.fields(), LnvPage.CHARSET);
       requireMatch(document.url(), target);
@@ -145,9 +145,12 @@ public class LnvObservationReader implements LnvAcquisition {
         throw LnvPage.invalid();
       }
       SportingObservation.Facts facts =
-          label.equals("Scoresheet")
-              ? SportingObservation.Facts.builder().scoresheetUrl(JsonNullable.of(pdf)).build()
-              : SportingObservation.Facts.builder().statisticsUrl(JsonNullable.of(pdf)).build();
+          switch (tab) {
+            case SCORESHEET ->
+                SportingObservation.Facts.builder().scoresheetUrl(JsonNullable.of(pdf)).build();
+            case DATA_VOLLEY ->
+                SportingObservation.Facts.builder().statisticsUrl(JsonNullable.of(pdf)).build();
+          };
       return new Detail(facts, clock.instant());
     };
   }
