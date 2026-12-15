@@ -40,7 +40,6 @@ import com.blockout.backend.sporting.application.service.ChangeSportingPresentat
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
 import com.blockout.backend.sporting.application.service.ReadSportingData;
 import com.blockout.backend.sporting.application.service.RestrictClubContacts;
-import com.blockout.backend.sporting.application.service.ValidateSportingImage;
 import com.blockout.backend.sporting.ingestion.AcceptCalendar;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
@@ -381,15 +380,15 @@ class CurrentPresentationIntegrationTest {
                 candidate("NEXT", "Home", null).home(),
                 candidate("NEXT", "Home", null).away())
             .homeTeamId();
-    Image clubLogo = image(0x112233);
-    Image manual = image(0x445566);
+    Image clubLogo = SportingImageFixture.validated("PNG", 0x112233);
+    Image manual = SportingImageFixture.validated("PNG", 0x445566);
     edit(Kind.CLUB, club, null, null, LogoActionEnum.REPLACE, clubLogo);
     edit(Kind.TEAM, team, null, null, LogoActionEnum.REPLACE, manual);
     projection.rebuild();
     events.clear();
 
     // When
-    Image changed = image(0x778899);
+    Image changed = SportingImageFixture.validated("PNG", 0x778899);
     edit(Kind.CLUB, club, null, null, LogoActionEnum.REPLACE, changed);
 
     // Then: actual binary reads and actual candidate hydration resolve current inheritance.
@@ -477,9 +476,9 @@ class CurrentPresentationIntegrationTest {
     events.clear();
     assertThat(read("/teams/" + proTeam).get("team").hasNonNull("club")).isFalse();
     mvc.perform(get("/teams/" + proTeam + "/logo")).andExpect(status().isNotFound());
-    Image clubLogo = image(0x112233);
-    Image sourceLogo = image(0x445566);
-    Image manualLogo = image(0x778899);
+    Image clubLogo = SportingImageFixture.validated("PNG", 0x112233);
+    Image sourceLogo = SportingImageFixture.validated("PNG", 0x445566);
+    Image manualLogo = SportingImageFixture.validated("PNG", 0x778899);
     edit(Kind.CLUB, club, null, null, LogoActionEnum.REPLACE, clubLogo);
     // Exact synthetic technical association; no source/name inference or public mutation API.
     new TransactionTemplate(transactions)
@@ -494,7 +493,7 @@ class CurrentPresentationIntegrationTest {
     events.clear();
 
     // When
-    ingestion.acceptSource(proTeam, context(professional, 2), sourceLogo);
+    ingestion.acceptSource(ingestion.requireSource(proTeam, context(professional, 2)), sourceLogo);
 
     // Then
     assertLogo(proTeam, manualLogo);
@@ -531,7 +530,10 @@ class CurrentPresentationIntegrationTest {
         .doesNotContain("Manual professional");
     assertThat(read("/teams/" + proTeam).at("/team/team/name").asString())
         .isEqualTo("Corrected professional");
-    assertThat(ingestion.acceptSource(proTeam, context(professional, 1), clubLogo).outcome())
+    assertThat(
+            ingestion
+                .acceptSource(ingestion.requireSource(proTeam, context(professional, 1)), clubLogo)
+                .outcome())
         .isEqualTo(ObservationOutcomeEnum.STALE);
     assertLogo(proTeam, sourceLogo);
     projection.rebuild();
@@ -630,16 +632,6 @@ class CurrentPresentationIntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsString());
-  }
-
-  /**
-   * Creates validated small synthetic PNG content, without a provider image dependency.
-   *
-   * @param color synthetic PNG color distinguishing the expected bytes
-   * @return validated PNG value with the requested color
-   */
-  private Image image(int color) throws Exception {
-    return new ValidateSportingImage().validate(SportingImageFixture.image("PNG", color));
   }
 
   /**

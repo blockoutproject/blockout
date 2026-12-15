@@ -7,7 +7,7 @@ import com.blockout.backend.sporting.application.model.MatchObservation;
 import com.blockout.backend.sporting.application.model.ObservationOrder;
 import com.blockout.backend.sporting.application.model.ObservationOutcome;
 import com.blockout.backend.sporting.application.model.SportingClassification;
-import com.blockout.backend.sporting.application.model.SportingPresentation.Image;
+import com.blockout.backend.sporting.application.model.SportingPresentation.LogoObject;
 import com.blockout.backend.sporting.application.model.SportingViews.TeamView;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import java.util.UUID;
@@ -41,11 +41,11 @@ public class AcceptSourceImage {
    *
    * @param teamId already established LNV team
    * @param context exact admitted observation context
-   * @param image bounded content decoded outside this transaction
+   * @param upload bounded candidate prepared outside this transaction
    * @param order observation order established at admission
    * @param poolId admitted parent pool
    * @param classification sporting classification at admission
-   * @return accepted, unchanged, stale or currently ineligible outcome
+   * @return accepted, unchanged, stale or currently ineligible outcome, or null pending upload
    * @throws SportingResourceNotFoundException when the authorized team no longer exists
    * @throws AccessDeniedException when the team belongs to a non-LNV source
    */
@@ -53,7 +53,7 @@ public class AcceptSourceImage {
   public ObservationOutcome acceptSource(
       UUID teamId,
       MatchObservation.Context context,
-      Image image,
+      LogoUpload upload,
       ObservationOrder order,
       UUID poolId,
       SportingClassification classification) {
@@ -68,8 +68,13 @@ public class AcceptSourceImage {
     } else if (!acquisitionClassification.acceptsObservation(poolId, classification)) {
       status = ObservationOutcomeEnum.REJECTED;
     } else {
+      LogoObject current = store.sourceLogo(teamId).orElse(null);
+      LogoObject accepted = upload.accept(current);
+      if (accepted == null) {
+        return null;
+      }
       status =
-          store.saveSourceLogo(teamId, image, order, context)
+          store.saveSourceLogo(teamId, accepted, order, context)
               ? ObservationOutcomeEnum.ACCEPTED
               : ObservationOutcomeEnum.UNCHANGED;
     }

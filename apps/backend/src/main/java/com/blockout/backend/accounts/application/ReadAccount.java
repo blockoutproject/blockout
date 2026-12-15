@@ -2,12 +2,15 @@ package com.blockout.backend.accounts.application;
 
 import com.blockout.backend.access.application.CurrentPermissions;
 import com.blockout.backend.access.domain.Permission;
+import com.blockout.backend.accounts.application.AccountStore.PhotoReference;
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
 import com.blockout.backend.accounts.domain.Account;
+import com.blockout.backend.shared.image.ImageObjects;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Serves the original holder's profile and reads the photo after local authorization. */
@@ -16,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReadAccount {
   private final AccountStore accounts;
   private final CurrentPermissions permissions;
+  private final ImageObjects images;
 
   /**
    * Reads the existing principal mapping without bootstrap or provider synchronization.
@@ -60,8 +64,11 @@ public class ReadAccount {
    * @return accepted PNG/JPEG bytes
    * @throws AccountNotFoundException when the account/photo is absent or belongs to another owner
    */
+  @Transactional(propagation = Propagation.NEVER)
   public ProfilePhoto photo(String issuer, String subject, UUID id) {
-    return accounts.photo(issuer, subject, id).orElseThrow(AccountNotFoundException::new);
+    PhotoReference photo =
+        accounts.photo(issuer, subject, id).orElseThrow(AccountNotFoundException::new);
+    return new ProfilePhoto(images.read(photo.photoKey()), photo.photoMediaType());
   }
 
   /**

@@ -4,6 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -11,7 +16,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.accounts.application.AccountStore;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionState;
@@ -45,26 +49,30 @@ import com.blockout.backend.sporting.application.model.SportingPresentation.Edit
 import com.blockout.backend.sporting.application.model.SportingPresentation.Image;
 import com.blockout.backend.sporting.application.model.SportingPresentation.LocalityObservation;
 import com.blockout.backend.sporting.application.model.SportingViews.DivisionDetail;
+import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
 import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import com.blockout.backend.sporting.application.service.ChangeClubContacts;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
 import com.blockout.backend.sporting.application.service.ChangeDivisionLifecycle;
+import com.blockout.backend.sporting.application.service.ChangeSportingClassification;
 import com.blockout.backend.sporting.application.service.ChangeSportingPresentation;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
 import com.blockout.backend.sporting.application.service.ReadSportingConfiguration;
 import com.blockout.backend.sporting.application.service.ReadSportingData;
 import com.blockout.backend.sporting.application.service.RestrictClubContacts;
-import com.blockout.backend.sporting.application.service.ValidateSportingImage;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
+import com.blockout.backend.sporting.ingestion.SportingIngestion.SourceTarget;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingImageFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture.Scope;
+import com.blockout.backend.testsupport.InMemoryS3;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -81,7 +89,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.openapitools.jackson.nullable.JsonNullable;
+import org.postgresql.util.PSQLException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -90,12 +101,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Proves presentation transactions and current reads against explicitly migrated PostgreSQL. */
@@ -107,7 +123,8 @@ import tools.jackson.databind.json.JsonMapper;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class SportingPresentationIntegrationTest {
   @Autowired private PostgreSQLContainer database;
-  @Autowired private com.blockout.backend.access.application.CurrentPermissions permissions;
+  @MockitoSpyBean private InMemoryS3 images;
+  @MockitoSpyBean private SportingProjectionChanges projectionChanges;
   @Autowired private MockMvc mvc;
   @Autowired private JsonMapper json;
   @Autowired private ReadSportingData reads;
@@ -123,6 +140,7 @@ class SportingPresentationIntegrationTest {
   @Autowired private JdbcTemplate sql;
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private ChangeDivisionLifecycle divisions;
+  @Autowired private ChangeSportingClassification classifications;
   @Autowired private ReadSportingConfiguration configurationReads;
   @Autowired private SportingIngestion ingestion;
   @Autowired private ApplicationEvents events;
@@ -1025,61 +1043,165 @@ class SportingPresentationIntegrationTest {
   }
 
   @Test
-  @DisplayName("Rolls back image bytes, names and metadata together while preserving repeat no-ops")
-  void commitsImageAndMetadataTogether() throws Exception {
+  @DisplayName("Reuses the original object for an identical manual logo")
+  void keepsUnchangedManualLogo() throws Exception {
     // Given
-    Image first = new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
-    Image second =
-        new ValidateSportingImage().validate(SportingImageFixture.image("JPEG", 0x445566));
+    Image image = SportingImageFixture.validated("PNG", 0x112233);
+    Edit edit = new Edit("First", null, LogoActionEnum.REPLACE, image);
     SportingPresentation.View saved =
-        presentation.set(
-            account,
-            SportingProjectionChanges.Kind.CLUB,
-            club,
-            new Edit("First", null, LogoActionEnum.REPLACE, first));
-
+        presentation.set(account, SportingProjectionChanges.Kind.CLUB, club, edit);
     String originalKey =
         sql.queryForObject("SELECT logo_key FROM sporting_club WHERE id=?", String.class, club);
 
     // When
-    new TransactionTemplate(transactions)
-        .executeWithoutResult(
-            status -> {
-              presentation.set(
-                  account,
-                  SportingProjectionChanges.Kind.CLUB,
-                  club,
-                  new Edit("Second", null, LogoActionEnum.REPLACE, second));
-              status.setRollbackOnly();
-            });
     SportingPresentation.View noOp =
-        presentation.set(
-            account,
-            SportingProjectionChanges.Kind.CLUB,
-            club,
-            new Edit("First", null, LogoActionEnum.REPLACE, first));
+        presentation.set(account, SportingProjectionChanges.Kind.CLUB, club, edit);
 
     // Then
+    verify(images).putObject(any(PutObjectRequest.class), any(RequestBody.class));
     assertThat(noOp).isEqualTo(saved);
     assertThat(originalKey).startsWith("images/clubs/");
-    assertThat(resources.clubLogo(club, null).bytes()).isEqualTo(first.bytes());
+    assertThat(resources.clubLogo(club, null).bytes()).isEqualTo(image.bytes());
     assertThat(
             sql.queryForMap(
                 "SELECT logo_key, logo_media_type, logo_sha256 FROM sporting_club WHERE id=?",
                 club))
         .containsEntry("logo_key", originalKey)
         .containsEntry("logo_media_type", "image/png")
-        .containsEntry("logo_sha256", first.sha256());
+        .containsEntry("logo_sha256", image.sha256());
+  }
+
+  @Test
+  @DisplayName("Retires an unpublished logo when PostgreSQL rejects the club name")
+  void discardsUnpublishedClubLogoOnFlushFailure() throws Exception {
+    // Given
+    Image replacement = SportingImageFixture.validated("PNG", 0x112233);
+    Edit edit = new Edit("Bad\0name", null, LogoActionEnum.REPLACE, replacement);
+
+    // When / Then
+    assertThatThrownBy(
+            () -> presentation.set(account, SportingProjectionChanges.Kind.CLUB, club, edit))
+        .hasRootCauseInstanceOf(PSQLException.class);
+    ArgumentCaptor<PutObjectRequest> upload = ArgumentCaptor.forClass(PutObjectRequest.class);
+    verify(images).putObject(upload.capture(), any(RequestBody.class));
+    images.assertDiscarded(upload.getValue());
+    assertThat(sportingStore.manualLogo(SportingProjectionChanges.Kind.CLUB, club)).isEmpty();
+  }
+
+  @ParameterizedTest(name = "Same uploaded content = {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("A second save can commit during PUT and only the superseded copy is retired")
+  void resolvesManualReplacementAtCommit(boolean sameContent) throws Exception {
+    // Given
+    Image pending = SportingImageFixture.validated("PNG", 0x112233);
+    Image concurrent = sameContent ? pending : SportingImageFixture.validated("JPEG", 0x445566);
+    CompletableFuture<Void> waiting = new CompletableFuture<>();
+    CompletableFuture<Void> release = new CompletableFuture<>();
+    ArgumentCaptor<PutObjectRequest> uploads = ArgumentCaptor.forClass(PutObjectRequest.class);
+    doAnswer(
+            invocation -> {
+              Object response = invocation.callRealMethod();
+              waiting.complete(null);
+              release.get(10, TimeUnit.SECONDS);
+              return response;
+            })
+        .doCallRealMethod()
+        .when(images)
+        .putObject(uploads.capture(), any(RequestBody.class));
+
+    // When
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      Future<SportingPresentation.View> original =
+          worker.submit(
+              () ->
+                  presentation.set(
+                      account,
+                      SportingProjectionChanges.Kind.CLUB,
+                      club,
+                      new Edit("Final", null, LogoActionEnum.REPLACE, pending)));
+      try {
+        waiting.get(10, TimeUnit.SECONDS);
+        presentation.set(
+            account,
+            SportingProjectionChanges.Kind.CLUB,
+            club,
+            new Edit("Concurrent", null, LogoActionEnum.REPLACE, concurrent));
+        assertThat(resources.clubLogo(club, null).bytes()).isEqualTo(concurrent.bytes());
+      } finally {
+        release.complete(null);
+      }
+
+      // Then
+      assertThat(original.get(10, TimeUnit.SECONDS).names().manualName()).isEqualTo("Final");
+      PutObjectRequest first = uploads.getAllValues().getFirst();
+      PutObjectRequest second = uploads.getAllValues().getLast();
+      assertThat(
+              sql.queryForObject(
+                  "SELECT logo_key FROM sporting_club WHERE id=?", String.class, club))
+          .isEqualTo(sameContent ? second.key() : first.key());
+      assertThat(resources.teamLogo(team, TeamLogoSelectionEnum.EFFECTIVE, null).bytes())
+          .isEqualTo(pending.bytes());
+      images.assertDiscarded(sameContent ? first : second);
+    }
+  }
+
+  @Test
+  @DisplayName("A grant withdrawn during upload refuses the entire edit and discards its object")
+  void refusesRevocationDuringUpload() throws Exception {
+    // Given
+    Image inherited = SportingImageFixture.validated("PNG", 0x112233);
+    presentation.set(
+        account,
+        SportingProjectionChanges.Kind.CLUB,
+        club,
+        new Edit(null, null, LogoActionEnum.REPLACE, inherited));
+    Image replacement = SportingImageFixture.validated("JPEG", 0x445566);
+    SportingPresentation.View before =
+        configurationReads.presentation(account, SportingProjectionChanges.Kind.TEAM, team);
+    ArgumentCaptor<PutObjectRequest> upload = ArgumentCaptor.forClass(PutObjectRequest.class);
+    doAnswer(
+            invocation -> {
+              Object response = invocation.callRealMethod();
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+              new TransactionTemplate(transactions)
+                  .executeWithoutResult(
+                      status -> {
+                        accounts.lockById(account).orElseThrow();
+                        sql.update("DELETE FROM account_permission WHERE account_id=?", account);
+                      });
+              return response;
+            })
+        .when(images)
+        .putObject(upload.capture(), any(RequestBody.class));
+
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                presentation.set(
+                    account,
+                    SportingProjectionChanges.Kind.TEAM,
+                    team,
+                    new Edit("Refused", null, LogoActionEnum.REPLACE, replacement)))
+        .isInstanceOf(AccessDeniedException.class);
+    SportingPresentation.View after =
+        new TransactionTemplate(transactions)
+            .execute(
+                status ->
+                    sportingStore
+                        .presentation(SportingProjectionChanges.Kind.TEAM, team)
+                        .orElseThrow());
+    assertThat(after).isEqualTo(before);
+    assertThat(resources.teamLogo(team, TeamLogoSelectionEnum.EFFECTIVE, null).bytes())
+        .isEqualTo(inherited.bytes());
+    images.assertDiscarded(upload.getValue());
   }
 
   @Test
   @DisplayName("A grant revoked while a prepared save waits cannot authorize a write")
   void serializesGrantRevocation() throws Exception {
     // Given
-    permissions.requireForRead(account, Permission.MANAGE_SPORTING_PRESENTATION);
     SportingPresentation.View before =
         configurationReads.presentation(account, SportingProjectionChanges.Kind.CLUB, club);
-    CompletableFuture<Integer> pid = new CompletableFuture<>();
     TransactionTemplate transaction = new TransactionTemplate(transactions);
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
       // When
@@ -1088,20 +1210,16 @@ class SportingPresentationIntegrationTest {
               status -> {
                 accounts.lockById(account).orElseThrow();
                 sql.update("DELETE FROM account_permission WHERE account_id=?", account);
+                int blocker = sql.queryForObject("SELECT pg_backend_pid()", Integer.class);
                 Future<?> save =
                     worker.submit(
                         () ->
-                            transaction.executeWithoutResult(
-                                other -> {
-                                  pid.complete(
-                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                                  presentation.set(
-                                      account,
-                                      SportingProjectionChanges.Kind.CLUB,
-                                      club,
-                                      new Edit("Denied", null, LogoActionEnum.KEEP, null));
-                                }));
-                PostgresTestDatabase.awaitBlocked(sql, pid);
+                            presentation.set(
+                                account,
+                                SportingProjectionChanges.Kind.CLUB,
+                                club,
+                                new Edit("Denied", null, LogoActionEnum.KEEP, null)));
+                PostgresTestDatabase.awaitContender(sql, blocker);
                 return save;
               });
 
@@ -1172,9 +1290,8 @@ class SportingPresentationIntegrationTest {
   @DisplayName("Resolves current club artwork across seasons without copying it into teams")
   void inheritsCurrentClubArtwork() throws Exception {
     // Given
-    Image first = new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
-    Image second =
-        new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x445566));
+    Image first = SportingImageFixture.validated("PNG", 0x112233);
+    Image second = SportingImageFixture.validated("PNG", 0x445566);
     presentation.set(
         account,
         SportingProjectionChanges.Kind.CLUB,
@@ -1223,11 +1340,6 @@ class SportingPresentationIntegrationTest {
                 Integer.class,
                 club))
         .isZero();
-    presentation.set(
-        account,
-        SportingProjectionChanges.Kind.TEAM,
-        team,
-        new Edit(null, null, LogoActionEnum.KEEP, null));
     SportingPresentation.View renamed =
         presentation.set(
             account,
@@ -1277,12 +1389,9 @@ class SportingPresentationIntegrationTest {
   void resolvesProfessionalArtwork() throws Exception {
     // Given
     Professional professional = professional();
-    Image clubImage =
-        new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
-    Image lnvImage =
-        new ValidateSportingImage().validate(SportingImageFixture.image("JPEG", 0x445566));
-    Image manualImage =
-        new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x778899));
+    Image clubImage = SportingImageFixture.validated("PNG", 0x112233);
+    Image lnvImage = SportingImageFixture.validated("JPEG", 0x445566);
+    Image manualImage = SportingImageFixture.validated("PNG", 0x778899);
     assertThatThrownBy(
             () -> resources.teamLogo(professional.team(), TeamLogoSelectionEnum.EFFECTIVE, null))
         .isInstanceOf(SportingResourceNotFoundException.class);
@@ -1303,8 +1412,7 @@ class SportingPresentationIntegrationTest {
         new Edit(null, null, LogoActionEnum.REPLACE, manualImage));
 
     // When
-    ingestion.requireSource(professional.team(), context(professional.cycle(), 1));
-    ingestion.acceptSource(professional.team(), context(professional.cycle(), 1), lnvImage);
+    ingestion.acceptSource(requireSource(professional, 1), lnvImage);
     Image stillManual =
         resources.teamLogo(professional.team(), TeamLogoSelectionEnum.EFFECTIVE, null);
     SportingPresentation.View current =
@@ -1316,9 +1424,9 @@ class SportingPresentationIntegrationTest {
     assertThat(
             resources.teamLogo(professional.team(), TeamLogoSelectionEnum.EFFECTIVE, null).bytes())
         .isEqualTo(manualImage.bytes());
-    Map<String, Object> teamKeys =
-        sql.queryForMap(
-            "SELECT logo_key, source_logo_key FROM sporting_team WHERE id=?", professional.team());
+    ArgumentCaptor<PutObjectRequest> uploads = ArgumentCaptor.forClass(PutObjectRequest.class);
+    verify(images, times(3)).putObject(uploads.capture(), any(RequestBody.class));
+    PutObjectRequest manual = uploads.getAllValues().get(1);
     SportingPresentation.View automatic =
         presentation.set(
             account,
@@ -1327,8 +1435,10 @@ class SportingPresentationIntegrationTest {
             new Edit(null, null, LogoActionEnum.AUTOMATIC, null));
 
     // Then
-    assertThat(teamKeys.get("logo_key")).asString().startsWith("images/teams/");
-    assertThat(teamKeys.get("source_logo_key")).asString().startsWith("images/teams/");
+    assertThat(manual.key()).startsWith("images/teams/");
+    assertThat(uploads.getValue().key()).startsWith("images/teams/");
+    images.assertDiscarded(manual);
+    assertThat(resources.clubLogo(club, null).bytes()).isEqualTo(clubImage.bytes());
     assertThat(stillManual.bytes()).isEqualTo(manualImage.bytes());
     assertThat(current.logo().automaticUrl())
         .isEqualTo(
@@ -1338,44 +1448,35 @@ class SportingPresentationIntegrationTest {
             resources.teamLogo(professional.team(), TeamLogoSelectionEnum.EFFECTIVE, null).bytes())
         .isEqualTo(lnvImage.bytes());
     assertThat(acquisitionReads.team(professional.team()).orElseThrow().clubId()).isEqualTo(club);
-    assertThat(
-            ingestion
-                .acceptSource(professional.team(), context(professional.cycle(), 1), clubImage)
-                .outcome())
+    assertThat(ingestion.acceptSource(requireSource(professional, 1), clubImage).outcome())
         .isEqualTo(ObservationOutcomeEnum.UNCHANGED);
-    assertThat(
-            resources.teamLogo(professional.team(), TeamLogoSelectionEnum.EFFECTIVE, null).bytes())
-        .isEqualTo(lnvImage.bytes());
-    assertThatThrownBy(() -> new ValidateSportingImage().validate(new byte[] {1, 2, 3}))
-        .isInstanceOf(SportingValidationException.class);
     assertThat(
             resources.teamLogo(professional.team(), TeamLogoSelectionEnum.EFFECTIVE, null).bytes())
         .isEqualTo(lnvImage.bytes());
   }
 
   @Test
-  @DisplayName(
-      "A failed or stale source image preserves the independently accepted match and valid logo")
-  void isolatesSourceArtworkFailure() throws Exception {
+  @DisplayName("Reusing the same source artwork advances its order without a second upload")
+  void advancesSourceOrderWithoutReplacingTheObject() throws Exception {
     // Given
     Professional professional = professional();
-    Image original =
-        new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
-    Image older = new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x445566));
-    ingestion.acceptSource(professional.team(), context(professional.cycle(), 3), original);
+    Image original = SportingImageFixture.validated("PNG", 0x112233);
+    Image older = SportingImageFixture.validated("PNG", 0x445566);
+    ingestion.acceptSource(requireSource(professional, 3), original);
     SportingPresentation.View before =
         configurationReads.presentation(
             account, SportingProjectionChanges.Kind.TEAM, professional.team());
 
     // When
-    ObservationOutcome stale =
-        ingestion.acceptSource(professional.team(), context(professional.cycle(), 2), older);
-    ObservationOutcome refreshed =
-        ingestion.acceptSource(professional.team(), context(professional.cycle(), 4), original);
+    ObservationOutcome stale = ingestion.acceptSource(requireSource(professional, 2), older);
+    ObservationOutcome refreshed = ingestion.acceptSource(requireSource(professional, 4), original);
 
     // Then
+    verify(images).putObject(any(PutObjectRequest.class), any(RequestBody.class));
     assertThat(stale.outcome()).isEqualTo(ObservationOutcomeEnum.STALE);
     assertThat(refreshed.outcome()).isEqualTo(ObservationOutcomeEnum.UNCHANGED);
+    assertThat(sportingStore.sourceLogoOrder(professional.team()))
+        .isEqualTo(new ObservationOrder(professional.cycle().cycleOrder(), 4));
     assertThat(
             configurationReads.presentation(
                 account, SportingProjectionChanges.Kind.TEAM, professional.team()))
@@ -1387,35 +1488,145 @@ class SportingPresentationIntegrationTest {
   }
 
   @Test
+  @DisplayName("A new phase during decoding cannot replace the original disqualified parent")
+  void refusesReselectionAfterDecoding() throws Exception {
+    // Given
+    List<UUID> phases = professionalPhases();
+    UUID parent = phases.getLast();
+    Professional professional = professional(parent);
+    SourceTarget source = requireSource(professional, 1);
+    assertThat(professionalMatch(phases.getFirst()).homeTeamId()).isEqualTo(professional.team());
+    removePhaseClassification(parent);
+    Image image = SportingImageFixture.validated("PNG", 0x112233);
+
+    // When
+    ObservationOutcome result = ingestion.acceptSource(source, image);
+
+    // Then
+    assertThat(result.outcome()).isEqualTo(ObservationOutcomeEnum.REJECTED);
+    verify(images, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+    assertThat(sportingStore.sourceLogoOrder(professional.team())).isNull();
+  }
+
+  @Test
+  @DisplayName("A newly joined ineligible phase during PUT cannot invalidate the original parent")
+  void keepsEligibleParentDuringUpload() throws Exception {
+    // Given
+    List<UUID> phases = professionalPhases();
+    Professional professional = professional(phases.getLast());
+    UUID other = phases.getFirst();
+    SourceTarget source = requireSource(professional, 1);
+    Image image = SportingImageFixture.validated("PNG", 0x112233);
+    doAnswer(
+            invocation -> {
+              Object response = invocation.callRealMethod();
+              assertThat(professionalMatch(other).homeTeamId()).isEqualTo(professional.team());
+              removePhaseClassification(other);
+              return response;
+            })
+        .when(images)
+        .putObject(any(PutObjectRequest.class), any(RequestBody.class));
+
+    // When
+    ObservationOutcome result = ingestion.acceptSource(source, image);
+
+    // Then
+    assertThat(result.outcome()).isEqualTo(ObservationOutcomeEnum.ACCEPTED);
+    assertThat(
+            resources.teamLogo(professional.team(), TeamLogoSelectionEnum.EFFECTIVE, null).bytes())
+        .isEqualTo(image.bytes());
+  }
+
+  @Test
+  @DisplayName("A later source observation supersedes a pending upload without losing its logo")
+  void preservesNewerSourceDuringUpload() throws Exception {
+    // Given
+    Professional professional = professional();
+    Image original = SportingImageFixture.validated("PNG", 0x778899);
+    ingestion.acceptSource(requireSource(professional, 1), original);
+    Image older = SportingImageFixture.validated("PNG", 0x112233);
+    Image newer = SportingImageFixture.validated("PNG", 0x445566);
+    ArgumentCaptor<PutObjectRequest> uploads = ArgumentCaptor.forClass(PutObjectRequest.class);
+    doAnswer(
+            invocation -> {
+              Object response = invocation.callRealMethod();
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+              assertThat(ingestion.acceptSource(requireSource(professional, 3), newer).outcome())
+                  .isEqualTo(ObservationOutcomeEnum.ACCEPTED);
+              return response;
+            })
+        .doCallRealMethod()
+        .when(images)
+        .putObject(any(PutObjectRequest.class), any(RequestBody.class));
+
+    // When
+    ObservationOutcome result = ingestion.acceptSource(requireSource(professional, 2), older);
+
+    // Then
+    assertThat(result.outcome()).isEqualTo(ObservationOutcomeEnum.STALE);
+    assertThat(
+            resources.teamLogo(professional.team(), TeamLogoSelectionEnum.EFFECTIVE, null).bytes())
+        .isEqualTo(newer.bytes());
+    verify(images, times(3)).putObject(uploads.capture(), any(RequestBody.class));
+    images.assertDiscarded(uploads.getAllValues().get(1));
+    images.assertDiscarded(uploads.getAllValues().getFirst());
+  }
+
+  @Test
+  @DisplayName("A collector restart during PUT invalidates the pending source publication")
+  void refusesReplacedCollectorDuringUpload() throws Exception {
+    // Given
+    Professional professional = professional();
+    Image image = SportingImageFixture.validated("PNG", 0x112233);
+    long revision = collectionWork.current().revision();
+    ArgumentCaptor<PutObjectRequest> upload = ArgumentCaptor.forClass(PutObjectRequest.class);
+    doAnswer(
+            invocation -> {
+              Object response = invocation.callRealMethod();
+              runtimes.register(revision, UUID.fromString("00000000-0000-4000-8000-000000000998"));
+              return response;
+            })
+        .when(images)
+        .putObject(upload.capture(), any(RequestBody.class));
+
+    // When / Then
+    assertThatThrownBy(() -> ingestion.acceptSource(requireSource(professional, 1), image))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(sportingStore.sourceLogo(professional.team())).isEmpty();
+    assertThat(sportingStore.sourceLogoOrder(professional.team())).isNull();
+    images.assertDiscarded(upload.getValue());
+  }
+
+  @Test
   @DisplayName("Keeps the current F01 incarnation fenced through the source-image commit")
   void holdsSourceImageFenceThroughCommit() throws Exception {
     // Given
     Professional professional = professional();
-    Image image = new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
-    CompletableFuture<Integer> pid = new CompletableFuture<>();
-    TransactionTemplate transaction = new TransactionTemplate(transactions);
+    SourceTarget pending = requireSource(professional, 2);
+    Image image = SportingImageFixture.validated("PNG", 0x112233);
+    CompletableFuture<Void> accepting = new CompletableFuture<>();
     long revision = collectionWork.current().revision();
+    doAnswer(
+            invocation -> {
+              Object result = invocation.callRealMethod();
+              int blocker = sql.queryForObject("SELECT pg_backend_pid()", Integer.class);
+              accepting.complete(null);
+              PostgresTestDatabase.awaitContender(sql, blocker);
+              return result;
+            })
+        .when(AopTestUtils.<SportingProjectionChanges>getUltimateTargetObject(projectionChanges))
+        .submit(SportingProjectionChanges.Kind.TEAM, professional.team());
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
-      // When
       Future<?> startup =
-          transaction.execute(
-              status -> {
-                ingestion.acceptSource(
-                    professional.team(), context(professional.cycle(), 1), image);
-                Future<?> pending =
-                    worker.submit(
-                        () ->
-                            transaction.executeWithoutResult(
-                                other -> {
-                                  pid.complete(
-                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                                  runtimes.register(
-                                      revision,
-                                      UUID.fromString("00000000-0000-4000-8000-000000000999"));
-                                }));
-                PostgresTestDatabase.awaitBlocked(sql, pid);
-                return pending;
+          worker.submit(
+              () -> {
+                accepting.get(10, TimeUnit.SECONDS);
+                return runtimes.register(
+                    revision, UUID.fromString("00000000-0000-4000-8000-000000000999"));
               });
+
+      // When
+      ingestion.acceptSource(requireSource(professional, 1), image);
       startup.get(15, TimeUnit.SECONDS);
 
       // Then
@@ -1424,11 +1635,9 @@ class SportingPresentationIntegrationTest {
                   .teamLogo(professional.team(), TeamLogoSelectionEnum.EFFECTIVE, null)
                   .bytes())
           .isEqualTo(image.bytes());
-      assertThatThrownBy(
-              () ->
-                  ingestion.acceptSource(
-                      professional.team(), context(professional.cycle(), 2), image))
+      assertThatThrownBy(() -> ingestion.acceptSource(pending, image))
           .isInstanceOf(CollectionConflictException.class);
+      verify(images).putObject(any(PutObjectRequest.class), any(RequestBody.class));
     }
   }
 
@@ -1438,15 +1647,28 @@ class SportingPresentationIntegrationTest {
   void submitsCurrentPresentationScopes() throws Exception {
     // Given
     events.clear();
-    Image image = new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
+    Image image = SportingImageFixture.validated("PNG", 0x112233);
+    doAnswer(
+            invocation -> {
+              Object result = invocation.callRealMethod();
+              assertThat(events.stream(SportingProjectionChanges.Changed.class)).isEmpty();
+              return result;
+            })
+        .doCallRealMethod()
+        .when(AopTestUtils.<SportingProjectionChanges>getUltimateTargetObject(projectionChanges))
+        .submit(SportingProjectionChanges.Kind.CLUB, club);
+
+    // When
+    presentation.set(
+        account,
+        SportingProjectionChanges.Kind.CLUB,
+        club,
+        new Edit("Manual club", null, LogoActionEnum.REPLACE, image));
+    assertThat(events.stream(SportingProjectionChanges.Changed.class)).hasSize(1);
+    events.clear();
     new TransactionTemplate(transactions)
         .executeWithoutResult(
             status -> {
-              presentation.set(
-                  account,
-                  SportingProjectionChanges.Kind.CLUB,
-                  club,
-                  new Edit("Manual club", null, LogoActionEnum.REPLACE, image));
               details.correct(
                   account,
                   club,
@@ -1454,7 +1676,6 @@ class SportingPresentationIntegrationTest {
               assertThat(events.stream(SportingProjectionChanges.Changed.class)).isEmpty();
             });
 
-    // When
     Set<SportingProjectionChanges.Scope> changed =
         events.stream(SportingProjectionChanges.Changed.class)
             .flatMap(change -> change.scopes().stream())
@@ -1484,6 +1705,18 @@ class SportingPresentationIntegrationTest {
    * @return exact current professional sporting/cycle identities
    */
   private Professional professional() {
+    return professional(professionalPool("193"));
+  }
+
+  /** F01 selects the first admitted membership in PostgreSQL UUID order. */
+  private List<UUID> professionalPhases() {
+    UUID first = professionalPool("193");
+    UUID second = professionalPool("194");
+    return sql.queryForList(
+        "SELECT id FROM sporting_pool WHERE id IN (?, ?) ORDER BY id", UUID.class, first, second);
+  }
+
+  private UUID professionalPool(String phase) {
     UUID pool =
         identities
             .createPool(
@@ -1494,15 +1727,20 @@ class SportingPresentationIntegrationTest {
                     "COMP",
                     null,
                     null,
-                    "LNV"),
+                    phase),
                 "LNV-PACK",
                 "Professional",
                 acquisitionReads.pool(scope.pool()).orElseThrow().classification())
             .id();
     sql.update(
-        "UPDATE sporting_pool SET calendar_url='https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=193',setting_division_id=?,setting_format='_6X6',setting_gender='MALE' WHERE id=?",
+        "UPDATE sporting_pool SET calendar_url=?,setting_division_id=?,setting_format='_6X6',setting_gender='MALE' WHERE id=?",
+        "https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=" + phase,
         SportingIngestionFixture.DIVISION,
         pool);
+    return pool;
+  }
+
+  private Professional professional(UUID pool) {
     UUID source = UUID.randomUUID();
     UUID control = UUID.randomUUID();
     sql.update(
@@ -1524,13 +1762,27 @@ class SportingPresentationIntegrationTest {
                     0,
                     null))
             .cycle();
-    com.blockout.backend.sporting.application.model.SportingViews.MatchView match =
-        identities.identifyMatch(
-            pool,
-            "LNV-MATCH",
-            new TeamCandidate("TEAM-193", "Professional home", null, null),
-            new TeamCandidate("TEAM-194", "Professional away", null, null));
+    MatchView match = professionalMatch(pool);
     return new Professional(match.homeTeamId(), match.id(), cycle);
+  }
+
+  private MatchView professionalMatch(UUID pool) {
+    return identities.identifyMatch(
+        pool,
+        "LNV-MATCH",
+        new TeamCandidate("TEAM-193", "Professional home", null, null),
+        new TeamCandidate("TEAM-194", "Professional away", null, null));
+  }
+
+  private SourceTarget requireSource(Professional professional, long ordinal) {
+    return ingestion.requireSource(professional.team(), context(professional.cycle(), ordinal));
+  }
+
+  private void removePhaseClassification(UUID pool) {
+    sql.update(
+        "INSERT INTO account_permission(account_id, permission) VALUES (?, 'sporting-classification.manage')",
+        account);
+    classifications.setPool(account, pool, null);
   }
 
   /** Exact seasonal sporting identities and current F01 calendar capability for artwork cases. */
@@ -1544,7 +1796,7 @@ class SportingPresentationIntegrationTest {
     sql.update(
         "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Inactive',FALSE,'#112233')",
         division);
-    Image image = new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
+    Image image = SportingImageFixture.validated("PNG", 0x112233);
     SportingPresentation.DivisionEdit edit =
         new SportingPresentation.DivisionEdit(
             "Renamed", "#445566", null, LogoActionEnum.REPLACE, image);
@@ -1570,13 +1822,21 @@ class SportingPresentationIntegrationTest {
 
   @Test
   @DisplayName("A duplicate division rename rolls back the whole presentation change")
-  void rejectsDuplicateDivisionRename() {
+  void rejectsDuplicateDivisionRename() throws Exception {
     // Given
     UUID division = UUID.fromString("00000000-0000-4000-8000-000000000195");
     sql.update(
-        "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Original',FALSE,'#112233')",
+        "INSERT INTO sporting_division(id,name,active,color) VALUES (?,'Original',TRUE,'#112233')",
         division);
-    DivisionDetail before = configurationReads.division(account, division);
+    Image original = SportingImageFixture.validated("JPEG", 0x112233);
+    DivisionDetail before =
+        presentation.setDivision(
+            account,
+            division,
+            new SportingPresentation.DivisionEdit(
+                "Original", "#112233", null, LogoActionEnum.REPLACE, original));
+    Image replacement = SportingImageFixture.validated("PNG", 0x112233);
+    ArgumentCaptor<PutObjectRequest> upload = ArgumentCaptor.forClass(PutObjectRequest.class);
 
     // When / Then
     assertThatThrownBy(
@@ -1585,9 +1845,12 @@ class SportingPresentationIntegrationTest {
                     account,
                     division,
                     new SportingPresentation.DivisionEdit(
-                        "synthetic", "#445566", null, LogoActionEnum.KEEP, null)))
+                        "synthetic", "#445566", null, LogoActionEnum.REPLACE, replacement)))
         .isInstanceOf(SportingConflictException.class);
     assertThat(configurationReads.division(account, division)).isEqualTo(before);
+    assertThat(resources.divisionLogo(division, null).bytes()).isEqualTo(original.bytes());
+    verify(images, times(2)).putObject(upload.capture(), any(RequestBody.class));
+    images.assertDiscarded(upload.getValue());
   }
 
   /**

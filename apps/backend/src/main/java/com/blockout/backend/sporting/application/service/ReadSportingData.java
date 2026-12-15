@@ -273,22 +273,21 @@ public class ReadSportingData {
         .map(ignored -> store.locality(clubId));
   }
 
-  /**
-   * Resolves current eligibility and the image reference within one public-read snapshot.
-   *
-   * @param kind club, team or division
-   * @param id stable owner
-   * @return selected object, or empty for an unavailable owner or absent association
-   */
+  /** Resolve the club reference, including legacy artwork, in the same visibility snapshot. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Optional<LogoObject> publicLogoObject(SportingProjectionChanges.Kind kind, UUID id) {
-    boolean visible =
-        kind == SportingProjectionChanges.Kind.DIVISION
-            ? store.division(id).filter(DivisionView::active).isPresent()
-            : visibility(mapper.toVisibilityKind(kind), id)
-                .filter(SportingVisibility::viewable)
-                .isPresent();
-    return visible ? store.effectiveLogo(kind, id) : Optional.empty();
+  public Optional<LogoObject> publicClubLogoObject(UUID id) {
+    return visibility(Kind.CLUB, id)
+        .filter(SportingVisibility::viewable)
+        .flatMap(ignored -> store.manualLogo(SportingProjectionChanges.Kind.CLUB, id));
+  }
+
+  /** Division artwork follows the division's explicit activity in the same snapshot. */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Optional<LogoObject> publicDivisionLogoObject(UUID id) {
+    return store
+        .division(id)
+        .filter(DivisionView::active)
+        .flatMap(ignored -> store.manualLogo(SportingProjectionChanges.Kind.DIVISION, id));
   }
 
   /**

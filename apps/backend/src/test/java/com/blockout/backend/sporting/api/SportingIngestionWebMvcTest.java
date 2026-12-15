@@ -27,8 +27,10 @@ import com.blockout.backend.sporting.application.model.StandingsObservation;
 import com.blockout.backend.sporting.application.service.ValidateSportingImage;
 import com.blockout.backend.sporting.ingestion.AcceptCalendar;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
+import com.blockout.backend.sporting.ingestion.SportingIngestion.SourceTarget;
 import com.blockout.backend.sporting.support.SportingImageFixture;
 import java.net.URI;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -508,7 +510,16 @@ class SportingIngestionWebMvcTest {
     // Given
     UUID team = UUID.fromString("00000000-0000-4000-8000-000000000193");
     byte[] content = SportingImageFixture.image("PNG", 0x112233);
-    when(ingestion.acceptSource(eq(team), any(), any()))
+    MatchObservation.Context context =
+        new MatchObservation.Context(
+            UUID.fromString("00000000-0000-4000-8000-000000000001"),
+            1,
+            Instant.parse("2026-10-24T12:00:00Z"),
+            Instant.parse("2026-10-23T12:00:00Z"));
+    SourceTarget source =
+        new SourceTarget(team, context, UUID.fromString("00000000-0000-4000-8000-000000000194"));
+    when(ingestion.requireSource(team, context)).thenReturn(source);
+    when(ingestion.acceptSource(eq(source), any()))
         .thenReturn(
             new ObservationOutcome("193", ObservationOutcomeEnum.ACCEPTED, team, null, null, null));
 
@@ -527,13 +538,10 @@ class SportingIngestionWebMvcTest {
     // Then
     ArgumentCaptor<SportingPresentation.Image> image =
         ArgumentCaptor.forClass(SportingPresentation.Image.class);
-    ArgumentCaptor<MatchObservation.Context> context =
-        ArgumentCaptor.forClass(MatchObservation.Context.class);
-    Mockito.verify(ingestion).acceptSource(eq(team), context.capture(), image.capture());
+    Mockito.verify(ingestion).requireSource(team, context);
+    Mockito.verify(ingestion).acceptSource(eq(source), image.capture());
     Assertions.assertThat(image.getValue().bytes()).isEqualTo(content);
     Assertions.assertThat(image.getValue().mediaType()).isEqualTo("image/png");
-    Assertions.assertThat(context.getValue().providerPublishedAt())
-        .isEqualTo(java.time.Instant.parse("2026-10-23T12:00:00Z"));
   }
 
   @Test
@@ -560,7 +568,7 @@ class SportingIngestionWebMvcTest {
     response
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:forbidden"));
-    Mockito.verify(ingestion, Mockito.never()).acceptSource(any(), any(), any());
+    Mockito.verify(ingestion, Mockito.never()).acceptSource(any(), any());
   }
 
   @ParameterizedTest

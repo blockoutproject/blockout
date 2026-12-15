@@ -1,5 +1,7 @@
 package com.blockout.backend.sporting.support;
 
+import com.blockout.backend.sporting.application.model.SportingPresentation.Image;
+import com.blockout.backend.sporting.application.service.ValidateSportingImage;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -10,6 +12,11 @@ import lombok.NoArgsConstructor;
 /** Small decodable synthetic image content shared by sporting transport and persistence cases. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SportingImageFixture {
+  /** Builds an accepted logo with its media type detected from the synthetic bytes. */
+  public static Image validated(String format, int color) throws IOException {
+    return new ValidateSportingImage().validate(image(format, color));
+  }
+
   /**
    * Encodes a tiny RGB image with native JDK writers, without real club or provider artwork.
    *

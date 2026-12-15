@@ -1,5 +1,6 @@
 package com.blockout.backend.accounts.infrastructure;
 
+import com.blockout.backend.accounts.application.AccountStore.PhotoReference;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,7 +47,7 @@ interface AccountRepository extends JpaRepository<AccountEntity, UUID> {
   Optional<AccountEntity> findByIssuerAndSubject(String issuer, String subject);
 
   @Transactional(readOnly = true)
-  Optional<AccountEntity> findByIdAndIssuerAndSubjectAndPhotoKeyIsNotNull(
+  Optional<PhotoReference> findByIdAndIssuerAndSubjectAndPhotoKeyIsNotNull(
       UUID id, String issuer, String subject);
 
   /**

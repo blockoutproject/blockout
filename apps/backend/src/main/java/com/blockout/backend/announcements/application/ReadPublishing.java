@@ -20,6 +20,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Operator-only reads use the current grant and ignore any personal viewing state. */
@@ -76,6 +77,7 @@ public class ReadPublishing {
   }
 
   /** Fetch private bytes only after both current grant and ownership reads have completed. */
+  @Transactional(propagation = Propagation.NEVER)
   public Optional<AnnouncementImages.Image> image(UUID actor, UUID id) {
     permissions.requireForRead(actor, MANAGE_ANNOUNCEMENTS);
     return images.forOperator(id, clock.instant()).map(files::read);

@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Calendar lookups use half-open periods, including the start and excluding the end. */
 public interface AnnouncementRepository extends Repository<AnnouncementEntity, UUID> {
@@ -17,15 +18,17 @@ public interface AnnouncementRepository extends Repository<AnnouncementEntity, U
 
   void delete(AnnouncementEntity publication);
 
-  Optional<AnnouncementEntity> findById(UUID id);
-
+  @Transactional(readOnly = true)
   Optional<AnnouncementEntity> findByIdAndEndsAtAfter(UUID id, Instant now);
 
   @EntityGraph(attributePaths = "images")
   List<AnnouncementEntity> findByEndsAtAfterOrderByStartsAt(Instant now);
 
+  /** Public content and its image URLs must expire at the same instant. */
+  String ACTIVE = "a.startsAt <= :now AND a.endsAt > :now";
+
   @EntityGraph(attributePaths = "images")
-  @Query("select a from AnnouncementEntity a where a.startsAt <= :now and a.endsAt > :now")
+  @Query("SELECT a FROM AnnouncementEntity a WHERE " + ACTIVE)
   Optional<AnnouncementEntity> active(Instant now);
 
   @Query("select a from AnnouncementEntity a where a.startsAt < :end and a.endsAt > :start")

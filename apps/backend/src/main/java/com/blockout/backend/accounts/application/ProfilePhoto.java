@@ -4,7 +4,7 @@ import com.blockout.backend.accounts.application.exception.InvalidProfileChangeE
 import com.blockout.backend.generated.mobile.model.ProfilePhotoActionEnum;
 
 /**
- * Accepted original image bytes for the local account transaction.
+ * Accepted original image bytes for private storage and retrieval.
  *
  * @param bytes original image, at most 5 MiB
  * @param mediaType detected PNG/JPEG media type
