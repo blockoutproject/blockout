@@ -390,7 +390,7 @@ it("separates content preparation from explicit activation", async () => {
     "Mon brouillon",
   );
   const response = Promise.withResolvers<Response>();
-  mockFetch.mockImplementation((url, options) =>
+  mockFetch.mockImplementation((_url, options) =>
     options?.method === "PATCH"
       ? response.promise
       : Promise.resolve(json(stored)),
@@ -426,6 +426,10 @@ it("separates content preparation from explicit activation", async () => {
     }),
   ).toBeDisabled();
   const writes = mockFetch.mock.calls.filter(([, o]) => o?.method === "PATCH");
+  expect(writes).toHaveLength(1);
+  expect(new URL(String(writes[0][0])).pathname).toBe(
+    "/administration/maintenance",
+  );
   expect(JSON.parse(String(writes[0][1]?.body))).toEqual({
     message: "Mon brouillon",
   });
@@ -816,8 +820,7 @@ it("keeps the maintenance preview usable after an image failure and preserves th
   const message = await screen.findByLabelText("Message de maintenance");
   const image = screen.getByLabelText("URL de l’image");
   const url = "https://media.example.invalid/preview.png";
-  await user.clear(message);
-  await user.type(message, "Travaux en cours");
+  await user.paste(message, "Travaux en cours");
   await user.paste(image, url);
   jest.mocked(expoFetch).mockClear();
 

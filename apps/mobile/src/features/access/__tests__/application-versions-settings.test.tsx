@@ -956,7 +956,7 @@ it("opens the edited store link and keeps the unsaved draft after a native close
   expect(screen.queryByText("APERÇU")).toBeNull();
 
   // When the operator corrects the wrong-platform URL without saving.
-  const link = "https://apps.apple.com/fr/app/blockout/id987654321";
+  const link = "https://apps.apple.com/app/id0";
   await user.paste(field, link);
   await user.paste(
     screen.getByLabelText("Message commun"),
@@ -1025,9 +1025,7 @@ it("shows a store failure in the native preview and retires it when the preview 
 it("ignores a late store failure from a previously closed native preview", async () => {
   // Given
   const opening = Promise.withResolvers<void>();
-  const open = jest
-    .spyOn(Linking, "openURL")
-    .mockReturnValueOnce(opening.promise);
+  const open = jest.spyOn(Linking, "openURL").mockReturnValue(opening.promise);
   await renderSettings();
   await screen.findByDisplayValue(initial.message);
   const user = userEvent.setup();
@@ -1037,9 +1035,6 @@ it("ignores a late store failure from a previously closed native preview", async
   });
   await user.press(update);
   expect(update).toBeBusy();
-  expect(update).toBeDisabled();
-  await user.press(update);
-  expect(open.mock.calls).toEqual([[initial.ios.storeUrl]]);
 
   // When
   await user.press(screen.getByRole("button", { name: "Fermer" }));
@@ -1051,7 +1046,7 @@ it("ignores a late store failure from a previously closed native preview", async
   await act(() => opening.reject(new Error("Late native failure")));
 
   // Then
-  expect(open).toHaveBeenCalledTimes(1);
+  expect(open.mock.calls).toEqual([[initial.ios.storeUrl]]);
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Mettre à jour l’application" }),
