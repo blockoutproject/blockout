@@ -334,9 +334,9 @@ it("reads only the scheduled cover before selection and keeps the preview availa
   );
 
   await screen.findByLabelText("Image indisponible");
-  const reads = mockFetch.mock.calls.map(([url]) => new URL(url).pathname);
-  expect(reads).toContain(coverPath);
-  expect(reads).not.toContain(`${overviewPath}/${next.id}`);
+  const reads = requests();
+  expect(reads).toContainEqual(["GET", coverPath]);
+  expect(reads).not.toContainEqual(["GET", `${overviewPath}/${next.id}`]);
   await fireEvent.press(screen.getByRole("button", { name: /Stage/ }));
   expect(
     await screen.findByLabelText("Annuler la programmation"),
