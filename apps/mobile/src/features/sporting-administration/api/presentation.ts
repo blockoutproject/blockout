@@ -20,6 +20,8 @@ import type {
   SportingPresentationResponse,
 } from "../../../../.generated/schemas/index.zod";
 import type { PresentationValues } from "../schemas/presentation-schema";
+import { captureCurrentRead } from "@/shared/query/capture-current-read";
+import { afterAdministrationWrite } from "@/features/access/admission";
 import { useSportingAuthority } from "./classification";
 import {
   invalidateDivisionCatalogue,
@@ -123,7 +125,7 @@ export function usePresentation<Kind extends PresentationKind>(
   const save = useMutation({
     mutationKey: [...queryKey, ...operationKey],
     mutationFn: async (values: PresentationValues): Promise<Presentation> => {
-      const options = await authority.request();
+      const options = await authority.command("manageSportingPresentation");
       switch (target.kind) {
         case "club":
           return {
@@ -163,17 +165,16 @@ export function usePresentation<Kind extends PresentationKind>(
           };
       }
     },
-    onSuccess: (accepted) => {
-      // An acknowledged save cannot restore data withdrawn by a current refusal.
-      client.setQueryData<PresentationDataByKind[PresentationKind] | null>(
-        queryKey,
-        (current) => (current === null ? undefined : accepted.data),
-      );
+    onMutate: () => captureCurrentRead(client, queryKey),
+    onSuccess: (accepted, _variables, isCurrent) => {
+      if (isCurrent()) {
+        client.setQueryData(queryKey, accepted.data);
+      }
       if (target.kind === "division") {
         invalidateMappingReads(client);
       }
     },
-    onSettled: invalidateReads,
+    onSettled: afterAdministrationWrite(invalidateReads),
   });
   return { query, save };
 }

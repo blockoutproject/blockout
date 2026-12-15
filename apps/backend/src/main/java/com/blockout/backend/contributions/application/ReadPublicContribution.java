@@ -1,9 +1,12 @@
 package com.blockout.backend.contributions.application;
 
 import com.blockout.backend.contributions.domain.StreamAddress;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -24,12 +27,14 @@ public class ReadPublicContribution {
    * @return identities with an active public contribution
    */
   public Set<UUID> availableForConsultableMatches(Set<UUID> matchIds) {
-    return store.activeMatchIds(matchIds);
+    return available(store.activeLinks(matchIds))
+        .map(Link::matchId)
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   /** Reads current presence for a match whose visibility the caller has checked under lock. */
   public boolean availableForConsultableMatch(UUID matchId) {
-    return store.activeMatchIds(Set.of(matchId)).contains(matchId);
+    return readForConsultableMatch(matchId).isPresent();
   }
 
   /**
@@ -39,19 +44,24 @@ public class ReadPublicContribution {
    * @return exact contributed identity/address when publicly permitted
    */
   public Optional<Link> readForConsultableMatch(UUID matchId) {
-    return store.activeLink(matchId);
+    return available(store.activeLinks(Set.of(matchId))).findFirst();
   }
 
-  /**
-   * Public pair owned by one active version, without historical addresses or attribution.
-   *
-   * @param contributionId exact active version identity
-   * @param address current authorized literal address
-   */
-  public record Link(UUID contributionId, String address) {
-    /** Applies the same address recognition as a full retained version. */
-    public Link {
-      address = new StreamAddress(address).value();
+  /** Match detail and notification eligibility must agree even for previously stored links. */
+  private static Stream<Link> available(List<Link> candidates) {
+    return candidates.stream().filter(link -> new StreamAddress(link.address()).isPublishable());
+  }
+
+  /** Active candidate, without historical addresses or attribution. */
+  public record Link(UUID matchId, UUID contributionId, String address) {}
+
+  /** F07 visits only publishable candidates, even when none qualify on a full database page. */
+  public record ActiveMatches(List<UUID> matchIds, UUID nextAfter) {
+    /** Advance by the last visited row, independently of how many links passed validation. */
+    public static ActiveMatches from(List<Link> page, int limit) {
+      return new ActiveMatches(
+          available(page).map(Link::matchId).toList(),
+          page.size() == limit ? page.getLast().matchId() : null);
     }
   }
 }

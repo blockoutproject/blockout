@@ -130,6 +130,33 @@ class ReadMatchDocumentTest {
     verifyNoInteractions(source);
   }
 
+  @ParameterizedTest
+  @EnumSource(CollectionProviderEnum.class)
+  @DisplayName("An invalid retained document port excludes both its action and its download")
+  void refusesUnusableDocuments(CollectionProviderEnum provider) {
+    // Given
+    visible(provider);
+    MatchDetails details =
+        MatchDetails.builder()
+            .id(ID)
+            .informationSheet(new MatchObservation.InformationSheet("2026/2027", "AA", "DOC259"))
+            .scoresheetUrl("https://documents.example.invalid:65536/score.pdf")
+            .statisticsUrl("https://documents.example.invalid:65536/stats.pdf")
+            .result(new MatchObservation.Result(ResultStateEnum.FINAL, 3, 0, null))
+            .build();
+    when(store.matchDetails(ID)).thenReturn(details);
+
+    // When / Then
+    assertThat(reader.actions(details, provider))
+        .extracting(ConsultationViews.Document::kind)
+        .containsExactly(MatchDocumentKindEnum.INFORMATION);
+    assertThatThrownBy(() -> reader.read(ID, MatchDocumentKindEnum.SCORESHEET))
+        .isInstanceOf(SportingResourceNotFoundException.class);
+    assertThatThrownBy(() -> reader.read(ID, MatchDocumentKindEnum.STATISTICS))
+        .isInstanceOf(SportingResourceNotFoundException.class);
+    verifyNoInteractions(source);
+  }
+
   @Test
   @DisplayName("Rejects an unavailable match before fetching retained references")
   void refusesHiddenMatch() {

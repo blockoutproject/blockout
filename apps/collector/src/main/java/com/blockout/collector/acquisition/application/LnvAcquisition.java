@@ -10,6 +10,12 @@ import org.jsoup.nodes.Document;
 
 /** Explicit professional-page boundary for sporting observations and document references. */
 public interface LnvAcquisition {
+  /** Match documents with distinct PDF references in a sporting observation. */
+  enum DocumentTab {
+    SCORESHEET,
+    DATA_VOLLEY
+  }
+
   /** One bounded shared page, discarded after its selected contextual groups. */
   interface Resource {
     /**
@@ -43,13 +49,13 @@ public interface LnvAcquisition {
      * Prepares a published document tab from this match page without another source request.
      *
      * @param target admitted match and championship context
-     * @param label published Scoresheet or DataVolley tab
+     * @param tab requested document on the admitted match page
      * @return a detached form submission for this passage, or null when unpublished. The submission
      *     returns document-only facts or null when explicitly unavailable. Either absence leaves
      *     previously accepted references intact.
      * @throws RuntimeException when the page or form contradicts the admitted context or is invalid
      */
-    Supplier<Detail> prepareDocument(CollectionBackend.Target target, String label);
+    Supplier<Detail> prepareDocument(CollectionBackend.Target target, DocumentTab tab);
   }
 
   /**
@@ -84,10 +90,8 @@ public interface LnvAcquisition {
      *
      * @param target admitted pool
      * @param calendar actual sporting evidence
-     * @return qualified codes with the original index read time, or null without configured
-     *     associations
-     * @throws RuntimeException when the index cannot be read or interpreted; a failed read is not
-     *     retried by another scope of this passage
+     * @return the acquisition attempt with its original time and order, or null without configured
+     *     associations. Another scope reuses a failed read without retrying it.
      */
     DocumentRead informationSheets(CollectionBackend.Target target, Calendar calendar);
   }
@@ -113,9 +117,9 @@ public interface LnvAcquisition {
     }
   }
 
-  /** Auxiliary references retain both the timestamp and logical order of the original XML read. */
+  /** Both successful associations and failures retain the original XML observation token. */
   record DocumentRead(
-      Map<String, SportingObservation.InformationSheet> observation,
+      ProviderReadAttempt<Map<String, SportingObservation.InformationSheet>> sheets,
       Instant observedAt,
       long readOrdinal) {}
 }

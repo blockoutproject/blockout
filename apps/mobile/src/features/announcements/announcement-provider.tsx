@@ -13,12 +13,12 @@ import {
   type PropsWithChildren,
 } from "react";
 import { AppState, Keyboard } from "react-native";
-import { useAccessAdmission } from "@/features/access/queries/use-access-admission";
+import { useAccessAdmission } from "@/features/access/admission";
 import { useAccountSession } from "@/features/accounts/current-account";
 import {
   needsPushPermissionPrompt,
   pushProjectId,
-} from "@/features/notifications/native/push-registration";
+} from "@/features/notifications/push-permission";
 import { useDiscovery } from "@/features/onboarding/discovery-provider";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { IconButton } from "@/shared/components/icon-button";

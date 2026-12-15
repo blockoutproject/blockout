@@ -113,7 +113,7 @@ class EstablishAccountIntegrationTest {
     doAnswer(
             call -> {
               TransactionTemplate competing = new TransactionTemplate(transactions);
-              competing.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+              competing.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
               competing.executeWithoutResult(
                   status ->
                       profileChanges.change(

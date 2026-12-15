@@ -15,6 +15,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -22,21 +24,22 @@ import org.springframework.transaction.PlatformTransactionManager;
 @DisplayName("Ordinary maintenance admission")
 class MaintenanceAdmissionTest {
   private static final UUID ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+  private final AccessSettingsStore settings = mock(AccessSettingsStore.class);
+  private final AccountAccess accounts = mock(AccountAccess.class);
+  private final ActionAuthorization authorization = mock(ActionAuthorization.class);
+  private final MaintenanceAdmission admission =
+      new MaintenanceAdmission(
+          settings, accounts, authorization, mock(PlatformTransactionManager.class));
 
-  @Test
-  @DisplayName("Admits ordinary public reads without consulting a usable account or permissions")
-  void admitsGuest() {
+  @ParameterizedTest(name = "Bypass requested = {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Ignores bypass intent and skips account checks while maintenance is inactive")
+  void admitsGuest(boolean bypass) {
     // Given
-    AccessSettingsStore settings = mock(AccessSettingsStore.class);
-    AccountAccess accounts = mock(AccountAccess.class);
-    ActionAuthorization authorization = mock(ActionAuthorization.class);
     when(settings.maintenance()).thenReturn(new MaintenanceSettings(false, "Prepared", null));
-    MaintenanceAdmission admission =
-        new MaintenanceAdmission(
-            settings, accounts, authorization, mock(PlatformTransactionManager.class));
 
     // When
-    Optional<UUID> result = admission.requireOrdinaryAccess(null, null, false);
+    Optional<UUID> result = admission.requireOrdinaryAccess(null, null, bypass);
 
     // Then
     assertThat(result).isEmpty();
@@ -47,19 +50,14 @@ class MaintenanceAdmissionTest {
   @DisplayName("Keeps explicit bypass subject to the current account grant")
   void rechecksBypassGrant() {
     // Given
-    AccessSettingsStore settings = mock(AccessSettingsStore.class);
-    AccountAccess accounts = mock(AccountAccess.class);
-    ActionAuthorization authorization = mock(ActionAuthorization.class);
     when(settings.maintenance()).thenReturn(new MaintenanceSettings(true, "Maintenance", null));
     when(accounts.currentId("https://identity.example.invalid/", "synthetic-subject"))
         .thenReturn(Optional.of(ID));
-    MaintenanceAdmission admission =
-        new MaintenanceAdmission(
-            settings, accounts, authorization, mock(PlatformTransactionManager.class));
     assertThat(
             admission.requireOrdinaryAccess(
                 "https://identity.example.invalid/", "synthetic-subject", true))
         .contains(ID);
+
     doThrow(new AccessDeniedException("Refused"))
         .when(authorization)
         .require(ID, Permission.BYPASS_MAINTENANCE);
@@ -76,14 +74,7 @@ class MaintenanceAdmissionTest {
   @DisplayName("Refuses anonymous explicit bypass during maintenance")
   void refusesGuestBypass() {
     // Given
-    AccessSettingsStore settings = mock(AccessSettingsStore.class);
     when(settings.maintenance()).thenReturn(new MaintenanceSettings(true, "Maintenance", null));
-    MaintenanceAdmission admission =
-        new MaintenanceAdmission(
-            settings,
-            mock(AccountAccess.class),
-            mock(ActionAuthorization.class),
-            mock(PlatformTransactionManager.class));
 
     // When / Then
     assertThatThrownBy(() -> admission.requireOrdinaryAccess(null, null, true))
@@ -94,14 +85,7 @@ class MaintenanceAdmissionTest {
   @DisplayName("Refuses an ordinary guest while maintenance is active")
   void refusesOrdinaryGuest() {
     // Given
-    AccessSettingsStore settings = mock(AccessSettingsStore.class);
     when(settings.maintenance()).thenReturn(new MaintenanceSettings(true, "Maintenance", null));
-    MaintenanceAdmission admission =
-        new MaintenanceAdmission(
-            settings,
-            mock(AccountAccess.class),
-            mock(ActionAuthorization.class),
-            mock(PlatformTransactionManager.class));
 
     // When / Then
     assertThatThrownBy(() -> admission.requireOrdinaryAccess(null, null, false))

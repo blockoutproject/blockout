@@ -1,6 +1,7 @@
 package com.blockout.backend.notifications.infrastructure;
 
 import com.blockout.backend.contributions.application.ContributionStore;
+import com.blockout.backend.contributions.application.ReadPublicContribution.ActiveMatches;
 import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.application.NotificationContext;
 import com.blockout.backend.notifications.application.NotificationStore;
@@ -36,7 +37,7 @@ public class JpaNotificationStore implements NotificationStore {
   /** {@inheritDoc} */
   @Override
   @Transactional(readOnly = true)
-  public List<UUID> liveLinkCandidates(UUID afterId, int limit, Instant cutoff) {
+  public ActiveMatches liveLinkCandidates(UUID afterId, int limit, Instant cutoff) {
     return contributions.activeMatches(
         afterId,
         limit,

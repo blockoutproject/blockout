@@ -4,7 +4,6 @@ import {
   useEffect,
   type PropsWithChildren,
 } from "react";
-import { useAccountSession } from "@/features/accounts/current-account";
 import { useAdministrationCapabilities } from "../api/use-administration-capabilities";
 import { accessPresentation } from "../state/access-presentation";
 import { useApplicationAccess } from "./use-application-access";
@@ -16,8 +15,8 @@ const AdmissionContext = createContext<ReturnType<typeof useAdmission> | null>(
 /** Derives route availability from the complete public check and F05's current usable account. */
 function useAdmission() {
   const access = useApplicationAccess();
-  const { permissions, hasCommands, account } = useAdministrationCapabilities();
-  const session = useAccountSession();
+  const { permissions, hasCommands, account, session } =
+    useAdministrationCapabilities();
   const { bypass, clearBypass } = access;
   useEffect(() => {
     if (
@@ -39,23 +38,24 @@ function useAdmission() {
   ]);
   const { snapshot } = access;
   const { version } = accessPresentation(snapshot);
+  const hasBypassGrant = permissions?.bypassMaintenance === true;
   const canBypass =
-    permissions?.bypassMaintenance === true && version === "satisfied";
+    hasBypassGrant &&
+    version === "satisfied" &&
+    snapshot.complete !== undefined &&
+    snapshot.maintenance?.active === true;
   const bypassing =
     canBypass &&
     bypass?.subject === session.subject &&
     bypass.accountId === session.accountId;
   const presentation = accessPresentation(snapshot, bypassing);
-  const operations = version === "satisfied" && (hasCommands || canBypass);
+  const operations = version === "satisfied" && (hasCommands || hasBypassGrant);
   return {
     ...access,
     ...presentation,
     operations,
     permissions,
-    canBypass:
-      canBypass &&
-      snapshot.complete !== undefined &&
-      snapshot.maintenance?.active === true,
+    canBypass,
     /** Public checking and existing-session identification retry independently, without establishment or interactive login. */
     retry() {
       const checking = access.retry();
@@ -70,12 +70,7 @@ function useAdmission() {
     },
     /** Records personal intent only from current grants, a complete check and the satisfied minimum. */
     bypassMaintenance() {
-      return access.requestBypass(
-        session,
-        canBypass &&
-          snapshot.complete !== undefined &&
-          snapshot.maintenance?.active === true,
-      );
+      return access.requestBypass(session, canBypass);
     },
   };
 }

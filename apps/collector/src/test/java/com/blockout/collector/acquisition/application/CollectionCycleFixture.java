@@ -15,7 +15,7 @@ final class CollectionCycleFixture {
 
   /** Finds the unique poll with this cadence, independently of other registered triggers. */
   static Runnable poll(TaskScheduler timer, String expression) {
-    var callback = ArgumentCaptor.forClass(Runnable.class);
+    ArgumentCaptor<Runnable> callback = ArgumentCaptor.forClass(Runnable.class);
     verify(timer).schedule(callback.capture(), eq(CronTrigger.forLenientExecution(expression)));
     return callback.getValue();
   }

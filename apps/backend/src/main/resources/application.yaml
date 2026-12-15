@@ -37,6 +37,8 @@ server:
     max-swallow-size: 27MB
 
 blockout:
+  logging:
+    cleanup-directory: logs
   legal:
     publisher:
       name: ${BLOCKOUT_LEGAL_PUBLISHER_NAME:}
@@ -142,8 +144,9 @@ logging:
   structured:
     format:
       console: ecs
+      file: ecs
     json:
-      # Free-form messages, throwables and arbitrary MDC may contain private values.
+      # Ordinary destinations filter member paths. Producers must supply safe values.
       include:
         - "@timestamp"
         - log
@@ -190,12 +193,6 @@ logging:
         - collection_subject
         - collection_destination
         - collection_count_capped
-        - account_cleanup
-        - account_cleanup.original_account_id
-        - account_cleanup.auth0_subject
-        - account_cleanup.revenuecat_app_user_id
-        - account_cleanup.s3_bucket
-        - account_cleanup.s3_object_key
 
 ---
 spring:

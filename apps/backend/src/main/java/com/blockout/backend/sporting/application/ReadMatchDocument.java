@@ -2,6 +2,7 @@ package com.blockout.backend.sporting.application;
 
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.mobile.model.MatchDocumentKindEnum;
+import com.blockout.backend.shared.validation.HttpUrl;
 import com.blockout.backend.sporting.application.MatchDocumentSource.Reference;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.model.MatchDetails;
@@ -104,10 +105,11 @@ public class ReadMatchDocument {
       kinds.add(MatchDocumentKindEnum.INFORMATION);
     }
     if (Result.isFinal(details.result())) {
-      if (details.scoresheetUrl() != null) {
+      if (HttpUrl.parse(details.scoresheetUrl()) != null) {
         kinds.add(MatchDocumentKindEnum.SCORESHEET);
       }
-      if (provider == CollectionProviderEnum.LNV && details.statisticsUrl() != null) {
+      if (provider == CollectionProviderEnum.LNV
+          && HttpUrl.parse(details.statisticsUrl()) != null) {
         kinds.add(MatchDocumentKindEnum.STATISTICS);
       }
     }

@@ -6,7 +6,7 @@ import {
   type CollectionProviderEnum,
   type CollectionStageEnum,
 } from "../../../../.generated/schemas/index.zod";
-import { AccessFeedback } from "@/features/access/components/access-feedback";
+import { AccessFeedback } from "@/features/access/admission";
 import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
 import { ListLoading } from "@/shared/components/list-loading";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";

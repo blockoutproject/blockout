@@ -14,7 +14,7 @@ import type {
   PoolSearchResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { ApiError, type ApiFetchOptions } from "@/shared/api/api-fetch";
-import type { SessionSnapshot } from "@/features/accounts/session/account-session-provider";
+import type { SessionSnapshot } from "@/features/accounts";
 import type { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import {
   createDiscoveryContext,

@@ -15,6 +15,7 @@ import com.blockout.backend.sporting.application.exception.SportingResourceNotFo
 import com.blockout.backend.sporting.application.model.PoolKey;
 import com.blockout.backend.sporting.application.model.SportingClassification;
 import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
+import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
@@ -199,6 +200,7 @@ class MatchDocumentsIntegrationTest {
   @DisplayName(
       "Reads the exact professional PDF after acceptance and refuses reads after result withdrawal")
   void opensProfessionalDocuments() throws Exception {
+    // Given
     AtomicInteger scoresheetReads = new AtomicInteger();
     AtomicInteger statisticsReads = new AtomicInteger();
     provider.createContext(
@@ -217,14 +219,14 @@ class MatchDocumentsIntegrationTest {
             sendPdf(exchange, "statistics");
           }
         });
-    var pool =
+    PoolView pool =
         identities.createPool(
             new PoolKey(CollectionProviderEnum.LNV, seasonId, "901", "901", null, "903", "902"),
             "901",
             "Synthetic professional pool",
             new SportingClassification(
                 SportingIngestionFixture.DIVISION, SportFormatEnum._6X6, SportGenderEnum.MALE));
-    var professionalMatch =
+    MatchView professionalMatch =
         identities.identifyMatch(
             pool.id(),
             "990",
@@ -244,7 +246,7 @@ class MatchDocumentsIntegrationTest {
     String scoresheet = matchPath + "/documents/scoresheet";
     String statistics = matchPath + "/documents/statistics";
     try (HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
-      var initial = read(http, matchPath);
+      HttpResponse<byte[]> initial = read(http, matchPath);
       assertThat(initial.statusCode()).isEqualTo(200);
       assertThat(new String(initial.body(), StandardCharsets.UTF_8))
           .contains("/documents/information")
@@ -252,27 +254,30 @@ class MatchDocumentsIntegrationTest {
       assertThat(read(http, scoresheet).statusCode()).isEqualTo(404);
       assertThat(scoresheetReads.get()).isZero();
 
+      // When
       sql.update(
           "UPDATE sporting_match SET scoresheet_url=?, statistics_url=? WHERE id=?",
           supplierBase() + "/scoresheet.pdf",
           supplierBase() + "/statistics.pdf",
           id);
+
+      // Then
       assertThat(new String(read(http, matchPath).body(), StandardCharsets.UTF_8))
           .contains(scoresheet, statistics);
-      var sheet = read(http, scoresheet);
+      HttpResponse<byte[]> sheet = read(http, scoresheet);
       assertThat(sheet.statusCode()).isEqualTo(200);
       assertThat(sheet.headers().firstValue("Cache-Control")).contains("no-store");
       assertThat(sheet.body()).isEqualTo(pdf("scoresheet"));
       assertThat(scoresheetReads.get()).isOne();
       assertThat(statisticsReads.get()).isZero();
 
-      var unavailable = read(http, statistics);
+      HttpResponse<byte[]> unavailable = read(http, statistics);
       assertThat(unavailable.statusCode()).isEqualTo(503);
       assertThat(new String(unavailable.body(), StandardCharsets.UTF_8))
           .contains("urn:blockout:problem:unavailable")
           .doesNotContain(supplierBase());
       assertThat(statisticsReads.get()).isOne();
-      var retry = read(http, statistics);
+      HttpResponse<byte[]> retry = read(http, statistics);
       assertThat(retry.statusCode()).isEqualTo(200);
       assertThat(retry.body()).isEqualTo(pdf("statistics"));
       assertThat(statisticsReads.get()).isEqualTo(2);

@@ -2,16 +2,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getClubContacts,
   getGetClubContactsQueryKey,
-  getGetMyAccountQueryKey,
   getSetClubContactsMutationKey,
   setClubContacts,
 } from "../../../../.generated/mobile";
 import type {
-  AccountResponse,
   ClubContactsResponse,
   SetClubContactsBody,
 } from "../../../../.generated/schemas/index.zod";
 import { ApiError } from "@/shared/api/api-fetch";
+import { captureCurrentRead } from "@/shared/query/capture-current-read";
+import { afterAdministrationWrite } from "@/features/access/admission";
 import { useSportingAuthority } from "./classification";
 import { invalidateSportingReads } from "./invalidate-sporting-reads";
 import { createSportingReader } from "./sporting-administration-queries";
@@ -35,38 +35,30 @@ export function useClubContacts(clubId: string, enabled: boolean) {
       read(context, (options) => getClubContacts(clubId, options)),
   });
 
-  /** Credential retrieval and a preceding presentation change may outlive the original grant. */
-  function canUseContacts() {
-    const account = client.getQueryData<AccountResponse | null>(
-      getGetMyAccountQueryKey(),
-    );
-    return (
-      account?.accountId === accountId &&
-      account.permissions.manageSportingPresentation &&
-      client.getQueryData<ClubContacts | null>(queryKey) != null
-    );
-  }
-
   const save = useMutation({
     mutationKey: [...queryKey, ...getSetClubContactsMutationKey()],
     gcTime: 0,
     mutationFn: async (patch: ClubContactPatch): Promise<ClubContacts> => {
-      const options = await authority.request();
-      if (!canUseContacts()) {
+      const options = await authority.command("manageSportingPresentation");
+      if (client.getQueryData(queryKey) == null) {
         throw new ApiError("cancelled");
       }
       return setClubContacts(clubId, patch, options);
     },
-    onSuccess: (accepted) => {
+    onMutate: () => captureCurrentRead(client, queryKey),
+    onSuccess: (accepted, _variables, isCurrent) => {
       // Acknowledgement settles the write even if the contact read was withdrawn.
-      if (canUseContacts()) {
+      if (
+        authority.hasCurrentGrant("manageSportingPresentation") &&
+        isCurrent()
+      ) {
         client.setQueryData(queryKey, accepted);
       }
     },
-    onSettled: () => {
+    onSettled: afterAdministrationWrite(() => {
       void client.invalidateQueries({ queryKey, exact: true });
       invalidateSportingReads(client);
-    },
+    }),
   });
   return { query, save };
 }

@@ -299,8 +299,7 @@ class TransitionLogoIntegrationTest {
   @DisplayName("Stops empty or corrupt preserved content before replacing a protected logo")
   void refusesCorruptBytes(String corrupt) throws Exception {
     // Given
-    Image original =
-        new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
+    Image original = SportingImageFixture.validated("PNG", 0x112233);
     View current =
         presentation.set(
             account, Kind.CLUB, club, new Edit(null, null, LogoActionEnum.REPLACE, original));
@@ -328,8 +327,7 @@ class TransitionLogoIntegrationTest {
   @DisplayName("Refuses reassociation after the current operator grant is withdrawn")
   void refusesRevokedGrant() throws Exception {
     // Given
-    Image original =
-        new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
+    Image original = SportingImageFixture.validated("PNG", 0x112233);
     sql.update("DELETE FROM account_permission WHERE account_id=?", account);
 
     // When / Then
@@ -349,10 +347,9 @@ class TransitionLogoIntegrationTest {
   @DisplayName("An older prepared logo can replace a more recently saved manual logo")
   void appliesEarlierPreparedLogo() throws Exception {
     // Given
-    Image oldCopy =
-        new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
+    Image oldCopy = SportingImageFixture.validated("PNG", 0x112233);
     Edit older = new Edit(null, null, LogoActionEnum.REPLACE, oldCopy);
-    Image newer = new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x445566));
+    Image newer = SportingImageFixture.validated("PNG", 0x445566);
     presentation.set(account, Kind.CLUB, club, new Edit(null, null, LogoActionEnum.REPLACE, newer));
 
     // When
@@ -416,8 +413,7 @@ class TransitionLogoIntegrationTest {
                 new TeamCandidate("000339", "Home", null, null),
                 new TeamCandidate("339", "Away", null, null))
             .homeTeamId();
-    Image original =
-        new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
+    Image original = SportingImageFixture.validated("PNG", 0x112233);
 
     // When
     presentation.set(

@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  userEvent,
   waitFor,
 } from "@testing-library/react-native";
 import {
@@ -15,11 +16,11 @@ import {
   View,
   type AppStateStatus,
 } from "react-native";
-import * as mobile from "../../../../.generated/mobile";
 import type { MaintenanceBypass } from "@/features/access/queries/use-application-access";
 import { useGuestNavigation } from "@/features/accounts/hooks/use-guest-navigation";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
+import { homeHref } from "@/shared/native/home-href";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import {
   AnnouncementProvider,
@@ -28,6 +29,10 @@ import {
 } from "../announcement-provider";
 
 const mockRead = jest.fn<Promise<Response>, []>();
+const mockImage = jest.fn<Promise<Response>, [string, RequestInit]>();
+const mockEvent = jest.fn<Promise<Response>, [string, RequestInit]>(
+  async () => new Response(null, { status: 204 }),
+);
 const mockBegin = jest.fn(() => true);
 const mockAdvertising = {
   automaticAnnouncementDisplayed: jest.fn(),
@@ -74,18 +79,23 @@ jest.mock("expo-notifications", () => ({
     canAskAgain: true,
   }),
 }));
-jest.mock("expo/fetch", () => ({
-  fetch: (url: string) =>
-    url.endsWith("/events")
-      ? Promise.resolve(new Response(null, { status: 204 }))
-      : mockRead(),
+jest.mock("@/shared/api/binary-image-preview", () => ({
+  binaryImagePreview: async () => "data:image/png;base64,c3ludGhldGlj",
 }));
-jest.mock("@/features/accounts/current-account", () => ({
-  useAccountSession: () => mockSession,
+jest.mock("expo/fetch", () => ({
+  fetch: (url: string, init: RequestInit) => {
+    if (url.includes("/images/")) {
+      return mockImage(url, init);
+    }
+    return url.endsWith("/events") ? mockEvent(url, init) : mockRead();
+  },
 }));
 jest.mock("@/features/accounts/session/account-session-provider", () => ({
   useAccountSession: () => mockSession,
 }));
+jest.mock("@/features/accounts/current-account", () =>
+  jest.requireMock("@/features/accounts/session/account-session-provider"),
+);
 jest.mock("@/features/access/queries/use-access-admission", () => ({
   useAccessAdmission: () => mockAccess,
 }));
@@ -112,7 +122,9 @@ function Host({ focused }: Readonly<{ focused: boolean }>) {
   );
   return (
     <>
-      <Text onPress={guest.continueAsGuest}>Continuer</Text>
+      <Text accessibilityRole="button" onPress={guest.continueAsGuest}>
+        Continuer
+      </Text>
       {entry.badge}
       {entry.reader}
     </>
@@ -163,7 +175,6 @@ afterEach(async () => {
   await cleanup();
   client.clear();
   AppState.currentState = previous;
-  jest.clearAllMocks();
   jest.restoreAllMocks();
   process.env.EXPO_PUBLIC_API_URL = api;
 });
@@ -172,6 +183,7 @@ const badge = "Annonce du moment";
 const modal = "announcement-modal";
 
 it("opens once across account changes and a restart with a live correction", async () => {
+  // Given the installation has already displayed this publication.
   await render(<App />);
   await screen.rerender(<App focused />);
   await fireEvent(screen.getByTestId(modal), "show");
@@ -179,44 +191,85 @@ it("opens once across account changes and a restart with a live correction", asy
   expect(mockRead).toHaveBeenCalledTimes(1);
   mockSession.subject = "other";
   await screen.rerender(<App focused />);
-  expect(await screen.findByLabelText(badge)).toBeOnTheScreen();
+  expect(await screen.findByRole("button", { name: badge })).toBeEnabled();
   expect(screen.queryByTestId(modal)).toBeNull();
   await screen.unmount();
   client.clear();
+  const imageId = "00000000-0000-4000-8000-000000000023";
+  const path = `/announcements/${id}/images/${imageId}`;
   const corrected = {
     ...active,
-    message: { ...active.message, url: "https://club.example/inscription" },
+    message: {
+      ...active.message,
+      url: "https://club.example/inscription",
+      images: [{ id: imageId, url: path, width: 800, height: 600 }],
+    },
   };
+  const download = Promise.withResolvers<Response>();
+  mockImage.mockReturnValueOnce(download.promise);
   mockRead.mockImplementation(async () =>
     Response.json({ announcement: corrected }),
   );
   await render(<App />);
   await screen.rerender(<App focused />);
-  expect(await screen.findByLabelText(badge)).toBeOnTheScreen();
+  const reopen = await screen.findByRole("button", { name: badge });
   expect(screen.queryByTestId(modal)).toBeNull();
-  await fireEvent.press(screen.getByLabelText(badge));
-  expect(await screen.findByLabelText("En savoir plus")).toBeOnTheScreen();
+  expect(mockImage).not.toHaveBeenCalled();
+
+  // When
+  await userEvent.press(reopen);
+  const loading = await screen.findByRole("progressbar", {
+    name: "Chargement de l’image",
+  });
+  expect(
+    screen.getByRole("button", { name: "Fermer l’annonce" }),
+  ).toBeEnabled();
+  expect(screen.getByRole("button", { name: "En savoir plus" })).toBeEnabled();
+  await act(async () => download.resolve(new Response("synthetic image")));
+  const image = await screen.findByTestId("announcement-image");
+  expect(loading).toBeVisible();
+  expect(screen.queryByRole("image")).toBeNull();
+  await fireEvent(image, "display");
+
+  // Then
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(
+    screen.getByRole("image", { name: "Image de l’annonce" }),
+  ).toBeVisible();
+  expect(mockImage).toHaveBeenCalledWith(
+    process.env.EXPO_PUBLIC_API_URL + path,
+    expect.objectContaining({ method: "GET" }),
+  );
   expect(mockBegin.mock.calls).toEqual([[true], [false]]);
 });
 
 it.each([false, true])(
   "reuses the guest continuation read after an intervening touch (%s)",
   async (interrupted) => {
+    // Given
     mockSession.status = "guest";
     mockPath = "/sign-in";
     await render(<App />);
     expect(mockRead).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByText("Continuer"));
+    const proceed = screen.getByRole("button", { name: "Continuer" });
+
+    // When
+    await userEvent.press(proceed);
+    expect(mockRouter.replace).toHaveBeenCalledWith(homeHref);
     if (interrupted) {
-      await fireEvent(screen.getByText("Continuer"), "touchStart");
+      await fireEvent(proceed, "touchStart");
     }
     mockPath = "/search";
     await screen.rerender(<App focused />);
+
+    // Then
     if (interrupted) {
-      expect(await screen.findByLabelText(badge)).toBeOnTheScreen();
+      expect(await screen.findByRole("button", { name: badge })).toBeEnabled();
       expect(screen.queryByTestId(modal)).toBeNull();
     } else {
-      expect(screen.getByText(active.message.title)).toBeOnTheScreen();
+      expect(
+        screen.getByRole("header", { name: active.message.title }),
+      ).toBeVisible();
     }
     expect(mockRead).toHaveBeenCalledTimes(1);
   },
@@ -265,6 +318,7 @@ it.each(["screen", "foreground"])(
 it.each([false, true])(
   "keeps only an already visible card across a foreground return (shown %s)",
   async (shown) => {
+    // Given
     const change = trackAppState();
     const url = "https://club.example/programme";
     mockRead.mockResolvedValueOnce(
@@ -278,9 +332,13 @@ it.each([false, true])(
     if (shown) {
       await fireEvent(card, "show");
     }
+
+    // When the publication ends while the app is in the background.
     await change("background");
     mockRead.mockResolvedValueOnce(Response.json({}));
     await change("active");
+
+    // Then the original destination and event attribution survive only on the open card.
     await waitFor(() => expect(screen.queryByLabelText(badge)).toBeNull());
     expect(mockRead).toHaveBeenCalledTimes(2);
     expect(
@@ -289,18 +347,24 @@ it.each([false, true])(
     if (shown) {
       expect(screen.getByText(active.message.title)).toBeOnTheScreen();
       const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
-      const record = jest.spyOn(mobile, "recordAnnouncementEvent");
-      await fireEvent.press(screen.getByLabelText("En savoir plus"));
-      expect(open).toHaveBeenCalledWith(url);
-      await waitFor(() =>
-        expect(record).toHaveBeenCalledWith(
-          id,
-          { kind: "link-click" },
-          expect.anything(),
-        ),
+      await userEvent.press(
+        screen.getByRole("button", { name: "En savoir plus" }),
       );
+      expect(open.mock.calls).toEqual([[url]]);
+      await waitFor(() => expect(mockEvent).toHaveBeenCalledTimes(2));
+      expect(
+        mockEvent.mock.calls.map(([endpoint, init]) => [
+          init.method,
+          new URL(endpoint).pathname,
+          JSON.parse(String(init.body)),
+        ]),
+      ).toEqual([
+        ["POST", `/announcements/${id}/events`, { kind: "automatic-display" }],
+        ["POST", `/announcements/${id}/events`, { kind: "link-click" }],
+      ]);
     } else {
       expect(screen.queryByTestId(modal)).toBeNull();
+      expect(mockEvent).not.toHaveBeenCalled();
       expect(mockAdvertising.endAnnouncement).toHaveBeenCalledTimes(1);
     }
   },
@@ -324,6 +388,7 @@ it("starts the member read when access finishes checking before Home receives fo
 });
 
 it("keeps the voluntary reader open when maintenance ends and ordinary access continues", async () => {
+  // Given a voluntary opening under personal maintenance bypass.
   mockAccess.ordinary = false;
   mockAccess.gate = "maintenance";
   await render(<App />);
@@ -334,14 +399,28 @@ it("keeps the voluntary reader open when maintenance ends and ordinary access co
   mockAccess.ordinary = true;
   mockAccess.gate = "ordinary";
   await screen.rerender(<App focused />);
-  await fireEvent.press(await screen.findByLabelText(badge));
+  await userEvent.press(await screen.findByRole("button", { name: badge }));
   await fireEvent(await screen.findByTestId(modal), "show");
 
-  mockRead.mockResolvedValueOnce(Response.json({}));
+  // When
+  const replacement = {
+    ...active,
+    id: "00000000-0000-4000-8000-000000000033",
+    message: { ...active.message, title: "Annonce suivante" },
+  };
+  mockRead.mockResolvedValueOnce(Response.json({ announcement: replacement }));
   mockAccess.bypass = undefined;
   await screen.rerender(<App focused />);
 
-  expect(screen.getByText(active.message.title)).toBeOnTheScreen();
+  // Then the new ordinary read updates the badge without replacing the open card.
+  await screen.findByRole("button", { name: badge });
+  expect(mockRead).toHaveBeenCalledTimes(3);
+  expect(
+    screen.getByRole("header", { name: active.message.title }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("header", { name: replacement.message.title }),
+  ).toBeNull();
   expect(mockBegin.mock.calls).toEqual([[false]]);
   expect(mockAdvertising.endAnnouncement).not.toHaveBeenCalled();
 });
@@ -424,18 +503,23 @@ it.each<[string, () => void]>([
 });
 
 it("uses late data only for the badge, retries a failed tap and freezes the fresh publication", async () => {
+  // Given the launch read finished too late for automatic display.
+  const user = userEvent.setup();
   const late = Promise.withResolvers<Response>();
   mockRead.mockReturnValueOnce(late.promise);
   await render(<App />);
   await screen.rerender(<App focused />);
   expect(screen.queryByLabelText(badge)).toBeNull();
   await act(async () => late.resolve(Response.json({ announcement: active })));
-  await screen.findByLabelText(badge);
+  const reopen = await screen.findByRole("button", { name: badge });
   expect(screen.queryByTestId(modal)).toBeNull();
   mockRead.mockRejectedValueOnce(new Error("offline"));
-  await fireEvent.press(screen.getByLabelText(badge));
-  expect(await screen.findByRole("alert")).toBeOnTheScreen();
+  await user.press(reopen);
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(reopen).toBeEnabled();
   expect(screen.queryByTestId(modal)).toBeNull();
+
+  // When the reader retries after the title changes.
   mockRead.mockResolvedValueOnce(
     Response.json({
       announcement: {
@@ -444,16 +528,25 @@ it("uses late data only for the badge, retries a failed tap and freezes the fres
       },
     }),
   );
-  await fireEvent.press(screen.getByLabelText(badge));
-  expect(await screen.findByText("Correction")).toBeOnTheScreen();
+  await user.press(reopen);
+
+  // Then each voluntary visit presents its own fresh result.
+  expect(
+    await screen.findByRole("header", { name: "Correction" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(mockBegin.mock.calls).toEqual([[false]]);
-  await fireEvent(screen.getByTestId(modal), "show");
-  const { onDismiss } = screen.getByTestId(modal).props;
-  await fireEvent.press(screen.getByRole("button", { name: "Compris" }));
+  const card = screen.getByTestId(modal);
+  await fireEvent(card, "show");
+  // iOS reports dismissal after the modal has left the test tree.
+  const { onDismiss } = card.props;
+  await user.press(screen.getByRole("button", { name: "Compris" }));
   expect(screen.queryByTestId(modal)).toBeNull();
   await act(() => onDismiss());
-  await fireEvent.press(screen.getByLabelText(badge));
-  expect(await screen.findByText(active.message.title)).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: badge }));
+  expect(
+    await screen.findByRole("header", { name: active.message.title }),
+  ).toBeVisible();
   expect(mockBegin.mock.calls).toEqual([[false], [false]]);
   await screen.unmount();
   await render(<App />);
@@ -462,21 +555,29 @@ it("uses late data only for the badge, retries a failed tap and freezes the fres
 });
 
 it("handles empty reads, failed refreshes and departure during a voluntary read", async () => {
+  // Given a failed background refresh leaves the previous badge usable.
   mockRead.mockResolvedValueOnce(Response.json({}));
   await render(<App focused />);
   expect(screen.queryByLabelText(badge)).toBeNull();
   await screen.rerender(<App />);
   await screen.rerender(<App focused />);
-  await screen.findByLabelText(badge);
+  await screen.findByRole("button", { name: badge });
   mockRead.mockRejectedValueOnce(new Error());
   await screen.rerender(<App />);
   await screen.rerender(<App focused />);
   expect(screen.queryByRole("alert")).toBeNull();
+
+  // When the reader leaves while the voluntary request is pending.
   const late = Promise.withResolvers<Response>();
   mockRead.mockReturnValueOnce(late.promise);
-  await fireEvent.press(screen.getByLabelText(badge));
+  await userEvent.press(screen.getByRole("button", { name: badge }));
+  expect(
+    screen.getByRole("button", { name: badge, busy: true }),
+  ).toBeDisabled();
   await screen.rerender(<App />);
   await act(async () => late.resolve(Response.json({ announcement: active })));
+
+  // Then
   expect(mockBegin).not.toHaveBeenCalled();
   mockRead.mockResolvedValueOnce(Response.json({}));
   await screen.rerender(<App focused />);

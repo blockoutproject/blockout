@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -34,14 +37,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -55,9 +57,9 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.core.exception.SdkClientException;
@@ -78,25 +80,26 @@ class ChangeAccountProfileIntegrationTest {
   // Storage fixtures exercise transaction semantics; ImageIO content has its own processor suite.
   private static final ProfilePhoto PHOTO = new ProfilePhoto(new byte[] {1, 2, 3}, "image/png");
   @Autowired private ChangeAccountProfile changes;
-  @Autowired private AccountStore accounts;
+  @Autowired private EraseAccount erasure;
+  @MockitoBean private AccountCleanup.Auth0 auth0;
+  @MockitoBean private AccountCleanup.RevenueCat revenueCat;
+  @MockitoSpyBean private AccountStore accounts;
   @Autowired private ReadAccount reads;
   @Autowired private ImageObjects images;
   @MockitoSpyBean private InMemoryS3 storage;
   @Autowired private EstablishAccount establishment;
   @MockitoBean private PrincipalReader provider;
   @Autowired private JdbcTemplate sql;
-  @Autowired private PlatformTransactionManager transactions;
+  @Autowired private TransactionTemplate transaction;
   @Autowired private MockMvc mvc;
   @MockitoBean private MaintenanceAdmission admission;
   @MockitoSpyBean private ProfilePhotoProcessor photos;
-  private TransactionTemplate transaction;
   private UUID id;
 
   /** Creates the scenario's original lifecycle through its real persistence port. */
   @BeforeEach
   void prepare() {
     sql.update("DELETE FROM account");
-    transaction = new TransactionTemplate(transactions);
     id =
         transaction.execute(
             status -> accounts.create(ISSUER, "auth0|one", "Original", "one@example.invalid").id());
@@ -142,6 +145,27 @@ class ChangeAccountProfileIntegrationTest {
   }
 
   @Test
+  @DisplayName("Keeps an inherited photo untouched when the holder edits only their username")
+  void keepsOmittedPhoto() {
+    // Given
+    String original = storage.putImage(PHOTO.bytes(), PHOTO.mediaType());
+    sql.update(
+        "UPDATE account SET photo_key = ?, photo_media_type = ? WHERE id = ?",
+        original,
+        PHOTO.mediaType(),
+        id);
+
+    // When
+    ReadAccount.View saved = changes.change(ISSUER, "auth0|one", id, "Renamed", null, null);
+
+    // Then
+    assertThat(saved.hasPhoto()).isTrue();
+    assertThat(sql.queryForObject("SELECT photo_key FROM account WHERE id = ?", String.class, id))
+        .isEqualTo(original);
+    assertThat(reads.photo(ISSUER, "auth0|one", id).bytes()).isEqualTo(PHOTO.bytes());
+  }
+
+  @Test
   @DisplayName("Rolls back replacement when a case-insensitive username is unavailable")
   void refusesCollisionAtomically() {
     // Given
@@ -158,6 +182,9 @@ class ChangeAccountProfileIntegrationTest {
         .isInstanceOf(UsernameUnavailableException.class);
     assertThat(accounts.findById(id).orElseThrow().username()).isEqualTo("Original");
     assertThat(reads.photo(ISSUER, "auth0|one", id).bytes()).isEqualTo(PHOTO.bytes());
+    ArgumentCaptor<PutObjectRequest> uploads = ArgumentCaptor.forClass(PutObjectRequest.class);
+    verify(storage, times(2)).putObject(uploads.capture(), any(RequestBody.class));
+    storage.assertDiscarded(uploads.getValue());
   }
 
   @Test
@@ -166,19 +193,14 @@ class ChangeAccountProfileIntegrationTest {
     // Given
     changes.change(ISSUER, "auth0|one", id, null, ProfilePhotoActionEnum.REPLACE, PHOTO);
     ProfilePhoto replacement = new ProfilePhoto(new byte[] {4, 5}, "image/jpeg");
-    AtomicReference<PutObjectRequest> uploaded = new AtomicReference<>();
+    ArgumentCaptor<PutObjectRequest> uploaded = ArgumentCaptor.forClass(PutObjectRequest.class);
     doAnswer(
             invocation -> {
               invocation.callRealMethod();
-              uploaded.set(invocation.getArgument(0));
               throw SdkClientException.create("synthetic lost upload response");
             })
         .when(storage)
-        .putObject(
-            argThat(
-                (PutObjectRequest request) ->
-                    replacement.mediaType().equals(request.contentType())),
-            any(RequestBody.class));
+        .putObject(uploaded.capture(), any(RequestBody.class));
 
     // When / Then
     assertThatThrownBy(
@@ -193,9 +215,7 @@ class ChangeAccountProfileIntegrationTest {
         .isInstanceOf(DataAccessResourceFailureException.class);
     assertThat(reads.original(ISSUER, "auth0|one", id).account().username()).isEqualTo("Original");
     assertThat(reads.photo(ISSUER, "auth0|one", id).bytes()).isEqualTo(PHOTO.bytes());
-    assertThat(uploaded.get()).isNotNull();
-    assertThatThrownBy(() -> images.read(uploaded.get().key()))
-        .hasRootCauseInstanceOf(NoSuchKeyException.class);
+    storage.assertDiscarded(uploaded.getValue());
   }
 
   @Test
@@ -233,92 +253,128 @@ class ChangeAccountProfileIntegrationTest {
         .hasRootCauseInstanceOf(NoSuchKeyException.class);
   }
 
+  @Test
+  @DisplayName("Refuses a foreign account before uploading a photo")
+  void refusesForeignUpload() {
+    // Given
+    transaction.executeWithoutResult(
+        status -> accounts.create(ISSUER, "auth0|other", "Other", "other@example.invalid"));
+
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                changes.change(
+                    ISSUER, "auth0|other", id, null, ProfilePhotoActionEnum.REPLACE, PHOTO))
+        .isInstanceOf(AccountNotFoundException.class);
+    verify(storage, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  @DisplayName("Serializes concurrent supplied fields while preserving omitted fields")
+  @DisplayName("A concurrent save commits during upload and only supplied fields supersede it")
   void preservesOmittedConcurrentFields(boolean sameField) throws Exception {
     // Given
-    CompletableFuture<Integer> secondPid = new CompletableFuture<>();
+    CompletableFuture<String> uploaded = new CompletableFuture<>();
+    CompletableFuture<Void> acknowledge = new CompletableFuture<>();
+    doAnswer(
+            invocation -> {
+              Object response = invocation.callRealMethod();
+              uploaded.complete(invocation.<PutObjectRequest>getArgument(0).key());
+              acknowledge.get(10, TimeUnit.SECONDS);
+              return response;
+            })
+        .when(storage)
+        .putObject(
+            argThat((PutObjectRequest request) -> PHOTO.mediaType().equals(request.contentType())),
+            any(RequestBody.class));
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
-      Future<ReadAccount.View> result =
-          transaction.execute(
-              status -> {
-                accounts.lockById(id).orElseThrow();
-                Future<ReadAccount.View> second =
-                    worker.submit(
-                        () ->
-                            transaction.execute(
-                                inner -> {
-                                  secondPid.complete(
-                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                                  return changes.change(
-                                      ISSUER,
-                                      "auth0|one",
-                                      id,
-                                      sameField ? "Last_name" : null,
-                                      ProfilePhotoActionEnum.REPLACE,
-                                      PHOTO);
-                                }));
-                PostgresTestDatabase.awaitBlocked(sql, secondPid);
-                changes.change(ISSUER, "auth0|one", id, "First_name", null, null);
-                // Observe the contender only after the first transaction commits.
-                return second;
-              });
+      Future<ReadAccount.View> saving =
+          worker.submit(
+              () ->
+                  changes.change(
+                      ISSUER,
+                      "auth0|one",
+                      id,
+                      sameField ? "Last_name" : null,
+                      ProfilePhotoActionEnum.REPLACE,
+                      PHOTO));
 
       // When
-      ReadAccount.View accepted = result.get(15, TimeUnit.SECONDS);
+      String key = uploaded.get(10, TimeUnit.SECONDS);
+      String intermediateKey;
+      try {
+        ProfilePhoto intermediate = new ProfilePhoto(new byte[] {4}, "image/jpeg");
+        changes.change(
+            ISSUER, "auth0|one", id, "First_name", ProfilePhotoActionEnum.REPLACE, intermediate);
+        intermediateKey =
+            sql.queryForObject("SELECT photo_key FROM account WHERE id = ?", String.class, id);
+        assertThat(reads.photo(ISSUER, "auth0|one", id).bytes()).isEqualTo(intermediate.bytes());
+      } finally {
+        acknowledge.complete(null);
+      }
+      ReadAccount.View accepted = saving.get(15, TimeUnit.SECONDS);
 
       // Then
       assertThat(accepted.account().username()).isEqualTo(sameField ? "Last_name" : "First_name");
       assertThat(accepted.hasPhoto()).isTrue();
+      assertThat(sql.queryForObject("SELECT photo_key FROM account WHERE id = ?", String.class, id))
+          .isEqualTo(key);
+      assertThat(reads.photo(ISSUER, "auth0|one", id).bytes()).isEqualTo(PHOTO.bytes());
+      assertThatThrownBy(() -> images.read(intermediateKey))
+          .hasRootCauseInstanceOf(NoSuchKeyException.class);
     }
   }
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  @DisplayName("An old UUID write cannot modify a replacement after deletion wins the row lock")
-  void refusesDeletedOriginal(boolean recreate) throws Exception {
+  @DisplayName("Erases the original during PUT without affecting a new holder photo")
+  void refusesDeletedOriginal(boolean recreate) {
     // Given
-    CompletableFuture<Integer> writerPid = new CompletableFuture<>();
-    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
-      Future<ReadAccount.View> result =
-          transaction.execute(
-              status -> {
-                accounts.lockById(id).orElseThrow();
-                Future<ReadAccount.View> writing =
-                    worker.submit(
-                        () ->
-                            transaction.execute(
-                                inner -> {
-                                  writerPid.complete(
-                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                                  return changes.change(
-                                      ISSUER,
-                                      "auth0|one",
-                                      id,
-                                      "Late_name",
-                                      ProfilePhotoActionEnum.REPLACE,
-                                      PHOTO);
-                                }));
-                PostgresTestDatabase.awaitBlocked(sql, writerPid);
-                sql.update("DELETE FROM account WHERE id = ?", id);
-                return writing;
-              });
-      if (recreate) {
-        transaction.executeWithoutResult(
-            status -> accounts.create(ISSUER, "auth0|one", "Replacement", "new@example.invalid"));
-      }
+    when(auth0.remove(ISSUER, "auth0|one")).thenReturn(AccountCleanup.Outcome.REMOVED);
+    when(revenueCat.remove(id.toString())).thenReturn(AccountCleanup.Outcome.QUEUED);
+    changes.change(ISSUER, "auth0|one", id, null, ProfilePhotoActionEnum.REPLACE, PHOTO);
+    ProfilePhoto returned = new ProfilePhoto(new byte[] {6, 7}, "image/jpeg");
+    doAnswer(
+            invocation -> {
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+              Object response = invocation.callRealMethod();
+              erasure.erase(ISSUER, "auth0|one", id);
+              if (recreate) {
+                Account replacement =
+                    transaction.execute(
+                        status ->
+                            accounts.create(
+                                ISSUER, "auth0|one", "Replacement", "new@example.invalid"));
+                changes.change(
+                    ISSUER,
+                    "auth0|one",
+                    replacement.id(),
+                    null,
+                    ProfilePhotoActionEnum.REPLACE,
+                    returned);
+              }
+              return response;
+            })
+        .doCallRealMethod()
+        .when(storage)
+        .putObject(any(PutObjectRequest.class), any(RequestBody.class));
 
-      // When
-      ThrowingCallable completed = () -> result.get(15, TimeUnit.SECONDS);
-
-      // Then
-      assertThatThrownBy(completed).hasCauseInstanceOf(AccountNotFoundException.class);
-      assertThat(accounts.findById(id)).isEmpty();
-      if (recreate) {
-        assertThat(accounts.findByPrincipal(ISSUER, "auth0|one").orElseThrow().username())
-            .isEqualTo("Replacement");
-      }
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                changes.change(
+                    ISSUER, "auth0|one", id, "Late_name", ProfilePhotoActionEnum.REPLACE, PHOTO))
+        .isInstanceOf(AccountNotFoundException.class);
+    assertThat(accounts.findById(id)).isEmpty();
+    ArgumentCaptor<PutObjectRequest> uploads = ArgumentCaptor.forClass(PutObjectRequest.class);
+    verify(storage, times(recreate ? 3 : 2)).putObject(uploads.capture(), any(RequestBody.class));
+    storage.assertDiscarded(uploads.getAllValues().getFirst());
+    storage.assertDiscarded(uploads.getAllValues().get(1));
+    if (recreate) {
+      ReadAccount.View replacement = reads.current(ISSUER, "auth0|one");
+      assertThat(replacement.account().username()).isEqualTo("Replacement");
+      assertThat(reads.photo(ISSUER, "auth0|one", replacement.account().id()).bytes())
+          .isEqualTo(returned.bytes());
     }
   }
 
@@ -361,44 +417,44 @@ class ChangeAccountProfileIntegrationTest {
   @DisplayName("Serializes replacement and removal of the same original photo")
   void serializesPhotoChanges(boolean replaceLast) throws Exception {
     // Given
-    CompletableFuture<Integer> waitingPid = new CompletableFuture<>();
+    CompletableFuture<Void> locked = new CompletableFuture<>();
+    AccountStore target = AopTestUtils.getUltimateTargetObject(accounts);
+    doAnswer(
+            invocation -> {
+              Object current = invocation.callRealMethod();
+              locked.complete(null);
+              int blocker = sql.queryForObject("SELECT pg_backend_pid()", Integer.class);
+              PostgresTestDatabase.awaitContender(sql, blocker);
+              return current;
+            })
+        .doCallRealMethod()
+        .when(target)
+        .lockById(id);
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
-      Future<ReadAccount.View> result =
-          transaction.execute(
-              status -> {
-                accounts.lockById(id).orElseThrow();
-                Future<ReadAccount.View> second =
-                    worker.submit(
-                        () ->
-                            transaction.execute(
-                                inner -> {
-                                  waitingPid.complete(
-                                      sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                                  return changes.change(
-                                      ISSUER,
-                                      "auth0|one",
-                                      id,
-                                      null,
-                                      replaceLast
-                                          ? ProfilePhotoActionEnum.REPLACE
-                                          : ProfilePhotoActionEnum.REMOVE,
-                                      replaceLast ? PHOTO : null);
-                                }));
-                PostgresTestDatabase.awaitBlocked(sql, waitingPid);
-                changes.change(
-                    ISSUER,
-                    "auth0|one",
-                    id,
-                    null,
-                    replaceLast ? ProfilePhotoActionEnum.REMOVE : ProfilePhotoActionEnum.REPLACE,
-                    replaceLast ? null : PHOTO);
-                return second;
-              });
+      Future<ReadAccount.View> first =
+          worker.submit(
+              () ->
+                  changes.change(
+                      ISSUER,
+                      "auth0|one",
+                      id,
+                      null,
+                      replaceLast ? ProfilePhotoActionEnum.REMOVE : ProfilePhotoActionEnum.REPLACE,
+                      replaceLast ? null : PHOTO));
+      locked.get(10, TimeUnit.SECONDS);
 
       // When
-      ReadAccount.View accepted = result.get(15, TimeUnit.SECONDS);
+      ReadAccount.View accepted =
+          changes.change(
+              ISSUER,
+              "auth0|one",
+              id,
+              null,
+              replaceLast ? ProfilePhotoActionEnum.REPLACE : ProfilePhotoActionEnum.REMOVE,
+              replaceLast ? PHOTO : null);
 
       // Then
+      assertThat(first.get(15, TimeUnit.SECONDS).hasPhoto()).isEqualTo(!replaceLast);
       assertThat(accepted.hasPhoto()).isEqualTo(replaceLast);
       assertThat(accounts.photo(ISSUER, "auth0|one", id).isPresent()).isEqualTo(replaceLast);
       assertThat(accepted.account().username()).isEqualTo("Original");

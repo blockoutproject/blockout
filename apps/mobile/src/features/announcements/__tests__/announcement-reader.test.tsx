@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  userEvent,
   waitFor,
 } from "@testing-library/react-native";
 import { AccessibilityInfo, AppState, Linking } from "react-native";
@@ -76,30 +77,55 @@ async function show(automatic: boolean, message = gallery) {
 afterEach(() => {
   AppState.currentState = previous;
   jest.restoreAllMocks();
-  jest.clearAllMocks();
 });
 
 it("counts actual visibility once and each accepted press, including a failed handoff", async () => {
+  // Given the first handoff stays pending until the native failure arrives.
+  const user = userEvent.setup();
+  const first = Promise.withResolvers<void>();
   const open = jest
     .spyOn(Linking, "openURL")
-    .mockRejectedValueOnce(new Error("Native failure"))
-    .mockResolvedValueOnce(undefined);
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValue(undefined);
   await show(true);
   expect(mockRecord).not.toHaveBeenCalled();
   expect(seen).not.toHaveBeenCalled();
   const modal = screen.getByTestId("announcement-modal");
   await fireEvent(modal, "show");
-  await fireEvent.press(screen.getByLabelText("Image suivante"));
-  expect(screen.getByText("Ateliers")).toBeOnTheScreen();
-  expect(screen.getByText("Sponsorisé par Club exemple")).toBeOnTheScreen();
+  expect(screen.getByText("Sponsorisé par Club exemple")).toBeVisible();
+  await user.press(screen.getByRole("button", { name: "Image suivante" }));
+  expect(screen.getByRole("header", { name: "Ateliers" })).toBeVisible();
+  expect(screen.getByText("Sponsorisé par Club exemple")).toBeVisible();
   expect(screen.queryByText("Tout le monde")).toBeNull();
   expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+  expect(mockRecord.mock.calls).toEqual([[id, "automatic-display"]]);
+
+  // When a second press arrives before the first handoff settles.
   const action = screen.getByRole("button", { name: "En savoir plus" });
-  await fireEvent.press(action);
-  expect(screen.getByRole("alert")).toBeOnTheScreen();
-  await fireEvent.press(action);
+  await user.press(action);
+  expect(action).toBeBusy();
+  expect(action).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Fermer l’annonce" }),
+  ).toBeEnabled();
+  await user.press(action);
+  expect(open.mock.calls).toEqual([[url]]);
+  expect(mockRecord.mock.calls).toEqual([
+    [id, "automatic-display"],
+    [id, "link-click"],
+  ]);
+  await act(() => first.reject(new Error("Native failure")));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(action).toBeEnabled();
+  expect(open).toHaveBeenCalledTimes(1);
+  await user.press(action);
   await fireEvent(modal, "show");
-  expect(open).toHaveBeenLastCalledWith(url);
+
+  // Then only the explicit retry counts again, even if the native show repeats.
+  expect(open.mock.calls).toEqual([[url], [url]]);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("header", { name: "Ateliers" })).toBeVisible();
   expect(mockRecord.mock.calls).toEqual([
     [id, "automatic-display"],
     [id, "link-click"],
@@ -109,9 +135,13 @@ it("counts actual visibility once and each accepted press, including a failed ha
   expect(seen.mock.calls).toEqual([[id]]);
 });
 
-it.each([undefined, "  ", "Continuer"])(
-  "closes a title-only message with label %p without a link event",
-  async (actionLabel) => {
+it.each([
+  { actionLabel: undefined, expected: "Compris" },
+  { actionLabel: "Continuer", expected: "Continuer" },
+])(
+  "closes a title-only message with label $actionLabel without a link event",
+  async ({ actionLabel, expected }) => {
+    // Given
     const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
     await show(false, {
       wordingMode: "shared",
@@ -120,12 +150,16 @@ it.each([undefined, "  ", "Continuer"])(
       actionLabel,
     });
     await fireEvent(screen.getByTestId("announcement-modal"), "show");
-    expect(screen.getByText("Bienvenue")).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Bienvenue" })).toBeVisible();
     expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
-    expect(screen.getAllByRole("button")).toHaveLength(2);
-    await fireEvent.press(
-      screen.getByRole("button", { name: actionLabel?.trim() || "Compris" }),
-    );
+    expect(
+      screen.getByRole("button", { name: "Fermer l’annonce" }),
+    ).toBeEnabled();
+
+    // When
+    await userEvent.press(screen.getByRole("button", { name: expected }));
+
+    // Then
     expect(screen.queryByTestId("announcement-modal")).toBeNull();
     expect(open).not.toHaveBeenCalled();
     expect(mockRecord.mock.calls).toEqual([[id, "voluntary-opening"]]);
@@ -135,14 +169,27 @@ it.each([undefined, "  ", "Continuer"])(
 );
 
 it("keeps a custom link on every slide", async () => {
+  // Given
+  const user = userEvent.setup();
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   await show(false, { ...gallery, actionLabel: "Programme" });
   await fireEvent(screen.getByTestId("announcement-modal"), "show");
-  await fireEvent.press(screen.getByLabelText("Image suivante"));
-  await fireEvent.press(screen.getByRole("button", { name: "Programme" }));
-  expect(open).toHaveBeenCalledWith(url);
+
+  // When
+  expect(screen.getByRole("header", { name: "Stage" })).toBeVisible();
+  await user.press(screen.getByRole("button", { name: "Programme" }));
+  expect(open.mock.calls).toEqual([[url]]);
+  await user.press(screen.getByRole("button", { name: "Image suivante" }));
+  expect(screen.getByRole("header", { name: "Ateliers" })).toBeVisible();
+  await user.press(screen.getByRole("button", { name: "Programme" }));
+
+  // Then
+  expect(open.mock.calls).toEqual([[url], [url]]);
+  expect(screen.getByRole("header", { name: "Ateliers" })).toBeVisible();
+  expect(mockAutomatic).not.toHaveBeenCalled();
   expect(mockRecord.mock.calls).toEqual([
     [id, "voluntary-opening"],
+    [id, "link-click"],
     [id, "link-click"],
   ]);
   expect(close).not.toHaveBeenCalled();
@@ -151,19 +198,22 @@ it("keeps a custom link on every slide", async () => {
 it.each(["close", "backdrop", "back", "escape"])(
   "dismisses with %s without counting an action",
   async (method) => {
+    // Given
+    const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
     await show(false);
     const modal = screen.getByTestId("announcement-modal");
     await fireEvent(modal, "show");
+
+    // When
     if (method === "close") {
-      await fireEvent.press(screen.getByLabelText("Fermer l’annonce"));
-    }
-    if (method === "backdrop") {
-      await fireEvent.press(screen.getByTestId("announcement-backdrop"));
-    }
-    if (method === "back") {
+      await userEvent.press(
+        screen.getByRole("button", { name: "Fermer l’annonce" }),
+      );
+    } else if (method === "backdrop") {
+      await userEvent.press(screen.getByTestId("announcement-backdrop"));
+    } else if (method === "back") {
       await fireEvent(modal, "requestClose");
-    }
-    if (method === "escape") {
+    } else {
       await fireEvent(
         screen.container.queryAll(
           (node) => node.props.accessibilityViewIsModal,
@@ -171,7 +221,10 @@ it.each(["close", "backdrop", "back", "escape"])(
         "accessibilityEscape",
       );
     }
+
+    // Then
     expect(screen.queryByTestId("announcement-modal")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
     expect(mockRecord.mock.calls).toEqual([[id, "voluntary-opening"]]);
   },
 );

@@ -11,21 +11,30 @@ import org.springframework.transaction.annotation.Transactional;
 public interface OrderedImageRepository extends Repository<OrderedImageEntity, UUID> {
   List<OrderedImageEntity> findByDraftOrderByPosition(SharedDraftEntity draft);
 
-  @Transactional(readOnly = true)
-  @Query(
+  record ImageReference(String objectKey, String mediaType, int width, int height) {}
+
+  String FILE =
       """
-      select i from OrderedImageEntity i left join i.announcement a
-      where i.id = :id and (i.draft is not null or a.endsAt > :now or i.position = 0)
-      """)
-  Optional<OrderedImageEntity> forOperator(UUID id, Instant now);
+      SELECT NEW com.blockout.backend.announcements.infrastructure.OrderedImageRepository$ImageReference(
+        i.objectKey, i.mediaType, i.width, i.height)
+      FROM OrderedImageEntity i
+      """;
 
   @Transactional(readOnly = true)
   @Query(
-      """
-      select i from OrderedImageEntity i join i.announcement a
-      where i.id = :imageId and a.id = :id and a.startsAt <= :now and a.endsAt > :now
+      FILE
+          + """
+      LEFT JOIN i.announcement a
+      WHERE i.id = :id AND (i.draft IS NOT NULL OR a.endsAt > :now OR i.position = 0)
       """)
-  Optional<OrderedImageEntity> active(UUID id, UUID imageId, Instant now);
+  Optional<ImageReference> forOperator(UUID id, Instant now);
+
+  @Transactional(readOnly = true)
+  @Query(
+      FILE
+          + "JOIN i.announcement a WHERE i.id = :imageId AND a.id = :id AND "
+          + AnnouncementRepository.ACTIVE)
+  Optional<ImageReference> active(UUID id, UUID imageId, Instant now);
 
   OrderedImageEntity save(OrderedImageEntity image);
 

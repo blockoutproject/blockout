@@ -10,6 +10,7 @@ import {
   type CollectionControlListResponse,
   type SetCollectionActivityRequest,
 } from "../../../../.generated/schemas/index.zod";
+import { captureCurrentRead } from "@/shared/query/capture-current-read";
 import { createCollectionQueries } from "./collection-queries";
 import { useCollectionAuthority } from "./use-collection-season";
 
@@ -28,46 +29,54 @@ export function useCollectionControl(
 ) {
   const client = useQueryClient();
 
-  /** The target acknowledgment cannot turn a failed list read into a successful one. */
-  function acceptResponse(accepted: CollectionControlResponse) {
-    if (client.getQueryState(queryKey)?.status === "success") {
-      client.setQueryData<CollectionControlListResponse>(
-        queryKey,
-        (current) => {
-          if (!current?.items.some((control) => control.id === controlId)) {
-            return undefined;
-          }
-          return {
-            ...current,
-            items: current.items.map((control) =>
-              control.id === controlId ? accepted : control,
-            ),
-          };
-        },
-      );
-    }
-    void client.invalidateQueries({ queryKey, exact: true });
-  }
+  const settlement = {
+    onMutate: () => captureCurrentRead(client, queryKey),
+    onSuccess(
+      accepted: CollectionControlResponse,
+      _body: unknown,
+      isCurrent: () => boolean,
+    ) {
+      if (isCurrent()) {
+        client.setQueryData<CollectionControlListResponse>(
+          queryKey,
+          (current) => {
+            if (!current?.items.some((control) => control.id === controlId)) {
+              return undefined;
+            }
+            return {
+              ...current,
+              items: current.items.map((control) =>
+                control.id === controlId ? accepted : control,
+              ),
+            };
+          },
+        );
+      }
+      void client.invalidateQueries({ queryKey, exact: true });
+    },
+  };
 
+  // The pending command belongs to one operator, while the control and its summary are shared.
+  const commandKey = [...queryKey, controlId, authority.session.accountId];
   const activity = useMutation({
-    mutationKey: [
-      ...queryKey,
-      controlId,
-      ...getSetCollectionActivityMutationKey(),
-    ],
+    mutationKey: [...commandKey, ...getSetCollectionActivityMutationKey()],
     mutationFn: async (body: SetCollectionActivityRequest) =>
-      setCollectionActivity(controlId, body, await authority.request()),
-    onSuccess: acceptResponse,
+      setCollectionActivity(
+        controlId,
+        body,
+        await authority.command("manageCollection"),
+      ),
+    ...settlement,
   });
   const request = useMutation({
-    mutationKey: [...queryKey, controlId, ...getRequestCollectionMutationKey()],
+    mutationKey: [...commandKey, ...getRequestCollectionMutationKey()],
     // Orval's multi-success-status function supplies no decoder. Validate once at this consuming boundary.
     mutationFn: async () =>
       requestCollection(controlId, {
-        ...(await authority.request()),
+        ...(await authority.command("manageCollection")),
         schema: CollectionControlResponse,
       }),
-    onSuccess: acceptResponse,
+    ...settlement,
   });
   return {
     authority,

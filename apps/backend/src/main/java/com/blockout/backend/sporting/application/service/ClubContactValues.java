@@ -1,9 +1,9 @@
 package com.blockout.backend.sporting.application.service;
 
+import com.blockout.backend.shared.validation.HttpUrl;
 import com.blockout.backend.sporting.application.model.SportingPresentation.ContactField;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
-import java.net.URI;
 import lombok.RequiredArgsConstructor;
 
 /** Validates contact meaning consistently for collector observations and manual corrections. */
@@ -26,17 +26,7 @@ public class ClubContactValues {
     if (field == ContactField.EMAIL) {
       return validator.validate(new ContactEmail(value)).isEmpty();
     }
-    if (field != ContactField.WEBSITE) {
-      return true;
-    }
-    try {
-      URI uri = URI.create(value);
-      return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
-          && uri.getHost() != null
-          && uri.getUserInfo() == null;
-    } catch (IllegalArgumentException invalid) {
-      return false;
-    }
+    return field != ContactField.WEBSITE || HttpUrl.parse(value) != null;
   }
 
   /** Uses standard Bean Validation for the field-dependent email constraint. */

@@ -72,6 +72,7 @@ logging:
   structured:
     format:
       console: ecs
+      file: ecs
     json:
       # Only backend account cleanup may carry the approved original-target references.
       include:

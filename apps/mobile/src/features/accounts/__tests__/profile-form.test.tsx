@@ -855,8 +855,8 @@ it("keeps confirmed profile fields and newer permissions when the following acco
   ).toHaveLength(1);
 });
 
-it.each(["refused", "replacement"] as const)(
-  "does not restore an obsolete profile after its owner is %s during a save",
+it.each(["refused", "replaced"] as const)(
+  "preserves account refresh when the profile is %s during a save",
   async (outcome) => {
     // Given
     const user = userEvent.setup();
@@ -884,17 +884,35 @@ it.each(["refused", "replacement"] as const)(
         outcome === "refused" ? null : replacement,
       ),
     );
+    const read = Promise.withResolvers<Response>();
+    mockFetch.mockClear().mockReturnValueOnce(read.promise);
+    if (outcome === "replaced") {
+      await screen.findByDisplayValue("Replacement");
+      const refresh = screen.getByLabelText("Actualiser les données");
+      expect(refresh).toBeEnabled();
+      await fireEvent(refresh, "refresh");
+      await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    }
 
     // When
     await act(() => response.resolve(json({ ...account, username: "Chosen" })));
 
-    // Then
+    // Then the save can recover a missing account but cannot restart the replacement's read.
     await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(client.getQueryData(getGetMyAccountQueryKey())).toEqual(
       outcome === "refused" ? null : replacement,
     );
     expect(screen.queryByDisplayValue("Chosen")).not.toBeOnTheScreen();
     expect(mockNavigate).not.toHaveBeenCalled();
+
+    // When
+    await act(() =>
+      read.resolve(json({ ...replacement, username: "Refreshed" })),
+    );
+
+    // Then
+    expect(await screen.findByDisplayValue("Refreshed")).toBeOnTheScreen();
   },
 );
 
@@ -1358,7 +1376,7 @@ it("keeps dirty input and ordinary failure feedback after a lost save response",
   await screen.findByDisplayValue("Original");
   await user.clear(screen.getByLabelText("Pseudo"));
   await user.type(screen.getByLabelText("Pseudo"), "My_draft");
-  mockFetch.mockImplementation(async (url, request) => {
+  mockFetch.mockImplementation(async (_url, request) => {
     if (request?.method === "PATCH") {
       throw new TypeError("Lost response");
     }

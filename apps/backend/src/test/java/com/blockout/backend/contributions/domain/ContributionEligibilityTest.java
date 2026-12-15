@@ -28,25 +28,11 @@ class ContributionEligibilityTest {
   private static final StreamAddress ADDRESS = new StreamAddress("https://youtube.com/watch?v=one");
   private static final ContributionQuota.Usage EMPTY = new ContributionQuota.Usage(0, 0, false);
   private static final ContributionQuota.Usage FULL = new ContributionQuota.Usage(3, 3, true);
-  private static final Actor ORDINARY = new Actor(OWNER, true, false);
-  private static final Actor MODERATOR = new Actor(OWNER, false, true);
+  private static final Actor ORDINARY = new Actor(OWNER, false);
+  private static final Actor MODERATOR = new Actor(OWNER, true);
   private static final Match ELIGIBLE =
       new Match(true, false, LocalDate.of(2026, 10, 24), NOW.plusSeconds(3600), false);
   private static final Current INITIAL = new Current(ContributionState.initial(MATCH), null, null);
-
-  @Test
-  @DisplayName("Accepts a usable ordinary account under the current publication conditions")
-  void acceptsUsableAccount() {
-    // Given
-    Actor actor = new Actor(OWNER, true, false);
-
-    // When
-    ContributionEligibility.Decision result =
-        ContributionEligibility.evaluate(actor, ELIGIBLE, INITIAL, ADDRESS, EMPTY, NOW);
-
-    // Then
-    assertThat(result.status()).isEqualTo(Status.ACTIVE);
-  }
 
   @ParameterizedTest
   @CsvSource({"3599, ACTIVE", "3600, ACTIVE", "3601, WINDOW_NOT_OPEN"})
@@ -180,20 +166,6 @@ class ContributionEligibilityTest {
     assertThat(result.status()).isEqualTo(expected);
   }
 
-  @Test
-  @DisplayName("Does not derive publication rights or moderator exemption from an unrelated grant")
-  void requiresCurrentCapability() {
-    // Given
-    Actor unrelated = new Actor(OWNER, false, false);
-
-    // When
-    ContributionEligibility.Decision result =
-        ContributionEligibility.evaluate(unrelated, ELIGIBLE, INITIAL, ADDRESS, EMPTY, NOW);
-
-    // Then
-    assertThat(result.status()).isEqualTo(Status.FORBIDDEN);
-  }
-
   @ParameterizedTest
   @EnumSource(
       value = ContributionVersion.State.class,
@@ -215,25 +187,6 @@ class ContributionEligibilityTest {
     // Then
     assertThat(result.status()).isEqualTo(Status.UNCHANGED);
     assertThat(result.existingVersionId()).isEqualTo(VERSION);
-  }
-
-  @Test
-  @DisplayName("Rechecks publication permission before recognizing an unchanged address")
-  void rejectsRevokedRepetition() {
-    // Given
-    Current current =
-        new Current(
-            new ContributionState(MATCH, 4, null),
-            version(OWNER, ContributionVersion.State.ACTIVE, ADDRESS),
-            null);
-    Actor revoked = new Actor(OWNER, false, false);
-
-    // When
-    ContributionEligibility.Decision result =
-        ContributionEligibility.evaluate(revoked, ELIGIBLE, current, ADDRESS, FULL, NOW);
-
-    // Then
-    assertThat(result.status()).isEqualTo(Status.FORBIDDEN);
   }
 
   @ParameterizedTest
@@ -272,7 +225,7 @@ class ContributionEligibilityTest {
         ContributionEligibility.evaluate(ORDINARY, ELIGIBLE, current, ADDRESS, EMPTY, NOW);
 
     // Then
-    assertThat(result.status()).isEqualTo(Status.NOT_OWNER);
+    assertThat(result.status()).isEqualTo(Status.FORBIDDEN);
   }
 
   @ParameterizedTest

@@ -258,7 +258,7 @@ class OwnContributionLifecycleIntegrationTest extends ContributionScenario {
     assertThatThrownBy(() -> submit(OTHER, "1", "https://youtu.be/reclaim", false))
         .isInstanceOfSatisfying(
             ContributionRejectedException.class,
-            failure -> assertThat(failure.getStatus()).isEqualTo(Status.NOT_OWNER));
+            failure -> assertThat(failure.getStatus()).isEqualTo(Status.FORBIDDEN));
     assertThat(contributions.active(matchId).orElseThrow().id()).isEqualTo(original.version().id());
     assertThat(contributions.state(matchId).revision()).isEqualTo(1);
   }

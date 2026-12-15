@@ -493,12 +493,12 @@ public interface SportingStore {
    * @param name nonblank unique display name
    * @param color validated primary sRGB color
    * @param gradient three validated colors, or null
-   * @param image validated PNG/JPEG content, or null
+   * @param logo uploaded reference, or null
    * @return committed-to-context identity
    * @throws SportingConflictException if the name already exists ignoring case
    */
   DivisionDetail createDivision(
-      String name, String color, List<String> gradient, SportingPresentation.Image image);
+      String name, String color, List<String> gradient, SportingPresentation.LogoObject logo);
 
   /**
    * Changes activity only.
@@ -704,19 +704,34 @@ public interface SportingStore {
    *
    * @param kind club, team or pool
    * @param id locked owner
-   * @param edit validated complete desired state
+   * @param manualName independent full name, or null for automatic naming
+   * @param manualShortName independent short name, or null
+   * @param logo accepted manual association, or null to leave only automatic artwork
    * @return current accepted state
    */
-  SportingPresentation.View savePresentation(Kind kind, UUID id, SportingPresentation.Edit edit);
+  SportingPresentation.View savePresentation(
+      Kind kind,
+      UUID id,
+      String manualName,
+      String manualShortName,
+      SportingPresentation.LogoObject logo);
 
   /**
    * Saves division presentation without changing its activity.
    *
    * @param id locked division
-   * @param edit complete validated presentation
+   * @param name validated display name
+   * @param color validated primary sRGB color
+   * @param gradient three validated colors, or null
+   * @param logo accepted manual association, or null to clear
    * @return current division editor state after a uniqueness-checked flush
    */
-  DivisionDetail saveDivisionPresentation(UUID id, SportingPresentation.DivisionEdit edit);
+  DivisionDetail saveDivisionPresentation(
+      UUID id,
+      String name,
+      String color,
+      List<String> gradient,
+      SportingPresentation.LogoObject logo);
 
   /**
    * Reads current contact modes, restrictions and source order.
@@ -752,37 +767,29 @@ public interface SportingStore {
   void saveLocality(
       UUID id, SportingPresentation.LocalityObservation observation, ObservationOrder order);
 
-  /**
-   * Reads last accepted source-image order after the team season is fenced.
-   *
-   * @param id known professional team
-   * @return latest accepted token, or null
-   */
+  /** Reads only the direct association in the caller's snapshot or lock, excluding fallbacks. */
+  Optional<SportingPresentation.LogoObject> manualLogo(Kind kind, UUID id);
+
+  /** Reads only the accepted supplier logo for the fenced team, independent of manual artwork. */
+  Optional<SportingPresentation.LogoObject> sourceLogo(UUID id);
+
+  /** Reads the last accepted source-image order after the team season is fenced. */
   ObservationOrder sourceLogoOrder(UUID id);
 
   /**
-   * Publishes the uploaded source reference and metadata without changing manual artwork.
+   * Publishes the selected source reference and freshness without changing manual artwork.
    *
    * @param id established team under its season lock
-   * @param image validated actual PNG/JPEG content
+   * @param logo accepted supplier object, including an unchanged reference for a newer observation
    * @param order current admitted logical token
    * @param context independent freshness and source publication time
    * @return whether accepted source content changed
    */
   boolean saveSourceLogo(
       UUID id,
-      SportingPresentation.Image image,
+      SportingPresentation.LogoObject logo,
       ObservationOrder order,
       MatchObservation.Context context);
-
-  /**
-   * Resolves the current object through resource-specific inheritance.
-   *
-   * @param kind club, team or division
-   * @param id stable owner; caller enforces current public eligibility when needed
-   * @return detached effective artwork reference, or empty when absent
-   */
-  Optional<SportingPresentation.LogoObject> effectiveLogo(Kind kind, UUID id);
 
   /**
    * Resolves effective or automatic team artwork without duplicating an inherited reference.

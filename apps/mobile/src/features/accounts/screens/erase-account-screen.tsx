@@ -14,7 +14,6 @@ import {
   getGetMyAccountQueryKey,
 } from "../../../../.generated/mobile";
 import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
-import { ApiError } from "@/shared/api/api-fetch";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
@@ -32,7 +31,10 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import { useCurrentAccount } from "../api/use-current-account";
-import { updateCurrentAccount } from "../api/current-account-query";
+import {
+  currentAccountFor,
+  updateCurrentAccount,
+} from "../api/current-account-query";
 import { AccountRecovery } from "../components/account-recovery";
 import { accountSessionRecovery } from "../session/account-session-recovery";
 import { useAccountSession } from "../session/account-session-provider";
@@ -200,10 +202,10 @@ function ErasureConfirmation({
     mutationKey: [...getEraseAccountMutationKey(), accountId],
     mutationFn: async (action: ErasureAction) => {
       if (action === "eraseAccount") {
-        if (session.accountId !== accountId) {
-          throw new ApiError("cancelled");
-        }
         const credentials = await session.getCredentials();
+        if (!currentAccountFor(client, accountId)) {
+          return;
+        }
         await eraseAccount(
           accountId,
           request({

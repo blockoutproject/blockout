@@ -2,8 +2,11 @@ package com.blockout.backend.sporting.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
-import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.accounts.application.AccountStore;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
@@ -20,6 +23,7 @@ import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.infrastructure.DivisionEntity;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingImageFixture;
+import com.blockout.backend.testsupport.InMemoryS3;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
 import jakarta.persistence.EntityManagerFactory;
@@ -40,15 +44,19 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 /** Exercises persisted lifecycle, name uniqueness and division/classification ordering. */
 @Import({PostgresTestConfiguration.class, SportingIdentityFixture.class})
@@ -57,8 +65,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class DivisionIntegrationTest {
   @Autowired private PostgreSQLContainer database;
-  @Autowired private com.blockout.backend.access.application.CurrentPermissions permissions;
   @Autowired private ChangeDivisionLifecycle divisions;
+  @MockitoSpyBean private InMemoryS3 images;
   @Autowired private ReadSportingConfiguration configurationReads;
   @Autowired private ReadSportingResources resources;
   @Autowired private ChangeSportingClassification classifications;
@@ -203,33 +211,48 @@ class DivisionIntegrationTest {
     // Then
     assertThat(read).isEqualTo(division);
     assertThat(configurationReads.divisions(account, true)).containsExactly(division);
-    assertThatThrownBy(
-            () -> permissions.requireForRead(account, Permission.MANAGE_DIVISION_LIFECYCLE))
-        .isInstanceOf(AccessDeniedException.class);
     assertThatThrownBy(() -> divisions.setActive(account, division.id(), false))
         .isInstanceOf(AccessDeniedException.class);
     assertThatThrownBy(
             () ->
-                divisions.create(account, new DivisionDefinition("Another", "#112233", null), null))
+                divisions.create(
+                    account,
+                    new DivisionDefinition("Another", "#112233", null),
+                    new Image(new byte[] {1}, "image/png")))
         .isInstanceOf(AccessDeniedException.class);
+    verify(images, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
   }
 
   @Test
-  @DisplayName("A successful upload preflight does not authorize creation after grant withdrawal")
-  void rechecksGrantAfterUploadPreflight() {
+  @DisplayName("A withdrawn grant during logo upload prevents creation and retires the upload")
+  void rechecksGrantAfterUpload() throws Exception {
     // Given
-    permissions.requireForRead(account, Permission.MANAGE_DIVISION_LIFECYCLE);
-    sql.update(
-        "DELETE FROM account_permission WHERE account_id = ? AND permission = 'division-lifecycle.manage'",
-        account);
+    Image logo = new Image(SportingImageFixture.image("PNG", 0), "image/png");
+    ArgumentCaptor<PutObjectRequest> upload = ArgumentCaptor.forClass(PutObjectRequest.class);
+    doAnswer(
+            invocation -> {
+              Object response = invocation.callRealMethod();
+              new TransactionTemplate(transactions)
+                  .executeWithoutResult(
+                      status -> {
+                        accounts.lockById(account).orElseThrow();
+                        sql.update(
+                            "DELETE FROM account_permission WHERE account_id = ? AND permission = 'division-lifecycle.manage'",
+                            account);
+                      });
+              return response;
+            })
+        .when(images)
+        .putObject(upload.capture(), any(RequestBody.class));
 
     // When / Then
     assertThatThrownBy(
             () ->
                 divisions.create(
-                    account, new DivisionDefinition("National 2", "#112233", null), null))
+                    account, new DivisionDefinition("National 2", "#112233", null), logo))
         .isInstanceOf(AccessDeniedException.class);
     assertThat(configurationReads.divisions(account, true)).isEmpty();
+    images.assertDiscarded(upload.getValue());
   }
 
   @Test

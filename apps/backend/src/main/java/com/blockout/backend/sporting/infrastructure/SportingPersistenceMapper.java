@@ -115,6 +115,9 @@ interface SportingPersistenceMapper {
       expression = "java(divisionLogoUrl(source.getId(), source.getLogo()))")
   DivisionDetail toDetail(DivisionSummary source);
 
+  @Mapping(target = "sha256", source = "version")
+  SportingLogo toEntity(SportingPresentation.LogoObject source);
+
   /** Returns the same artwork URL for division editors and public summaries. */
   default String divisionLogoUrl(UUID id, SportingLogo logo) {
     return logoUrl("/divisions/" + id + "/logo", logo);

@@ -12,14 +12,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.blockout.backend.announcements.support.PublishingScenario;
 import com.blockout.backend.generated.mobile.model.AnnouncementDraftResponse;
+import com.blockout.backend.generated.mobile.model.AnnouncementImageResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
@@ -42,24 +45,28 @@ class PublishingIntegrationTest extends PublishingScenario {
   @Autowired private JsonMapper json;
 
   @Test
+  @DisplayName("Only a currently authorized operator can read or submit editorial content")
   void requiresTheCurrentGrantBeforeFileProcessingAndForEveryPrivateRead() throws Exception {
+    // Given
+    UUID unknown = new UUID(0, 42);
+
+    // When / Then
     mvc.perform(get(ROOT)).andExpect(status().isUnauthorized());
-    mvc.perform(get(DRAFT).with(actor(UUID.randomUUID()))).andExpect(status().isForbidden());
-    sql.update("delete from account_permission where account_id=?", OTHER);
+    mvc.perform(get(DRAFT).with(actor(unknown))).andExpect(status().isForbidden());
+    sql.update("DELETE FROM account_permission WHERE account_id=?", OTHER);
     mvc.perform(get(ROOT).with(actor(OTHER))).andExpect(status().isForbidden());
     sql.update(
-        "insert into account_permission(account_id,permission) values (?, 'maintenance.manage')",
+        "INSERT INTO account_permission(account_id,permission) VALUES (?, 'maintenance.manage')",
         OTHER);
     mvc.perform(save(OTHER, EMPTY)).andExpect(status().isForbidden());
 
-    var draft = saveImages(image(2, 3));
-    var image = draft.getMessage().getImages().getFirst();
+    AnnouncementDraftResponse draft = saveImages(image(2, 3));
+    AnnouncementImageResponse image = draft.getMessage().getImages().getFirst();
     mvc.perform(get(image.getUrl()).with(actor(OPERATOR))).andExpect(status().isOk());
-    sql.update("delete from account_permission where account_id=?", OPERATOR);
+    sql.update("DELETE FROM account_permission WHERE account_id=?", OPERATOR);
     mvc.perform(get(image.getUrl()).with(actor(OPERATOR))).andExpect(status().isForbidden());
     mvc.perform(get(DRAFT).with(actor(OPERATOR))).andExpect(status().isForbidden());
-    mvc.perform(get(ROOT + "/" + UUID.randomUUID()).with(actor(OPERATOR)))
-        .andExpect(status().isForbidden());
+    mvc.perform(get(ROOT + "/" + unknown).with(actor(OPERATOR))).andExpect(status().isForbidden());
     mvc.perform(delete(DRAFT).with(actor(OPERATOR))).andExpect(status().isForbidden());
     mvc.perform(publish("Test", 10, 10)).andExpect(status().isForbidden());
     mvc.perform(save(OPERATOR, ONE_IMAGE).part(photo(new byte[0])))
@@ -67,33 +74,42 @@ class PublishingIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName("Maintenance requires both an explicit bypass and the editorial grant")
   void requiresExplicitBypassAndBothIndependentGrants() throws Exception {
+    // Given
     sql.update(
-        "update access_settings set active=true, message='Maintenance' where id='maintenance'");
+        "UPDATE access_settings SET active=TRUE, message='Maintenance' WHERE id='maintenance'");
+
+    // When / Then
     mvc.perform(get(ROOT).with(actor(OPERATOR)))
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:maintenance"));
     mvc.perform(get(ROOT).with(actor(OPERATOR)).header(BYPASS, "true"))
         .andExpect(status().isForbidden());
     sql.update(
-        "insert into account_permission(account_id,permission) values (?, 'maintenance.bypass')",
+        "INSERT INTO account_permission(account_id,permission) VALUES (?, 'maintenance.bypass')",
         OPERATOR);
     mvc.perform(save(OPERATOR, EMPTY).header(BYPASS, "true")).andExpect(status().isOk());
     mvc.perform(get(ROOT).with(actor(OPERATOR)).header(BYPASS, "true"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.hasDraft").value(true));
-    sql.update("delete from account_permission where permission='announcements.manage'");
+    sql.update("DELETE FROM account_permission WHERE permission='announcements.manage'");
     mvc.perform(get(ROOT).with(actor(OPERATOR)).header(BYPASS, "true"))
         .andExpect(status().isForbidden());
   }
 
   @Test
+  @DisplayName(
+      "Replacing or discarding an incomplete draft leaves both live and scheduled rows intact")
   void replacesOneIncompleteDraftWithoutChangingTheCalendar() throws Exception {
+    // Given
     overview()
         .andExpect(jsonPath("$.hasDraft").value(false))
         .andExpect(jsonPath("$.active").doesNotExist());
     mvc.perform(publish("Live", 10, 12)).andExpect(status().isCreated());
     mvc.perform(publish("Next", 13, 13)).andExpect(status().isCreated());
+
+    // When / Then
     mvc.perform(
             save(
                 OPERATOR,
@@ -131,10 +147,12 @@ class PublishingIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName("Publication uses the submitted order and returns an editable resource")
   void publishesRetainedAndNewFilesInSubmittedOrderAndServesTheCreatedLocation() throws Exception {
+    // Given
     byte[] portrait = image(2, 5);
     byte[] landscape = image(5, 2);
-    var saved =
+    List<AnnouncementImageResponse> saved =
         saveImages(portrait, landscape, portrait, portrait, portrait).getMessage().getImages();
     assertThat(saved).hasSize(5);
     mvc.perform(
@@ -146,9 +164,9 @@ class PublishingIntegrationTest extends PublishingScenario {
         .andExpect(status().isBadRequest());
     mvc.perform(get(DRAFT).with(actor(OTHER)))
         .andExpect(jsonPath("$.draft.message.images.length()").value(5));
-    var first = saved.getFirst();
-    var second = saved.get(1);
-    var request =
+    AnnouncementImageResponse first = saved.getFirst();
+    AnnouncementImageResponse second = saved.get(1);
+    MockMultipartHttpServletRequestBuilder request =
         multipart(ROOT)
             .part(
                 metadata(
@@ -160,7 +178,9 @@ class PublishingIntegrationTest extends PublishingScenario {
         """
                         .formatted(second.getId(), first.getId())),
                 photo(portrait));
-    var created =
+
+    // When / Then
+    MockHttpServletResponse created =
         mvc.perform(request.with(actor(OTHER)))
             .andExpect(status().isCreated())
             .andExpect(header().string("Cache-Control", "no-store"))
@@ -199,14 +219,18 @@ class PublishingIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName("The scheduled title and explicit dismissal label survive activation")
   void schedulesAnImageByTitleAndKeepsTheCustomDismissalLabel() throws Exception {
-    var id = saveImages(image(2, 3)).getMessage().getImages().getFirst().getId();
+    // Given
+    UUID id = saveImages(image(2, 3)).getMessage().getImages().getFirst().getId();
     String schedule =
         """
         {"message":{"wordingMode":"per-image","actionLabel":"Fermer",
           "images":[{"retainedImageId":"%s","title":"%s","text":"Camp"}]},
           "startDate":"2026-06-13","endDate":"2026-06-13"}
         """;
+
+    // When / Then
     mvc.perform(multipart(ROOT).part(metadata(schedule.formatted(id, " "))).with(actor(OTHER)))
         .andExpect(status().isUnprocessableContent());
     mvc.perform(
@@ -221,12 +245,15 @@ class PublishingIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName("The scheduled cover and label follow the first image after a reorder")
   void followsTheFirstScheduledImageAndItsTitleAfterReordering() throws Exception {
-    var landscape = image(5, 2);
-    var saved = saveImages(image(2, 3), landscape).getMessage().getImages();
-    var first = saved.getFirst();
-    var second = saved.getLast();
-    var created =
+    // Given
+    byte[] landscape = image(5, 2);
+    List<AnnouncementImageResponse> saved =
+        saveImages(image(2, 3), landscape).getMessage().getImages();
+    AnnouncementImageResponse first = saved.getFirst();
+    AnnouncementImageResponse second = saved.getLast();
+    MockHttpServletResponse created =
         mvc.perform(
                 multipart(ROOT)
                     .part(
@@ -246,6 +273,7 @@ class PublishingIntegrationTest extends PublishingScenario {
         .andExpect(jsonPath("$.scheduled[0].label").value("Morning"))
         .andExpect(jsonPath("$.scheduled[0].cover.id").value(first.getId().toString()));
 
+    // When
     mvc.perform(
             multipart(HttpMethod.PUT, created.getHeader("Location"))
                 .part(
@@ -259,6 +287,8 @@ class PublishingIntegrationTest extends PublishingScenario {
                             .formatted(second.getId(), first.getId())))
                 .with(actor(OPERATOR)))
         .andExpect(status().isOk());
+
+    // Then
     overview()
         .andExpect(jsonPath("$.scheduled[0].label").value("Afternoon"))
         .andExpect(jsonPath("$.scheduled[0].cover.id").value(second.getId().toString()))
@@ -275,17 +305,20 @@ class PublishingIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName("Schedule conflicts precede replacement checks and leave the draft intact")
   void distinguishesAConflictingPeriodFromAStaleOrMissingTarget() throws Exception {
-    var live =
+    // Given
+    MockHttpServletResponse live =
         mvc.perform(publish("Live", 10, 12))
             .andExpect(status().isCreated())
             .andReturn()
-            .getResponse()
-            .getHeader("Location");
-    var liveId = live.substring(live.lastIndexOf('/') + 1);
+            .getResponse();
+    String liveId = json.readTree(live.getContentAsByteArray()).get("id").asString();
     mvc.perform(publish("Future", 13, 13)).andExpect(status().isCreated());
     byte[] photo = image(2, 3);
     String draftImage = saveImages(photo).getMessage().getImages().getFirst().getUrl();
+
+    // When / Then
     mvc.perform(publish("Conflict", 10, 13))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:announcement-schedule-conflict"));
@@ -295,7 +328,7 @@ class PublishingIntegrationTest extends PublishingScenario {
     mvc.perform(publish("Missing", 10, 12))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:conflict"));
-    mvc.perform(replace(UUID.randomUUID().toString(), 12))
+    mvc.perform(replace(new UUID(0, 42).toString(), 12))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:conflict"));
     overview()
@@ -310,7 +343,8 @@ class PublishingIntegrationTest extends PublishingScenario {
         .andExpect(content().bytes(photo));
     mvc.perform(replace(liveId, 12)).andExpect(status().isCreated());
     mvc.perform(get(draftImage).with(actor(OPERATOR))).andExpect(status().isNotFound());
-    mvc.perform(get(live).with(actor(OPERATOR))).andExpect(status().isNotFound());
+    mvc.perform(get(live.getHeader("Location")).with(actor(OPERATOR)))
+        .andExpect(status().isNotFound());
     overview()
         .andExpect(jsonPath("$.hasDraft").value(false))
         .andExpect(jsonPath("$.active.message.title").value("Replacement"))
@@ -318,11 +352,13 @@ class PublishingIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName("Paris midnight activates adjacent publications and leaves free days empty")
   void followsParisMidnightAndLeavesTheGapEmpty() throws Exception {
+    // Given
     when(clock.instant()).thenReturn(Instant.parse("2026-06-08T10:00:00Z"));
     mvc.perform(publish("Last", 15, 16)).andExpect(status().isCreated());
     mvc.perform(publish("First", 10, 12)).andExpect(status().isCreated());
-    var location =
+    String location =
         mvc.perform(publish("Second", 13, 13))
             .andExpect(status().isCreated())
             .andReturn()
@@ -334,7 +370,18 @@ class PublishingIntegrationTest extends PublishingScenario {
         .andExpect(jsonPath("$.scheduled[0].label").value("First"))
         .andExpect(jsonPath("$.scheduled[1].label").value("Second"))
         .andExpect(jsonPath("$.scheduled[2].label").value("Last"));
-    when(clock.instant()).thenReturn(Instant.parse("2026-06-12T22:00:00Z"));
+
+    Instant midnight = Instant.parse("2026-06-12T22:00:00Z");
+    when(clock.instant()).thenReturn(midnight.minusNanos(1));
+    overview()
+        .andExpect(jsonPath("$.today").value("2026-06-12"))
+        .andExpect(jsonPath("$.active.message.title").value("First"))
+        .andExpect(jsonPath("$.scheduled[0].label").value("Second"));
+
+    // When
+    when(clock.instant()).thenReturn(midnight);
+
+    // Then
     overview()
         .andExpect(jsonPath("$.today").value("2026-06-13"))
         .andExpect(jsonPath("$.active.message.title").value("Second"));
@@ -347,8 +394,12 @@ class PublishingIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName("Rejected content and malformed parts leave the incomplete draft in place")
   void refusesIncompleteOrMalformedSubmissionsWithoutClearingTheDraft() throws Exception {
+    // Given
     mvc.perform(save(OPERATOR, EMPTY)).andExpect(status().isOk());
+
+    // When / Then
     mvc.perform(publish(" ", 10, 11)).andExpect(status().isUnprocessableContent());
     mvc.perform(publish("Reversed", 11, 10)).andExpect(status().isUnprocessableContent());
     mvc.perform(multipart(ROOT).part(metadata(EMPTY)).with(actor(OPERATOR)))
@@ -370,7 +421,7 @@ class PublishingIntegrationTest extends PublishingScenario {
   }
 
   private AnnouncementDraftResponse saveImages(byte[]... photos) throws Exception {
-    var request =
+    MockMultipartHttpServletRequestBuilder request =
         save(
             OPERATOR,
             """
@@ -380,7 +431,8 @@ class PublishingIntegrationTest extends PublishingScenario {
     for (byte[] bytes : photos) {
       request.part(photo(bytes));
     }
-    var response = mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse();
+    MockHttpServletResponse response =
+        mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse();
     return json.readValue(response.getContentAsByteArray(), AnnouncementDraftResponse.class);
   }
 

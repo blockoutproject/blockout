@@ -1,5 +1,6 @@
 package com.blockout.backend.accounts.api;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -22,24 +23,38 @@ import com.blockout.backend.accounts.infrastructure.AccountActivityMetrics;
 import com.blockout.backend.config.HttpConfiguration;
 import com.blockout.backend.config.SecurityConfiguration;
 import com.blockout.backend.shared.http.ApiExceptionHandler;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.micrometer.metrics.autoconfigure.MetricsAutoConfiguration;
+import org.springframework.boot.micrometer.metrics.autoconfigure.export.simple.SimpleMetricsExportAutoConfiguration;
+import org.springframework.boot.micrometer.observation.autoconfigure.ObservationAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcObservationAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.server.observation.ServerRequestObservationContext;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.web.filter.ServerHttpObservationFilter;
 
 /**
  * Generated DELETE transport/admission; actual commits and provider effects have SQL integration.
  */
 @WebMvcTest(AccountsController.class)
+@ImportAutoConfiguration({
+  MetricsAutoConfiguration.class,
+  SimpleMetricsExportAutoConfiguration.class,
+  ObservationAutoConfiguration.class,
+  WebMvcObservationAutoConfiguration.class
+})
 @Import({
   SecurityConfiguration.class,
   HttpConfiguration.class,
@@ -52,6 +67,7 @@ class AccountErasureWebMvcTest {
   private static final String ISSUER = "https://identity.example.invalid/";
   private static final UUID ORIGINAL = UUID.fromString("00000000-0000-4000-8000-000000000280");
   @Autowired private MockMvc mvc;
+  @Autowired private MeterRegistry meters;
   @MockitoBean private EraseAccount erasure;
   @MockitoBean private EstablishAccount establishment;
   @MockitoBean private ReadAccount reads;
@@ -68,13 +84,24 @@ class AccountErasureWebMvcTest {
     RequestPostProcessor owner = principal();
 
     // When
-    ResultActions response = mvc.perform(delete("/accounts/{id}", ORIGINAL).with(owner));
+    ResultActions response = mvc.perform(delete("/accounts/{accountId}", ORIGINAL).with(owner));
 
     // Then
     response
         .andExpect(status().isNoContent())
         .andExpect(content().string(""))
         .andExpect(header().string("Cache-Control", "no-store"));
+    ServerRequestObservationContext observation =
+        ServerHttpObservationFilter.findObservationContext(response.andReturn().getRequest())
+            .orElseThrow();
+    assertThat(observation.getAllKeyValues().toString()).doesNotContain(ORIGINAL.toString());
+    assertThat(
+            meters
+                .get("http.server.requests")
+                .tags("method", "DELETE", "uri", "/accounts/{accountId}", "status", "204")
+                .timer()
+                .count())
+        .isOne();
     verify(erasure).erase(ISSUER, "auth0|original", ORIGINAL);
     verify(admission).requireOrdinaryAccess(ISSUER, "auth0|original", false);
   }

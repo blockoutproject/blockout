@@ -175,7 +175,7 @@ afterEach(async () => {
 
 /** Mounts real query/session owners and the production Search sheet groups with controlled HTTP/native I/O. */
 async function renderSearch() {
-  const result = await renderRouter(
+  await renderRouter(
     {
       _layout: SearchJourneyLayout,
       search: SearchScreen,
@@ -212,22 +212,14 @@ async function renderSearch() {
     },
   );
   await layoutNativeTabs();
-  return result;
 }
 
-it("opens sporting filters without waiting for an account", async () => {
-  // Given
-  const user = userEvent.setup();
-  await renderSearch();
-
-  // When
-  await user.press(await screen.findByRole("button", { name: "Filtres" }));
-
-  // Then
-  expect(
-    screen.getByRole("header", { name: "Filtrer les équipes" }),
-  ).toBeOnTheScreen();
-});
+function lastSearchParams(path: "/teams" | "/pools" | "/clubs") {
+  const read = mockFetch.mock.calls
+    .map(([url]) => new URL(String(url)))
+    .findLast((url) => url.pathname === path);
+  return read && Object.fromEntries(read.searchParams);
+}
 
 /** Drives the real nested route and single-choice draft, without replacing form or query behavior. */
 async function choose(label: string, value: string) {
@@ -250,6 +242,29 @@ async function applyFilters() {
     .press(screen.getByRole("button", { name: "Appliquer les filtres" }));
 }
 
+it("opens sporting filters and accepts a season while native account restoration is pending", async () => {
+  // Given
+  const restoration = Promise.withResolvers<boolean>();
+  mockAuth0.hasValidCredentials.mockReturnValue(restoration.promise);
+  try {
+    await renderSearch();
+
+    // When
+    await openFilters();
+    await choose("Saison", oldSeason.label);
+
+    // Then
+    expect(
+      screen.getByRole("header", { name: "Filtrer les équipes" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Saison" }),
+    ).toHaveAccessibilityValue({ text: oldSeason.label });
+  } finally {
+    await act(async () => restoration.resolve(false));
+  }
+});
+
 it("retains independent team and pool criteria through Clubs with shared text", async () => {
   // Given
   const user = userEvent.setup();
@@ -267,13 +282,17 @@ it("retains independent team and pool criteria through Clubs with shared text", 
   await openFilters();
   await choose("Genre", "Masculin");
   await applyFilters();
+  await waitFor(() =>
+    expect(lastSearchParams("/pools")).toEqual({
+      q: "Volley",
+      seasonId: season.id,
+      gender: "male",
+    }),
+  );
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
   await screen.findByText("Lyon");
   expect(screen.queryByRole("button", { name: /Filtres/ })).toBeNull();
-  const clubRead = mockFetch.mock.calls
-    .map(([url]) => new URL(String(url)))
-    .findLast((url) => url.pathname.endsWith("/clubs"));
-  expect([...(clubRead?.searchParams.keys() ?? [])]).toEqual(["q"]);
+  expect(lastSearchParams("/clubs")).toEqual({ q: "Volley" });
   await user.press(screen.getByRole("tab", { name: "Équipes" }));
   await openFilters();
 
@@ -285,10 +304,7 @@ it("retains independent team and pool criteria through Clubs with shared text", 
     screen.getByRole("button", { name: "Saison" }),
   ).toHaveAccessibilityValue({ text: "2018/2019" });
   await user.press(screen.getByRole("button", { name: "Fermer" }));
-  const read = mockFetch.mock.calls
-    .map(([url]) => new URL(String(url)))
-    .findLast((url) => url.pathname.endsWith("/teams"));
-  expect(Object.fromEntries(read?.searchParams ?? [])).toEqual({
+  expect(lastSearchParams("/teams")).toEqual({
     q: "Volley",
     seasonId: oldSeason.id,
     divisionId: division.id,
@@ -349,31 +365,25 @@ it("reconciles unavailable choices after success while failed catalogue reads pr
   divisions = [];
   choicesFail = true;
 
-  // When
+  // When the catalogue fails, the selected IDs still apply to the next search.
   await user.press(screen.getByRole("button", { name: /Filtres/ }));
-  await waitFor(() =>
-    expect(
-      client
-        .getQueryCache()
-        .getAll()
-        .some(
-          (query) =>
-            query.queryKey[0] === "/sporting-search-options" &&
-            query.state.status === "error",
-        ),
-    ).toBe(true),
-  );
-  expect(screen.getByRole("alert")).toBeOnTheScreen();
+  expect(await screen.findByRole("alert")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Saison" })).toBeNull();
   expect(
     screen.queryByRole("button", { name: "Appliquer les filtres" }),
   ).toBeNull();
   await user.press(screen.getByRole("button", { name: "Fermer" }));
-  choicesFail = false;
-  await openFilters();
+  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
+  await waitFor(() =>
+    expect(lastSearchParams("/teams")).toEqual({
+      q: "Volley",
+      seasonId: oldSeason.id,
+      divisionId: division.id,
+    }),
+  );
 
-  // Then
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  // Then a successful empty catalogue removes both unavailable IDs.
+  choicesFail = false;
   await openFilters();
   expect(
     screen.getByRole("button", { name: "Saison" }),
@@ -381,6 +391,10 @@ it("reconciles unavailable choices after success while failed catalogue reads pr
   expect(
     screen.getByRole("button", { name: "Division" }),
   ).toHaveAccessibilityValue({ text: "Tout afficher" });
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await waitFor(() =>
+    expect(lastSearchParams("/teams")).toEqual({ q: "Volley" }),
+  );
 });
 
 it.each([false, true])(
@@ -423,10 +437,7 @@ it("reads current choices for a new visit and accepts All seasons without fallba
   await applyFilters();
   await user.paste(screen.getByLabelText("Rechercher"), "Volley");
   await screen.findByText("Volley professionnel");
-  const read = mockFetch.mock.calls
-    .map(([url]) => new URL(String(url)))
-    .findLast((url) => url.pathname.endsWith("/teams"));
-  expect(read?.searchParams.has("seasonId")).toBe(false);
+  expect(lastSearchParams("/teams")).toEqual({ q: "Volley" });
   await act(() => router.replace("/detail"));
   await screen.findByText("Controlled detail destination");
   seasons = [futureSeason, season, oldSeason];
@@ -470,11 +481,10 @@ it("does not relax a strict empty combination or retain another tab's obsolete t
     screen.getByRole("button", { name: "Genre" }),
   ).toHaveAccessibilityValue({ text: "Féminin" });
   expect(screen.queryByText("Volley professionnel")).toBeNull();
-  const read = mockFetch.mock.calls
-    .map(([url]) => new URL(String(url)))
-    .findLast((url) => url.pathname.endsWith("/teams"));
-  expect(read?.searchParams.get("q")).toBe("Absent");
-  expect(read?.searchParams.get("gender")).toBe("female");
+  expect(lastSearchParams("/teams")).toMatchObject({
+    q: "Absent",
+    gender: "female",
+  });
 });
 
 it("preserves dirty draft values through a successful background options read", async () => {
@@ -547,10 +557,9 @@ it("reads options again on a new visit after an initial failure without data", a
 
   // Then
   await screen.findByText("Volley professionnel");
-  const read = mockFetch.mock.calls
-    .map(([url]) => new URL(String(url)))
-    .findLast((url) => url.pathname.endsWith("/teams"));
-  expect(read?.searchParams.get("seasonId")).toBe(futureSeason.id);
+  expect(lastSearchParams("/teams")).toMatchObject({
+    seasonId: futureSeason.id,
+  });
 });
 
 it("cancels a superseded filter read and rejects its late completion", async () => {
@@ -667,15 +676,20 @@ it("retains sporting filters when clearing the shared search field", async () =>
   await choose("Genre", "Féminin");
   await applyFilters();
   await user.paste(screen.getByLabelText("Rechercher"), "Volley");
-  await screen.findByText("Volley professionnel");
+  await screen.findByRole("header", { name: "1 résultat chargé" });
+  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
 
   // When
   await user.press(
     screen.getByRole("button", { name: "Effacer la recherche" }),
   );
-  await openFilters();
 
   // Then
+  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("");
+  expect(
+    await screen.findByRole("header", { name: "Exemples" }),
+  ).toBeOnTheScreen();
+  await openFilters();
   expect(
     screen.getByRole("button", { name: "Saison" }),
   ).toHaveAccessibilityValue({ text: oldSeason.label });

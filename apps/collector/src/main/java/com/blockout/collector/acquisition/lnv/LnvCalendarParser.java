@@ -86,14 +86,18 @@ final class LnvCalendarParser {
     Map<String, SportingObservation.Match> matches = new LinkedHashMap<>();
     List<SportingObservation.Failure> failures = new ArrayList<>();
     Set<String> contradictory = new LinkedHashSet<>();
-    for (Element row : rows) {
+    for (int index = 0; index < rows.size(); index++) {
+      Element row = rows.get(index);
       String reference = null;
       try {
         URI detail = detail(row, url);
         Map<String, String> context = LnvPage.query(detail);
-        reference = context.get("mID");
-        if (reference == null
-            || !competition.equals(context.get("ID"))
+        String matchId = context.get("mID");
+        if (matchId == null || matchId.isBlank()) {
+          throw LnvPage.invalid();
+        }
+        reference = matchId;
+        if (!competition.equals(context.get("ID"))
             || !phase.equals(context.get("PID"))
             || !group.equals(context.get("CID"))) {
           throw LnvPage.invalid();
@@ -154,7 +158,8 @@ final class LnvCalendarParser {
         }
         failures.add(
             new SportingObservation.Failure(
-                reference, URI.create("urn:blockout:acquisition:invalid-match")));
+                reference == null ? "row-" + (index + 1) : reference,
+                URI.create("urn:blockout:acquisition:invalid-match")));
       }
     }
     contradictory.forEach(matches::remove);

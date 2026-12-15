@@ -9,7 +9,7 @@ import com.blockout.backend.contributions.domain.ContributionVersion;
 import com.blockout.backend.generated.mobile.model.StreamModerationFilterEnum;
 import com.blockout.backend.generated.mobile.model.StreamPlatformEnum;
 import com.blockout.backend.generated.mobile.model.StreamVersionFilterEnum;
-import com.blockout.backend.shared.pagination.PageOffset;
+import com.blockout.backend.shared.validation.TextTrimming;
 import com.blockout.backend.sporting.application.ReadPrivateMatches;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
@@ -58,23 +58,23 @@ public class ReadModeration {
       StreamModerationFilterEnum state,
       long page) {
     require(actor);
-    int index = page(page);
+    int index = ContributionStore.pageIndex(page);
     if (season != null && sporting.season(season).isEmpty()) {
       throw new SportingResourceNotFoundException();
     }
     ModerationStore.QueuePage selected =
         reads.queue(
             season,
-            query == null ? "" : query,
-            platform == null ? null : platform.name(),
-            state == null ? "TO_REVIEW" : state.name(),
+            query == null || TextTrimming.trimIncludingJavaWhitespace(query).isEmpty() ? "" : query,
+            platform,
+            state == null ? StreamModerationFilterEnum.TO_REVIEW : state,
             index);
     Set<UUID> ids = Set.copyOf(selected.ids());
     Map<UUID, Activity> activity = reads.activities(ids);
     Map<UUID, ReadPrivateMatches.Context> matches = contexts.read(ids);
     return new Queue(
         selected.ids().stream().map(id -> new Item(matches.get(id), activity.get(id))).toList(),
-        next(page, selected.hasNext()),
+        ContributionStore.nextPage(page, selected.hasNext()),
         contexts.seasons(reads.seasonIds()));
   }
 
@@ -89,14 +89,13 @@ public class ReadModeration {
    */
   public Match read(UUID actor, UUID matchId, StreamVersionFilterEnum state, long page) {
     require(actor);
-    int index = page(page);
+    int index = ContributionStore.pageIndex(page);
     ReadPrivateMatches.Context context = contexts.read(Set.of(matchId)).get(matchId);
     if (context == null) {
       throw new SportingResourceNotFoundException();
     }
     boolean canPublish = context.publiclyViewable() && !eligibility.read(matchId).professional();
-    ContributionStore.VersionPage found =
-        reads.versions(matchId, state == null ? null : state.name(), index);
+    ContributionStore.VersionPage found = reads.versions(matchId, state, index);
     ContributionVersion active = versions.active(matchId).orElse(null);
     List<ContributionVersion> selected = new ArrayList<>(found.items());
     if (active != null) {
@@ -114,7 +113,7 @@ public class ReadModeration {
         canPublish,
         active == null ? null : enriched.get(active.id()),
         found.items().stream().map(v -> enriched.get(v.id())).toList(),
-        next(page, found.hasNext()));
+        ContributionStore.nextPage(page, found.hasNext()));
   }
 
   /**
@@ -163,8 +162,9 @@ public class ReadModeration {
   public Reports reports(UUID actor, UUID matchId, UUID versionId, long page) {
     require(actor);
     version(matchId, versionId);
-    ModerationStore.ReportPage found = reads.reports(versionId, page(page));
-    return new Reports(found.count(), found.items(), next(page, found.hasNext()));
+    ModerationStore.ReportPage found = reads.reports(versionId, ContributionStore.pageIndex(page));
+    return new Reports(
+        found.count(), found.items(), ContributionStore.nextPage(page, found.hasNext()));
   }
 
   /**
@@ -230,37 +230,7 @@ public class ReadModeration {
                             ? null
                             : names.get(v.decision().actorId()),
                         counts.getOrDefault(v.id(), 0L),
-                        canPublish)));
-  }
-
-  /**
-   * Rejects unsupported offsets before reaching native pagination.
-   *
-   * @param page requested zero-based page
-   * @return supported native page index
-   * @throws IllegalArgumentException when its twenty-item offset cannot be represented
-   */
-  private int page(long page) {
-    if (page < 0 || page > PageOffset.maxPage(ContributionStore.PAGE_SIZE)) {
-      throw new IllegalArgumentException("Invalid page");
-    }
-    return (int) page;
-  }
-
-  /**
-   * Refuses an unrepresentable continuation instead of silently claiming exhaustion.
-   *
-   * @param page current supported page
-   * @param hasNext native slice continuation fact
-   * @return next supported index, or null only when the slice is exhausted
-   * @throws IllegalArgumentException when the next offset cannot be represented
-   */
-  private Long next(long page, boolean hasNext) {
-    if (!hasNext) {
-      return null;
-    }
-    page(page + 1);
-    return page + 1;
+                        canPublish && v.address().isPublishable())));
   }
 
   /** Bounded queue plus ordinary continuation. */

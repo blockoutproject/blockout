@@ -287,7 +287,7 @@ public final class PassageObservations {
   }
 
   SportingObservation.Context sourceContext(long ordinal, Instant observedAt) {
-    return new SportingObservation.Context(context.getCycle().id(), ordinal, observedAt, null);
+    return new SportingObservation.Context(context.activeId(), ordinal, observedAt, null);
   }
 
   /**
@@ -430,7 +430,7 @@ public final class PassageObservations {
 
   private void record(CollectionBackend.Result result, RuntimeException acquisitionFailure) {
     try {
-      backend.record(context.getCycle().id(), result);
+      backend.record(context.activeId(), result);
     } catch (CollectionBackendFailure failure) {
       String outcome =
           switch (failure.getKind()) {

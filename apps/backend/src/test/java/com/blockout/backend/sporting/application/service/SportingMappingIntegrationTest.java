@@ -41,6 +41,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -109,6 +111,7 @@ class SportingMappingIntegrationTest {
   }
 
   @Test
+  @DirtiesContext
   @DisplayName("Maps a newly created editorial division to an existing native pool and source")
   void mapsNewEditorialDivision() {
     // Given
@@ -116,6 +119,9 @@ class SportingMappingIntegrationTest {
     Source source = source(season, CollectionProviderEnum.FFVB, "001");
     PoolView pool = discover(source, "Pack", "A", "Poule A");
     UUID editor = operator(Permission.MANAGE_DIVISION_LIFECYCLE, "Mapping_Division_Editor");
+    // Both commands need committed fixtures and own their transactions.
+    TestTransaction.flagForCommit();
+    TestTransaction.end();
 
     // When
     DivisionDetail created =
@@ -124,10 +130,9 @@ class SportingMappingIntegrationTest {
     SportingClassification classification =
         new SportingClassification(created.id(), SportFormatEnum._6X6, SportGenderEnum.FEMALE);
     writes.setPool(operator, pool.id(), classification);
-    entityManager.flush();
-    entityManager.clear();
 
     // Then
+    TestTransaction.start();
     PoolView mapped = sporting.pool(pool.key()).orElseThrow();
     assertThat(mapped.id()).isEqualTo(pool.id());
     assertThat(mapped.packId()).isEqualTo(pool.packId());

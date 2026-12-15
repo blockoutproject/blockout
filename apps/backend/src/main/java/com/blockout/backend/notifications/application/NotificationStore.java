@@ -1,5 +1,6 @@
 package com.blockout.backend.notifications.application;
 
+import com.blockout.backend.contributions.application.ReadPublicContribution.ActiveMatches;
 import com.blockout.backend.notifications.application.AllocateAnnouncements.Entry;
 import com.blockout.backend.notifications.domain.MatchAnnouncementFacts;
 import java.time.Instant;
@@ -17,7 +18,7 @@ public interface NotificationStore {
    * @param cutoff inclusive reliable start cutoff for this pass
    * @return candidate identities in database UUID order
    */
-  List<UUID> liveLinkCandidates(UUID afterId, int limit, Instant cutoff);
+  ActiveMatches liveLinkCandidates(UUID afterId, int limit, Instant cutoff);
 
   /**
    * Deletes all personal rows at the inclusive cutoff across owners/read/visibility states. The

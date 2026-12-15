@@ -1,7 +1,7 @@
 import { useRouter } from "expo-router";
 import { Keyboard } from "react-native";
 import type { CollectionProviderEnum } from "../../../../.generated/schemas/index.zod";
-import { useAccessAdmission } from "@/features/access/queries/use-access-admission";
+import { useAccessAdmission } from "@/features/access/admission";
 import { SupportFlagAction } from "@/features/support";
 import { PageHeader } from "@/shared/components/page-header";
 import type { CollectionResultCriteria } from "../api/collection-queries";

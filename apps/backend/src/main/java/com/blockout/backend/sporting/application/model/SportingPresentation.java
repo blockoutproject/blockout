@@ -135,7 +135,16 @@ public final class SportingPresentation {
   public record Logo(String effectiveUrl, String manualUrl, String automaticUrl) {}
 
   /** Detached storage locator; only a protected legacy club logo supplies a bucket. */
-  public record LogoObject(String bucket, String objectKey, String mediaType, String version) {}
+  public record LogoObject(String bucket, String objectKey, String mediaType, String version) {
+    public boolean matches(String candidateMediaType, String candidateSha256) {
+      return candidateMediaType.equals(mediaType) && candidateSha256.equals(version);
+    }
+
+    /** Legacy references are read-only even when their bucket matches the application's. */
+    public String ownedKey() {
+      return bucket == null ? objectKey : null;
+    }
+  }
 
   /** Detached current presentation values. */
   public record View(UUID id, Kind kind, Names names, Logo logo) {}

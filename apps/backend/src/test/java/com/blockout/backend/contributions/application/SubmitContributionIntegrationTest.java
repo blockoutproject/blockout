@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -49,6 +50,22 @@ class SubmitContributionIntegrationTest extends ContributionScenario {
     assertThat(result.revision()).isEqualTo("1");
     assertThat(sql.queryForObject("SELECT COUNT(*) FROM contribution_version", Long.class))
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("An administrative repetition still requires the current moderation grant")
+  void refusesRepetitionAfterRevocation() {
+    // Given
+    moderator(OTHER);
+    URI address = URI.create("https://youtu.be/repeat");
+    moderated.submit(OTHER, matchId, "0", address);
+    sql.update("DELETE FROM account_permission WHERE account_id=?", OTHER);
+
+    // When / Then
+    assertThatThrownBy(() -> moderated.submit(OTHER, matchId, "1", address))
+        .isInstanceOf(AccessDeniedException.class);
+    assertThat(contributions.state(matchId).revision()).isEqualTo(1);
+    assertThat(count("contribution_version")).isEqualTo(1);
   }
 
   @ParameterizedTest(name = "Moderator route: {0}")

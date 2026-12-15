@@ -39,7 +39,6 @@ import com.blockout.backend.sporting.application.service.ChangeDivisionLifecycle
 import com.blockout.backend.sporting.application.service.ChangeSportingPresentation;
 import com.blockout.backend.sporting.application.service.ReadCollectionSeasons;
 import com.blockout.backend.sporting.application.service.ReadSportingConfiguration;
-import com.blockout.backend.sporting.application.service.ValidateSportingImage;
 import com.blockout.backend.sporting.ingestion.AcceptCalendar;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
@@ -150,10 +149,7 @@ class CurrentRestrictionsIntegrationTest {
         SportingProjectionChanges.Kind.TEAM,
         first.homeTeamId(),
         new Edit(
-            null,
-            null,
-            LogoActionEnum.REPLACE,
-            new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233))));
+            null, null, LogoActionEnum.REPLACE, SportingImageFixture.validated("PNG", 0x112233)));
     mvc.perform(get("/teams/" + first.homeTeamId() + "/logo")).andExpect(status().isOk());
     follow(first.homeTeamId(), scope.pool());
     List<Map<String, Object>> retained = relations();

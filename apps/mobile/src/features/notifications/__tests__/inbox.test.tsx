@@ -117,7 +117,7 @@ it("reports a failed read action without waiting for ordinary refreshes", async 
   const stopCommand = command.subscribe(() => undefined);
   const feedback = jest.fn();
   const refreshedInbox = Promise.withResolvers<Response>();
-  mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
+  mockFetch.mockImplementation(async (_url: string, init: RequestInit) => {
     if (init.method === "PATCH") {
       throw new TypeError("lost read response");
     }
@@ -304,7 +304,7 @@ it("keeps other notifications when a member is missing and refresh fails", async
   const { owner, queries } = context();
   const survivor = { ...row, id: "00000000-0000-4000-8000-000000000239" };
   let initial = true;
-  mockFetch.mockImplementation(async (url, init) => {
+  mockFetch.mockImplementation(async (_url, init) => {
     if (init.method === "PATCH") {
       return new Response(null, { status: 404 });
     }

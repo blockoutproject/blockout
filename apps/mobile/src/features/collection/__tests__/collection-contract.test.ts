@@ -1,4 +1,5 @@
-import { QueryClient } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
+import { createQueryClient } from "@/shared/query/query-client";
 import { createCollectionQueries } from "../api/collection-queries";
 import {
   activateCollectionSeason,
@@ -130,6 +131,38 @@ it("reads legacy result pages and preserves new search criteria and evidence", a
     sourceId: source.id,
     stage: "calendar",
   });
+});
+
+it("cancels the results read when the last observer leaves during credential retrieval", async () => {
+  // Given
+  const client = createQueryClient();
+  const credentials = Promise.withResolvers<RequestInit>();
+  const request = jest.fn(() => credentials.promise);
+  const queries = createCollectionQueries({ enabled: true, request });
+  mockFetch.mockResolvedValue(
+    Response.json({ items: [], page: 0, hasNext: false }),
+  );
+  const observer = new InfiniteQueryObserver(
+    client,
+    queries.results(control.id),
+  );
+  const unsubscribe = observer.subscribe(() => {});
+  const read = observer.refetch({ cancelRefetch: false });
+
+  try {
+    // When
+    unsubscribe();
+    credentials.resolve({
+      headers: { Authorization: "Bearer synthetic-token" },
+    });
+    await read;
+
+    // Then
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(mockFetch).not.toHaveBeenCalled();
+  } finally {
+    client.clear();
+  }
 });
 
 it("reads an empty source and a retained catalogue with pools grouped by pack", async () => {

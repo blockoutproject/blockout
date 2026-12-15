@@ -1,16 +1,16 @@
 package com.blockout.collector.acquisition.lnv;
 
+import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.calendarHtml;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.blockout.collector.acquisition.application.AcquisitionFailure;
 import com.blockout.collector.acquisition.application.ProviderReadAttempt;
 import com.blockout.collector.acquisition.application.SportingObservation;
-import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
-import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.DisplayName;
@@ -32,10 +32,7 @@ class LnvObservationsTest {
   @DisplayName("Calendar detail anchors retain the HTML document base")
   void resolvesDetailDocumentBase() throws Exception {
     // Given
-    Document page;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
-      page = Jsoup.parse(input, StandardCharsets.UTF_8.name(), CALENDAR.toString());
-    }
+    Document page = LnvPage.parse(bytes(calendarHtml()), CALENDAR);
     page.head().appendElement("base").attr("href", "https://lnv-web.dataproject.com/published/");
     for (Element row : page.select("[id$=_MatchRow]")) {
       row.select("[onclick]").removeAttr("onclick");
@@ -59,21 +56,23 @@ class LnvObservationsTest {
                             "https://lnv-web.dataproject.com/published/MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902")));
   }
 
-  @Test
-  @DisplayName("A foreign detail anchor is not reconstructed as a local match URL")
-  void rejectsForeignDetailAnchor() throws Exception {
+  @ParameterizedTest
+  @CsvSource({
+    "https://foreign.example/MatchStatistics.aspx?mID=991&ID=901&CID=903&PID=902, row-2",
+    "MatchStatistics.aspx?ID=901&CID=903&PID=902, row-2",
+    "MatchStatistics.aspx?mID=&ID=901&CID=903&PID=902, row-2",
+    "MatchStatistics.aspx?mID=%20&ID=901&CID=903&PID=902, row-2",
+    "MatchStatistics.aspx?mID=991&ID=901&CID=903&PID=999, 991"
+  })
+  @DisplayName("An invalid detail link isolates its row and preserves the neighboring match")
+  void isolatesInvalidDetailLink(String link, String failureReference) throws Exception {
     // Given
-    Document page;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
-      page = Jsoup.parse(input, StandardCharsets.UTF_8.name(), CALENDAR.toString());
-    }
-    for (Element row : page.select("[id$=_MatchRow]")) {
-      row.select("[onclick]").removeAttr("onclick");
-      row.appendElement("a")
-          .attr(
-              "href", "https://foreign.example/MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902")
-          .text("Details");
-    }
+    Document page = LnvPage.parse(bytes(calendarHtml()), CALENDAR);
+    Element valid = page.select("[id$=_MatchRow]").getFirst();
+    Element invalid = valid.clone().id("other_MatchRow");
+    invalid.select("[onclick]").remove();
+    invalid.appendElement("a").attr("href", link).text("Details");
+    valid.after(invalid);
 
     // When
     LnvCalendarParser.Read read =
@@ -81,8 +80,30 @@ class LnvObservationsTest {
 
     // Then
     assertThat(read.calendar().complete()).isFalse();
-    assertThat(read.calendar().matches()).isEmpty();
-    assertThat(read.calendar().failures()).isNotEmpty();
+    assertThat(read.calendar().matches())
+        .extracting(SportingObservation.Match::nativeMatchReference)
+        .containsExactly("990");
+    assertThat(read.calendar().failures())
+        .containsExactly(
+            new SportingObservation.Failure(
+                failureReference, URI.create("urn:blockout:acquisition:invalid-match")));
+  }
+
+  @Test
+  @DisplayName("An oversized LNV group is a structural refusal even when most rows are unusable")
+  void refusesOversizedGroup() throws Exception {
+    // Given one usable match and a thousand blocking row failures
+    Document page = LnvPage.parse(bytes(calendarHtml()), CALENDAR);
+    page.select("[id$=_MatchRow]").getFirst().after("<div id=other_MatchRow></div>".repeat(1000));
+    LnvCalendarParser parser = calendarParser(bytes(page.html()));
+
+    // When / Then
+    assertThatThrownBy(() -> parser.parse("901", "902", "903", "2026/2027"))
+        .isInstanceOfSatisfying(
+            SportingObservation.CalendarTooLargeException.class,
+            failure ->
+                assertThat(AcquisitionFailure.reasonType(failure))
+                    .isEqualTo(URI.create("urn:blockout:acquisition:structure")));
   }
 
   @ParameterizedTest
@@ -107,10 +128,7 @@ class LnvObservationsTest {
   @DisplayName("Unrelated ambiguous or malformed roster logos do not discard usable matches")
   void isolatesUnrelatedRosterImages() throws Exception {
     // Given
-    String html;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
-      html = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-    }
+    String html = calendarHtml();
     html +=
         "<div id=unused1_DIV_Team><input id=a_HF_TeamID value=003><img src='https://images.dataproject.com/lnv/TeamLogo/placeholder.png'></div>"
             + "<div id=unused2_DIV_Team><input id=b_HF_TeamID value=004><img src='https://images.dataproject.com/lnv/TeamLogo/placeholder.png'></div>"
@@ -129,12 +147,7 @@ class LnvObservationsTest {
   @DisplayName("A local calendar clock without the confirmed offset-zero flag is omitted")
   void omitsUnqualifiedCalendarClock() throws Exception {
     // Given
-    String html;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
-      html =
-          new String(input.readAllBytes(), StandardCharsets.UTF_8)
-              .replace("value=\"True\"", "value=\"False\"");
-    }
+    String html = calendarHtml().replace("value=\"True\"", "value=\"False\"");
 
     // When
     SportingObservation.Facts facts =
@@ -249,12 +262,7 @@ class LnvObservationsTest {
   @DisplayName("Missing or malformed schedule fields preserve identified calendar participants")
   void isolatesCalendarSchedule(String schedule, boolean complete) throws Exception {
     // Given
-    String html;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
-      html =
-          new String(input.readAllBytes(), StandardCharsets.UTF_8)
-              .replace("17/10/2026 - 23:30", schedule);
-    }
+    String html = calendarHtml().replace("17/10/2026 - 23:30", schedule);
 
     // When
     LnvCalendarParser.Read read =
@@ -278,10 +286,7 @@ class LnvObservationsTest {
   @DisplayName("A readable date can contradict the phase even with an invalid clock")
   void rejectsOffSeasonPhaseDate(boolean siblingGroup) throws Exception {
     // Given
-    String html;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
-      html = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-    }
+    String html = calendarHtml();
     if (siblingGroup) {
       html +=
           """
@@ -308,17 +313,14 @@ class LnvObservationsTest {
   @DisplayName("A native special or uninterpreted notation reaches F02 without invented scores")
   void retainsForfeitNotation(String notation) throws Exception {
     // Given
-    String html;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
-      html =
-          new String(input.readAllBytes(), StandardCharsets.UTF_8)
-              .replace(
-                  "id=\"fixture_LB_SetCasa\">3",
-                  "id=\"fixture_LB_SetCasa\">" + notation.split("/")[0])
-              .replace(
-                  "id=\"fixture_LB_SetOspiti\">1",
-                  "id=\"fixture_LB_SetOspiti\">" + notation.split("/")[1]);
-    }
+    String html =
+        calendarHtml()
+            .replace(
+                "id=\"fixture_LB_SetCasa\">3",
+                "id=\"fixture_LB_SetCasa\">" + notation.split("/")[0])
+            .replace(
+                "id=\"fixture_LB_SetOspiti\">1",
+                "id=\"fixture_LB_SetOspiti\">" + notation.split("/")[1]);
 
     // When
     SportingObservation.Result result =
@@ -404,13 +406,7 @@ class LnvObservationsTest {
   @DisplayName("Season evidence uses the native date while match facts use the Paris date")
   void parsesCalendar(String schedule, LocalDate parisDate) throws Exception {
     // Given
-    byte[] html;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
-      html =
-          bytes(
-              new String(input.readAllBytes(), StandardCharsets.UTF_8)
-                  .replace("17/10/2026 - 23:30", schedule));
-    }
+    byte[] html = bytes(calendarHtml().replace("17/10/2026 - 23:30", schedule));
 
     // When
     LnvCalendarParser.Read read = calendarParser(html).parse("901", "902", "903", "2026/2027");

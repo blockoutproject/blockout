@@ -66,6 +66,7 @@ public final class FfvbSourceDiscovery {
     boolean usable = false;
     boolean complete = true;
     try {
+      requireActive.run();
       ProviderResponse root = http.currentEntryPage(entry.url());
       Set<URI> seen = new LinkedHashSet<>();
       ArrayDeque<NavigationLink> pending =

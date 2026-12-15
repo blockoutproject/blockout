@@ -5,11 +5,8 @@ import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.StandingsPublicationStateEnum;
-import com.blockout.backend.generated.mobile.model.LogoActionEnum;
 import com.blockout.backend.generated.mobile.model.MappingFilterDimensionEnum;
 import com.blockout.backend.generated.mobile.model.TeamLogoSelectionEnum;
-import com.blockout.backend.shared.image.ImageObjects;
-import com.blockout.backend.shared.image.ImageObjects.Category;
 import com.blockout.backend.shared.pagination.OffsetPage;
 import com.blockout.backend.shared.pagination.PageOffset;
 import com.blockout.backend.sporting.application.SportingProjectionChanges;
@@ -35,7 +32,6 @@ import com.blockout.backend.sporting.application.model.SportingMapping.MappingPa
 import com.blockout.backend.sporting.application.model.SportingMapping.MappingPool;
 import com.blockout.backend.sporting.application.model.SportingMapping.PackMappingDetail;
 import com.blockout.backend.sporting.application.model.SportingPresentation;
-import com.blockout.backend.sporting.application.model.SportingPresentation.Image;
 import com.blockout.backend.sporting.application.model.SportingPresentation.LogoObject;
 import com.blockout.backend.sporting.application.model.SportingViews;
 import com.blockout.backend.sporting.application.model.SportingViews.CataloguePack;
@@ -99,7 +95,6 @@ public class JpaSportingStore implements SportingStore {
   private final MatchRepository matches;
   private final SportingPersistenceMapper mapper;
   private final SportingProjectionChanges changes;
-  private final ImageObjects imageObjects;
 
   /** {@inheritDoc} */
   @Override
@@ -771,22 +766,21 @@ public class JpaSportingStore implements SportingStore {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public DivisionDetail createDivision(
-      String name, String color, List<String> gradient, Image image) {
+      String name, String color, List<String> gradient, LogoObject logo) {
     try {
-      DivisionEntity division =
-          new DivisionEntity(
-              name,
-              color,
-              gradient,
-              image == null ? null : replaceLogo(Category.DIVISIONS, null, image, image.sha256()));
+      DivisionEntity division = new DivisionEntity(name, color, gradient, mapper.toEntity(logo));
       return mapper.toDetail(divisions.saveAndFlush(division));
     } catch (DataIntegrityViolationException failure) {
-      if (failure.getCause() instanceof ConstraintViolationException constraint
-          && "uk_division_name".equals(constraint.getConstraintName())) {
-        throw new SportingConflictException("conflict", List.of());
-      }
-      throw failure;
+      throw divisionWriteFailure(failure);
     }
+  }
+
+  private static RuntimeException divisionWriteFailure(DataIntegrityViolationException failure) {
+    if (failure.getCause() instanceof ConstraintViolationException constraint
+        && "uk_division_name".equals(constraint.getConstraintName())) {
+      return new SportingConflictException("conflict", List.of());
+    }
+    return failure;
   }
 
   /** {@inheritDoc} */
@@ -1134,36 +1128,37 @@ public class JpaSportingStore implements SportingStore {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public SportingPresentation.View savePresentation(
-      Kind kind, UUID id, SportingPresentation.Edit edit) {
+      Kind kind, UUID id, String manualName, String manualShortName, LogoObject logo) {
     SportingPresentation.View before =
         presentation(kind, id).orElseThrow(SportingResourceNotFoundException::new);
     boolean nameChanged =
-        !Objects.equals(before.names().manualName(), edit.manualName())
-            || !Objects.equals(before.names().manualShortName(), edit.manualShortName());
-    Image next = edit.logoAction() == LogoActionEnum.REPLACE ? edit.image() : null;
-    String digest = next == null ? null : next.sha256();
+        !Objects.equals(before.names().manualName(), manualName)
+            || !Objects.equals(before.names().manualShortName(), manualShortName);
+    SportingLogo next = mapper.toEntity(logo);
+    // Flush changed references before commit so a rejected write releases the unused upload.
     switch (kind) {
       case CLUB -> {
         ClubEntity club = clubs.findById(id).orElseThrow();
-        boolean logoChanged = changesManualLogo(edit.logoAction(), next, digest, club.getLogo());
+        boolean logoChanged = !Objects.equals(next, club.getLogo());
         if (nameChanged || logoChanged) {
-          club.setManualName(edit.manualName());
+          club.setManualName(manualName);
           if (logoChanged) {
-            SportingLogo previousOwned = club.getLogoBucket() == null ? club.getLogo() : null;
-            club.setLogo(replaceLogo(Category.CLUBS, previousOwned, next, digest));
+            club.setLogo(next);
             club.setLogoBucket(null);
+            clubs.flush();
           }
           changes.submit(kind, id);
         }
       }
       case TEAM -> {
         TeamEntity team = teams.findById(id).orElseThrow();
-        boolean logoChanged = changesManualLogo(edit.logoAction(), next, digest, team.getLogo());
+        boolean logoChanged = !Objects.equals(next, team.getLogo());
         if (nameChanged || logoChanged) {
-          team.setManualName(edit.manualName());
-          team.setManualShortName(edit.manualShortName());
+          team.setManualName(manualName);
+          team.setManualShortName(manualShortName);
           if (logoChanged) {
-            team.setLogo(replaceLogo(Category.TEAMS, team.getLogo(), next, digest));
+            team.setLogo(next);
+            teams.flush();
           }
           changes.submit(kind, id);
         }
@@ -1171,8 +1166,8 @@ public class JpaSportingStore implements SportingStore {
       case POOL -> {
         if (nameChanged) {
           PoolEntity pool = pools.findById(id).orElseThrow();
-          pool.setManualName(edit.manualName());
-          pool.setManualShortName(edit.manualShortName());
+          pool.setManualName(manualName);
+          pool.setManualShortName(manualShortName);
           changes.submit(kind, id);
         }
       }
@@ -1181,64 +1176,39 @@ public class JpaSportingStore implements SportingStore {
     return presentation(kind, id).orElseThrow();
   }
 
-  private static boolean changesManualLogo(
-      LogoActionEnum action, Image replacement, String digest, SportingLogo previous) {
-    return switch (action) {
-      case KEEP -> false;
-      case AUTOMATIC -> previous != null;
-      case REPLACE -> previous == null || !previous.matches(replacement.mediaType(), digest);
-    };
-  }
-
-  private SportingLogo replaceLogo(
-      Category category, SportingLogo previous, Image replacement, String digest) {
-    String mediaType = replacement == null ? null : replacement.mediaType();
-    String key =
-        imageObjects.replace(
-            category,
-            previous == null ? null : previous.objectKey(),
-            replacement == null ? null : replacement.bytes(),
-            mediaType);
-    return key == null ? null : new SportingLogo(key, mediaType, digest);
-  }
-
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public DivisionDetail saveDivisionPresentation(UUID id, SportingPresentation.DivisionEdit edit) {
+  public DivisionDetail saveDivisionPresentation(
+      UUID id, String name, String color, List<String> gradient, LogoObject logo) {
     DivisionEntity division = divisions.findById(id).orElseThrow();
-    Image next = edit.logoAction() == LogoActionEnum.REPLACE ? edit.image() : null;
-    String digest = next == null ? null : next.sha256();
-    boolean logoChanged = changesManualLogo(edit.logoAction(), next, digest, division.getLogo());
+    SportingLogo next = mapper.toEntity(logo);
+    boolean logoChanged = !Objects.equals(next, division.getLogo());
     boolean changed =
-        !Objects.equals(division.getName(), edit.name())
-            || !Objects.equals(division.getColor(), edit.color())
+        !Objects.equals(division.getName(), name)
+            || !Objects.equals(division.getColor(), color)
             || !Objects.equals(
                 mapper.toGradient(
                     division.getGradientStart(),
                     division.getGradientMiddle(),
                     division.getGradientEnd()),
-                edit.gradient())
+                gradient)
             || logoChanged;
     if (changed) {
-      division.setName(edit.name());
-      division.setColor(edit.color());
-      division.setGradientStart(edit.gradient() == null ? null : edit.gradient().get(0));
-      division.setGradientMiddle(edit.gradient() == null ? null : edit.gradient().get(1));
-      division.setGradientEnd(edit.gradient() == null ? null : edit.gradient().get(2));
+      division.setName(name);
+      division.setColor(color);
+      division.setGradientStart(gradient == null ? null : gradient.get(0));
+      division.setGradientMiddle(gradient == null ? null : gradient.get(1));
+      division.setGradientEnd(gradient == null ? null : gradient.get(2));
       if (logoChanged) {
-        division.setLogo(replaceLogo(Category.DIVISIONS, division.getLogo(), next, digest));
+        division.setLogo(next);
       }
       changes.submit(Kind.DIVISION, id);
       try {
         // Resolve the named uniqueness constraint before returning the accepted presentation.
         divisions.flush();
       } catch (DataIntegrityViolationException failure) {
-        if (failure.getCause() instanceof ConstraintViolationException constraint
-            && "uk_division_name".equals(constraint.getConstraintName())) {
-          throw new SportingConflictException("conflict", List.of());
-        }
-        throw failure;
+        throw divisionWriteFailure(failure);
       }
     }
     return mapper.toDetail(division);
@@ -1322,6 +1292,12 @@ public class JpaSportingStore implements SportingStore {
 
   /** {@inheritDoc} */
   @Override
+  public Optional<LogoObject> sourceLogo(UUID id) {
+    return teams.findById(id).map(team -> logoObject(team.getSourceLogo(), null));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public ObservationOrder sourceLogoOrder(UUID id) {
     TeamEntity team = teams.findById(id).orElseThrow(SportingResourceNotFoundException::new);
     return mapper.toOrder(team.getLogoCycleOrder(), team.getLogoReadOrdinal());
@@ -1331,32 +1307,29 @@ public class JpaSportingStore implements SportingStore {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public boolean saveSourceLogo(
-      UUID id,
-      SportingPresentation.Image image,
-      ObservationOrder order,
-      MatchObservation.Context context) {
+      UUID id, LogoObject logo, ObservationOrder order, MatchObservation.Context context) {
     TeamEntity team = teams.findById(id).orElseThrow();
-    String digest = image.sha256();
-    SportingLogo previous = team.getSourceLogo();
-    boolean changed = previous == null || !previous.matches(image.mediaType(), digest);
-    if (changed) {
-      team.setSourceLogo(replaceLogo(Category.TEAMS, previous, image, digest));
-      changes.submit(Kind.TEAM, id);
-    }
+    SportingLogo next = mapper.toEntity(logo);
+    boolean changed = !next.equals(team.getSourceLogo());
     team.setLogoCycleOrder(order.cycleOrder());
     team.setLogoReadOrdinal(order.readOrdinal());
     team.setLogoObservedAt(context.observedAt());
     team.setLogoPublishedAt(context.providerPublishedAt());
+    if (changed) {
+      team.setSourceLogo(next);
+      teams.flush();
+      changes.submit(Kind.TEAM, id);
+    }
     return changed;
   }
 
   /** {@inheritDoc} */
   @Override
-  public Optional<LogoObject> effectiveLogo(Kind kind, UUID id) {
+  public Optional<LogoObject> manualLogo(Kind kind, UUID id) {
     return switch (kind) {
       case CLUB -> clubs.findById(id).map(club -> logoObject(club.getLogo(), club.getLogoBucket()));
       case DIVISION -> divisions.findById(id).map(division -> logoObject(division.getLogo(), null));
-      case TEAM -> teamLogo(id, TeamLogoSelectionEnum.EFFECTIVE);
+      case TEAM -> teams.findById(id).map(team -> logoObject(team.getLogo(), null));
       default -> Optional.empty();
     };
   }
@@ -1377,7 +1350,7 @@ public class JpaSportingStore implements SportingStore {
               }
               return team.getClub() == null
                   ? Optional.empty()
-                  : effectiveLogo(Kind.CLUB, team.getClub().getId());
+                  : manualLogo(Kind.CLUB, team.getClub().getId());
             });
   }
 

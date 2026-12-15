@@ -24,6 +24,8 @@ Both paths check ancestry and mobile API compatibility. Review the draft notes, 
 
 ## Verify the rollout
 
+The serving backend opens its [private cleanup log](specs/005-accounts-identity/plan.md#erasure-and-manual-resolution) at startup. Provide writable storage restricted to the backend and authorized operators. Keep unresolved evidence available across replacements and separate from ordinary log collection.
+
 Before either rollout, check the old backend against the migrated schema and the old collector against the new backend. If either is incompatible, stop the collector, then the backend, before migration. Use the [schema checks](specs/003-shared-quality/quickstart.md#data-and-schema) for migrations. Keep [admitted mobile versions compatible](specs/003-shared-quality/contracts/README.md#compatibility-and-coordinated-changes).
 
 In each environment, compare the actual images with the manifest and check these steps in order.

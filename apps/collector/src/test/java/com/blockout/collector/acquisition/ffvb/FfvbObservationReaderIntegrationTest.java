@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.AcquisitionFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.FfvbAcquisition;
 import com.blockout.collector.acquisition.application.FfvbAcquisitionException;
 import com.blockout.collector.acquisition.application.FfvbPassageActivity;
@@ -106,7 +107,8 @@ class FfvbObservationReaderIntegrationTest {
             List.of());
     http =
         new AcquisitionConfiguration(new SimpleMeterRegistry())
-            .ffvbProviderClient(properties, new FfvbPassageActivity());
+            .ffvbProviderClient(
+                properties, new FfvbPassageActivity(), mock(CollectorLifecycle.class));
     reader =
         new FfvbObservationReader(http, new FfvbCalendarParser(), new FfvbStandingsParser(), clock);
   }

@@ -1,10 +1,14 @@
 package com.blockout.backend.sporting.ingestion;
 
+import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess.AdmittedScope;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.shared.image.ImageObjects;
+import com.blockout.backend.shared.image.ImageObjects.Category;
+import com.blockout.backend.shared.image.ImageObjects.Change;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.model.CalendarObservation;
 import com.blockout.backend.sporting.application.model.CatalogObservation;
@@ -25,13 +29,16 @@ import com.blockout.backend.sporting.application.service.AcceptMatchObservation.
 import com.blockout.backend.sporting.application.service.AcceptMatchObservation.Scope;
 import com.blockout.backend.sporting.application.service.AcceptSourceImage;
 import com.blockout.backend.sporting.application.service.AcceptStandings;
+import com.blockout.backend.sporting.application.service.LogoUpload;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
 import java.net.URI;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Holds the collection scope through each sporting commit and authorizes its follow-up read. */
 @Service
@@ -46,6 +53,8 @@ public class SportingIngestion {
   private final AcceptClubDetails clubs;
   private final AcceptClubLocality localities;
   private final AcceptSourceImage images;
+  private final ImageObjects objects;
+  private final TransactionTemplate transactions;
 
   /** Opens a calendar with the order of its admitted cycle and original read. */
   public ObservationOrder begin(UUID poolId, Context context) {
@@ -132,31 +141,51 @@ public class SportingIngestion {
         clubOrder(clubId, observation.context(), CollectionTargetKindEnum.GEOCODING));
   }
 
-  /** Checks team membership and source before the controller decodes the upload. */
-  public void requireSource(UUID teamId, Context context) {
-    logo(teamId, context);
+  /** The original observation and its server-selected parent, reauthorized at every write. */
+  public record SourceTarget(UUID teamId, Context context, UUID poolId) {}
+
+  /** Selects the team's admitted calendar once, before the controller decodes the upload. */
+  public SourceTarget requireSource(UUID teamId, Context context) {
+    AdmittedScope<Target> admission =
+        cycles.requireTeamLogo(context.cycleId(), sporting.teamPools(teamId));
     images.requireSource(teamId);
+    return new SourceTarget(teamId, context, admission.scope().poolId());
   }
 
-  /** Rechecks the admitted parent after decoding and holds it through image publication. */
-  public ObservationOutcome acceptSource(UUID teamId, Context context, Image image) {
-    var admission = logo(teamId, context);
-    Target target = admission.scope();
+  /**
+   * Rechecks the original parent after decoding and again after any upload. A team can join another
+   * admitted phase during either step without changing the observation's scope.
+   */
+  @Transactional(propagation = Propagation.NEVER)
+  public ObservationOutcome acceptSource(SourceTarget source, Image image) {
+    try (Change change = objects.change()) {
+      LogoUpload upload = new LogoUpload(change, image);
+      ObservationOutcome accepted = transactions.execute(status -> acceptLogo(source, upload));
+      if (accepted != null) {
+        return accepted;
+      }
+      upload.upload(Category.TEAMS);
+      return transactions.execute(status -> acceptLogo(source, upload));
+    }
+  }
+
+  private ObservationOutcome acceptLogo(SourceTarget source, LogoUpload upload) {
+    Context context = source.context();
+    AdmittedScope<Target> admission = calendar(source.poolId(), context);
+    if (!sporting.teamPools(source.teamId()).contains(source.poolId())) {
+      throw CollectionConflictException.invalidContext();
+    }
     return images.acceptSource(
-        teamId,
+        source.teamId(),
         context,
-        image,
+        upload,
         context.order(admission.cycle().cycleOrder()),
-        target.poolId(),
-        classification(target));
+        source.poolId(),
+        classification(admission.scope()));
   }
 
   private AdmittedScope<Target> calendar(UUID poolId, Context context) {
     return cycles.requireTarget(context.cycleId(), poolId, CollectionTargetKindEnum.CALENDAR);
-  }
-
-  private AdmittedScope<Target> logo(UUID teamId, Context context) {
-    return cycles.requireTeamLogo(context.cycleId(), sporting.teamPools(teamId));
   }
 
   private ObservationOrder clubOrder(UUID clubId, Context context, CollectionTargetKindEnum kind) {

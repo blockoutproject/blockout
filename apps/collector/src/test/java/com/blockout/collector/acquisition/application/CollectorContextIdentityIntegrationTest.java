@@ -2,19 +2,10 @@ package com.blockout.collector.acquisition.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
-import com.blockout.collector.generated.ingestion.api.CollectionApi;
-import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
-import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.ContextSlotKindEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
-import java.sql.Connection;
-import java.sql.DriverManager;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -28,8 +19,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.openapitools.jackson.nullable.JsonNullable;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 /**
  * F01 T032 contextual and seasonal identity evidence through generated collector clients and real
@@ -69,23 +58,11 @@ class CollectorContextIdentityIntegrationTest {
   /** Resets synthetic sporting inputs and connects the production generated clients. */
   @BeforeEach
   void connect() throws Exception {
-    try (Connection migration =
-        DriverManager.getConnection(
-            System.getProperty("qualification.database-url"),
-            System.getProperty("qualification.migration-user"),
-            System.getProperty("qualification.migration-password"))) {
-      ScriptUtils.executeSqlScript(migration, new ClassPathResource("collector-sporting.sql"));
-    }
+    runtime.resetSportingDatabase();
     runtime.sql.update("DELETE FROM account WHERE id=?", ACCOUNT);
     transport = runtime.connect((request, body, execution) -> execution.execute(request, body));
-    CollectionBackend backend =
-        new CollectionBackendClient(
-            new CollectorOperationsApi(transport.api()),
-            new CollectionApi(transport.api()),
-            new CollectionBackendMapperImpl());
-    sporting =
-        new SportingObservationClient(
-            new SportingApi(transport.api()), new SportingObservationMapperImpl());
+    CollectionBackend backend = transport.collectionBackend();
+    sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
   }

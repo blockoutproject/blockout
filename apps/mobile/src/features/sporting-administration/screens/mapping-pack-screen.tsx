@@ -3,10 +3,7 @@ import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { MappingPoolResponse } from "../../../../.generated/schemas/index.zod";
-import {
-  AccessFeedback,
-  isAccessLoading,
-} from "@/features/access/components/access-feedback";
+import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import {
   formatLabel,
   sportingGenderLabels,

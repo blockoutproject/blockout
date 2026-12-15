@@ -9,11 +9,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.backend.contributions.application.ModerateContribution;
+import com.blockout.backend.contributions.application.SubmitContribution;
 import com.blockout.backend.contributions.support.ContributionScenario;
 import com.blockout.backend.generated.ingestion.model.MatchFactsInternalRequest;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.generated.mobile.model.StreamModerationActionEnum;
 import com.blockout.backend.notifications.application.ProcessDueLinkAnnouncements.ProcessDueMatch;
+import com.blockout.backend.notifications.domain.NotificationFamily;
 import com.blockout.backend.notifications.infrastructure.LinkAnnouncementSchedule;
 import com.blockout.backend.sporting.application.model.MatchObservation;
 import java.net.URI;
@@ -38,6 +40,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class LinkAnnouncementIntegrationTest extends ContributionScenario {
 
   @Autowired private LinkAnnouncementSchedule schedule;
+  @Autowired private ReadInbox inbox;
   @Autowired private ModerateContribution moderation;
   @MockitoSpyBean private ProcessDueMatch dueMatch;
 
@@ -105,6 +108,46 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
   }
 
   @Test
+  @DisplayName("An unusable retained link leaves the result plain and the later replay eligible")
+  void announcesOnlyAvailableLinks() {
+    // Given
+    UUID version = publishAndReachStart();
+    follow(FOLLOWER);
+    NotificationContext owner = new NotificationContext(FOLLOWER);
+    sql.update(
+        "UPDATE contribution_version SET address=? WHERE id=?",
+        "https://youtube.com:65536/advance",
+        version);
+
+    // When
+    schedule.process();
+    schedule.process();
+
+    // Then
+    verifyNoInteractions(dueMatch);
+    assertThat(count("notification")).isZero();
+    assertThat(count("match_announcement")).isZero();
+
+    // When
+    result(2, ResultStateEnum.FINAL);
+    InboxViews.Entry initial = inbox.page(owner, null).entries().getFirst();
+
+    // Then
+    assertThat(initial.family()).isEqualTo(NotificationFamily.PLAIN_RESULT);
+    assertThat(initial.publicLink()).isFalse();
+
+    // When
+    submit(AUTHOR, "1", "https://youtube.com/replay", true);
+    InboxViews.Entry updated = inbox.member(owner, initial.id());
+
+    // Then
+    assertThat(sql.queryForList("SELECT family FROM notification", String.class))
+        .containsExactlyInAnyOrder("PLAIN_RESULT", "POST_RESULT_LINK");
+    assertThat(updated.family()).isEqualTo(NotificationFamily.PLAIN_RESULT);
+    assertThat(updated.publicLink()).isTrue();
+  }
+
+  @Test
   @DisplayName("Withdrawing a final score does not turn its later replay into a live announcement")
   void preservesReplayAfterWithdrawal() {
     // Given
@@ -112,7 +155,7 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
     result(2, ResultStateEnum.FINAL);
     moderator(AUTHOR);
     when(clock.instant()).thenReturn(NOW.plusSeconds(60));
-    var replay = submit(AUTHOR, "0", "https://youtube.com/replay", true);
+    SubmitContribution.Outcome replay = submit(AUTHOR, "0", "https://youtube.com/replay", true);
 
     // When
     result(3, null);
@@ -139,7 +182,7 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
     result(3, ResultStateEnum.PROVISIONAL);
 
     // When
-    var active = moderation.reactivate(AUTHOR, matchId, version, "2");
+    SubmitContribution.Outcome active = moderation.reactivate(AUTHOR, matchId, version, "2");
     schedule.process();
 
     // Then
@@ -320,6 +363,27 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
     assertThat(sql.queryForList("SELECT match_id FROM notification", UUID.class))
         .hasSize(101)
         .doesNotHaveDuplicates();
+  }
+
+  @Test
+  @DisplayName("An entire page of unusable links cannot hide the next eligible match")
+  void skipsUnusablePage() {
+    // Given
+    publishAndReachStart();
+    publishHundredLinks(NOW);
+    sql.update(
+        "UPDATE contribution_version SET address=? WHERE match_id<>?",
+        "https://youtube.com:65536/advance",
+        matchId);
+    follow(FOLLOWER);
+
+    // When
+    schedule.process();
+
+    // Then
+    verify(dueMatch, only()).process(matchId);
+    assertThat(sql.queryForList("SELECT match_id FROM notification", UUID.class))
+        .containsExactly(matchId);
   }
 
   // The generated IDs sort before the real match, so an early page limit would miss it.

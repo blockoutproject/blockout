@@ -94,7 +94,7 @@ On disposable PostgreSQL, apply the full changelog to an empty schema. For a sch
 
 ### Local image testing
 
-Use the existing S3 test double and synthetic files to verify upload, authorized read, replacement and removal.
+Use the existing S3 test double and synthetic files to verify upload, authorized read, replacement and removal. Pause a PUT and complete a competing write on PostgreSQL. Verify the original target and current authority at acceptance. Check partial batches, lost upload acknowledgements and both candidates after a lost commit acknowledgement against the [storage rules](plan.md#application-image-storage).
 
 ### Hosted preproduction
 
@@ -106,7 +106,7 @@ Qualify the owning image flow in an authorized environment with test fixtures. C
 
 ## Application diagnostics and health
 
-Verify aggregate readiness and that technical diagnostics exclude credentials, payloads and private identifiers. Use local fixtures for error and failure cases.
+Verify aggregate readiness. Run each service's `LoggingIntegrationTest` with synthetic fixtures. Compare the console and ordinary file for one copy of each expected event with safe technical context. Run the [server erasure checks](../005-accounts-identity/quickstart.md#server-erasure) for the private exception.
 
 Check [sporting diagnostics](contracts/README.md#sporting-diagnostics) with controlled FFVB and LNV reads, a corrected score and a rollback. Verify that only changed committed finals outside reconstruction appear and that repeated refusals retain their count.
 

@@ -27,6 +27,7 @@ import com.blockout.backend.accounts.infrastructure.AccountActivityMetrics;
 import com.blockout.backend.config.HttpConfiguration;
 import com.blockout.backend.config.SecurityConfiguration;
 import com.blockout.backend.shared.http.ApiExceptionHandler;
+import com.blockout.backend.shared.image.ImageObjects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -70,6 +71,7 @@ class AccountAccessWebMvcTest {
       new Account(ID, ISSUER, "auth0|one", "Player_169", "shared@example.invalid");
   @Autowired private MockMvc mvc;
   @MockitoBean private AccountStore store;
+  @MockitoBean private ImageObjects images;
   @MockitoBean private EstablishAccount establishment;
   @MockitoBean private ChangeAccountProfile changes;
   @MockitoBean private ProfilePhotoPreparation photos;

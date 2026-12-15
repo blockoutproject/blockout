@@ -7,30 +7,20 @@ import {
   getListCollectionControlsQueryKey,
 } from "../../../../.generated/mobile";
 import type { CollectionSeasonResponse } from "../../../../.generated/schemas/index.zod";
-import { useAdministrationCapabilities } from "@/features/access/api/use-administration-capabilities";
+import { useAdministrationCapabilities } from "@/features/access/admission";
 import { useOperationalVersionAdmission } from "@/features/access/operational-version-admission";
-import { useAccountSession } from "@/features/accounts/current-account";
 import type { SeasonCommand } from "../model/season-command";
 import { createCollectionQueries } from "./collection-queries";
 import { invalidateCollectionSeason } from "./invalidate-collection-reads";
 
 /** Current F05 identity and F12 grant for collection requests; server authorization remains authoritative. */
 export function useCollectionAuthority() {
-  const session = useAccountSession();
   const capabilities = useAdministrationCapabilities();
   const version = useOperationalVersionAdmission();
   const enabled =
     capabilities.permissions?.manageCollection === true && version.satisfied;
 
-  /** Supplies original-principal credentials; the server validates the current action grant and eligibility. */
-  async function request() {
-    const credentials = await session.getCredentials();
-    return {
-      headers: { Authorization: `Bearer ${credentials.accessToken}` },
-    };
-  }
-
-  return { ...capabilities, session, enabled, request };
+  return { ...capabilities, enabled };
 }
 
 /** Lists canonical seasons only; reads never create seasons or contact a provider. */
@@ -79,9 +69,9 @@ export function useCollectionSeasonCommand(
   }
 
   const submit = useMutation({
-    mutationKey: [...seasonKey, ...commandKey],
+    mutationKey: [...seasonKey, ...commandKey, authority.session.accountId],
     mutationFn: async (confirmation: string) => {
-      const options = await authority.request();
+      const options = await authority.command("manageCollection");
       return activating
         ? activateCollectionSeason(seasonId, options)
         : closeCollectionSeason(seasonId, { confirmation }, options);

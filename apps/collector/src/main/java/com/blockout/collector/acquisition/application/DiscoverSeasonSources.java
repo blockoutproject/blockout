@@ -116,7 +116,6 @@ public class DiscoverSeasonSources {
 
   /** Reads the official FFVB entries and reports usable evidence for each scope. */
   public void currentFfvbEntries() {
-    lifecycle.requireActive();
     for (FfvbSourceDiscovery.Entry entry : FfvbSourceDiscovery.ENTRIES) {
       boolean usable =
           ffvb.currentEntry(
@@ -204,6 +203,7 @@ public class DiscoverSeasonSources {
     if (!season.endsWith(Long.toString(year + 1))) {
       return false;
     }
+    lifecycle.requireActive();
     backend.observeSource(
         new CollectionBackend.SourceProposal(
             lifecycle.getIncarnationId(),

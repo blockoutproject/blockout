@@ -2,10 +2,7 @@ import { useRouter } from "expo-router";
 import { Power } from "lucide-react-native";
 import { Text, View } from "react-native";
 import { CollectionProviderEnum } from "../../../../.generated/schemas/index.zod";
-import {
-  AccessFeedback,
-  isAccessLoading,
-} from "@/features/access/components/access-feedback";
+import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { IconButton } from "@/shared/components/icon-button";
 import { Page, PageScrollView, PageContent } from "@/shared/components/page";

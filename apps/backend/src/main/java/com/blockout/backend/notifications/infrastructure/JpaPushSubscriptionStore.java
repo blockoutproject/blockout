@@ -8,6 +8,9 @@ import com.blockout.backend.notifications.infrastructure.PushSubscriptionReposit
 import com.blockout.backend.sporting.application.ConsultationMatchSelection;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Root;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -45,10 +48,10 @@ public class JpaPushSubscriptionStore implements PushSubscriptionStore {
   public Set<Destination> current(
       List<Destination> destinations, UUID matchId, NotificationFamily family, Instant now) {
     // One entry per owner, match and family keeps the join bounded by the device IDs.
-    var builder = entities.getCriteriaBuilder();
-    var query = builder.createQuery(Destination.class);
-    var entry = query.from(NotificationEntity.class);
-    var device = query.from(PushSubscriptionEntity.class);
+    CriteriaBuilder builder = entities.getCriteriaBuilder();
+    CriteriaQuery<Destination> query = builder.createQuery(Destination.class);
+    Root<NotificationEntity> entry = query.from(NotificationEntity.class);
+    Root<PushSubscriptionEntity> device = query.from(PushSubscriptionEntity.class);
     query
         .select(
             builder.construct(

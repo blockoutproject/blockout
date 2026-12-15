@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+  <include resource="org/springframework/boot/logging/logback/structured-console-appender.xml"/>
+  <root level="INFO"><appender-ref ref="CONSOLE"/></root>
+
+  <!-- Boot resolves the file name. LOG_FILE alone can outlive the context that set it. -->
+  <springProperty name="ordinaryName" source="logging.file.name" defaultValue=""/>
+  <springProperty name="ordinaryPath" source="logging.file.path" defaultValue=""/>
+  <condition class="ch.qos.logback.core.boolex.ExpressionPropertyCondition">
+    <expression>!propertyEquals("ordinaryName", "") || !propertyEquals("ordinaryPath", "")</expression>
+  </condition>
+  <if>
+    <then>
+      <include resource="org/springframework/boot/logging/logback/structured-file-appender.xml"/>
+      <root level="INFO"><appender-ref ref="FILE"/></root>
+    </then>
+  </if>
+
+  <springProfile name="!initial-reconstruction">
+    <!-- F05 evidence must never propagate to the console, ordinary file or root exporters. -->
+    <springProperty name="cleanupDirectory" source="blockout.logging.cleanup-directory"/>
+    <appender name="CLEANUP" class="ch.qos.logback.core.FileAppender">
+      <file>${cleanupDirectory}/account-cleanup.log</file>
+      <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+        <format>com.blockout.backend.accounts.infrastructure.AccountCleanupLogFormatter</format>
+      </encoder>
+    </appender>
+    <logger name="com.blockout.backend.accounts.application.OriginalTargetCleanup" level="WARN" additivity="false">
+      <appender-ref ref="CLEANUP"/>
+    </logger>
+  </springProfile>
+</configuration>

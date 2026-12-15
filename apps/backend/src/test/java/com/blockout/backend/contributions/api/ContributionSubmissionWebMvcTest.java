@@ -208,7 +208,6 @@ class ContributionSubmissionWebMvcTest {
   @ParameterizedTest
   @CsvSource({
     "STALE_REVISION,409",
-    "NOT_OWNER,403",
     "FORBIDDEN,403",
     "INVALID_ADDRESS,422",
     "MATCH_UNAVAILABLE,404"

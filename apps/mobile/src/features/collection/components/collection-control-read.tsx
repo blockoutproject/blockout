@@ -4,10 +4,7 @@ import type {
   CollectionProviderEnum,
   CollectionSeasonResponse,
 } from "../../../../.generated/schemas/index.zod";
-import {
-  AccessFeedback,
-  isAccessLoading,
-} from "@/features/access/components/access-feedback";
+import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { Page } from "@/shared/components/page";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ReloadButton } from "@/shared/components/reload-button";

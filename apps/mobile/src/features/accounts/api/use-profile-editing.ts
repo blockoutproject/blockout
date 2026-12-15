@@ -21,9 +21,15 @@ import { binaryImagePreview } from "@/shared/api/binary-image-preview";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import { useAccountSession } from "../session/account-session-provider";
 import {
+  currentAccountFor,
   updateCurrentAccount,
   withdrawProfilePhoto,
 } from "./current-account-query";
+
+/** Only this account's save suspends its profile refresh. */
+export function profileSaveKey(accountId: string | undefined) {
+  return [...getChangeAccountProfileMutationKey(), accountId];
+}
 
 /** Publishes confirmed profile fields to the original private account before ordinary read invalidation. */
 export function useProfileEditing(accountId: string) {
@@ -34,13 +40,10 @@ export function useProfileEditing(accountId: string) {
   const currentKey = getGetMyAccountQueryKey();
 
   const save = useMutation({
-    mutationKey: [...getChangeAccountProfileMutationKey(), accountId],
+    mutationKey: profileSaveKey(accountId),
     mutationFn: async (body: ChangeAccountProfileBody) => {
       const credentials = await session.getCredentials();
-      if (
-        client.getQueryData<AccountResponse | null>(currentKey)?.accountId !==
-        accountId
-      ) {
+      if (!currentAccountFor(client, accountId)) {
         throw new ApiError("cancelled");
       }
       return changeAccountProfile(
@@ -60,8 +63,7 @@ export function useProfileEditing(accountId: string) {
       }
       if (
         body.metadata.photoAction === "replace" &&
-        client.getQueryData<AccountResponse | null>(currentKey)?.accountId ===
-          accountId
+        currentAccountFor(client, accountId)
       ) {
         await withdrawProfilePhoto(client, accountId);
       }
@@ -72,7 +74,11 @@ export function useProfileEditing(accountId: string) {
       }));
     },
     onSettled: (_data, _error, body) => {
-      void client.invalidateQueries({ queryKey: currentKey, exact: true });
+      // Keep recovery for a withdrawn account without restarting a replacement's read.
+      const current = client.getQueryData<AccountResponse | null>(currentKey);
+      if (!current || current.accountId === accountId) {
+        void client.invalidateQueries({ queryKey: currentKey, exact: true });
+      }
       if (body.metadata.photoAction) {
         void client.invalidateQueries({ queryKey: photoKey, exact: true });
       }

@@ -329,8 +329,7 @@ it("clears Mapping filters and an unsent draft in place, restoring the latest se
   const search = screen.getByLabelText(
     "Rechercher un pack, une poule ou une source",
   );
-  await user.type(search, "poule");
-  await fireEvent(search, "submitEditing");
+  await user.type(search, "poule", { submitEditing: true });
   await screen.findByText("Aucun pack pour ces critères");
   expect(reads.at(-1)?.get("search")).toBe("poule");
   await act(() =>
@@ -349,6 +348,8 @@ it("clears Mapping filters and an unsent draft in place, restoring the latest se
   await screen.findByText("Aucun pack pour ces critères");
   expect(screen.getByRole("button", { name: "Filtres actifs" })).toBeEnabled();
   await user.type(search, "brouillon");
+  expect(search).toHaveDisplayValue("brouillon");
+  expect(reads.at(-1)?.has("search")).toBe(false);
   expect(screen.queryByRole("button", { name: "Actualiser" })).toBeNull();
   expect(reads.at(-1)?.get("seasonId")).toBeNull();
   expect(reads.at(-1)?.get("status")).toBe("some");

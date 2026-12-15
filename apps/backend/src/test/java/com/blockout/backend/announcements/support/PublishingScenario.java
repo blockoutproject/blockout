@@ -8,6 +8,7 @@ import com.blockout.backend.generated.mobile.model.AnnouncementImageResponse;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -32,31 +33,31 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 public abstract class PublishingScenario {
   protected static final String BYPASS = "Blockout-Maintenance-Bypass";
   protected static final Instant NOW = Instant.parse("2026-06-10T09:00:00Z");
-  protected static final String ISSUER = "https://identity.example.invalid/";
-  protected static final UUID OPERATOR = UUID.randomUUID();
-  protected static final UUID OTHER = UUID.randomUUID();
+  private static final String ISSUER = "https://identity.example.invalid/";
+  protected static final UUID OPERATOR = UUID.fromString("00000000-0000-4000-8000-000000000951");
+  protected static final UUID OTHER = UUID.fromString("00000000-0000-4000-8000-000000000952");
   @Autowired protected JdbcTemplate sql;
   @MockitoBean protected Clock clock;
 
   @BeforeEach
   void prepareCalendar() {
     when(clock.instant()).thenReturn(NOW);
-    sql.update("delete from announcement_image");
-    sql.update("delete from announcement");
+    sql.update("DELETE FROM announcement_image");
+    sql.update("DELETE FROM announcement");
     sql.update(
-        "update announcement_draft set wording_mode=null, title=null, text=null, sponsor_name=null, url=null, action_label=null, start_date=null, end_date=null");
-    sql.update("update access_settings set active=false where id='maintenance'");
-    sql.update("delete from account");
+        "UPDATE announcement_draft SET wording_mode=NULL, title=NULL, text=NULL, sponsor_name=NULL, url=NULL, action_label=NULL, start_date=NULL, end_date=NULL");
+    sql.update("UPDATE access_settings SET active=FALSE WHERE id='maintenance'");
+    sql.update("DELETE FROM account");
     for (UUID actor : List.of(OPERATOR, OTHER)) {
       sql.update(
-          "insert into account(id,issuer,subject,username,email) values (?,?,?,?,?)",
+          "INSERT INTO account(id,issuer,subject,username,email) VALUES (?,?,?,?,?)",
           actor,
           ISSUER,
           actor.toString(),
           actor.equals(OPERATOR) ? "First_95" : "Other_95",
           "operator@example.invalid");
       sql.update(
-          "insert into account_permission(account_id,permission) values (?, 'announcements.manage')",
+          "INSERT INTO account_permission(account_id,permission) VALUES (?, 'announcements.manage')",
           actor);
     }
   }
@@ -66,8 +67,8 @@ public abstract class PublishingScenario {
         .jwt(token -> token.issuer(ISSUER).subject(id.toString()).claim("azp", "mobile-test"));
   }
 
-  protected static byte[] image(int width, int height) throws Exception {
-    var bytes = new ByteArrayOutputStream();
+  protected static byte[] image(int width, int height) throws IOException {
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", bytes);
     return bytes.toByteArray();
   }

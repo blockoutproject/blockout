@@ -21,6 +21,7 @@ import {
   userEvent,
   waitFor,
   fireEvent,
+  within,
 } from "@testing-library/react-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
@@ -389,7 +390,7 @@ it("separates content preparation from explicit activation", async () => {
     "Mon brouillon",
   );
   const response = Promise.withResolvers<Response>();
-  mockFetch.mockImplementation((url, options) =>
+  mockFetch.mockImplementation((_url, options) =>
     options?.method === "PATCH"
       ? response.promise
       : Promise.resolve(json(stored)),
@@ -425,6 +426,10 @@ it("separates content preparation from explicit activation", async () => {
     }),
   ).toBeDisabled();
   const writes = mockFetch.mock.calls.filter(([, o]) => o?.method === "PATCH");
+  expect(writes).toHaveLength(1);
+  expect(new URL(String(writes[0][0])).pathname).toBe(
+    "/administration/maintenance",
+  );
   expect(JSON.parse(String(writes[0][1]?.body))).toEqual({
     message: "Mon brouillon",
   });
@@ -592,15 +597,9 @@ it("uses refreshed activation state while preserving dirty content", async () =>
   // Then
   expect(await screen.findByLabelText("Maintenance active")).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Mon brouillon")).toBeOnTheScreen();
-  mockFetch.mockImplementation(async (url, options) => {
-    if (String(url).endsWith("/accounts/me")) {
-      return json(account);
-    }
-    if (options?.method === "PUT") {
-      stored = { ...stored, active: false };
-    }
-    return json(stored);
-  });
+  const activation = Promise.withResolvers<Response>();
+  const reread = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(activation.promise);
 
   // When
   await user.press(
@@ -608,10 +607,26 @@ it("uses refreshed activation state while preserving dirty content", async () =>
   );
   await act(async () => nativeAlertAction("Désactiver")());
 
+  // A concurrent refresh still returns the same saved state. Hold the post-write GET
+  // so only the acknowledgement can change the button while the draft is dirty.
+  await act(() =>
+    client.refetchQueries({
+      queryKey: getGetMaintenanceSettingsQueryKey(),
+      exact: true,
+    }),
+  );
+  mockFetch.mockReturnValueOnce(reread.promise);
+  stored = { ...stored, active: false };
+  await act(() => activation.resolve(json(stored)));
+
   // Then
-  expect(
-    await screen.findByLabelText("Maintenance inactive"),
-  ).toBeOnTheScreen();
+  try {
+    expect(
+      await screen.findByLabelText("Maintenance inactive"),
+    ).toBeOnTheScreen();
+  } finally {
+    await act(() => reread.resolve(json(stored)));
+  }
   expect(screen.getByDisplayValue("Mon brouillon")).toBeOnTheScreen();
   expect(
     await screen.findByRole("alert", { name: "Maintenance désactivée." }),
@@ -808,18 +823,19 @@ it("refuses blank text before sending any mutation", async () => {
     false,
   );
 });
-it("previews the unsaved maintenance gate locally and keeps the draft on close", async () => {
+it("keeps the maintenance preview usable after an image failure and preserves the draft on close", async () => {
   // Given
+  const user = userEvent.setup();
   await renderSettings();
   const message = await screen.findByLabelText("Message de maintenance");
   const image = screen.getByLabelText("URL de l’image");
   const url = "https://media.example.invalid/preview.png";
-  await fireEvent.changeText(message, "Travaux en cours");
-  await fireEvent.changeText(image, url);
+  await user.paste(message, "Travaux en cours");
+  await user.paste(image, url);
   jest.mocked(expoFetch).mockClear();
 
   // When
-  await userEvent.press(screen.getByRole("button", { name: "Aperçu" }));
+  await user.press(screen.getByRole("button", { name: "Aperçu" }));
 
   // Then
   expect(
@@ -827,10 +843,11 @@ it("previews the unsaved maintenance gate locally and keeps the draft on close",
       name: "Blockout est en cours de maintenance",
     }),
   ).toBeOnTheScreen();
-  expect(screen.getByText("Travaux en cours")).toBeOnTheScreen();
-  expect(screen.getByText("APERÇU")).toBeOnTheScreen();
-  const [preview] = screen.container.queryAll((node) => node.type === "Modal");
-  const [illustration] = preview.queryAll(
+  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
+  const preview = within(modal);
+  expect(preview.getByText("Travaux en cours")).toBeVisible();
+  expect(preview.getByText("APERÇU")).toBeVisible();
+  const [illustration] = modal.queryAll(
     (node) => node.props.cachePolicy === "memory",
   );
   expect(illustration).toHaveProp(
@@ -844,8 +861,13 @@ it("previews the unsaved maintenance gate locally and keeps the draft on close",
     screen.queryByRole("button", { name: "Mettre à jour l’application" }),
   ).not.toBeOnTheScreen();
 
-  // When
-  await userEvent.press(screen.getByRole("button", { name: "Fermer" }));
+  // When native decoding fails, the preview still offers the message and close action.
+  await fireEvent(illustration, "error", {
+    nativeEvent: { error: "Decode failed" },
+  });
+  expect(illustration).not.toBeOnTheScreen();
+  expect(preview.getByText("Travaux en cours")).toBeVisible();
+  await user.press(preview.getByRole("button", { name: "Fermer" }));
 
   // Then
   expect(screen.queryByText("APERÇU")).not.toBeOnTheScreen();
@@ -1164,6 +1186,59 @@ it("keeps the production route closed until native admission is composed", async
     screen.queryByLabelText("Message de maintenance"),
   ).not.toBeOnTheScreen();
 });
+
+it.each(["before", "after"])(
+  "keeps the new visit's activation when an old save arrives %s its read",
+  async (arrival) => {
+    // Given
+    const user = userEvent.setup();
+    const key = getGetMaintenanceSettingsQueryKey();
+    const response = Promise.withResolvers<Response>();
+    const view = await renderSettings();
+    await user.clear(await screen.findByLabelText("Message de maintenance"));
+    await user.type(
+      screen.getByLabelText("Message de maintenance"),
+      "First edit",
+    );
+    mockFetch.mockReturnValueOnce(response.promise);
+    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    await view.rerender(<></>);
+    await waitFor(() => expect(client.getQueryState(key)).toBeUndefined());
+
+    // When
+    const reread = Promise.withResolvers<Response>();
+    const accepted = json({ ...initial, message: "First edit" });
+    stored = { ...initial, active: true, message: "More recent edit" };
+    if (arrival === "before") {
+      await act(() => response.resolve(accepted));
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(client.getQueryState(key)).toBeUndefined();
+    }
+    await view.rerender(<MaintenanceSettingsScreen />);
+    await screen.findByDisplayValue(stored.message);
+    try {
+      if (arrival === "after") {
+        mockFetch.mockReturnValueOnce(reread.promise);
+        await act(() => response.resolve(accepted));
+        await waitFor(() =>
+          expect(client.isFetching({ queryKey: key, exact: true })).toBe(1),
+        );
+      }
+
+      // Then
+      await act(() => jest.advanceTimersByTimeAsync(1));
+      expect(
+        screen.getByRole("button", { name: "Désactiver la maintenance" }),
+      ).toBeOnTheScreen();
+      expect(client.getQueryData(key)).toEqual(stored);
+      expect(
+        screen.getByRole("button", { name: "Enregistrer" }),
+      ).toBeDisabled();
+    } finally {
+      await act(() => reread.resolve(json(stored)));
+    }
+  },
+);
 
 it("starts a fresh local draft after unmounting a failed pending save", async () => {
   // Given

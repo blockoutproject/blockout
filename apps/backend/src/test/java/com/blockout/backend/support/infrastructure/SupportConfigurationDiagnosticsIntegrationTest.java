@@ -27,6 +27,7 @@ class SupportConfigurationDiagnosticsIntegrationTest {
     application.setLogStartupInfo(false);
     String[] arguments = {
       "--spring.config.location=classpath:/application.yaml",
+      "--blockout.logging.cleanup-directory=target/test-logs",
       "--spring.main.banner-mode=off",
       "--blockout.support.destination.repository=fictional-org/private-support",
       "--blockout.support.destination.incomplete-label=intake-incomplete",

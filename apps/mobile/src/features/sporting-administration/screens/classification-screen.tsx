@@ -2,7 +2,7 @@ import { usePreventRemove, useRouter } from "expo-router";
 import { useState } from "react";
 import { useWatch } from "react-hook-form";
 import { StyleSheet, View } from "react-native";
-import { AccessFeedback } from "@/features/access/components/access-feedback";
+import { AccessFeedback } from "@/features/access/admission";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { Sheet, SheetContent } from "@/shared/components/sheet";

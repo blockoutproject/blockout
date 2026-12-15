@@ -9,7 +9,7 @@
 .specify
 specs
 local
-logs
+**/logs
 **/node_modules
 **/.m2
 **/.cache

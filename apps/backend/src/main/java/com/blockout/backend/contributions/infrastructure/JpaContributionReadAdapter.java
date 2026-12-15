@@ -3,6 +3,9 @@ package com.blockout.backend.contributions.infrastructure;
 import com.blockout.backend.contributions.application.ContributionStore;
 import com.blockout.backend.contributions.application.ContributionStore.VersionPage;
 import com.blockout.backend.contributions.application.ModerationStore;
+import com.blockout.backend.generated.mobile.model.StreamModerationFilterEnum;
+import com.blockout.backend.generated.mobile.model.StreamPlatformEnum;
+import com.blockout.backend.generated.mobile.model.StreamVersionFilterEnum;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -28,12 +31,20 @@ public class JpaContributionReadAdapter implements ModerationStore {
 
   /** {@inheritDoc} */
   @Override
-  public QueuePage queue(UUID season, String query, String platform, String state, int page) {
-    String pattern =
-        "%" + query.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+  public QueuePage queue(
+      UUID season,
+      String query,
+      StreamPlatformEnum platform,
+      StreamModerationFilterEnum state,
+      int page) {
+    String pattern = "%" + query.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
     Slice<UUID> found =
         reads.queue(
-            season, pattern, platform, state, PageRequest.of(page, ContributionStore.PAGE_SIZE));
+            season,
+            pattern,
+            platform == null ? null : platform.name(),
+            state.name(),
+            PageRequest.of(page, ContributionStore.PAGE_SIZE));
     return new QueuePage(found.getContent(), found.hasNext());
   }
 
@@ -62,9 +73,12 @@ public class JpaContributionReadAdapter implements ModerationStore {
 
   /** {@inheritDoc} */
   @Override
-  public VersionPage versions(UUID matchId, String state, int page) {
+  public VersionPage versions(UUID matchId, StreamVersionFilterEnum state, int page) {
     Slice<ContributionVersionEntity> found =
-        reads.versions(matchId, state, PageRequest.of(page, ContributionStore.PAGE_SIZE));
+        reads.versions(
+            matchId,
+            state == null ? null : state.name(),
+            PageRequest.of(page, ContributionStore.PAGE_SIZE));
     return new VersionPage(
         found.getContent().stream().map(mapper::toDomain).toList(), found.hasNext());
   }

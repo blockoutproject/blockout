@@ -58,7 +58,7 @@ public class ContributionsController implements StreamSubmissionApi {
     request.current().requireOriginalAccount(accountId);
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(mapper.toDto(reads.read(accountId, matchId, page == null ? 0 : page)));
+        .body(mapper.toDto(reads.read(accountId, matchId, page)));
   }
 
   /** {@inheritDoc} */

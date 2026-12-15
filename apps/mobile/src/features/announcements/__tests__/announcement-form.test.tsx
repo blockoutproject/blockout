@@ -2,14 +2,19 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
-  fireEvent,
   render,
   screen,
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
 import { Alert } from "react-native";
+import type {
+  AnnouncementDraftResponse,
+  AnnouncementOverviewResponse,
+  EditableAnnouncementResponse,
+} from "../../../../.generated/schemas/index.zod";
 import { ApiError } from "@/shared/api/api-fetch";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import "@/shared/native/test-support/tab-view-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
@@ -25,16 +30,10 @@ const mockPush = jest.fn();
 const mockPublish = jest.fn();
 const mockSave = jest.fn();
 const mockDone = jest.fn();
-const mockScheduleRead = {
-  isError: false,
-  refetch: jest.fn(async () => undefined),
-};
-const mockDraftRead = {
-  isError: false,
-  refetch: jest.fn(async () => undefined),
-};
+const stageImageId = "00000000-0000-4000-8000-000000000004";
+const workshopImageId = "00000000-0000-4000-8000-000000000005";
 const mockScheduled = {
-  id: "next",
+  id: "00000000-0000-4000-8000-000000000002",
   label: "Stage",
   startsAt: "2026-06-12T22:00:00Z",
   endsAt: "2026-06-13T22:00:00Z",
@@ -43,7 +42,7 @@ const mockOverview = {
   today: "2026-06-10",
   hasDraft: true,
   active: {
-    id: "current",
+    id: "00000000-0000-4000-8000-000000000001",
     totals: { automaticDisplays: 8, voluntaryOpenings: 0, linkClicks: 2 },
     startsAt: "2026-06-08T22:00:00Z",
     endsAt: "2026-06-10T22:00:00Z",
@@ -52,57 +51,52 @@ const mockOverview = {
   scheduled: [
     mockScheduled,
     {
-      id: "later",
+      id: "00000000-0000-4000-8000-000000000003",
       label: "Finale",
       startsAt: "2026-06-13T22:00:00Z",
       endsAt: "2026-06-14T22:00:00Z",
     },
   ],
+} satisfies AnnouncementOverviewResponse;
+const mockDraft: AnnouncementDraftResponse = {
+  startDate: mockOverview.today,
+  endDate: "2026-06-13",
+  message: { wordingMode: "shared", title: "Nouvelle", images: [] },
 };
+const mockPublications: EditableAnnouncementResponse[] = [
+  { ...mockOverview.active, stage: "active" },
+  {
+    ...mockScheduled,
+    stage: "scheduled",
+    message: {
+      wordingMode: "per-image",
+      url: "https://club.example/stage",
+      actionLabel: "Découvrir",
+      images: [
+        { id: stageImageId, title: mockScheduled.label },
+        { id: workshopImageId, title: "Ateliers" },
+      ].map(({ id, title }) => ({
+        id,
+        title,
+        url: `/administration/announcements/images/${id}`,
+        width: 400,
+        height: 500,
+      })),
+    },
+  },
+];
 
 jest.mock("../api/reader", () => ({}));
 jest.mock("../api/administration", () => {
   const { useMutation } = jest.requireActual("@tanstack/react-query");
   return {
-    useAnnouncementOverview: () => ({
-      data: mockOverview,
-      ...mockScheduleRead,
-    }),
+    useAnnouncementOverview: () => ({ data: mockOverview }),
     useEditableAnnouncement: (id?: string) => ({
-      data:
-        id === "current"
-          ? { ...mockOverview.active, stage: "active" }
-          : id === "next"
-            ? {
-                ...mockScheduled,
-                stage: "scheduled",
-                message: {
-                  wordingMode: "per-image",
-                  url: "https://club.example/stage",
-                  actionLabel: "Découvrir",
-                  images: ["Stage", "Ateliers"].map((title, index) => ({
-                    id: "image-" + index,
-                    url: "/images/" + index,
-                    width: 400,
-                    height: 500,
-                    title,
-                  })),
-                },
-              }
-            : undefined,
+      data: mockPublications.find((item) => item.id === id),
     }),
     useOperatorImage: () => undefined,
     useRemoveAnnouncement: () => useMutation({ mutationFn: mockRemove }),
-    useAnnouncementDraft: () => ({
-      data: {
-        draft: {
-          startDate: "2026-06-10",
-          endDate: "2026-06-13",
-          message: { wordingMode: "shared", title: "Nouvelle", images: [] },
-        },
-      },
-      ...mockDraftRead,
-    }),
+    useAnnouncementDraft: () => ({ data: { draft: mockDraft } }),
     useAnnouncementActions: () => ({
       change: useMutation({ mutationFn: mockChange }),
       save: useMutation({ mutationFn: mockSave }),
@@ -143,213 +137,186 @@ function Editor({ id, overview }: { id?: string; overview?: boolean }) {
 
 afterEach(async () => {
   mockFocused = true;
-  mockScheduleRead.isError = false;
-  mockDraftRead.isError = false;
   await cleanup();
   client.clear();
   jest.restoreAllMocks();
-  jest.clearAllMocks();
   mockChange.mockReset();
   mockRemove.mockReset();
 });
 
 it("returns from the preview to the same unsaved correction", async () => {
+  // Given the operator is editing a live title without a link.
   const user = userEvent.setup();
-  await render(<Editor id="current" />);
-  await fireEvent.changeText(screen.getByDisplayValue("En cours"), "Modifié");
-  await user.press(screen.getByLabelText("Aperçu"));
-  expect(screen.getByText("Modifié")).toBeOnTheScreen();
-  expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
-  expect(screen.queryByText("Retour à l’éditeur")).toBeNull();
-  await user.press(screen.getByLabelText("Fermer l’annonce"));
-  expect(screen.queryByTestId("announcement-modal")).toBeNull();
-  expect(screen.getByDisplayValue("Modifié")).toBeOnTheScreen();
-  await fireEvent.changeText(
+  await render(<Editor id={mockOverview.active.id} />);
+  const title = screen.getByLabelText("Titre");
+  expect(title).toHaveDisplayValue("En cours");
+
+  // When
+  await user.clear(title);
+  await user.type(title, "Modifié");
+  await user.type(screen.getByLabelText("Texte du bouton"), " ");
+  await user.press(screen.getByRole("button", { name: "Aperçu" }));
+
+  // Then a blank label falls back to the inert preview action.
+  expect(screen.getByRole("header", { name: "Modifié" })).toBeVisible();
+  expect(screen.queryByRole("image")).toBeNull();
+  const action = screen.getByRole("button", { name: "Compris" });
+  expect(action).toBeDisabled();
+  await user.press(action);
+  expect(screen.getByRole("header", { name: "Modifié" })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Retour à l’éditeur" }),
+  ).toBeNull();
+  await user.press(screen.getByRole("button", { name: "Fermer l’annonce" }));
+  expect(screen.queryByRole("header", { name: "Modifié" })).toBeNull();
+  expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Modifié");
+
+  await user.paste(
     screen.getByLabelText("Adresse du lien (facultatif)"),
     "https://club.example/actualites",
   );
-  await user.press(screen.getByLabelText("Aperçu"));
+  await user.press(screen.getByRole("button", { name: "Aperçu" }));
+  expect(screen.getByRole("header", { name: "Modifié" })).toBeVisible();
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
   expect(screen.queryByText("https://club.example/actualites")).toBeNull();
+  await user.press(screen.getByRole("button", { name: "Fermer l’annonce" }));
+  expect(screen.queryByRole("header", { name: "Modifié" })).toBeNull();
+  expect(
+    screen.getByLabelText("Adresse du lien (facultatif)"),
+  ).toHaveDisplayValue("https://club.example/actualites");
   expect(mockChange).not.toHaveBeenCalled();
 });
 
-it("checks scheduled overlaps first and sends only the live identity confirmed in the native dialog", async () => {
-  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+it("preserves an explicit label equal to the link default until the operator clears it", async () => {
+  // Given
   const user = userEvent.setup();
-  await render(<Editor />);
-  expect(screen.getByLabelText("Enregistrer le brouillon")).toBeDisabled();
-  const publish = screen.getByLabelText("Publier maintenant");
-  await user.press(publish);
-  expect(await screen.findByText(/chevauchent.*Stage/)).toBeOnTheScreen();
-  expect(alert).not.toHaveBeenCalled();
-  await fireEvent.changeText(screen.getByLabelText("Fin incluse"), "12062026");
-  await user.press(publish);
-  await user.press(publish);
-  expect(alert).toHaveBeenCalledTimes(1);
-  alert.mock.calls[0][2]?.[0].onPress?.();
-  expect(mockPublish).not.toHaveBeenCalled();
-  await user.press(publish);
-  alert.mock.calls[1][2]?.[1].onPress?.();
-  await waitFor(() =>
-    expect(mockDone).toHaveBeenCalledWith("/administration/announcements"),
-  );
-  expect(mockPublish).toHaveBeenCalledTimes(1);
-  expect(mockPublish.mock.calls[0][0].metadata).toMatchObject({
-    expectedActiveId: "current",
-    endDate: "2026-06-12",
-    message: { title: "Nouvelle" },
-  });
-});
-
-it("changes the button hint with the link without overwriting an explicit label", async () => {
   await render(<Editor />);
   const label = screen.getByLabelText("Texte du bouton");
   const url = screen.getByLabelText("Adresse du lien (facultatif)");
-  expect(label).toHaveProp("placeholder", "Compris");
-  await fireEvent.changeText(url, "https://club.example/");
-  expect(label).toHaveProp("placeholder", "En savoir plus");
+  expect(screen.getByPlaceholderText("Compris")).toBe(label);
+  await user.paste(url, "https://club.example/");
+  expect(screen.getByPlaceholderText("En savoir plus")).toBe(label);
   expect(label).toHaveDisplayValue("");
-  await fireEvent.changeText(label, "Continuer");
-  await fireEvent.changeText(url, "");
-  expect(label).toHaveDisplayValue("Continuer");
-  await fireEvent.press(screen.getByLabelText("Aperçu"));
-  expect(screen.getByRole("button", { name: "Continuer" })).toBeDisabled();
-});
 
-it("keeps an incomplete draft on write failure and refresh only reads until explicit resubmission", async () => {
-  mockSave.mockRejectedValueOnce(new Error("network"));
-  const user = userEvent.setup();
-  await render(<Editor />);
-  await fireEvent.changeText(screen.getByLabelText("Titre"), "");
-  await fireEvent.changeText(
-    screen.getByLabelText("Adresse du lien (facultatif)"),
-    "https://",
-  );
-  const save = screen.getByLabelText("Enregistrer le brouillon");
-  await user.press(save);
-  await waitFor(() => expect(save).toBeEnabled());
-  expect(
-    screen.getByLabelText("Adresse du lien (facultatif)"),
-  ).toHaveDisplayValue("https://");
-  await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
-  expect(mockScheduleRead.refetch).toHaveBeenCalledTimes(1);
-  expect(mockDraftRead.refetch).toHaveBeenCalledTimes(1);
-  expect(mockSave).toHaveBeenCalledTimes(1);
-  expect(mockDone).not.toHaveBeenCalled();
-  await user.press(save);
-  await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
-  expect(mockSave.mock.calls[1][0].metadata.message).toMatchObject({
-    title: "",
-    url: "https://",
-  });
-});
+  // When
+  await user.type(label, "En savoir plus");
+  await user.clear(url);
+  expect(url).toHaveDisplayValue("");
+  expect(label).toHaveDisplayValue("En savoir plus");
+  await user.press(screen.getByRole("button", { name: "Aperçu" }));
 
-it("retries the displayed failed read and restores the same edited input", async () => {
-  const user = userEvent.setup();
-  await render(<Editor />);
-  await fireEvent.changeText(
-    screen.getByLabelText("Sous-texte (facultatif)"),
-    "Modifié",
-  );
-  mockScheduleRead.isError = true;
-  mockDraftRead.isError = true;
-  await screen.rerender(<Editor />);
-  expect(screen.queryByLabelText("Sous-texte (facultatif)")).toBeNull();
-  expect(screen.queryByLabelText("Enregistrer le brouillon")).toBeNull();
-  await user.press(screen.getByLabelText("Réessayer"));
-  expect(mockScheduleRead.refetch).toHaveBeenCalledTimes(1);
-  expect(mockDraftRead.refetch).not.toHaveBeenCalled();
-  mockScheduleRead.isError = false;
-  await screen.rerender(<Editor />);
-  await user.press(screen.getByLabelText("Réessayer"));
-  expect(mockDraftRead.refetch).toHaveBeenCalledTimes(1);
-  mockDraftRead.isError = false;
-  await screen.rerender(<Editor />);
-  expect(screen.getByLabelText("Sous-texte (facultatif)")).toHaveDisplayValue(
-    "Modifié",
-  );
-  expect(mockSave).not.toHaveBeenCalled();
-  expect(mockPublish).not.toHaveBeenCalled();
+  // Then
+  expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
+  await user.press(screen.getByRole("button", { name: "Fermer l’annonce" }));
+  await user.clear(label);
+  await user.press(screen.getByRole("button", { name: "Aperçu" }));
+  expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
 });
 
 it("keeps the original live start and a failed correction separate from the shared draft", async () => {
+  // Given
   const user = userEvent.setup();
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   mockChange.mockRejectedValueOnce(new Error("Lost response"));
-  await render(<Editor id="current" />);
+  await render(<Editor id={mockOverview.active.id} />);
   expect(screen.getByText(/09\/06\/2026/)).toBeOnTheScreen();
   expect(screen.queryByLabelText("Début")).toBeNull();
-  expect(screen.queryByLabelText("Enregistrer le brouillon")).toBeNull();
-  expect(screen.queryByLabelText("Supprimer le brouillon")).toBeNull();
-  const save = screen.getByLabelText("Enregistrer les modifications");
+  expect(screen.queryByRole("button", { name: /le brouillon/ })).toBeNull();
+  const save = screen.getByRole("button", {
+    name: "Enregistrer les modifications",
+  });
   expect(save).toBeDisabled();
   const end = screen.getByLabelText("Fin incluse");
-  await fireEvent.changeText(end, "09062026");
+  await user.clear(end);
+  await user.type(end, "09062026");
   await user.press(save);
-  expect(mockChange).not.toHaveBeenCalled();
-  await fireEvent.changeText(end, "13062026");
-  await user.press(save);
-  expect(await screen.findByText(/chevauchent.*Stage/)).toBeOnTheScreen();
-  await fireEvent.changeText(end, "12062026");
-  await fireEvent.changeText(
-    screen.getByLabelText("Texte du bouton"),
-    "S’inscrire",
-  );
-  const url = "https://club.example/inscription";
-  await fireEvent.changeText(
-    screen.getByLabelText("Adresse du lien (facultatif)"),
-    url,
-  );
-  await user.press(save);
-  await waitFor(() => expect(mockChange).toHaveBeenCalledTimes(1));
-  expect(mockDone).not.toHaveBeenCalled();
   expect(
-    screen.getByLabelText("Adresse du lien (facultatif)"),
-  ).toHaveDisplayValue(url);
+    await screen.findByRole("alert", { name: /La fin doit être aujourd’hui/ }),
+  ).toBeVisible();
+  expect(mockChange).not.toHaveBeenCalled();
+  await user.paste(end, "13062026");
+  await user.press(save);
+  expect(
+    await screen.findByRole("alert", { name: /chevauchent.*Stage/ }),
+  ).toBeVisible();
+  expect(mockChange).not.toHaveBeenCalled();
+
+  // When a valid correction loses its response.
+  await user.paste(end, "12062026");
+  await user.type(screen.getByLabelText("Texte du bouton"), "S’inscrire");
+  const url = "https://club.example/inscription";
+  const link = screen.getByLabelText("Adresse du lien (facultatif)");
+  await user.paste(link, url);
+  await user.press(save);
+  expect(
+    await screen.findByRole("alert", { name: /Une erreur est survenue/ }),
+  ).toBeVisible();
+  expect(mockChange).toHaveBeenCalledTimes(1);
+  expect(mockDone).not.toHaveBeenCalled();
+
+  // Then a manual retry can include another edit to that same publication.
+  expect(link).toHaveDisplayValue(url);
+  await user.type(link, "s");
   await user.press(save);
   await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
   expect(mockChange).toHaveBeenCalledTimes(2);
   expect(mockChange.mock.calls[1][0]).toMatchObject({
-    id: "current",
+    id: mockOverview.active.id,
     data: {
       metadata: {
         expectedStage: "active",
         endDate: "2026-06-12",
-        message: { url, title: "En cours", actionLabel: "S’inscrire" },
+        message: {
+          url: url + "s",
+          title: "En cours",
+          actionLabel: "S’inscrire",
+        },
       },
     },
   });
   const { metadata } = mockChange.mock.calls[1][0].data;
   expect(metadata.startDate).toBeUndefined();
   expect(metadata.expectedActiveId).toBeUndefined();
+  expect(mockSave).not.toHaveBeenCalled();
   expect(alert).not.toHaveBeenCalled();
 });
 
 it("requires every scheduled image title and preserves the custom button without a link", async () => {
+  // Given
   const user = userEvent.setup();
-  await render(<Editor id="next" />);
+  await render(<Editor id={mockScheduled.id} />);
   const title = screen.getByDisplayValue("Ateliers");
-  await fireEvent.changeText(title, "   ");
-  await fireEvent.changeText(
-    screen.getByLabelText("Adresse du lien (facultatif)"),
-    "",
-  );
-  const save = screen.getByLabelText("Enregistrer les modifications");
+  await user.clear(title);
+  await user.type(title, "   ");
+  await user.clear(screen.getByLabelText("Adresse du lien (facultatif)"));
+  const save = screen.getByRole("button", {
+    name: "Enregistrer les modifications",
+  });
+
+  // When
   await user.press(save);
+  expect(
+    await screen.findByRole("alert", {
+      name: "Ajoutez le titre de cette image.",
+    }),
+  ).toBeVisible();
   expect(mockChange).not.toHaveBeenCalled();
 
-  await fireEvent.changeText(title, "Finale");
-  expect(screen.getByDisplayValue("Découvrir")).toBeOnTheScreen();
+  // Then the operator can correct the second title and keep the custom label.
+  await user.paste(title, "Finale");
+  expect(screen.getByLabelText("Texte du bouton")).toHaveDisplayValue(
+    "Découvrir",
+  );
   await user.press(save);
   await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
+  expect(mockChange).toHaveBeenCalledTimes(1);
   const { message } = mockChange.mock.calls[0][0].data.metadata;
   expect(message).toMatchObject({
     wordingMode: "per-image",
     actionLabel: "Découvrir",
     images: [
-      { retainedImageId: "image-0", title: "Stage" },
-      { retainedImageId: "image-1", title: "Finale" },
+      { retainedImageId: stageImageId, title: "Stage" },
+      { retainedImageId: workshopImageId, title: "Finale" },
     ],
   });
   expect(message.url).toBeFalsy();
@@ -357,29 +324,44 @@ it("requires every scheduled image title and preserves the custom button without
 });
 
 it("excludes the edited schedule and checks other periods before confirming an immediate replacement", async () => {
+  // Given the new period covers both the edited announcement and Finale.
   const user = userEvent.setup();
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  await render(<Editor id="next" />);
-  await fireEvent.changeText(screen.getByLabelText("Début"), "10062026");
-  await fireEvent.changeText(screen.getByLabelText("Fin incluse"), "14062026");
-  const publish = screen.getByLabelText("Publier maintenant");
+  await render(<Editor id={mockScheduled.id} />);
+  const start = screen.getByLabelText("Début");
+  const end = screen.getByLabelText("Fin incluse");
+  await user.clear(start);
+  await user.type(start, "10062026");
+  await user.paste(end, "14062026");
+  const publish = screen.getByRole("button", { name: "Publier maintenant" });
   await user.press(publish);
-  expect(await screen.findByText(/chevauchent.*Finale/)).toBeOnTheScreen();
+  expect(
+    await screen.findByRole("alert", { name: /chevauchent.*Finale/ }),
+  ).toBeVisible();
   expect(alert).not.toHaveBeenCalled();
-  await fireEvent.changeText(screen.getByLabelText("Fin incluse"), "13062026");
+
+  // When the operator restores the original end and declines replacement.
+  await user.paste(end, "13062026");
   await user.press(publish);
-  alert.mock.calls[0][2]?.[0].onPress?.();
+  expect(alert.mock.lastCall?.[1]).toMatch(/En cours.*Stage/);
+  await act(nativeAlertAction("Annuler"));
   expect(mockChange).not.toHaveBeenCalled();
+  expect(mockDone).not.toHaveBeenCalled();
+
+  // Then confirming changes the schedule instead of publishing the draft.
   await user.press(publish);
-  alert.mock.calls[1][2]?.[1].onPress?.();
+  expect(alert).toHaveBeenCalledTimes(2);
+  expect(mockChange).not.toHaveBeenCalled();
+  await act(nativeAlertAction("Remplacer et publier"));
   await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
   expect(mockPublish).not.toHaveBeenCalled();
+  expect(mockChange).toHaveBeenCalledTimes(1);
   expect(mockChange.mock.calls[0][0]).toMatchObject({
-    id: "next",
+    id: mockScheduled.id,
     data: {
       metadata: {
         expectedStage: "scheduled",
-        expectedActiveId: "current",
+        expectedActiveId: mockOverview.active.id,
         startDate: "2026-06-10",
         endDate: "2026-06-13",
         message: { wordingMode: "per-image", actionLabel: "Découvrir" },
@@ -388,87 +370,119 @@ it("excludes the edited schedule and checks other periods before confirming an i
   });
 });
 
-it("shows results only for the live announcement and keeps clicks without a current link", async () => {
+it("shows only live totals including past clicks and opens the history", async () => {
+  // Given
   await render(<Editor overview />);
-  expect(screen.getByRole("header", { name: "Résultats" })).toBeOnTheScreen();
+  expect(screen.getByRole("header", { name: "Résultats" })).toBeVisible();
   expect(screen.getByLabelText("Affichages automatiques, 8")).toBeOnTheScreen();
   expect(screen.getByLabelText("Ouvertures volontaires, 0")).toBeOnTheScreen();
   expect(screen.getByLabelText("Clics sur le lien, 2")).toBeOnTheScreen();
-  await fireEvent.press(screen.getByRole("button", { name: "Historique" }));
+
+  // When
+  await userEvent.press(screen.getByRole("button", { name: "Historique" }));
+
+  // Then
   expect(mockPush).toHaveBeenCalledWith(
     "/administration/announcements/history",
   );
 });
 
 it.each([
-  ["En cours", "current", "active", "Retirer maintenant"],
-  [
-    "Stage, Le 13/06/2026 (heure de Paris)",
-    "next",
-    "scheduled",
-    "Annuler la programmation",
-  ],
+  {
+    label: "En cours",
+    period: "Du 09/06/2026 au 10/06/2026 inclus (heure de Paris)",
+    id: mockOverview.active.id,
+    stage: "active",
+    action: "Retirer maintenant",
+    cancel: "Annuler",
+    success: "Annonce retirée.",
+  },
+  {
+    label: "Stage",
+    period: "Le 13/06/2026 (heure de Paris)",
+    id: mockScheduled.id,
+    stage: "scheduled",
+    action: "Annuler la programmation",
+    cancel: "Conserver",
+    success: "Programmation annulée.",
+  },
 ])(
-  "confirms removal of %s from the overview",
-  async (label, id, stage, action) => {
+  "confirms removal of $label from the overview",
+  async ({ label, period, id, stage, action, cancel, success }) => {
     // Given
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const user = userEvent.setup();
     await render(<Editor overview />);
     const removal = Promise.withResolvers<void>();
     mockRemove.mockReturnValueOnce(removal.promise);
-    const edit = screen.getByLabelText(`Modifier - ${label}`);
-    const cancel = screen.getByLabelText(`${action} - ${label}`);
-
-    // When
+    const target = stage === "active" ? label : `${label}, ${period}`;
+    const edit = screen.getByRole("button", { name: `Modifier - ${target}` });
+    const remove = screen.getByRole("button", {
+      name: `${action} - ${target}`,
+    });
     await user.press(edit);
     expect(mockPush).toHaveBeenCalledWith({
       pathname: "/administration/announcements/editor",
       params: { id },
     });
-    await user.press(cancel);
-    expect(alert.mock.calls[0][1]).toContain(
-      stage === "active" ? "En cours" : "Le 13/06/2026",
-    );
-    alert.mock.calls[0][2]?.[0].onPress?.();
-    expect(mockRemove).not.toHaveBeenCalled();
-    await user.press(cancel);
-    alert.mock.calls[1][2]?.[1].onPress?.();
 
-    // Then
+    // When the operator backs out, then explicitly confirms removal.
+    await user.press(remove);
+    expect(alert.mock.lastCall?.[1]).toContain(label);
+    expect(alert.mock.lastCall?.[1]).toContain(period);
+    await act(nativeAlertAction(cancel));
+    expect(mockRemove).not.toHaveBeenCalled();
+    await user.press(remove);
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(mockRemove).not.toHaveBeenCalled();
+    await act(nativeAlertAction(action));
+
+    // Then both actions stay locked until the removal succeeds.
     await waitFor(() => expect(mockRemove).toHaveBeenCalledTimes(1));
     expect(mockRemove.mock.calls[0][0]).toEqual({ id, stage });
-    await screen.findByRole("button", {
-      name: `${action} - ${label}`,
-      busy: true,
-    });
+    await waitFor(() => expect(remove).toBeBusy());
+    expect(remove).toBeDisabled();
     expect(edit).toBeDisabled();
     await act(async () => removal.resolve());
+    expect(await screen.findByRole("alert", { name: success })).toBeVisible();
+    expect(remove).toBeEnabled();
+    expect(edit).toBeEnabled();
     expect(
-      await screen.findByLabelText("Reprendre le brouillon"),
-    ).toBeOnTheScreen();
+      screen.getByRole("button", { name: "Reprendre le brouillon" }),
+    ).toBeEnabled();
   },
 );
 
 it.each([true, false])(
   "reports a stale cancellation only on the visible overview (focused %s) without retrying",
   async (focused) => {
-    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    // Given
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const removal = Promise.withResolvers<void>();
     mockRemove.mockReturnValueOnce(removal.promise);
     const user = userEvent.setup();
     await render(<Editor overview />);
     const row = screen.getByRole("button", { name: /^Stage,/ });
     await user.press(
-      screen.getByLabelText(/^Annuler la programmation - Stage,/),
+      screen.getByRole("button", {
+        name: /^Annuler la programmation - Stage,/,
+      }),
     );
-    alert.mock.calls[0][2]?.[1].onPress?.();
+    await act(nativeAlertAction("Annuler la programmation"));
     await waitFor(() => expect(row).toBeDisabled());
+
+    // When
     mockFocused = focused;
     await act(async () => removal.reject(new ApiError("http", 409)));
+
+    // Then
     await waitFor(() => expect(row).toBeEnabled());
-    expect(!!screen.queryByText(/La diffusion a changé/)).toBe(focused);
+    expect(
+      !!screen.queryByRole("alert", { name: /La diffusion a changé/ }),
+    ).toBe(focused);
     expect(mockRemove).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText(/^Modifier - Stage,/)).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: /^Modifier - Stage,/ }),
+    ).toBeEnabled();
   },
 );

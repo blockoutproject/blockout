@@ -19,12 +19,12 @@ import {
   OwnStreamContributionDetailResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { isResourceReadRefused } from "@/shared/api/access-denied";
-import { ApiError } from "@/shared/api/api-fetch";
 import { withdrawCachedRead } from "@/shared/api/withdraw-cached-read";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import { useAccountAvailability } from "@/features/accounts/current-account";
 import { useConsultationQueries } from "@/features/sporting/match-consultation";
 import { contributionKeys } from "./contribution-keys";
+import { contributionRefetchType } from "./contribution-refetch";
 
 /**
  * Applies a current resource refusal to native Query state; later technical failures cannot recover
@@ -166,19 +166,8 @@ export function useOwnContributions(matchId: string) {
   const client = useQueryClient();
   const matchKey = useConsultationQueries().match(matchId).queryKey;
 
-  /** Temporary write failures mark reads stale without making a successful GET a prerequisite for another send. */
   function settled(_data: unknown, error: unknown) {
-    const refetchType =
-      error &&
-      !(
-        error instanceof ApiError &&
-        error.kind === "http" &&
-        error.status !== 408 &&
-        error.status !== 429 &&
-        (error.status ?? 0) < 500
-      )
-        ? "none"
-        : "active";
+    const refetchType = contributionRefetchType(error);
     void client.invalidateQueries({ queryKey, exact: true, refetchType });
     void client.invalidateQueries({
       queryKey: matchKey,
@@ -200,10 +189,13 @@ export function useOwnContributions(matchId: string) {
   const change = useMutation({
     mutationKey: contributionKeys.updateOwn(actor, matchId),
     mutationFn: async ({ versionId, body }: OwnContributionChange) =>
-      updateOwnStreamContribution(actor.accountId, matchId, versionId, body, {
-        ...(await request()),
-        schema: OwnStreamContributionDetailResponse,
-      }),
+      updateOwnStreamContribution(
+        actor.accountId,
+        matchId,
+        versionId,
+        body,
+        await request(),
+      ),
     onSettled: settled,
     onError: refuseAccess,
   });

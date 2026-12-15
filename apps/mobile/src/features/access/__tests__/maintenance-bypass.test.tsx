@@ -143,7 +143,7 @@ it("does not admit the public from a successful partial management read", async 
   const { result } = await renderHook(
     () => ({
       access: useAccessAdmission(),
-      settings: useMaintenanceSettings(true),
+      settings: useMaintenanceSettings(),
     }),
     { wrapper: Providers },
   );
@@ -319,6 +319,108 @@ it("clears personal choice only after a successful complete inactive check", asy
 
   // Then
   await waitFor(() => expect(result.current.ordinary.bypass).toBeUndefined());
+});
+
+it("does not send the first operator's bypass when explicit sign-in establishes another principal", async () => {
+  // Given
+  const { result } = await renderAccessHooks();
+  await waitFor(() => expect(result.current.access.canBypass).toBe(true));
+  await act(() => {
+    result.current.access.bypassMaintenance();
+  });
+  expect(result.current.access.ordinary).toBe(true);
+  const credentials = {
+    ...credentialsFor("auth0|operator181"),
+    accessToken: "second-operator",
+  };
+  mockAuth0.webAuth.mockResolvedValueOnce(credentials);
+  mockAuth0.getCredentials.mockResolvedValue(credentials);
+  mockFetch.mockImplementation(async (url, options) => {
+    if (options?.method === "POST") {
+      return new Response(null, { status: 503 });
+    }
+    return Response.json(
+      String(url).endsWith("/application-access")
+        ? full
+        : { ...account, accountId: "00000000-0000-4000-8000-000000000181" },
+    );
+  });
+
+  // When
+  const { connection, signIn } = result.current.session;
+  await act(async () => {
+    await expect(
+      connection.mutateAsync({
+        audience: "https://api.example.invalid",
+        signIn,
+      }),
+    ).rejects.toMatchObject({ kind: "http", status: 503 });
+  });
+
+  // Then
+  const post = mockFetch.mock.calls.find(
+    ([url, options]) =>
+      String(url).endsWith("/accounts") && options?.method === "POST",
+  );
+  const headers = new Headers(post?.[1]?.headers);
+  expect(headers.get("Authorization")).toBe("Bearer second-operator");
+  expect(headers.has("Blockout-Maintenance-Bypass")).toBe(false);
+  expect(result.current.access.ordinary).toBe(false);
+});
+
+it("keeps the new operator's choice when the previous operator's save is refused late", async () => {
+  // Given
+  const { result } = await renderAccessHooks();
+  await waitFor(() => expect(result.current.access.canBypass).toBe(true));
+  await act(() => {
+    result.current.access.bypassMaintenance();
+  });
+  const response = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(response.promise);
+  const save = result.current.profile.save.mutateAsync({
+    metadata: { username: "Updated" },
+  });
+  await waitFor(() =>
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining(account.accountId),
+      expect.objectContaining({ method: "PATCH" }),
+    ),
+  );
+  const next = {
+    ...account,
+    accountId: "00000000-0000-4000-8000-000000000181",
+  };
+  const credentials = credentialsFor("auth0|operator181");
+  mockAuth0.webAuth.mockResolvedValueOnce(credentials);
+  mockAuth0.getCredentials.mockResolvedValue(credentials);
+  mockFetch.mockResolvedValueOnce(Response.json(next));
+  await act(async () => {
+    await result.current.session.signIn("https://api.example.invalid");
+  });
+  await waitFor(() =>
+    expect(result.current.session.accountId).toBe(next.accountId),
+  );
+  expect(result.current.access.ordinary).toBe(false);
+  await act(() => {
+    result.current.access.bypassMaintenance();
+  });
+  expect(result.current.access.ordinary).toBe(true);
+
+  // When
+  full.maintenance.message = "Updated maintenance";
+  await act(async () => {
+    response.resolve(new Response(null, { status: 403 }));
+    await expect(save).rejects.toMatchObject({ kind: "http", status: 403 });
+  });
+
+  // Then
+  await waitFor(() =>
+    expect(result.current.access.snapshot.maintenance?.message).toBe(
+      "Updated maintenance",
+    ),
+  );
+  expect(result.current.access.ordinary).toBe(true);
+  expect(result.current.ordinary.bypass?.accountId).toBe(next.accountId);
 });
 
 it.each([401, 403])(

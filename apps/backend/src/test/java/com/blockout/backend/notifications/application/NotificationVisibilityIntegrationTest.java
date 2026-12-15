@@ -16,6 +16,7 @@ import com.blockout.backend.contributions.support.ContributionScenario;
 import com.blockout.backend.generated.ingestion.model.MatchFactsInternalRequest;
 import com.blockout.backend.generated.ingestion.model.MatchResultInternalRequest;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
+import com.blockout.backend.generated.mobile.model.NotificationResponse;
 import com.blockout.backend.generated.mobile.model.StreamModerationActionEnum;
 import com.blockout.backend.notifications.api.NotificationApiMapper;
 import com.blockout.backend.notifications.application.InboxViews.Entry;
@@ -273,7 +274,7 @@ class NotificationVisibilityIntegrationTest extends ContributionScenario {
 
     // Then
     assertThat(corrected).usingRecursiveComparison().ignoringFields("match").isEqualTo(original);
-    var correctedDto = transport.toDto(corrected);
+    NotificationResponse correctedDto = transport.toDto(corrected);
     assertThat(correctedDto.getTitle()).isEmpty();
     assertThat(correctedDto.getMatch().getResult().getHomeSets()).isEqualTo(1);
     assertThat(correctedDto.getMatch().getResult().getAwaySets()).isEqualTo(3);

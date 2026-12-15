@@ -1,12 +1,17 @@
 package com.blockout.collector.acquisition.lnv;
 
+import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.ASSOCIATIONS;
+import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.MATCH_PAGE;
+import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.calendarHtml;
+import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.documentTabs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -16,12 +21,19 @@ import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.LnvAcquisition;
+import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
+import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.config.AcquisitionProperties;
+import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -31,13 +43,17 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.openapitools.jackson.nullable.JsonNullable;
-import org.springframework.core.NestedExceptionUtils;
 
 /**
  * Exercises real LNV observation and document-index adaptation with controlled transport and
@@ -45,56 +61,109 @@ import org.springframework.core.NestedExceptionUtils;
  */
 @DisplayName("LNV source observations and passage-local auxiliary indexes")
 class LnvObservationReaderTest {
-  @ParameterizedTest
-  @ValueSource(strings = {"Scoresheet", "DataVolley"})
-  @DisplayName("An explicit unavailable file supplies no replacement document reference")
-  void preservesUnavailableDocument(String label) {
+  private static final CollectionBackend.Target DOCUMENT_TARGET =
+      CollectionBackend.Target.builder()
+          .nativeMatchReference("990")
+          .competitionReference("901")
+          .build();
+
+  @Test
+  @DisplayName("Two tabs on one match form return their own PDF references")
+  void keepsDocumentReferencesSeparate() {
     // Given
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     LnvObservationReader reader = documentReader(http);
-    URI page = URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
-    String html =
-        """
-        <form method=post><input type=hidden id=State name=State value='{}'>
-        <div id=Tabs><li class=rtsLI>%s</li></div></form><script>
-        $create(Telerik.Web.UI.RadTabStrip, {"_postBackReference":"__doPostBack('tabs','arguments')","clientStateFieldID":"State","tabData":[{}]}, null, null, $get("Tabs"));
-        </script>
-        """
-            .formatted(label);
-    CollectionBackend.Target target =
-        CollectionBackend.Target.builder()
-            .nativeMatchReference("990")
-            .competitionReference("901")
-            .build();
-    LnvAcquisition.Resource resource =
-        reader.fromPage(
-            LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page), page, Instant.EPOCH);
-    doReturn(
-            new ProviderResponse(
-                """
-                <div id=Content_Main_ctl17_DIVNoDataAvailableScoresheet>
-                  <span id=Content_Main_ctl17_LBL_DataNotAvailableScoresheet>Fichier non disponible</span>
-                </div>
-                """
-                    .getBytes(StandardCharsets.UTF_8),
-                page))
+    LnvAcquisition.Resource resource = reader.fromPage(documentTabs(), MATCH_PAGE, Instant.EPOCH);
+    URI sheet = URI.create("https://documents.example.invalid/sheet.pdf");
+    URI stats = URI.create("https://documents.example.invalid/stats.pdf");
+    BasicNameValuePair sheetTab =
+        new BasicNameValuePair("Native$Tabs$State", "{\"selectedIndexes\":[\"0\"]}");
+    BasicNameValuePair statsTab =
+        new BasicNameValuePair("Native$Tabs$State", "{\"selectedIndexes\":[\"2\"]}");
+    doReturn(publishedPdf(sheet))
         .when(http)
-        .postPage(any(), any(), eq(StandardCharsets.UTF_8));
+        .postPage(
+            eq(MATCH_PAGE),
+            argThat(fields -> fields.contains(sheetTab)),
+            eq(StandardCharsets.UTF_8));
+    doReturn(publishedPdf(stats))
+        .when(http)
+        .postPage(
+            eq(MATCH_PAGE),
+            argThat(fields -> fields.contains(statsTab)),
+            eq(StandardCharsets.UTF_8));
 
     // When
-    var submission = resource.prepareDocument(target, label);
+    Supplier<LnvAcquisition.Detail> readSheet =
+        resource.prepareDocument(DOCUMENT_TARGET, DocumentTab.SCORESHEET);
+    Supplier<LnvAcquisition.Detail> readStats =
+        resource.prepareDocument(DOCUMENT_TARGET, DocumentTab.DATA_VOLLEY);
     verifyNoInteractions(http);
-    LnvAcquisition.Detail read = submission.get();
+    LnvAcquisition.Detail scoresheet = readSheet.get();
+    LnvAcquisition.Detail statistics = readStats.get();
 
     // Then
-    assertThat(read).isNull();
-    verify(http).postPage(any(), any(), eq(StandardCharsets.UTF_8));
+    assertThat(scoresheet.observation().scoresheetUrl()).isEqualTo(JsonNullable.of(sheet));
+    assertThat(scoresheet.observation().statisticsUrl()).isNull();
+    assertThat(statistics.observation().statisticsUrl()).isEqualTo(JsonNullable.of(stats));
+    assertThat(statistics.observation().scoresheetUrl()).isNull();
+  }
+
+  private ProviderResponse publishedPdf(URI pdf) {
+    return new ProviderResponse(
+        ("<iframe src='" + pdf + "'></iframe>").getBytes(StandardCharsets.UTF_8), MATCH_PAGE);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"SCORESHEET, DATA_VOLLEY", "DATA_VOLLEY, SCORESHEET"})
+  @DisplayName("An unavailable document leaves the other tab usable on the same form")
+  void preservesUnavailableDocument(DocumentTab missingTab, DocumentTab otherTab) {
+    // Given
+    ProviderHttpClient http = mock(ProviderHttpClient.class);
+    LnvObservationReader reader = documentReader(http);
+    LnvAcquisition.Resource resource = reader.fromPage(documentTabs(), MATCH_PAGE, Instant.EPOCH);
+    ProviderResponse missing =
+        new ProviderResponse(
+            """
+            <div id=Content_Main_ctl17_DIVNoDataAvailableScoresheet>
+              <span id=Content_Main_ctl17_LBL_DataNotAvailableScoresheet>Fichier non disponible</span>
+            </div>
+            """
+                .getBytes(StandardCharsets.UTF_8),
+            MATCH_PAGE);
+    URI pdf = URI.create("https://documents.example.invalid/available.pdf");
+    when(http.postPage(eq(MATCH_PAGE), any(), eq(StandardCharsets.UTF_8)))
+        .thenReturn(missing, publishedPdf(pdf));
+
+    // When
+    Supplier<LnvAcquisition.Detail> first = resource.prepareDocument(DOCUMENT_TARGET, missingTab);
+    Supplier<LnvAcquisition.Detail> second = resource.prepareDocument(DOCUMENT_TARGET, otherTab);
+    verifyNoInteractions(http);
+    LnvAcquisition.Detail unavailable = first.get();
+    SportingObservation.Facts available = second.get().observation();
+
+    // Then
+    assertThat(unavailable).isNull();
+    assertThat(available)
+        .extracting(
+            SportingObservation.Facts::scoresheetUrl, SportingObservation.Facts::statisticsUrl)
+        .containsExactlyInAnyOrder(null, JsonNullable.of(pdf));
+    verify(http, times(2)).postPage(eq(MATCH_PAGE), any(), eq(StandardCharsets.UTF_8));
     verifyNoMoreInteractions(http);
   }
 
-  @Test
+  @ParameterizedTest
+  @CsvSource({
+    "Alterna VOLSTAR, LAM",
+    "Ligue A Féminine, LAF",
+    "VOLSTAR Masculine 2, LBM",
+    "Alterna VOLSTAR / Saforelle VOLSTAR,",
+    "Alterna VOLSTAR / Saforelle Power 6,",
+    "Marmara SpikeLigue,",
+    "Saforelle Power 6,"
+  })
   @DisplayName("Calendar document qualification uses the admitted group's published title")
-  void usesQualifiedCalendarTitle() {
+  void usesQualifiedCalendarTitle(String title, String code) {
     // Given
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     LnvObservationReader reader = documentReader(http);
@@ -102,10 +171,11 @@ class LnvObservationReaderTest {
     String html =
         """
         <div id=Content_Main_903>
-          <span id=group_lbl_title>Alterna VOLSTAR</span><p>Aucun match</p>
+          <span id=group_lbl_title>%s</span><p>Aucun match</p>
         </div>
         <div id=Content_Main_904><span id=other_lbl_title>Saforelle VOLSTAR</span></div>
-        """;
+        """
+            .formatted(title);
     LnvAcquisition.Resource resource =
         reader.fromPage(
             LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page), page, Instant.EPOCH);
@@ -120,7 +190,7 @@ class LnvObservationReaderTest {
     LnvAcquisition.Calendar calendar = resource.calendar(target);
 
     // Then
-    assertThat(calendar.documentCompetition()).isEqualTo("LAM");
+    assertThat(calendar.documentCompetition()).isEqualTo(code);
     assertThat(calendar.observation().complete()).isTrue();
     assertThat(calendar.observation().matches()).isEmpty();
     verifyNoInteractions(http);
@@ -193,7 +263,7 @@ class LnvObservationReaderTest {
         reader.fromPage(LnvPage.parse(new byte[0], page), page, Instant.EPOCH);
 
     // When / Then
-    assertThatThrownBy(() -> resource.prepareDocument(target, "Scoresheet"))
+    assertThatThrownBy(() -> resource.prepareDocument(target, DocumentTab.SCORESHEET))
         .isInstanceOf(LnvAcquisitionException.class);
     verifyNoInteractions(http);
   }
@@ -265,7 +335,7 @@ class LnvObservationReaderTest {
             LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page), page, Instant.EPOCH);
 
     // When / Then
-    assertThatThrownBy(() -> resource.prepareDocument(target, "Scoresheet"))
+    assertThatThrownBy(() -> resource.prepareDocument(target, DocumentTab.SCORESHEET))
         .isInstanceOf(LnvAcquisitionException.class);
     verifyNoInteractions(http);
   }
@@ -278,23 +348,8 @@ class LnvObservationReaderTest {
     // Given
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     LnvObservationReader reader = documentReader(http);
-    URI page = URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
-    String html =
-        """
-        <form method=post><input type=hidden id=State name=State value='{}'>
-        <div id=Tabs><li class=rtsLI>Scoresheet</li></div></form><script>
-        $create(Telerik.Web.UI.RadTabStrip, {"_postBackReference":"__doPostBack('tabs','arguments')","clientStateFieldID":"State","tabData":[{}]}, null, null, $get("Tabs"));
-        </script>
-        """;
-    CollectionBackend.Target target =
-        CollectionBackend.Target.builder()
-            .seasonLabel("2026/2027")
-            .nativeMatchReference("990")
-            .competitionReference("901")
-            .build();
-    LnvAcquisition.Resource resource =
-        reader.fromPage(
-            LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page), page, Instant.EPOCH);
+    LnvAcquisition.Resource resource = reader.fromPage(documentTabs(), MATCH_PAGE, Instant.EPOCH);
+    CollectionBackend.Target target = DOCUMENT_TARGET.toBuilder().seasonLabel("2026/2027").build();
     doReturn(
             new ProviderResponse(
                 ("<title>Alterna VOLSTAR "
@@ -309,7 +364,8 @@ class LnvObservationReaderTest {
         .postPage(any(), any(), eq(StandardCharsets.UTF_8));
 
     // When / Then
-    var submission = resource.prepareDocument(target, "Scoresheet");
+    Supplier<LnvAcquisition.Detail> submission =
+        resource.prepareDocument(target, DocumentTab.SCORESHEET);
     assertThatThrownBy(submission::get).isInstanceOf(LnvAcquisitionException.class);
     verify(http).postPage(any(), any(), eq(StandardCharsets.UTF_8));
     verifyNoMoreInteractions(http);
@@ -390,33 +446,7 @@ class LnvObservationReaderTest {
     Instant firstTime = Instant.parse("2026-10-17T12:00:00Z");
     Clock clock = mock(Clock.class);
     when(clock.instant()).thenReturn(firstTime, firstTime.plusSeconds(60));
-    AcquisitionProperties properties =
-        new AcquisitionProperties(
-            List.of(),
-            List.of(),
-            List.of(),
-            Duration.ofSeconds(3),
-            1024,
-            1,
-            1,
-            10,
-            Duration.ofSeconds(1),
-            Duration.ofSeconds(1),
-            Duration.ZERO,
-            null,
-            null,
-            null,
-            List.of(
-                new AcquisitionProperties.DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
-                new AcquisitionProperties.DocumentTeamAssociation(2026, "901", "002", "AWAY XML")));
-    LnvObservationReader reader =
-        new LnvObservationReader(
-            http,
-            new LnvStandingsParser(),
-            new LnvDetailParser(),
-            new LnvDocumentReferences(),
-            properties,
-            clock);
+    LnvObservationReader reader = documentReader(http, ASSOCIATIONS, clock);
     CollectionBackend.Target first =
         CollectionBackend.Target.builder()
             .seasonLabel("2026/2027")
@@ -455,79 +485,123 @@ class LnvObservationReaderTest {
 
     // Then
     verify(http).page(indexUrl);
-    assertThat(firstRead.observation())
+    assertThat(firstRead.sheets().value())
         .containsOnly(
             Map.entry(
                 "990", new SportingObservation.InformationSheet("2026/2027", "AALNV", "00AA")),
             Map.entry(
                 "991", new SportingObservation.InformationSheet("2026/2027", "AALNV", "00AB")));
-    assertThat(secondRead.observation()).isEqualTo(firstRead.observation());
+    assertThat(secondRead.sheets().value()).isEqualTo(firstRead.sheets().value());
     assertThat(secondRead.observedAt()).isEqualTo(firstTime);
     assertThat(secondRead.readOrdinal()).isEqualTo(7);
   }
 
-  @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  @DisplayName("Every pool retains the original XML acquisition failure without another request")
-  void retainsFailedIndexForPassage(boolean saturated) {
+  @ParameterizedTest(name = "Team associations available - {0}, match resolved - {1}")
+  @CsvSource({"true, true, 1", "false, true, 0", "true, false, 0"})
+  @DisplayName("Two groups need one index attempt only for mapped, resolved matches")
+  void attributesSharedIndexAttempt(boolean mapped, boolean resolved, int indexReads)
+      throws IOException {
     // Given
-    URI indexUrl = URI.create("https://www.lnv.fr/xml/calendrier-LAM.xml");
+    URI phase =
+        URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=902");
+    URI index = URI.create("https://www.lnv.fr/xml/calendrier-LAM.xml");
+    String first = calendarHtml();
+    String second = first.replace("903", "904").replace("990", "991");
     ProviderHttpClient http = mock(ProviderHttpClient.class);
-    IOException transportFailure =
-        saturated
-            ? new org.apache.hc.core5.http.ConnectionRequestTimeoutException(
-                "Synthetic provider capacity wait")
-            : new IOException("Synthetic transport failure");
-    doThrow(new java.io.UncheckedIOException(transportFailure)).when(http).page(indexUrl);
-    LnvObservationReader reader =
-        documentReader(
-            http,
-            List.of(
-                new AcquisitionProperties.DocumentTeamAssociation(2026, "901", "001", "HOME XML")));
-    CollectionBackend.Target first =
-        CollectionBackend.Target.builder()
-            .seasonLabel("2026/2027")
-            .competitionReference("901")
-            .poolReference("902")
-            .build();
-    CollectionBackend.Target second = first.toBuilder().poolReference("904").build();
-    LnvAcquisition.Calendar calendar =
-        new LnvAcquisition.Calendar(
-            new SportingObservation.Calendar(true, List.of(), List.of(), List.of()),
-            Instant.EPOCH,
-            "LAM");
-    AtomicInteger ordinals = new AtomicInteger();
-    LnvAcquisition.DocumentIndexes indexes = reader.documentIndexes(ordinals::incrementAndGet);
+    when(http.page(phase))
+        .thenReturn(new ProviderResponse((first + second).getBytes(StandardCharsets.UTF_8), phase));
+    if (indexReads > 0) {
+      when(http.page(index))
+          .thenThrow(new UncheckedIOException(new IOException("Synthetic failure")));
+    }
+    Clock clock = mock(Clock.class);
+    Instant indexTime = Instant.EPOCH.plusSeconds(15);
+    when(clock.instant()).thenReturn(Instant.EPOCH, indexTime, indexTime.plusSeconds(60));
+    LnvObservationReader reader = documentReader(http, mapped ? ASSOCIATIONS : List.of(), clock);
+    PassageObservations observations = mock(PassageObservations.class);
+    AtomicInteger reads = new AtomicInteger();
+    LnvPassage passage =
+        new LnvPassage(reader, observations, () -> {}, reads::incrementAndGet, clock);
+    for (int i = 0; i < 2; i++) {
+      CollectionBackend.Target target =
+          CollectionBackend.Target.builder()
+              .kind(CollectionTargetKindEnum.CALENDAR)
+              .url(phase)
+              .seasonLabel("2026/2027")
+              .competitionReference("901")
+              .poolReference("902")
+              .groupReference(Integer.toString(903 + i))
+              .poolId(new UUID(0, 903 + i))
+              .build();
+      passage.add(target);
+      SportingObservation.Outcome match =
+          new SportingObservation.Outcome(
+              Integer.toString(990 + i),
+              resolved ? ObservationOutcomeEnum.UNCHANGED : ObservationOutcomeEnum.REJECTED,
+              resolved ? new UUID(0, 990 + i) : null,
+              null,
+              null,
+              null);
+      when(observations.submitCalendar(eq(target), eq(1L), any(), eq(Instant.EPOCH)))
+          .thenReturn(
+              new SportingObservation.CalendarOutcome(
+                  List.of(match), 0, resolved ? 1 : 0, 0, resolved ? 0 : 1, resolved));
+    }
 
     // When
-    Throwable firstFailure = catchThrowable(() -> indexes.informationSheets(first, calendar));
-    Throwable secondFailure = catchThrowable(() -> indexes.informationSheets(second, calendar));
+    passage.collect(true, target -> true);
+    passage.flushEvidence();
 
     // Then
-    assertThat(firstFailure).isNotNull();
-    assertThat(secondFailure).isNotNull();
-    assertThat(NestedExceptionUtils.getMostSpecificCause(firstFailure)).isSameAs(transportFailure);
-    assertThat(NestedExceptionUtils.getMostSpecificCause(secondFailure)).isSameAs(transportFailure);
-    assertThat(ordinals).hasValue(1);
-    verify(http).page(indexUrl);
+    verify(http).page(phase);
+    verify(http, times(indexReads)).page(index);
     verifyNoMoreInteractions(http);
+    assertThat(reads).hasValue(1 + indexReads);
+    ArgumentCaptor<CollectionBackend.Result> evidence =
+        ArgumentCaptor.forClass(CollectionBackend.Result.class);
+    verify(observations, times(indexReads > 0 ? 2 : 0)).record(evidence.capture());
+    if (indexReads > 0) {
+      assertThat(evidence.getAllValues())
+          .extracting(
+              CollectionBackend.Result::scopeId,
+              CollectionBackend.Result::readOrdinal,
+              CollectionBackend.Result::observedAt,
+              CollectionBackend.Result::phase,
+              CollectionBackend.Result::outcome)
+          .containsExactly(
+              tuple(
+                  new UUID(0, 990),
+                  2L,
+                  indexTime,
+                  CollectionPhaseEnum.ACQUISITION,
+                  CollectionOutcomeEnum.FAILED),
+              tuple(
+                  new UUID(0, 991),
+                  2L,
+                  indexTime,
+                  CollectionPhaseEnum.ACQUISITION,
+                  CollectionOutcomeEnum.FAILED));
+    }
   }
 
-  @Test
+  @ParameterizedTest(name = "The original failure was a capacity timeout - {0}")
+  @ValueSource(booleans = {true, false})
   @DisplayName("A later passage can read an index whose previous acquisition failed")
-  void readsFailedIndexInNewPassage() {
+  void readsFailedIndexInNewPassage(boolean saturated) {
     // Given
     URI indexUrl = URI.create("https://www.lnv.fr/xml/calendrier-LAM.xml");
     ProviderHttpClient http = mock(ProviderHttpClient.class);
+    IOException cause =
+        saturated
+            ? new org.apache.hc.core5.http.ConnectionRequestTimeoutException(
+                "Synthetic capacity wait")
+            : new IOException("Synthetic transport failure");
     when(http.page(indexUrl))
-        .thenThrow(new java.io.UncheckedIOException(new IOException("Synthetic transport failure")))
+        .thenThrow(new UncheckedIOException(cause))
         .thenReturn(
             new ProviderResponse("<Calendrier/>".getBytes(StandardCharsets.UTF_8), indexUrl));
     LnvObservationReader reader =
-        documentReader(
-            http,
-            List.of(
-                new AcquisitionProperties.DocumentTeamAssociation(2026, "901", "001", "HOME XML")));
+        documentReader(http, ASSOCIATIONS, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     CollectionBackend.Target target =
         CollectionBackend.Target.builder()
             .seasonLabel("2026/2027")
@@ -542,13 +616,17 @@ class LnvObservationReaderTest {
     LnvAcquisition.DocumentIndexes firstPassage = reader.documentIndexes(() -> 1);
 
     // When
-    Throwable firstFailure = catchThrowable(() -> firstPassage.informationSheets(target, calendar));
+    Throwable firstFailure =
+        catchThrowable(() -> firstPassage.informationSheets(target, calendar).sheets().value());
+    Throwable reusedFailure =
+        catchThrowable(() -> firstPassage.informationSheets(target, calendar).sheets().value());
     LnvAcquisition.DocumentRead laterRead =
         reader.documentIndexes(() -> 2).informationSheets(target, calendar);
 
     // Then
-    assertThat(firstFailure).hasRootCauseInstanceOf(IOException.class);
-    assertThat(laterRead.observation()).isEmpty();
+    assertThat(firstFailure).hasRootCause(cause);
+    assertThat(reusedFailure).hasRootCause(cause);
+    assertThat(laterRead.sheets().value()).isEmpty();
     assertThat(laterRead.observedAt()).isEqualTo(Instant.EPOCH);
     assertThat(laterRead.readOrdinal()).isEqualTo(2);
     verify(http, times(2)).page(indexUrl);
@@ -562,19 +640,21 @@ class LnvObservationReaderTest {
    * @return reader with a deterministic source completion clock
    */
   private LnvObservationReader documentReader(ProviderHttpClient http) {
-    return documentReader(http, List.of());
+    return documentReader(http, List.of(), Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
   }
 
   /**
-   * Composes real parsers with the scenario's verified document associations and fixed read clock.
+   * Composes real parsers with the scenario's verified document associations and read clock.
    *
    * @param http controlled provider boundary
    * @param associations exact season/championship/team associations allowed by the scenario
+   * @param clock source completion times
    * @return reader with no provider I/O during construction
    */
   private LnvObservationReader documentReader(
-      ProviderHttpClient http, List<AcquisitionProperties.DocumentTeamAssociation> associations) {
-    Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+      ProviderHttpClient http,
+      List<AcquisitionProperties.DocumentTeamAssociation> associations,
+      Clock clock) {
     AcquisitionProperties properties =
         new AcquisitionProperties(
             List.of(),

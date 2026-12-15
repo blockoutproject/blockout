@@ -2,7 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigation, usePreventRemove, useRouter } from "expo-router";
 import { useState } from "react";
 import { MappingStatusEnum } from "../../../../.generated/schemas/index.zod";
-import { AccessFeedback } from "@/features/access/components/access-feedback";
+import { AccessFeedback } from "@/features/access/admission";
 import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
 import { ListContinuation } from "@/shared/components/list-continuation";
 import { ListLoading } from "@/shared/components/list-loading";

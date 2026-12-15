@@ -22,7 +22,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
-import lombok.extern.slf4j.Slf4j;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
@@ -38,10 +37,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Opt-in measurements of committed F02 work on isolated, migrated PostgreSQL. */
 @Import({PostgresTestConfiguration.class, SportingIdentityFixture.class})
-@SpringBootTest(properties = "logging.structured.format.console=")
+@SpringBootTest
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EnabledIfSystemProperty(named = "blockout.profile-calendar", matches = "true")
-@Slf4j
+@DisplayName("Calendar observation profile")
 class CalendarObservationProfileIntegrationTest {
   private static final Instant OBSERVED = Instant.parse("2026-10-19T12:00:00Z");
   private static final int MATCH_COUNT = 40;
@@ -58,17 +57,23 @@ class CalendarObservationProfileIntegrationTest {
   @RepeatedTest(6)
   @DisplayName("Profiles an unchanged calendar and a calendar with one new final score")
   void profilesNewOrdinals() throws Exception {
+    // Given
     SportingIngestionFixture.reset(database);
     Scope scope = SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes);
     List<CalendarObservation.Match> matches =
         IntStream.rangeClosed(1, MATCH_COUNT)
             .mapToObj(index -> candidate("M" + index, "Home", LocalDate.of(2026, 10, 1)))
             .toList();
+    List<CalendarObservation.Match> withScore = new ArrayList<>(matches);
+    withScore.set(0, withScore(matches.getFirst()));
     assertThat(calendars.accept(scope.pool(), calendar(scope, 1, matches)).acceptedCount())
         .isEqualTo(MATCH_COUNT);
 
+    // When
     ObservationOutcome.Calendar unchanged =
         measure("unchanged", scope, calendar(scope, 2, matches));
+
+    // Then
     assertThat(unchanged.unchangedCount()).isEqualTo(MATCH_COUNT);
     assertThat(unchanged.absenceReconciled()).isTrue();
     assertThat(
@@ -82,10 +87,11 @@ class CalendarObservationProfileIntegrationTest {
                 OBSERVED.plusSeconds(2).atOffset(ZoneOffset.UTC)))
         .isEqualTo(MATCH_COUNT);
 
-    List<CalendarObservation.Match> withScore = new ArrayList<>(matches);
-    withScore.set(0, withScore(matches.getFirst()));
+    // When
     ObservationOutcome.Calendar scored =
         measure("one new score", scope, calendar(scope, 3, withScore));
+
+    // Then
     assertThat(scored.acceptedCount()).isOne();
     assertThat(scored.unchangedCount()).isEqualTo(MATCH_COUNT - 1);
     assertThat(scored.outcomes().getFirst().finalResultChanged()).isTrue();
@@ -103,8 +109,9 @@ class CalendarObservationProfileIntegrationTest {
       long start = System.nanoTime();
       ObservationOutcome.Calendar outcome = calendars.accept(scope.pool(), observation);
       Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
-      log.info(
-          "Calendar profile [{}] transactions={} preparedStatements={} elapsedMs={}",
+      // Print the opt-in benchmark results in Failsafe without relaxing application log filters.
+      System.out.printf(
+          "Calendar profile [%s] transactions=%d preparedStatements=%d elapsedMs=%d%n",
           scenario,
           statistics.getTransactionCount() - transactions,
           statistics.getPrepareStatementCount() - statements,

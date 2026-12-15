@@ -1,9 +1,9 @@
 package com.blockout.backend.notifications.application;
 
+import com.blockout.backend.contributions.application.ReadPublicContribution.ActiveMatches;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,9 +30,9 @@ public class ProcessDueLinkAnnouncements {
   public void run() {
     Instant cutoff = clock.instant();
     UUID after = null;
-    while (true) {
-      List<UUID> candidates = store.liveLinkCandidates(after, PAGE_SIZE, cutoff);
-      for (UUID id : candidates) {
+    do {
+      ActiveMatches candidates = store.liveLinkCandidates(after, PAGE_SIZE, cutoff);
+      for (UUID id : candidates.matchIds()) {
         try {
           transaction.process(id);
         } catch (RuntimeException failure) {
@@ -43,11 +43,8 @@ public class ProcessDueLinkAnnouncements {
               .log("Link announcement candidate failed");
         }
       }
-      if (candidates.size() < PAGE_SIZE) {
-        return;
-      }
-      after = candidates.getLast();
-    }
+      after = candidates.nextAfter();
+    } while (after != null);
   }
 
   /** Required independent transaction owner, separate from the nontransactional scheduled loop. */

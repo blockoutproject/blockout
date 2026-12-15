@@ -11,6 +11,7 @@ import { AppState, Text, type AppStateStatus } from "react-native";
 import { CredentialsManagerErrorCodes } from "react-native-auth0";
 import {
   changeAccountProfile,
+  getGetAccountPhotoQueryKey,
   getGetMyAccountQueryKey,
 } from "../../../../.generated/mobile";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
@@ -270,6 +271,199 @@ it("withdraws a known account after native nonrenewable credentials without trea
   expect(hook.result.current.refusal).toBeUndefined();
   expect(mockFetch).toHaveBeenCalledTimes(1);
   expect(mockAuth0.webAuth).not.toHaveBeenCalled();
+});
+
+it.each([
+  { code: CredentialsManagerErrorCodes.NO_REFRESH_TOKEN, withdrawn: true },
+  { code: CredentialsManagerErrorCodes.NO_NETWORK, withdrawn: false },
+])(
+  "withdraws the profile and stops its pending read only on nonrenewable credentials ($code)",
+  async ({ code, withdrawn }) => {
+    // Given
+    const profile = accountResponse({ hasPhoto: true });
+    mockFetch.mockResolvedValueOnce(Response.json(profile));
+    const hook = await renderHook(
+      () => ({ ...useIdentity(), client: useQueryClient() }),
+      { wrapper: SessionProviders },
+    );
+    await waitFor(() => expect(hook.result.current.usable).toBe(true));
+    const photoKey = getGetAccountPhotoQueryKey(profile.accountId);
+    const photo = "data:image/png;base64,photo";
+    hook.result.current.client.setQueryData(photoKey, photo);
+    const response = Promise.withResolvers<Response>();
+    mockFetch.mockReturnValueOnce(response.promise);
+    let pending: Promise<unknown> | undefined;
+    await act(async () => {
+      pending = hook.result.current.account.refetch();
+    });
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+    mockAuth0.getCredentials.mockRejectedValueOnce({
+      code,
+      message: "Credentials unavailable",
+    });
+    const latest = { ...profile, username: "Updated" };
+
+    try {
+      // When
+      await act(async () => {
+        await expect(
+          hook.result.current.session.getCredentials(),
+        ).rejects.toMatchObject({ code });
+      });
+
+      // Then
+      await waitFor(() =>
+        expect(hook.result.current.session.accountId).toBe(
+          withdrawn ? null : profile.accountId,
+        ),
+      );
+      expect(hook.result.current.session.status).toBe(
+        withdrawn ? "reauthentication-required" : "authenticated",
+      );
+      expect(hook.result.current.client.getQueryData(photoKey)).toBe(
+        withdrawn ? null : photo,
+      );
+      expect(mockFetch.mock.calls[1]?.[1]?.signal?.aborted).toBe(withdrawn);
+    } finally {
+      // When
+      await act(async () => {
+        response.resolve(Response.json(latest));
+        await pending;
+      });
+    }
+
+    // Then
+    await waitFor(() =>
+      expect(hook.result.current.account.data).toEqual(
+        withdrawn ? null : latest,
+      ),
+    );
+    expect(hook.result.current.usable).toBe(!withdrawn);
+    expect(hook.result.current.refusal).toBeUndefined();
+    expect(mockAuth0.webAuth).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["offline", "success"])(
+  "keeps the reconnection requirement after a concurrent credential request returns %s",
+  async (outcome) => {
+    // Given
+    const hook = await renderHook(useIdentity, { wrapper: SessionProviders });
+    await waitFor(() => expect(hook.result.current.usable).toBe(true));
+    const earlier = Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+    const revoked = CredentialsManagerErrorCodes.NO_REFRESH_TOKEN;
+    const offline = CredentialsManagerErrorCodes.NO_NETWORK;
+    mockAuth0.getCredentials
+      .mockReturnValueOnce(earlier.promise)
+      .mockRejectedValueOnce({ code: revoked, message: "Expired" });
+    const pending = hook.result.current.session.getCredentials();
+    await act(async () => {
+      await expect(
+        hook.result.current.session.getCredentials(),
+      ).rejects.toMatchObject({ code: revoked });
+    });
+
+    // When
+    await act(async () => {
+      if (outcome === "offline") {
+        earlier.reject({ code: offline, message: "Offline" });
+        await expect(pending).rejects.toMatchObject({ code: offline });
+      } else {
+        earlier.resolve(credentialsFor("auth0|a"));
+        await pending;
+      }
+    });
+
+    // Then
+    expect(hook.result.current.session.status).toBe(
+      "reauthentication-required",
+    );
+    expect(hook.result.current.session.accountId).toBeNull();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("keeps the previous account unavailable until a fresh read after reconnecting the same principal", async () => {
+  // Given
+  const hook = await renderHook(useIdentity, { wrapper: SessionProviders });
+  await waitFor(() => expect(hook.result.current.usable).toBe(true));
+  const code = CredentialsManagerErrorCodes.NO_REFRESH_TOKEN;
+  const staleSuccess =
+    Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+  const staleFailure =
+    Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+  mockAuth0.getCredentials
+    .mockReturnValueOnce(staleSuccess.promise)
+    .mockReturnValueOnce(staleFailure.promise)
+    .mockRejectedValueOnce({ code, message: "Expired" });
+  const success = hook.result.current.session.getCredentials();
+  const failure = hook.result.current.session.getCredentials();
+  await act(async () => {
+    await expect(
+      hook.result.current.session.getCredentials(),
+    ).rejects.toMatchObject({ code });
+  });
+  expect(hook.result.current.session.status).toBe("reauthentication-required");
+  mockAuth0.webAuth.mockResolvedValue(credentialsFor("auth0|a"));
+  const read = Promise.withResolvers<Response>();
+  mockFetch.mockImplementation(async (_url, request) =>
+    request?.method === "POST"
+      ? new Response(null, { status: 503 })
+      : read.promise,
+  );
+  try {
+    // When
+    await act(async () => {
+      const { connection, signIn } = hook.result.current.session;
+      await expect(
+        connection.mutateAsync({
+          audience: "https://api.example.invalid",
+          signIn,
+        }),
+      ).rejects.toMatchObject({ status: 503 });
+    });
+
+    // Then
+    await waitFor(() =>
+      expect(hook.result.current.session.status).toBe("authenticated"),
+    );
+    expect(hook.result.current.session.subject).toBe("auth0|a");
+    expect(hook.result.current.usable).toBe(false);
+    expect(hook.result.current.session.accountId).toBeNull();
+    await waitFor(() =>
+      expect(hook.result.current.account.isFetching).toBe(true),
+    );
+
+    // When
+    const refreshed = accountResponse({
+      accountId: "00000000-0000-4000-8000-000000000002",
+      username: "Refreshed",
+    });
+    await act(() => read.resolve(Response.json(refreshed)));
+
+    // Then
+    await waitFor(() => expect(hook.result.current.usable).toBe(true));
+    expect(hook.result.current.account.data).toEqual(refreshed);
+
+    // When: both outcomes from before the login arrive under the same subject.
+    await act(async () => {
+      staleSuccess.resolve(credentialsFor("auth0|a"));
+      staleFailure.reject({ code, message: "Expired" });
+      await expect(success).rejects.toMatchObject({ kind: "cancelled" });
+      await expect(failure).rejects.toMatchObject({ kind: "cancelled" });
+    });
+
+    // Then
+    expect(hook.result.current.session.status).toBe("authenticated");
+    expect(hook.result.current.account.data).toEqual(refreshed);
+    expect(mockFetch.mock.calls.map(([, request]) => request?.method)).toEqual([
+      "GET",
+      "POST",
+      "GET",
+    ]);
+  } finally {
+    await act(() => read.resolve(Response.json(account)));
+  }
 });
 
 it("keeps accepted account data when a cancelled read later returns another UUID", async () => {
