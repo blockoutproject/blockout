@@ -27,14 +27,15 @@ public class PublishAnnouncement {
   public EditableAnnouncementResponse publish(UUID actor, Submission input, UUID expectedActiveId) {
     drafts.requireOperator(actor);
     Message message = input.confirmedMessage();
+    // Reject invalid dates before PUT. Only the locked evaluation can establish the actual start.
+    input.starting(acceptanceTime());
     return drafts.edit(
         actor,
         input.images(),
         (draft, batch) -> {
           List<OrderedImageEntity> ordered = batch.replaceDraft(draft);
           Instant now = acceptanceTime();
-          PublicationPeriod period =
-              PublicationPeriod.starting(input.startDate(), input.endDate(), now);
+          PublicationPeriod period = input.starting(now);
           reserve(period, now, expectedActiveId, null);
 
           AnnouncementEntity publication =

@@ -6,6 +6,7 @@ import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.announcements.application.AnnouncementImages.Batch;
 import com.blockout.backend.announcements.application.AnnouncementImages.Selection;
 import com.blockout.backend.announcements.domain.Message;
+import com.blockout.backend.announcements.domain.PublicationPeriod;
 import com.blockout.backend.announcements.infrastructure.OrderedImageEntity;
 import com.blockout.backend.announcements.infrastructure.OrderedImageRepository;
 import com.blockout.backend.announcements.infrastructure.SharedDraftEntity;
@@ -14,6 +15,7 @@ import com.blockout.backend.generated.mobile.model.AnnouncementDraftResponse;
 import com.blockout.backend.generated.mobile.model.SharedDraftResponse;
 import com.blockout.backend.shared.image.ImageObjects;
 import com.blockout.backend.shared.image.ImageObjects.Change;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -44,6 +46,10 @@ public class ManageDraft {
       Message message, List<Selection> images, LocalDate startDate, LocalDate endDate) {
     Message confirmedMessage() {
       return message.confirmed(images.stream().map(Selection::title).toList());
+    }
+
+    PublicationPeriod starting(Instant now) {
+      return PublicationPeriod.starting(startDate, endDate, now);
     }
   }
 

@@ -31,8 +31,10 @@ public class ManageAnnouncement {
       Submission input,
       UUID expectedActiveId) {
     drafts.requireOperator(actor);
-    requireTarget(id, expectedStage, publications.acceptanceTime());
+    Instant beforeUpload = publications.acceptanceTime();
+    AnnouncementEntity original = requireTarget(id, expectedStage, beforeUpload);
     Message message = input.confirmedMessage();
+    correctionPeriod(input, original, beforeUpload, expectedActiveId);
     return drafts.edit(
         actor,
         input.images(),
@@ -40,19 +42,22 @@ public class ManageAnnouncement {
           Instant now = publications.acceptanceTime();
           AnnouncementEntity target = requireTarget(id, expectedStage, now);
           List<OrderedImageEntity> ordered = batch.replacePublication(target);
-          PublicationPeriod period;
-          if (expectedStage == AnnouncementStageEnum.ACTIVE) {
-            if (input.startDate() != null || expectedActiveId != null) {
-              throw new InvalidAnnouncement();
-            }
-            period = PublicationPeriod.correcting(target.getStartsAt(), input.endDate(), now);
-          } else {
-            period = PublicationPeriod.starting(input.startDate(), input.endDate(), now);
-          }
+          PublicationPeriod period = correctionPeriod(input, target, now, expectedActiveId);
           publications.reserve(period, now, expectedActiveId, id);
           target.replace(message, period);
           return mapper.editable(target, ordered, now);
         });
+  }
+
+  private static PublicationPeriod correctionPeriod(
+      Submission input, AnnouncementEntity target, Instant now, UUID expectedActiveId) {
+    if (target.isScheduledAt(now)) {
+      return input.starting(now);
+    }
+    if (input.startDate() != null || expectedActiveId != null) {
+      throw new InvalidAnnouncement();
+    }
+    return PublicationPeriod.correcting(target.getStartsAt(), input.endDate(), now);
   }
 
   public void remove(UUID actor, UUID id, AnnouncementStageEnum expectedStage) {

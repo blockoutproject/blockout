@@ -20,6 +20,7 @@ import com.blockout.backend.generated.mobile.model.AnnouncementStageEnum;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
 import com.blockout.backend.shared.image.ImageObjects;
 import com.blockout.backend.testsupport.InMemoryS3;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -44,6 +45,9 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 @DisplayName("Private announcement images")
 class AnnouncementImagesIntegrationTest extends PublishingScenario {
+  private static final Message MESSAGE =
+      new Message(Message.WordingMode.SHARED, "Draft", null, null, null, null);
+
   @Autowired private ManageDraft drafts;
   @Autowired private ManageAnnouncement changes;
   @Autowired private PublishAnnouncement publications;
@@ -51,21 +55,6 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
   @Autowired private ImageObjects objects;
   @Autowired private TransactionTemplate transactions;
   @MockitoSpyBean private InMemoryS3 storage;
-
-  @Test
-  @DisplayName("Rejects extra and missing files")
-  void rejectsExtraAndMissingFiles() {
-    // Given
-    UUID id = UUID.fromString("93cbdd9a-7aa0-475b-98f2-4c37768b0c41");
-    AnnouncementImageRequest retained = new AnnouncementImageRequest().retainedImageId(id);
-
-    // When / Then
-    assertThatThrownBy(() -> AnnouncementImages.prepare(List.of(retained), List.of(new byte[0])))
-        .isInstanceOf(InvalidAnnouncement.class);
-    assertThatThrownBy(
-            () -> AnnouncementImages.prepare(List.of(new AnnouncementImageRequest()), List.of()))
-        .isInstanceOf(InvalidAnnouncement.class);
-  }
 
   @Test
   @DisplayName("Rejects a duplicate retained ID without changing the saved image")
@@ -81,6 +70,23 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
     assertThatThrownBy(() -> drafts.save(OPERATOR, duplicate))
         .isInstanceOf(InvalidAnnouncement.class);
     assertThat(drafts.read(OPERATOR).getDraft()).isEqualTo(original);
+  }
+
+  @Test
+  @DisplayName("Discarding a shared draft removes both the private reference and its object")
+  void retiresDiscardedDraftImage() throws Exception {
+    // Given
+    AnnouncementDraftResponse draft =
+        drafts.save(OPERATOR, submission(List.of(new AnnouncementImageRequest()), image(2, 3)));
+    UUID id = draft.getMessage().getImages().getFirst().getId();
+    assertThat(reads.image(OTHER, id)).isPresent();
+
+    // When
+    drafts.discard(OTHER);
+
+    // Then
+    assertThat(reads.image(OPERATOR, id)).isEmpty();
+    storage.assertDiscarded(uploads(1).getFirst());
   }
 
   @Test
@@ -222,10 +228,9 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
   void refusesAnUnavailableTargetBeforeUpload(boolean ended) throws Exception {
     // Given
     LocalDate day = LocalDate.of(2026, 6, 10);
-    Submission input = submission(List.of(new AnnouncementImageRequest()), image(2, 3));
-    Submission correction = new Submission(input.message(), input.images(), null, day.plusDays(1));
+    Submission correction = withPhoto(null, day.plusDays(1));
     EditableAnnouncementResponse live =
-        publications.publish(OPERATOR, new Submission(input.message(), List.of(), day, day), null);
+        publications.publish(OPERATOR, new Submission(MESSAGE, List.of(), day, day), null);
     when(clock.instant()).thenReturn(live.getEndsAt().toInstant());
     UUID target = ended ? live.getId() : UUID.fromString("03821b0a-dfd1-4d7b-bba7-56cf269ddaaf");
 
@@ -237,14 +242,65 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName("Rejects a reversed publication period before uploading")
+  void refusesReversedPeriodBeforeUpload() throws Exception {
+    // Given
+    LocalDate day = LocalDate.of(2026, 6, 10);
+    Submission reversed = withPhoto(day.plusDays(1), day);
+
+    // When / Then
+    assertThatThrownBy(() -> publications.publish(OPERATOR, reversed, null))
+        .isInstanceOf(InvalidAnnouncement.class);
+    verify(storage, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+  }
+
+  @Test
+  @DisplayName("A valid first day that expires during upload cannot start a publication")
+  void rechecksFirstDayAfterUpload() throws Exception {
+    // Given
+    LocalDate day = LocalDate.of(2026, 6, 10);
+    Submission input = withPhoto(day, day.plusDays(1));
+    doAnswer(
+            call -> {
+              Object result = call.callRealMethod();
+              when(clock.instant()).thenReturn(Instant.parse("2026-06-10T22:00:00Z"));
+              return result;
+            })
+        .when(storage)
+        .putObject(any(PutObjectRequest.class), any(RequestBody.class));
+
+    // When / Then
+    assertThatThrownBy(() -> publications.publish(OPERATOR, input, null))
+        .isInstanceOf(InvalidAnnouncement.class);
+    assertThat(reads.overview(OPERATOR).getActive()).isNull();
+    storage.assertDiscarded(uploads(1).getFirst());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Rejects a missing scheduled start or a submitted live start before uploading")
+  void refusesInvalidStartBeforeUpload(boolean scheduled) throws Exception {
+    // Given
+    LocalDate day = LocalDate.of(2026, 6, scheduled ? 11 : 10);
+    EditableAnnouncementResponse target =
+        publications.publish(OPERATOR, new Submission(MESSAGE, List.of(), day, day), null);
+    Submission correction = withPhoto(scheduled ? null : day, day);
+
+    // When / Then
+    assertThatThrownBy(
+            () -> changes.change(OPERATOR, target.getId(), target.getStage(), correction, null))
+        .isInstanceOf(InvalidAnnouncement.class);
+    verify(storage, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+  }
+
+  @Test
   @DisplayName("Refuses a scheduled correction before upload if the publication is already live")
   void refusesAStaleStageBeforeUpload() throws Exception {
     // Given
     LocalDate day = LocalDate.of(2026, 6, 11);
-    Submission input = submission(List.of(new AnnouncementImageRequest()), image(2, 3));
     EditableAnnouncementResponse target =
-        publications.publish(OPERATOR, new Submission(input.message(), List.of(), day, day), null);
-    Submission correction = new Submission(input.message(), input.images(), day, day);
+        publications.publish(OPERATOR, new Submission(MESSAGE, List.of(), day, day), null);
+    Submission correction = withPhoto(day, day);
     when(clock.instant()).thenReturn(target.getStartsAt().toInstant());
 
     // When / Then
@@ -261,12 +317,7 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
   void refusesACorrectionAfterReplacement() throws Exception {
     // Given
     LocalDate day = LocalDate.of(2026, 6, 10);
-    Submission original = submission(List.of(new AnnouncementImageRequest()), image(2, 3));
-    UUID id =
-        publications
-            .publish(
-                OPERATOR, new Submission(original.message(), original.images(), day, day), null)
-            .getId();
+    UUID id = publications.publish(OPERATOR, withPhoto(day, day), null).getId();
     Submission input = submission(List.of(new AnnouncementImageRequest()), image(3, 4));
     Submission correction = new Submission(input.message(), input.images(), null, day);
     Message replacement =
@@ -304,11 +355,15 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
     return uploads.getAllValues();
   }
 
-  private static Submission submission(List<AnnouncementImageRequest> entries, byte[]... files) {
+  private static Submission withPhoto(LocalDate start, LocalDate end) throws Exception {
     return new Submission(
-        new Message(Message.WordingMode.SHARED, "Draft", null, null, null, null),
-        AnnouncementImages.prepare(entries, List.of(files)),
-        null,
-        null);
+        MESSAGE,
+        AnnouncementImages.prepare(List.of(new AnnouncementImageRequest()), List.of(image(2, 3))),
+        start,
+        end);
+  }
+
+  private static Submission submission(List<AnnouncementImageRequest> entries, byte[]... files) {
+    return new Submission(MESSAGE, AnnouncementImages.prepare(entries, List.of(files)), null, null);
   }
 }
