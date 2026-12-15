@@ -32,13 +32,9 @@ public final class AccountCleanupLogFormatter
           members
               .from(ILoggingEvent::getKeyValuePairs)
               .whenNotNull()
-              .usingPairs(
-                  (pairs, write) -> {
-                    for (KeyValuePair pair : pairs) {
-                      write.accept(pair.key, pair.value);
-                    }
-                  });
-          members.applyingPathFilter(path -> !FIELDS.contains(path.toUnescapedString()));
+              .usingExtractedPairs(
+                  Iterable::forEach, (KeyValuePair pair) -> pair.key, pair -> pair.value);
+          members.applyingPathFilter(path -> !FIELDS.contains(path.toString()));
         },
         null);
   }

@@ -16,20 +16,23 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.JsonNode;
@@ -42,34 +45,90 @@ import tools.jackson.databind.json.JsonMapper;
 @DisplayName("Backend telemetry privacy")
 class LoggingIntegrationTest {
   private static final Logger LOG = LoggerFactory.getLogger(LoggingIntegrationTest.class);
-  private final String previousLogFile = System.getProperty("LOG_FILE");
-  private ConfigurableApplicationContext context;
+  @AutoClose private ConfigurableApplicationContext context;
   private Path logFile;
   private Path cleanupFile;
 
   @BeforeEach
-  void startLogging(@TempDir Path directory) {
+  void prepareFiles(@TempDir Path directory) {
     logFile = directory.resolve("application.log");
-    Path restricted = directory.resolve("private");
-    cleanupFile = restricted.resolve("account-cleanup.log");
-    context =
-        SpringApplication.run(
-            LoggingConfiguration.class,
-            "--spring.main.banner-mode=off",
-            "--spring.main.log-startup-info=false",
-            "--spring.main.web-application-type=none",
-            "--blockout.logging.cleanup-directory=" + restricted,
-            "--logging.file.name=" + logFile);
+    cleanupFile = directory.resolve("private/account-cleanup.log");
   }
 
-  @AfterEach
-  void closeContext() {
-    context.close();
-    // Boot publishes LOG_FILE to the JVM and leaves it set when the context closes.
-    if (previousLogFile == null) {
-      System.clearProperty("LOG_FILE");
+  private void startLogging() {
+    startLogging("true", "--logging.file.name=" + logFile);
+  }
+
+  private void startLogging(String console, String fileOption) {
+    // A cached Spring context can leave Boot logging initialized in this test JVM.
+    LoggingSystem.get(getClass().getClassLoader()).cleanUp();
+    context =
+        TestPropertyValues.of(
+                "LOG_FILE=" + logFile.resolveSibling("stale.log"),
+                "LOG_PATH=",
+                "CONSOLE_LOG_THRESHOLD=")
+            .applyToSystemProperties(
+                () ->
+                    SpringApplication.run(
+                        LoggingConfiguration.class,
+                        "--spring.main.banner-mode=off",
+                        "--spring.main.log-startup-info=false",
+                        "--spring.main.web-application-type=none",
+                        "--blockout.logging.cleanup-directory=" + cleanupFile.getParent(),
+                        "--logging.console.enabled=" + console,
+                        fileOption));
+  }
+
+  @ParameterizedTest(name = "console={0}, ordinary file={1}")
+  @CsvSource({"on, false", "false, true", "false, false"})
+  @DisplayName("Only configured outputs receive events even when LOG_FILE survives another context")
+  void respectsOrdinaryDestinations(String console, boolean file, CapturedOutput output)
+      throws IOException {
+    // Given
+    Path staleFile = logFile.resolveSibling("stale.log");
+    startLogging(console, "--logging.file.path=" + (file ? logFile.getParent() : ""));
+    OriginalTargetCleanup cleanup =
+        new OriginalTargetCleanup(
+            (issuer, subject) -> Outcome.UNAVAILABLE_OR_UNCERTAIN,
+            customer -> Outcome.QUEUED,
+            mock(ImageObjects.class));
+
+    // When
+    LOG.atInfo().addKeyValue("operation", "http_request").log("synthetic-private-message");
+    cleanup.clean(
+        new OriginalAccountTargets(
+            UUID.randomUUID(),
+            "https://identity.example.invalid/",
+            "auth0|synthetic-subject",
+            List.of("known-customer"),
+            null));
+
+    // Then
+    assertThat(staleFile).doesNotExist();
+    assertThat(Files.readAllLines(cleanupFile))
+        .singleElement()
+        .asString()
+        .contains("auth0|synthetic-subject")
+        .doesNotContain("http_request");
+    assertThat(output.getAll()).doesNotContain("synthetic-");
+    if (console.equals("on")) {
+      assertThat(output.getOut().lines().toList())
+          .singleElement()
+          .asString()
+          .contains("http_request")
+          .doesNotContain("synthetic-");
     } else {
-      System.setProperty("LOG_FILE", previousLogFile);
+      assertThat(output.getOut()).isEmpty();
+    }
+    Path ordinary = logFile.resolveSibling("spring.log");
+    if (file) {
+      assertThat(Files.readAllLines(ordinary))
+          .singleElement()
+          .asString()
+          .contains("http_request")
+          .doesNotContain("synthetic-");
+    } else {
+      assertThat(ordinary).doesNotExist();
     }
   }
 
@@ -77,6 +136,7 @@ class LoggingIntegrationTest {
   @DisplayName("Keeps technical failure context while rejecting free-form sensitive data")
   void excludesSensitiveContext(CapturedOutput output) throws IOException {
     // Given
+    startLogging();
     String traceId = "803b448a0489f84084905d3093480352";
     IllegalStateException failure =
         new IllegalStateException("harmless-secret", new RuntimeException("private-provider-body"));
@@ -120,6 +180,7 @@ class LoggingIntegrationTest {
       "Excludes advertising, location and support content from ordinary integration errors")
   void excludesPurposeLimitedContent(CapturedOutput output) throws IOException {
     // Given
+    startLogging();
     Map<String, Object> provider = Map.of("receipt", "synthetic-private-provider-object");
     try (MDC.MDCCloseable ignored =
         MDC.putCloseable("native_consent", "synthetic-consent-string")) {
@@ -154,6 +215,7 @@ class LoggingIntegrationTest {
   @DisplayName("Ordinary loggers cannot publish cleanup fields through structured data or MDC")
   void rejectsUnownedReferences(CapturedOutput output) throws IOException {
     // Given
+    startLogging();
     try (MDC.MDCCloseable ignored =
         MDC.putCloseable("account_cleanup.auth0_subject", "auth0|synthetic-mdc")) {
       // When
@@ -175,6 +237,7 @@ class LoggingIntegrationTest {
   @DisplayName("Encodes actual cleanup failures with only the necessary original target")
   void encodesOriginalTargetCleanup(String provider, CapturedOutput output) throws IOException {
     // Given - Only the provider boundaries are controlled.
+    startLogging();
     UUID original = UUID.fromString("00000000-0000-4000-8000-000000000280");
     String photoKey = "images/00000000-0000-4000-8000-000000000001";
     String bucket = "blockout-test-images";
@@ -243,6 +306,7 @@ class LoggingIntegrationTest {
   @DisplayName("Private output rejects extra structured fields, message text and exceptions")
   void limitsPrivateFields(CapturedOutput output) throws IOException {
     // Given
+    startLogging();
     Logger owner = LoggerFactory.getLogger(OriginalTargetCleanup.class);
     String original = "00000000-0000-4000-8000-000000000280";
 
@@ -251,6 +315,7 @@ class LoggingIntegrationTest {
         .atWarn()
         .addKeyValue("operation", "account_cleanup")
         .addKeyValue("payload", "synthetic-payload")
+        .addKeyValue("account_cleanup.auth0_subject", "synthetic-private-alias")
         .addKeyValue(
             "account_cleanup",
             Map.of(
@@ -274,6 +339,7 @@ class LoggingIntegrationTest {
   @DisplayName("Missing RevenueCat evidence produces one diagnostic without a blank target")
   void omitsBlankCustomerReferences(CapturedOutput output) throws IOException {
     // Given
+    startLogging();
     UUID original = UUID.fromString("00000000-0000-4000-8000-000000000280");
     OriginalTargetCleanup cleanup =
         new OriginalTargetCleanup(

@@ -1,19 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
   <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
-  <springProperty name="consoleEnabled" source="logging.console.enabled" defaultValue="true"/>
-  <condition class="ch.qos.logback.core.boolex.PropertyEqualityCondition">
-    <key>consoleEnabled</key>
-    <value>true</value>
-  </condition>
-  <if>
-    <then>
-      <include resource="org/springframework/boot/logging/logback/structured-console-appender.xml"/>
-      <root level="INFO"><appender-ref ref="CONSOLE"/></root>
-    </then>
-  </if>
-  <condition class="ch.qos.logback.core.boolex.IsPropertyDefinedCondition">
-    <key>LOG_FILE</key>
+  <include resource="org/springframework/boot/logging/logback/structured-console-appender.xml"/>
+  <root level="INFO"><appender-ref ref="CONSOLE"/></root>
+
+  <!-- Boot resolves the file name. LOG_FILE alone can outlive the context that set it. -->
+  <springProperty name="ordinaryName" source="logging.file.name" defaultValue=""/>
+  <springProperty name="ordinaryPath" source="logging.file.path" defaultValue=""/>
+  <condition class="ch.qos.logback.core.boolex.ExpressionPropertyCondition">
+    <expression>!propertyEquals("ordinaryName", "") || !propertyEquals("ordinaryPath", "")</expression>
   </condition>
   <if>
     <then>
