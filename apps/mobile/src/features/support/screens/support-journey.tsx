@@ -1,9 +1,6 @@
 import { useState, type PropsWithChildren } from "react";
-import { skipToken, useQuery } from "@tanstack/react-query";
 import { useAuth0 } from "react-native-auth0";
-import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
-import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
-import { useAccountSession } from "@/features/accounts/session/account-session-provider";
+import { useAccountAvailability } from "@/features/accounts/current-account";
 import { SupportVisitProvider } from "../forms/support-visit";
 import { supportContext, type SupportOrigin } from "../model/support-context";
 import { supportDeviceContext } from "../api/support-device-context";
@@ -20,14 +17,11 @@ export function SupportJourney({
   origin,
   children,
 }: Readonly<SupportJourneyProps>) {
-  const { accountId, status, subject } = useAccountSession();
+  const { session, account, usable } = useAccountAvailability();
+  const { accountId, status } = session;
   const { user } = useAuth0();
   const [navigation] = useState(() => supportContext(origin));
   const [visit, setVisit] = useState({ accountId, key: 0 });
-  const account = useQuery<AccountResponse>({
-    queryKey: getGetMyAccountQueryKey(),
-    queryFn: skipToken,
-  });
   // A provisional draft can take its first UUID. Losing or replacing a known owner starts a fresh visit.
   if (visit.accountId !== accountId) {
     setVisit({
@@ -38,8 +32,7 @@ export function SupportJourney({
   if (!admitted) {
     return null;
   }
-  const knownAccount =
-    account.data?.accountId === accountId ? account.data : undefined;
+  const knownAccount = usable ? account.data : undefined;
   const replyEmail =
     status === "authenticated"
       ? (knownAccount?.email ?? user?.email ?? "")
@@ -51,7 +44,7 @@ export function SupportJourney({
   };
   return (
     <SupportVisitProvider
-      key={`${subject ?? "guest"}:${visit.key}`}
+      key={visit.key}
       context={context}
       replyEmail={replyEmail}
     >

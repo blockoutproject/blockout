@@ -13,6 +13,7 @@ import { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import { useAccountAvailability } from "@/features/accounts/current-account";
 import { useConsultationQueries } from "@/features/sporting/match-consultation";
 import { contributionKeys } from "./contribution-keys";
+import { contributionRefetchType } from "./contribution-refetch";
 
 /** Original-account report state and explicit reason-only writes; exact-version deduplication makes a later manual retry safe without a recovery state. */
 export function useContributionReport(matchId: string, contributionId: string) {
@@ -76,19 +77,11 @@ export function useContributionReport(matchId: string, contributionId: string) {
       }),
     onError: withdrawRefusedState,
     onSettled: (_data, error) => {
-      // Refusals still recover authority; temporary failure needs no GET before another explicit send.
+      // An unavailable report member permits another send for that exact version without a GET.
       const refetchType =
-        error &&
-        !(
-          error instanceof ApiError &&
-          error.kind === "http" &&
-          error.status !== 408 &&
-          error.status !== 429 &&
-          error.status !== 404 &&
-          (error.status ?? 0) < 500
-        )
+        error instanceof ApiError && error.status === 404
           ? "none"
-          : "active";
+          : contributionRefetchType(error);
       void client.invalidateQueries({ queryKey, exact: true, refetchType });
       void client.invalidateQueries({
         queryKey: contributionKeys.own(actor, matchId),

@@ -26,7 +26,10 @@ import Auth0, {
 } from "react-native-auth0";
 import { ApiError } from "@/shared/api/api-fetch";
 import { createQueryClient } from "@/shared/query/query-client";
-import { currentAccountQuery } from "../api/current-account-query";
+import {
+  currentAccountQuery,
+  withdrawCurrentAccount,
+} from "../api/current-account-query";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import {
   auth0CallbackOptions,
@@ -206,9 +209,11 @@ function SessionScope({
       ? initialization.credentialsManager
       : undefined;
   const subject = auth.user?.sub ?? null;
-  const currentSubject = useRef(subject);
+  const currentLogin = useRef({ subject });
   useLayoutEffect(() => {
-    currentSubject.current = subject;
+    if (currentLogin.current.subject !== subject) {
+      currentLogin.current = { subject };
+    }
   }, [subject]);
   const [operation, setOperation] = useState<AccountSession["operation"]>();
   const nativeOperationPending = useRef(false);
@@ -222,12 +227,22 @@ function SessionScope({
       if (!manager) {
         throw new ApiError("configuration");
       }
-      if (currentSubject.current !== original) {
+      const login = currentLogin.current;
+      if (login.subject !== original) {
         throw new ApiError("cancelled");
       }
-      const credentials = await manager.getCredentials();
+      let credentials: Credentials;
+      try {
+        credentials = await manager.getCredentials();
+      } catch (error) {
+        // A renewal failure from before an explicit login cannot revoke the new credentials.
+        if (currentLogin.current !== login) {
+          throw new ApiError("cancelled");
+        }
+        throw error;
+      }
       if (
-        currentSubject.current !== original ||
+        currentLogin.current !== login ||
         !credentials ||
         parseIdToken(credentials.idToken).sub !== original
       ) {
@@ -253,12 +268,12 @@ function SessionScope({
       try {
         await establishAccountForSession(principal, request);
       } catch (error) {
-        if (currentSubject.current !== principal.subject) {
+        if (currentLogin.current.subject !== principal.subject) {
           throw new ApiError("cancelled");
         }
         throw error;
       }
-      if (currentSubject.current !== principal.subject) {
+      if (currentLogin.current.subject !== principal.subject) {
         throw new ApiError("cancelled");
       }
     },
@@ -289,7 +304,7 @@ function SessionScope({
     next: NonNullable<AccountSession["operation"]>,
     run: () => Promise<T>,
   ): Promise<T | undefined> {
-    if (currentSubject.current !== subject) {
+    if (currentLogin.current.subject !== subject) {
       throw new ApiError("cancelled");
     }
     if (activeOperation || nativeOperationPending.current) {
@@ -308,7 +323,7 @@ function SessionScope({
   /** Retains the departure's original subject throughout the bounded push attempt. */
   async function removeOldPushRegistration() {
     await removePushRegistration?.().catch(() => undefined);
-    if (currentSubject.current !== subject) {
+    if (currentLogin.current.subject !== subject) {
       throw new ApiError("cancelled");
     }
   }
@@ -366,7 +381,7 @@ function SessionScope({
         );
         const principal = parseIdToken(credentials.idToken).sub;
         // Auth0 has completed login before React necessarily commits its user update.
-        currentSubject.current = principal;
+        currentLogin.current = { subject: principal };
         return {
           subject: principal,
           getCredentials: () => credentialsFor(principal),
@@ -395,19 +410,25 @@ function PrivateAccountLifetime({
   PropsWithChildren<{ session: Omit<AccountSession, "accountId"> }>
 >) {
   const [client] = useState(createQueryClient);
-  const [credentialError, setCredentialError] = useState<unknown>();
+  const [reauthenticationError, setReauthenticationError] = useState<unknown>();
   const nativeCredentials = session.getCredentials;
   /** Keeps native renewal failures separate from HTTP account-read outcomes. */
   const getCredentials = useCallback(async () => {
     try {
-      const credentials = await nativeCredentials();
-      setCredentialError(undefined);
-      return credentials;
+      return await nativeCredentials();
     } catch (error) {
-      setCredentialError(error);
+      if (requiresReauthentication(error)) {
+        // Any private request can discover session loss while an older account read is still in flight.
+        const account = { queryKey: getGetMyAccountQueryKey(), exact: true };
+        await client.cancelQueries(account);
+        await withdrawCurrentAccount(client);
+        // A successful login re-enables the read even if establishment subsequently fails.
+        await client.invalidateQueries({ ...account, refetchType: "none" });
+        setReauthenticationError(error);
+      }
       throw error;
     }
-  }, [nativeCredentials]);
+  }, [client, nativeCredentials]);
   const current: Omit<AccountSession, "accountId"> = {
     ...session,
     getCredentials,
@@ -415,15 +436,15 @@ function PrivateAccountLifetime({
     async signIn(audience: string) {
       const login = await session.signIn(audience);
       if (login) {
-        setCredentialError(undefined);
+        setReauthenticationError(undefined);
       }
       return login;
     },
     status:
-      !session.operation && requiresReauthentication(credentialError)
+      !session.operation && reauthenticationError
         ? ("reauthentication-required" as const)
         : session.status,
-    error: credentialError ?? session.error,
+    error: reauthenticationError ?? session.error,
   };
   useEffect(
     () => () => {

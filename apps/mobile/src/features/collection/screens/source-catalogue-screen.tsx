@@ -9,10 +9,7 @@ import type {
   SourceCataloguePhaseResponse,
   SourceCatalogueResponse,
 } from "../../../../.generated/schemas/index.zod";
-import {
-  AccessFeedback,
-  isAccessLoading,
-} from "@/features/access/components/access-feedback";
+import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { controlOpacity } from "@/shared/components/control-styles";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { IconButton } from "@/shared/components/icon-button";

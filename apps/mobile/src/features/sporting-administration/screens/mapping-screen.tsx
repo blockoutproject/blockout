@@ -2,10 +2,7 @@ import { hashKey, useInfiniteQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Keyboard } from "react-native";
 import type { MappingPackResponse } from "../../../../.generated/schemas/index.zod";
-import {
-  AccessFeedback,
-  isAccessLoading,
-} from "@/features/access/components/access-feedback";
+import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { Page } from "@/shared/components/page";
 import { PageReadState } from "@/shared/components/page-read-state";

@@ -3,6 +3,8 @@ export { useAccountSession } from "./session/account-session-provider";
 
 export type { AccountSession } from "./session/account-session-provider";
 
+export { currentAccountFor } from "./api/current-account-query";
+
 export {
   useAccountAvailability,
   useCurrentAccount,

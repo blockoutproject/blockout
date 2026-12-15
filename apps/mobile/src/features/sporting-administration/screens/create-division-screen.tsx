@@ -1,9 +1,6 @@
 import { useRouter } from "expo-router";
 import { StyleSheet } from "react-native";
-import {
-  AccessFeedback,
-  isAccessLoading,
-} from "@/features/access/components/access-feedback";
+import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { Button } from "@/shared/components/button";
 import { FormScrollView } from "@/shared/components/form-scroll-view";

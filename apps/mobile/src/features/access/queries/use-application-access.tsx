@@ -10,10 +10,10 @@ import {
   getApplicationAccess,
   getGetApplicationAccessQueryKey,
 } from "../../../../.generated/mobile";
-import type { SessionSnapshot } from "@/features/accounts/session/account-session-provider";
+import type { SessionSnapshot } from "@/features/accounts";
 
 /** Explicit maintenance choice; the server checks the current principal's grant. */
-export type MaintenanceBypass = Pick<SessionSnapshot, "subject" | "accountId">;
+export type MaintenanceBypass = SessionSnapshot;
 
 const AccessContext = createContext<ReturnType<typeof useProcessAccess> | null>(
   null,
@@ -28,7 +28,11 @@ function useProcessAccess() {
     [client],
   );
   const [bypass, setBypass] = useState<MaintenanceBypass>();
-  const clearBypass = useCallback(() => setBypass(undefined), []);
+  // The public provider outlives each account. A late refusal can only clear its own choice.
+  const clearBypass = useCallback(
+    () => setBypass((current) => (current === bypass ? undefined : current)),
+    [bypass],
+  );
   const query = useQuery({
     queryKey: getGetApplicationAccessQueryKey(),
     queryFn: ({ signal }) => getApplicationAccess({ signal }),
@@ -57,7 +61,6 @@ function useProcessAccess() {
       checking: query.isFetching,
       error: query.error,
     },
-    checking: query.isFetching,
     query,
     retry: () => query.refetch(),
   };

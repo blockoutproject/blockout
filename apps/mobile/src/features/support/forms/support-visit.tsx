@@ -35,7 +35,7 @@ export function SupportVisitProvider({
     resolver: zodResolver(supportSchema),
     defaultValues: supportValues(context, replyEmail),
   });
-  const { getFieldState, getValues, setValue } = form;
+  const { getFieldState, getValues, resetField } = form;
   const { isDirty, isSubmitting } = useFormState({ control: form.control });
   const confirm = useActionConfirmation();
   usePreventRemove(isDirty, ({ repeat }) => {
@@ -64,9 +64,9 @@ export function SupportVisitProvider({
       !state.isTouched &&
       !getValues("replyEmail")
     ) {
-      setValue("replyEmail", replyEmail);
+      resetField("replyEmail", { defaultValue: replyEmail });
     }
-  }, [replyEmail, getFieldState, getValues, setValue]);
+  }, [replyEmail, getFieldState, getValues, resetField]);
   return (
     <SupportVisitContext value={{ form, context }}>
       {children}

@@ -1,4 +1,3 @@
-import { hashKey } from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
@@ -348,7 +347,6 @@ function ActiveScene({
             </Text>
           )}
           <ModerationPublicationForm
-            key={`${editing.session.subject}:${editing.session.accountId}:${matchId}`}
             ref={form}
             current={current}
             editing={editing}
@@ -411,12 +409,6 @@ function VersionScene({
     (item) => item.id,
   );
   const navigation = useNavigation();
-  const identity = hashKey([
-    reading.session.subject,
-    reading.session.accountId,
-    matchId,
-    state,
-  ]);
   const feedback = useActionFeedback();
   const { colors } = useTheme();
 
@@ -526,7 +518,7 @@ function VersionScene({
   }
   return (
     <PageList
-      key={identity}
+      key={state}
       recycleItems={false}
       accessibilityLabel={
         state === "pending" ? "Propositions de liens" : "Historique des liens"

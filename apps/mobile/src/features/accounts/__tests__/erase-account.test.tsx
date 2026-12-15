@@ -805,6 +805,7 @@ it("keeps one pending request and prevents cancellation until its result is know
 
 it.each([
   { pending: "credentials", replacementOwner: "new subject" },
+  { pending: "credentials", replacementOwner: "same subject" },
   { pending: "acknowledgment", replacementOwner: "new subject" },
   { pending: "acknowledgment", replacementOwner: "same subject" },
 ] as const)(
@@ -895,10 +896,12 @@ it.each([
       if (replacementOwner === "same subject") {
         expect(
           await screen.findByRole("button", {
-            name: "Réessayer",
+            name:
+              pending === "credentials" ? "Supprimer mon compte" : "Réessayer",
             disabled: true,
           }),
         ).toBeDisabled();
+        expect(screen.queryByText(TECHNICAL_ERROR)).not.toBeOnTheScreen();
       }
     } finally {
       await act(() => {

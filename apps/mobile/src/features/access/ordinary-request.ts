@@ -14,11 +14,14 @@ export function useOrdinaryRequest() {
   return {
     admitted: accessPresentation(snapshot, bypass !== undefined).ordinary,
     bypass,
-    /** Uses ordinary HTTP refusal and invalidation instead of a client revision/refusal ledger. */
-    request(options: ApiFetchOptions): ApiFetchOptions {
+    /** Explicit sign-in can return a different principal after this choice was captured. */
+    request(
+      options: ApiFetchOptions,
+      subject = bypass?.subject,
+    ): ApiFetchOptions {
       const headers = new Headers(options.headers);
       headers.delete("Blockout-Maintenance-Bypass");
-      if (bypass) {
+      if (bypass && bypass.subject === subject) {
         if (!headers.has("Authorization")) {
           throw new ApiError("http", 401);
         }

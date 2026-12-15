@@ -597,15 +597,9 @@ it("uses refreshed activation state while preserving dirty content", async () =>
   // Then
   expect(await screen.findByLabelText("Maintenance active")).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Mon brouillon")).toBeOnTheScreen();
-  mockFetch.mockImplementation(async (url, options) => {
-    if (String(url).endsWith("/accounts/me")) {
-      return json(account);
-    }
-    if (options?.method === "PUT") {
-      stored = { ...stored, active: false };
-    }
-    return json(stored);
-  });
+  const activation = Promise.withResolvers<Response>();
+  const reread = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(activation.promise);
 
   // When
   await user.press(
@@ -613,10 +607,26 @@ it("uses refreshed activation state while preserving dirty content", async () =>
   );
   await act(async () => nativeAlertAction("Désactiver")());
 
+  // A concurrent refresh still returns the same saved state. Hold the post-write GET
+  // so only the acknowledgement can change the button while the draft is dirty.
+  await act(() =>
+    client.refetchQueries({
+      queryKey: getGetMaintenanceSettingsQueryKey(),
+      exact: true,
+    }),
+  );
+  mockFetch.mockReturnValueOnce(reread.promise);
+  stored = { ...stored, active: false };
+  await act(() => activation.resolve(json(stored)));
+
   // Then
-  expect(
-    await screen.findByLabelText("Maintenance inactive"),
-  ).toBeOnTheScreen();
+  try {
+    expect(
+      await screen.findByLabelText("Maintenance inactive"),
+    ).toBeOnTheScreen();
+  } finally {
+    await act(() => reread.resolve(json(stored)));
+  }
   expect(screen.getByDisplayValue("Mon brouillon")).toBeOnTheScreen();
   expect(
     await screen.findByRole("alert", { name: "Maintenance désactivée." }),
@@ -1176,6 +1186,59 @@ it("keeps the production route closed until native admission is composed", async
     screen.queryByLabelText("Message de maintenance"),
   ).not.toBeOnTheScreen();
 });
+
+it.each(["before", "after"])(
+  "keeps the new visit's activation when an old save arrives %s its read",
+  async (arrival) => {
+    // Given
+    const user = userEvent.setup();
+    const key = getGetMaintenanceSettingsQueryKey();
+    const response = Promise.withResolvers<Response>();
+    const view = await renderSettings();
+    await user.clear(await screen.findByLabelText("Message de maintenance"));
+    await user.type(
+      screen.getByLabelText("Message de maintenance"),
+      "First edit",
+    );
+    mockFetch.mockReturnValueOnce(response.promise);
+    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    await view.rerender(<></>);
+    await waitFor(() => expect(client.getQueryState(key)).toBeUndefined());
+
+    // When
+    const reread = Promise.withResolvers<Response>();
+    const accepted = json({ ...initial, message: "First edit" });
+    stored = { ...initial, active: true, message: "More recent edit" };
+    if (arrival === "before") {
+      await act(() => response.resolve(accepted));
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(client.getQueryState(key)).toBeUndefined();
+    }
+    await view.rerender(<MaintenanceSettingsScreen />);
+    await screen.findByDisplayValue(stored.message);
+    try {
+      if (arrival === "after") {
+        mockFetch.mockReturnValueOnce(reread.promise);
+        await act(() => response.resolve(accepted));
+        await waitFor(() =>
+          expect(client.isFetching({ queryKey: key, exact: true })).toBe(1),
+        );
+      }
+
+      // Then
+      await act(() => jest.advanceTimersByTimeAsync(1));
+      expect(
+        screen.getByRole("button", { name: "Désactiver la maintenance" }),
+      ).toBeOnTheScreen();
+      expect(client.getQueryData(key)).toEqual(stored);
+      expect(
+        screen.getByRole("button", { name: "Enregistrer" }),
+      ).toBeDisabled();
+    } finally {
+      await act(() => reread.resolve(json(stored)));
+    }
+  },
+);
 
 it("starts a fresh local draft after unmounting a failed pending save", async () => {
   // Given

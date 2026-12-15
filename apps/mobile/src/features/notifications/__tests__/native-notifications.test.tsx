@@ -10,6 +10,7 @@ import { useLayoutEffect } from "react";
 import * as Notifications from "expo-notifications";
 import { PermissionStatus } from "expo";
 import { AccessibilityInfo, AppState } from "react-native";
+import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
 import {
   AccessAdmissionProvider,
   useAccessAdmission,
@@ -426,6 +427,22 @@ it("handles a matching-owner tap and its duplicate once, clears it, and reads ev
   expect(await screen.findByRole("alert")).toBeOnTheScreen();
 });
 
+function tapOwnerNotification() {
+  const tap = jest
+    .mocked(Notifications.addNotificationResponseReceivedListener)
+    .mock.calls.at(-1)?.[0];
+  if (!tap) {
+    throw new Error("Tap listener must be registered");
+  }
+  tap(
+    nativeNotificationResponse("system-response", Date.now(), {
+      ownerAccountId: ownerId,
+      notificationId: row.id,
+      matchId: row.match.id,
+    }),
+  );
+}
+
 it("reports one native tap failure when navigation and marking the same notification fail separately", async () => {
   // Given
   const reading = Promise.withResolvers<Response>();
@@ -445,23 +462,9 @@ it("reports one native tap failure when navigation and marking the same notifica
   });
   await render(<Root />);
   await waitFor(() => expect(session.accountId).toBe(ownerId));
-  const tap = jest
-    .mocked(Notifications.addNotificationResponseReceivedListener)
-    .mock.calls.at(-1)?.[0];
-  if (!tap) {
-    throw new Error("Tap listener must be registered");
-  }
 
   // When
-  await act(async () =>
-    tap(
-      nativeNotificationResponse("system-response", Date.now(), {
-        ownerAccountId: ownerId,
-        notificationId: row.id,
-        matchId: row.match.id,
-      }),
-    ),
-  );
+  await act(tapOwnerNotification);
   await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
 
   // Then
@@ -482,6 +485,42 @@ it("reports one native tap failure when navigation and marking the same notifica
     mockFetch.mock.calls.filter(([, init]) => init.method === "PATCH"),
   ).toHaveLength(1);
   expect(Notifications.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a late push read failure out of a replacement account under the same subject", async () => {
+  // Given
+  await render(<Root />);
+  await waitFor(() => expect(session.accountId).toBe(ownerId));
+  const reading = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(reading.promise);
+  await act(tapOwnerNotification);
+  await waitFor(() =>
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining(`/accounts/${ownerId}/notifications/${row.id}`),
+      expect.objectContaining({ method: "PATCH" }),
+    ),
+  );
+
+  // When
+  const replacement = "00000000-0000-4000-8000-000000000002";
+  mockFetch.mockResolvedValueOnce(
+    Response.json(accountResponse({ accountId: replacement })),
+  );
+  await act(() =>
+    privateClient.refetchQueries({
+      queryKey: getGetMyAccountQueryKey(),
+      exact: true,
+    }),
+  );
+  await waitFor(() => expect(session.accountId).toBe(replacement));
+  await act(() =>
+    reading.reject(new TypeError("Read acknowledgement unavailable")),
+  );
+  await waitFor(() => expect(privateClient.isMutating()).toBe(0));
+
+  // Then
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  expect(mockOpen).toHaveBeenCalledTimes(1);
 });
 
 it("installs foreground silence before asynchronous installation initialization finishes", async () => {
@@ -524,23 +563,9 @@ it("reports a failed read action without cancelling its successful match navigat
   );
   await render(<Root />);
   await waitFor(() => expect(session.accountId).toBe(ownerId));
-  const tap = jest
-    .mocked(Notifications.addNotificationResponseReceivedListener)
-    .mock.calls.at(-1)?.[0];
-  if (!tap) {
-    throw new Error("Tap listener must be registered");
-  }
 
   // When
-  await act(() =>
-    tap(
-      nativeNotificationResponse("system-response", Date.now(), {
-        ownerAccountId: ownerId,
-        notificationId: row.id,
-        matchId: row.match.id,
-      }),
-    ),
-  );
+  await act(tapOwnerNotification);
 
   // Then
   expect(await screen.findByRole("alert")).toBeOnTheScreen();

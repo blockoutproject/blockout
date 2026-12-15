@@ -178,6 +178,36 @@ it("obtains credentials only for captured explicit bypass and lets F12 prepare e
   }
 });
 
+it("cancels a club read when the last observer leaves during bypass credential retrieval", async () => {
+  // Given
+  const client = createQueryClient();
+  const session = { subject: "auth0|reader", accountId: sportingId };
+  const credentials = Promise.withResolvers<{ accessToken: string }>();
+  const getCredentials = jest.fn(() => credentials.promise);
+  const queries = createConsultationQueries(
+    session,
+    { bypass: session, request: (options) => options },
+    getCredentials,
+  );
+  mockFetch.mockResolvedValue(Response.json(clubDetail()));
+  const observer = new QueryObserver(client, queries.club(sportingId));
+  const unsubscribe = observer.subscribe(() => {});
+  const read = observer.refetch({ cancelRefetch: false });
+
+  try {
+    // When
+    unsubscribe();
+    credentials.resolve({ accessToken: "synthetic-token" });
+    await read;
+
+    // Then
+    expect(getCredentials).toHaveBeenCalledTimes(1);
+    expect(mockFetch).not.toHaveBeenCalled();
+  } finally {
+    client.clear();
+  }
+});
+
 it("shares one in-flight read across consumers of the same F12 bypass intent", async () => {
   // Given: separate consumers capture the same owner intent, rather than inventing new scopes.
   const session = { subject: "auth0|reader", accountId: sportingId };

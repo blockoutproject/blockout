@@ -31,6 +31,7 @@ import {
   fireEvent,
 } from "@testing-library/react-native";
 import { Alert, AppState } from "react-native";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
@@ -47,7 +48,11 @@ import { matchDetail } from "@/features/sporting/test-support/consultation-data"
 import { ModerationScreen } from "../screens/moderation-screen";
 import { ModerationMatchScreen } from "../screens/moderation-match-screen";
 import { ModerationReportsScreen } from "../screens/moderation-reports-screen";
-import { usePreventRemove } from "expo-router";
+import { useLocalSearchParams, usePreventRemove } from "expo-router";
+import ModerationMatchRoute from "@/app/(ordinary)/administration/stream-links/[matchId]";
+import ModerationRoute from "@/app/(ordinary)/administration/stream-links";
+import ModerationFiltersRoute from "@/app/(ordinary)/administration/stream-links/filters";
+import ModerationReportsRoute from "@/app/(ordinary)/administration/stream-links/reports";
 import { ModerationFilters } from "../components/moderation-filters";
 import type {
   ModeratedStreamContributionsResponse,
@@ -57,6 +62,7 @@ import type {
 jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );
+jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
   initializeV2Installation: jest.fn(),
 }));
@@ -68,6 +74,7 @@ jest.mock("react-native-auth0", () => {
 });
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
+  useLocalSearchParams: jest.fn(),
   usePreventRemove: jest.fn(),
   useRouter: () => ({
     push: mockPush,
@@ -537,6 +544,149 @@ it("confirms the exact actor revision and version before rejecting", async () =>
     ),
   ).toBe(true);
 });
+
+async function openWithdrawalConfirmation() {
+  detail = { ...detail, canPublish: true };
+  jest.spyOn(Alert, "alert");
+  jest.mocked(useLocalSearchParams).mockReturnValue({ matchId: sporting.id });
+  await mount(<ModerationMatchRoute />);
+  const user = userEvent.setup();
+  await user.clear(
+    await screen.findByDisplayValue("https://youtu.be/retained"),
+  );
+  await user.press(await screen.findByRole("button", { name: "Retirer" }));
+  return nativeAlertAction("Retirer");
+}
+
+const replacementUrl = "https://youtu.be/replacement";
+
+async function replaceModerator() {
+  detail = {
+    ...detail,
+    revision: "viewed:2",
+    activeContribution: version({
+      ...detail.activeContribution,
+      url: replacementUrl,
+    }),
+  };
+  mockFetch.mockResolvedValueOnce(
+    Response.json(
+      accountResponse({
+        accountId: "00000000-0000-4000-8000-000000000176",
+        permissions: { moderateStreamLinks: true },
+      }),
+    ),
+  );
+  await act(() =>
+    client.refetchQueries({ queryKey: getGetMyAccountQueryKey(), exact: true }),
+  );
+  await screen.findByDisplayValue(replacementUrl);
+}
+
+it("discards a pending withdrawal confirmation when the business account changes under the same subject", async () => {
+  // Given
+  const confirm = await openWithdrawalConfirmation();
+
+  // When
+  await replaceModerator();
+  await act(confirm);
+
+  // Then
+  expect(writes).toHaveLength(0);
+  expect(screen.queryByText("Décision confirmée")).not.toBeOnTheScreen();
+  expect(await screen.findByRole("button", { name: "Retirer" })).toBeEnabled();
+});
+
+it("keeps the replacement moderator's read when the previous moderator's withdrawal is refused", async () => {
+  // Given
+  const confirm = await openWithdrawalConfirmation();
+  const withdrawal = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(withdrawal.promise);
+  await act(confirm);
+  await screen.findByRole("button", { name: "Retirer", busy: true });
+  expect(mockFetch).toHaveBeenCalledWith(
+    expect.stringContaining("/stream-contributions/"),
+    expect.objectContaining({ method: "PATCH" }),
+  );
+  await replaceModerator();
+  const reads = moderationReadPages("active");
+
+  // When
+  failRead = true;
+  await act(() =>
+    withdrawal.resolve(
+      Response.json({ title: "Forbidden", status: 403 }, { status: 403 }),
+    ),
+  );
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+
+  // Then
+  expect(screen.getByDisplayValue(replacementUrl)).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Retirer" })).toBeEnabled();
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  expect(moderationReadPages("active")).toEqual(reads);
+});
+
+it.each([
+  { surface: "queue", Route: ModerationRoute, path: "/stream-moderation" },
+  {
+    surface: "filters",
+    Route: ModerationFiltersRoute,
+    path: "/stream-moderation",
+  },
+  { surface: "reports", Route: ModerationReportsRoute, path: "/reports" },
+])(
+  "keeps the new moderator's match when the previous $surface read is refused",
+  async ({ Route, path }) => {
+    // Given: a sibling route still has a private read in flight.
+    jest
+      .mocked(useLocalSearchParams)
+      .mockReturnValue({ matchId: sporting.id, versionId });
+    const ordinary = mockFetch.getMockImplementation();
+    if (!ordinary) {
+      throw new Error("Missing controlled HTTP boundary");
+    }
+    const pending = Promise.withResolvers<Response>();
+    let signal: RequestInit["signal"];
+    mockFetch.mockImplementation((url, init) => {
+      if (!signal && new URL(String(url)).pathname.endsWith(path)) {
+        signal = init?.signal;
+        return pending.promise;
+      }
+      return ordinary(url, init);
+    });
+    await mount(
+      <>
+        <Route />
+        <ModerationMatchRoute />
+      </>,
+    );
+    await screen.findByDisplayValue("https://youtu.be/retained");
+    expect(signal?.aborted).toBe(false);
+    await replaceModerator();
+
+    // When
+    await act(() =>
+      pending.resolve(
+        Response.json({ title: "Forbidden", status: 403 }, { status: 403 }),
+      ),
+    );
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+
+    // Then
+    const matchKey = getListModeratedStreamContributionsQueryKey(sporting.id, {
+      state: "active",
+    });
+    expect(client.getQueryState(matchKey)?.status).toBe("success");
+    expect(screen.getByDisplayValue(replacementUrl)).toBeOnTheScreen();
+    expect(signal?.aborted).toBe(true);
+    expect(
+      mockFetch.mock.calls.filter(([url]) =>
+        new URL(String(url)).pathname.endsWith(path),
+      ),
+    ).toHaveLength(2);
+  },
+);
 
 it("opens historical reports without replacing the expanded version context", async () => {
   // Given

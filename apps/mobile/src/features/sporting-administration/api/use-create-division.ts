@@ -4,13 +4,9 @@ import {
   getCreateDivisionMutationKey,
   getGetDivisionQueryKey,
 } from "../../../../.generated/mobile";
-import type { DivisionResponse } from "../../../../.generated/schemas/index.zod";
-import { ApiError } from "@/shared/api/api-fetch";
 import type { PresentationValues } from "../schemas/presentation-schema";
-import {
-  hasCurrentDivisionLifecycleGrant,
-  useSportingAuthority,
-} from "./classification";
+import { afterAdministrationWrite } from "@/features/access/admission";
+import { useSportingAuthority } from "./classification";
 import { invalidateDivisionCatalogue } from "./invalidate-sporting-reads";
 import { toDivisionBody } from "./presentation-request";
 
@@ -18,33 +14,33 @@ import { toDivisionBody } from "./presentation-request";
 export function useCreateDivision() {
   const authority = useSportingAuthority("lifecycle");
   const client = useQueryClient();
-  const accountId = authority.session.accountId;
 
   /** Read the original cache at dispatch and settlement, including after this visit unmounts. */
   function hasCurrentGrant() {
-    return hasCurrentDivisionLifecycleGrant(client, accountId);
+    return authority.hasCurrentGrant("manageDivisionLifecycle");
   }
 
   const save = useMutation({
     mutationKey: getCreateDivisionMutationKey(),
     mutationFn: async (values: PresentationValues) => {
-      const options = await authority.request();
-      if (!hasCurrentGrant()) {
-        throw new ApiError("cancelled");
-      }
+      const options = await authority.command("manageDivisionLifecycle");
       return createDivision(toDivisionBody(values), options);
     },
     onSuccess: (accepted) => {
-      if (hasCurrentGrant()) {
-        // Keep an exact read that another visit has already resolved, including a refusal.
-        client.setQueryData<DivisionResponse | null>(
-          getGetDivisionQueryKey(accepted.id),
-          (current) => (current === undefined ? accepted : undefined),
-        );
+      const queryKey = getGetDivisionQueryKey(accepted.id);
+      const read = client.getQueryState(queryKey);
+      // Seed only an unread detail. Even an in-flight or failed read owns its editor's baseline.
+      if (
+        hasCurrentGrant() &&
+        (!read || (read.status === "pending" && read.fetchStatus === "idle"))
+      ) {
+        client.setQueryData(queryKey, accepted);
       }
     },
     // An independently mounted catalogue can refresh even after this visit has closed.
-    onSettled: () => invalidateDivisionCatalogue(client),
+    onSettled: afterAdministrationWrite(() =>
+      invalidateDivisionCatalogue(client),
+    ),
   });
 
   return { authority, save, hasCurrentGrant };
