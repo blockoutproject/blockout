@@ -32,10 +32,7 @@ class LnvObservationsTest {
   @DisplayName("Calendar detail anchors retain the HTML document base")
   void resolvesDetailDocumentBase() throws Exception {
     // Given
-    Document page;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
-      page = Jsoup.parse(input, StandardCharsets.UTF_8.name(), CALENDAR.toString());
-    }
+    Document page = calendarPage();
     page.head().appendElement("base").attr("href", "https://lnv-web.dataproject.com/published/");
     for (Element row : page.select("[id$=_MatchRow]")) {
       row.select("[onclick]").removeAttr("onclick");
@@ -59,21 +56,23 @@ class LnvObservationsTest {
                             "https://lnv-web.dataproject.com/published/MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902")));
   }
 
-  @Test
-  @DisplayName("A foreign detail anchor is not reconstructed as a local match URL")
-  void rejectsForeignDetailAnchor() throws Exception {
+  @ParameterizedTest
+  @CsvSource({
+    "https://foreign.example/MatchStatistics.aspx?mID=991&ID=901&CID=903&PID=902, row-2",
+    "MatchStatistics.aspx?ID=901&CID=903&PID=902, row-2",
+    "MatchStatistics.aspx?mID=&ID=901&CID=903&PID=902, row-2",
+    "MatchStatistics.aspx?mID=%20&ID=901&CID=903&PID=902, row-2",
+    "MatchStatistics.aspx?mID=991&ID=901&CID=903&PID=999, 991"
+  })
+  @DisplayName("An invalid detail link isolates its row and preserves the neighboring match")
+  void isolatesInvalidDetailLink(String link, String failureReference) throws Exception {
     // Given
-    Document page;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
-      page = Jsoup.parse(input, StandardCharsets.UTF_8.name(), CALENDAR.toString());
-    }
-    for (Element row : page.select("[id$=_MatchRow]")) {
-      row.select("[onclick]").removeAttr("onclick");
-      row.appendElement("a")
-          .attr(
-              "href", "https://foreign.example/MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902")
-          .text("Details");
-    }
+    Document page = calendarPage();
+    Element valid = page.select("[id$=_MatchRow]").getFirst();
+    Element invalid = valid.clone().id("other_MatchRow");
+    invalid.select("[onclick]").remove();
+    invalid.appendElement("a").attr("href", link).text("Details");
+    valid.after(invalid);
 
     // When
     LnvCalendarParser.Read read =
@@ -81,8 +80,13 @@ class LnvObservationsTest {
 
     // Then
     assertThat(read.calendar().complete()).isFalse();
-    assertThat(read.calendar().matches()).isEmpty();
-    assertThat(read.calendar().failures()).isNotEmpty();
+    assertThat(read.calendar().matches())
+        .extracting(SportingObservation.Match::nativeMatchReference)
+        .containsExactly("990");
+    assertThat(read.calendar().failures())
+        .containsExactly(
+            new SportingObservation.Failure(
+                failureReference, URI.create("urn:blockout:acquisition:invalid-match")));
   }
 
   @ParameterizedTest
@@ -436,6 +440,13 @@ class LnvObservationsTest {
     // When / Then
     assertThatThrownBy(() -> parser.parse(LnvPage.parse(html, CALENDAR), "903"))
         .isInstanceOf(LnvAcquisitionException.class);
+  }
+
+  /** Loads a fresh synthetic calendar for tests that edit its published links. */
+  private Document calendarPage() throws Exception {
+    try (InputStream input = getClass().getResourceAsStream("/acquisition/lnv/calendar.html")) {
+      return Jsoup.parse(input, StandardCharsets.UTF_8.name(), CALENDAR.toString());
+    }
   }
 
   private LnvCalendarParser calendarParser(byte[] bytes) {
