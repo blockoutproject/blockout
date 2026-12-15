@@ -447,10 +447,14 @@ public final class PassageObservations {
           .addKeyValue("phase", result.phase().getValue())
           .addKeyValue("collection_read_ordinal", result.readOrdinal())
           .addKeyValue("collection_observed_at", result.observedAt())
+          .addKeyValue("affected_count", result.obtainedCount())
+          .addKeyValue("partial_count", result.rejectedCount())
           .addKeyValue("outcome", outcome)
           .addKeyValue(
               "reason",
-              acquisitionFailure == null ? null : AcquisitionFailure.diagnostic(acquisitionFailure))
+              acquisitionFailure == null
+                  ? AcquisitionFailure.logReason(result)
+                  : AcquisitionFailure.diagnostic(acquisitionFailure))
           .log("Collection evidence write failed");
     }
   }

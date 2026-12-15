@@ -1,6 +1,8 @@
 package com.blockout.collector.acquisition.application;
 
 import com.blockout.collector.acquisition.lnv.LnvAcquisitionException;
+import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
@@ -15,6 +17,10 @@ import org.apache.hc.client5.http.HttpResponseException;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AcquisitionFailure {
   private static final int NOTATION_LIMIT = 5;
+  private static final URI TECHNICAL = URI.create("urn:blockout:acquisition:technical");
+  private static final URI STRUCTURE = URI.create("urn:blockout:acquisition:structure");
+  private static final URI UNSUPPORTED_CALENDAR =
+      URI.create("urn:blockout:acquisition:ffvb-unsupported-calendar-format");
 
   /** Keeps the first acquisition cause and a bounded sample of distinct notations for operators. */
   static String calendarReason(List<SportingObservation.Failure> failures) {
@@ -47,21 +53,36 @@ public final class AcquisitionFailure {
    */
   public static URI reasonType(RuntimeException failure) {
     Throwable cause = unwrap(failure);
-    String category;
     if (cause instanceof FfvbAcquisitionException ffvb) {
-      category =
-          switch (ffvb.getKind()) {
-            case STRUCTURE -> "structure";
-            case UNSUPPORTED_CALENDAR_FORMAT -> "ffvb-unsupported-calendar-format";
-            case TRANSPORT -> "technical";
-          };
-    } else {
-      category =
-          cause instanceof LnvAcquisitionException || cause instanceof IllegalArgumentException
-              ? "structure"
-              : "technical";
+      return switch (ffvb.getKind()) {
+        case STRUCTURE -> STRUCTURE;
+        case UNSUPPORTED_CALENDAR_FORMAT -> UNSUPPORTED_CALENDAR;
+        case TRANSPORT -> TECHNICAL;
+      };
     }
-    return URI.create("urn:blockout:acquisition:" + category);
+    return cause instanceof LnvAcquisitionException || cause instanceof IllegalArgumentException
+        ? STRUCTURE
+        : TECHNICAL;
+  }
+
+  /** Excludes free-form result text, provider notations and arbitrary refusal URIs from logs. */
+  static String logReason(CollectionBackend.Result result) {
+    if (result.outcome() == CollectionOutcomeEnum.SUCCESS) {
+      return null;
+    }
+    if (result.phase() == CollectionPhaseEnum.INTEGRATION) {
+      return result.outcome().getValue();
+    }
+    if (STRUCTURE.equals(result.reasonType())) {
+      return "structure";
+    }
+    if (TECHNICAL.equals(result.reasonType())) {
+      return "technical";
+    }
+    if (UNSUPPORTED_CALENDAR.equals(result.reasonType())) {
+      return "ffvb-unsupported-calendar-format";
+    }
+    return result.outcome().getValue();
   }
 
   /** Safe observed reason, or null when the parser or transport supplies no factual explanation. */

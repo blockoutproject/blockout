@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.infrastructure.backend;
 
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
+import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -22,10 +23,16 @@ final class BackendExchange {
    * @return accepted result, or classified uncertainty for the application owner
    */
   static <T> T once(Supplier<T> operation) {
+    return once(null, null, operation);
+  }
+
+  /** Attributes a classified failure before the scheduler loses the original exchange context. */
+  static <T> T once(CollectionBackendFailure.Stage stage, UUID cycleId, Supplier<T> operation) {
     try {
       return operation.get();
     } catch (OAuth2AuthorizationException failure) {
-      throw new CollectionBackendFailure(CollectionBackendFailure.Kind.REJECTED, failure);
+      throw new CollectionBackendFailure(
+          CollectionBackendFailure.Kind.REJECTED, failure, stage, cycleId);
     } catch (RestClientResponseException failure) {
       CollectionBackendFailure.Kind kind =
           switch (failure.getStatusCode().value()) {
@@ -35,9 +42,10 @@ final class BackendExchange {
                     ? CollectionBackendFailure.Kind.UNCONFIRMED
                     : CollectionBackendFailure.Kind.REJECTED;
           };
-      throw new CollectionBackendFailure(kind, failure);
+      throw new CollectionBackendFailure(kind, failure, stage, cycleId);
     } catch (RestClientException failure) {
-      throw new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, failure);
+      throw new CollectionBackendFailure(
+          CollectionBackendFailure.Kind.UNCONFIRMED, failure, stage, cycleId);
     }
   }
 }

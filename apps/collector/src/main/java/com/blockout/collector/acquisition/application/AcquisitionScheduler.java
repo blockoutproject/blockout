@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
@@ -272,10 +273,17 @@ public class AcquisitionScheduler {
       lifecycle.requireActive();
       work.run();
     } catch (CollectionBackendFailure failure) {
-      log.atWarn()
-          .addKeyValue("operation", "collection_schedule")
-          .addKeyValue("outcome", failure.getKind())
-          .log("Acquisition opportunity failed; no mutation was replayed");
+      LoggingEventBuilder event =
+          log.atWarn()
+              .addKeyValue("operation", "collection_schedule")
+              .addKeyValue("outcome", failure.getKind());
+      if (failure.getStage() != null) {
+        event.addKeyValue("stage", failure.getStage());
+      }
+      if (failure.getCycleId() != null) {
+        event.addKeyValue("cycleId", failure.getCycleId());
+      }
+      event.log("Acquisition opportunity failed; no mutation was replayed");
     } catch (RuntimeException failure) {
       log.atError()
           .addKeyValue("operation", "collection_schedule")

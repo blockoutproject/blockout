@@ -5,16 +5,47 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 import com.blockout.collector.acquisition.application.SportingObservation.Failure;
 import com.blockout.collector.acquisition.application.SportingObservation.ScoreNotation;
+import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import java.net.URI;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("Calendar acquisition diagnostics")
 class AcquisitionFailureTest {
+  @ParameterizedTest(name = "{0} evidence")
+  @CsvSource({
+    "ACQUISITION, urn:blockout:acquisition:partial, unknown notation X/X",
+    "INTEGRATION, https://example.invalid/private?token=synthetic-secret, private-provider-body"
+  })
+  @DisplayName("An evidence write failure keeps only the outcome for an unrecognized reason")
+  void excludesResultTextAndUnknownUris(CollectionPhaseEnum phase, URI type, String reason) {
+    // Given
+    CollectionBackend.Result result =
+        new CollectionBackend.Result(
+            UUID.fromString("00000000-0000-4000-8000-000000000154"),
+            CollectionStageEnum.CALENDAR,
+            phase,
+            1,
+            Instant.parse("2026-10-21T08:00:00Z"),
+            CollectionOutcomeEnum.PARTIAL,
+            type,
+            reason,
+            2L,
+            1L);
+
+    // When / Then
+    assertThat(AcquisitionFailure.logReason(result)).isEqualTo("partial");
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
