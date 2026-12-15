@@ -98,6 +98,7 @@ export function CollectionFollowUp({
     >
       <PageContent style={styles.sections}>
         <CollectionControl
+          key={authority.session.accountId}
           control={control}
           editing={editing}
           season={season}

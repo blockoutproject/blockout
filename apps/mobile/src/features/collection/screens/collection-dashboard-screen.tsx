@@ -145,7 +145,7 @@ export function CollectionControlScreen({
       >
         {(control, controls) => (
           <CollectionFollowUp
-            key={`${controls.authority.session.accountId}:${control.id}`}
+            key={control.id}
             control={control}
             controls={controls}
             onOpenBilan={() => router.push(collectionClubBilanHref(family))}

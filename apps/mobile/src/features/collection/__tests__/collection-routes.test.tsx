@@ -371,6 +371,15 @@ async function refreshOperator(accountId: string) {
   await screen.findByText(accountId, { includeHiddenElements: true });
 }
 
+function summaryReads() {
+  return mockFetch.mock.calls
+    .map(([url]) => new URL(String(url)))
+    .filter(
+      ({ pathname, searchParams }) =>
+        pathname.endsWith("/results") && searchParams.get("size") === "1",
+    );
+}
+
 it.each([
   { operator: "same", accountId: operatorId, requests: 1 },
   { operator: "replacement", accountId: replacementId, requests: 0 },
@@ -386,6 +395,7 @@ it.each([
     await openRoute("/access");
     await screen.findByText(operatorId);
     await act(async () => router.push(`/collection/${seasonId}/controls/lnv`));
+    await screen.findByRole("link", { name: "Voir le bilan" });
     await user.press(await screen.findByRole("button", { name: "Relancer" }));
     const confirm = nativeAlertAction("Relancer");
 
@@ -405,6 +415,7 @@ it.each([
     expect(
       await screen.findByRole("button", { name: "Relancer" }),
     ).toBeEnabled();
+    expect(summaryReads()).toHaveLength(1);
   },
 );
 
@@ -426,6 +437,7 @@ it("shows the updated club control without carrying a previous operator's pause 
   await openRoute("/access");
   await screen.findByText(operatorId);
   await act(async () => router.push("/collection/clubs/club-sheets"));
+  await screen.findByRole("link", { name: "Voir le bilan" });
   await user.press(
     await screen.findByRole("button", { name: "Mettre en pause" }),
   );
@@ -451,6 +463,7 @@ it("shows the updated club control without carrying a previous operator's pause 
     await screen.findByRole("button", { name: "Reprendre" }),
   ).toBeEnabled();
   expect(screen.queryByText("Collecte mise en pause.")).not.toBeOnTheScreen();
+  expect(summaryReads()).toHaveLength(1);
 });
 
 it("opens collection from the administration entry during maintenance with collection permission alone", async () => {

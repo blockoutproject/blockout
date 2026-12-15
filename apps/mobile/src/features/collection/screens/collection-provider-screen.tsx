@@ -118,7 +118,7 @@ export function CollectionProviderScreen({
               >
                 {(control, currentSeason, controls) => (
                   <CollectionFollowUp
-                    key={`${controls.authority.session.accountId}:${control.id}`}
+                    key={control.id}
                     active={tab === "suivi"}
                     control={control}
                     controls={controls}
