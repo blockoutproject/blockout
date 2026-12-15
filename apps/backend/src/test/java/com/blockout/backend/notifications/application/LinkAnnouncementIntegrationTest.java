@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.backend.contributions.application.ModerateContribution;
+import com.blockout.backend.contributions.application.SubmitContribution;
 import com.blockout.backend.contributions.support.ContributionScenario;
 import com.blockout.backend.generated.ingestion.model.MatchFactsInternalRequest;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
@@ -112,7 +113,7 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
     result(2, ResultStateEnum.FINAL);
     moderator(AUTHOR);
     when(clock.instant()).thenReturn(NOW.plusSeconds(60));
-    var replay = submit(AUTHOR, "0", "https://youtube.com/replay", true);
+    SubmitContribution.Outcome replay = submit(AUTHOR, "0", "https://youtube.com/replay", true);
 
     // When
     result(3, null);
@@ -139,7 +140,7 @@ class LinkAnnouncementIntegrationTest extends ContributionScenario {
     result(3, ResultStateEnum.PROVISIONAL);
 
     // When
-    var active = moderation.reactivate(AUTHOR, matchId, version, "2");
+    SubmitContribution.Outcome active = moderation.reactivate(AUTHOR, matchId, version, "2");
     schedule.process();
 
     // Then

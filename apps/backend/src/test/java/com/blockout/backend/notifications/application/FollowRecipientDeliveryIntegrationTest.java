@@ -23,6 +23,7 @@ import com.blockout.backend.generated.ingestion.model.MatchFactsInternalRequest;
 import com.blockout.backend.generated.ingestion.model.MatchResultInternalRequest;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.generated.mobile.model.CalendarCategoryEnum;
+import com.blockout.backend.generated.mobile.model.MatchResultResponse;
 import com.blockout.backend.generated.mobile.model.NotificationResponse;
 import com.blockout.backend.generated.mobile.model.StreamModerationActionEnum;
 import com.blockout.backend.notifications.api.NotificationApiMapper;
@@ -518,7 +519,7 @@ class FollowRecipientDeliveryIntegrationTest extends ContributionScenario {
     assertThat(current).extracting(NotificationResponse::getId).containsExactly(original.getId());
     NotificationResponse corrected = current.getFirst();
     if (specialLabel == null) {
-      var result = corrected.getMatch().getResult();
+      MatchResultResponse result = corrected.getMatch().getResult();
       assertThat(result.getHomeSets() + "-" + result.getAwaySets()).isEqualTo(expectedResult);
       assertThat(corrected.getTitle()).isEmpty();
     } else {
