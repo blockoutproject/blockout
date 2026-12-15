@@ -1,6 +1,5 @@
 package com.blockout.backend.contributions.application;
 
-import com.blockout.backend.accounts.application.AccountAccess;
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
 import com.blockout.backend.contributions.domain.ContributionVersion;
 import com.blockout.backend.contributions.domain.ContributionVersion.Decision;
@@ -12,8 +11,6 @@ import com.blockout.backend.sporting.application.service.MatchContributionAccess
 import com.blockout.backend.sporting.application.service.ReadSportingData;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
@@ -29,7 +26,7 @@ public class ReportContribution {
   private final ContributionStore store;
   private final MatchContributionAccess sporting;
   private final ReadSportingData sportingReads;
-  private final AccountAccess accounts;
+  private final ContributionAccountLocks accountLocks;
   private final Clock clock;
 
   /**
@@ -56,14 +53,7 @@ public class ReportContribution {
     UUID matchId =
         store.matchForVersion(versionId).orElseThrow(SportingResourceNotFoundException::new);
     sporting.lockMatch(matchId);
-    Set<UUID> affected = new HashSet<>(store.attributionAccounts(matchId));
-    affected.add(reporter);
-    for (UUID account : affected.stream().sorted().toList()) {
-      boolean exists = accounts.lock(account);
-      if (account.equals(reporter) && !exists) {
-        throw new AccountNotFoundException();
-      }
-    }
+    accountLocks.lock(reporter, matchId);
     sportingReads.requireViewable(Kind.MATCH, matchId);
     ContributionVersion version =
         store.version(versionId).orElseThrow(SportingResourceNotFoundException::new);

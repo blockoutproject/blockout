@@ -1,6 +1,5 @@
 package com.blockout.backend.contributions.application;
 
-import com.blockout.backend.accounts.application.AccountAccess;
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
 import com.blockout.backend.contributions.domain.ContributionState;
 import com.blockout.backend.contributions.domain.ContributionVersion;
@@ -12,8 +11,6 @@ import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
 import com.blockout.backend.sporting.application.service.ReadSportingData;
 import java.time.Clock;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -25,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ChangeOwnContribution {
   private final MatchContributionAccess sporting;
   private final ReadSportingData visibility;
-  private final AccountAccess accounts;
+  private final ContributionAccountLocks accountLocks;
   private final ContributionStore store;
   private final Clock clock;
 
@@ -47,14 +44,7 @@ public class ChangeOwnContribution {
   @Transactional
   public ReadOwnContributions.Detail change(UUID owner, UUID matchId, UUID versionId) {
     sporting.lockMatch(matchId);
-    Set<UUID> affected = new HashSet<>(store.attributionAccounts(matchId));
-    affected.add(owner);
-    for (UUID account : affected.stream().sorted().toList()) {
-      boolean exists = accounts.lock(account);
-      if (account.equals(owner) && !exists) {
-        throw new AccountNotFoundException();
-      }
-    }
+    accountLocks.lock(owner, matchId);
     visibility.requireViewable(Kind.MATCH, matchId);
     ContributionVersion version =
         store

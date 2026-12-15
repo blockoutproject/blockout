@@ -121,7 +121,7 @@ public interface ContributionStore {
    * included. Implementations must not attach mutable versions during this projection.
    *
    * @param matchId match already protected by the sporting roots
-   * @return non-null owner/publication/decision identities to unite with actor and audience
+   * @return non-null owner/publication/decision identities to lock alongside the actor
    */
   Set<UUID> attributionAccounts(UUID matchId);
 

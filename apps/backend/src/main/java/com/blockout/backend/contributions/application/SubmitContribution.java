@@ -2,7 +2,6 @@ package com.blockout.backend.contributions.application;
 
 import com.blockout.backend.access.application.CurrentPermissions;
 import com.blockout.backend.access.domain.Permission;
-import com.blockout.backend.accounts.application.AccountAccess;
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
 import com.blockout.backend.contributions.domain.ContributionEligibility;
 import com.blockout.backend.contributions.domain.ContributionEligibility.Status;
@@ -15,8 +14,6 @@ import com.blockout.backend.sporting.application.service.MatchContributionAccess
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
@@ -28,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class SubmitContribution {
   private final MatchContributionAccess sporting;
-  private final AccountAccess accounts;
+  private final ContributionAccountLocks accountLocks;
   private final CurrentPermissions permissions;
   private final ContributionStore store;
   private final ProcessLinkAnnouncement announcements;
@@ -59,14 +56,7 @@ public class SubmitContribution {
       throw new ContributionRejectedException(Status.INVALID_ADDRESS);
     }
     Facts facts = sporting.lock(matchId);
-    Set<UUID> affectedAccounts = new HashSet<>(store.attributionAccounts(matchId));
-    affectedAccounts.add(accountId);
-    for (UUID affected : affectedAccounts.stream().sorted().toList()) {
-      boolean exists = accounts.lock(affected);
-      if (affected.equals(accountId) && !exists) {
-        throw new AccountNotFoundException();
-      }
-    }
+    accountLocks.lock(accountId, matchId);
     boolean moderator =
         permissions.forAccount(accountId).contains(Permission.MODERATE_STREAM_LINKS);
     if (administrative && !moderator) {

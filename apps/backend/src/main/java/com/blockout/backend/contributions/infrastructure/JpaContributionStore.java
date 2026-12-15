@@ -16,11 +16,13 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
@@ -116,41 +118,23 @@ public class JpaContributionStore implements ContributionStore {
   /** {@inheritDoc} */
   @Override
   public Set<UUID> attributionAccounts(UUID matchId) {
-    Set<UUID> accounts = new HashSet<>();
-    for (ContributionVersionRepository.Attribution row :
-        versions.findAttributions(matchId, List.of(State.ACTIVE, State.PENDING))) {
-      if (row.getOwnerId() != null) {
-        accounts.add(row.getOwnerId());
-      }
-      if (row.getPublicationActorId() != null) {
-        accounts.add(row.getPublicationActorId());
-      }
-      if (row.getDecisionActorId() != null) {
-        accounts.add(row.getDecisionActorId());
-      }
-    }
-    return Set.copyOf(accounts);
+    return retainedAccounts(
+        versions.findAttributions(matchId, List.of(State.ACTIVE, State.PENDING)).stream());
   }
 
   /** {@inheritDoc} */
   @Override
   public Set<UUID> versionAttributionAccounts(UUID versionId) {
-    Set<UUID> accounts = new HashSet<>();
-    versions
-        .findAttribution(versionId)
-        .ifPresent(
-            row -> {
-              if (row.getOwnerId() != null) {
-                accounts.add(row.getOwnerId());
-              }
-              if (row.getPublicationActorId() != null) {
-                accounts.add(row.getPublicationActorId());
-              }
-              if (row.getDecisionActorId() != null) {
-                accounts.add(row.getDecisionActorId());
-              }
-            });
-    return Set.copyOf(accounts);
+    return retainedAccounts(versions.findAttribution(versionId).stream());
+  }
+
+  private static Set<UUID> retainedAccounts(
+      Stream<ContributionVersionRepository.Attribution> rows) {
+    return rows.flatMap(
+            row ->
+                Stream.of(row.getOwnerId(), row.getPublicationActorId(), row.getDecisionActorId()))
+        .filter(Objects::nonNull)
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   /** {@inheritDoc} */
