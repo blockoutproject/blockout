@@ -1,15 +1,39 @@
-/** Native finishes are resolved once per appearance. Components keep layout and interaction. */
+/** The same neutral base supports surface-specific translucency. */
+export const neutralSurface = { light: "#FFFFFF", dark: "#181819" };
+
+export const raisedDark = neutralSurface.dark + "F5";
+
+/** The announcement rim replaces the ordinary edge. The face and its shadow stay identical. */
+function commandSurface(dark: boolean, kind: "header" | "announcement") {
+  const gradient = dark
+    ? "#454855, #373A44 40%, #282B34 86%, #30343D"
+    : "#FFFFFF 16%, #FCFDFF 57%, #F2F6FB 92%, #F8FAFE";
+  const gloss = dark ? "#FFFFFF1C" : "#FFFFFFB5";
+  const edge = dark ? "#D1DEFF31" : "#2538592C";
+  const bevel = dark
+    ? "inset 0px 1.1px 1px #FFFFFF34, inset 0px -0.8px 0.9px #07091423"
+    : "inset 0px 1.2px 1.1px #FFFFFFF9, inset 0px -1.1px 1.1px #AFC1DD40";
+  const shadow = dark
+    ? undefined
+    : "0px 1.5px 2.5px #14264129, 0px 4px 9px #29456A17";
+  const frame =
+    kind === "announcement"
+      ? undefined
+      : `inset 0px 0px 0px 0.64px ${edge}, ${bevel}`;
+  return {
+    backgroundImage: `radial-gradient(ellipse 75% 56% at 19% 0%, ${gloss}, #FFFFFF00), linear-gradient(146deg, ${gradient})`,
+    boxShadow: [frame, shadow].filter(Boolean).join(", ") || undefined,
+  };
+}
+
 export const headerSurface = {
   light: {
-    backgroundImage:
-      "linear-gradient(165deg, #FFFFFF 9%, #F7F8FA 46%, #EAECF0)",
-    boxShadow:
-      "inset 0px 1px 1px #FFFFFF, inset 0px -1px 1.5px #313C5A0E, 0px 0px 0px 0.7px #20263A14, 0px 1px 2px #1C293914, 0px 3px 6px #1C29390A",
+    header: commandSurface(false, "header"),
+    announcement: commandSurface(false, "announcement"),
   },
   dark: {
-    backgroundImage: "linear-gradient(160deg, #35363B, #26272B 72%, #232429)",
-    boxShadow:
-      "inset 0px 1px 1px #FFFFFF18, inset 0px 0px 0px 0.65px #FFFFFF15, 0px 1px 2px #00000055, 0px 3px 6px #00000022",
+    header: commandSurface(true, "header"),
+    announcement: commandSurface(true, "announcement"),
   },
   pressedShadow: "inset 0px 1px 3px #11152224",
 };

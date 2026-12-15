@@ -39,7 +39,7 @@ public class ReportContribution {
    * @param versionId exact viewed version; never replaced by the current active identity
    * @param reason mandatory private reason, trimmed before insertion
    * @return whether a report was newly recorded
-   * @throws InvalidReason for a whitespace-only reason
+   * @throws InvalidReason for a missing or blank reason
    * @throws AccountNotFoundException when the original account no longer exists
    * @throws SportingResourceNotFoundException for an unknown version or unavailable match
    * @throws AccessDeniedException for self-reporting
@@ -48,7 +48,7 @@ public class ReportContribution {
   @Transactional
   public boolean report(UUID reporter, UUID versionId, String reason) {
     String trimmed = TextTrimming.trimIncludingJavaWhitespace(reason);
-    if (trimmed.isEmpty()) {
+    if (trimmed == null || trimmed.isEmpty()) {
       throw new InvalidReason();
     }
     UUID matchId =
@@ -78,6 +78,6 @@ public class ReportContribution {
     return true;
   }
 
-  /** Refuses an empty normalized private reason without retaining the rejected content. */
+  /** Refuses a missing or blank private reason without retaining the rejected content. */
   public static final class InvalidReason extends RuntimeException {}
 }

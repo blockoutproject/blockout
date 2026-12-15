@@ -32,6 +32,8 @@ This plan defines the common technical foundation. F05/F12 own identity and acce
 
 ## Constitution Check
 
+For #122 the maintainer approved the native satin direction and then selected the final finish after comparing the same journeys in both appearances. Identity cards use the quieter tint and the bottom bar uses the frosted background. The calendar retains diffuse light. The announcement exceptions stand. This review covers the visual roles, not release qualification. No provider, data contract, prototype or design-file change is included.
+
 For #93 the maintainer delegated the design decisions and confirmed the administration direction and scope. The final composition uses the reviewed native patterns for settings, local preview, adaptive actions and filtered lists. The review was delegated, without a separate maintainer sign-off on a new mock-up. No shared visual language, grant, transport or write contract changes.
 
 For #39 the maintainer chose the satin finish with a rounded square and a chrome rim only for announcements, then separately approved the final satin square v2. After comparing native variants the maintainer retained satin for headers and chose a bare close icon on the announcement card. The UI Library and Product Design review covers both the Home and guest Search shortcuts.
@@ -373,9 +375,7 @@ F13 FR-044 uses one shared decorative club-band component and a safe-area-aware 
 
 ### Tokens and appearance
 
-For #122 the maintainer selected the shared direction and delegated the finish and spacing choices for native review. The previous #86 neutral button and season finishes are superseded in this candidate. Final visual acceptance remains pending review of the native results. No design file, prototype, provider interface or data contract changes.
-
-For #123, keep the header face, rim, reader surface and gallery controls in `shared/theme/finishes.ts`. Preserve the existing appearance in both modes. Keep geometry in `tokens.layout`, including action insets shared with loading silhouettes and indicator radii shared with the initial selection. Content keeps its own touch semantics. Use one conservative foreground check for sporting gradients, including the intervals between color stops.
+For #123, keep the header face, rim, reader surface and gallery controls in `shared/theme/finishes.ts`. Keep the pearlescent shortcut independent of the fine edge on other header actions. Group raised surfaces and identity paint in the theme. Preserve the identity artwork and Pro edge. A single neutral palette supplies the dark base across cards and controls. Keep geometry in `tokens.layout`, including action insets shared with loading silhouettes and indicator radii shared with the initial selection. Content keeps its own touch semantics. Use one conservative foreground check for sporting gradients, including the intervals between color stops.
 
 For #124, resolve neutral primary and inverse actions through the same satin finish. The lower-emphasis finish belongs to secondary buttons, navigation links and the Home and Club season triggers. Keep success and destructive fills solid. Use an inset press treatment instead of dimming the entire button. Keep the contextual division paint and readability fallback. Retain card elevation. Let text actions use the same accessible press and progress behavior without decoration. Use existing radio rows for pool classification. When the upper tab rail is narrow, reduce the labels’ inner padding. Retain the 16-point end insets, eight-point gap, native targets and scrolling from FR-039. A flat pressed stroke keeps the foreground of selections opaque. Pair commands in one adaptive layout shared with their loading rows. Stack them when space or enlarged text requires it.
 

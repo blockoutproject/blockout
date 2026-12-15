@@ -10,17 +10,19 @@ export function actionColorStops(
   color: string,
   lighter = false,
 ): readonly [string, string] {
-  const tint = lighter ? 255 : 0;
-  const end = `#${[1, 3, 5]
-    .map((start) =>
-      Math.round(
-        Number.parseInt(color.slice(start, start + 2), 16) * 0.92 + tint * 0.08,
-      )
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
-  return [color, end];
+  return [color, mixHex(color, lighter ? "#FFFFFF" : "#000000", 0.08)];
+}
+
+/** Mix six-digit sRGB tokens, preserving hex for native gradient stops with opacity. */
+export function mixHex(color: string, tint: string, amount: number) {
+  const channels = [1, 3, 5].map((start) => {
+    const source = Number.parseInt(color.slice(start, start + 2), 16);
+    const target = Number.parseInt(tint.slice(start, start + 2), 16);
+    return Math.round(source * (1 - amount) + target * amount)
+      .toString(16)
+      .padStart(2, "0");
+  });
+  return "#" + channels.join("");
 }
 
 /** Protect contrast even between two readable stops of an opaque sRGB gradient. */
