@@ -69,19 +69,19 @@ function divisionPaint(
     variant === "inverse"
       ? actionColorStops(color, foreground === "#000000")
       : (gradient ?? actionColorStops(color));
+  const uniform = stops.every(
+    (stop) => stop.toLowerCase() === color.toLowerCase(),
+  );
   const surface = { backgroundColor: color };
-  if (stops.every((stop) => stop.toLowerCase() === color.toLowerCase())) {
+  if (uniform || !readableGradient(foreground, stops)) {
     return { foreground, surface };
   }
-  const readable = readableGradient(foreground, stops);
   return {
     foreground,
-    surface: readable
-      ? {
-          ...surface,
-          backgroundImage: `linear-gradient(120deg, ${stops.join(", ")})`,
-        }
-      : surface,
+    surface: {
+      ...surface,
+      backgroundImage: `linear-gradient(120deg, ${stops.join(", ")})`,
+    },
   };
 }
 
