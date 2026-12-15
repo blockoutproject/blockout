@@ -45,13 +45,12 @@ export function createCollectionQueries(authority: CollectionQueryAuthority) {
     context: QueryFunctionContext,
     execute: (options: ApiFetchOptions) => Promise<T>,
   ) {
+    // Query can cancel an unobserved read during credential retrieval only after its signal is read.
+    const { signal } = context;
     try {
-      return await execute({
-        ...(await authority.request()),
-        signal: context.signal,
-      });
+      return await execute({ ...(await authority.request()), signal });
     } catch (error) {
-      if (!context.signal.aborted && isResourceReadRefused(error)) {
+      if (!signal.aborted && isResourceReadRefused(error)) {
         discardCachedRead(context);
       }
       throw error;

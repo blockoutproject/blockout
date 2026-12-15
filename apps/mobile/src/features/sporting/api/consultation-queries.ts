@@ -34,7 +34,7 @@ import {
 } from "../../../../.generated/schemas/index.zod";
 import { ApiError, type ApiFetchOptions } from "@/shared/api/api-fetch";
 import { binaryImagePreview } from "@/shared/api/binary-image-preview";
-import type { SessionSnapshot } from "@/features/accounts/session/account-session-provider";
+import type { SessionSnapshot } from "@/features/accounts";
 import type { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import { isResourceReadRefused } from "@/shared/api/access-denied";
 
@@ -90,10 +90,10 @@ export function createConsultationQueries(
     throw error;
   }
 
-  /** Obtains captured-principal credentials only for bypass; generated transport owns response validation. */
-  async function request(
-    context: QueryFunctionContext,
-  ): Promise<ApiFetchOptions> {
+  /** Read the Query signal before waiting for bypass credentials so cancellation covers that wait. */
+  async function request({
+    signal,
+  }: QueryFunctionContext): Promise<ApiFetchOptions> {
     let headers: Record<string, string> | undefined;
     if (intent) {
       const credentials = await getCredentials();
@@ -102,7 +102,7 @@ export function createConsultationQueries(
       }
       headers = { Authorization: `Bearer ${credentials.accessToken}` };
     }
-    return admission.request({ signal: context.signal, headers });
+    return admission.request({ signal, headers });
   }
 
   return {
