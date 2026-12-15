@@ -764,13 +764,13 @@ it("commits the literal search on native submit without publishing each edited c
 
   // When
   const field = screen.getByLabelText("Rechercher dans le bilan");
-  await user.type(field, "  Poule A  ");
+  await user.type(field, "  Poule ");
 
   // Then
   expect(mockSetParams).not.toHaveBeenCalled();
 
   // When
-  await fireEvent(field, "submitEditing");
+  await user.type(field, "A  ", { submitEditing: true });
 
   // Then
   await waitFor(() =>

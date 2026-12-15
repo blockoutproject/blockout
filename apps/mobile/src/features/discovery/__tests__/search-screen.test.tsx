@@ -437,16 +437,17 @@ it("reads changed text only for the selected resource and preserves equivalent n
   const results = screen.getByLabelText("Résultats de recherche");
   mockFetch.mockClear();
 
-  // When: the user enters equivalent normalized criteria.
-  await fireEvent.changeText(screen.getByLabelText("Rechercher"), "VOLLEY");
+  // When only the case changes.
+  await user.paste(screen.getByLabelText("Rechercher"), "VOLLEY");
 
-  // Then: the same list and its results remain without another read.
+  // Then the field keeps the new spelling while the list reuses its results.
+  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("VOLLEY");
   expect(mockFetch).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Résultats de recherche")).toBe(results);
   expect(screen.getByText("Volley professionnel")).toBeOnTheScreen();
 
   // When: the shared text changes while Teams is selected.
-  await fireEvent.changeText(screen.getByLabelText("Rechercher"), "Nouveau");
+  await user.paste(screen.getByLabelText("Rechercher"), "Nouveau");
 
   // Then: only Teams reads and shows the new results.
   expect(await screen.findByText("Nouvelle équipe")).toBeOnTheScreen();
@@ -462,7 +463,7 @@ it("reads changed text only for the selected resource and preserves equivalent n
 
   // When: the user returns to earlier criteria while Teams stays selected.
   mockFetch.mockClear();
-  await fireEvent.changeText(screen.getByLabelText("Rechercher"), "Volley");
+  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
   await screen.findByText("Volley professionnel");
 
   // Then: returning reuses this valid text context; native position is qualified separately.
