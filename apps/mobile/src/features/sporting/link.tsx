@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, type PressableProps } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
 import { useSportingNavigation, type SportingResourceKind } from "./navigation";
 
@@ -8,7 +8,7 @@ interface SportingLinkProps {
   id: string;
   label: string;
   active?: boolean;
-  style?: StyleProp<ViewStyle>;
+  style?: PressableProps["style"];
   children: ReactNode;
 }
 
@@ -32,10 +32,14 @@ function ResourceLink({
       accessibilityRole="link"
       accessibilityLabel={label}
       onPress={() => sporting.navigate(kind, id)}
-      style={({ pressed }) => [
-        style,
-        pressed && { opacity: tokens.opacity.pressed },
-      ]}
+      style={
+        typeof style === "function"
+          ? style
+          : ({ pressed }) => [
+              style,
+              pressed && { opacity: tokens.opacity.pressed },
+            ]
+      }
     >
       {children}
     </Pressable>

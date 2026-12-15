@@ -1,4 +1,3 @@
-import { divisionTextColor } from "@/features/sporting/presentation";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ArrowUpRight } from "lucide-react-native";
 import { Link } from "expo-router";
@@ -11,6 +10,7 @@ import {
   SportingLogo,
   SportingMedia,
   DivisionPaint,
+  divisionTextColor,
   formatSportingSchedule,
 } from "@/features/sporting/match-consultation";
 
@@ -38,16 +38,16 @@ export function ModerationMatchContext({
     : undefined;
   const scheduleSeparator = match.schedule?.instant ? " à " : "\n";
   return (
-    <MatchSurface division={division}>
+    <MatchSurface>
       <View
         style={[
-          styles.ribbon,
+          matchContextLayout.ribbon,
           { backgroundColor: division?.color ?? context.primary },
         ]}
       >
         {division ? (
           <>
-            <DivisionPaint division={division} />
+            <DivisionPaint division={division} foreground={ribbonTextColor} />
             <SportingLogo kind="division" identity={division} />
           </>
         ) : (
@@ -75,7 +75,7 @@ export function ModerationMatchContext({
             <Pressable
               accessibilityRole="link"
               accessibilityLabel="Voir le match"
-              style={styles.open}
+              style={matchContextLayout.open}
             >
               <ArrowUpRight
                 size={tokens.size.icon.md}
@@ -85,7 +85,7 @@ export function ModerationMatchContext({
           </Link>
         )}
       </View>
-      <View style={styles.body}>
+      <View style={matchContextLayout.body}>
         <Text
           style={[tokens.typography.metadata, { color: colors.secondaryText }]}
         >
@@ -97,7 +97,7 @@ export function ModerationMatchContext({
           { team: match.home, score: match.result?.homeSets },
           { team: match.away, score: match.result?.awaySets },
         ].map(({ team, score }) => (
-          <View key={team.id} style={styles.team}>
+          <View key={team.id} style={matchContextLayout.team}>
             <SportingLogo kind="team" identity={team} />
             <Text
               style={[
@@ -130,14 +130,16 @@ export function ModerationMatchContext({
   );
 }
 
-const styles = StyleSheet.create({
+/** Keep the match placeholder aligned with the loaded moderation card. */
+export const matchContextLayout = StyleSheet.create({
   ribbon: {
-    padding: tokens.spacing.md,
+    paddingHorizontal: tokens.layout.surface.inset,
+    paddingVertical: tokens.spacing.md,
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.md,
+    gap: tokens.layout.surface.gap,
   },
-  body: { padding: tokens.spacing.lg, gap: tokens.spacing.sm },
+  body: { padding: tokens.layout.surface.inset, gap: tokens.spacing.sm },
   team: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   open: {
     minWidth: tokens.touch.minimum,

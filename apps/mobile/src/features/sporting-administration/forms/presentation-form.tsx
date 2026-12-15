@@ -379,7 +379,7 @@ export function PresentationForm({
             styles.divisionContext,
             {
               backgroundColor: `${previewColor}${colors.sportingSurfaceAlpha}`,
-              borderColor: `${previewColor}${colors.contextBorderAlpha}`,
+              borderColor: colors.card.contextBorder(previewColor),
             },
           ]}
         >

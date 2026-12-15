@@ -53,7 +53,6 @@ import {
 } from "../model/sporting-time";
 import { genderLabel } from "../classification-presentation";
 import { SportingLink } from "../link";
-
 import { CalendarMatch } from "./calendar-match";
 import { SportingLogo } from "./sporting-identity";
 import { SportingMedia } from "./sporting-media";
@@ -442,22 +441,17 @@ function CalendarDate({
 /** Extends the shadow past each interior join, where the cell clips it to a continuous side edge. */
 function CalendarGroupPart({
   divisionColor,
-  first,
+  first = false,
   last,
   children,
 }: Readonly<
   PropsWithChildren<{
     divisionColor?: string;
     first?: boolean;
-    last?: boolean;
+    last: boolean;
   }>
 >) {
   const { colors } = useTheme();
-  const tint =
-    divisionColor && `${divisionColor}${colors.calendarPoolSurfaceAlpha}`;
-  const startAlpha = first
-    ? colors.calendarPoolHeaderAlpha
-    : colors.calendarPoolSurfaceAlpha;
   return (
     <View
       style={[
@@ -468,19 +462,10 @@ function CalendarGroupPart({
     >
       <View
         style={[
-          styles.groupPart,
-          first ? styles.groupStart : styles.groupContinueAbove,
-          last ? styles.groupEnd : styles.groupContinueBelow,
-          {
-            backgroundColor: colors.surface,
-            backgroundImage: tint
-              ? `linear-gradient(${divisionColor}${startAlpha}, ${tint} 60%)`
-              : undefined,
-            borderColor: divisionColor
-              ? `${divisionColor}${colors.contextBorderAlpha}`
-              : colors.border,
-            boxShadow: colors.cardShadow,
-          },
+          calendarStyles.groupPart,
+          first ? calendarStyles.groupStart : styles.groupContinueAbove,
+          last ? calendarStyles.groupEnd : styles.groupContinueBelow,
+          colors.card.pool(divisionColor, first, last),
         ]}
       >
         {children}
@@ -602,21 +587,6 @@ const styles = StyleSheet.create({
     paddingTop: groupShadowGutter,
   },
   groupClipEnd: { paddingBottom: tokens.layout.list.gap },
-  groupPart: {
-    borderLeftWidth: tokens.border.thin,
-    borderRightWidth: tokens.border.thin,
-    overflow: "hidden",
-  },
-  groupStart: {
-    borderTopWidth: tokens.border.thin,
-    borderTopLeftRadius: tokens.radius.panel,
-    borderTopRightRadius: tokens.radius.panel,
-  },
-  groupEnd: {
-    borderBottomWidth: tokens.border.thin,
-    borderBottomLeftRadius: tokens.radius.panel,
-    borderBottomRightRadius: tokens.radius.panel,
-  },
   groupContinueAbove: {
     marginTop: -groupShadowOverlap,
     paddingTop: groupShadowOverlap,

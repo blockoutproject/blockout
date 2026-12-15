@@ -39,7 +39,7 @@ export function MatchInformation({
     .filter(Boolean)
     .join(" - ");
   return (
-    <MatchSurface division={division} raised revealBlock="information">
+    <MatchSurface raised revealBlock="information">
       <View style={styles.heading}>
         <Text
           accessibilityRole="header"
@@ -117,8 +117,8 @@ export function MatchInformation({
 
 const styles = StyleSheet.create({
   heading: {
-    paddingHorizontal: tokens.spacing.lg,
-    paddingTop: tokens.spacing.lg,
+    paddingHorizontal: tokens.layout.surface.inset,
+    paddingTop: tokens.layout.surface.inset,
     paddingBottom: tokens.spacing.sm,
   },
 });

@@ -33,7 +33,7 @@ export function DivisionCard({
     <DivisionCardFrame
       name={division.name}
       onPress={onPress}
-      borderColor={`${division.color}${colors.contextBorderAlpha}`}
+      borderColor={colors.card.contextBorder(division.color)}
       artwork={
         <>
           <DivisionPaint division={division} />
@@ -176,7 +176,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.lg,
     minHeight: 116,
-    paddingRight: tokens.spacing.lg,
+    paddingRight: tokens.layout.surface.inset,
   },
   artwork: {
     width: 76,
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     gap: tokens.spacing.xl,
-    paddingVertical: tokens.spacing.lg,
+    paddingVertical: tokens.layout.surface.inset,
   },
   palette: { flexDirection: "row", gap: tokens.spacing.xs },
   swatch: {

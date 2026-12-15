@@ -3,11 +3,11 @@ import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { divisionTextColor } from "../presentation";
+import { divisionTextColor, sportingCardStyle } from "../presentation";
 import { SportingLink } from "../link";
 import { formatSportingTime } from "../model/sporting-time";
 import { SportingLogo } from "./sporting-identity";
-import { calendarStyles } from "./calendar-styles";
+import { calendarStyles, calendarTimeWidth } from "./calendar-styles";
 
 /** Compact calendar row retains server classification and opens the exact encounter. */
 export interface CalendarMatchProps {
@@ -27,9 +27,6 @@ export function CalendarMatch({
   const { fontScale } = useWindowDimensions();
   const division = match.pool.classification.division;
   const accent = division?.color ?? context.primary;
-  const borderColor = division
-    ? `${accent}${colors.contextBorderAlpha}`
-    : colors.border;
   const foreground = division ? divisionTextColor(accent) : context.onAction;
   const result = match.result;
   const hasScore =
@@ -62,16 +59,16 @@ export function CalendarMatch({
   }
   const encounter = `${match.home.name} - ${match.away.name}`;
   const matchLabel = `Ouvrir le match ${encounter}, ${scoreOrTime}${status ? `, ${status}` : ""}${result?.specialLabel ? `, ${result.specialLabel}` : ""}`;
-  const card = (
+  return (
     <SportingLink
       kind="match"
       id={match.id}
       label={matchLabel}
       active={active}
-      style={[
+      style={sportingCardStyle(colors, [
         calendarStyles.matchCard,
-        { borderColor, backgroundColor: colors.raised },
-      ]}
+        colors.card.match,
+      ])}
     >
       {status && (
         <View style={[styles.status, { backgroundColor: colors.inverse }]}>
@@ -98,7 +95,7 @@ export function CalendarMatch({
                 styles.matchTeamRow,
                 index > 0 && {
                   borderTopWidth: tokens.border.thin,
-                  borderColor,
+                  borderColor: colors.border,
                 },
               ]}
             >
@@ -130,7 +127,7 @@ export function CalendarMatch({
               calendarStyles.matchTime,
               {
                 backgroundColor: accent,
-                width: tokens.sporting.calendarMatch.timeWidth * fontScale,
+                width: calendarTimeWidth(fontScale),
               },
             ]}
           >
@@ -147,15 +144,9 @@ export function CalendarMatch({
       )}
     </SportingLink>
   );
-  return (
-    <View style={[styles.shadow, { boxShadow: colors.nestedCardShadow }]}>
-      {card}
-    </View>
-  );
 }
 
 const styles = StyleSheet.create({
-  shadow: { borderRadius: tokens.radius.control },
   matchTeamRow: { paddingVertical: 0 },
   teamIdentity: {
     flex: 1,

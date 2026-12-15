@@ -7,7 +7,7 @@ import type {
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { SportingLink } from "../link";
-import { MatchSurface } from "./match-surface";
+import { MatchSurface, matchPanelContent } from "./match-surface";
 import { MatchLogo } from "./sporting-identity";
 
 /** Accepted set sequence and its original home/away identities; missing detail never becomes zeros. */
@@ -23,12 +23,8 @@ export function MatchSetScores({ match, sets }: Readonly<MatchSetScoresProps>) {
     return null;
   }
   return (
-    <MatchSurface
-      division={match.pool.classification.division}
-      raised
-      revealBlock="scores"
-    >
-      <View style={styles.content}>
+    <MatchSurface raised revealBlock="scores">
+      <View style={matchPanelContent}>
         <Text
           accessibilityRole="header"
           style={[styles.heading, { color: colors.text }]}
@@ -145,7 +141,6 @@ function MatchScoreTeam({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: tokens.spacing.lg, gap: tokens.spacing.md },
   heading: { ...tokens.typography.heading },
   teams: { flexDirection: "row", alignItems: "stretch" },
   // Header identities and every score row use the same three-column proportions.

@@ -28,7 +28,7 @@ export function NotificationCard({
         {
           backgroundColor: colors.surface,
           borderColor: divisionColor
-            ? `${divisionColor}${colors.contextBorderAlpha}`
+            ? colors.card.contextBorder(divisionColor)
             : colors.border,
           boxShadow: colors.cardShadow,
         },

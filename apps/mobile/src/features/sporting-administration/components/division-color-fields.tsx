@@ -12,8 +12,10 @@ import { Surface } from "@/shared/components/surface";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import type { PresentationValues } from "../schemas/presentation-schema";
-import { divisionTextColor } from "@/features/sporting/presentation";
-import { DivisionPaint } from "@/features/sporting/match-consultation";
+import {
+  DivisionPaint,
+  divisionTextColor,
+} from "@/features/sporting/match-consultation";
 
 /** Shared HEX fields retain the RHF draft; primary examples and the gradient preview display their colors. */
 export function DivisionColorFields({
@@ -109,11 +111,12 @@ export function DivisionColorFields({
                 gradient: custom && validStops ? stops : null,
               }}
             />
-            <View
-              style={[styles.mode, { backgroundColor: colors.overlayScrim }]}
-            >
+            <View style={[styles.mode, { backgroundColor: colors.inverse }]}>
               <Text
-                style={[tokens.typography.metadata, { color: colors.onScrim }]}
+                style={[
+                  tokens.typography.metadata,
+                  { color: colors.onInverse },
+                ]}
               >
                 {custom ? "Personnalisé" : "Automatique"}
               </Text>

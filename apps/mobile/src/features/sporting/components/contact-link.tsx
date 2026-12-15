@@ -250,7 +250,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     minHeight: tokens.size.control.default,
-    paddingHorizontal: tokens.spacing.lg,
+    paddingHorizontal: tokens.layout.surface.inset,
     paddingVertical: tokens.spacing.compact,
     gap: tokens.spacing.compact,
   },
