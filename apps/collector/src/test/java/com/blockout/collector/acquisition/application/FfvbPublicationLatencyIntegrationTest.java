@@ -58,6 +58,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.KeyValuePair;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -92,6 +94,8 @@ class FfvbPublicationLatencyIntegrationTest {
 
   private final Map<String, Instant> events = new ConcurrentHashMap<>();
   private final ConcurrentLinkedQueue<String> requests = new ConcurrentLinkedQueue<>();
+  private final ConcurrentLinkedQueue<HttpStatusCode> admissionResponses =
+      new ConcurrentLinkedQueue<>();
   private final ZonedDateTime kickoff = recentReliableKickoff();
   private final int seasonYear = FfvbCompetitionFixture.seasonStart(kickoff);
   private final String season = seasonYear + "/" + (seasonYear + 1);
@@ -258,7 +262,7 @@ class FfvbPublicationLatencyIntegrationTest {
         .containsExactlyInAnyOrder(FIRST_GROUP, SECOND_GROUP);
 
     awaitPublicResults();
-    assertThat(primaryCompleted()).isTrue();
+    assertThat(runtime.completedPassages(CONTROL)).hasSize(2);
     assertSharedPublication(false);
   }
 
@@ -538,19 +542,6 @@ class FfvbPublicationLatencyIntegrationTest {
     return events.containsKey("group-a public sets") && events.containsKey("group-b public sets");
   }
 
-  private boolean primaryCompleted() {
-    return Boolean.TRUE.equals(
-        runtime.sql.queryForObject(
-            """
-            SELECT cycle.completed_at IS NOT NULL AND cycle.interruption_reason IS NULL
-            FROM collection_control AS control
-            JOIN collection_cycle AS cycle ON cycle.id=control.current_cycle_id
-            WHERE control.id=?
-            """,
-            Boolean.class,
-            CONTROL));
-  }
-
   @Nested
   @DisplayName("Set points published three minutes after the totals")
   class DelayedPoints {
@@ -763,6 +754,9 @@ class FfvbPublicationLatencyIntegrationTest {
         awaitPassage();
 
         // Then
+        assertThat(admissionResponses)
+            .containsExactly(
+                HttpStatus.CREATED, afterRelease ? HttpStatus.CONFLICT : HttpStatus.CREATED);
         if (afterRelease) {
           assertThat(age).isBetween(Duration.ofMinutes(15), Duration.ofMinutes(29));
           assertPublicTotalsWithoutPoints();
@@ -778,6 +772,7 @@ class FfvbPublicationLatencyIntegrationTest {
       }
 
       primary.get(WAIT.toSeconds(), TimeUnit.SECONDS);
+      assertThat(runtime.completedPassages(CONTROL)).hasSize(afterRelease ? 1 : 2);
       assertThat(list(LAST_ROUTINE_POOL).at("/0/result/homeSets").asInt()).isEqualTo(3);
       if (afterRelease) {
         assertThat(sportingRequests()).hasSize(4).endsWith(ROUTINE_EXPORT);
@@ -857,7 +852,8 @@ class FfvbPublicationLatencyIntegrationTest {
     return (request, body, execution) -> {
       String path = request.getURI().getPath();
       String operation = null;
-      if (path.equals("/ingestion/collection-cycles")) {
+      boolean admission = path.equals("/ingestion/collection-cycles");
+      if (admission) {
         operation = "admission";
       } else {
         for (Map.Entry<UUID, String> scope : LABELS.entrySet()) {
@@ -871,7 +867,11 @@ class FfvbPublicationLatencyIntegrationTest {
         mark(operation + " sent");
       }
       ClientHttpResponse response = execution.execute(request, body);
-      if (response.getStatusCode().is2xxSuccessful()) {
+      HttpStatusCode status = response.getStatusCode();
+      if (admission) {
+        admissionResponses.add(status);
+      }
+      if (status.is2xxSuccessful()) {
         if (operation != null) {
           mark(operation + " acknowledged");
         }

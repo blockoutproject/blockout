@@ -854,11 +854,13 @@ class CollectorSportingBoundaryIntegrationTest {
                     "DETAILS:" + changedMatch + ":true",
                     "STANDINGS_AFTER_FINAL_SCORE:" + POOL + ":false");
             competitionTick.run();
+            assertThat(admissionResponses).endsWith(HttpStatus.CREATED, HttpStatus.CONFLICT);
             verifyNoMoreInteractions(http);
           } finally {
             releaseRoutine.countDown();
           }
           primary.get(20, TimeUnit.SECONDS);
+          assertThat(runtime.completedPassages(CONTROL)).hasSize(2);
         }
       } else {
         supplierTime.set(clock.instant());
@@ -1172,19 +1174,9 @@ class CollectorSportingBoundaryIntegrationTest {
                 if (!nextTick) {
                   assertPublicLnvScore(third, 3, 1);
                 }
-                assertThat(
-                        runtime.sql.queryForObject(
-                            """
-                            SELECT cycle.id<>? AND cycle.completed_at IS NOT NULL
-                              AND cycle.interruption_reason IS NULL
-                            FROM collection_control AS control
-                            JOIN collection_cycle AS cycle ON cycle.id=control.current_cycle_id
-                            WHERE control.id=?
-                            """,
-                            Boolean.class,
-                            seed.getCycle().id(),
-                            CONTROL))
-                    .isTrue();
+                assertThat(runtime.completedPassages(CONTROL))
+                    .doesNotContain(seed.getCycle().id())
+                    .hasSize(nextTick ? 2 : 1);
               });
       if (nextTick) {
         assertThat(exchanges).containsExactlyInAnyOrder(phaseA, phaseB, detailA, detailB);

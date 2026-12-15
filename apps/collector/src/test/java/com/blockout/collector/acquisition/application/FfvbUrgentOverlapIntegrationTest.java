@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.application;
 
+import static com.blockout.collector.acquisition.application.FfvbCompetitionFixture.CONTROL;
 import static com.blockout.collector.acquisition.application.FfvbCompetitionFixture.LOCAL_TIME;
 import static com.blockout.collector.acquisition.application.FfvbCompetitionFixture.SOURCE;
 import static com.blockout.collector.acquisition.application.FfvbCompetitionFixture.fixture;
@@ -215,6 +216,7 @@ class FfvbUrgentOverlapIntegrationTest {
         }
         await().atMost(WAIT).until(() -> Objects.equals(homeSets(runtime, ROUTINE_POOL), 3));
         await().atMost(WAIT).until(() -> calls.getActiveCount() == 0);
+        assertThat(runtime.completedPassages(CONTROL)).hasSize(2);
         if (held == HeldResponse.OTHER_CATALOGUE) {
           assertThat(
                   runtime.sql.queryForObject(

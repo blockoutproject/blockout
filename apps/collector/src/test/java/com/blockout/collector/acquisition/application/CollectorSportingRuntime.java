@@ -24,6 +24,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
@@ -162,6 +163,19 @@ final class CollectorSportingRuntime implements AutoCloseable {
         required("qualification.database-url"),
         required("qualification.migration-user"),
         required("qualification.migration-password"));
+  }
+
+  /** Reads the retained primary and follow-up only after completion without interruption. */
+  List<UUID> completedPassages(UUID control) {
+    return sql.queryForList(
+        """
+        SELECT cycle.id FROM collection_control AS control
+        JOIN collection_cycle AS cycle ON cycle.control_id = control.id
+          AND cycle.id IN (control.current_cycle_id, control.current_fast_cycle_id)
+        WHERE control.id = ? AND cycle.completed_at IS NOT NULL AND cycle.interruption_reason IS NULL
+        """,
+        UUID.class,
+        control);
   }
 
   /**
