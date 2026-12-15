@@ -26,7 +26,10 @@ import Auth0, {
 } from "react-native-auth0";
 import { ApiError } from "@/shared/api/api-fetch";
 import { createQueryClient } from "@/shared/query/query-client";
-import { currentAccountQuery } from "../api/current-account-query";
+import {
+  currentAccountQuery,
+  withdrawCurrentAccount,
+} from "../api/current-account-query";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import {
   auth0CallbackOptions,
@@ -395,19 +398,25 @@ function PrivateAccountLifetime({
   PropsWithChildren<{ session: Omit<AccountSession, "accountId"> }>
 >) {
   const [client] = useState(createQueryClient);
-  const [credentialError, setCredentialError] = useState<unknown>();
+  const [reauthenticationError, setReauthenticationError] = useState<unknown>();
   const nativeCredentials = session.getCredentials;
   /** Keeps native renewal failures separate from HTTP account-read outcomes. */
   const getCredentials = useCallback(async () => {
     try {
-      const credentials = await nativeCredentials();
-      setCredentialError(undefined);
-      return credentials;
+      return await nativeCredentials();
     } catch (error) {
-      setCredentialError(error);
+      if (requiresReauthentication(error)) {
+        // Any private request can discover session loss while an older account read is still in flight.
+        const account = { queryKey: getGetMyAccountQueryKey(), exact: true };
+        await client.cancelQueries(account);
+        await withdrawCurrentAccount(client);
+        // A successful login re-enables the read even if establishment subsequently fails.
+        await client.invalidateQueries({ ...account, refetchType: "none" });
+        setReauthenticationError(error);
+      }
       throw error;
     }
-  }, [nativeCredentials]);
+  }, [client, nativeCredentials]);
   const current: Omit<AccountSession, "accountId"> = {
     ...session,
     getCredentials,
@@ -415,15 +424,15 @@ function PrivateAccountLifetime({
     async signIn(audience: string) {
       const login = await session.signIn(audience);
       if (login) {
-        setCredentialError(undefined);
+        setReauthenticationError(undefined);
       }
       return login;
     },
     status:
-      !session.operation && requiresReauthentication(credentialError)
+      !session.operation && reauthenticationError
         ? ("reauthentication-required" as const)
         : session.status,
-    error: credentialError ?? session.error,
+    error: reauthenticationError ?? session.error,
   };
   useEffect(
     () => () => {

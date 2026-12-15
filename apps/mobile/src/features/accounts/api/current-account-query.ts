@@ -8,7 +8,6 @@ import { ApiError } from "@/shared/api/api-fetch";
 import { isResourceReadRefused } from "@/shared/api/access-denied";
 import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
 import type { AccountSession } from "../session/account-session-provider";
-import { requiresReauthentication } from "../session/native-session";
 
 const currentAccountKey = getGetMyAccountQueryKey();
 
@@ -60,17 +59,24 @@ export function currentAccountQuery(
         if (signal.aborted) {
           throw new ApiError("cancelled");
         }
-        // Refused or deleted accounts cannot leave a usable personal profile in this lifetime.
-        if (isResourceReadRefused(error) || requiresReauthentication(error)) {
-          client.setQueryData<AccountResponse | null>(queryKey, null);
-          if (previous?.hasPhoto) {
-            await withdrawProfilePhoto(client, previous.accountId);
-          }
+        if (isResourceReadRefused(error)) {
+          await withdrawCurrentAccount(client);
         }
         throw error;
       }
     },
   });
+}
+
+/** A refused account read and a nonrenewable native session withdraw the same profile and image. */
+export async function withdrawCurrentAccount(client: QueryClient) {
+  const account = client.getQueryData<AccountResponse | null>(
+    currentAccountKey,
+  );
+  client.setQueryData<AccountResponse | null>(currentAccountKey, null);
+  if (account?.hasPhoto) {
+    await withdrawProfilePhoto(client, account.accountId);
+  }
 }
 
 /** Withdraws the previous image and stops any older attempt from restoring it. */
@@ -106,8 +112,8 @@ export async function updateCurrentAccount(
     return;
   }
   await client.cancelQueries({ queryKey: currentAccountKey, exact: true });
-  const latest = client.getQueryData<AccountResponse | null>(currentAccountKey);
-  if (latest?.accountId !== accountId) {
+  const latest = currentAccountFor(client, accountId);
+  if (!latest) {
     return;
   }
   const accepted = update(latest);
