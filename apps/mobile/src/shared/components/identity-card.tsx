@@ -8,6 +8,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 export interface IdentityCardProps {
   artwork: ReactNode;
   atmosphere?: ReactNode;
+  divisionColor?: string;
   borderColor?: string;
   artworkBackgroundColor?: string;
   style?: ComponentProps<typeof Animated.View>["style"];
@@ -18,6 +19,7 @@ export interface IdentityCardProps {
 export function IdentityCard({
   artwork,
   atmosphere,
+  divisionColor,
   borderColor,
   artworkBackgroundColor,
   style,
@@ -28,11 +30,7 @@ export function IdentityCard({
     <Animated.View
       style={[
         styles.card,
-        {
-          backgroundColor: colors.surface,
-          borderColor: borderColor ?? colors.border,
-          boxShadow: colors.cardShadow,
-        },
+        colors.card.identity(divisionColor, borderColor),
         style,
       ]}
     >
@@ -53,7 +51,7 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: "row",
     minHeight: tokens.layout.identity.minHeight,
-    borderWidth: tokens.border.thin,
+    padding: tokens.border.thin,
     borderRadius: tokens.radius.panel,
     overflow: "hidden",
   },

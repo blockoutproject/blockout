@@ -439,7 +439,7 @@ On iPhone SE (iOS 17.0, 375 pt, Large and Accessibility Large) and Android 10 (3
 
 ### Native visual language (#122)
 
-- [x] T270 [US6] Consolidate header, announcement and spacing roles in `apps/mobile/src/shared/theme/` and their existing consumers. Preserve the controls, geometry and native targets covered by [FR-034](spec.md#functional-requirements).
+- [x] T270 [US6] Consolidate header, announcement, identity, raised surface and spacing roles in `apps/mobile/src/shared/theme/` and their existing consumers. Preserve the controls, geometry and native targets covered by [FR-034](spec.md#functional-requirements).
 
 ### Header actions (#39)
 

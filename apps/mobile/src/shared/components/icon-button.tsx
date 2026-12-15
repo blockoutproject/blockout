@@ -44,7 +44,7 @@ export function IconButton({
           style={[
             styles.icon,
             surface && styles.header,
-            surface && headerSurface[scheme],
+            surface && headerSurface[scheme][surface],
             surface && pressed && !reducedMotion && styles.pressed,
             { opacity: controlOpacity(disabled, pressed, loading) },
           ]}

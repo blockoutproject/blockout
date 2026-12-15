@@ -156,9 +156,7 @@ export function SportingIdentity({
             ? division && <SportingDivisionAtmosphere division={division} />
             : atmosphere
         }
-        borderColor={
-          division ? `${division.color}${colors.contextBorderAlpha}` : undefined
-        }
+        divisionColor={division?.color}
       >
         <View style={styles.heading}>
           <Text style={[styles.eyebrow, { color: colors.secondaryText }]}>
