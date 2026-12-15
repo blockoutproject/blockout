@@ -332,6 +332,44 @@ class CollectorSportingReadIntegrationTest {
   }
 
   @Test
+  @DisplayName("FFVB points in reversed team order enrich the retained result over HTTP")
+  void acceptsReversedFfvbPoints() throws IOException {
+    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    FfvbPage page = ffvbPage(ffvbCalendarHtml());
+    SportingObservation.Outcome first =
+        sporting
+            .calendar(
+                POOL,
+                context(cycle, cycle.nextReadOrdinal(), FIRST, null),
+                ffvbCalendar(page, "000192;Home;000193;Away", "2/0", ""))
+            .outcomes()
+            .getFirst();
+
+    Instant later = FIRST.plusSeconds(60);
+    SportingObservation.Outcome reversed =
+        sporting
+            .calendar(
+                POOL,
+                context(cycle, cycle.nextReadOrdinal(), later, null),
+                ffvbCalendar(page, "000193;Away;000192;Home", "", "18-25,21-25"))
+            .outcomes()
+            .getFirst();
+
+    assertThat(reversed.outcome()).isEqualTo(ObservationOutcomeEnum.ACCEPTED);
+    assertThat(reversed.resourceId()).isEqualTo(first.resourceId());
+    assertThat(reversed.homeTeamId()).isEqualTo(first.awayTeamId());
+    assertThat(reversed.awayTeamId()).isEqualTo(first.homeTeamId());
+    assertThat(reversed.finalResultChanged()).isFalse();
+    JsonNode read = read("/matches/" + first.resourceId());
+    assertThat(read.at("/match/result/awaySets").asInt()).isEqualTo(2);
+    assertThat(read.at("/match/result/observedAt").asString()).isEqualTo(FIRST.toString());
+    assertThat(setPoints(read))
+        .containsExactly(
+            new SportingObservation.SetScore(18, 25), new SportingObservation.SetScore(21, 25));
+    assertThat(read.at("/sets/observedAt").asString()).isEqualTo(later.toString());
+  }
+
+  @Test
   @DisplayName("FFVB can reschedule, withdraw and restore a match date without losing its result")
   void updatesFfvbDate() throws IOException {
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
@@ -1406,13 +1444,18 @@ class CollectorSportingReadIntegrationTest {
   /** Uses independently qualified calendar context for a synthetic FFVB observation. */
   private SportingObservation.Calendar specialFfvbCalendar(
       FfvbPage page, String notation, String points) {
+    return ffvbCalendar(page, "000192;Home;000193;Away", notation, points);
+  }
+
+  private SportingObservation.Calendar ffvbCalendar(
+      FfvbPage page, String teams, String notation, String points) {
     String csv =
         """
         Entité;Jo;Match;Date;Heure;EQA_no;EQA_nom;EQB_no;EQB_nom;Set;Score;Total;Salle;Arb1;Arb2;
-        SYNTHETIC;01;POOL001;2026-10-24;20:00;000192;Home;000193;Away;%s;%s;;;;;
+        SYNTHETIC;01;POOL001;2026-10-24;20:00;%s;%s;%s;;;;;
         SYNTHETIC;02;POOL002;2026-10-25;00:00;000193;Away;;xxxxx;;;;;;;
         """
-            .formatted(notation, points);
+            .formatted(teams, notation, points);
     return new FfvbCalendarParser().parse(csv.getBytes(FFVB_CHARSET), page);
   }
 

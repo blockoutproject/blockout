@@ -8,6 +8,8 @@ Follow the [local development setup](../../README.md#local-development). Use syn
 
 Replay a complete calendar, then submit a postponement and a partial read. Verify stable identities, retained facts and absence reconciliation only for complete qualified scopes.
 
+Reverse both known teams on the same FFVB reference. Check the returned team order, unchanged match ID, retained score and points by team, and a single announcement across repeated reads. Try a real correction and a withdrawal. A substitution or LNV reversal must still fail locally and prevent absence reconciliation.
+
 ## Ordering and transactions
 
 Use controlled observation timestamps and ordinals. Check that a stale write cannot replace newer facts and that an independent valid item can still commit.
@@ -36,6 +38,8 @@ From the repository root, bundle contracts and package the backend with `npx nx 
   -Dqualification.migration-user=blockout_migration \
   -Dqualification.migration-password=local-migration-only
 ```
+
+For the public match read after an FFVB reversal, run the same command with `-Dit.test=CollectorSportingReadIntegrationTest`. A second export supplies points in the new order and omits the overall score. Verify the retained winner and the independent observation times.
 
 ### Result announcement transaction
 
