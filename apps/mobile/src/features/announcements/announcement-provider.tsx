@@ -298,6 +298,7 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
   return {
     badge: enabled && reader?.available && (
       <IconButton
+        surface="announcement"
         label="Annonce du moment"
         loading={pending}
         onPress={() => void reopen()}

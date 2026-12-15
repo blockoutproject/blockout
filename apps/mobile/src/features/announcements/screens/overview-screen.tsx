@@ -54,6 +54,7 @@ export function AnnouncementOverviewScreen() {
       title="Annonces"
       action={
         <IconButton
+          surface="header"
           label="Historique"
           onPress={() => router.push("/administration/announcements/history")}
         >
@@ -162,7 +163,7 @@ export function AnnouncementOverviewScreen() {
           }
           cover={cover}
           disabled={remove.isPending || failed}
-          loading={scheduledId === id && upcoming.isLoading}
+          loading={scheduledId === id && !failed && upcoming.isLoading}
           onPress={() => setPreviewId(id)}
         />
         {failed && (

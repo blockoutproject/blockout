@@ -135,8 +135,13 @@ function PersonalHeader({ badge }: Readonly<{ badge?: ReactNode }>) {
   return (
     <BrandHeader pro={proAccent}>
       <View style={styles.actions}>
+        {badge}
         {instagram && (
-          <IconButton label="Instagram" onPress={openInstagram}>
+          <IconButton
+            surface="header"
+            label="Instagram"
+            onPress={openInstagram}
+          >
             <Instagram
               accessible={false}
               size={tokens.size.icon.lg}
@@ -144,7 +149,6 @@ function PersonalHeader({ badge }: Readonly<{ badge?: ReactNode }>) {
             />
           </IconButton>
         )}
-        {badge}
         <SupportFlagAction origin={{ screen: "home" }} />
       </View>
     </BrandHeader>

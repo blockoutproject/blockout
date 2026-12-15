@@ -19,6 +19,7 @@ export function SupportFlagAction({
   const { colors } = useTheme();
   return (
     <IconButton
+      surface="header"
       label={label}
       onPress={() => {
         beforeOpen?.();

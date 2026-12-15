@@ -37,6 +37,7 @@ export function PresentationEntry({
   }
   return (
     <IconButton
+      surface="header"
       onPress={() =>
         router.push({
           pathname: "/administration/presentation/[kind]/[id]",

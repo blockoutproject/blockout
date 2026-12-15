@@ -34,6 +34,7 @@ import { Button } from "@/shared/components/button";
 import { IconButton } from "@/shared/components/icon-button";
 import { ImageFallback } from "@/shared/components/image-fallback";
 import { LoadingGroup } from "@/shared/components/loading-group";
+import { LoadingIndicator } from "@/shared/components/loading-indicator";
 import { Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";
 import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
@@ -75,15 +76,34 @@ function Media({
 }>) {
   const { colors } = useTheme();
   const nativeImage = useNativeImageLifecycle(uri ?? undefined);
+  const available = !!uri && nativeImage.status !== "failed";
+  const displayed = available && nativeImage.status === "displayed";
+  const pending = uri === null || (available && !displayed);
   return (
     <View
+      accessible={displayed}
+      accessibilityRole={displayed ? "image" : undefined}
+      accessibilityLabel={displayed ? "Image de l’annonce" : undefined}
       style={[
         styles.media,
         { backgroundColor: colors.mediaPlaceholder },
         style,
       ]}
     >
-      {uri === null ? (
+      {available && (
+        <Image
+          key={nativeImage.attemptKey}
+          source={{ uri }}
+          cachePolicy="none"
+          contentFit="contain"
+          accessible={false}
+          testID="announcement-image"
+          style={StyleSheet.absoluteFill}
+          onDisplay={nativeImage.onDisplay}
+          onError={nativeImage.onError}
+        />
+      )}
+      {pending ? (
         <LoadingGroup
           label="Chargement de l’image"
           style={StyleSheet.absoluteFill}
@@ -93,22 +113,13 @@ function Media({
             shape="rectangle"
             radius={tokens.media.radius.profile}
           />
+          <LoadingIndicator
+            color={colors.secondaryText}
+            style={StyleSheet.absoluteFill}
+          />
         </LoadingGroup>
-      ) : uri && nativeImage.status !== "failed" ? (
-        <Image
-          key={nativeImage.attemptKey}
-          source={{ uri }}
-          cachePolicy="none"
-          contentFit="contain"
-          accessible
-          accessibilityRole="image"
-          accessibilityLabel="Image de l’annonce"
-          style={StyleSheet.absoluteFill}
-          onDisplay={nativeImage.onDisplay}
-          onError={nativeImage.onError}
-        />
       ) : (
-        <ImageFallback label="Image indisponible" />
+        !available && <ImageFallback label="Image indisponible" />
       )}
     </View>
   );
@@ -118,25 +129,23 @@ export function defaultActionLabel(hasLink: boolean) {
   return hasLink ? "En savoir plus" : "Compris";
 }
 
-function CardControl({
+function CarouselArrow({
   icon: Icon,
   ...action
 }: Readonly<ActionProps & { icon: LucideIcon }>) {
   const { colors, scheme } = useTheme();
-  const close = Icon === X;
   return (
     <IconButton {...action}>
       <View
         style={[
           styles.control,
           scheme === "dark" ? styles.darkControl : styles.lightControl,
-          close && scheme === "dark" && styles.darkClose,
         ]}
       >
         <Icon
           accessible={false}
           color={colors.icon}
-          size={close ? tokens.size.icon.sm : tokens.size.icon.md}
+          size={tokens.size.icon.md}
         />
       </View>
     </IconButton>
@@ -254,11 +263,13 @@ export function AnnouncementCard({
                           </Text>
                         </Text>
                       </ScrollView>
-                      <CardControl
-                        icon={X}
-                        label="Fermer l’annonce"
-                        onPress={onClose}
-                      />
+                      <IconButton label="Fermer l’annonce" onPress={onClose}>
+                        <X
+                          accessible={false}
+                          color={colors.icon}
+                          size={tokens.size.icon.sm}
+                        />
+                      </IconButton>
                     </View>
                     <ScrollView
                       {...hiddenScrollIndicators}
@@ -357,6 +368,11 @@ function Carousel({
   const movingByArrow = useRef(false);
   const { height } = useWindowDimensions();
   const [width, setWidth] = useState(0);
+  // Keep visited pages mounted and start just one image ahead of the reader.
+  const [furthest, setFurthest] = useState(0);
+  if (index > furthest) {
+    setFurthest(index);
+  }
   const first = images[0];
   const aspectRatio = first && first.width / first.height;
   const maxHeight = Math.max(172, height - 370);
@@ -411,7 +427,15 @@ function Carousel({
                 i === index ? "auto" : "no-hide-descendants"
               }
             >
-              {id ? (
+              {i > furthest + 1 ? (
+                <View
+                  style={[
+                    styles.media,
+                    frame,
+                    { backgroundColor: colors.skeleton },
+                  ]}
+                />
+              ) : id ? (
                 <ReaderMedia id={id} image={image} style={frame} />
               ) : (
                 <AnnouncementMedia image={image} style={frame} />
@@ -437,7 +461,7 @@ function Carousel({
           )}
           {count > 1 && (
             <View style={styles.controls}>
-              <CardControl
+              <CarouselArrow
                 icon={ChevronLeft}
                 label="Image précédente"
                 disabled={index === 0}
@@ -450,7 +474,7 @@ function Carousel({
               >
                 {index + 1} / {count}
               </Text>
-              <CardControl
+              <CarouselArrow
                 icon={ChevronRight}
                 label="Image suivante"
                 disabled={index === count - 1}
@@ -464,7 +488,10 @@ function Carousel({
   );
 }
 
-const inset = tokens.layout.surface.inset;
+const inset = tokens.spacing.md;
+// Center the bare close icon in the same space on both platforms.
+const closeInset =
+  (tokens.layout.header + tokens.spacing.sm - tokens.touch.minimum) / 2;
 const controlSize = tokens.touch.minimum - 2 * tokens.spacing.sm;
 
 // Fade each color to its transparent shade to keep the center clear.
@@ -505,13 +532,13 @@ const styles = StyleSheet.create({
   toolbar: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: tokens.layout.header,
+    paddingTop: closeInset,
+    paddingRight: closeInset,
+    paddingBottom: closeInset - tokens.spacing.xs,
     paddingLeft: inset,
-    paddingRight: tokens.spacing.sm,
   },
   lightControl: { backgroundColor: "#FFFFFFA6", borderColor: "#18112E16" },
   darkControl: { backgroundColor: "#FFFFFF16", borderColor: "#FFFFFF22" },
-  darkClose: { backgroundColor: "#555E78" },
   control: {
     width: controlSize,
     height: controlSize,
@@ -524,9 +551,7 @@ const styles = StyleSheet.create({
   copy: { paddingHorizontal: inset },
   footer: { flexGrow: 0, flexShrink: 0 },
   action: {
-    paddingHorizontal: inset,
-    paddingBottom: inset,
-    paddingTop: tokens.spacing.md,
+    padding: inset,
   },
   afterTitle: { marginTop: tokens.spacing.xs },
   blockGap: { paddingTop: tokens.spacing.md },

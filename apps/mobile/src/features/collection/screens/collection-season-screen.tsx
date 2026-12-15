@@ -49,6 +49,7 @@ export function CollectionSeasonScreen({
           action={
             hasActions && (
               <IconButton
+                surface="header"
                 label={seasonActionsLabel}
                 onPress={() =>
                   router.push({

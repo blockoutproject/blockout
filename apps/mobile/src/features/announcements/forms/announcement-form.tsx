@@ -232,6 +232,7 @@ export function AnnouncementForm({
           action={
             !failed && (
               <IconButton
+                surface="header"
                 label="Aperçu"
                 disabled={busy}
                 onPress={() => {

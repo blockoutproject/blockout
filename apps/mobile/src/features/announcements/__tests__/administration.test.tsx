@@ -73,6 +73,11 @@ const next = {
   cover: { id: coverId, url: coverPath, width: 200, height: 140 },
 };
 const overview = { today: "2026-06-10", hasDraft: true, scheduled: [next] };
+const scheduled = {
+  ...next,
+  stage: "scheduled",
+  message: { wordingMode: "shared", title: next.label, images: [next.cover] },
+};
 const draft = {
   message: { wordingMode: "shared", images: [], text: "Brouillon" },
 };
@@ -133,15 +138,7 @@ beforeEach(() => {
       case `${overviewPath}/draft`:
         return Response.json({ draft });
       case `${overviewPath}/${next.id}`:
-        return Response.json({
-          ...next,
-          stage: "scheduled",
-          message: {
-            wordingMode: "shared",
-            title: next.label,
-            images: [next.cover],
-          },
-        });
+        return Response.json(scheduled);
       case publicationPath:
         return Response.json(publication);
       case `${overviewPath}/history`:
@@ -345,9 +342,14 @@ it("loads only the cover until selection and retries a failed scheduled preview 
   // When
   mockFetch.mockResolvedValueOnce(new Response(null, { status: 400 }));
   await user.press(screen.getByRole("button", { name: /^Stage,/ }));
+  const retry = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(retry.promise);
   await user.press(await screen.findByRole("button", { name: "Réessayer" }));
 
   // Then
+  await screen.findByRole("button", { name: "Réessayer", busy: true });
+  expect(screen.getAllByRole("button", { busy: true })).toHaveLength(1);
+  await act(async () => retry.resolve(Response.json(scheduled)));
   expect(await screen.findByRole("header", { name: "Stage" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
   const preview = within(screen.getByTestId("announcement-modal"));

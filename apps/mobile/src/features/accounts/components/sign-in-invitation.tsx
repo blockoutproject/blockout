@@ -37,7 +37,7 @@ export function SignInInvitationSheet({
   return (
     <SheetViewport>
       <View style={styles.close}>
-        <IconButton label="Fermer" onPress={onClose}>
+        <IconButton surface="header" label="Fermer" onPress={onClose}>
           <X
             accessible={false}
             size={tokens.size.icon.lg}

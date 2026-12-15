@@ -17,7 +17,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
-import { AccessibilityInfo, Linking, View } from "react-native";
+import { AccessibilityInfo, Dimensions, Linking, View } from "react-native";
 import * as announcements from "@/features/announcements/announcement-provider";
 import { IconButton } from "@/shared/components/icon-button";
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
@@ -407,31 +407,82 @@ it.each([
   },
 );
 
-it("places the announcement shortcut immediately before the Home support action", async () => {
-  // Given
-  process.env.EXPO_PUBLIC_INSTAGRAM_URL =
-    "https://www.instagram.com/blockoutproject/";
-  const open = jest.fn();
-  jest.spyOn(announcements, "useAnnouncementEntry").mockReturnValue({
-    badge: <IconButton label="Annonce du moment" onPress={open} />,
-    reader: false,
-  });
-  await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
-  await layoutNativeTabs();
-  const badge = screen.getByRole("button", { name: "Annonce du moment" });
-  const support = screen.getByRole("button", { name: "Signaler un problème" });
-  const actions = screen.getAllByRole("button");
+it.each([true, false])(
+  "places the announcement first in the Home shortcuts (Instagram enabled %s)",
+  async (instagram) => {
+    // Given
+    if (instagram) {
+      process.env.EXPO_PUBLIC_INSTAGRAM_URL =
+        "https://www.instagram.com/blockoutproject/";
+    } else {
+      delete process.env.EXPO_PUBLIC_INSTAGRAM_URL;
+    }
+    const open = jest.fn();
+    jest.spyOn(announcements, "useAnnouncementEntry").mockReturnValue({
+      badge: <IconButton label="Annonce du moment" onPress={open} />,
+      reader: false,
+    });
+    await mount();
+    await screen.findByRole("button", {
+      name: "Saison des suivis",
+      disabled: false,
+    });
+    await layoutNativeTabs();
+    const badge = screen.getByRole("button", { name: "Annonce du moment" });
+    const support = screen.getByRole("button", {
+      name: "Signaler un problème",
+    });
+    const actions = screen.getAllByRole("button");
 
-  // When
-  await userEvent.press(badge);
+    // When
+    await userEvent.press(badge);
 
-  // Then
-  expect(actions.indexOf(badge)).toBe(actions.indexOf(support) - 1);
-  expect(open).toHaveBeenCalledTimes(1);
+    // Then
+    const first = actions.indexOf(badge);
+    if (instagram) {
+      expect(actions[first + 1]).toBe(
+        screen.getByRole("button", { name: "Instagram" }),
+      );
+    }
+    expect(actions[first + (instagram ? 2 : 1)]).toBe(support);
+    expect(open).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("preserves tabs and season through a round trip to large text", async () => {
+  const window = Dimensions.get("window");
+  const display = Dimensions.get("screen");
+  const resize = (width: number, fontScale: number) =>
+    act(async () =>
+      Dimensions.set({
+        window: { ...window, width, fontScale },
+        screen: { ...display, width, fontScale },
+      }),
+    );
+  try {
+    await resize(320, 1);
+    await mount();
+    const season = await screen.findByRole("button", {
+      name: "Saison des suivis",
+      disabled: false,
+    });
+    await resize(320, 3.2);
+    await layoutNativeTabs();
+    for (const name of ["Terminés", "À venir", "Suivis"]) {
+      await userEvent.press(screen.getByRole("tab", { name }));
+      expect(
+        screen.getByRole("tab", { name, selected: true }),
+      ).toBeOnTheScreen();
+    }
+    await resize(412, 1);
+    await layoutNativeTabs();
+    expect(
+      screen.getByRole("tab", { name: "Suivis", selected: true }),
+    ).toBeOnTheScreen();
+    expect(season).toHaveAccessibilityValue({ text: older.label });
+  } finally {
+    await act(async () => Dimensions.set({ window, screen: display }));
+  }
 });
 
 it("opens support from Home without changing personal data", async () => {
