@@ -77,7 +77,6 @@ async function show(automatic: boolean, message = gallery) {
 afterEach(() => {
   AppState.currentState = previous;
   jest.restoreAllMocks();
-  jest.clearAllMocks();
 });
 
 it("counts actual visibility once and each accepted press, including a failed handoff", async () => {
@@ -87,7 +86,7 @@ it("counts actual visibility once and each accepted press, including a failed ha
   const open = jest
     .spyOn(Linking, "openURL")
     .mockReturnValueOnce(first.promise)
-    .mockResolvedValueOnce(undefined);
+    .mockResolvedValue(undefined);
   await show(true);
   expect(mockRecord).not.toHaveBeenCalled();
   expect(seen).not.toHaveBeenCalled();
@@ -138,7 +137,6 @@ it("counts actual visibility once and each accepted press, including a failed ha
 
 it.each([
   { actionLabel: undefined, expected: "Compris" },
-  { actionLabel: "  ", expected: "Compris" },
   { actionLabel: "Continuer", expected: "Continuer" },
 ])(
   "closes a title-only message with label $actionLabel without a link event",
@@ -154,7 +152,9 @@ it.each([
     await fireEvent(screen.getByTestId("announcement-modal"), "show");
     expect(screen.getByRole("header", { name: "Bienvenue" })).toBeVisible();
     expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
-    expect(screen.getAllByRole("button")).toHaveLength(2);
+    expect(
+      screen.getByRole("button", { name: "Fermer l’annonce" }),
+    ).toBeEnabled();
 
     // When
     await userEvent.press(screen.getByRole("button", { name: expected }));

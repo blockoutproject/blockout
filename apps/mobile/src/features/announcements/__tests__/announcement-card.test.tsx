@@ -184,35 +184,3 @@ it("keeps the selected page across rapid presses, swipes, resizing and a shorter
   expect(screen.queryByLabelText("Image suivante")).toBeNull();
   expect(screen.queryByLabelText("Image précédente")).toBeNull();
 });
-
-it("previews a title alone with an inert default dismissal", async () => {
-  // Given
-  const user = userEvent.setup();
-  const close = jest.fn();
-  await render(
-    <ThemeProvider>
-      <AnnouncementCard
-        onClose={close}
-        period="Le 13 juin · Paris"
-        message={{
-          wordingMode: "shared",
-          title: "Les résultats",
-          actionLabel: " ",
-          images: [],
-        }}
-      />
-    </ThemeProvider>,
-  );
-  expect(screen.getByRole("header", { name: "Les résultats" })).toBeVisible();
-  expect(screen.queryByRole("image")).toBeNull();
-  const action = screen.getByRole("button", { name: "Compris" });
-  expect(action).toBeDisabled();
-
-  // When
-  await user.press(action);
-
-  // Then only the close control dismisses this preview.
-  expect(close).not.toHaveBeenCalled();
-  await user.press(screen.getByRole("button", { name: "Fermer l’annonce" }));
-  expect(close).toHaveBeenCalledTimes(1);
-});

@@ -90,12 +90,12 @@ jest.mock("expo/fetch", () => ({
     return url.endsWith("/events") ? mockEvent(url, init) : mockRead();
   },
 }));
-jest.mock("@/features/accounts/current-account", () => ({
-  useAccountSession: () => mockSession,
-}));
 jest.mock("@/features/accounts/session/account-session-provider", () => ({
   useAccountSession: () => mockSession,
 }));
+jest.mock("@/features/accounts/current-account", () =>
+  jest.requireMock("@/features/accounts/session/account-session-provider"),
+);
 jest.mock("@/features/access/queries/use-access-admission", () => ({
   useAccessAdmission: () => mockAccess,
 }));
@@ -175,7 +175,6 @@ afterEach(async () => {
   await cleanup();
   client.clear();
   AppState.currentState = previous;
-  jest.clearAllMocks();
   jest.restoreAllMocks();
   process.env.EXPO_PUBLIC_API_URL = api;
 });

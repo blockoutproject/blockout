@@ -2,7 +2,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
-  fireEvent,
   render,
   screen,
   userEvent,
@@ -31,10 +30,6 @@ const mockPush = jest.fn();
 const mockPublish = jest.fn();
 const mockSave = jest.fn();
 const mockDone = jest.fn();
-const mockScheduleRead = {
-  isError: false,
-  refetch: jest.fn(async () => undefined),
-};
 const stageImageId = "00000000-0000-4000-8000-000000000004";
 const workshopImageId = "00000000-0000-4000-8000-000000000005";
 const mockScheduled = {
@@ -68,11 +63,6 @@ const mockDraft: AnnouncementDraftResponse = {
   endDate: "2026-06-13",
   message: { wordingMode: "shared", title: "Nouvelle", images: [] },
 };
-const mockDraftRead = {
-  data: { draft: mockDraft },
-  isError: false,
-  refetch: jest.fn(async () => undefined),
-};
 const mockPublications: EditableAnnouncementResponse[] = [
   { ...mockOverview.active, stage: "active" },
   {
@@ -100,16 +90,13 @@ jest.mock("../api/reader", () => ({}));
 jest.mock("../api/administration", () => {
   const { useMutation } = jest.requireActual("@tanstack/react-query");
   return {
-    useAnnouncementOverview: () => ({
-      data: mockOverview,
-      ...mockScheduleRead,
-    }),
+    useAnnouncementOverview: () => ({ data: mockOverview }),
     useEditableAnnouncement: (id?: string) => ({
       data: mockPublications.find((item) => item.id === id),
     }),
     useOperatorImage: () => undefined,
     useRemoveAnnouncement: () => useMutation({ mutationFn: mockRemove }),
-    useAnnouncementDraft: () => mockDraftRead,
+    useAnnouncementDraft: () => ({ data: { draft: mockDraft } }),
     useAnnouncementActions: () => ({
       change: useMutation({ mutationFn: mockChange }),
       save: useMutation({ mutationFn: mockSave }),
@@ -150,13 +137,9 @@ function Editor({ id, overview }: { id?: string; overview?: boolean }) {
 
 afterEach(async () => {
   mockFocused = true;
-  mockScheduleRead.isError = false;
-  mockDraftRead.isError = false;
-  mockDraftRead.data = { draft: mockDraft };
   await cleanup();
   client.clear();
   jest.restoreAllMocks();
-  jest.clearAllMocks();
   mockChange.mockReset();
   mockRemove.mockReset();
 });
@@ -171,12 +154,17 @@ it("returns from the preview to the same unsaved correction", async () => {
   // When
   await user.clear(title);
   await user.type(title, "Modifié");
+  await user.type(screen.getByLabelText("Texte du bouton"), " ");
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
 
-  // Then
+  // Then a blank label falls back to the inert preview action.
   expect(screen.getByRole("header", { name: "Modifié" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
-  await user.press(screen.getByRole("button", { name: "Retour à l’éditeur" }));
+  expect(screen.queryByRole("image")).toBeNull();
+  const action = screen.getByRole("button", { name: "Compris" });
+  expect(action).toBeDisabled();
+  await user.press(action);
+  expect(screen.getByRole("header", { name: "Modifié" })).toBeVisible();
+  await user.press(screen.getByRole("button", { name: "Fermer l’annonce" }));
   expect(screen.queryByRole("header", { name: "Modifié" })).toBeNull();
   expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Modifié");
 
@@ -187,6 +175,11 @@ it("returns from the preview to the same unsaved correction", async () => {
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
   expect(screen.getByRole("header", { name: "Modifié" })).toBeVisible();
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
+  await user.press(screen.getByRole("button", { name: "Retour à l’éditeur" }));
+  expect(screen.queryByRole("header", { name: "Modifié" })).toBeNull();
+  expect(
+    screen.getByLabelText("Adresse du lien (facultatif)"),
+  ).toHaveDisplayValue("https://club.example/actualites");
   expect(mockChange).not.toHaveBeenCalled();
 });
 
@@ -214,85 +207,6 @@ it("preserves an explicit label equal to the link default until the operator cle
   await user.clear(label);
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
   expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
-});
-
-it("keeps an incomplete draft on write failure and refresh only reads until explicit resubmission", async () => {
-  // Given
-  mockSave.mockRejectedValueOnce(new Error("network"));
-  const user = userEvent.setup();
-  await render(<Editor />);
-  await user.clear(screen.getByLabelText("Titre"));
-  const url = screen.getByLabelText("Adresse du lien (facultatif)");
-  await user.type(url, "https://");
-  const save = screen.getByRole("button", { name: "Enregistrer le brouillon" });
-
-  // When
-  await user.press(save);
-  expect(
-    await screen.findByRole("alert", { name: /Une erreur est survenue/ }),
-  ).toBeVisible();
-  expect(save).toBeEnabled();
-  expect(mockSave.mock.calls[0][0].metadata.message).toMatchObject({
-    title: "",
-    url: "https://",
-  });
-  await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
-
-  expect(mockScheduleRead.refetch).toHaveBeenCalledTimes(1);
-  expect(mockDraftRead.refetch).toHaveBeenCalledTimes(1);
-  mockDraftRead.data = {
-    draft: {
-      ...mockDraft,
-      message: { ...mockDraft.message, title: "Autre brouillon" },
-    },
-  };
-  await screen.rerender(<Editor />);
-
-  // Then a newer shared draft leaves the local edits intact without replaying the write.
-  expect(mockSave).toHaveBeenCalledTimes(1);
-  expect(mockDone).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Titre")).toHaveDisplayValue("");
-  expect(url).toHaveDisplayValue("https://");
-  await user.type(url, "club.example");
-  await user.press(save);
-  await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
-  expect(mockSave).toHaveBeenCalledTimes(2);
-  expect(mockSave.mock.calls[1][0].metadata.message).toMatchObject({
-    title: "",
-    url: "https://club.example",
-  });
-});
-
-it("retries the displayed failed read and restores the same edited input", async () => {
-  // Given
-  const user = userEvent.setup();
-  await render(<Editor />);
-  await user.type(screen.getByLabelText("Sous-texte (facultatif)"), "Modifié");
-  mockScheduleRead.isError = true;
-  mockDraftRead.isError = true;
-  await screen.rerender(<Editor />);
-  expect(screen.queryByLabelText("Sous-texte (facultatif)")).toBeNull();
-  expect(
-    screen.queryByRole("button", { name: "Enregistrer le brouillon" }),
-  ).toBeNull();
-
-  // When the schedule recovers before the draft.
-  await user.press(screen.getByRole("button", { name: "Réessayer" }));
-  expect(mockScheduleRead.refetch).toHaveBeenCalledTimes(1);
-  expect(mockDraftRead.refetch).not.toHaveBeenCalled();
-  mockScheduleRead.isError = false;
-  await screen.rerender(<Editor />);
-  await user.press(screen.getByRole("button", { name: "Réessayer" }));
-  expect(mockDraftRead.refetch).toHaveBeenCalledTimes(1);
-  mockDraftRead.isError = false;
-  await screen.rerender(<Editor />);
-
-  // Then
-  expect(screen.getByLabelText("Sous-texte (facultatif)")).toHaveDisplayValue(
-    "Modifié",
-  );
-  expect(mockSave).not.toHaveBeenCalled();
-  expect(mockPublish).not.toHaveBeenCalled();
 });
 
 it("keeps the original live start and a failed correction separate from the shared draft", async () => {

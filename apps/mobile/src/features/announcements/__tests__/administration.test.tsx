@@ -46,7 +46,9 @@ jest.mock("react-native-auth0", () => {
   ).mockAuth0;
   return jest.requireActual("react-native-auth0");
 });
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
+jest.mock("@/shared/images/delete-owned-image", () => ({
+  deleteOwnedImage: jest.fn(),
+}));
 jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );
@@ -68,6 +70,7 @@ const environment = { ...process.env };
 const client = createQueryClient();
 const imageId = "00000000-0000-4000-8000-000000000022";
 const overviewPath = "/administration/announcements";
+const draftPath = `${overviewPath}/draft`;
 const id = "00000000-0000-4000-8000-000000000033";
 const publicationPath = `${overviewPath}/${id}`;
 const coverId = "00000000-0000-4000-8000-000000000034";
@@ -119,6 +122,12 @@ function requests() {
   });
 }
 
+async function submittedMetadata(request: RequestInit) {
+  const form = request.body as FormData;
+  const metadata = form.get("metadata") as Blob;
+  return JSON.parse(await metadata.text());
+}
+
 function useEditor() {
   return {
     client: useQueryClient(),
@@ -147,7 +156,7 @@ beforeEach(() => {
         );
       case overviewPath:
         return Response.json(overview);
-      case `${overviewPath}/draft`:
+      case draftPath:
         return Response.json({ draft });
       case `${overviewPath}/${next.id}`:
         return Response.json({
@@ -272,9 +281,7 @@ it("checks scheduled overlaps first and sends only the replacement confirmed aft
   await user.press(publish);
   expect(requests()).toEqual([["POST", overviewPath]]);
   expect(mockDone).not.toHaveBeenCalled();
-  const form = mockFetch.mock.calls[0][1].body as FormData;
-  const metadata = form.get("metadata") as Blob;
-  expect(JSON.parse(await metadata.text())).toMatchObject({
+  expect(await submittedMetadata(mockFetch.mock.calls[0][1])).toMatchObject({
     expectedActiveId: live.id,
     startDate: overview.today,
     endDate: "2026-06-11",
@@ -343,38 +350,115 @@ it("discards only the shared draft after explicit confirmation", async () => {
   await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
   await waitFor(() =>
     expect(requests()).toEqual([
-      ["DELETE", overviewPath + "/draft"],
+      ["DELETE", draftPath],
       ["GET", overviewPath],
     ]),
   );
 });
 
-it("permits another explicit save after a lost response and refreshes the schedule only after acceptance", async () => {
-  const { result } = await renderHook(useEditor, { wrapper: Providers });
-  await waitFor(() => expect(result.current.draft.data?.draft).toEqual(draft));
+it("keeps an incomplete draft after a lost response and submits only an explicit correction", async () => {
+  // Given the operator saves incomplete wording and a partial link.
+  const user = userEvent.setup();
+  await renderEditor();
+  const title = await screen.findByLabelText("Titre");
   mockFetch.mockClear();
-  const body = {
-    metadata: { message: { wordingMode: "shared" as const, images: [] } },
-  };
+  await user.clear(title);
+  const url = screen.getByLabelText("Adresse du lien (facultatif)");
+  await user.type(url, "https://");
+  const save = screen.getByRole("button", { name: "Enregistrer le brouillon" });
+  expect(mockFetch).not.toHaveBeenCalled();
   mockFetch.mockRejectedValueOnce(new Error("Lost response"));
-  await act(async () => {
-    await expect(
-      result.current.actions.save.mutateAsync(body),
-    ).rejects.toMatchObject({ kind: "network" });
+  await user.press(save);
+  expect(
+    await screen.findByRole("alert", { name: /Une erreur est survenue/ }),
+  ).toBeVisible();
+  expect(save).toBeEnabled();
+  expect(requests()).toEqual([["PUT", draftPath]]);
+  expect(await submittedMetadata(mockFetch.mock.calls[0][1])).toMatchObject({
+    message: { title: "", url: "https://" },
   });
-  expect(mockFetch).toHaveBeenCalledTimes(1);
 
-  mockFetch.mockResolvedValueOnce(Response.json(draft));
-  await act(async () => {
-    await result.current.actions.save.mutateAsync(body);
-  });
+  // When a refresh returns a different shared draft.
+  const read = Promise.withResolvers<Response>();
+  mockFetch
+    .mockClear()
+    .mockImplementation(async (endpoint) =>
+      new URL(endpoint).pathname === draftPath
+        ? read.promise
+        : Response.json(overview),
+    );
+  const refresh = screen.getByLabelText("Actualiser les données");
+  await fireEvent(refresh, "refresh");
+  await waitFor(() => expect(refresh).toBeBusy());
+  await act(async () =>
+    read.resolve(
+      Response.json({
+        draft: {
+          ...draft,
+          message: { ...draft.message, title: "Autre brouillon" },
+        },
+      }),
+    ),
+  );
+  await waitFor(() => expect(refresh).not.toBeBusy());
+
+  // Then refresh only reads, and editing resumes from the local values.
+  expect(requests().sort()).toEqual([
+    ["GET", overviewPath],
+    ["GET", draftPath],
+  ]);
+  expect(mockDone).not.toHaveBeenCalled();
+  expect(title).toHaveDisplayValue("");
+  expect(url).toHaveDisplayValue("https://");
+  mockFetch.mockClear();
+  await user.type(url, "club.example");
+  expect(mockFetch).not.toHaveBeenCalled();
+  const message = { ...draft.message, title: "", url: "https://club.example" };
+  mockFetch.mockResolvedValueOnce(Response.json({ ...draft, message }));
+  await user.press(save);
+  await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
   await waitFor(() =>
     expect(requests()).toEqual([
-      ["PUT", overviewPath + "/draft"],
-      ["PUT", overviewPath + "/draft"],
+      ["PUT", draftPath],
       ["GET", overviewPath],
     ]),
   );
+  expect(await submittedMetadata(mockFetch.mock.calls[0][1])).toMatchObject({
+    message,
+  });
+});
+
+it("retries each failed editor read before restoring the unsaved wording", async () => {
+  // Given both the schedule and draft refreshes fail.
+  const user = userEvent.setup();
+  await renderEditor();
+  const label = "Sous-texte (facultatif)";
+  await user.type(await screen.findByLabelText(label), "Modifié");
+  mockFetch
+    .mockResolvedValueOnce(new Response(null, { status: 400 }))
+    .mockResolvedValueOnce(new Response(null, { status: 400 }));
+  await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
+  const retry = await screen.findByRole("button", { name: "Réessayer" });
+  expect(screen.queryByLabelText(label)).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Enregistrer le brouillon" }),
+  ).toBeNull();
+  mockFetch.mockClear();
+
+  // When the schedule recovers but the draft is still unavailable.
+  await user.press(retry);
+  expect(requests()).toEqual([["GET", overviewPath]]);
+  expect(screen.queryByLabelText(label)).toBeNull();
+  await user.press(
+    await screen.findByRole("button", { name: "Réessayer", disabled: false }),
+  );
+
+  // Then both retries have read only the failing resource.
+  expect(await screen.findByLabelText(label)).toHaveDisplayValue("Modifié");
+  expect(requests()).toEqual([
+    ["GET", overviewPath],
+    ["GET", draftPath],
+  ]);
 });
 
 it("retries a correction only on demand and keeps a failed refresh separate from the accepted change", async () => {
