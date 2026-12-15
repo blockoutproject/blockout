@@ -79,6 +79,7 @@ public final class LnvSourceDiscovery {
         if (competition == null) {
           continue;
         }
+        requireActive.run();
         ProviderResponse source = http.page(candidate);
         Document document = LnvPage.parse(source.body(), source.url());
         Root root = parser.root(document, source.url(), competition);

@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
@@ -29,7 +30,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.apache.hc.client5.http.HttpResponseException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -571,103 +574,146 @@ class DiscoverSeasonSourcesTest {
     verifyNoInteractions(backend);
   }
 
-  /**
-   * A failed supersession inspection must not discard independent source-entry opportunities. The
-   * generated HTTP boundary is replaced; the real lifecycle owns conflict inspection.
-   */
-  @Test
-  @DisplayName("A refused proposal with unavailable runtime leaves independent entries eligible")
-  void continuesAfterUnconfirmedRuntimeInspection() {
-    // Given
-    CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
-    when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
-    when(backend.register(0, lifecycle.getIncarnationId()))
-        .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
-    lifecycle.start();
-    when(backend.current())
-        .thenThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null));
-    doThrow(new java.io.UncheckedIOException(new IOException("Unavailable fixture")))
-        .when(http)
-        .page(any());
-    URI firstEntry = URI.create("https://www.lnv.fr/competitions/saforelle-volstar");
-    URI nextEntry = URI.create("https://www.lnv.fr/competitions/alterna-volstar");
-    URI firstCandidate = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
-    URI nextCandidate = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=902");
-    doReturn(response(firstEntry, "<iframe src='" + firstCandidate + "'></iframe>"))
-        .when(http)
-        .page(firstEntry);
-    doReturn(response(nextEntry, "<iframe src='" + nextCandidate + "'></iframe>"))
-        .when(http)
-        .page(nextEntry);
-    doReturn(
-            response(
-                firstCandidate,
-                "<title>Saforelle VOLSTAR 2026/2027</title><a href='CompetitionMatches.aspx?ID=901&PID=903'>Phase</a>"))
-        .when(http)
-        .page(firstCandidate);
-    doReturn(
-            response(
-                nextCandidate,
-                "<title>Alterna VOLSTAR 2026/2027</title><a href='CompetitionMatches.aspx?ID=902&PID=904'>Phase</a>"))
-        .when(http)
-        .page(nextCandidate);
-    doThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.CONFLICT, null))
-        .doNothing()
-        .when(backend)
-        .observeSource(any());
-    DiscoverSeasonSources registeredService = discovery(lifecycle);
+  @Nested
+  @DisplayName("Current entries during collector replacement")
+  class CurrentEntryDiscovery {
+    private final CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
+    private final DiscoverSeasonSources registeredService = discovery(lifecycle);
 
-    // When
-    registeredService.currentLnvEntries();
+    @BeforeEach
+    void startCollector() {
+      when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
+      when(backend.register(0, lifecycle.getIncarnationId()))
+          .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
+      lifecycle.start();
+    }
 
-    // Then
-    ArgumentCaptor<CollectionBackend.SourceProposal> proposals =
-        ArgumentCaptor.forClass(CollectionBackend.SourceProposal.class);
-    verify(backend, times(2)).observeSource(proposals.capture());
-    assertThat(proposals.getAllValues())
-        .extracting(CollectionBackend.SourceProposal::organizerReference)
-        .containsExactly("901", "902");
-    assertThat(lifecycle.isActive()).isTrue();
-    verify(backend, times(2)).current();
-  }
+    @Test
+    @DisplayName("Supersession during a leaf FFVB entry prevents the next root read")
+    void stopsBeforeNextFfvbRoot() {
+      // Given
+      URI entry = URI.create("https://www.ffvb.org/119-37-1-Championnats-Nationaux");
+      when(http.currentEntryPage(entry))
+          .thenAnswer(
+              call -> {
+                lifecycle.stop();
+                return response(entry, "<div>No navigation</div>");
+              });
 
-  @Test
-  @DisplayName("A superseded discovery process stops before reading another official entry")
-  void stopsAfterConfirmedSupersession() {
-    // Given
-    CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
-    when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
-    when(backend.register(0, lifecycle.getIncarnationId()))
-        .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
-    lifecycle.start();
-    when(backend.current())
-        .thenReturn(
-            new CollectionBackend.Runtime(
-                2, UUID.fromString("00000000-0000-4000-8000-000000000199")));
-    doThrow(new java.io.UncheckedIOException(new IOException("Unavailable fixture")))
-        .when(http)
-        .page(any());
-    URI entry = URI.create("https://www.lnv.fr/competitions/saforelle-volstar");
-    URI nextEntry = URI.create("https://www.lnv.fr/competitions/alterna-volstar");
-    URI candidate = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
-    doReturn(response(entry, "<iframe src='" + candidate + "'></iframe>")).when(http).page(entry);
-    doReturn(
-            response(
-                candidate,
-                "<title>Saforelle VOLSTAR 2026/2027</title><a href='CompetitionMatches.aspx?ID=901&PID=903'>Phase</a>"))
-        .when(http)
-        .page(candidate);
-    doThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.CONFLICT, null))
-        .when(backend)
-        .observeSource(any());
-    DiscoverSeasonSources registeredService = discovery(lifecycle);
+      // When / Then
+      assertThatThrownBy(registeredService::currentFfvbEntries)
+          .isInstanceOf(IllegalStateException.class);
+      verify(http).currentEntryPage(entry);
+      verifyNoMoreInteractions(http);
+    }
 
-    // When / Then
-    assertThatThrownBy(registeredService::currentLnvEntries)
-        .isInstanceOf(IllegalStateException.class);
-    assertThat(lifecycle.isActive()).isFalse();
-    verify(http, never()).page(nextEntry);
-    verify(backend).observeSource(any());
+    @Test
+    @DisplayName("Supersession during an LNV entry prevents reading its championship iframe")
+    void stopsBeforeLnvChampionship() {
+      // Given
+      URI entry = URI.create("https://www.lnv.fr/competitions/saforelle-volstar");
+      URI candidate = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
+      when(http.page(entry))
+          .thenAnswer(
+              call -> {
+                lifecycle.stop();
+                return response(entry, "<iframe src='" + candidate + "'></iframe>");
+              });
+
+      // When / Then
+      assertThatThrownBy(registeredService::currentLnvEntries)
+          .isInstanceOf(IllegalStateException.class);
+      verify(http).page(entry);
+      verifyNoMoreInteractions(http);
+    }
+
+    /**
+     * A failed supersession inspection must not discard independent source-entry opportunities. The
+     * generated HTTP boundary is replaced; the real lifecycle owns conflict inspection.
+     */
+    @Test
+    @DisplayName("A refused proposal with unavailable runtime leaves independent entries eligible")
+    void continuesAfterUnconfirmedRuntimeInspection() {
+      // Given
+      when(backend.current())
+          .thenThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null));
+      doThrow(new java.io.UncheckedIOException(new IOException("Unavailable fixture")))
+          .when(http)
+          .page(any());
+      URI firstEntry = URI.create("https://www.lnv.fr/competitions/saforelle-volstar");
+      URI nextEntry = URI.create("https://www.lnv.fr/competitions/alterna-volstar");
+      URI firstCandidate =
+          URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
+      URI nextCandidate = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=902");
+      doReturn(response(firstEntry, "<iframe src='" + firstCandidate + "'></iframe>"))
+          .when(http)
+          .page(firstEntry);
+      doReturn(response(nextEntry, "<iframe src='" + nextCandidate + "'></iframe>"))
+          .when(http)
+          .page(nextEntry);
+      doReturn(
+              response(
+                  firstCandidate,
+                  "<title>Saforelle VOLSTAR 2026/2027</title><a href='CompetitionMatches.aspx?ID=901&PID=903'>Phase</a>"))
+          .when(http)
+          .page(firstCandidate);
+      doReturn(
+              response(
+                  nextCandidate,
+                  "<title>Alterna VOLSTAR 2026/2027</title><a href='CompetitionMatches.aspx?ID=902&PID=904'>Phase</a>"))
+          .when(http)
+          .page(nextCandidate);
+      doThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.CONFLICT, null))
+          .doNothing()
+          .when(backend)
+          .observeSource(any());
+
+      // When
+      registeredService.currentLnvEntries();
+
+      // Then
+      ArgumentCaptor<CollectionBackend.SourceProposal> proposals =
+          ArgumentCaptor.forClass(CollectionBackend.SourceProposal.class);
+      verify(backend, times(2)).observeSource(proposals.capture());
+      assertThat(proposals.getAllValues())
+          .extracting(CollectionBackend.SourceProposal::organizerReference)
+          .containsExactly("901", "902");
+      assertThat(lifecycle.isActive()).isTrue();
+      verify(backend, times(2)).current();
+    }
+
+    @Test
+    @DisplayName("A superseded discovery process stops before reading another official entry")
+    void stopsAfterConfirmedSupersession() {
+      // Given
+      when(backend.current())
+          .thenReturn(
+              new CollectionBackend.Runtime(
+                  2, UUID.fromString("00000000-0000-4000-8000-000000000199")));
+      doThrow(new java.io.UncheckedIOException(new IOException("Unavailable fixture")))
+          .when(http)
+          .page(any());
+      URI entry = URI.create("https://www.lnv.fr/competitions/saforelle-volstar");
+      URI nextEntry = URI.create("https://www.lnv.fr/competitions/alterna-volstar");
+      URI candidate = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
+      doReturn(response(entry, "<iframe src='" + candidate + "'></iframe>")).when(http).page(entry);
+      doReturn(
+              response(
+                  candidate,
+                  "<title>Saforelle VOLSTAR 2026/2027</title><a href='CompetitionMatches.aspx?ID=901&PID=903'>Phase</a>"))
+          .when(http)
+          .page(candidate);
+      doThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.CONFLICT, null))
+          .when(backend)
+          .observeSource(any());
+
+      // When / Then
+      assertThatThrownBy(registeredService::currentLnvEntries)
+          .isInstanceOf(IllegalStateException.class);
+      assertThat(lifecycle.isActive()).isFalse();
+      verify(http, never()).page(nextEntry);
+      verify(backend).observeSource(any());
+    }
   }
 
   /**
