@@ -1,5 +1,6 @@
 package com.blockout.backend.sporting.application.service;
 
+import com.blockout.backend.shared.validation.HttpUrl;
 import com.blockout.backend.sporting.application.model.SportingPresentation.ContactField;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
@@ -30,10 +31,7 @@ public class ClubContactValues {
       return true;
     }
     try {
-      URI uri = URI.create(value);
-      return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
-          && uri.getHost() != null
-          && uri.getUserInfo() == null;
+      return HttpUrl.isValid(URI.create(value));
     } catch (IllegalArgumentException invalid) {
       return false;
     }

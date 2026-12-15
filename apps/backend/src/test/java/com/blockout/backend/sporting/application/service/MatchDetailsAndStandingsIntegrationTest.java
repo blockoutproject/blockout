@@ -318,6 +318,29 @@ class MatchDetailsAndStandingsIntegrationTest {
   }
 
   @Test
+  @DisplayName("An invalid stream port preserves the previous reference while accepting the venue")
+  void preservesUsableStream() {
+    // Given
+    URI usable = URI.create("https://stream.example.invalid:65535/match");
+    ingestion.detail(detail(2, new MatchFactsInternalRequest().professionalStreamUrl(usable)));
+    MatchDetails previous = details();
+
+    // When
+    ingestion.detail(
+        detail(
+            3,
+            new MatchFactsInternalRequest()
+                .venueName("New venue")
+                .professionalStreamUrl(URI.create("https://stream.example.invalid:65536/match"))));
+
+    // Then
+    MatchDetails current = details();
+    assertThat(current.professionalStreamUrl()).isEqualTo(usable.toString());
+    assertThat(current.streamObservedAt()).isEqualTo(previous.streamObservedAt());
+    assertThat(current.venueName()).isEqualTo("New venue");
+  }
+
+  @Test
   @DisplayName(
       "Rescheduling preserves the qualified document code and independent document freshness")
   void retainsDocumentThroughRescheduling() {

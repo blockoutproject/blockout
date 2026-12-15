@@ -1,5 +1,6 @@
 package com.blockout.backend.sporting.domain;
 
+import com.blockout.backend.shared.validation.HttpUrl;
 import java.net.URI;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -15,10 +16,6 @@ public final class SportingReferences {
    * @return whether the locator has a usable transport shape
    */
   public static boolean qualified(URI value) {
-    return value == null
-        || (value.getHost() != null
-            && value.getUserInfo() == null
-            && ("https".equalsIgnoreCase(value.getScheme())
-                || "http".equalsIgnoreCase(value.getScheme())));
+    return value == null || HttpUrl.isValid(value);
   }
 }

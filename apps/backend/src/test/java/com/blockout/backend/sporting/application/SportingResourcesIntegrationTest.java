@@ -12,11 +12,14 @@ import com.blockout.backend.collection.application.service.RegisterCollectorRunt
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
 import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
+import com.blockout.backend.generated.mobile.model.ContactModeEnum;
 import com.blockout.backend.generated.mobile.model.TeamLogoSelectionEnum;
 import com.blockout.backend.sporting.application.ConsultationRequest.ClubSeasonRequest;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
+import com.blockout.backend.sporting.application.exception.SportingValidationException;
 import com.blockout.backend.sporting.application.model.PoolKey;
 import com.blockout.backend.sporting.application.model.SportingClassification;
+import com.blockout.backend.sporting.application.model.SportingPresentation.ContactEdit;
 import com.blockout.backend.sporting.application.model.SportingPresentation.ContactField;
 import com.blockout.backend.sporting.application.model.SportingPresentation.Image;
 import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
@@ -34,6 +37,7 @@ import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import jakarta.persistence.EntityManagerFactory;
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.hibernate.SessionFactory;
@@ -115,6 +119,54 @@ class SportingResourcesIntegrationTest {
     assertThat(corrected.contacts().email()).isEqualTo("corrected@example.invalid");
     assertThat(corrected.contacts().phone()).isNull();
     assertThat(restricted.contacts().email()).isNull();
+  }
+
+  @Test
+  @DisplayName("A website correction with an invalid port cannot replace the last usable URL")
+  void refusesUnusableWebsiteCorrection() {
+    // Given
+    UUID operator = UUID.randomUUID();
+    sql.update(
+        "INSERT INTO account(id,issuer,subject,username,email) VALUES (?, ?, ?, ?, ?)",
+        operator,
+        "https://identity.example.invalid/",
+        operator.toString(),
+        "ClubOperator",
+        "club@example.invalid");
+    sql.update(
+        "INSERT INTO account_permission(account_id,permission) VALUES (?, 'sporting-presentation.manage')",
+        operator);
+    URI website = URI.create("https://club.example.invalid:65535/");
+    contacts.correct(
+        operator,
+        club,
+        Map.of(ContactField.WEBSITE, new ContactEdit(ContactModeEnum.MANUAL, website.toString())));
+    ContactEdit invalid =
+        new ContactEdit(ContactModeEnum.MANUAL, "https://club.example.invalid:65536/");
+
+    // When / Then
+    assertThatThrownBy(
+            () -> contacts.correct(operator, club, Map.of(ContactField.WEBSITE, invalid)))
+        .isInstanceOf(SportingValidationException.class);
+    assertThat(resources.club(club).contacts().website()).isEqualTo(website);
+  }
+
+  @Test
+  @DisplayName("An unusable retained website cannot block the other public club contacts")
+  void omitsUnusableWebsite() {
+    // Given
+    sql.update(
+        "UPDATE sporting_club SET website=?, phone=? WHERE id=?",
+        "https://club.example.invalid:65536/",
+        "0102030405",
+        club);
+
+    // When
+    ConsultationViews.Contacts current = resources.club(club).contacts();
+
+    // Then
+    assertThat(current.website()).isNull();
+    assertThat(current.phone()).isEqualTo("0102030405");
   }
 
   @Test

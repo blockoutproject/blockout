@@ -49,7 +49,8 @@ public class SportingObservationValidator {
   }
 
   /**
-   * Refuses credentials and non-HTTP locators; transport origin authorization remains with F01.
+   * Refuses credentials, invalid ports and non-HTTP locators; transport origin authorization
+   * remains with F01.
    *
    * @param value optional submitted native entry reference
    */
