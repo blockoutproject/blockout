@@ -41,6 +41,8 @@ public class JpaContributionStore implements ContributionStore {
     reports.redactReasons(accountId);
   }
 
+  private static final List<State> CURRENT_STATES = List.of(State.ACTIVE, State.PENDING);
+
   private final EntityManager entities;
   private final ContributionVersionRepository versions;
   private final ContributionReportRepository reports;
@@ -118,14 +120,13 @@ public class JpaContributionStore implements ContributionStore {
   /** {@inheritDoc} */
   @Override
   public Set<UUID> attributionAccounts(UUID matchId) {
-    return retainedAccounts(
-        versions.findAttributions(matchId, List.of(State.ACTIVE, State.PENDING)).stream());
+    return retainedAccounts(versions.findAttributions(matchId, CURRENT_STATES).stream());
   }
 
   /** {@inheritDoc} */
   @Override
-  public Set<UUID> versionAttributionAccounts(UUID versionId) {
-    return retainedAccounts(versions.findAttribution(versionId).stream());
+  public Set<UUID> versionAttributionAccounts(UUID matchId, UUID versionId) {
+    return retainedAccounts(versions.findAttribution(matchId, versionId).stream());
   }
 
   private static Set<UUID> retainedAccounts(
@@ -144,8 +145,7 @@ public class JpaContributionStore implements ContributionStore {
     ContributionVersionEntity source = versions.findById(versionId).orElseThrow();
     List<ContributionVersionEntity> replaced = new ArrayList<>();
     for (ContributionVersionEntity current :
-        versions.findByMatchIdAndStateIn(
-            source.getMatchId(), List.of(State.ACTIVE, State.PENDING))) {
+        versions.findByMatchIdAndStateIn(source.getMatchId(), CURRENT_STATES)) {
       if (!reactivate && current.getId().equals(versionId)) {
         continue;
       }
@@ -214,7 +214,7 @@ public class JpaContributionStore implements ContributionStore {
       boolean moderator,
       Instant now) {
     List<ContributionVersionEntity> current =
-        versions.findByMatchIdAndStateIn(matchId, List.of(State.ACTIVE, State.PENDING));
+        versions.findByMatchIdAndStateIn(matchId, CURRENT_STATES);
     List<ContributionVersionEntity> replaced = new ArrayList<>();
     for (ContributionVersionEntity old : current) {
       if (old.getState() == State.ACTIVE && active) {

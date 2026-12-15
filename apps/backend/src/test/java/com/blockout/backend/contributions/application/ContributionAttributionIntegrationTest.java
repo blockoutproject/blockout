@@ -1,10 +1,14 @@
 package com.blockout.backend.contributions.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.blockout.backend.contributions.domain.ContributionVersion;
+import com.blockout.backend.contributions.domain.ContributionVersion.State;
 import com.blockout.backend.contributions.support.ContributionScenario;
+import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
+import com.blockout.backend.generated.mobile.model.StreamModerationActionEnum;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -13,14 +17,97 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/**
- * Real JPA replacement against controlled original-account row erasure; no F05 orchestrator claim.
- */
+/** Real contribution commands and PostgreSQL account locks with controlled account deletion. */
 @DisplayName("Contribution attribution account locking")
 class ContributionAttributionIntegrationTest extends ContributionScenario {
+  @Autowired private ModerateContribution moderation;
+  @Autowired private ChangeOwnContribution changes;
+  @Autowired private ReportContribution reporting;
+
+  private enum ExactCommand {
+    REJECT,
+    MODERATOR_WITHDRAWAL,
+    OWNER_WITHDRAWAL,
+    REPORT
+  }
+
+  @ParameterizedTest
+  @EnumSource(ExactCommand.class)
+  @DisplayName("An exact command locks its actor and target owner but leaves another proposer free")
+  void locksOnlyTargetAndActor(ExactCommand command) {
+    // Given
+    result(2, ResultStateEnum.FINAL);
+    ContributionVersion unrelated =
+        submit(FOLLOWER, "0", "https://youtu.be/pending", false).version();
+    if (command != ExactCommand.REJECT) {
+      // Withdrawing the result allows an active link alongside the existing pending proposal.
+      result(3, null);
+    }
+    ContributionVersion target = submit(AUTHOR, "1", "https://youtu.be/target", false).version();
+    if (command == ExactCommand.REJECT || command == ExactCommand.MODERATOR_WITHDRAWAL) {
+      moderator(OTHER);
+    }
+    assertThat(unrelated.state()).isEqualTo(State.PENDING);
+    assertThat(target.state())
+        .isEqualTo(command == ExactCommand.REJECT ? State.PENDING : State.ACTIVE);
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            transaction -> {
+              // When
+              switch (command) {
+                case REJECT ->
+                    moderation.change(
+                        OTHER, matchId, target.id(), "2", StreamModerationActionEnum.REJECT);
+                case MODERATOR_WITHDRAWAL ->
+                    moderation.change(
+                        OTHER, matchId, target.id(), "2", StreamModerationActionEnum.WITHDRAW);
+                case OWNER_WITHDRAWAL -> changes.change(AUTHOR, matchId, target.id());
+                case REPORT -> reporting.report(OTHER, target.id(), "Synthetic reason");
+              }
+
+              // Then
+              assertThat(availableAccounts())
+                  .containsExactlyInAnyOrderElementsOf(
+                      command == ExactCommand.OWNER_WITHDRAWAL
+                          ? List.of(FOLLOWER, OTHER)
+                          : List.of(FOLLOWER));
+            });
+    assertThat(contributions.state(matchId).revision()).isEqualTo(3);
+    assertThat(contributions.pending(matchId, FOLLOWER)).contains(unrelated);
+  }
+
+  /** Probe from another connection while the command still holds its account locks. */
+  private List<UUID> availableAccounts() {
+    TransactionTemplate independent = new TransactionTemplate(transactions);
+    independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    return independent.execute(
+        probe ->
+            sql.queryForList(
+                "SELECT id FROM account WHERE id IN (?, ?, ?) FOR UPDATE SKIP LOCKED",
+                UUID.class,
+                AUTHOR,
+                OTHER,
+                FOLLOWER));
+  }
+
+  @Test
+  @DisplayName("A version outside the locked match contributes no account locks")
+  void scopesAttributionsToMatch() {
+    // Given
+    UUID version = submit(AUTHOR, "0", "https://youtu.be/active", false).version().id();
+    UUID differentMatch = new UUID(0, 512);
+
+    // When / Then
+    assertThat(contributions.versionAttributionAccounts(matchId, version)).containsExactly(AUTHOR);
+    assertThat(contributions.versionAttributionAccounts(differentMatch, version)).isEmpty();
+  }
 
   @Test
   @DisplayName("Replacing an erased nonfollowing owner waits before loading mutable attribution")
@@ -75,8 +162,6 @@ class ContributionAttributionIntegrationTest extends ContributionScenario {
     moderator(AUTHOR);
     CompletableFuture<Integer> pid = new CompletableFuture<>();
     TransactionTemplate tx = new TransactionTemplate(transactions);
-    TransactionTemplate independent = new TransactionTemplate(transactions);
-    independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
       Future<?> waiting =
           tx.execute(
@@ -96,15 +181,8 @@ class ContributionAttributionIntegrationTest extends ContributionScenario {
                 assertThat(future.isDone())
                     .as("Publication must wait for the retained decision actor")
                     .isFalse();
-                assertThatThrownBy(
-                        () ->
-                            independent.execute(
-                                inner ->
-                                    sql.queryForObject(
-                                        "SELECT id FROM account WHERE id=? FOR UPDATE NOWAIT",
-                                        UUID.class,
-                                        FOLLOWER)))
-                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+                // FOLLOWER precedes the blocked OTHER. AUTHOR must still be free.
+                assertThat(availableAccounts()).containsExactly(AUTHOR);
                 sql.update("DELETE FROM account WHERE id=?", OTHER);
                 return future;
               });

@@ -2,7 +2,7 @@ package com.blockout.backend.contributions.application;
 
 import com.blockout.backend.accounts.application.AccountAccess;
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
-import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -15,20 +15,25 @@ class ContributionAccountLocks {
   private final ContributionStore store;
   private final AccountAccess accounts;
 
-  void lock(UUID actor, UUID matchId) {
-    lock(actor, matchId, null);
+  /** A report, withdrawal or rejection can change only its exact target. */
+  void lockVersion(UUID actor, UUID matchId, UUID versionId) {
+    lock(actor, new TreeSet<>(store.versionAttributionAccounts(matchId, versionId)));
   }
 
   /**
-   * Locks the actor and all affected attributions once in UUID order, including a moderation target
-   * even when it is historical. Only the actor must still exist. Read mutable versions and current
-   * grants after locking so an erased attribution cannot be restored by a write.
+   * Selection can replace every active or pending version. Reactivation also copies a historical
+   * source. A submitter's moderation grant is authoritative only after these locks are held.
    */
-  void lock(UUID actor, UUID matchId, UUID versionId) {
-    Set<UUID> affected = new TreeSet<>(store.attributionAccounts(matchId));
-    if (versionId != null) {
-      affected.addAll(store.versionAttributionAccounts(versionId));
+  void lockForPublication(UUID actor, UUID matchId, UUID historicalSource) {
+    SortedSet<UUID> affected = new TreeSet<>(store.attributionAccounts(matchId));
+    if (historicalSource != null) {
+      affected.addAll(store.versionAttributionAccounts(matchId, historicalSource));
     }
+    lock(actor, affected);
+  }
+
+  /** Only the actor must still exist. Read current grants and mutable versions after locking. */
+  private void lock(UUID actor, SortedSet<UUID> affected) {
     affected.add(actor);
     for (UUID account : affected) {
       if (!accounts.lock(account) && account.equals(actor)) {

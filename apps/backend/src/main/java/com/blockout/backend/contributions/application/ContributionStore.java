@@ -149,12 +149,13 @@ public interface ContributionStore {
   Set<UUID> attributionAccounts(UUID matchId);
 
   /**
-   * Projects historical source attribution without attaching a version before account locking.
+   * Projects a target's attribution without attaching a mutable version before account locking.
    *
-   * @param versionId exact source, including terminal versions
+   * @param matchId match already protected by the sporting roots
+   * @param versionId exact target, including historical reactivation sources
    * @return existing owner and useful decision actors, excluding nulls
    */
-  Set<UUID> versionAttributionAccounts(UUID versionId);
+  Set<UUID> versionAttributionAccounts(UUID matchId, UUID versionId);
 
   /**
    * Selects an existing pending version or creates a source-linked exempt reactivation, replacing

@@ -56,7 +56,7 @@ public class SubmitContribution {
       throw new ContributionRejectedException(Status.INVALID_ADDRESS);
     }
     Facts facts = sporting.lock(matchId);
-    accountLocks.lock(accountId, matchId);
+    accountLocks.lockForPublication(accountId, matchId, null);
     boolean moderator =
         permissions.forAccount(accountId).contains(Permission.MODERATE_STREAM_LINKS);
     if (administrative && !moderator) {

@@ -54,7 +54,7 @@ public class ReportContribution {
     UUID matchId =
         store.matchForVersion(versionId).orElseThrow(SportingResourceNotFoundException::new);
     sporting.lockMatch(matchId);
-    accountLocks.lock(reporter, matchId);
+    accountLocks.lockVersion(reporter, matchId, versionId);
     sportingReads.requireViewable(Kind.MATCH, matchId);
     ContributionVersion version =
         store.version(versionId).orElseThrow(SportingResourceNotFoundException::new);

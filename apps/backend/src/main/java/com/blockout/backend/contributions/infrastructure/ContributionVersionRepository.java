@@ -55,14 +55,15 @@ interface ContributionVersionRepository extends JpaRepository<ContributionVersio
   List<Attribution> findAttributions(UUID matchId, Collection<State> states);
 
   /**
-   * Projects a historical source without attaching its mutable attribution before F05 locks.
+   * Projects only the requested match's target before F05 locks, including a historical source.
    *
+   * @param matchId encounter protected by its sporting locks
    * @param id exact retained source
    * @return scalar attribution, or empty for an unknown member
    */
   @Query(
-      "SELECT v.ownerId AS ownerId, v.publicationActorId AS publicationActorId, v.decisionActorId AS decisionActorId FROM ContributionVersionEntity v WHERE v.id = :id")
-  Optional<Attribution> findAttribution(UUID id);
+      "SELECT v.ownerId AS ownerId, v.publicationActorId AS publicationActorId, v.decisionActorId AS decisionActorId FROM ContributionVersionEntity v WHERE v.matchId = :matchId AND v.id = :id")
+  Optional<Attribution> findAttribution(UUID matchId, UUID id);
 
   /** Scalar attribution projection; null means absent attribution or an erased original account. */
   interface Attribution {

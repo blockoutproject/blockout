@@ -44,7 +44,7 @@ public class ChangeOwnContribution {
   @Transactional
   public ReadOwnContributions.Detail change(UUID owner, UUID matchId, UUID versionId) {
     sporting.lockMatch(matchId);
-    accountLocks.lock(owner, matchId);
+    accountLocks.lockVersion(owner, matchId, versionId);
     visibility.requireViewable(Kind.MATCH, matchId);
     ContributionVersion version =
         store

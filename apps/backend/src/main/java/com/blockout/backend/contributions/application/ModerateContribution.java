@@ -56,7 +56,13 @@ public class ModerateContribution {
       String revision,
       StreamModerationActionEnum action) {
     sporting.lockMatch(matchId);
-    lockAccountsAndRequireModeration(actor, matchId, versionId);
+    boolean approval = action == StreamModerationActionEnum.APPROVE;
+    if (approval) {
+      accountLocks.lockForPublication(actor, matchId, null);
+    } else {
+      accountLocks.lockVersion(actor, matchId, versionId);
+    }
+    requireModeration(actor);
     ContributionVersion target = target(matchId, versionId, revision);
     State terminal =
         switch (action) {
@@ -71,7 +77,7 @@ public class ModerateContribution {
     if (target.state() != required) {
       throw new ContributionConflictException();
     }
-    if (action == StreamModerationActionEnum.APPROVE) {
+    if (approval) {
       return publish(actor, matchId, versionId, false);
     }
     ContributionVersion changed =
@@ -106,7 +112,8 @@ public class ModerateContribution {
   public SubmitContribution.Outcome reactivate(
       UUID actor, UUID matchId, UUID versionId, String revision) {
     sporting.lockMatch(matchId);
-    lockAccountsAndRequireModeration(actor, matchId, versionId);
+    accountLocks.lockForPublication(actor, matchId, versionId);
+    requireModeration(actor);
     ContributionVersion source = target(matchId, versionId, revision);
     if (!ContributionDecision.canReactivate(source.state())) {
       throw new ContributionConflictException();
@@ -125,16 +132,12 @@ public class ModerateContribution {
   }
 
   /**
-   * Locks sorted actor and scalar attributions before loading a mutable version.
+   * Checks current grants after locking the original actor and affected accounts.
    *
-   * @param actor original actor to retain
-   * @param matchId match under already locked sporting roots
-   * @param versionId historical source whose attribution also needs erasure coordination
-   * @throws AccountNotFoundException when the original actor was erased before locking
+   * @param actor locked original account
    * @throws AccessDeniedException when the current moderation grant is absent
    */
-  private void lockAccountsAndRequireModeration(UUID actor, UUID matchId, UUID versionId) {
-    accountLocks.lock(actor, matchId, versionId);
+  private void requireModeration(UUID actor) {
     if (!permissions.forAccount(actor).contains(Permission.MODERATE_STREAM_LINKS)) {
       throw new AccessDeniedException("Action is not permitted");
     }
