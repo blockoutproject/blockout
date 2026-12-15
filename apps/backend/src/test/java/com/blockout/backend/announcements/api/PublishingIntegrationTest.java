@@ -282,26 +282,33 @@ class PublishingIntegrationTest extends PublishingScenario {
             .andReturn()
             .getResponse()
             .getHeader("Location");
+    var liveId = live.substring(live.lastIndexOf('/') + 1);
     mvc.perform(publish("Future", 13, 13)).andExpect(status().isCreated());
     byte[] photo = image(2, 3);
     String draftImage = saveImages(photo).getMessage().getImages().getFirst().getUrl();
     mvc.perform(publish("Conflict", 10, 13))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:announcement-schedule-conflict"));
+    mvc.perform(replace(liveId, 13))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.type").value("urn:blockout:problem:announcement-schedule-conflict"));
     mvc.perform(publish("Missing", 10, 12))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:conflict"));
-    mvc.perform(replace(UUID.randomUUID().toString()))
+    mvc.perform(replace(UUID.randomUUID().toString(), 12))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:conflict"));
     overview()
         .andExpect(jsonPath("$.hasDraft").value(true))
         .andExpect(jsonPath("$.active.message.title").value("Live"))
-        .andExpect(jsonPath("$.scheduled.length()").value(1));
+        .andExpect(jsonPath("$.active.endsAt").value("2026-06-12T22:00:00Z"))
+        .andExpect(jsonPath("$.scheduled.length()").value(1))
+        .andExpect(jsonPath("$.scheduled[0].startsAt").value("2026-06-12T22:00:00Z"))
+        .andExpect(jsonPath("$.scheduled[0].endsAt").value("2026-06-13T22:00:00Z"));
     mvc.perform(get(draftImage).with(actor(OPERATOR)))
         .andExpect(status().isOk())
         .andExpect(content().bytes(photo));
-    mvc.perform(replace(live.substring(live.lastIndexOf('/') + 1))).andExpect(status().isCreated());
+    mvc.perform(replace(liveId, 12)).andExpect(status().isCreated());
     mvc.perform(get(draftImage).with(actor(OPERATOR))).andExpect(status().isNotFound());
     mvc.perform(get(live).with(actor(OPERATOR))).andExpect(status().isNotFound());
     overview()
@@ -393,15 +400,15 @@ class PublishingIntegrationTest extends PublishingScenario {
         .with(actor(OPERATOR));
   }
 
-  private static MockMultipartHttpServletRequestBuilder replace(String expected) {
+  private static MockMultipartHttpServletRequestBuilder replace(String expected, int end) {
     return multipart(ROOT)
         .part(
             metadata(
                 """
         {"message":{"wordingMode":"shared","title":"Replacement","images":[]},
-         "startDate":"2026-06-10","endDate":"2026-06-12","expectedActiveId":"%s"}
+         "startDate":"2026-06-10","endDate":"2026-06-%d","expectedActiveId":"%s"}
         """
-                    .formatted(expected)))
+                    .formatted(end, expected)))
         .with(actor(OPERATOR));
   }
 }
