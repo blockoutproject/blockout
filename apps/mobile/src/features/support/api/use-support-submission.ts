@@ -9,7 +9,7 @@ import {
   type CreateSupportRequestBody,
 } from "../../../../.generated/schemas/index.zod";
 import { ApiError } from "@/shared/api/api-fetch";
-import { useAccountSession } from "@/features/accounts/session/account-session-provider";
+import { useAccountSession } from "@/features/accounts/current-account";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import { supportCredentials } from "./support-credentials";
 

@@ -337,6 +337,29 @@ it.each(["guest", "signed-in", "profile-unavailable"])(
   },
 );
 
+it("lets the pending profile read retry while Support is open", async () => {
+  // Given
+  mockAuth0.hasValidCredentials.mockResolvedValue(true);
+  const firstAccount = Promise.withResolvers<Response>();
+  accountHttp.mockReturnValueOnce(firstAccount.promise);
+  await openRoute("/profile");
+  const user = userEvent.setup();
+  await user.press(screen.getByRole("button", { name: "Besoin d’aide ?" }));
+  await user.type(await screen.findByLabelText("Titre"), "Demande en cours");
+  expect(accountHttp).toHaveBeenCalledTimes(1);
+
+  // When
+  await act(async () => {
+    firstAccount.resolve(new Response(null, { status: 503 }));
+    await jest.advanceTimersByTimeAsync(1_000);
+  });
+
+  // Then
+  expect(await screen.findByDisplayValue(account.email)).toBeOnTheScreen();
+  expect(accountHttp).toHaveBeenCalledTimes(2);
+  expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Demande en cours");
+});
+
 it("keeps the open Support draft when the signed-in account first becomes known", async () => {
   // Given
   mockAuth0.hasValidCredentials.mockResolvedValue(true);
