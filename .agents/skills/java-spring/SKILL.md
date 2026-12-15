@@ -62,7 +62,9 @@ Check [Spring Boot externalized configuration](https://docs.spring.io/spring-boo
 
 ## Use cases, transactions and failures
 
-Place `@Transactional` on the application service operation owning a coherent database write. The service uses the feature's existing repository or justified persistence boundary; managed dirty checking is valid inside the owning transaction. Complete lazy reads and entity mapping inside that transaction. Do not rely on HTTP serialization or keep a database transaction open during external network calls.
+Place `@Transactional` on the application service operation owning a coherent database write. The service uses the feature's existing repository or justified persistence boundary; managed dirty checking is valid inside the owning transaction. Complete lazy reads and entity mapping inside that transaction. Do not rely on HTTP serialization to finish loading data.
+
+Keep calls to remote services outside database transactions. Check authorization before an external effect. In a short transaction, recheck the original target, current authorization and relevant preconditions before applying the result. If a remote change can outlive a failed local write, define what to keep or clean up on commit, rollback and uncertain completion. Never discard a resource that a possible commit still needs.
 
 Atomicity covers participating local transactional resources only. Multiple databases, messaging and HTTP do not become atomic through an annotation. A current data or permission check does not by itself require serializing independent operations that might change it. Define ordering, idempotency, locking, optimistic conflict handling or an outbox only when the accepted invariant needs them; prove their failure behavior.
 

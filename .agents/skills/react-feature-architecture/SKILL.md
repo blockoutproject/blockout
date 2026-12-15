@@ -51,11 +51,11 @@ Do not mirror server cache in a store or copy props into state merely to synchro
 
 Let the server-rendering framework own server-only reads. When the client refreshes a value after the initial render, give that value one owner for subsequent reads and updates.
 
-Reuse the project's data-access functions. If a feature caches requests, reuse its key definitions and include every input that affects the response, including the relevant actor or tenant. Preserve cancellation, timeouts and safe error translation at the transport boundary.
+Reuse the project's data-access functions and key definitions. Include all inputs that can vary within the cache and affect the response. For private data, include the actor or tenant in the key unless the cache already isolates that dimension. A per-user cache can still span several tenants. Keep late responses in their original scope or discard them. Preserve cancellation, timeouts and safe error translation at the transport boundary.
 
 Choose freshness and retention per resource, not universal cache durations. Invalidate the narrowest owner-controlled data. Clear or separate private cache across identity changes.
 
-Server-confirmed mutations are the default. Optimistic updates require a defined snapshot, cancellation, rollback and reconciliation strategy. Do not retry mutations without a proven idempotency contract. Keep user input and useful field errors after a failed submission; branch on stable machine codes, not message strings.
+Server-confirmed mutations are the default. Optimistic updates require a defined snapshot, cancellation, rollback and reconciliation strategy. Replay a mutation only when its contract makes repeated delivery safe. Automatic retries also require explicit permission for that operation. After a lost response, follow the contract for a new user submission. Keep user input and useful field errors after a failed submission; branch on stable machine codes, not message strings.
 
 If the feature displays cached data offline, communicate when it is stale. Persistent storage, queued writes and background sync require an accepted offline need.
 

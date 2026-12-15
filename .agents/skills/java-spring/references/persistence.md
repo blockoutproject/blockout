@@ -38,7 +38,7 @@ When introducing native SQL or JDBC as an exception to an established JPA policy
 
 The application service owns the transaction. The service or its persistence adapter may update managed entities through dirty checking without a redundant `save`. A new entity still requires persistence. Do not add `saveAndFlush` mechanically. Verify batching when it matters; `saveAll` alone does not guarantee it.
 
-Complete lazy loading and entity-to-value mapping within the transaction. Avoid network calls inside it. For bulk updates account for pending changes, stale persistence context, callbacks and version checks bypassed by bulk SQL/JPQL.
+For bulk updates, account for pending changes, stale persistence context, callbacks and version checks bypassed by bulk SQL/JPQL.
 
 Keep writes out of getters, mappers and logs. Verify rollback, constraints, write ordering, concurrent conflict and idempotence against the actual migrated database when those guarantees matter. Ensure tests exercise the proxied transaction owner rather than assuming direct construction starts a transaction.
 

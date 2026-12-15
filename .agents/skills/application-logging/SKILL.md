@@ -29,15 +29,20 @@ boundaries. Do not introduce another logging backend during ordinary feature wor
 
 ## Safe Context
 
-Prefer stable technical identifiers, operation names, dependency names, bounded counts, statuses, durations, retry
-numbers, and provider families. Never log:
+Use non-personal context for routine diagnostics. Prefer operation names, dependency names, bounded counts, statuses,
+durations and retry numbers. Never log the following data:
 
 - authorization headers, access or refresh tokens, cookies, credentials, client secrets, private keys, or signed URLs;
 - complete request/response bodies, raw provider pages, CSV/XML/HTML payloads, database rows, or exception messages that
   embed those payloads;
-- names, email addresses, phone numbers, postal addresses, notification contents, profile data, device tokens, raw JWT
-  claims, or other personal data;
+- personal names, email addresses, phone numbers, postal addresses, notification contents, profile data, device tokens,
+  raw JWT claims or other personal content;
 - environment dumps or complete configuration objects.
+
+When an approved recovery procedure requires an operator to locate the original target after a failure or uncertain
+outcome, record only the indispensable target references in restricted operational logs. Treat linkable identifiers as
+personal data. Define who may access them and when to remove them. Check every destination, including forwarded copies,
+before emitting them. Keep these references out of ordinary logs, metrics, traces and alerts.
 
 ## Placement And Failure Ownership
 
@@ -47,7 +52,7 @@ numbers, and provider families. Never log:
 - Do not catch an exception only to log and rethrow it. Add a log only when the layer contributes unique actionable
   context or intentionally absorbs/degrades the failure.
 - Preserve useful exception type, cause and stack context for unexpected Java/Python failures only through the existing safe logging path. Secret/payload exclusion takes precedence: raw exception messages, nested causes and request URLs may be sensitive. If no safe renderer exists, log the safe exception type, operation and bounded context without rendering the raw throwable; retain the original cause internally for handling. Do not create a generic logging framework just for this fallback.
-- Avoid successful per-resource `INFO` logs. Summarize the batch or use `DEBUG` for targeted diagnosis.
+- Avoid routine per-resource success logs at `INFO`. Summarize the batch or use `DEBUG` for targeted diagnosis.
 
 ## Java
 
