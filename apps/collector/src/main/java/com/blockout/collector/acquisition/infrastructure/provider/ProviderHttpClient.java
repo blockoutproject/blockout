@@ -14,6 +14,7 @@ import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import lombok.RequiredArgsConstructor;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -51,6 +52,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
 
   private enum FetchOutcome {
     SUCCESS,
+    CANCELLED,
     HTTP_ERROR,
     IO_ERROR,
     FAILED;
@@ -89,7 +91,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return actual status and bounded body
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when the finite provider permit wait is exhausted or interrupted
+   * @throws RequestNotPermitted when the finite provider permit wait is exhausted
    */
   public StatusResponse readStatus(URI uri, List<Header> headers, Set<Integer> acceptedStatuses) {
     requireOrigin(uri, origins);
@@ -114,7 +116,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return complete decompressed response, or a direct acquisition failure
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when the finite provider permit wait is exhausted or interrupted
+   * @throws RequestNotPermitted when the finite provider permit wait is exhausted
    */
   public byte[] post(URI uri, List<? extends NameValuePair> fields, Charset charset) {
     HttpPost request = form(uri, fields, charset);
@@ -132,7 +134,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return final allowed response context, or a direct acquisition failure
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when the finite provider permit wait is exhausted or interrupted
+   * @throws RequestNotPermitted when the finite provider permit wait is exhausted
    */
   public ProviderResponse postPage(URI uri, List<? extends NameValuePair> fields, Charset charset) {
     return pageResponse(form(uri, fields, charset), HttpClientContext.create());
@@ -197,6 +199,9 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
       T result = http.execute(request, context, read);
       outcome = FetchOutcome.SUCCESS;
       return result;
+    } catch (CancellationException stopped) {
+      outcome = FetchOutcome.CANCELLED;
+      throw stopped;
     } catch (IOException failure) {
       outcome =
           failure instanceof HttpResponseException

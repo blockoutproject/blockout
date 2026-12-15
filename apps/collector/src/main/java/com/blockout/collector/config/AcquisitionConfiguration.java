@@ -10,6 +10,7 @@ import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.api.SportingApi;
 import io.github.resilience4j.ratelimiter.RateLimiter;
 import io.github.resilience4j.ratelimiter.RateLimiterConfig;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
@@ -150,7 +151,7 @@ public class AcquisitionConfiguration {
                 (request, scope, chain) -> {
                   // Wait before leasing a connection so quiet work leaves room for fast passages.
                   if (!activity.isFast()) {
-                    RateLimiter.waitForPermission(quiet);
+                    awaitPermit(quiet, lifecycle);
                   }
                   return chain.proceed(request, scope);
                 });
@@ -271,8 +272,7 @@ public class AcquisitionConfiguration {
                 ChainElement.MAIN_TRANSPORT.name(),
                 "provider-exchange",
                 (request, scope, chain) -> {
-                  RateLimiter.waitForPermission(limiter);
-                  lifecycle.requireActive();
+                  awaitPermit(limiter, lifecycle);
                   // This runs once per permitted transport exchange, including retries and
                   // redirects, before the logical response reaches the caller.
                   String operation =
@@ -304,6 +304,15 @@ public class AcquisitionConfiguration {
             .build();
     return new ProviderHttpClient(
         http, origins, properties.maxResponseBytes(), pageHeaders, name, meters);
+  }
+
+  /** Check cancellation after either permit wait, before attributing a refusal or an exchange. */
+  private static void awaitPermit(RateLimiter limiter, CollectorLifecycle lifecycle) {
+    boolean permitted = limiter.acquirePermission();
+    lifecycle.requireActive();
+    if (!permitted) {
+      throw RequestNotPermitted.createRequestNotPermitted(limiter);
+    }
   }
 
   private RateLimiter limiter(

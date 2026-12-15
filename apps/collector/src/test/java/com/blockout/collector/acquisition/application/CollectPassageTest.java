@@ -501,8 +501,7 @@ class CollectPassageTest {
 
       // Then
       assertThatThrownBy(() -> worker.get(5, TimeUnit.SECONDS))
-          .hasCauseInstanceOf(
-              workerOnly ? CancellationException.class : IllegalStateException.class);
+          .hasCauseInstanceOf(CancellationException.class);
     }
     assertThat(lifecycle.isActive()).isEqualTo(workerOnly);
     verifyNoInteractions(sporting);
@@ -510,13 +509,17 @@ class CollectPassageTest {
     verify(backend, never()).complete(any(), any());
   }
 
-  @Test
+  @ParameterizedTest(name = "Concurrent publication readers - {0}")
+  @ValueSource(booleans = {false, true})
   @DisplayName("Stopping during an HTML read prevents further exports and sporting writes")
-  void stopsBeforeExport() {
+  void stopsBeforeExport(boolean concurrent) {
     // Given
+    CollectionBackend.Target first = target(CollectionTargetKindEnum.CALENDAR);
+    CollectionBackend.Target other =
+        first.toBuilder().url(SOURCE.resolve("vbspo_calendrier.php?tour=01")).build();
     CollectorLifecycle.AdmittedCycle admitted =
-        admitFfvb(List.of(target(CollectionTargetKindEnum.CALENDAR)));
-    when(ffvb.read(SOURCE))
+        admitFfvb(concurrent ? List.of(first, other) : List.of(first));
+    when(ffvb.read(any()))
         .thenAnswer(
             call -> {
               lifecycle.stop();
@@ -524,7 +527,10 @@ class CollectPassageTest {
             });
 
     // When / Then
-    assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(CancellationException.class);
+    assertThat(
+            meters.get("collection.passage.duration").tag("outcome", "cancelled").timer().count())
+        .isOne();
     verify(resource, never()).prepareExport(any());
     verifyNoInteractions(sporting);
     verify(backend, never()).complete(any(), any());
@@ -1825,7 +1831,8 @@ class CollectPassageTest {
       verify(resource, never()).standings(any());
       verify(backend, times(1)).record(eq(admitted.getCycle().id()), any());
       verify(backend, never()).complete(any(), any());
-      assertThat(meters.get("collection.passage.duration").tag("outcome", "failed").timer().count())
+      assertThat(
+              meters.get("collection.passage.duration").tag("outcome", "cancelled").timer().count())
           .isEqualTo(1);
     }
 

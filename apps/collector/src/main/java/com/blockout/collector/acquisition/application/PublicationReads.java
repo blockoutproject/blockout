@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.application;
 
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
@@ -58,8 +59,14 @@ public final class PublicationReads {
       }
     } catch (InterruptedException stopped) {
       Thread.currentThread().interrupt();
-      throw new IllegalStateException("Publication collection interrupted", stopped);
+      CancellationException cancelled =
+          new CancellationException("Publication collection interrupted");
+      cancelled.initCause(stopped);
+      throw cancelled;
     } catch (ExecutionException failed) {
+      if (failed.getCause() instanceof CancellationException stopped) {
+        throw stopped;
+      }
       throw new IllegalStateException("Publication reader failed", failed.getCause());
     }
   }

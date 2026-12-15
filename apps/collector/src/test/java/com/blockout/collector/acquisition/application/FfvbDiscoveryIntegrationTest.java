@@ -2,6 +2,8 @@ package com.blockout.collector.acquisition.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -15,6 +17,7 @@ import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -25,7 +28,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
@@ -94,7 +100,7 @@ class FfvbDiscoveryIntegrationTest {
   @DisplayName("Bound discovery reuses only complete context for an exact resolved menu")
   void reusesCompleteRedirect(String outcome, int menuReads, int successfulCallbacks) {
     // Given
-    openClient();
+    openClient(20);
     server.createContext(
         ROOT_PATH,
         exchange ->
@@ -170,7 +176,7 @@ class FfvbDiscoveryIntegrationTest {
   @DisplayName("A stopped collector neither follows a redirect nor retries an in-flight read")
   void stopsBeforeNextExchange(int status) {
     // Given
-    openClient();
+    openClient(20);
     server.createContext(
         ROOT_PATH,
         exchange -> {
@@ -181,11 +187,63 @@ class FfvbDiscoveryIntegrationTest {
 
     // When / Then
     assertThatThrownBy(() -> client.currentEntryPage(loopback.resolve(ROOT_PATH)))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOf(CancellationException.class);
     assertThat(exchanges).containsExactly("GET " + ROOT_PATH);
+    assertOnlyExchange("current_entry", status);
+    assertThat(meters.find("collection.provider.fetch.duration").timers())
+        .extracting(timer -> timer.getId().getTag("outcome"), Timer::count)
+        .containsExactly(tuple("cancelled", 1L));
   }
 
-  private void openClient() {
+  @ParameterizedTest(name = "Interrupt only the waiting worker - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Stopping during a permit wait cancels one logical read without another exchange")
+  void stopsDuringPermitWait(boolean workerOnly) {
+    // Given
+    openClient(1);
+    client.page(loopback.resolve(MENU_PATH));
+    FutureTask<ProviderResponse> pending =
+        new FutureTask<>(() -> client.currentEntryPage(loopback.resolve(ROOT_PATH)));
+    Thread worker = Thread.ofPlatform().start(pending);
+    try {
+      // The first request consumed the only ordinary permit, before connection leasing.
+      await()
+          .atMost(Duration.ofSeconds(3))
+          .until(() -> worker.getState() == Thread.State.TIMED_WAITING);
+
+      // When
+      if (workerOnly) {
+        worker.interrupt();
+      } else {
+        lifecycle.stop();
+      }
+
+      // Then
+      assertThatThrownBy(() -> pending.get(5, TimeUnit.SECONDS))
+          .hasCauseInstanceOf(CancellationException.class);
+      assertThat(lifecycle.isActive()).isEqualTo(workerOnly);
+      assertThat(exchanges).containsExactly("GET " + MENU_PATH);
+      assertOnlyExchange("ordinary", 200);
+      assertThat(meters.find("collection.provider.fetch.duration").timers())
+          .extracting(timer -> timer.getId().getTag("outcome"), Timer::count)
+          .containsExactlyInAnyOrder(tuple("success", 1L), tuple("cancelled", 1L));
+    } finally {
+      pending.cancel(true);
+    }
+  }
+
+  private void assertOnlyExchange(String operation, int status) {
+    assertThat(meters.find("collection.provider.exchange").counters()).hasSize(1);
+    assertThat(
+            meters
+                .get("collection.provider.exchange")
+                .tags("operation", operation, "status", Integer.toString(status))
+                .counter()
+                .count())
+        .isOne();
+  }
+
+  private void openClient(int permits) {
     List<String> origins = List.of(loopback.toString());
     AcquisitionProperties properties =
         new AcquisitionProperties(
@@ -196,8 +254,8 @@ class FfvbDiscoveryIntegrationTest {
             16384,
             1,
             4,
-            20,
-            Duration.ofSeconds(1),
+            permits,
+            Duration.ofSeconds(2),
             Duration.ofMillis(200),
             Duration.ofSeconds(3),
             null,

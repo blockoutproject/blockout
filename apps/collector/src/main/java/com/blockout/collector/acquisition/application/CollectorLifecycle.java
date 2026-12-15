@@ -242,7 +242,7 @@ public class CollectorLifecycle {
   /** Requires confirmed startup and refuses new work after supersession or worker cancellation. */
   public void requireActive() {
     if (!active) {
-      throw new IllegalStateException("Collector is not active");
+      throw new CancellationException("Collector is not active");
     }
     if (Thread.currentThread().isInterrupted()) {
       throw new CancellationException("Collection worker interrupted");

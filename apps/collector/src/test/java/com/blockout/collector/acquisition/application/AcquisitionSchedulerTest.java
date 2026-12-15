@@ -62,6 +62,35 @@ class AcquisitionSchedulerTest {
   private final TaskScheduler timer = mock(TaskScheduler.class);
   private final CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
 
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  @DisplayName("Only the unexpected worker failure raises a scheduling error before shutdown")
+  void distinguishesCancellationFromFailure(CapturedOutput output) {
+    // Given
+    Runnable tick = poll(timer, "0 * * * * *");
+    when(backend.work(lifecycle.getIncarnationId())).thenReturn(pendingWork(false));
+    doThrow(new IllegalStateException("Synthetic failure"))
+        .doAnswer(
+            call -> {
+              lifecycle.stop();
+              CollectorLifecycle.AdmittedCycle cycle = call.getArgument(0);
+              return cycle.nextReadOrdinal();
+            })
+        .when(passages)
+        .execute(any());
+
+    // When
+    tick.run();
+    tick.run();
+
+    // Then
+    verify(passages, times(2)).execute(any());
+    assertThat(output)
+        .containsOnlyOnce("Acquisition opportunity failed")
+        .contains("IllegalStateException")
+        .doesNotContain("Synthetic failure");
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   @DisplayName("A later ordinary poll remains eligible when admission and runtime inspection fail")

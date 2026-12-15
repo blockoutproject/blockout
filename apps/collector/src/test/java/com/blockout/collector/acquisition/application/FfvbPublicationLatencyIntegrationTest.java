@@ -478,6 +478,8 @@ class FfvbPublicationLatencyIntegrationTest {
                       assertThat(event.getKeyValuePairs())
                           .contains(
                               new KeyValuePair("outcome", "saturated"),
+                              new KeyValuePair("collection_tick", "competition"),
+                              new KeyValuePair("scope", controls.get(deferred)),
                               new KeyValuePair("collection_slot", slot),
                               new KeyValuePair("collection_deferred_count", 1),
                               new KeyValuePair("collection_control", controls.get(deferred)),
