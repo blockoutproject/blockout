@@ -47,7 +47,8 @@ import { matchDetail } from "@/features/sporting/test-support/consultation-data"
 import { ModerationScreen } from "../screens/moderation-screen";
 import { ModerationMatchScreen } from "../screens/moderation-match-screen";
 import { ModerationReportsScreen } from "../screens/moderation-reports-screen";
-import { usePreventRemove } from "expo-router";
+import { useLocalSearchParams, usePreventRemove } from "expo-router";
+import ModerationMatchRoute from "@/app/(ordinary)/administration/stream-links/[matchId]";
 import { ModerationFilters } from "../components/moderation-filters";
 import type {
   ModeratedStreamContributionsResponse,
@@ -68,6 +69,7 @@ jest.mock("react-native-auth0", () => {
 });
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
+  useLocalSearchParams: jest.fn(),
   usePreventRemove: jest.fn(),
   useRouter: () => ({
     push: mockPush,
@@ -536,6 +538,43 @@ it("confirms the exact actor revision and version before rejecting", async () =>
         init?.method === "PATCH",
     ),
   ).toBe(true);
+});
+
+it("discards a pending withdrawal confirmation when the business account changes under the same subject", async () => {
+  // Given
+  detail = { ...detail, canPublish: true };
+  const alert = jest.spyOn(Alert, "alert");
+  jest.mocked(useLocalSearchParams).mockReturnValue({ matchId: sporting.id });
+  await mount(<ModerationMatchRoute />);
+  const user = userEvent.setup();
+  await user.clear(
+    await screen.findByDisplayValue("https://youtu.be/retained"),
+  );
+  await user.press(await screen.findByRole("button", { name: "Retirer" }));
+  const confirm = alert.mock.calls
+    .at(-1)?.[2]
+    ?.find((button) => button.text === "Retirer")?.onPress;
+  expect(confirm).toBeDefined();
+
+  // When
+  mockFetch.mockResolvedValueOnce(
+    Response.json(
+      accountResponse({
+        accountId: "00000000-0000-4000-8000-000000000176",
+        permissions: { moderateStreamLinks: true },
+      }),
+    ),
+  );
+  await act(() =>
+    client.refetchQueries({ queryKey: getGetMyAccountQueryKey(), exact: true }),
+  );
+  await screen.findByDisplayValue("https://youtu.be/retained");
+  await act(() => confirm?.());
+
+  // Then
+  expect(writes).toHaveLength(0);
+  expect(screen.queryByText("Décision confirmée")).not.toBeOnTheScreen();
+  expect(await screen.findByRole("button", { name: "Retirer" })).toBeEnabled();
 });
 
 it("opens historical reports without replacing the expanded version context", async () => {

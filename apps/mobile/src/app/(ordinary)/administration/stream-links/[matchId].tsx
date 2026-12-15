@@ -1,8 +1,12 @@
 import { useLocalSearchParams } from "expo-router";
+import { useAccountSession } from "@/features/accounts/current-account";
 import { ModerationMatchScreen } from "@/features/contributions/screens/moderation-match-screen";
 
-/** Keeps the exact retained match identity through private history and native confirmation. */
+/** The current moderator and match own the draft, pending confirmation and decision feedback together. */
 export default function ModerationMatchRoute() {
   const { matchId } = useLocalSearchParams<{ matchId: string }>();
-  return <ModerationMatchScreen key={matchId} matchId={matchId} />;
+  const { accountId } = useAccountSession();
+  return (
+    <ModerationMatchScreen key={`${accountId}:${matchId}`} matchId={matchId} />
+  );
 }
