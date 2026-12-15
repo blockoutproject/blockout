@@ -142,6 +142,7 @@ logging:
   structured:
     format:
       console: ecs
+      file: ecs
     json:
       # Free-form messages, throwables and arbitrary MDC may contain private values.
       include:

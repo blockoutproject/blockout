@@ -445,6 +445,8 @@ public final class PassageObservations {
           .addKeyValue("scope", result.scopeId())
           .addKeyValue("stage", result.stage().getValue())
           .addKeyValue("phase", result.phase().getValue())
+          .addKeyValue("collection_read_ordinal", result.readOrdinal())
+          .addKeyValue("collection_observed_at", result.observedAt())
           .addKeyValue("outcome", outcome)
           .addKeyValue(
               "reason",

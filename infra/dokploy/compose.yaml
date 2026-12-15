@@ -7,7 +7,6 @@ services:
     environment:
       SERVER_PORT: "8080"
       LOGGING_FILE_NAME: /var/log/blockout/application.log
-      LOGGING_STRUCTURED_FORMAT_FILE: ecs
     volumes:
       - backend-logs:/var/log/blockout
     networks:
@@ -31,7 +30,6 @@ services:
     env_file: ../files/collector.env
     environment:
       LOGGING_FILE_NAME: /var/log/blockout/application.log
-      LOGGING_STRUCTURED_FORMAT_FILE: ecs
     volumes:
       - collector-logs:/var/log/blockout
     networks:

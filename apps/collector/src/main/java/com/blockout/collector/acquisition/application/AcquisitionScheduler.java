@@ -280,7 +280,7 @@ public class AcquisitionScheduler {
       log.atError()
           .addKeyValue("operation", "collection_schedule")
           .addKeyValue("outcome", "failed")
-          .addKeyValue("exceptionType", failure.getClass().getSimpleName())
+          .addKeyValue("error.type", failure.getClass().getName())
           .log("Acquisition opportunity failed; the next tick reads current backend state");
     }
   }
