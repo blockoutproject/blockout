@@ -5,18 +5,23 @@ import com.blockout.backend.accounts.application.AccountCleanup;
 import com.blockout.backend.accounts.application.OriginalTargetCleanup;
 import com.blockout.backend.config.SecurityProperties;
 import com.blockout.backend.shared.image.ImageObjects;
-import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.common.KeyValues;
+import java.io.IOException;
 import java.net.http.HttpClient;
 import java.util.Optional;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.micrometer.observation.autoconfigure.ObservationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.client.observation.ClientRequestObservationContext;
+import org.springframework.http.client.observation.DefaultClientRequestObservationConvention;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 /** Native provider transports and per-provider cleanup settings; no startup I/O. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AccountCleanupProperties.class)
+@EnableConfigurationProperties({AccountCleanupProperties.class, ObservationProperties.class})
 public class AccountCleanupConfiguration {
   /**
    * Owns a native HTTP/1.1 client with redirects disabled. Transmitted POST/DELETE requests are not
@@ -63,22 +68,42 @@ public class AccountCleanupConfiguration {
   }
 
   /**
-   * Disables observations on this client because the expanded HTTP URL identifies the customer.
+   * Keeps native HTTP metrics and the route template without the expanded customer URL.
    *
    * @param builder native application HTTP builder
    * @param revenueCatCleanupRequests owned bounded transport
    * @param properties exact project and private server credential
+   * @param observations Boot's configured HTTP client metric name
    * @return non-polling v2 customer cleanup boundary
    */
   @Bean
   AccountCleanup.RevenueCat revenueCatAccountCleanup(
       RestClient.Builder builder,
       JdkClientHttpRequestFactory revenueCatCleanupRequests,
-      AccountCleanupProperties properties) {
+      AccountCleanupProperties properties,
+      ObservationProperties observations) {
+    String name = observations.getHttp().getClient().getRequests().getName();
+    DefaultClientRequestObservationConvention convention =
+        new DefaultClientRequestObservationConvention(name) {
+          @Override
+          public KeyValues getHighCardinalityKeyValues(ClientRequestObservationContext context) {
+            return KeyValues.empty();
+          }
+        };
     return new RevenueCatAccountCleanup(
         builder
             .clone()
-            .observationRegistry(ObservationRegistry.NOOP)
+            .observationConvention(convention)
+            .requestInterceptor(
+                (request, body, execution) -> {
+                  try {
+                    return execution.execute(request, body);
+                  } catch (IOException failure) {
+                    // RestClient otherwise includes the customer URL in the observed exception.
+                    throw new ResourceAccessException(
+                        "RevenueCat cleanup failed - " + failure.getClass().getSimpleName());
+                  }
+                })
             .requestFactory(revenueCatCleanupRequests)
             .baseUrl(properties.revenueCatBaseUrl().toString())
             .build(),

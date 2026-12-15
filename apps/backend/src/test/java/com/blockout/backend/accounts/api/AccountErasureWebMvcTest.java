@@ -23,19 +23,18 @@ import com.blockout.backend.accounts.infrastructure.AccountActivityMetrics;
 import com.blockout.backend.config.HttpConfiguration;
 import com.blockout.backend.config.SecurityConfiguration;
 import com.blockout.backend.shared.http.ApiExceptionHandler;
-import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.micrometer.metrics.autoconfigure.MetricsAutoConfiguration;
+import org.springframework.boot.micrometer.metrics.autoconfigure.export.simple.SimpleMetricsExportAutoConfiguration;
 import org.springframework.boot.micrometer.observation.autoconfigure.ObservationAutoConfiguration;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcObservationAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.server.observation.ServerRequestObservationContext;
@@ -51,6 +50,8 @@ import org.springframework.web.filter.ServerHttpObservationFilter;
  */
 @WebMvcTest(AccountsController.class)
 @ImportAutoConfiguration({
+  MetricsAutoConfiguration.class,
+  SimpleMetricsExportAutoConfiguration.class,
   ObservationAutoConfiguration.class,
   WebMvcObservationAutoConfiguration.class
 })
@@ -66,6 +67,7 @@ class AccountErasureWebMvcTest {
   private static final String ISSUER = "https://identity.example.invalid/";
   private static final UUID ORIGINAL = UUID.fromString("00000000-0000-4000-8000-000000000280");
   @Autowired private MockMvc mvc;
+  @Autowired private MeterRegistry meters;
   @MockitoBean private EraseAccount erasure;
   @MockitoBean private EstablishAccount establishment;
   @MockitoBean private ReadAccount reads;
@@ -75,34 +77,6 @@ class AccountErasureWebMvcTest {
   @MockitoBean private MaintenanceAdmission admission;
   @MockitoBean private AccountActivityMetrics activity;
 
-  /** Activates the real MVC observation filter without an exporter. */
-  @TestConfiguration(proxyBeanMethods = false)
-  static class LocalMetrics {
-    @Bean
-    DefaultMeterObservationHandler metrics() {
-      return new DefaultMeterObservationHandler(new SimpleMeterRegistry());
-    }
-  }
-
-  @Test
-  @DisplayName("HTTP observations retain the DELETE route without the original account identifier")
-  void observesOnlyTheRouteTemplate() throws Exception {
-    // Given
-    RequestPostProcessor owner = principal();
-
-    // When
-    ResultActions response = mvc.perform(delete("/accounts/{accountId}", ORIGINAL).with(owner));
-
-    // Then
-    response.andExpect(status().isNoContent());
-    ServerRequestObservationContext observation =
-        ServerHttpObservationFilter.findObservationContext(response.andReturn().getRequest())
-            .orElseThrow();
-    assertThat(observation.getLowCardinalityKeyValue("uri").getValue())
-        .isEqualTo("/accounts/{accountId}");
-    assertThat(observation.getAllKeyValues().toString()).doesNotContain(ORIGINAL.toString());
-  }
-
   @Test
   @DisplayName("Returns bodyless no-store 204 after the erasure operation completes")
   void returnsNoContent() throws Exception {
@@ -110,13 +84,24 @@ class AccountErasureWebMvcTest {
     RequestPostProcessor owner = principal();
 
     // When
-    ResultActions response = mvc.perform(delete("/accounts/{id}", ORIGINAL).with(owner));
+    ResultActions response = mvc.perform(delete("/accounts/{accountId}", ORIGINAL).with(owner));
 
     // Then
     response
         .andExpect(status().isNoContent())
         .andExpect(content().string(""))
         .andExpect(header().string("Cache-Control", "no-store"));
+    ServerRequestObservationContext observation =
+        ServerHttpObservationFilter.findObservationContext(response.andReturn().getRequest())
+            .orElseThrow();
+    assertThat(observation.getAllKeyValues().toString()).doesNotContain(ORIGINAL.toString());
+    assertThat(
+            meters
+                .get("http.server.requests")
+                .tags("method", "DELETE", "uri", "/accounts/{accountId}", "status", "204")
+                .timer()
+                .count())
+        .isOne();
     verify(erasure).erase(ISSUER, "auth0|original", ORIGINAL);
     verify(admission).requireOrdinaryAccess(ISSUER, "auth0|original", false);
   }

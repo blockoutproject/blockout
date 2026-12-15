@@ -9,6 +9,8 @@ import com.blockout.backend.accounts.application.AccountCleanup;
 import com.blockout.backend.accounts.application.AccountCleanup.Outcome;
 import com.blockout.backend.testsupport.HttpClientObservations;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.Timer;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -29,7 +31,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.micrometer.observation.autoconfigure.ObservationProperties;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -49,7 +53,7 @@ class AccountCleanupIntegrationTest {
   private boolean disconnect;
   private String redirect;
   private OkHttpClient http;
-  private final RestClient.Builder revenueBuilder = RestClient.builder();
+  private final HttpClientObservations observations = new HttpClientObservations();
   private JdkClientHttpRequestFactory revenueRequests;
   private HttpClient revenueHttp;
 
@@ -184,29 +188,7 @@ class AccountCleanupIntegrationTest {
     assertThat(result).isEqualTo(Outcome.QUEUED);
     assertThat(requests)
         .containsExactly("DELETE /v2/projects/synthetic-project/customers/" + ORIGINAL_ACCOUNT_ID);
-  }
-
-  @Test
-  @DisplayName("RevenueCat cleanup keeps the original customer out of HTTP observations")
-  void excludesRevenueCatCustomerFromObservations() {
-    // Given
-    HttpClientObservations observations = new HttpClientObservations();
-    observations.observe(revenueBuilder);
-    AccountCleanup.RevenueCat cleanup = revenueCat();
-    deleteStatus = 503;
-
-    // When
-    Outcome result = cleanup.remove(ORIGINAL_ACCOUNT_ID);
-
-    // Then
-    assertThat(result).isEqualTo(Outcome.UNAVAILABLE_OR_UNCERTAIN);
-    assertThat(requests)
-        .containsExactly("DELETE /v2/projects/synthetic-project/customers/" + ORIGINAL_ACCOUNT_ID);
-    assertThat(observations.getAttributes()).isEmpty();
-    // The shared builder still observes ordinary requests.
-    deleteStatus = 204;
-    revenueBuilder.build().get().uri(origin + "/health").retrieve().toBodilessEntity();
-    assertThat(observations.getAttributes()).singleElement().asString().contains("/health");
+    assertSingleObservation("200", "SUCCESS", "none");
   }
 
   @Test
@@ -252,6 +234,8 @@ class AccountCleanupIntegrationTest {
     // Then
     assertThat(result).isEqualTo(Outcome.UNAVAILABLE_OR_UNCERTAIN);
     assertThat(requests).hasSize(1);
+    assertSingleObservation(
+        Integer.toString(status), status < 500 ? "CLIENT_ERROR" : "SERVER_ERROR", "none");
   }
 
   @Test
@@ -279,8 +263,9 @@ class AccountCleanupIntegrationTest {
 
     // When / Then
     assertThatThrownBy(() -> cleanup.remove(ORIGINAL_ACCOUNT_ID))
-        .isInstanceOf(org.springframework.web.client.ResourceAccessException.class);
+        .isInstanceOf(ResourceAccessException.class);
     assertThat(requests).hasSize(1);
+    assertSingleObservation("CLIENT_ERROR", "UNKNOWN", "ResourceAccessException");
   }
 
   @Test
@@ -292,8 +277,9 @@ class AccountCleanupIntegrationTest {
 
     // When / Then
     assertThatThrownBy(() -> cleanup.remove(ORIGINAL_ACCOUNT_ID))
-        .isInstanceOf(org.springframework.web.client.ResourceAccessException.class);
+        .isInstanceOf(ResourceAccessException.class);
     assertThat(requests).hasSize(1);
+    assertSingleObservation("CLIENT_ERROR", "UNKNOWN", "ResourceAccessException");
   }
 
   @Test
@@ -344,6 +330,34 @@ class AccountCleanupIntegrationTest {
     return new Auth0AccountCleanup(Optional.of(client), origin + "/");
   }
 
+  /** One native timer and one observation per HTTP call, including failed exchanges. */
+  private void assertSingleObservation(String status, String outcome, String exception) {
+    assertThat(observations.getAttributes())
+        .singleElement()
+        .asString()
+        .doesNotContain(ORIGINAL_ACCOUNT_ID, "synthetic-project", "synthetic-secret");
+    Timer timer = observations.getMeters().get("http.client.requests").timer();
+    assertThat(timer.count()).isOne();
+    assertThat(timer.getId().getTags())
+        .containsExactlyInAnyOrder(
+            Tag.of("method", "DELETE"),
+            Tag.of("uri", "/v2/projects/{project}/customers/{customer}"),
+            Tag.of("client.name", "127.0.0.1"),
+            Tag.of("status", status),
+            Tag.of("outcome", outcome),
+            Tag.of("exception", exception),
+            Tag.of("error", exception));
+    if (exception.equals("none")) {
+      assertThat(observations.getErrors()).isEmpty();
+    } else {
+      assertThat(observations.getErrors()).hasSize(1);
+      assertThat(observations.getErrors().getFirst())
+          .isInstanceOf(ResourceAccessException.class)
+          .hasMessageNotContainingAny(ORIGINAL_ACCOUNT_ID, "synthetic-project", "synthetic-secret")
+          .hasNoCause();
+    }
+  }
+
   private AccountCleanup.RevenueCat revenueCat() {
     return revenueCat("synthetic-project", "synthetic-secret");
   }
@@ -360,7 +374,10 @@ class AccountCleanupIntegrationTest {
     AccountCleanupProperties properties = properties(project, key);
     revenueHttp = configuration.revenueCatCleanupHttp(properties);
     revenueRequests = configuration.revenueCatCleanupRequests(properties, revenueHttp);
-    return configuration.revenueCatAccountCleanup(revenueBuilder, revenueRequests, properties);
+    RestClient.Builder builder = RestClient.builder();
+    observations.observe(builder);
+    return configuration.revenueCatAccountCleanup(
+        builder, revenueRequests, properties, new ObservationProperties());
   }
 
   private AccountCleanupProperties properties(String project, String key) {
