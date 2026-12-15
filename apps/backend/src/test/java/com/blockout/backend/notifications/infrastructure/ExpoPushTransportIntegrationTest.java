@@ -3,6 +3,7 @@ package com.blockout.backend.notifications.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -125,7 +126,7 @@ class ExpoPushTransportIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"send", "getReceipts"})
-  @DisplayName("Preserves each SDK outcome and reports invalid credentials once per response")
+  @DisplayName("Reports each invalid credential result while preserving individual SDK outcomes")
   void mapsNativePartialEvidence(String operation) throws Exception {
     // Given
     Logger logger = (Logger) LoggerFactory.getLogger(ExpoPushClient.class);
@@ -213,14 +214,23 @@ class ExpoPushTransportIntegrationTest {
                 Status.REJECTED,
                 Status.UNKNOWN);
       }
-      assertThat(events.list).hasSize(1);
-      assertThat(events.list.getFirst().getKeyValuePairs())
-          .extracting(pair -> pair.key, pair -> pair.value)
-          .containsExactlyInAnyOrder(
-              tuple("operation", "sporting_push_configuration"),
-              tuple("provider", "expo"),
-              tuple("outcome", "invalid"),
-              tuple("reason", "credentials_or_project"));
+      assertThat(events.list)
+          .hasSize(2)
+          .allSatisfy(
+              event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                assertThat(event.getFormattedMessage())
+                    .isEqualTo(
+                        "Push credentials or project configuration require authorized manual correction");
+                assertThat(event.getThrowableProxy()).isNull();
+                assertThat(event.getKeyValuePairs())
+                    .extracting(pair -> pair.key, pair -> pair.value)
+                    .containsExactlyInAnyOrder(
+                        tuple("operation", "sporting_push_configuration"),
+                        tuple("provider", "expo"),
+                        tuple("outcome", "invalid"),
+                        tuple("reason", "credentials_or_project"));
+              });
     } finally {
       logger.detachAppender(events);
       events.stop();

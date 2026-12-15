@@ -42,4 +42,4 @@ Push data contains only ownerAccountId, notificationId and matchId references ne
 
 `expo_push_evidence` counts messages at `stage=ticket` and subsequent checks at `stage=receipt`. Each `affected_count` belongs to that stage alone. Both carry the original UTC `push_submitted_at` and preparation facts, including the score for result families. An accepted ticket confirms Expo acceptance. An accepted receipt confirms downstream provider acceptance. Neither proves phone delivery. A refused receipt lookup leaves the earlier delivery unknown, as does a missing receipt.
 
-When Expo reports invalid credentials on multiple tickets or receipts in one response, the adapter emits one `sporting_push_configuration` error for that response. Each item retains its own outcome.
+`ExpoPushClient` reports one `sporting_push_configuration` error per ticket or receipt with invalid credentials. These errors are separate from grouped delivery outcomes.
