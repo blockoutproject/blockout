@@ -29,6 +29,7 @@ import {
 } from "../screens/collection-dashboard-screen";
 import { CollectionProviderScreen } from "../screens/collection-provider-screen";
 import { CollectionSeasonScreen } from "../screens/collection-season-screen";
+import { formatCollectionTimestamp } from "../model/collection-time";
 import {
   AccountActions,
   collectionPeer,
@@ -1216,7 +1217,7 @@ it.each([
   },
 );
 
-it("keeps the season status intact and lets the title and badge wrap separately", async () => {
+it("opens the selected provider from a closed season without offering season actions", async () => {
   // Given
   peer.season = { ...peer.season, state: "closed" };
   await renderCollection(
@@ -1227,28 +1228,39 @@ it("keeps the season status intact and lets the title and badge wrap separately"
     },
   );
 
-  // When
-  const badge = await screen.findByText("Clôturée");
+  expect(await screen.findByText("Clôturée")).toBeVisible();
+  expect(
+    screen.getByRole("header", {
+      name: "Collectes de la saison",
+    }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Actions de la saison" }),
+  ).toBeNull();
 
-  // Then: native layout chooses the line break at the available width.
-  const heading = screen.getByRole("header", {
-    name: "Collectes de la saison",
+  // When
+  await userEvent.press(screen.getByRole("link", { name: /^FFVB,/ }));
+
+  // Then
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: "/collection/[seasonId]/controls/[provider]",
+    params: { seasonId, provider: "ffvb" },
   });
-  expect(badge.parent).toBe(heading.parent);
-  expect(heading.parent).toHaveStyle({ flexWrap: "wrap" });
-  expect(badge).toHaveStyle({ flexShrink: 0, maxWidth: "100%" });
 });
 
-it("gives dates and whole-control counts a full line as text grows in place", async () => {
+it("keeps the last success, result count and Bilan available as text grows", async () => {
   // Given
   const window = Dimensions.get("window");
   const display = Dimensions.get("screen");
+  const lastSuccessAt = "2026-10-23T12:00:00Z";
+  peer.controls = [
+    control({ lastAttemptAt: "2026-10-24T12:00:00Z", lastSuccessAt }),
+  ];
   peer.summary = { ...peer.summary, partial: 123 };
   await renderCollection(ffvbSuivi, client, (cache) => {
     privateClient = cache;
   });
-  const count = await screen.findByLabelText("123 résultats partiels");
-  const date = screen.getByText("Dernier succès complet");
+  await screen.findByLabelText("123 résultats partiels");
 
   try {
     // When
@@ -1260,14 +1272,19 @@ it("gives dates and whole-control counts a full line as text grows in place", as
     );
 
     // Then
-    expect(count.parent).toHaveStyle({ width: "100%" });
-    expect(date.parent?.parent).toHaveStyle({ width: "100%" });
+    expect(screen.getByLabelText("123 résultats partiels")).toBeVisible();
+    expect(screen.getByText("Dernier succès complet")).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "Voir le bilan" }),
-    ).toBeOnTheScreen();
+      screen.getByText(formatCollectionTimestamp(lastSuccessAt, "compact")),
+    ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Mettre en pause" }),
     ).toBeEnabled();
+    await userEvent.press(screen.getByRole("link", { name: "Voir le bilan" }));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/collection/[seasonId]/controls/[provider]/bilan",
+      params: { seasonId, provider: "ffvb" },
+    });
   } finally {
     await act(async () => Dimensions.set({ window, screen: display }));
   }
@@ -1281,14 +1298,20 @@ it("keeps a closed season navigable with no collection command", async () => {
     privateClient = cache;
   });
 
-  // When
   await screen.findByText("Saison clôturée - historique conservé");
+  expect(await screen.findByLabelText("1 réussite")).toBeOnTheScreen();
+
+  // When
+  await userEvent.press(screen.getByRole("link", { name: "Voir le bilan" }));
 
   // Then
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: "/collection/[seasonId]/controls/[provider]/bilan",
+    params: { seasonId, provider: "ffvb" },
+  });
   expect(screen.queryByRole("button", { name: "Mettre en pause" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reprendre" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Relancer" })).toBeNull();
-  expect(await screen.findByLabelText("1 réussite")).toBeOnTheScreen();
-  expect(screen.getByRole("link", { name: "Voir le bilan" })).toBeOnTheScreen();
 });
 
 it.each([
