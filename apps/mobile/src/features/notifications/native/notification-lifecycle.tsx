@@ -4,6 +4,7 @@ import { useRootNavigationState, useRouter, useSegments } from "expo-router";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { z } from "zod";
+import { currentAccountFor } from "@/features/accounts/current-account";
 import { createReadNotificationOptions } from "../api/inbox-mutations";
 import { refreshRetainedInbox } from "../api/inbox-queries";
 import { useInboxQueries } from "../api/use-inbox-queries";
@@ -117,7 +118,11 @@ export function NotificationLifecycle({
         });
         void observer
           .mutate(data.data.notificationId)
-          .catch(reportFailure)
+          .catch(() => {
+            if (currentAccountFor(client, owner.accountId)) {
+              reportFailure();
+            }
+          })
           .finally(() => observer.reset());
       }
       try {
