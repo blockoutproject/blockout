@@ -2,7 +2,6 @@ package com.blockout.backend.announcements.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.json.JsonCompareMode.STRICT;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -15,18 +14,23 @@ import com.blockout.backend.announcements.application.ManageAnnouncement;
 import com.blockout.backend.announcements.application.ManageDraft.Submission;
 import com.blockout.backend.announcements.application.PublishAnnouncement;
 import com.blockout.backend.announcements.domain.Message;
-import com.blockout.backend.announcements.domain.PublicationPeriod;
 import com.blockout.backend.announcements.support.PublishingScenario;
 import com.blockout.backend.generated.mobile.model.AnnouncementImageRequest;
+import com.blockout.backend.generated.mobile.model.AnnouncementImageResponse;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
+import java.io.IOException;
+import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.util.UriTemplate;
@@ -42,17 +46,25 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
   @Autowired private MockMvc mvc;
 
   @Test
+  @DisplayName("The public snapshot and its images are available only in the same live period")
   void servesOnlyTheLiveSnapshotAndItsOwnImagesAtConsultation() throws Exception {
-    var publication = publish(11);
-    var id = publication.getId();
-    var first = publication.getMessage().getImages().getFirst();
-    var second = publication.getMessage().getImages().getLast();
-    var url = IMAGE.expand(id, first.getId());
+    // Given
+    EditableAnnouncementResponse publication =
+        publications.publish(OPERATOR, individualWording(11), null);
+    UUID id = publication.getId();
+    AnnouncementImageResponse first = publication.getMessage().getImages().getFirst();
+    AnnouncementImageResponse second = publication.getMessage().getImages().getLast();
+    URI url = IMAGE.expand(id, first.getId());
 
-    mvc.perform(get(CURRENT)).andExpect(status().isOk()).andExpect(content().json("{}", STRICT));
+    mvc.perform(get(CURRENT))
+        .andExpect(status().isOk())
+        .andExpect(content().json("{}", JsonCompareMode.STRICT));
     mvc.perform(get(url)).andExpect(status().isNotFound());
 
+    // When
     when(clock.instant()).thenReturn(publication.getStartsAt().toInstant());
+
+    // Then
     String expected =
         """
         {"announcement":{"id":"%s","endsAt":"2026-06-11T22:00:00Z",
@@ -66,31 +78,37 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     mvc.perform(get(CURRENT))
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
-        .andExpect(content().json(expected, STRICT));
-    sql.update("delete from account_permission where account_id=?", OTHER);
-    mvc.perform(get(CURRENT).with(actor(OTHER))).andExpect(content().json(expected, STRICT));
+        .andExpect(content().json(expected, JsonCompareMode.STRICT));
+    sql.update("DELETE FROM account_permission WHERE account_id=?", OTHER);
+    mvc.perform(get(CURRENT).with(actor(OTHER)))
+        .andExpect(content().json(expected, JsonCompareMode.STRICT));
     mvc.perform(get(url))
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(content().contentType("image/png"))
         .andExpect(content().bytes(image(2, 3)));
-    mvc.perform(get(IMAGE.expand(UUID.randomUUID(), first.getId())))
-        .andExpect(status().isNotFound());
+    mvc.perform(get(IMAGE.expand(new UUID(0, 42), first.getId()))).andExpect(status().isNotFound());
     mvc.perform(get(first.getUrl())).andExpect(status().isUnauthorized());
 
     when(clock.instant()).thenReturn(publication.getEndsAt().toInstant());
-    mvc.perform(get(CURRENT)).andExpect(status().isOk()).andExpect(content().json("{}", STRICT));
+    mvc.perform(get(CURRENT))
+        .andExpect(status().isOk())
+        .andExpect(content().json("{}", JsonCompareMode.STRICT));
     mvc.perform(get(url)).andExpect(status().isNotFound());
     assertTotals(id, 0, 0, 0);
   }
 
   @Test
+  @DisplayName("Text-only announcements preserve an explicit dismissal label without a link")
   void servesASharedTitleWithACustomDismissalLabel() throws Exception {
-    var day = LocalDate.of(2026, 6, 10);
-    var message = new Message(Message.WordingMode.SHARED, "Welcome", null, null, null, "Continue");
-    var id =
+    // Given
+    LocalDate day = LocalDate.of(2026, 6, 10);
+    Message message =
+        new Message(Message.WordingMode.SHARED, "Welcome", null, null, null, "Continue");
+    UUID id =
         publications.publish(OPERATOR, new Submission(message, List.of(), day, day), null).getId();
 
+    // When / Then
     mvc.perform(get(CURRENT))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.announcement.message.wordingMode").value("shared"))
@@ -103,16 +121,22 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName("The next read reflects the correction and retires the removed image")
   void reflectsCorrectionsAndRetiresTheOldImageOnTheNextRead() throws Exception {
-    var publication = publish(10);
-    var id = publication.getId();
-    var first = publication.getMessage().getImages().getFirst();
-    var retiredUrl = IMAGE.expand(id, first.getId());
+    // Given
+    EditableAnnouncementResponse publication =
+        publications.publish(OPERATOR, individualWording(10), null);
+    UUID id = publication.getId();
+    AnnouncementImageResponse first = publication.getMessage().getImages().getFirst();
+    URI retiredUrl = IMAGE.expand(id, first.getId());
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.message.images[0].url").value(retiredUrl.toString()))
         .andExpect(jsonPath("$.announcement.message.images[1].title").value("Camp"));
 
-    correctWithoutLink(publication);
+    // When
+    changes.change(OPERATOR, id, publication.getStage(), withoutLink(publication), null);
+
+    // Then
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.id").value(id.toString()))
         .andExpect(jsonPath("$.announcement.message.title").value("Revised"))
@@ -130,53 +154,84 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName(
+      "A late click counts against the displayed publication even after its link is removed")
   void countsTheDisplayedPublicationEvenAfterLinkRemovalAndTheNextStart() throws Exception {
-    var publication = publish(10);
-    var id = publication.getId();
-    var next = publish(11);
-    report(UUID.randomUUID(), "automatic-display");
+    // Given
+    EditableAnnouncementResponse publication =
+        publications.publish(OPERATOR, individualWording(10), null);
+    UUID id = publication.getId();
+    EditableAnnouncementResponse next = publications.publish(OPERATOR, individualWording(11), null);
+
+    // When
+    report(new UUID(0, 42), "automatic-display");
     report(next.getId(), "automatic-display");
     report(next.getId(), "voluntary-opening");
     report(next.getId(), "link-click");
     report(id, "automatic-display");
     report(id, "voluntary-opening");
     report(id, "link-click");
-    correctWithoutLink(publication);
+    changes.change(OPERATOR, id, publication.getStage(), withoutLink(publication), null);
     when(clock.instant()).thenReturn(next.getStartsAt().toInstant());
     report(id, "link-click");
+
+    // Then
     assertTotals(id, 1, 1, 2);
     assertTotals(next.getId(), 0, 0, 0);
   }
 
   @Test
-  void admitsOnlyTheReaderMethodsAndClosedEventBodyAnonymously() throws Exception {
-    var id = publish(10).getId();
+  @DisplayName("Anonymous access is restricted to the exact reader methods and paths")
+  void restrictsAnonymousMethods() throws Exception {
+    // Given
+    UUID id = publications.publish(OPERATOR, individualWording(10), null).getId();
+
+    // When / Then
     mvc.perform(post(CURRENT)).andExpect(status().isUnauthorized());
-    mvc.perform(post(IMAGE.expand(id, UUID.randomUUID()))).andExpect(status().isUnauthorized());
+    mvc.perform(post(IMAGE.expand(id, new UUID(0, 42)))).andExpect(status().isUnauthorized());
     mvc.perform(get(EVENTS, id)).andExpect(status().isUnauthorized());
     mvc.perform(get("/administration/announcements/history")).andExpect(status().isUnauthorized());
-    for (String invalid :
-        List.of(
-            "{}",
-            "{\"kind\":\"dismiss\"}",
-            "{\"kind\":\"preview\"}",
-            "{\"kind\":\"link-click\",\"url\":\"https://camp.invalid\"}")) {
-      mvc.perform(post(EVENTS, id).contentType(MediaType.APPLICATION_JSON).content(invalid))
-          .andExpect(status().isBadRequest());
-    }
+    assertTotals(id, 0, 0, 0);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(
+      strings = {
+        "{}",
+        "{\"kind\":\"dismiss\"}",
+        "{\"kind\":\"preview\"}",
+        "{\"kind\":\"link-click\",\"url\":\"https://camp.invalid\"}"
+      })
+  @DisplayName("Only a supported event kind without extra data can increment a counter")
+  void rejectsInvalidEvents(String body) throws Exception {
+    // Given
+    LocalDate day = LocalDate.of(2026, 6, 10);
+    Message message = new Message(Message.WordingMode.SHARED, "Camp", null, null, null, null);
+    UUID id =
+        publications.publish(OPERATOR, new Submission(message, List.of(), day, day), null).getId();
+
+    // When / Then
+    mvc.perform(post(EVENTS, id).contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isBadRequest());
     assertTotals(id, 0, 0, 0);
   }
 
   @Test
+  @DisplayName(
+      "Maintenance bypass admits all three reader operations without granting editorial access")
   void requiresExplicitPersonalBypassForAllThreeOperationsDuringMaintenance() throws Exception {
-    var publication = publish(10);
-    var id = publication.getId();
-    var image = publication.getMessage().getImages().getFirst();
-    var url = IMAGE.expand(id, image.getId());
+    // Given
+    EditableAnnouncementResponse publication =
+        publications.publish(OPERATOR, individualWording(10), null);
+    UUID id = publication.getId();
+    AnnouncementImageResponse image = publication.getMessage().getImages().getFirst();
+    URI url = IMAGE.expand(id, image.getId());
     sql.update(
-        "update access_settings set active=true, message='Maintenance' where id='maintenance'");
+        "UPDATE access_settings SET active=TRUE, message='Maintenance' WHERE id='maintenance'");
     sql.update(
-        "update account_permission set permission='maintenance.bypass' where account_id=?", OTHER);
+        "UPDATE account_permission SET permission='maintenance.bypass' WHERE account_id=?", OTHER);
+
+    // When / Then
     mvc.perform(get(CURRENT).with(actor(OTHER)))
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:maintenance"));
@@ -195,9 +250,9 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     assertTotals(id, 0, 1, 0);
   }
 
-  private EditableAnnouncementResponse publish(int day) throws Exception {
-    var date = LocalDate.of(2026, 6, day);
-    var message =
+  private static Submission individualWording(int day) throws IOException {
+    LocalDate date = LocalDate.of(2026, 6, day);
+    Message message =
         new Message(
             Message.WordingMode.PER_IMAGE,
             "Unused title",
@@ -205,19 +260,20 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
             "Club",
             "https://camp.invalid",
             "Visit");
-    var images =
+    List<AnnouncementImages.Selection> images =
         AnnouncementImages.prepare(
             List.of(
                 new AnnouncementImageRequest().title("First"),
                 new AnnouncementImageRequest().title("Camp").text("Last")),
             List.of(image(2, 3), image(4, 2)));
-    return publications.publish(OPERATOR, new Submission(message, images, date, date), null);
+    return new Submission(message, images, date, date);
   }
 
-  private void correctWithoutLink(EditableAnnouncementResponse publication) {
-    var last = publication.getMessage().getImages().getLast();
-    var images = AnnouncementImages.prepare(List.of(retained(last)), List.of());
-    var message =
+  private static Submission withoutLink(EditableAnnouncementResponse publication) {
+    AnnouncementImageResponse last = publication.getMessage().getImages().getLast();
+    List<AnnouncementImages.Selection> images =
+        AnnouncementImages.prepare(List.of(retained(last)), List.of());
+    Message message =
         new Message(
             Message.WordingMode.SHARED,
             "Revised",
@@ -225,12 +281,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
             "Club",
             null,
             publication.getMessage().getActionLabel());
-    changes.change(
-        OPERATOR,
-        publication.getId(),
-        publication.getStage(),
-        new Submission(message, images, null, PublicationPeriod.today(NOW)),
-        null);
+    return new Submission(message, images, null, LocalDate.of(2026, 6, 10));
   }
 
   private static MockHttpServletRequestBuilder event(UUID id, String kind) {
@@ -249,7 +300,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
   private void assertTotals(UUID id, long automatic, long voluntary, long clicks) {
     assertThat(
             sql.queryForMap(
-                "select automatic_displays, voluntary_openings, link_clicks from announcement where id=?",
+                "SELECT automatic_displays, voluntary_openings, link_clicks FROM announcement WHERE id=?",
                 id))
         .containsEntry("automatic_displays", automatic)
         .containsEntry("voluntary_openings", voluntary)
