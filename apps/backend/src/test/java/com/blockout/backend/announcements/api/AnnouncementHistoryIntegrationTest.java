@@ -81,6 +81,9 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
     assertThat(corrected.getMessage().getUrl()).isNull();
     when(clock.instant()).thenReturn(publication.getEndsAt().toInstant().minusNanos(1));
     history().andExpect(jsonPath("$.items").isEmpty());
+    mvc.perform(get(first.getUrl()).with(actor(OPERATOR))).andExpect(status().isOk());
+    mvc.perform(get("/administration/announcements/{id}", id).with(actor(OPERATOR)))
+        .andExpect(status().isOk());
 
     // When
     when(clock.instant()).thenReturn(publication.getEndsAt().toInstant());
@@ -102,6 +105,8 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(content().bytes(image(4, 2)));
+    mvc.perform(get("/administration/announcements/{id}", id).with(actor(OPERATOR)))
+        .andExpect(status().isNotFound());
     mvc.perform(get(first.getUrl()).with(actor(OPERATOR))).andExpect(status().isNotFound());
     assertThat(
             objects.read(

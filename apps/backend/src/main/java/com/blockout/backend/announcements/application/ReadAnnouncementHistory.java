@@ -31,7 +31,7 @@ public class ReadAnnouncementHistory {
     permissions.requireForRead(actor, Permission.MANAGE_ANNOUNCEMENTS);
     Slice<HistoryEntry> page =
         announcements.history(
-            AnnouncementRepository.observationTime(clock), cursor, PageRequest.ofSize(20));
+            PublishAnnouncement.observationTime(clock), cursor, PageRequest.ofSize(20));
     List<EndedAnnouncementResponse> items = page.map(ReadAnnouncementHistory::summary).getContent();
     AnnouncementHistoryResponse response = new AnnouncementHistoryResponse(items);
     if (page.hasNext()) {

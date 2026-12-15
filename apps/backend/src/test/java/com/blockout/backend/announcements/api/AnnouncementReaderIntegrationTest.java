@@ -113,6 +113,8 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
 
     // When
     report(scheduled.getId(), "automatic-display");
+    report(scheduled.getId(), "voluntary-opening");
+    report(scheduled.getId(), "link-click");
 
     // Then
     assertTotals(scheduled.getId(), 0, 0, 0);
@@ -185,9 +187,6 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
 
     // When
     report(new UUID(0, 42), "automatic-display");
-    report(next.getId(), "automatic-display");
-    report(next.getId(), "voluntary-opening");
-    report(next.getId(), "link-click");
     report(id, "automatic-display");
     report(id, "voluntary-opening");
     report(id, "link-click");
