@@ -128,11 +128,17 @@ public final class SportingObservation {
      * @param matches identifiable parsed matches
      * @param contextSlots recognized non-match entries
      * @param failures safe diagnostics for row refusals or unusable fields
+     * @throws IllegalArgumentException when the whole calendar cannot fit in one ingestion request
      */
     public Calendar {
       matches = List.copyOf(matches);
       contextSlots = List.copyOf(contextSlots);
       failures = List.copyOf(failures);
+      // Only coverage failures cross the ingestion boundary. Splitting would imply false absence.
+      long blocking = failures.stream().filter(Failure::blocksCoverage).count();
+      if (blocking + matches.size() + contextSlots.size() > 1_000) {
+        throw new IllegalArgumentException("Calendar exceeds the observation item bound");
+      }
     }
 
     /** Whether the acquisition established coverage without any recorded defect. */

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.SportingObservation;
+import com.blockout.collector.generated.ingestion.model.ContextSlotKindEnum;
 import com.blockout.collector.generated.ingestion.model.GeocodingOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
@@ -19,6 +20,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -154,6 +156,59 @@ class SportingObservationClientIntegrationTest {
         .extracting(SportingObservation.Outcome::finalResultChanged)
         .containsExactly(true, false);
     assertThat(json.readTree(received).get("matches").size()).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("The calendar limit counts only entries sent for ingestion and never splits a pool")
+  void boundsCombinedCalendar() {
+    // Given
+    SportingObservation.Team home = new SportingObservation.Team("Home", "01", null, null);
+    SportingObservation.Team away = new SportingObservation.Team("Away", "02", null, null);
+    List<SportingObservation.Match> matches =
+        IntStream.range(0, 998)
+            .mapToObj(
+                index ->
+                    new SportingObservation.Match(
+                        "match-" + index,
+                        home,
+                        away,
+                        SportingObservation.Facts.builder().build(),
+                        null))
+            .toList();
+    SportingObservation.ContextSlot bye =
+        new SportingObservation.ContextSlot("bye", ContextSlotKindEnum.BYE);
+    SportingObservation.Failure invalid =
+        new SportingObservation.Failure("row-1000", URI.create("urn:test:invalid"));
+    SportingObservation.Failure field =
+        new SportingObservation.Failure("match-1", URI.create("urn:test:field"), false);
+    response =
+        """
+        {"outcomes":[],"acceptedCount":0,"unchangedCount":0,"staleCount":0,"rejectedCount":0,"absenceReconciled":false}
+        """;
+
+    // When
+    client.calendar(
+        ID,
+        CONTEXT,
+        new SportingObservation.Calendar(false, matches, List.of(bye), List.of(invalid, field)));
+
+    // Then
+    JsonNode body = json.readTree(received);
+    assertThat(body.get("matches").size()).isEqualTo(998);
+    assertThat(body.get("contextSlots").size()).isOne();
+    assertThat(body.get("failures").size()).isOne();
+    assertThat(body.at("/failures/0/sourceReference").asString()).isEqualTo("row-1000");
+    SportingObservation.Failure another =
+        new SportingObservation.Failure("row-1001", URI.create("urn:test:invalid"));
+    assertThatThrownBy(
+            () ->
+                client.calendar(
+                    ID,
+                    CONTEXT,
+                    new SportingObservation.Calendar(
+                        false, matches, List.of(bye), List.of(invalid, another))))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(requests).hasValue(1);
   }
 
   @Test
