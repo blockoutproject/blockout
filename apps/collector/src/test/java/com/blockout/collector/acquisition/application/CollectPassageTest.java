@@ -70,6 +70,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.mockito.stubbing.Answer;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -507,6 +508,45 @@ class CollectPassageTest {
     verifyNoInteractions(sporting);
     verify(backend, never()).record(any(), any());
     verify(backend, never()).complete(any(), any());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(CollectionProviderEnum.class)
+  @DisplayName(
+      "An interrupted publication reader cannot report a provider failure from another thread")
+  void cancelsInterruptedPublication(CollectionProviderEnum provider) {
+    // Given
+    CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+    URI source =
+        provider == CollectionProviderEnum.FFVB
+            ? SOURCE
+            : URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=902");
+    CollectionBackend.Target first =
+        target(CollectionTargetKindEnum.CALENDAR).toBuilder()
+            .provider(provider)
+            .url(source)
+            .build();
+    UUID other = new UUID(0, 2);
+    CollectionBackend.Target second =
+        first.toBuilder().scopeId(other).poolId(other).url(URI.create(source + "&group=2")).build();
+    when(backend.targets(admitted.getCycle().id(), 0))
+        .thenReturn(new CollectionBackend.TargetPage(List.of(first, second), 0, false));
+    Answer<Void> cancelled =
+        call -> {
+          Thread.currentThread().interrupt();
+          throw new CancellationException("Synthetic interruption");
+        };
+    switch (provider) {
+      case FFVB -> when(ffvb.read(any())).thenAnswer(cancelled);
+      case LNV -> when(lnv.read(any())).thenAnswer(cancelled);
+    }
+
+    // When / Then
+    assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(CancellationException.class);
+    assertThat(lifecycle.isActive()).isTrue();
+    verify(backend, never()).record(any(), any());
+    verify(backend, never()).complete(any(), any());
+    verifyNoInteractions(sporting);
   }
 
   @ParameterizedTest(name = "Concurrent publication readers - {0}")

@@ -23,7 +23,7 @@ public final class PublicationReads {
    * @param width maximum concurrent reads for this selection
    * @param prepareRead allocates any dispatch-time context and returns the supplier read
    * @param refillBeforeSubmitting whether another read can start before applying a ready result
-   * @param requireActive guard checked before submitting a completed concurrent read
+   * @param requireActive guard checked on the reader and passage threads before submission
    * @param <T> provider publication work
    */
   public static <T> void collect(
@@ -41,17 +41,17 @@ public final class PublicationReads {
       Iterator<Supplier<Runnable>> pending = publications.stream().map(prepareRead).iterator();
       try {
         for (int i = 0; i < width && pending.hasNext(); i++) {
-          completed.submit(pending.next()::get);
+          dispatch(completed, pending.next(), requireActive);
         }
         for (int i = 0; i < publications.size(); i++) {
           Runnable submit = completed.take().get();
           requireActive.run();
           if (refillBeforeSubmitting && pending.hasNext()) {
-            completed.submit(pending.next()::get);
+            dispatch(completed, pending.next(), requireActive);
           }
           submit.run();
           if (!refillBeforeSubmitting && pending.hasNext()) {
-            completed.submit(pending.next()::get);
+            dispatch(completed, pending.next(), requireActive);
           }
         }
       } finally {
@@ -69,5 +69,18 @@ public final class PublicationReads {
       }
       throw new IllegalStateException("Publication reader failed", failed.getCause());
     }
+  }
+
+  /** The passage thread cannot see a reader's interruption once a failure becomes a submission. */
+  private static void dispatch(
+      ExecutorCompletionService<Runnable> completed,
+      Supplier<Runnable> read,
+      Runnable requireActive) {
+    completed.submit(
+        () -> {
+          Runnable submission = read.get();
+          requireActive.run();
+          return submission;
+        });
   }
 }
