@@ -1,7 +1,9 @@
 package com.blockout.backend.sporting.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,14 +18,19 @@ import com.blockout.backend.sporting.application.model.ObservationOutcome;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
 import com.blockout.backend.sporting.ingestion.AcceptCalendar;
+import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture.Scope;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
+import java.net.URI;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +38,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -40,6 +48,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Import({PostgresTestConfiguration.class, SportingIdentityFixture.class})
 @DisplayName("Public match detail")
 class MatchDetailIntegrationTest {
+  private static final Instant OBSERVED = Instant.parse("2026-10-20T12:00:00Z");
+  @Autowired private SportingIngestion ingestion;
   @Autowired private PostgreSQLContainer database;
   @Autowired private JdbcTemplate sql;
   @Autowired private AcceptCalendar calendars;
@@ -60,9 +70,123 @@ class MatchDetailIntegrationTest {
       CollectionProviderEnum provider, String zone, String start, String calendar)
       throws Exception {
     // Given
+    Scope scope = admit(provider);
+    UUID matchId =
+        acceptMatch(
+            scope, provider, new MatchFactsInternalRequest()._localTime("18:30").timeZone(zone));
+
+    // When / Then
+    mvc.perform(get("/matches/{id}", matchId))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.match.id").value(matchId.toString()))
+        .andExpect(jsonPath("$.match.schedule.localDate").value("2026-10-24"))
+        .andExpect(jsonPath("$.match.schedule.instant").value(start))
+        .andExpect(jsonPath("$.match.schedule.timeZone").value(zone))
+        .andExpect(jsonPath("$.match.schedule.observedAt").value(OBSERVED.toString()))
+        .andExpect(jsonPath("$.officialCalendarUrl").value(calendar))
+        .andExpect(jsonPath("$.documents").isArray())
+        .andExpect(jsonPath("$.documents").isEmpty())
+        .andExpect(jsonPath("$.match.result").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.streamUrl").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.streamContributionId").doesNotHaveJsonPath());
+  }
+
+  @Test
+  @DisplayName(
+      "An invalid professional stream update preserves only the previous link and its freshness")
+  void readsProfessionalStream() throws Exception {
+    // Given
+    Scope scope = admit(CollectionProviderEnum.LNV);
+    URI usable = URI.create("https://stream.example.invalid:65535/match");
+    UUID matchId =
+        acceptMatch(
+            scope,
+            CollectionProviderEnum.LNV,
+            new MatchFactsInternalRequest().professionalStreamUrl(usable));
+
+    // When
+    ingestion.detail(
+        new MatchObservation(
+            matchId,
+            new MatchObservation.Context(scope.cycle().id(), 2, OBSERVED.plusSeconds(60), null),
+            observations.toFacts(
+                new MatchFactsInternalRequest()
+                    .venueName("New venue")
+                    .professionalStreamUrl(
+                        URI.create("https://stream.example.invalid:65536/match")))));
+
+    // Then
+    mvc.perform(get("/matches/{id}", matchId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.venueName").value("New venue"))
+        .andExpect(jsonPath("$.streamUrl").value(usable.toString()))
+        .andExpect(jsonPath("$.streamContributionId").doesNotHaveJsonPath());
+    assertThat(
+            sql.queryForObject(
+                    "SELECT stream_observed_at FROM sporting_match WHERE id=?",
+                    Timestamp.class,
+                    matchId)
+                .toInstant())
+        .isEqualTo(OBSERVED);
+
+    // When
+    ingestion.detail(
+        new MatchObservation(
+            matchId,
+            new MatchObservation.Context(scope.cycle().id(), 3, OBSERVED.plusSeconds(120), null),
+            observations.toFacts(new MatchFactsInternalRequest().professionalStreamUrl(null))));
+
+    // Then
+    mvc.perform(get("/matches/{id}", matchId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.streamUrl").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.streamContributionId").doesNotHaveJsonPath());
+  }
+
+  @Test
+  @DisplayName("A bad detail port refuses only its match and prevents absence reconciliation")
+  void isolatesInvalidDetailPort() throws Exception {
+    // Given
+    Scope scope = admit(CollectionProviderEnum.LNV);
+    String body =
+        """
+        {"context":{"cycleId":"%s","readOrdinal":1,"observedAt":"%s"},
+         "complete":true,"contextSlots":[],"failures":[],"matches":[
+          {"nativeMatchReference":"M1","home":{"nativeTeamReference":"T1","sourceName":"Home"},
+           "away":{"nativeTeamReference":"T2","sourceName":"Away"},"facts":{"localDate":"2026-10-24"}},
+          {"nativeMatchReference":"M2","detailUrl":"https://sport.example.invalid:65536/match",
+           "home":{"nativeTeamReference":"T2","sourceName":"Away"},
+           "away":{"nativeTeamReference":"T1","sourceName":"Home"},"facts":{"localDate":"2026-10-25"}}]}
+        """
+            .formatted(scope.cycle().id(), OBSERVED);
+
+    // When / Then
+    mvc.perform(
+            post("/ingestion/pools/{poolId}/calendar-observations", scope.pool())
+                .with(
+                    jwt()
+                        .jwt(token -> token.claim("azp", "collector-test"))
+                        .authorities(new SimpleGrantedAuthority("SCOPE_sporting:ingest")))
+                .contentType("application/json")
+                .content(body))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.outcomes[0].outcome").value("accepted"))
+        .andExpect(jsonPath("$.outcomes[1].outcome").value("rejected"))
+        .andExpect(jsonPath("$.absenceReconciled").value(false));
+    assertThat(
+            sql.queryForList(
+                "SELECT reference FROM sporting_match WHERE pool_id=?", String.class, scope.pool()))
+        .containsExactly("M1");
+  }
+
+  private Scope admit(CollectionProviderEnum provider) throws Exception {
     SportingIngestionFixture.reset(database);
-    Scope scope =
-        SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes, provider);
+    return SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes, provider);
+  }
+
+  private UUID acceptMatch(
+      Scope scope, CollectionProviderEnum provider, MatchFactsInternalRequest facts) {
     TeamCandidate home =
         provider == CollectionProviderEnum.FFVB
             ? new TeamCandidate(null, "Home", "00259", null)
@@ -71,19 +195,14 @@ class MatchDetailIntegrationTest {
         provider == CollectionProviderEnum.FFVB
             ? new TeamCandidate(null, "Away", "00260", null)
             : new TeamCandidate("PRO-AWAY", "Away", null, null);
-    Instant observed = Instant.parse("2026-10-20T12:00:00Z");
     MatchObservation.Facts schedule =
-        observations.toFacts(
-            new MatchFactsInternalRequest()
-                ._localDate(LocalDate.of(2026, 10, 24))
-                ._localTime("18:30")
-                .timeZone(zone));
+        observations.toFacts(facts._localDate(LocalDate.of(2026, 10, 24)));
     ObservationOutcome match =
         calendars
             .accept(
                 scope.pool(),
                 new CalendarObservation(
-                    new MatchObservation.Context(scope.cycle().id(), 1, observed, null),
+                    new MatchObservation.Context(scope.cycle().id(), 1, OBSERVED, null),
                     true,
                     List.of(new CalendarObservation.Match("DETAIL259", home, away, schedule, null)),
                     List.of(),
@@ -92,20 +211,6 @@ class MatchDetailIntegrationTest {
             .getFirst();
     assertThat(match.resourceId()).isNotNull();
 
-    // When / Then
-    mvc.perform(get("/matches/{id}", match.resourceId()))
-        .andExpect(status().isOk())
-        .andExpect(header().string("Cache-Control", "no-store"))
-        .andExpect(jsonPath("$.match.id").value(match.resourceId().toString()))
-        .andExpect(jsonPath("$.match.schedule.localDate").value("2026-10-24"))
-        .andExpect(jsonPath("$.match.schedule.instant").value(start))
-        .andExpect(jsonPath("$.match.schedule.timeZone").value(zone))
-        .andExpect(jsonPath("$.match.schedule.observedAt").value(observed.toString()))
-        .andExpect(jsonPath("$.officialCalendarUrl").value(calendar))
-        .andExpect(jsonPath("$.documents").isArray())
-        .andExpect(jsonPath("$.documents").isEmpty())
-        .andExpect(jsonPath("$.match.result").doesNotHaveJsonPath())
-        .andExpect(jsonPath("$.streamUrl").doesNotHaveJsonPath())
-        .andExpect(jsonPath("$.streamContributionId").doesNotHaveJsonPath());
+    return match.resourceId();
   }
 }

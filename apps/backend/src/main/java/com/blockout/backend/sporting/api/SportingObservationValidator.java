@@ -1,9 +1,11 @@
 package com.blockout.backend.sporting.api;
 
+import com.blockout.backend.generated.ingestion.model.CalendarMatchInternalRequest;
 import com.blockout.backend.generated.ingestion.model.CalendarObservationInternalRequest;
 import com.blockout.backend.generated.ingestion.model.CatalogObservationInternalRequest;
 import com.blockout.backend.generated.ingestion.model.StandingsObservationInternalRequest;
 import com.blockout.backend.generated.ingestion.model.StandingsPublicationStateEnum;
+import com.blockout.backend.shared.validation.HttpUrl;
 import com.blockout.backend.sporting.domain.SportingReferences;
 import java.net.URI;
 import org.springframework.http.HttpStatus;
@@ -19,7 +21,13 @@ public class SportingObservationValidator {
    * @param request already structurally validated generated calendar
    */
   public void calendar(CalendarObservationInternalRequest request) {
-    request.getMatches().forEach(match -> reference(match.getDetailUrl()));
+    // Reject malformed transports here. The match owner isolates unusable numeric ports per item.
+    for (CalendarMatchInternalRequest match : request.getMatches()) {
+      URI detail = match.getDetailUrl();
+      if (detail != null && !HttpUrl.hasCredentialFreeHost(detail)) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      }
+    }
     if ((long) request.getMatches().size()
             + request.getContextSlots().size()
             + request.getFailures().size()
