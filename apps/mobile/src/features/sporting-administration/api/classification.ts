@@ -20,7 +20,7 @@ import type {
   SetClassificationRequest,
   SetDivisionActivityRequest,
 } from "../../../../.generated/schemas/index.zod";
-import { useAdministrationCapabilities } from "@/features/access/api/use-administration-capabilities";
+import { useAdministrationCapabilities } from "@/features/access/admission";
 import { canReadDivisions } from "@/features/access/division-catalog-access";
 import { useOperationalVersionAdmission } from "@/features/access/operational-version-admission";
 import { useAccountSession } from "@/features/accounts/current-account";

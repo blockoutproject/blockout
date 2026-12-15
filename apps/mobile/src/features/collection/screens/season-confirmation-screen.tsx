@@ -5,10 +5,7 @@ import { Page, PageContent } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
 import { ScreenState } from "@/shared/components/screen-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import {
-  AccessFeedback,
-  isAccessLoading,
-} from "@/features/access/components/access-feedback";
+import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { SeasonConfirmationLoading } from "../components/collection-loading";
 import { useCollectionSeasonCommand } from "../api/use-collection-season";
 import { SeasonConfirmationForm } from "../forms/season-confirmation-form";

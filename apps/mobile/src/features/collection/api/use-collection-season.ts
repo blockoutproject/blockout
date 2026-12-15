@@ -7,7 +7,7 @@ import {
   getListCollectionControlsQueryKey,
 } from "../../../../.generated/mobile";
 import type { CollectionSeasonResponse } from "../../../../.generated/schemas/index.zod";
-import { useAdministrationCapabilities } from "@/features/access/api/use-administration-capabilities";
+import { useAdministrationCapabilities } from "@/features/access/admission";
 import { useOperationalVersionAdmission } from "@/features/access/operational-version-admission";
 import { useAccountSession } from "@/features/accounts/current-account";
 import type { SeasonCommand } from "../model/season-command";

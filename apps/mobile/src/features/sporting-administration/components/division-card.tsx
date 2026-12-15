@@ -2,8 +2,10 @@ import { ChevronRight } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { DivisionResponse } from "../../../../.generated/schemas/index.zod";
-import { DivisionPaint } from "@/features/sporting/components/division-paint";
-import { SportingMedia } from "@/features/sporting/components/sporting-media";
+import {
+  DivisionPaint,
+  SportingMedia,
+} from "@/features/sporting/match-consultation";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";

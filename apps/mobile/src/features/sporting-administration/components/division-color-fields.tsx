@@ -13,7 +13,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import type { PresentationValues } from "../schemas/presentation-schema";
 import { divisionTextColor } from "@/features/sporting/presentation";
-import { DivisionPaint } from "@/features/sporting/components/division-paint";
+import { DivisionPaint } from "@/features/sporting/match-consultation";
 
 /** Shared HEX fields retain the RHF draft; primary examples and the gradient preview display their colors. */
 export function DivisionColorFields({

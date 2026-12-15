@@ -2,10 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Plus } from "lucide-react-native";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import {
-  AccessFeedback,
-  isAccessLoading,
-} from "@/features/access/components/access-feedback";
+import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { IconButton } from "@/shared/components/icon-button";

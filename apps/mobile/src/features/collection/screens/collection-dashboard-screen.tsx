@@ -12,10 +12,7 @@ import { ReloadButton } from "@/shared/components/reload-button";
 import { EmptyState } from "@/shared/components/state-card";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import {
-  AccessFeedback,
-  isAccessLoading,
-} from "@/features/access/components/access-feedback";
+import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { useCollectionSeasons } from "../api/use-collection-season";
 import { CollectionControlRead } from "../components/collection-control-read";
 import { CollectionLoading } from "../components/collection-loading";

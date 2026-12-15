@@ -7,7 +7,7 @@ import {
   type PropsWithChildren,
 } from "react";
 import { useAccountSession } from "@/features/accounts/current-account";
-import { useAccessAdmission } from "@/features/access/queries/use-access-admission";
+import { useAccessAdmission } from "@/features/access/admission";
 import { usePro } from "@/features/pro";
 import type { createInstallationAdvertisingPrivacy } from "./advertising-privacy";
 

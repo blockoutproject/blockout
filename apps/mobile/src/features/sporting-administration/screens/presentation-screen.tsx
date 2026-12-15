@@ -16,11 +16,13 @@ import { ScreenState } from "@/shared/components/screen-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { StyleSheet } from "react-native";
 
-import { AccessFeedback } from "@/features/access/components/access-feedback";
-import { useAdministrationCapabilities } from "@/features/access/api/use-administration-capabilities";
+import {
+  AccessFeedback,
+  useAdministrationCapabilities,
+} from "@/features/access/admission";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import { useAccountSession } from "@/features/accounts/current-account";
-import { useConsultationQueries } from "@/features/sporting/api/use-consultation-queries";
+import { useConsultationQueries } from "@/features/sporting/match-consultation";
 import { SupportFlagAction } from "@/features/support";
 import {
   usePresentation,

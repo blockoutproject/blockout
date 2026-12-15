@@ -6,10 +6,7 @@ import type {
   ListCollectionSources200,
   SourceBindingResponse,
 } from "../../../../.generated/schemas/index.zod";
-import {
-  AccessFeedback,
-  isAccessLoading,
-} from "@/features/access/components/access-feedback";
+import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { EntryRow } from "@/shared/components/entry-row";
 import { ListEmptyState } from "@/shared/components/list-empty-state";

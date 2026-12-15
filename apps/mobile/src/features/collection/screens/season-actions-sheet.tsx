@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { Power, PowerOff } from "lucide-react-native";
-import { AccessFeedback } from "@/features/access/components/access-feedback";
+import { AccessFeedback } from "@/features/access/admission";
 import { EntryGroup } from "@/shared/components/entry-group";
 import { EntryRow } from "@/shared/components/entry-row";
 import { ListLoading } from "@/shared/components/list-loading";
