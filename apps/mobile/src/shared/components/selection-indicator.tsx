@@ -1,12 +1,15 @@
 import type { ComponentProps } from "react";
 import { StyleSheet } from "react-native";
 import Animated, { type DerivedValue } from "react-native-reanimated";
+import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 
 interface SelectionIndicatorProps {
   /** The control owns the geometry and supplies it once its bounds are available. */
   style?: ComponentProps<typeof Animated.View>["style"];
-  fill: string | DerivedValue<string>;
+  fill: string;
+  /** The capsule animates the fill. Its destination determines the sheen. */
+  animatedFill?: DerivedValue<string>;
   radius?: number;
 }
 
@@ -14,8 +17,10 @@ interface SelectionIndicatorProps {
 export function SelectionIndicator({
   style,
   fill,
+  animatedFill,
   radius = tokens.layout.selection.capsuleRadius,
 }: Readonly<SelectionIndicatorProps>) {
+  const { colors } = useTheme();
   if (!style) {
     return null;
   }
@@ -25,7 +30,8 @@ export function SelectionIndicator({
       pointerEvents="none"
       style={[
         styles.indicator,
-        { backgroundColor: fill, borderRadius: radius },
+        { backgroundColor: animatedFill ?? fill, borderRadius: radius },
+        colors.navigation.selection(fill),
         style,
       ]}
     />

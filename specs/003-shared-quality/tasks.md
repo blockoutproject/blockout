@@ -439,8 +439,8 @@ On iPhone SE (iOS 17.0, 375 pt, Large and Accessibility Large) and Android 10 (3
 
 ### Native visual language (#122)
 
-- [x] T270 [US6] Consolidate header, announcement and spacing roles in `apps/mobile/src/shared/theme/` and their existing consumers. Preserve the controls, geometry and native targets covered by [FR-034](spec.md#functional-requirements).
-- [x] T271 [US6] Apply shared neutral finishes and full-contrast button feedback in `apps/mobile/src/shared/components/`. Keep field, text, navigation and provider roles distinct. Check season and secondary behavior in both appearances.
+- [x] T270 [US6] Consolidate header, announcement, identity, raised surface and spacing roles in `apps/mobile/src/shared/theme/` and their existing consumers. Preserve the controls, geometry and native targets covered by [FR-034](spec.md#functional-requirements).
+- [x] T271 [US6] Apply the frosted navigation background, inset tab selection, shared neutral finishes and full-contrast button feedback in `apps/mobile/src/shared/components/`. Keep field, text, navigation and provider roles distinct. Check season and secondary behavior in both appearances.
 - [x] T272 [US6] Compare representative iOS and Android controls with the [native checklist](quickstart.md#controls-appearance-and-accessibility). Local development clients with synthetic reads covered Home, season and tab spacing, Search and neutral actions in both appearances. Android also covered the filter sheet and iOS covered the announcement management actions. The compact rail now retains the three Home labels at the tested default text sizes. Full accessibility qualification and visual acceptance remain separate.
 
 ### Header actions (#39)

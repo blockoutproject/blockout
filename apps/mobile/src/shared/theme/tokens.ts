@@ -1,5 +1,12 @@
 import { Platform, type TextStyle } from "react-native";
-import { actionFinish } from "./finishes";
+import { cardSurfaces } from "./card-surfaces";
+import {
+  actionFinish,
+  lightSelection,
+  navigationFinish,
+  neutralSurface,
+  raisedDark,
+} from "./finishes";
 
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
 const reference = { white: "#FFFFFF", neutral900: "#171717" };
@@ -25,6 +32,8 @@ const actionColors = {
 export const appearanceColors = {
   light: {
     action: actionFinish.light,
+    navigation: navigationFinish.light,
+    card: cardSurfaces(false),
     canvas: "#FCFCFD",
     canvasHighlight: "#7E8FB2",
     canvasHighlightStart: 0.025,
@@ -69,10 +78,10 @@ export const appearanceColors = {
     fieldBorder: "#83868D",
     cardShadow: `${cardShadowGeometry} #181C2E20`,
     nestedCardShadow: `${nestedCardShadowGeometry} #181C2E14`,
-    capsuleShadow: "0px 5px 16px #14192426",
+    capsuleShadow: "0px 3px 12px #1424412B",
     text: "#1C1C1E",
     accentPrimary: reference.neutral900,
-    secondaryText: "#62646A",
+    secondaryText: "#414958",
     icon: "#1C1C1E",
     error: "#B42340",
     ...actionColors,
@@ -97,13 +106,15 @@ export const appearanceColors = {
   },
   dark: {
     action: actionFinish.dark,
+    navigation: navigationFinish.dark,
+    card: cardSurfaces(true),
     canvas: "#0D0D0E",
     canvasHighlight: "#7885A5",
     canvasHighlightStart: 0.05,
     canvasTintStart: 0.01,
     canvasHighlightEnd: 0.075,
     canvasTintEnd: 0.08,
-    surface: "#19191A",
+    surface: neutralSurface.dark,
     surfacePressed: "#292A2E",
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
@@ -124,7 +135,7 @@ export const appearanceColors = {
     skeletonHeader: "#121212",
     onDarkAccent: reference.white,
     onLightAccent: "#000000",
-    raised: "#181819F5",
+    raised: raisedDark,
     inverse: "#F7F7F8",
     onInverse: reference.neutral900,
     contextBorderAlpha: "6B",
@@ -135,10 +146,10 @@ export const appearanceColors = {
     fieldBorder: "#74777F",
     cardShadow: `${cardShadowGeometry} #00000065`,
     nestedCardShadow: `${nestedCardShadowGeometry} #00000038`,
-    capsuleShadow: "0px 5px 16px #00000080",
+    capsuleShadow: "0px 3px 12px #00000073",
     text: "#F7F7F8",
     accentPrimary: "#F1F1F2",
-    secondaryText: "#B8B8BC",
+    secondaryText: "#D7DAE1",
     icon: "#F7F7F8",
     error: "#FFB3C3",
     ...actionColors,
@@ -179,7 +190,11 @@ export const membershipColors = {
     content: reference.white,
     border: "#20212424",
   },
-  dark: { fill: "#F1F1F2", content: reference.neutral900, border: "#FFFFFF2E" },
+  dark: {
+    fill: lightSelection,
+    content: reference.neutral900,
+    border: "#FFFFFF2E",
+  },
   pro: {
     light: {
       fill: "#E7D39B",
@@ -234,7 +249,7 @@ export const tokens = {
   layout: {
     header: 48,
     accessHeaderClearance: 69,
-    width: { compact: 320 },
+    width: { narrow: 256, compact: 320 },
     content: { start: spacing.sm, end: spacing.lg },
     form: { gap: spacing.lg, labelGap: spacing.tight },
     actions: {
@@ -249,7 +264,8 @@ export const tokens = {
     selection: {
       tabRadius: radius.control,
       tabInset: spacing.lg,
-      compactTabInset: spacing.sm,
+      compactTabInset: spacing.md,
+      tabVerticalInset: spacing.optical,
       capsuleRadius: radius.panelInset,
       layoutRadius: radius.control,
       checkedStroke: 2.75,

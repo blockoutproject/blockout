@@ -18,8 +18,9 @@ export function Surface({
       {...props}
       style={[
         styles.surface,
-        { backgroundColor: colors.surface, borderColor: colors.border },
-        raised && { boxShadow: colors.cardShadow },
+        raised
+          ? [colors.card.raised, { borderColor: "transparent" }]
+          : { backgroundColor: colors.surface, borderColor: colors.border },
         style,
       ]}
     >

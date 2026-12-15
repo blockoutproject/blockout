@@ -14,15 +14,6 @@ export const compactTarget = {
   justifyContent: "center",
 } satisfies ViewStyle;
 
-export function secondarySurface(colors: Theme["colors"]) {
-  return {
-    ...colors.action.secondary,
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: tokens.border.thin,
-  };
-}
-
 export type ButtonVariant =
   "primary" | "inverse" | "success" | "destructive" | "secondary";
 
@@ -58,7 +49,7 @@ export function buttonPaint(
     case "secondary":
       return {
         foreground: colors.text,
-        surface: secondarySurface(colors),
+        surface: colors.action.secondary,
       };
   }
 }

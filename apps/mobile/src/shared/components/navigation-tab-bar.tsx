@@ -42,6 +42,11 @@ export function NavigationTabBar({
   const [width, setWidth] = useState(0);
   // Use the available rail width: a season picker or header actions can share this row.
   const compact = width > 0 && width <= tokens.layout.width.compact;
+  // Home's three labels need about 256 points with the usual compact padding.
+  const compactInset =
+    width < tokens.layout.width.narrow
+      ? tokens.spacing.sm
+      : tokens.layout.selection.compactTabInset;
   const rectangles = tabs.map(({ id }) => layouts[id]);
   const target = rectangles[selected];
   useEffect(() => {
@@ -53,6 +58,7 @@ export function NavigationTabBar({
     }
   }, [reducedMotion, target, width]);
 
+  const inset = tokens.layout.selection.tabVerticalInset;
   const indicator = useAnimatedStyle(() => {
     const page = reducedMotion ? selected : position.get();
     const index = Math.floor(page);
@@ -65,9 +71,9 @@ export function NavigationTabBar({
     return {
       opacity: 1,
       left: from.x + (to.x - from.x) * fraction,
-      top: from.y + (to.y - from.y) * fraction,
+      top: from.y + (to.y - from.y) * fraction + inset,
       width: from.width + (to.width - from.width) * fraction,
-      height: from.height + (to.height - from.height) * fraction,
+      height: from.height + (to.height - from.height) * fraction - 2 * inset,
     };
   });
 
@@ -82,7 +88,7 @@ export function NavigationTabBar({
     >
       <SelectionIndicator
         radius={tokens.layout.selection.tabRadius}
-        style={indicator}
+        style={target ? indicator : undefined}
         fill={selection.fill}
       />
       {tabs.map(({ id, label }, index) => (
@@ -106,12 +112,17 @@ export function NavigationTabBar({
           }}
           style={({ pressed }) => [
             styles.tab,
-            compact && styles.compactTab,
-            selected === index &&
-              !target && { backgroundColor: selection.fill },
+            compact && { paddingHorizontal: compactInset },
             pressed && selectionPress,
           ]}
         >
+          {selected === index && !target && (
+            <SelectionIndicator
+              style={styles.initialIndicator}
+              radius={tokens.layout.selection.tabRadius}
+              fill={selection.fill}
+            />
+          )}
           <NavigationTabLabel
             index={index}
             page={reducedMotion ? selected : position}
@@ -172,7 +183,11 @@ const styles = StyleSheet.create({
     gap: tokens.layout.selection.gap,
     paddingHorizontal: tokens.spacing.screen,
   },
-  compactTab: { paddingHorizontal: tokens.layout.selection.compactTabInset },
+  initialIndicator: {
+    ...StyleSheet.absoluteFill,
+    top: tokens.layout.selection.tabVerticalInset,
+    bottom: tokens.layout.selection.tabVerticalInset,
+  },
   tab: {
     minWidth: tokens.touch.minimum,
     alignItems: "center",
