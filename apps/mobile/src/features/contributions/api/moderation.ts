@@ -35,7 +35,10 @@ import {
 } from "@/shared/api/access-denied";
 import { withdrawCachedRead } from "@/shared/api/withdraw-cached-read";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
-import { useAccountAvailability } from "@/features/accounts/current-account";
+import {
+  currentAccountFor,
+  useAccountAvailability,
+} from "@/features/accounts/current-account";
 import { useConsultationQueries } from "@/features/sporting/match-consultation";
 import { contributionRefetchType } from "./contribution-refetch";
 
@@ -214,6 +217,10 @@ export function useModerationMatch(
   /** Invalidates original private traversals and public F03 composition without rejecting an acknowledged mutation. */
   function settled(_data: unknown, error: unknown) {
     if (isAccessDenied(error)) {
+      // The server can refuse the former actor while the replacement moderator owns these reads.
+      if (!currentAccountFor(client, versions.session.accountId)) {
+        return;
+      }
       client.removeQueries({ predicate: isModerationQuery });
     }
     const refetchType = contributionRefetchType(error);
