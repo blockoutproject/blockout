@@ -2,8 +2,6 @@ package com.blockout.backend.announcements.domain;
 
 import com.blockout.backend.shared.validation.HttpUrl;
 import com.blockout.backend.shared.validation.TextTrimming;
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.List;
 
 /**
@@ -41,8 +39,8 @@ public record Message(
     }
 
     String link = blank(url) ? null : url;
-    if (link != null) {
-      validateLink(link);
+    if (link != null && HttpUrl.parse(link) == null) {
+      throw new InvalidAnnouncement();
     }
     return new Message(
         wordingMode, title, text, blank(sponsorName) ? null : sponsorName, link, actionLabel);
@@ -54,15 +52,5 @@ public record Message(
 
   private static boolean blank(String value) {
     return value == null || TextTrimming.trim(value).isEmpty();
-  }
-
-  private static void validateLink(String url) {
-    try {
-      if (!HttpUrl.isValid(new URI(url))) {
-        throw new InvalidAnnouncement();
-      }
-    } catch (URISyntaxException invalid) {
-      throw new InvalidAnnouncement();
-    }
   }
 }

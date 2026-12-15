@@ -136,8 +136,8 @@ public final class AccessSettingsValidation {
    * @throws IllegalArgumentException for unsupported or malformed input
    */
   private static URI https(String value) {
-    URI uri = URI.create(value);
-    if (!"https".equalsIgnoreCase(uri.getScheme()) || !HttpUrl.isValid(uri)) {
+    URI uri = HttpUrl.parse(value);
+    if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) {
       throw new IllegalArgumentException("Invalid HTTPS URL");
     }
     return uri;

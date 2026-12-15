@@ -15,6 +15,19 @@ public final class HttpUrl {
         && uri.getRawUserInfo() == null;
   }
 
+  /** Returns a usable URL unchanged, or null for a missing or invalid literal. */
+  public static URI parse(String literal) {
+    if (literal == null) {
+      return null;
+    }
+    try {
+      URI uri = URI.create(literal);
+      return isValid(uri) ? uri : null;
+    } catch (IllegalArgumentException invalid) {
+      return null;
+    }
+  }
+
   /** Java URI accepts numeric ports beyond the HTTP range and returns -1 for an absent port. */
   public static boolean isValid(URI uri) {
     return hasCredentialFreeHost(uri) && uri.getPort() <= 65535;
