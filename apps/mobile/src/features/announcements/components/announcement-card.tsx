@@ -380,7 +380,7 @@ function Carousel({
           onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
           style={[
             styles.pager,
-            { maxWidth: maxHeight * aspectRatio + 2 * tokens.spacing.sm },
+            { maxWidth: maxHeight * aspectRatio + 2 * inset },
           ]}
           onContentSizeChange={() =>
             pager.current?.scrollTo({ x: index * width, animated: false })
@@ -545,7 +545,7 @@ const styles = StyleSheet.create({
   },
   pager: { width: "100%", alignSelf: "center", flexGrow: 0 },
   page: {
-    paddingHorizontal: tokens.spacing.sm,
+    paddingHorizontal: inset,
     paddingVertical: tokens.spacing.xs,
   },
   controls: {
