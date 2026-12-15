@@ -341,6 +341,26 @@ class ContributionQualificationIntegrationTest extends ContributionScenario {
   }
 
   @Test
+  @DisplayName("A blank moderation query preserves the explicit state filter")
+  void ignoresBlankModerationQuery() throws Exception {
+    // Given
+    moderator(OTHER);
+    submit(AUTHOR, "0", "https://youtu.be/active", false);
+
+    // When
+    JsonNode queue =
+        read(
+            get("/administration/stream-moderation")
+                .queryParam("query", " \u00a0\u202f ")
+                .queryParam("state", "active"),
+            OTHER);
+
+    // Then
+    assertThat(queue.path("items")).hasSize(1);
+    assertThat(queue.at("/items/0/match/id").asString()).isEqualTo(matchId.toString());
+  }
+
+  @Test
   @DisplayName("The hyphenated attention filter retains a reported active link")
   void readsReportedActiveAttention() throws Exception {
     // Given

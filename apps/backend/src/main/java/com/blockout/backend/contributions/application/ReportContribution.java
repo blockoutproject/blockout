@@ -5,6 +5,7 @@ import com.blockout.backend.contributions.domain.ContributionVersion;
 import com.blockout.backend.contributions.domain.ContributionVersion.Decision;
 import com.blockout.backend.contributions.domain.ContributionVersion.DecisionKind;
 import com.blockout.backend.contributions.domain.ContributionVersion.State;
+import com.blockout.backend.shared.validation.TextTrimming;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
@@ -36,7 +37,7 @@ public class ReportContribution {
    *
    * @param reporter original usable account, rechecked under its erasure lock
    * @param versionId exact viewed version; never replaced by the current active identity
-   * @param reason mandatory private reason, trimmed once before insertion
+   * @param reason mandatory private reason, trimmed before insertion
    * @return whether a report was newly recorded
    * @throws InvalidReason for a whitespace-only reason
    * @throws AccountNotFoundException when the original account no longer exists
@@ -46,7 +47,7 @@ public class ReportContribution {
    */
   @Transactional
   public boolean report(UUID reporter, UUID versionId, String reason) {
-    String trimmed = reason.strip();
+    String trimmed = TextTrimming.trimIncludingJavaWhitespace(reason);
     if (trimmed.isEmpty()) {
       throw new InvalidReason();
     }

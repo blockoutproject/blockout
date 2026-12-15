@@ -1,5 +1,8 @@
 package com.blockout.backend.contributions.application;
 
+import com.blockout.backend.generated.mobile.model.StreamModerationFilterEnum;
+import com.blockout.backend.generated.mobile.model.StreamPlatformEnum;
+import com.blockout.backend.generated.mobile.model.StreamVersionFilterEnum;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -19,13 +22,18 @@ public interface ModerationStore {
    * Finds distinct matching roots using literal, combined version criteria and native pages.
    *
    * @param season optional canonical season
-   * @param query literal fragment, blank for no text filter
-   * @param platform optional persisted provider value
+   * @param query trimmed literal fragment, empty for no text filter
+   * @param platform optional platform filter
    * @param state ALL, TO_REVIEW or one persisted lifecycle
    * @param page bounded zero-based twenty-item page
    * @return selected roots and lookahead, without a cross-request snapshot promise
    */
-  QueuePage queue(UUID season, String query, String platform, String state, int page);
+  QueuePage queue(
+      UUID season,
+      String query,
+      StreamPlatformEnum platform,
+      StreamModerationFilterEnum state,
+      int page);
 
   /**
    * Reads SQL badges independently of loaded versions/reports.
@@ -43,7 +51,7 @@ public interface ModerationStore {
    * @param page bounded zero-based page
    * @return creation descending and UUID ascending versions
    */
-  ContributionStore.VersionPage versions(UUID matchId, String state, int page);
+  ContributionStore.VersionPage versions(UUID matchId, StreamVersionFilterEnum state, int page);
 
   /**
    * Counts every retained report for each selected exact version.

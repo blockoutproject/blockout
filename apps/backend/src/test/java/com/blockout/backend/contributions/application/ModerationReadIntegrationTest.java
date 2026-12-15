@@ -123,7 +123,6 @@ class ModerationReadIntegrationTest extends ContributionScenario {
     assertThat(reports.items()).extracting(ModerationStore.Report::id).isSorted();
     assertThat(reports.nextPage()).isEqualTo(1);
     assertThat(moderation.queue(OTHER, null, "", null, null, 0).items()).hasSize(1);
-    assertThat(moderation.queue(OTHER, null, "", null, null, 0).items()).hasSize(1);
   }
 
   @Test
@@ -246,7 +245,7 @@ class ModerationReadIntegrationTest extends ContributionScenario {
                 return page;
               })
           .when(readStore)
-          .queue(null, "", null, "ALL", 0);
+          .queue(null, "", null, StreamModerationFilterEnum.ALL, 0);
 
       // When
       ReadModeration.Queue snapshot =
@@ -256,7 +255,9 @@ class ModerationReadIntegrationTest extends ContributionScenario {
       assertThat(snapshot.items())
           .singleElement()
           .satisfies(item -> assertThat(item.activity().counts().reports()).isZero());
-      org.mockito.Mockito.doCallRealMethod().when(readStore).queue(null, "", null, "ALL", 0);
+      org.mockito.Mockito.doCallRealMethod()
+          .when(readStore)
+          .queue(null, "", null, StreamModerationFilterEnum.ALL, 0);
       assertThat(moderation.queue(OTHER, null, "", null, StreamModerationFilterEnum.ALL, 0).items())
           .singleElement()
           .satisfies(item -> assertThat(item.activity().counts().reports()).isEqualTo(1));

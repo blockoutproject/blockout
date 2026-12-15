@@ -10,6 +10,7 @@ import com.blockout.backend.generated.mobile.model.StreamModerationFilterEnum;
 import com.blockout.backend.generated.mobile.model.StreamPlatformEnum;
 import com.blockout.backend.generated.mobile.model.StreamVersionFilterEnum;
 import com.blockout.backend.shared.pagination.PageOffset;
+import com.blockout.backend.shared.validation.TextTrimming;
 import com.blockout.backend.sporting.application.ReadPrivateMatches;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.service.MatchContributionAccess;
@@ -65,9 +66,9 @@ public class ReadModeration {
     ModerationStore.QueuePage selected =
         reads.queue(
             season,
-            query == null ? "" : query,
-            platform == null ? null : platform.name(),
-            state == null ? "TO_REVIEW" : state.name(),
+            query == null ? "" : TextTrimming.trimIncludingJavaWhitespace(query),
+            platform,
+            state == null ? StreamModerationFilterEnum.TO_REVIEW : state,
             index);
     Set<UUID> ids = Set.copyOf(selected.ids());
     Map<UUID, Activity> activity = reads.activities(ids);
@@ -95,8 +96,7 @@ public class ReadModeration {
       throw new SportingResourceNotFoundException();
     }
     boolean canPublish = context.publiclyViewable() && !eligibility.read(matchId).professional();
-    ContributionStore.VersionPage found =
-        reads.versions(matchId, state == null ? null : state.name(), index);
+    ContributionStore.VersionPage found = reads.versions(matchId, state, index);
     ContributionVersion active = versions.active(matchId).orElse(null);
     List<ContributionVersion> selected = new ArrayList<>(found.items());
     if (active != null) {
