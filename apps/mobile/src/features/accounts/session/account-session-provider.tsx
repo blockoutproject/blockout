@@ -209,9 +209,11 @@ function SessionScope({
       ? initialization.credentialsManager
       : undefined;
   const subject = auth.user?.sub ?? null;
-  const currentSubject = useRef(subject);
+  const currentLogin = useRef({ subject });
   useLayoutEffect(() => {
-    currentSubject.current = subject;
+    if (currentLogin.current.subject !== subject) {
+      currentLogin.current = { subject };
+    }
   }, [subject]);
   const [operation, setOperation] = useState<AccountSession["operation"]>();
   const nativeOperationPending = useRef(false);
@@ -225,12 +227,22 @@ function SessionScope({
       if (!manager) {
         throw new ApiError("configuration");
       }
-      if (currentSubject.current !== original) {
+      const login = currentLogin.current;
+      if (login.subject !== original) {
         throw new ApiError("cancelled");
       }
-      const credentials = await manager.getCredentials();
+      let credentials: Credentials;
+      try {
+        credentials = await manager.getCredentials();
+      } catch (error) {
+        // A renewal failure from before an explicit login cannot revoke the new credentials.
+        if (currentLogin.current !== login) {
+          throw new ApiError("cancelled");
+        }
+        throw error;
+      }
       if (
-        currentSubject.current !== original ||
+        currentLogin.current !== login ||
         !credentials ||
         parseIdToken(credentials.idToken).sub !== original
       ) {
@@ -256,12 +268,12 @@ function SessionScope({
       try {
         await establishAccountForSession(principal, request);
       } catch (error) {
-        if (currentSubject.current !== principal.subject) {
+        if (currentLogin.current.subject !== principal.subject) {
           throw new ApiError("cancelled");
         }
         throw error;
       }
-      if (currentSubject.current !== principal.subject) {
+      if (currentLogin.current.subject !== principal.subject) {
         throw new ApiError("cancelled");
       }
     },
@@ -292,7 +304,7 @@ function SessionScope({
     next: NonNullable<AccountSession["operation"]>,
     run: () => Promise<T>,
   ): Promise<T | undefined> {
-    if (currentSubject.current !== subject) {
+    if (currentLogin.current.subject !== subject) {
       throw new ApiError("cancelled");
     }
     if (activeOperation || nativeOperationPending.current) {
@@ -311,7 +323,7 @@ function SessionScope({
   /** Retains the departure's original subject throughout the bounded push attempt. */
   async function removeOldPushRegistration() {
     await removePushRegistration?.().catch(() => undefined);
-    if (currentSubject.current !== subject) {
+    if (currentLogin.current.subject !== subject) {
       throw new ApiError("cancelled");
     }
   }
@@ -369,7 +381,7 @@ function SessionScope({
         );
         const principal = parseIdToken(credentials.idToken).sub;
         // Auth0 has completed login before React necessarily commits its user update.
-        currentSubject.current = principal;
+        currentLogin.current = { subject: principal };
         return {
           subject: principal,
           getCredentials: () => credentialsFor(principal),

@@ -388,7 +388,11 @@ it("keeps the previous account unavailable until a fresh read after reconnecting
   const hook = await renderHook(useIdentity, { wrapper: SessionProviders });
   await waitFor(() => expect(hook.result.current.usable).toBe(true));
   const code = CredentialsManagerErrorCodes.NO_REFRESH_TOKEN;
-  mockAuth0.getCredentials.mockRejectedValueOnce({ code, message: "Expired" });
+  const delayed = Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+  mockAuth0.getCredentials
+    .mockReturnValueOnce(delayed.promise)
+    .mockRejectedValueOnce({ code, message: "Expired" });
+  const previous = hook.result.current.session.getCredentials();
   await act(async () => {
     await expect(
       hook.result.current.session.getCredentials(),
@@ -426,11 +430,24 @@ it("keeps the previous account unavailable until a fresh read after reconnecting
     );
 
     // When
-    const refreshed = accountResponse({ username: "Refreshed" });
+    const refreshed = accountResponse({
+      accountId: "00000000-0000-4000-8000-000000000002",
+      username: "Refreshed",
+    });
     await act(() => read.resolve(Response.json(refreshed)));
 
     // Then
     await waitFor(() => expect(hook.result.current.usable).toBe(true));
+    expect(hook.result.current.account.data).toEqual(refreshed);
+
+    // When: a second renewal from before the login reports the old session loss.
+    await act(async () => {
+      delayed.reject({ code, message: "Expired" });
+      await expect(previous).rejects.toMatchObject({ kind: "cancelled" });
+    });
+
+    // Then
+    expect(hook.result.current.session.status).toBe("authenticated");
     expect(hook.result.current.account.data).toEqual(refreshed);
   } finally {
     await act(() => read.resolve(Response.json(account)));
