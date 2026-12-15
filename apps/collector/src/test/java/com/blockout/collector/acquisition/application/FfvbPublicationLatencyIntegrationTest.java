@@ -1,49 +1,36 @@
 package com.blockout.collector.acquisition.application;
 
+import static com.blockout.collector.acquisition.application.FfvbCompetitionFixture.CONTROL;
+import static com.blockout.collector.acquisition.application.FfvbCompetitionFixture.SOURCE;
+import static com.blockout.collector.acquisition.application.FfvbCompetitionFixture.kickoffFacts;
+import static com.blockout.collector.acquisition.application.FfvbCompetitionFixture.recentReliableKickoff;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
-import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
-import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
-import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.acquisition.lnv.LnvDiscovery;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
-import com.blockout.collector.generated.ingestion.api.CollectionApi;
-import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
-import com.blockout.collector.generated.ingestion.api.SportingApi;
+import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import io.micrometer.tracing.Tracer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.sql.DriverManager;
+import java.net.http.HttpClient;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -51,386 +38,338 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiFunction;
 import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
-import org.openapitools.jackson.nullable.JsonNullable;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.KeyValuePair;
-import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.scheduling.TaskScheduler;
-import org.springframework.scheduling.Trigger;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-import org.springframework.scheduling.support.CronTrigger;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
-/** Controlled comparison of provider, ingestion and anonymous public reads in one periodic tick. */
+/**
+ * Compares supplier observations, real ingestion and anonymous public reads across periodic ticks.
+ */
 @Slf4j
 @EnabledIfSystemProperty(named = "blockout.qualify-collector-sporting", matches = "true")
+@DisplayName("FFVB publication through scheduled ingestion and public match reads")
 class FfvbPublicationLatencyIntegrationTest {
   private static final UUID ROUTINE_POOL = UUID.fromString("00000000-0000-4000-8000-000000000195");
-  private static final UUID SOURCE = UUID.fromString("00000000-0000-4000-8000-000000000196");
   private static final UUID FIRST_GROUP = UUID.fromString("00000000-0000-4000-8000-000000000198");
   private static final UUID SECOND_GROUP = UUID.fromString("00000000-0000-4000-8000-000000000199");
   private static final UUID SHARES_HELD = UUID.fromString("00000000-0000-4000-8000-000000000201");
-  private static final UUID CONTROL = UUID.fromString("00000000-0000-4000-8000-000000000197");
   private static final UUID LAST_ROUTINE_POOL =
       UUID.fromString("00000000-0000-4000-8000-000000000200");
   private static final Map<UUID, String> LABELS =
       Map.of(ROUTINE_POOL, "routine", FIRST_GROUP, "group-a", SECOND_GROUP, "group-b");
   private static final String CALENDAR = "vbspo_calendrier.php";
   private static final String EXPORT = "vbspo_calendrier_export.php";
-  private static final Duration HOLD = Duration.ofSeconds(3);
+  private static final String ROUTINE_PAGE = "GET /routine/" + CALENDAR;
+  private static final String ROUTINE_EXPORT = "POST /routine/" + EXPORT;
+  private static final String SHARED_PAGE = "GET /shared/" + CALENDAR;
+  private static final String SHARED_EXPORT = "POST /shared/" + EXPORT;
+  private static final Duration ROUTINE_DELAY = Duration.ofSeconds(3);
   private static final Duration WAIT = Duration.ofSeconds(20);
 
   private final Map<String, Instant> events = new ConcurrentHashMap<>();
   private final ConcurrentLinkedQueue<String> requests = new ConcurrentLinkedQueue<>();
-  private final ZonedDateTime kickoff = reliableKickoff();
-  private final int seasonYear = kickoff.getYear() - (kickoff.getMonthValue() < 7 ? 1 : 0);
+  private final ZonedDateTime kickoff = recentReliableKickoff();
+  private final int seasonYear = FfvbCompetitionFixture.seasonStart(kickoff);
   private final String season = seasonYear + "/" + (seasonYear + 1);
 
   private final AtomicReference<Instant> providerNow = new AtomicReference<>();
-  private final ConcurrentLinkedQueue<Future<?>> callbacks = new ConcurrentLinkedQueue<>();
+  private final ArrayDeque<Future<?>> callbacks = new ArrayDeque<>();
   private final CountDownLatch routineHeld = new CountDownLatch(1);
   private final CountDownLatch releaseRoutine = new CountDownLatch(1);
   private final CountDownLatch sharedExportHeld = new CountDownLatch(1);
   private final CountDownLatch releaseSharedExport = new CountDownLatch(1);
-  private Instant pointsPublishedAt;
+  private volatile Instant pointsPublishedAt;
   private volatile URI catalogueRoundLink;
-  private Scenario scenario;
 
-  private enum Scenario {
-    BASELINE,
-    SAME_PHASE,
-    NEXT_TICK,
-    DELAYED_POINTS,
-    DISCOVERY_REUSE,
-    OVERLAPPING_READ,
-    OVERRUN_GRACE
-  }
+  private final ExecutorService peerThreads = Executors.newVirtualThreadPerTaskExecutor();
+  private final ExecutorService passages = Executors.newVirtualThreadPerTaskExecutor();
+  private final TaskExecutor workers = work -> callbacks.add(passages.submit(work));
+  private final TaskScheduler timer = mock(TaskScheduler.class);
+  private final Clock clock = Clock.systemUTC();
 
-  @ParameterizedTest(name = "held publication has a fast calendar: {0}")
-  @ValueSource(booleans = {false, true})
-  void publishesIndependentResultsWhileAnotherPublicationIsHeld(boolean heldIsFast)
-      throws Exception {
-    runWithProvider(Scenario.BASELINE, heldIsFast);
-  }
+  @AutoClose private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  @AutoClose private final HttpClient publicHttp = HttpClient.newHttpClient();
+  @AutoClose private CollectorSportingRuntime runtime;
+  @AutoClose private ProviderHttpClient http;
+  @AutoClose private IngestionTestClient transport;
+  private HttpServer peer;
+  private URI origin;
+  private RestClient reads;
+  private FfvbCompetitionFixture competition;
+  private String routineUrl;
+  private String sharedUrl;
+  private volatile Duration routineDelay;
 
-  @Test
-  void servesBothSeasonsAtTheSameFfvbPhaseWithOneWorker() throws Exception {
-    runWithProvider(Scenario.SAME_PHASE);
-  }
+  @BeforeEach
+  void startLocalPeers() throws Exception {
+    peer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    peer.setExecutor(peerThreads);
+    peer.createContext("/", this::reply);
+    peer.start();
+    origin = URI.create("http://127.0.0.1:" + peer.getAddress().getPort());
+    routineUrl = origin.resolve("/routine/" + CALENDAR + "?calend=COMPLET").toString();
+    sharedUrl = origin.resolve("/shared/" + CALENDAR + "?calend=COMPLET").toString();
 
-  @Test
-  void admitsNewlyEligibleGroupsInTheNextPeriodicTick() throws Exception {
-    runWithProvider(Scenario.NEXT_TICK);
-  }
-
-  @Test
-  void revisitsSharedPublicationForDelayedSetPoints() throws Exception {
-    runWithProvider(Scenario.DELAYED_POINTS);
-  }
-
-  @Test
-  void publishesOrdinaryScoreBeforeSupplementalExportReusedFromDiscovery() throws Exception {
-    runWithProvider(Scenario.DISCOVERY_REUSE);
-  }
-
-  @Test
-  void revisitsSharedPublicationWhileIndependentReadRemainsActive() throws Exception {
-    runWithProvider(Scenario.OVERLAPPING_READ);
-  }
-
-  @Test
-  void revisitsSharedPublicationOnceAfterIndependentReadOverruns() throws Exception {
-    runWithProvider(Scenario.OVERRUN_GRACE);
-  }
-
-  private void runWithProvider(Scenario scenario) throws Exception {
-    runWithProvider(scenario, false);
-  }
-
-  private void runWithProvider(Scenario scenario, boolean heldIsFast) throws Exception {
-    this.scenario = scenario;
-    var peer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    try (var peerThreads = Executors.newVirtualThreadPerTaskExecutor()) {
-      peer.setExecutor(peerThreads);
-      peer.createContext("/", this::reply);
-      peer.start();
-      try {
-        runTick(URI.create("http://127.0.0.1:" + peer.getAddress().getPort()), heldIsFast);
-      } finally {
-        releaseRoutine.countDown();
-        releaseSharedExport.countDown();
-        peer.stop(0);
-      }
-    }
-  }
-
-  private void runTick(URI origin, boolean heldIsFast) throws Exception {
-    boolean nextTick = scenario == Scenario.NEXT_TICK;
-    boolean delayedPoints = delayedPointsScenario();
     List<String> origins = List.of(origin.toString());
-    var limits =
+    AcquisitionProperties limits =
         new AcquisitionProperties(
             origins, origins, origins, WAIT, 16384, 0, 2, 1, null, null, WAIT, null, null, null,
             List.of());
-    var activity = new FfvbPassageActivity();
-    var meters = new SimpleMeterRegistry();
-    try (var runtime = new CollectorSportingRuntime();
-        var http = new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity);
-        var transport = runtime.connect(timedIngestion());
-        var passages = Executors.newVirtualThreadPerTaskExecutor()) {
-      transport.factory().setReadTimeout(WAIT);
-      String routineUrl = origin.resolve("/routine/" + CALENDAR + "?calend=COMPLET").toString();
-      String roundQuery =
-          scenario == Scenario.DISCOVERY_REUSE
-              ? "?saison=2026/2027&codent=ABCCS&division=TEST&tour=02&calend=COMPLET"
-              : "?calend=COMPLET";
-      String shared = origin.resolve("/shared/" + CALENDAR + roundQuery).toString();
-      String sharedUrl = delayedPoints ? offCadence(shared) : shared;
-      seed(runtime, origin, routineUrl, sharedUrl);
-      if (nextTick) {
-        seedLateScopes(runtime);
-      }
-      ProviderPages discoveryPages =
-          scenario == Scenario.DISCOVERY_REUSE ? roundDiscoveryPages(http, origin) : http;
-      Clock providerClock = delayedPoints ? mock(Clock.class) : Clock.systemUTC();
-      if (delayedPoints) {
-        when(providerClock.instant()).thenAnswer(call -> providerNow.get());
-      }
-      var api = transport.api();
-      var backend =
-          new CollectionBackendClient(
-              new CollectorOperationsApi(api),
-              new CollectionApi(api),
-              new CollectionBackendMapperImpl());
-      var sporting =
-          new SportingObservationClient(new SportingApi(api), new SportingObservationMapperImpl());
-      var lifecycle = new CollectorLifecycle(backend);
-      lifecycle.start();
-      if (heldIsFast) {
-        seedReliableStart(lifecycle, sporting);
-        events.clear();
-      }
-      BiFunction<Executor, Clock, Runnable> competition =
-          (executor, timerClock) ->
-              competitionTick(
-                  executor,
-                  http,
-                  discoveryPages,
-                  backend,
-                  sporting,
-                  lifecycle,
-                  meters,
-                  activity,
-                  providerClock,
-                  timerClock);
-      if (scenario == Scenario.SAME_PHASE) {
-        verifySamePhase(runtime, origin, competition);
-        return;
-      }
-      Runnable tick =
-          competition.apply(
-              scenario == Scenario.DELAYED_POINTS
-                  ? Runnable::run
-                  : work -> callbacks.add(passages.submit(work)),
-              Clock.systemUTC());
-      var factory = new JdkClientHttpRequestFactory();
-      factory.setReadTimeout(Duration.ofSeconds(3));
-      var reads = RestClient.builder().baseUrl(runtime.baseUrl()).requestFactory(factory).build();
-      var json = api.getJsonMapper();
-      for (UUID pool : nextTick ? List.of(ROUTINE_POOL) : LABELS.keySet()) {
-        assertThat(list(reads, json, pool)).isEmpty();
-      }
+    FfvbPassageActivity activity = new FfvbPassageActivity();
+    http = new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity);
+    runtime = new CollectorSportingRuntime();
+    runtime.resetSportingDatabase();
+    transport = runtime.connect(timedIngestion());
+    transport.factory().setReadTimeout(WAIT);
+    competition = new FfvbCompetitionFixture(transport, http, activity, meters);
+    when(timer.getClock()).thenReturn(clock);
 
-      if (scenario == Scenario.DELAYED_POINTS) {
-        verifyDelayedPoints(runtime, routineUrl, tick, reads, json);
-        return;
-      }
-      if (scenario == Scenario.DISCOVERY_REUSE) {
-        verifyDiscoveryReuse(runtime, routineUrl, sharedUrl, tick, reads, json);
-        return;
-      }
-      if (holdsRoutine()) {
-        verifyOverrun(runtime, tick, reads, json);
-        return;
-      }
-      mark("due tick");
-      tick.run();
-      if (nextTick) {
-        assertThat(routineHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
-        assertThat(
-                runtime.sql.queryForList(
-                    """
-                    SELECT target.scope_id FROM collection_control AS control
-                    JOIN collection_target AS target ON target.cycle_id=control.current_cycle_id
-                    WHERE control.id=? AND target.kind='CALENDAR'
-                    """,
-                    UUID.class,
-                    CONTROL))
-            .containsExactly(ROUTINE_POOL);
-        runtime.sql.update(
-            "UPDATE sporting_pool SET catalog_eligible=TRUE WHERE id IN (?,?,?)",
-            FIRST_GROUP,
-            SECOND_GROUP,
-            SHARES_HELD);
-        mark("next tick");
-        tick.run();
-        await()
-            .pollInterval(Duration.ofMillis(100))
-            .atMost(WAIT)
-            .until(
-                () -> {
-                  sample(reads, json, FIRST_GROUP);
-                  sample(reads, json, SECOND_GROUP);
-                  return events.containsKey("routine released") || bothGroupsHavePoints();
-                });
-        assertThat(bothGroupsHavePoints())
-            .as(
-                "The next callback collected both newly eligible groups while A was held, requests %s",
-                requests)
-            .isTrue();
-        assertThat(
-                runtime.sql.queryForList(
-                    """
-                    SELECT target.scope_id FROM collection_control AS control
-                    JOIN collection_target AS target ON target.cycle_id=control.current_fast_cycle_id
-                    WHERE control.id=? AND target.kind='CALENDAR'
-                    """,
-                    UUID.class,
-                    CONTROL))
-            .containsExactlyInAnyOrder(FIRST_GROUP, SECOND_GROUP);
-      }
-      await()
-          .pollInSameThread()
-          .pollInterval(Duration.ofMillis(100))
-          .atMost(WAIT)
-          .until(
-              () -> {
-                sample(reads, json, ROUTINE_POOL);
-                sample(reads, json, FIRST_GROUP);
-                sample(reads, json, SECOND_GROUP);
-                return (nextTick
-                        ? primaryCompleted(runtime)
-                        : events.containsKey("passage completed"))
-                    && LABELS.values().stream()
-                        .allMatch(label -> events.containsKey(label + " public sets"));
-              });
+    JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(publicHttp);
+    factory.setReadTimeout(Duration.ofSeconds(3));
+    reads = RestClient.builder().baseUrl(runtime.baseUrl()).requestFactory(factory).build();
+  }
 
-      assertThat(requests)
-          .containsExactlyInAnyOrder(
-              "GET /catalogue",
-              "GET /routine/" + CALENDAR,
-              "POST /routine/" + EXPORT,
-              "GET /shared/" + CALENDAR,
-              "POST /shared/" + EXPORT);
-      assertThat(
-              meters
-                  .find("collection.provider.exchange")
-                  .tag("provider", "ffvb")
-                  .counters()
-                  .stream()
-                  .mapToDouble(Counter::count)
-                  .sum())
-          .isEqualTo(requests.size());
-      assertThat(events.get("group-a supplier observed")).isNotNull();
-      assertThat(events.get("group-a supplier observed"))
-          .isEqualTo(events.get("group-b supplier observed"));
-      assertThat(
-              runtime.sql.queryForObject(
-                  """
+  @AfterEach
+  void drainWorkersBeforeClosingPeers() {
+    routineHeld.countDown();
+    releaseRoutine.countDown();
+    releaseSharedExport.countDown();
+    passages.close();
+    if (peer != null) {
+      peer.stop(0);
+    }
+    peerThreads.close();
+  }
+
+  @ParameterizedTest(name = "Held calendar in fast window - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Two groups publish their totals and points before an independent page returns")
+  void publishesIndependentResultsWhileAnotherPublicationIsHeld(boolean heldIsFast)
+      throws Exception {
+    // Given
+    routineDelay = ROUTINE_DELAY;
+    seedCurrentSeasonPublications();
+    competition.lifecycle.start();
+    if (heldIsFast) {
+      competition.seedKickoff(
+          ROUTINE_POOL,
+          new SportingObservation.Match(
+              "UPCOMING",
+              new SportingObservation.Team("Home", null, "0019991", null),
+              new SportingObservation.Team("Away", null, "0019992", null),
+              kickoffFacts(kickoff),
+              null));
+      events.clear();
+    }
+    Runnable tick = competition.competitionTick(timer, workers, http, clock, clock);
+    assertNoCompletedMatches(ROUTINE_POOL);
+
+    // When
+    mark("due tick");
+    tick.run();
+
+    // Then
+    awaitPublicResults();
+    assertThat(events.get("passage completed")).isAfter(events.get("routine released"));
+    assertSharedPublication(heldIsFast);
+  }
+
+  @Test
+  @DisplayName("The next tick admits newly eligible groups but excludes the held publication")
+  void admitsNewlyEligibleGroupsInTheNextPeriodicTick() throws Exception {
+    // Given
+    routineDelay = Duration.ofSeconds(5);
+    seedCurrentSeasonPublications();
+    seedLateScopes();
+    competition.lifecycle.start();
+    Runnable tick = competition.competitionTick(timer, workers, http, clock, clock);
+    assertThat(list(ROUTINE_POOL)).isEmpty();
+    mark("due tick");
+    tick.run();
+    assertThat(routineHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    assertThat(
+            runtime.sql.queryForList(
+                """
+                SELECT target.scope_id FROM collection_control AS control
+                JOIN collection_target AS target ON target.cycle_id=control.current_cycle_id
+                WHERE control.id=? AND target.kind='CALENDAR'
+                """,
+                UUID.class,
+                CONTROL))
+        .containsExactly(ROUTINE_POOL);
+
+    // When
+    runtime.sql.update(
+        "UPDATE sporting_pool SET catalog_eligible=TRUE WHERE id IN (?,?,?)",
+        FIRST_GROUP,
+        SECOND_GROUP,
+        SHARES_HELD);
+    mark("next tick");
+    tick.run();
+
+    // Then
+    await()
+        .pollInterval(Duration.ofMillis(100))
+        .atMost(WAIT)
+        .until(
+            () -> {
+              sampleFinalResult(FIRST_GROUP);
+              sampleFinalResult(SECOND_GROUP);
+              return events.containsKey("routine released") || bothGroupsHavePoints();
+            });
+    assertThat(bothGroupsHavePoints())
+        .as(
+            "The next callback collected both newly eligible groups while A was held, requests %s",
+            requests)
+        .isTrue();
+    assertThat(
+            runtime.sql.queryForList(
+                """
+                SELECT target.scope_id FROM collection_control AS control
+                JOIN collection_target AS target ON target.cycle_id=control.current_fast_cycle_id
+                WHERE control.id=? AND target.kind='CALENDAR'
+                """,
+                UUID.class,
+                CONTROL))
+        .containsExactlyInAnyOrder(FIRST_GROUP, SECOND_GROUP);
+
+    awaitPublicResults();
+    assertThat(primaryCompleted()).isTrue();
+    assertSharedPublication(false);
+  }
+
+  private void assertNoCompletedMatches(UUID ordinaryPool) {
+    for (UUID pool : List.of(ordinaryPool, FIRST_GROUP, SECOND_GROUP)) {
+      assertThat(list(pool)).isEmpty();
+    }
+  }
+
+  /** Each asynchronous tick in these single-control cases must submit one live worker. */
+  private void awaitPassage() throws Exception {
+    callbacks.remove().get(WAIT.toSeconds(), TimeUnit.SECONDS);
+  }
+
+  private void awaitPublicResults() throws Exception {
+    await()
+        .pollInSameThread()
+        .pollInterval(Duration.ofMillis(100))
+        .atMost(WAIT)
+        .until(
+            () -> {
+              for (UUID pool : List.of(ROUTINE_POOL, FIRST_GROUP, SECOND_GROUP)) {
+                if (!events.containsKey(LABELS.get(pool) + " public sets")) {
+                  sampleFinalResult(pool);
+                }
+              }
+              return bothGroupsHavePoints() && events.containsKey("routine public sets");
+            });
+    while (!callbacks.isEmpty()) {
+      awaitPassage();
+    }
+  }
+
+  private void assertSharedPublication(boolean heldIsFast) {
+    assertThat(requests)
+        .containsExactlyInAnyOrder(
+            "GET /catalogue", ROUTINE_PAGE, ROUTINE_EXPORT, SHARED_PAGE, SHARED_EXPORT);
+    assertThat(competition.physicalExchanges()).isEqualTo(requests.size());
+    assertThat(events.get("group-a supplier observed"))
+        .isNotNull()
+        .isEqualTo(events.get("group-b supplier observed"));
+    assertThat(
+            runtime.sql.queryForObject(
+                """
                   SELECT target.fast_window_ends_at IS NOT NULL
                   FROM collection_target AS target
                   JOIN collection_control AS control ON target.cycle_id = control.current_cycle_id
                   WHERE control.id=? AND target.kind='CALENDAR' AND target.scope_id=?
                   """,
-                  Boolean.class,
-                  CONTROL,
-                  ROUTINE_POOL))
-          .isEqualTo(heldIsFast);
-      assertThat(
-              runtime.sql.queryForList(
-                  """
+                Boolean.class,
+                CONTROL,
+                ROUTINE_POOL))
+        .isEqualTo(heldIsFast);
+    assertThat(
+            runtime.sql.queryForList(
+                """
                   SELECT read_ordinal FROM collection_result
                   WHERE scope_id IN (?, ?) AND stage='CALENDAR' AND phase='ACQUISITION'
                   GROUP BY cycle_order, read_ordinal HAVING count(*)=2
                   """,
-                  Long.class,
-                  FIRST_GROUP,
-                  SECOND_GROUP))
-          .hasSize(1);
-      assertThat(events.get("admission acknowledged"))
-          .isBeforeOrEqualTo(events.get("routine held"));
-      for (String label : LABELS.values()) {
-        assertThat(events.get(label + " supplier observed"))
-            .isBeforeOrEqualTo(events.get(label + " sporting sent"));
-        assertThat(events.get(label + " sporting acknowledged"))
-            .isAfterOrEqualTo(events.get(label + " sporting sent"));
-      }
+                Long.class,
+                FIRST_GROUP,
+                SECOND_GROUP))
+        .hasSize(1);
+    assertThat(events.get("admission acknowledged")).isBeforeOrEqualTo(events.get("routine held"));
+    for (String label : LABELS.values()) {
+      assertThat(events.get(label + " supplier observed"))
+          .isBeforeOrEqualTo(events.get(label + " sporting sent"));
+      assertThat(events.get(label + " sporting acknowledged"))
+          .isAfterOrEqualTo(events.get(label + " sporting sent"));
+    }
 
-      Instant start = events.get("due tick");
-      events.entrySet().stream()
-          .sorted(Map.Entry.comparingByValue())
-          .forEach(
-              event ->
-                  log.info(
-                      "FFVB qualification +{} ms {}",
-                      Duration.between(start, event.getValue()).toMillis(),
-                      event.getKey()));
-      Instant release = events.get("routine released");
-      for (String label : List.of("group-a", "group-b")) {
-        log.info(
-            "FFVB qualification {} before release: total={}, sets={}",
-            label,
-            events.get(label + " public result").isBefore(release),
-            events.get(label + " public sets").isBefore(release));
-      }
+    Instant start = events.get("due tick");
+    events.entrySet().stream()
+        .sorted(Map.Entry.comparingByValue())
+        .forEach(
+            event ->
+                log.info(
+                    "FFVB qualification +{} ms {}",
+                    Duration.between(start, event.getValue()).toMillis(),
+                    event.getKey()));
+    Instant release = events.get("routine released");
+    log.info("FFVB qualification held fast={}, physical exchanges={}", heldIsFast, requests.size());
+    for (String label : List.of("group-a", "group-b")) {
       log.info(
-          "FFVB qualification held fast={}, physical exchanges={}", heldIsFast, requests.size());
-      if (!nextTick) {
-        assertThat(events.get("passage completed")).isAfter(release);
-      }
-      for (String label : List.of("group-a", "group-b")) {
-        assertThat(events.get(label + " public result"))
-            .as("%s public result while the independent response is held", label)
-            .isAfterOrEqualTo(events.get("routine held"))
-            .isBefore(release);
-        assertThat(events.get(label + " public sets"))
-            .as("%s public points while the independent response is held", label)
-            .isAfterOrEqualTo(events.get("routine held"))
-            .isBefore(release);
-      }
-    } finally {
-      meters.close();
+          "FFVB qualification {} before release: total={}, sets={}",
+          label,
+          events.get(label + " public result").isBefore(release),
+          events.get(label + " public sets").isBefore(release));
+      assertThat(events.get(label + " public result"))
+          .as("%s public result while the independent response is held", label)
+          .isAfterOrEqualTo(events.get("routine held"))
+          .isBefore(release);
+      assertThat(events.get(label + " public sets"))
+          .as("%s public points while the independent response is held", label)
+          .isAfterOrEqualTo(events.get("routine held"))
+          .isBefore(release);
     }
   }
 
   /** Compresses two hourly returns of one slot while the packaged backend keeps its wall clock. */
-  private void verifySamePhase(
-      CollectorSportingRuntime runtime,
-      URI origin,
-      BiFunction<Executor, Clock, Runnable> competition) {
-    var secondControl = UUID.fromString("00000000-0000-4000-8000-000000000209");
-    var secondSeason = UUID.randomUUID();
-    var secondSource = UUID.randomUUID();
-    var secondPack = UUID.randomUUID();
-    var secondPool = UUID.randomUUID();
+  @Test
+  @DisplayName("One worker serves both seasons on successive returns of their shared slot")
+  void servesBothSeasonsAtTheSameFfvbPhaseWithOneWorker() {
+    // Given
+    seedRoutinePool(routineUrl);
+    UUID secondControl = UUID.fromString("00000000-0000-4000-8000-000000000209");
+    UUID secondSeason = UUID.fromString("00000000-0000-4000-8000-000000000210");
+    UUID secondSource = UUID.fromString("00000000-0000-4000-8000-000000000211");
+    UUID secondPack = UUID.fromString("00000000-0000-4000-8000-000000000212");
+    UUID secondPool = UUID.fromString("00000000-0000-4000-8000-000000000213");
     UUID firstSeason =
         runtime.sql.queryForObject(
             "SELECT season_id FROM collection_control WHERE id=?", UUID.class, CONTROL);
@@ -499,34 +438,40 @@ class FfvbPublicationLatencyIntegrationTest {
           Timestamp.from(now));
     }
 
-    var clock = mock(Clock.class);
-    when(clock.instant()).thenReturn(now, now.plus(Duration.ofHours(1)));
-    var gate = new AtomicReference<CompletableFuture<Void>>();
-    var worker = new ThreadPoolTaskExecutor();
+    // Register after waiting for the real slot so the test starts with both controls in place.
+    competition.lifecycle.start();
+    Clock slotClock = mock(Clock.class);
+    when(slotClock.instant()).thenReturn(now, now.plus(Duration.ofHours(1)));
+    AtomicReference<CompletableFuture<Void>> gate = new AtomicReference<CompletableFuture<Void>>();
+    ThreadPoolTaskExecutor worker = new ThreadPoolTaskExecutor();
     worker.setCorePoolSize(1);
     worker.setMaxPoolSize(1);
     worker.setQueueCapacity(0);
     worker.setTaskDecorator(
         task -> {
-          var submitted = gate.get();
+          CompletableFuture<Void> submitted = gate.get();
           return () -> {
             submitted.orTimeout(WAIT.toSeconds(), TimeUnit.SECONDS).join();
             task.run();
           };
         });
     worker.initialize();
-    var logger = (Logger) LoggerFactory.getLogger(AcquisitionScheduler.class);
-    var events = new ListAppender<ILoggingEvent>();
-    events.start();
-    logger.addAppender(events);
+    Logger logger = (Logger) LoggerFactory.getLogger(AcquisitionScheduler.class);
+    ListAppender<ILoggingEvent> saturation = new ListAppender<ILoggingEvent>();
+    saturation.start();
+    logger.addAppender(saturation);
     try {
-      Runnable tick = competition.apply(worker, clock);
+      when(timer.getClock()).thenReturn(slotClock);
+      Runnable tick = competition.competitionTick(timer, worker, http, clock, clock);
       for (int round = 0; round < controls.size(); round++) {
         int deferred = 1 - round;
         gate.set(new CompletableFuture<>());
         try {
+          // When
           tick.run();
-          assertThat(events.list)
+
+          // Then
+          assertThat(saturation.list)
               .singleElement()
               .satisfies(
                   event ->
@@ -570,11 +515,11 @@ class FfvbPublicationLatencyIntegrationTest {
               ROUTINE_POOL);
         }
         requests.clear();
-        events.list.clear();
+        saturation.list.clear();
       }
     } finally {
-      logger.detachAppender(events);
-      events.stop();
+      logger.detachAppender(saturation);
+      saturation.stop();
       worker.shutdown();
     }
   }
@@ -583,8 +528,7 @@ class FfvbPublicationLatencyIntegrationTest {
     String path = exchange.getRequestURI().getPath();
     int year = path.startsWith("/first/") ? 2018 : 2017;
     String file = path.endsWith(CALENDAR) ? "calendar.html" : "calendar.csv";
-    return new ClassPathResource("acquisition/ffvb/" + file)
-        .getContentAsString(StandardCharsets.UTF_8)
+    return FfvbCompetitionFixture.fixture(file)
         .replace("2026", String.valueOf(year))
         .replace("2027", String.valueOf(year + 1))
         .replace("/26", "/" + (year % 100));
@@ -594,7 +538,7 @@ class FfvbPublicationLatencyIntegrationTest {
     return events.containsKey("group-a public sets") && events.containsKey("group-b public sets");
   }
 
-  private boolean primaryCompleted(CollectorSportingRuntime runtime) {
+  private boolean primaryCompleted() {
     return Boolean.TRUE.equals(
         runtime.sql.queryForObject(
             """
@@ -607,295 +551,288 @@ class FfvbPublicationLatencyIntegrationTest {
             CONTROL));
   }
 
-  private static ZonedDateTime reliableKickoff() {
-    ZoneId zone = ZoneId.of("Europe/Paris");
-    ZonedDateTime start =
-        ZonedDateTime.now(zone).minusHours(2).truncatedTo(ChronoUnit.HOURS).plusMinutes(15);
-    return zone.getRules().getValidOffsets(start.toLocalDateTime()).size() == 1
-        ? start
-        : start.toLocalDateTime().plusHours(1).atZone(zone);
-  }
+  @Nested
+  @DisplayName("Set points published three minutes after the totals")
+  class DelayedPoints {
+    private final Clock observations = mock(Clock.class);
 
-  private void seedReliableStart(CollectorLifecycle lifecycle, SportingBackend sporting) {
-    var cycle =
-        lifecycle.admit(CONTROL, null, lifecycle.work().controls().getFirst().revision(), null);
-    var match =
-        new SportingObservation.Match(
-            "UPCOMING",
-            new SportingObservation.Team("Home", null, "0019991", null),
-            new SportingObservation.Team("Away", null, "0019992", null),
-            SportingObservation.Facts.builder()
-                .localDate(JsonNullable.of(kickoff.toLocalDate()))
-                .localTime(JsonNullable.of(kickoff.format(DateTimeFormatter.ofPattern("HH:mm"))))
-                .timeZone("Europe/Paris")
-                .build(),
-            null);
-    assertThat(
-            sporting
-                .calendar(
-                    ROUTINE_POOL,
-                    new SportingObservation.Context(
-                        cycle.getCycle().id(), cycle.nextReadOrdinal(), Instant.now(), null),
-                    new SportingObservation.Calendar(true, List.of(match), List.of(), List.of()))
-                .acceptedCount())
-        .isEqualTo(1);
-    lifecycle.complete(cycle, Instant.now());
-  }
-
-  private void verifyDelayedPoints(
-      CollectorSportingRuntime runtime,
-      String routineUrl,
-      Runnable tick,
-      RestClient reads,
-      JsonMapper json)
-      throws Exception {
-    prepareDelayedPoints(runtime, routineUrl, tick, reads, json);
-    requests.clear();
-    tick.run();
-
-    assertThat(sportingRequests())
-        .containsExactly(
-            "GET /routine/" + CALENDAR,
-            "POST /routine/" + EXPORT,
-            "GET /shared/" + CALENDAR,
-            "POST /shared/" + EXPORT);
-    for (UUID pool : LABELS.keySet()) {
-      sample(reads, json, pool);
-      String label = LABELS.get(pool);
-      assertThat(events).containsKeys(label + " public result", label + " public sets");
+    @BeforeEach
+    void controlObservationTimes() {
+      when(observations.instant()).thenAnswer(call -> providerNow.get());
     }
 
-    requests.clear();
-    tick.run();
-    assertThat(requests).doesNotContain("GET /shared/" + CALENDAR, "POST /shared/" + EXPORT);
-  }
+    @Test
+    @DisplayName("An ordinary read precedes the single shared follow-up for missing points")
+    void revisitsSharedPublicationForDelayedSetPoints() {
+      // Given
+      Instant totalPublishedAt = publishTotals(Duration.ofMinutes(7));
+      seedRoutinePool(null);
+      seedGroups(offCadence(sharedUrl));
+      routineDelay = ROUTINE_DELAY;
+      competition.lifecycle.start();
+      Runnable tick = competition.competitionTick(timer, Runnable::run, http, clock, observations);
+      assertNoCompletedMatches(ROUTINE_POOL);
+      tick.run();
+      assertInitialTotals();
+      assertThat(advanceToNextOpportunity(totalPublishedAt))
+          .isBetween(Duration.ofMinutes(5), Duration.ofMinutes(14));
+      runtime.sql.update(
+          "UPDATE sporting_pool SET calendar_url = ? WHERE id = ?", routineUrl, ROUTINE_POOL);
+      requests.clear();
 
-  private void prepareDelayedPoints(
-      CollectorSportingRuntime runtime,
-      String routineUrl,
-      Runnable tick,
-      RestClient reads,
-      JsonMapper json)
-      throws Exception {
-    Instant totalPublishedAt = publishTotals(Duration.ofMinutes(7));
-    runtime.sql.update("UPDATE sporting_pool SET calendar_url = NULL WHERE id = ?", ROUTINE_POOL);
-    tick.run();
-    awaitCallback();
-    assertThat(events).containsKey("passage completed");
-    assertPublicTotalsWithoutPoints(reads, json);
-    assertEarlierPointsInFirstGroupOnly(runtime);
-    assertThat(requests)
-        .containsExactly("GET /catalogue", "GET /shared/" + CALENDAR, "POST /shared/" + EXPORT);
+      // When
+      tick.run();
 
-    providerNow.set(pointsPublishedAt);
-    assertPublicTotalsWithoutPoints(reads, json);
-    providerNow.set(Instant.now());
-    assertThat(Duration.between(totalPublishedAt, providerNow.get()))
-        .isBetween(Duration.ofMinutes(5), Duration.ofMinutes(14));
-    runtime.sql.update(
-        "UPDATE sporting_pool SET calendar_url = ? WHERE id = ?", routineUrl, ROUTINE_POOL);
-  }
+      // Then
+      assertThat(sportingRequests())
+          .containsExactly(ROUTINE_PAGE, ROUTINE_EXPORT, SHARED_PAGE, SHARED_EXPORT);
+      for (UUID pool : LABELS.keySet()) {
+        sampleFinalResult(pool);
+        String label = LABELS.get(pool);
+        assertThat(events).containsKeys(label + " public result", label + " public sets");
+      }
 
-  private void verifyDiscoveryReuse(
-      CollectorSportingRuntime runtime,
-      String routineUrl,
-      String sharedUrl,
-      Runnable tick,
-      RestClient reads,
-      JsonMapper json)
-      throws Exception {
-    prepareDelayedPoints(runtime, routineUrl, tick, reads, json);
-    assertThat(list(reads, json, ROUTINE_POOL)).isEmpty();
-    catalogueRoundLink =
-        URI.create(
-            "https://www.ffvbbeach.org/ffvbapp/resu/"
-                + CALENDAR
-                + "?"
-                + URI.create(sharedUrl).getRawQuery());
-    runtime.sql.update(
-        "DELETE FROM collection_result WHERE scope_id = ? AND stage = 'DISCOVERY'", SOURCE);
-    String sharedRead = "GET /shared/" + CALENDAR;
-    String sharedExport = "POST /shared/" + EXPORT;
-    String routineRead = "GET /routine/" + CALENDAR;
-    String routineExport = "POST /routine/" + EXPORT;
-    requests.clear();
-    tick.run();
-    try {
-      assertThat(sharedExportHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+      requests.clear();
+      tick.run();
+      assertThat(requests).doesNotContain(SHARED_PAGE, SHARED_EXPORT);
+    }
+
+    @Test
+    @DisplayName(
+        "Discovery reuses the group page and defers its export until the ordinary score is public")
+    void publishesOrdinaryScoreBeforeSupplementalExportReusedFromDiscovery() throws Exception {
+      // Given
+      Instant totalPublishedAt = publishTotals(Duration.ofMinutes(7));
+      String roundUrl =
+          offCadence(
+              origin
+                  + "/shared/"
+                  + CALENDAR
+                  + "?saison=2026/2027&codent=ABCCS&division=TEST&tour=02&calend=COMPLET");
+      seedRoutinePool(null);
+      seedGroups(roundUrl);
+      routineDelay = ROUTINE_DELAY;
+      competition.lifecycle.start();
+      Runnable tick =
+          competition.competitionTick(
+              timer, workers, roundDiscoveryPages(http, origin), clock, observations);
+      assertNoCompletedMatches(ROUTINE_POOL);
+      tick.run();
+      awaitPassage();
+      assertInitialTotals();
+      assertThat(advanceToNextOpportunity(totalPublishedAt))
+          .isBetween(Duration.ofMinutes(5), Duration.ofMinutes(14));
+      runtime.sql.update(
+          "UPDATE sporting_pool SET calendar_url = ? WHERE id = ?", routineUrl, ROUTINE_POOL);
+      assertThat(list(ROUTINE_POOL)).isEmpty();
+      catalogueRoundLink =
+          URI.create(
+              "https://www.ffvbbeach.org/ffvbapp/resu/"
+                  + CALENDAR
+                  + "?"
+                  + URI.create(roundUrl).getRawQuery());
+      runtime.sql.update(
+          "DELETE FROM collection_result WHERE scope_id = ? AND stage = 'DISCOVERY'", SOURCE);
+      requests.clear();
+
+      // When
+      tick.run();
+
+      // Then
+      try {
+        assertThat(sharedExportHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(
+                runtime.sql.queryForList(
+                    """
+                    SELECT target.points_follow_up FROM collection_target AS target
+                    JOIN collection_cycle AS cycle ON cycle.id = target.cycle_id
+                    WHERE cycle.completed_at IS NULL AND target.scope_id IN (?, ?)
+                      AND target.kind = 'CALENDAR'
+                    """,
+                    Boolean.class,
+                    FIRST_GROUP,
+                    SECOND_GROUP))
+            .containsExactly(true, true);
+        sampleFinalResult(ROUTINE_POOL);
+        assertThat(events).containsKey("routine public result");
+        assertThat(events.get("routine supplier observed")).isAfter(pointsPublishedAt);
+        assertPublicTotalsWithoutPoints();
+        assertThat(requests)
+            .containsExactly(
+                "GET /catalogue", SHARED_PAGE, ROUTINE_PAGE, ROUTINE_EXPORT, SHARED_EXPORT);
+      } finally {
+        releaseSharedExport.countDown();
+      }
+      awaitPassage();
+      assertPublicPoints();
+      assertThat(requests)
+          .containsExactly(
+              "GET /catalogue", SHARED_PAGE, ROUTINE_PAGE, ROUTINE_EXPORT, SHARED_EXPORT);
+      requests.clear();
+      tick.run();
+      awaitPassage();
+      // A later regular discovery may reread the HTML without another sporting export.
+      assertThat(requests).doesNotContain(SHARED_EXPORT);
+    }
+
+    /**
+     * The published round link needs its native origin for parsing. All reads stay on the loopback
+     * peer.
+     */
+    private static ProviderPages roundDiscoveryPages(ProviderHttpClient http, URI origin) {
+      ProviderPages pages = mock(ProviderPages.class);
+      when(pages.page(any(URI.class)))
+          .thenAnswer(
+              call -> {
+                URI published = call.getArgument(0);
+                URI local =
+                    "www.ffvbbeach.org".equals(published.getHost())
+                        ? origin.resolve("/shared/" + CALENDAR + "?" + published.getRawQuery())
+                        : published;
+                return http.page(local);
+              });
+      return pages;
+    }
+
+    private void assertInitialTotals() {
+      assertThat(events).containsKey("passage completed");
+      assertPublicTotalsWithoutPoints();
+      assertEarlierPointsInFirstGroupOnly();
+      assertThat(requests).containsExactly("GET /catalogue", SHARED_PAGE, SHARED_EXPORT);
+    }
+
+    private Duration advanceToNextOpportunity(Instant totalPublishedAt) {
+      providerNow.set(pointsPublishedAt);
+      assertPublicTotalsWithoutPoints();
+      providerNow.set(clock.instant());
+      return Duration.between(totalPublishedAt, providerNow.get());
+    }
+
+    @ParameterizedTest(name = "Total observed {0} minutes ago - waits for release - {1}")
+    @CsvSource({"7, false", "17, true"})
+    @DisplayName(
+        "A shared points read uses the normal window or the single opportunity after release")
+    void revisitsSharedPublicationDuringOrAfterAnIndependentRead(
+        int minutesAgo, boolean afterRelease) throws Exception {
+      // Given
+      Instant totalPublishedAt = publishTotals(Duration.ofMinutes(minutesAgo));
+      seedRoutinePool(routineUrl);
+      seedGroups(offCadence(sharedUrl));
+      // Let the two groups finish their shared export before the independent routine page can
+      // reply.
+      runtime.sql.update(
+          "UPDATE sporting_pool SET id = ? WHERE id = ?", LAST_ROUTINE_POOL, ROUTINE_POOL);
+      competition.lifecycle.start();
+      Runnable tick = competition.competitionTick(timer, workers, http, clock, observations);
+      assertNoCompletedMatches(LAST_ROUTINE_POOL);
+      List<String> initialRequests = List.of(SHARED_PAGE, SHARED_EXPORT, ROUTINE_PAGE);
+      Future<?> primary;
+      try {
+        tick.run();
+        primary = callbacks.remove();
+        assertThat(routineHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        await()
+            .atMost(WAIT)
+            .untilAsserted(
+                () -> {
+                  assertPublicTotalsWithoutPoints();
+                  assertThat(
+                          runtime.sql.queryForObject(
+                              """
+                              SELECT count(*) FROM collection_result WHERE scope_id IN (?, ?)
+                                AND stage = 'CALENDAR' AND phase = 'INTEGRATION'
+                              """,
+                              Integer.class,
+                              FIRST_GROUP,
+                              SECOND_GROUP))
+                      .isEqualTo(2);
+                });
+        assertEarlierPointsInFirstGroupOnly();
+        assertThat(sportingRequests()).containsExactlyInAnyOrderElementsOf(initialRequests);
+
+        // Move only the running cycle's start to the compressed supplier timeline.
+        assertThat(
+                runtime.sql.update(
+                    "UPDATE collection_cycle SET started_at = ? WHERE completed_at IS NULL",
+                    Timestamp.from(totalPublishedAt.minusSeconds(1))))
+            .isOne();
+        Duration age = advanceToNextOpportunity(totalPublishedAt);
+
+        // When
+        tick.run();
+        awaitPassage();
+
+        // Then
+        if (afterRelease) {
+          assertThat(age).isBetween(Duration.ofMinutes(15), Duration.ofMinutes(29));
+          assertPublicTotalsWithoutPoints();
+          assertThat(sportingRequests()).containsExactlyInAnyOrderElementsOf(initialRequests);
+        } else {
+          assertThat(age).isBetween(Duration.ofMinutes(5), Duration.ofMinutes(14));
+          assertPublicPoints();
+          assertThat(sportingRequests()).hasSize(5).endsWith(SHARED_PAGE, SHARED_EXPORT);
+        }
+        assertThat(events).doesNotContainKey("routine released");
+      } finally {
+        releaseRoutine.countDown();
+      }
+
+      primary.get(WAIT.toSeconds(), TimeUnit.SECONDS);
+      assertThat(list(LAST_ROUTINE_POOL).at("/0/result/homeSets").asInt()).isEqualTo(3);
+      if (afterRelease) {
+        assertThat(sportingRequests()).hasSize(4).endsWith(ROUTINE_EXPORT);
+        tick.run();
+        awaitPassage();
+        assertPublicPoints();
+        assertThat(sportingRequests())
+            .hasSize(6)
+            .endsWith(ROUTINE_EXPORT, SHARED_PAGE, SHARED_EXPORT);
+      } else {
+        assertThat(sportingRequests())
+            .hasSize(6)
+            .endsWith(SHARED_PAGE, SHARED_EXPORT, ROUTINE_EXPORT);
+      }
+
+      tick.run();
+      awaitPassage();
+      assertThat(sportingRequests()).hasSize(6);
+    }
+
+    private List<String> sportingRequests() {
+      return requests.stream().filter(request -> !request.equals("GET /catalogue")).toList();
+    }
+
+    private void assertPublicPoints() {
+      for (UUID group : List.of(FIRST_GROUP, SECOND_GROUP)) {
+        sampleFinalResult(group);
+        assertThat(events).containsKey(LABELS.get(group) + " public sets");
+      }
+    }
+
+    private Instant publishTotals(Duration beforeTick) {
+      // Keep the packaged backend's clock and only advance the controlled supplier profile.
+      Instant totalPublishedAt = clock.instant().minus(beforeTick);
+      pointsPublishedAt = totalPublishedAt.plus(Duration.ofMinutes(3));
+      providerNow.set(totalPublishedAt);
+      return totalPublishedAt;
+    }
+
+    private void assertPublicTotalsWithoutPoints() {
+      for (UUID group : List.of(FIRST_GROUP, SECOND_GROUP)) {
+        assertThat(sampleFinalResult(group)).as("Public total for %s", LABELS.get(group)).isTrue();
+        assertThat(events).doesNotContainKey(LABELS.get(group) + " public sets");
+      }
+    }
+
+    private void assertEarlierPointsInFirstGroupOnly() {
       assertThat(
               runtime.sql.queryForList(
-                  """
-                  SELECT target.points_follow_up FROM collection_target AS target
-                  JOIN collection_cycle AS cycle ON cycle.id = target.cycle_id
-                  WHERE cycle.completed_at IS NULL AND target.scope_id IN (?, ?)
-                    AND target.kind = 'CALENDAR'
-                  """,
-                  Boolean.class,
+                  "SELECT reference FROM sporting_match WHERE pool_id IN (?, ?) AND sets_available",
+                  String.class,
                   FIRST_GROUP,
                   SECOND_GROUP))
-          .containsExactly(true, true);
-      sample(reads, json, ROUTINE_POOL);
-      assertThat(events).containsKey("routine public result");
-      assertThat(events.get("routine supplier observed")).isAfter(pointsPublishedAt);
-      assertPublicTotalsWithoutPoints(reads, json);
-      assertThat(requests)
-          .containsExactly("GET /catalogue", sharedRead, routineRead, routineExport, sharedExport);
-    } finally {
-      releaseSharedExport.countDown();
+          .containsExactly("ONE002");
     }
-    awaitCallback();
-    assertPublicPoints(reads, json);
-    assertThat(requests)
-        .containsExactly("GET /catalogue", sharedRead, routineRead, routineExport, sharedExport);
-    requests.clear();
-    tick.run();
-    awaitCallback();
-    // A later regular discovery may reread the HTML without another sporting export.
-    assertThat(requests).doesNotContain(sharedExport);
-  }
-
-  private static ProviderPages roundDiscoveryPages(ProviderHttpClient http, URI origin) {
-    ProviderPages pages = mock(ProviderPages.class);
-    when(pages.page(any(URI.class)))
-        .thenAnswer(
-            call -> {
-              URI published = call.getArgument(0);
-              URI local =
-                  "www.ffvbbeach.org".equals(published.getHost())
-                      ? origin.resolve("/shared/" + CALENDAR + "?" + published.getRawQuery())
-                      : published;
-              return http.page(local);
-            });
-    return pages;
-  }
-
-  private void verifyOverrun(
-      CollectorSportingRuntime runtime, Runnable tick, RestClient reads, JsonMapper json)
-      throws Exception {
-    boolean grace = scenario == Scenario.OVERRUN_GRACE;
-    // Let the two groups finish their shared export before the independent routine page can reply.
-    runtime.sql.update(
-        "UPDATE sporting_pool SET id = ? WHERE id = ?", LAST_ROUTINE_POOL, ROUTINE_POOL);
-    Instant totalPublishedAt = publishTotals(Duration.ofMinutes(grace ? 17 : 7));
-    String sharedRead = "GET /shared/" + CALENDAR;
-    String sharedExport = "POST /shared/" + EXPORT;
-    String routineRead = "GET /routine/" + CALENDAR;
-    String routineExport = "POST /routine/" + EXPORT;
-    List<String> initialRequests = List.of(sharedRead, sharedExport, routineRead);
-    Future<?> primary;
-    try {
-      tick.run();
-      primary = callbacks.remove();
-      assertThat(routineHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)).isTrue();
-      await()
-          .atMost(WAIT)
-          .untilAsserted(
-              () -> {
-                assertPublicTotalsWithoutPoints(reads, json);
-                assertThat(
-                        runtime.sql.queryForObject(
-                            """
-                            SELECT count(*) FROM collection_result WHERE scope_id IN (?, ?)
-                              AND stage = 'CALENDAR' AND phase = 'INTEGRATION'
-                            """,
-                            Integer.class,
-                            FIRST_GROUP,
-                            SECOND_GROUP))
-                    .isEqualTo(2);
-              });
-      assertEarlierPointsInFirstGroupOnly(runtime);
-      assertThat(sportingRequests()).containsExactlyInAnyOrderElementsOf(initialRequests);
-
-      // Move only the running cycle's start to the compressed supplier timeline.
-      assertThat(
-              runtime.sql.update(
-                  "UPDATE collection_cycle SET started_at = ? WHERE completed_at IS NULL",
-                  Timestamp.from(totalPublishedAt.minusSeconds(1))))
-          .isOne();
-      providerNow.set(pointsPublishedAt);
-      assertPublicTotalsWithoutPoints(reads, json);
-      providerNow.set(Instant.now());
-      Duration age = Duration.between(totalPublishedAt, providerNow.get());
-      tick.run();
-      awaitCallback();
-
-      if (grace) {
-        assertThat(age).isBetween(Duration.ofMinutes(15), Duration.ofMinutes(29));
-        assertPublicTotalsWithoutPoints(reads, json);
-        assertThat(sportingRequests()).containsExactlyInAnyOrderElementsOf(initialRequests);
-      } else {
-        assertThat(age).isBetween(Duration.ofMinutes(5), Duration.ofMinutes(14));
-        assertPublicPoints(reads, json);
-        assertThat(sportingRequests()).hasSize(5).endsWith(sharedRead, sharedExport);
-      }
-      assertThat(events).doesNotContainKey("routine released");
-    } finally {
-      releaseRoutine.countDown();
-    }
-
-    primary.get(WAIT.toSeconds(), TimeUnit.SECONDS);
-    assertThat(list(reads, json, LAST_ROUTINE_POOL).at("/0/result/homeSets").asInt()).isEqualTo(3);
-    if (grace) {
-      assertThat(sportingRequests()).hasSize(4).endsWith(routineExport);
-      tick.run();
-      awaitCallback();
-      assertPublicPoints(reads, json);
-      assertThat(sportingRequests()).hasSize(6).endsWith(routineExport, sharedRead, sharedExport);
-    } else {
-      assertThat(sportingRequests()).hasSize(6).endsWith(sharedRead, sharedExport, routineExport);
-    }
-
-    tick.run();
-    awaitCallback();
-    assertThat(sportingRequests()).hasSize(6);
-  }
-
-  private List<String> sportingRequests() {
-    return requests.stream().filter(request -> !request.equals("GET /catalogue")).toList();
-  }
-
-  private boolean holdsRoutine() {
-    return scenario == Scenario.OVERLAPPING_READ || scenario == Scenario.OVERRUN_GRACE;
-  }
-
-  private void awaitCallback() throws Exception {
-    Future<?> invocation = callbacks.poll();
-    if (invocation != null) {
-      invocation.get(WAIT.toSeconds(), TimeUnit.SECONDS);
-    }
-  }
-
-  private void assertPublicPoints(RestClient reads, JsonMapper json) {
-    for (UUID group : List.of(FIRST_GROUP, SECOND_GROUP)) {
-      sample(reads, json, group);
-      assertThat(events).containsKey(LABELS.get(group) + " public sets");
-    }
-  }
-
-  private Instant publishTotals(Duration beforeTick) {
-    // Keep the packaged backend's clock and only advance the controlled supplier profile.
-    Instant totalPublishedAt = Instant.now().minus(beforeTick);
-    pointsPublishedAt = totalPublishedAt.plus(Duration.ofMinutes(3));
-    providerNow.set(totalPublishedAt);
-    return totalPublishedAt;
-  }
-
-  private void assertPublicTotalsWithoutPoints(RestClient reads, JsonMapper json) {
-    for (UUID group : List.of(FIRST_GROUP, SECOND_GROUP)) {
-      sample(reads, json, group);
-      assertThat(events).containsKey(LABELS.get(group) + " public result");
-      assertThat(events).doesNotContainKey(LABELS.get(group) + " public sets");
-    }
-  }
-
-  private void assertEarlierPointsInFirstGroupOnly(CollectorSportingRuntime runtime) {
-    assertThat(
-            runtime.sql.queryForList(
-                "SELECT reference FROM sporting_match WHERE pool_id IN (?, ?) AND sets_available",
-                String.class,
-                FIRST_GROUP,
-                SECOND_GROUP))
-        .containsExactly("ONE002");
   }
 
   private static String offCadence(String url) {
@@ -904,67 +841,16 @@ class FfvbPublicationLatencyIntegrationTest {
     return phasedUrl(url, phase);
   }
 
+  /**
+   * Picks a loopback reference for a specific slot. Actual eligibility comes from backend
+   * admission.
+   */
   private static String phasedUrl(String url, int phase) {
     return IntStream.range(0, 100)
         .mapToObj(index -> url + "&controlled=" + index)
         .filter(candidate -> Math.floorMod(candidate.hashCode(), 6) == phase)
         .findFirst()
         .orElseThrow();
-  }
-
-  private static Runnable competitionTick(
-      Executor passages,
-      ProviderHttpClient http,
-      ProviderPages discoveryPages,
-      CollectionBackend backend,
-      SportingBackend sporting,
-      CollectorLifecycle lifecycle,
-      SimpleMeterRegistry meters,
-      FfvbPassageActivity activity,
-      Clock providerClock,
-      Clock timerClock) {
-    Clock clock = Clock.systemUTC();
-    var discovery =
-        new DiscoverSeasonSources(
-            discoveryPages,
-            http,
-            new FfvbDiscovery(),
-            new LnvDiscovery(),
-            backend,
-            lifecycle,
-            clock);
-    var reader =
-        new FfvbObservationReader(
-            http, new FfvbCalendarParser(), new FfvbStandingsParser(), providerClock);
-    var collect =
-        new CollectPassage(
-            backend,
-            sporting,
-            reader,
-            mock(LnvAcquisition.class),
-            mock(ClubSheets.class),
-            mock(ClubGeocoder.class),
-            discovery,
-            lifecycle,
-            clock,
-            new CollectionStageMapperImpl(),
-            meters,
-            Tracer.NOOP,
-            activity);
-    var scheduler = mock(TaskScheduler.class);
-    when(scheduler.getClock()).thenReturn(timerClock);
-    new AcquisitionScheduler(
-            scheduler, passages::execute, lifecycle, discovery, collect, mock(QualifySource.class))
-        .start();
-    var callback = ArgumentCaptor.forClass(Runnable.class);
-    verify(scheduler)
-        .schedule(
-            callback.capture(),
-            argThat(
-                (Trigger candidate) ->
-                    candidate instanceof CronTrigger cron
-                        && "0 */5 * * * *".equals(cron.getExpression())));
-    return callback.getValue();
   }
 
   private ClientHttpRequestInterceptor timedIngestion() {
@@ -974,7 +860,7 @@ class FfvbPublicationLatencyIntegrationTest {
       if (path.equals("/ingestion/collection-cycles")) {
         operation = "admission";
       } else {
-        for (var scope : LABELS.entrySet()) {
+        for (Map.Entry<UUID, String> scope : LABELS.entrySet()) {
           if (path.equals("/ingestion/pools/" + scope.getKey() + "/calendar-observations")) {
             operation = scope.getValue() + " sporting";
             break;
@@ -984,7 +870,7 @@ class FfvbPublicationLatencyIntegrationTest {
       if (operation != null) {
         mark(operation + " sent");
       }
-      var response = execution.execute(request, body);
+      ClientHttpResponse response = execution.execute(request, body);
       if (response.getStatusCode().is2xxSuccessful()) {
         if (operation != null) {
           mark(operation + " acknowledged");
@@ -997,21 +883,19 @@ class FfvbPublicationLatencyIntegrationTest {
     };
   }
 
-  private void sample(RestClient reads, JsonMapper json, UUID pool) {
+  /** Reports current availability while keeping the first public timestamps for latency checks. */
+  private boolean sampleFinalResult(UUID pool) {
     String label = LABELS.get(pool);
-    if (events.containsKey(label + " public sets")) {
-      return;
-    }
-    JsonNode matches = list(reads, json, pool);
+    JsonNode matches = list(pool);
     if (matches.isEmpty()) {
-      return;
+      return false;
     }
     Instant listed = Instant.now();
     assertThat(matches.size()).isOne();
     JsonNode summary = matches.get(0);
     JsonNode result = summary.path("result");
     if (!result.path("state").asString().equals("final")) {
-      return;
+      return false;
     }
     assertThat(result.path("homeSets").isIntegralNumber()).isTrue();
     assertThat(result.path("awaySets").isIntegralNumber()).isTrue();
@@ -1021,13 +905,12 @@ class FfvbPublicationLatencyIntegrationTest {
         label + " supplier observed", Instant.parse(result.get("observedAt").asString()));
     events.putIfAbsent(label + " public result", listed);
 
-    String body =
+    JsonNode match =
         reads
             .get()
             .uri("/matches/{id}", summary.get("id").asString())
             .retrieve()
-            .body(String.class);
-    JsonNode match = json.readTree(body);
+            .body(JsonNode.class);
     Instant sampled = Instant.now();
     JsonNode sets = match.at("/sets/items");
     if (!sets.isMissingNode()) {
@@ -1041,16 +924,16 @@ class FfvbPublicationLatencyIntegrationTest {
                   : List.of("25-22", "25-18", "25-16"));
       events.putIfAbsent(label + " public sets", sampled);
     }
+    return true;
   }
 
-  private static JsonNode list(RestClient reads, JsonMapper json, UUID pool) {
-    String body =
-        reads
-            .get()
-            .uri("/matches?poolId={pool}&category=completed&timeZone=Europe/Paris", pool)
-            .retrieve()
-            .body(String.class);
-    return json.readTree(body).at("/days/0/pools/0/matches");
+  private JsonNode list(UUID pool) {
+    return reads
+        .get()
+        .uri("/matches?poolId={pool}&category=completed&timeZone=Europe/Paris", pool)
+        .retrieve()
+        .body(JsonNode.class)
+        .at("/days/0/pools/0/matches");
   }
 
   private void reply(HttpExchange exchange) throws IOException {
@@ -1066,17 +949,18 @@ class FfvbPublicationLatencyIntegrationTest {
                 "POST /first/" + EXPORT,
                 "POST /second/" + EXPORT ->
                 samePhasePage(exchange);
-            case "GET /catalogue" -> catalogue();
-            case "GET /routine/" + CALENDAR -> {
+            case "GET /catalogue" ->
+                FfvbCompetitionFixture.catalogue(
+                    providerNow.get() == null ? season : "2026/2027", catalogueRoundLink);
+            case ROUTINE_PAGE -> {
               mark("routine held");
               routineHeld.countDown();
               try {
-                if (holdsRoutine()) {
-                  if (!releaseRoutine.await(WAIT.toSeconds(), TimeUnit.SECONDS)) {
-                    throw new IOException("Controlled provider release timed out");
-                  }
-                } else {
-                  Thread.sleep(scenario == Scenario.NEXT_TICK ? Duration.ofSeconds(5) : HOLD);
+                if (routineDelay != null) {
+                  // Both pace comparisons use the same fixed supplier response time.
+                  Thread.sleep(routineDelay);
+                } else if (!releaseRoutine.await(WAIT.toSeconds(), TimeUnit.SECONDS)) {
+                  throw new IOException("Controlled provider release timed out");
                 }
               } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
@@ -1085,9 +969,9 @@ class FfvbPublicationLatencyIntegrationTest {
               mark("routine released");
               yield fixture("calendar.html");
             }
-            case "POST /routine/" + EXPORT -> fixture("calendar.csv");
-            case "GET /shared/" + CALENDAR -> {
-              if (!delayedPointsScenario()) {
+            case ROUTINE_EXPORT -> fixture("calendar.csv");
+            case SHARED_PAGE -> {
+              if (providerNow.get() == null) {
                 try {
                   if (!routineHeld.await(WAIT.toSeconds(), TimeUnit.SECONDS)) {
                     throw new IOException("Controlled ordinary request did not arrive");
@@ -1100,16 +984,14 @@ class FfvbPublicationLatencyIntegrationTest {
               yield fixture(
                   providerNow.get() == null ? "latency-round.html" : "delayed-round.html");
             }
-            case "POST /shared/" + EXPORT -> sharedExport();
+            case SHARED_EXPORT -> sharedExport();
             default -> throw new IOException("Unexpected controlled FFVB request");
           };
-      byte[] body = text.getBytes(StandardCharsets.ISO_8859_1);
-      exchange.sendResponseHeaders(200, body.length);
-      exchange.getResponseBody().write(body);
+      FfvbCompetitionFixture.send(exchange, text);
     }
   }
 
-  private static void seedLateScopes(CollectorSportingRuntime runtime) {
+  private void seedLateScopes() {
     runtime.sql.update(
         """
         INSERT INTO sporting_pool (
@@ -1128,23 +1010,6 @@ class FfvbPublicationLatencyIntegrationTest {
         "UPDATE sporting_pool SET catalog_eligible=FALSE WHERE id IN (?,?)",
         FIRST_GROUP,
         SECOND_GROUP);
-  }
-
-  private String catalogue() {
-    URI link = catalogueRoundLink;
-    String round =
-        link == null
-            ? ""
-            : "<a href=\"" + link.toString().replace("&", "&amp;") + "\">Round 02</a>";
-    return """
-    <div id="menu">Compétitions
-      <input name="saison" value="2026/2027">
-      <a href="/candidate/vbspo_calendrier.php?saison=2026/2027&amp;codent=ABCCS&amp;poule=BAD">Pool BAD</a>
-      %s
-    </div>
-    """
-        .formatted(round)
-        .replace("2026/2027", fixtureSeason());
   }
 
   private String sharedExport() throws IOException {
@@ -1173,19 +1038,13 @@ class FfvbPublicationLatencyIntegrationTest {
     events.putIfAbsent(event, Instant.now());
   }
 
-  private void seed(
-      CollectorSportingRuntime runtime, URI origin, String routineUrl, String sharedUrl)
-      throws Exception {
-    try (var migration =
-        DriverManager.getConnection(
-            System.getProperty("qualification.database-url"),
-            System.getProperty("qualification.migration-user"),
-            System.getProperty("qualification.migration-password"))) {
-      ScriptUtils.executeSqlScript(migration, new ClassPathResource("collector-sporting.sql"));
-    }
-    if (!delayedPointsScenario()) {
-      runtime.sql.update("UPDATE sporting_season SET start_year=?, label=?", seasonYear, season);
-    }
+  private void seedCurrentSeasonPublications() {
+    runtime.sql.update("UPDATE sporting_season SET start_year=?, label=?", seasonYear, season);
+    seedRoutinePool(routineUrl);
+    seedGroups(sharedUrl);
+  }
+
+  private void seedRoutinePool(String url) {
     runtime.sql.update(
         "UPDATE collection_source_binding SET organizer_reference='ABCCS', accepted_url=?",
         origin.resolve("/catalogue").toString());
@@ -1194,10 +1053,10 @@ class FfvbPublicationLatencyIntegrationTest {
         """
         UPDATE sporting_pool SET organizer_reference='ABCCS', reference='TST', calendar_url=?
         """,
-        routineUrl);
-    if (scenario == Scenario.SAME_PHASE) {
-      return;
-    }
+        url);
+  }
+
+  private void seedGroups(String url) {
     for (UUID group : List.of(FIRST_GROUP, SECOND_GROUP)) {
       String reference = group.equals(FIRST_GROUP) ? "A" : "B";
       runtime.sql.update(
@@ -1215,30 +1074,18 @@ class FfvbPublicationLatencyIntegrationTest {
           group,
           reference,
           reference,
-          sharedUrl,
+          url,
           ROUTINE_POOL);
     }
   }
 
   private String fixture(String name) throws IOException {
-    String content =
-        new ClassPathResource("acquisition/ffvb/" + name)
-            .getContentAsString(StandardCharsets.UTF_8);
-    return !delayedPointsScenario()
+    String content = FfvbCompetitionFixture.fixture(name);
+    return providerNow.get() == null
         ? content
             .replace("2026/2027", season)
             .replace("01/10/26", kickoff.format(DateTimeFormatter.ofPattern("dd/MM/yy")))
             .replace("2026-10-01", kickoff.toLocalDate().toString())
         : content;
-  }
-
-  private String fixtureSeason() {
-    return delayedPointsScenario() ? "2026/2027" : season;
-  }
-
-  private boolean delayedPointsScenario() {
-    return scenario != Scenario.BASELINE
-        && scenario != Scenario.NEXT_TICK
-        && scenario != Scenario.SAME_PHASE;
   }
 }
