@@ -4,6 +4,7 @@ import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.calendar
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.blockout.collector.acquisition.application.AcquisitionFailure;
 import com.blockout.collector.acquisition.application.ProviderReadAttempt;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import java.net.URI;
@@ -86,6 +87,23 @@ class LnvObservationsTest {
         .containsExactly(
             new SportingObservation.Failure(
                 failureReference, URI.create("urn:blockout:acquisition:invalid-match")));
+  }
+
+  @Test
+  @DisplayName("An oversized LNV group is a structural refusal even when most rows are unusable")
+  void refusesOversizedGroup() throws Exception {
+    // Given one usable match and a thousand blocking row failures
+    Document page = LnvPage.parse(bytes(calendarHtml()), CALENDAR);
+    page.select("[id$=_MatchRow]").getFirst().after("<div id=other_MatchRow></div>".repeat(1000));
+    LnvCalendarParser parser = calendarParser(bytes(page.html()));
+
+    // When / Then
+    assertThatThrownBy(() -> parser.parse("901", "902", "903", "2026/2027"))
+        .isInstanceOfSatisfying(
+            SportingObservation.CalendarTooLargeException.class,
+            failure ->
+                assertThat(AcquisitionFailure.reasonType(failure))
+                    .isEqualTo(URI.create("urn:blockout:acquisition:structure")));
   }
 
   @ParameterizedTest

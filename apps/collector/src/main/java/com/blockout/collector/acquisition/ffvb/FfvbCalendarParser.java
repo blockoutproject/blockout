@@ -176,12 +176,13 @@ public class FfvbCalendarParser {
     if (matches.isEmpty() && slots.isEmpty() && failures.isEmpty() && !page.qualifiedEmpty()) {
       throw new FfvbAcquisitionException("Empty FFVB calendar lacks positive scope evidence");
     }
-    long blockingFailures =
-        failures.stream().filter(SportingObservation.Failure::blocksCoverage).count();
-    if (matches.size() + slots.size() + blockingFailures > 1000) {
-      throw new FfvbAcquisitionException("FFVB calendar exceeds the observation item bound");
+    boolean complete = failures.stream().noneMatch(SportingObservation.Failure::blocksCoverage);
+    try {
+      return new SportingObservation.Calendar(complete, matches, slots, failures);
+    } catch (SportingObservation.CalendarTooLargeException overflow) {
+      throw new FfvbAcquisitionException(
+          "FFVB calendar exceeds the observation item bound", overflow);
     }
-    return new SportingObservation.Calendar(blockingFailures == 0, matches, slots, failures);
   }
 
   record Export(
