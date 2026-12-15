@@ -1,18 +1,17 @@
 package com.blockout.collector.acquisition.application;
 
+import static com.blockout.collector.acquisition.application.CollectionCycleFixture.poll;
 import static com.blockout.collector.acquisition.application.SportingObservationFixture.ffvbMatch;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.ignoreStubs;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -21,10 +20,6 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvDetailParser;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery;
@@ -34,10 +29,6 @@ import com.blockout.collector.acquisition.lnv.LnvStandingsParser;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.DocumentTeamAssociation;
-import com.blockout.collector.generated.ingestion.ApiClient;
-import com.blockout.collector.generated.ingestion.api.CollectionApi;
-import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
-import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
@@ -59,7 +50,6 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -82,6 +72,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.core5.http.NameValuePair;
 import org.awaitility.core.ConditionTimeoutException;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -92,15 +84,14 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
+import org.mockito.stubbing.OngoingStubbing;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.ClientHttpResponse;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.scheduling.TaskScheduler;
-import org.springframework.scheduling.Trigger;
-import org.springframework.scheduling.support.CronTrigger;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 
@@ -120,6 +111,7 @@ class CollectorSportingBoundaryIntegrationTest {
   private static final Instant NOW = Instant.parse("2026-10-24T12:00:00Z");
   private static CollectorSportingRuntime runtime;
   private final List<Request> requests = new CopyOnWriteArrayList<>();
+  private final List<HttpStatusCode> admissionResponses = new CopyOnWriteArrayList<>();
   private final AtomicBoolean loseResponse = new AtomicBoolean();
   private Runnable beforeCalendar = () -> {};
   private String lostPath;
@@ -158,13 +150,7 @@ class CollectorSportingBoundaryIntegrationTest {
    */
   @BeforeEach
   void seedDatabaseAndConnect() throws Exception {
-    try (Connection connection =
-        DriverManager.getConnection(
-            System.getProperty("qualification.database-url"),
-            System.getProperty("qualification.migration-user"),
-            System.getProperty("qualification.migration-password"))) {
-      ScriptUtils.executeSqlScript(connection, new ClassPathResource("collector-sporting.sql"));
-    }
+    runtime.resetSportingDatabase();
     transport =
         runtime.connect(
             (request, body, execution) -> {
@@ -174,6 +160,10 @@ class CollectorSportingBoundaryIntegrationTest {
                 beforeCalendar.run();
               }
               ClientHttpResponse response = execution.execute(request, body);
+              if (request.getMethod() == HttpMethod.POST
+                  && path.equals("/ingestion/collection-cycles")) {
+                admissionResponses.add(response.getStatusCode());
+              }
               if (path.equals(lostPath)
                   && request.getMethod() != HttpMethod.GET
                   && loseResponse.compareAndSet(true, false)) {
@@ -185,14 +175,8 @@ class CollectorSportingBoundaryIntegrationTest {
               }
               return response;
             });
-    ApiClient api = transport.api();
-    backend =
-        new CollectionBackendClient(
-            new CollectorOperationsApi(api),
-            new CollectionApi(api),
-            new CollectionBackendMapperImpl());
-    sporting =
-        new SportingObservationClient(new SportingApi(api), new SportingObservationMapperImpl());
+    backend = transport.collectionBackend();
+    sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
   }
@@ -350,9 +334,11 @@ class CollectorSportingBoundaryIntegrationTest {
     return new ProviderResponse(html.getBytes(StandardCharsets.UTF_8), url);
   }
 
-  @Test
-  @DisplayName("Discovery reuse publishes both LNV sporting details before optional supplier work")
-  void publishesLnvSportingFactsBeforeOptionalWork() throws Exception {
+  @ParameterizedTest(name = "The second calendar advances a scheduled detail - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Discovery publishes both LNV scores before forms and a single shared index")
+  void publishesLnvSportingFactsBeforeOptionalWork(boolean advancesDetail) throws Exception {
+    // Given
     URI root = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
     URI phase = root.resolve("CompetitionMatches.aspx?ID=901&PID=902");
     URI table = root.resolve("CompetitionStandings.aspx?ID=901&PID=902");
@@ -419,7 +405,7 @@ class CollectorSportingBoundaryIntegrationTest {
               }
               if (url.equals(first) || url.equals(second)) {
                 assertThat(correctionPublished.getCount()).isZero();
-                return providerPage(url, lnvDetailHtml(url.equals(first)));
+                return providerPage(url, lnvDetailHtml(url.equals(first) || advancesDetail));
               }
               assertThat(url).isEqualTo(index);
               holdReply(optionalStarted, release);
@@ -430,10 +416,11 @@ class CollectorSportingBoundaryIntegrationTest {
                       + lnvIndexMatch("18-10-2026", "SYN2")
                       + "</Competition>");
             });
-    when(http.postPage(eq(first), any(), eq(StandardCharsets.UTF_8)))
+    when(http.postPage(any(), any(), eq(StandardCharsets.UTF_8)))
         .thenAnswer(
             invocation -> {
-              exchanges.add("POST " + first.getPath() + "?" + first.getQuery());
+              URI matchPage = invocation.getArgument(0);
+              exchanges.add("POST " + matchPage.getPath() + "?" + matchPage.getQuery());
               holdReply(optionalStarted, release);
               List<NameValuePair> fields = invocation.getArgument(1);
               assertThat(fields)
@@ -443,34 +430,28 @@ class CollectorSportingBoundaryIntegrationTest {
               assertThat(fields)
                   .extracting(NameValuePair::getValue)
                   .startsWith("first", "second", "sheet");
-              return providerPage(first, "<a href='synthetic-sheet.pdf'>Scoresheet</a>");
+              String pdf = matchPage.equals(first) ? "first.pdf" : "second.pdf";
+              return providerPage(matchPage, "<a href='" + pdf + "'>Scoresheet</a>");
             });
 
-    var seed = lifecycle.admit(CONTROL, null, 0, null);
-    var priorTarget =
-        backend.targets(seed.getCycle().id(), 0).items().stream()
-            .filter(
-                target ->
-                    other.equals(target.poolId())
-                        && target.kind() == CollectionTargetKindEnum.CALENDAR)
-            .findFirst()
-            .orElseThrow();
-    var prior =
-        reader
-            .fromPage(Jsoup.parse(calendarPage, phase.toString()), phase, NOW)
-            .calendar(priorTarget);
-    var seeded =
+    CollectorLifecycle.AdmittedCycle seed = lifecycle.admit(CONTROL, null, 0, null);
+    CollectionBackend.Target priorTarget =
+        calendarTarget(backend.targets(seed.getCycle().id(), 0).items(), other);
+    Document previous = Jsoup.parse(calendarPage, phase.toString());
+    if (advancesDetail) {
+      // The next calendar will publish this match's first final score.
+      previous.select("[id$=_LB_SetCasa], [id$=_LB_SetOspiti]").remove();
+    }
+    LnvAcquisition.Calendar prior = reader.fromPage(previous, phase, NOW).calendar(priorTarget);
+    SportingObservation.CalendarOutcome seeded =
         sporting.calendar(other, context(seed, seed.nextReadOrdinal()), prior.observation());
     assertThat(seeded.acceptedCount()).isEqualTo(1);
     UUID knownMatch = seeded.outcomes().getFirst().resourceId();
     lifecycle.complete(seed, clock.instant());
 
-    var control =
-        lifecycle.work().controls().stream()
-            .filter(work -> work.id().equals(CONTROL))
-            .findFirst()
-            .orElseThrow();
-    var cycle = lifecycle.admit(CONTROL, null, control.revision(), null);
+    CollectionBackend.ControlWork control = currentControl();
+    CollectorLifecycle.AdmittedCycle cycle =
+        lifecycle.admit(CONTROL, null, control.revision(), null);
     assertThat(backend.targets(cycle.getCycle().id(), 0).items())
         .anyMatch(
             target ->
@@ -480,6 +461,7 @@ class CollectorSportingBoundaryIntegrationTest {
     List<String> heldExchanges;
     List<String> heldStandings;
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      // When
       Future<?> run = worker.submit(() -> passage.execute(cycle));
       try {
         assertThat(earlierTableStarted.await(15, TimeUnit.SECONDS)).isTrue();
@@ -502,6 +484,7 @@ class CollectorSportingBoundaryIntegrationTest {
       }
     }
 
+    // Then
     List<String> sportingReads =
         List.of(
             "GET /CompetitionHome.aspx?ID=901",
@@ -510,10 +493,11 @@ class CollectorSportingBoundaryIntegrationTest {
             "GET /MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902",
             "GET /CompetitionMatches.aspx?ID=901&PID=902");
     List<String> expectedExchanges = new ArrayList<>(sportingReads);
-    expectedExchanges.addAll(
-        List.of(
-            "POST /MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902",
-            "GET /xml/calendrier-LAM.xml"));
+    expectedExchanges.add("POST /MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902");
+    if (advancesDetail) {
+      expectedExchanges.add("POST /MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902");
+    }
+    expectedExchanges.add("GET /xml/calendrier-LAM.xml");
     assertThat(exchanges).containsExactlyInAnyOrderElementsOf(expectedExchanges);
     verifyNoMoreInteractions(ignoreStubs(http));
     assertThat(
@@ -538,7 +522,8 @@ class CollectorSportingBoundaryIntegrationTest {
                 .valueStream()
                 .map(document -> document.get("kind").asString())
                 .toList())
-        .containsExactly("information");
+        .containsExactlyElementsOf(
+            advancesDetail ? List.of("information", "scoresheet") : List.of("information"));
     assertThat(
             runtime.sql.queryForList(
                 """
@@ -549,8 +534,8 @@ class CollectorSportingBoundaryIntegrationTest {
         .containsExactlyInAnyOrder(
             "990:ACQUISITION:PARTIAL:3:1",
             "990:INTEGRATION:SUCCESS:3:0",
-            "991:ACQUISITION:SUCCESS:2:0",
-            "991:INTEGRATION:SUCCESS:2:0");
+            advancesDetail ? "991:ACQUISITION:PARTIAL:3:1" : "991:ACQUISITION:SUCCESS:2:0",
+            advancesDetail ? "991:INTEGRATION:SUCCESS:3:0" : "991:INTEGRATION:SUCCESS:2:0");
     assertThat(
             runtime.sql.queryForList(
                 "SELECT outcome FROM collection_result WHERE stage='LOGO'", String.class))
@@ -568,10 +553,11 @@ class CollectorSportingBoundaryIntegrationTest {
     assertThat(heldExchanges).startsWith(sportingReads.toArray(String[]::new));
   }
 
-  @ParameterizedTest
+  @ParameterizedTest(name = "{0}")
   @EnumSource(FinalScorePath.class)
   @DisplayName("A new LNV final score advances sporting reads independently of documents")
   void advancesLnvPointsAfterNewFinal(FinalScorePath scorePath) throws Exception {
+    // Given
     boolean directDetail = scorePath == FinalScorePath.DIRECT_DETAIL;
     boolean detailDue = directDetail || scorePath == FinalScorePath.CALENDAR_WITH_DUE_DETAIL;
     boolean overrun = scorePath == FinalScorePath.CALENDAR_WITH_OVERRUN;
@@ -590,14 +576,14 @@ class CollectorSportingBoundaryIntegrationTest {
         clock.instant().minus(Duration.ofMinutes(overrun ? 16 : 6)).truncatedTo(ChronoUnit.SECONDS);
     Instant pointsPublishedAt =
         totalObservedAt.plus(Duration.ofMinutes(overrun || pointsOverlap ? 3 : 4));
-    var supplierTime = new AtomicReference<>(totalObservedAt);
+    AtomicReference<Instant> supplierTime = new AtomicReference<>(totalObservedAt);
     Clock observations = delayedPoints ? mock(Clock.class) : clock;
     if (delayedPoints) {
       when(observations.instant()).thenAnswer(read -> supplierTime.get());
     }
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     LnvObservationReader reader = lnvReader(http, observations);
-    var calendar = Jsoup.parse(lnvSharedPage(table, 9), phase.toString());
+    Document calendar = Jsoup.parse(lnvSharedPage(table, 9), phase.toString());
     calendar.select("[id$=_LB_SetCasa]").forEach(score -> score.text("1"));
     calendar.select("[id$=_LB_SetOspiti]").forEach(score -> score.text("3"));
     String finalCalendar = calendar.outerHtml();
@@ -605,20 +591,14 @@ class CollectorSportingBoundaryIntegrationTest {
         .select("#Content_Main_903 [id$=_LB_SetCasa], #Content_Main_903 [id$=_LB_SetOspiti]")
         .remove();
 
-    var seed = lifecycle.admit(CONTROL, null, 0, null);
-    var earlier = reader.fromPage(calendar, phase, clock.instant());
-    var earlierTargets = backend.targets(seed.getCycle().id(), 0).items();
+    CollectorLifecycle.AdmittedCycle seed = lifecycle.admit(CONTROL, null, 0, null);
+    LnvAcquisition.Resource earlier = reader.fromPage(calendar, phase, clock.instant());
+    List<CollectionBackend.Target> earlierTargets =
+        backend.targets(seed.getCycle().id(), 0).items();
     List<UUID> matches = new ArrayList<>();
     for (UUID pool : List.of(POOL, other)) {
-      var target =
-          earlierTargets.stream()
-              .filter(
-                  item ->
-                      item.kind() == CollectionTargetKindEnum.CALENDAR
-                          && pool.equals(item.poolId()))
-              .findFirst()
-              .orElseThrow();
-      var accepted =
+      CollectionBackend.Target target = calendarTarget(earlierTargets, pool);
+      SportingObservation.CalendarOutcome accepted =
           sporting.calendar(
               pool, context(seed, seed.nextReadOrdinal()), earlier.calendar(target).observation());
       assertThat(accepted.acceptedCount()).isEqualTo(1);
@@ -637,9 +617,12 @@ class CollectorSportingBoundaryIntegrationTest {
     UUID unchangedMatch = matches.getLast();
     // Keep the cadence fixture independent of a five-minute poll boundary during admission.
     Instant recentAttempt = clock.instant().plus(Duration.ofMinutes(5));
-    List<UUID> offCadence =
-        overrun ? List.of(changedMatch) : detailDue ? List.of(unchangedMatch) : matches;
-    for (UUID match : offCadence) {
+    List<UUID> dueDetails =
+        overrun ? List.of(unchangedMatch) : detailDue ? List.of(changedMatch) : List.of();
+    for (UUID match : matches) {
+      if (dueDetails.contains(match)) {
+        continue;
+      }
       backend.record(
           seed.getCycle().id(),
           new CollectionBackend.Result(
@@ -667,7 +650,7 @@ class CollectorSportingBoundaryIntegrationTest {
         "score-follower@example.invalid");
     runtime.sql.update(
         "INSERT INTO pool_follow(id,account_id,pool_id) VALUES (?,?,?)",
-        UUID.randomUUID(),
+        UUID.fromString("00000000-0000-4000-8000-000000000211"),
         follower,
         POOL);
 
@@ -676,9 +659,9 @@ class CollectorSportingBoundaryIntegrationTest {
     when(http.page(table))
         .thenReturn(providerPage(table, lnvTableGroup("903") + lnvTableGroup("904")));
     String fullDetail = lnvDetailHtml(true);
-    var partialDetail = Jsoup.parse(fullDetail);
+    Document partialDetail = Jsoup.parse(fullDetail);
     partialDetail.getElementById("Content_Main_LB_SetsPartials").remove();
-    var matchRead = when(http.page(changed));
+    OngoingStubbing<ProviderResponse> matchRead = when(http.page(changed));
     if (directDetail) {
       matchRead =
           matchRead.thenAnswer(
@@ -701,8 +684,8 @@ class CollectorSportingBoundaryIntegrationTest {
                   : fullDetail;
           return providerPage(changed, page);
         });
-    var routineStarted = new CountDownLatch(1);
-    var releaseRoutine = new CountDownLatch(1);
+    CountDownLatch routineStarted = new CountDownLatch(1);
+    CountDownLatch releaseRoutine = new CountDownLatch(1);
     if (overrun || pointsOverlap) {
       when(http.page(unchanged))
           .thenAnswer(
@@ -719,41 +702,64 @@ class CollectorSportingBoundaryIntegrationTest {
                 throw new UncheckedIOException(new IOException("Synthetic unavailable document"));
               });
     }
-    when(http.page(URI.create("https://www.lnv.fr/xml/calendrier-LAM.xml")))
+    URI index = URI.create("https://www.lnv.fr/xml/calendrier-LAM.xml");
+    when(http.page(index))
         .thenThrow(new UncheckedIOException(new IOException("Synthetic unavailable index")));
 
-    var control =
-        lifecycle.work().controls().stream()
-            .filter(work -> work.id().equals(CONTROL))
-            .findFirst()
-            .orElseThrow();
-    var cycle = lifecycle.admit(CONTROL, null, control.revision(), null);
-    if (overrun) {
-      // Model the occupied interval without making the qualification wait for a real overrun.
-      runtime.sql.update(
-          "UPDATE collection_cycle SET started_at=? WHERE id=?",
-          Timestamp.from(totalObservedAt.minusSeconds(1)),
-          cycle.getCycle().id());
-    }
-    assertThat(
-            backend.targets(cycle.getCycle().id(), 0).items().stream()
-                .filter(target -> target.kind() == CollectionTargetKindEnum.DETAILS)
-                .map(CollectionBackend.Target::matchId)
-                .toList())
-        .containsExactlyElementsOf(
-            overrun ? List.of(unchangedMatch) : detailDue ? List.of(changedMatch) : List.of());
+    CollectionBackend.ControlWork control = currentControl();
+    CollectPassage passage = passage(mock(FfvbAcquisition.class), reader);
+    TaskScheduler timer = mock(TaskScheduler.class);
+    when(timer.getClock()).thenReturn(clock);
+    new AcquisitionScheduler(
+            timer,
+            Runnable::run,
+            lifecycle,
+            mock(DiscoverSeasonSources.class),
+            passage,
+            mock(QualifySource.class))
+        .start();
+    Runnable competitionTick = poll(timer, "0 */5 * * * *");
 
-    var passage = passage(mock(FfvbAcquisition.class), reader);
-    Runnable competitionTick = competitionTick(passage);
+    // When
+    Runnable runPrimary =
+        () ->
+            lifecycle.runCycle(
+                CONTROL,
+                null,
+                control.revision(),
+                null,
+                cycle -> {
+                  UUID cycleId = cycle.getCycle().id();
+                  if (overrun) {
+                    // Model an occupied interval without waiting for a real overrun.
+                    runtime.sql.update(
+                        "UPDATE collection_cycle SET started_at=? WHERE id=?",
+                        Timestamp.from(totalObservedAt.minusSeconds(1)),
+                        cycleId);
+                  }
+                  assertThat(
+                          backend.targets(cycleId, 0).items().stream()
+                              .filter(target -> target.kind() == CollectionTargetKindEnum.DETAILS)
+                              .map(CollectionBackend.Target::matchId)
+                              .toList())
+                      .containsExactlyElementsOf(dueDetails);
+                  passage.execute(cycle);
+                });
+
     if (overrun) {
-      try (var worker = Executors.newSingleThreadExecutor()) {
-        Future<?> primary = worker.submit(() -> passage.execute(cycle));
+      try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+        Future<?> primary = worker.submit(runPrimary);
         try {
           assertThat(routineStarted.await(20, TimeUnit.SECONDS)).isTrue();
           supplierTime.set(pointsPublishedAt);
-          long admissions = count(HttpMethod.POST, "/ingestion/collection-cycles");
+          // The live primary allows a proposal, but no independent work is eligible.
           competitionTick.run();
-          assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles")).isEqualTo(admissions);
+          assertThat(admissionResponses)
+              .containsExactly(HttpStatus.CREATED, HttpStatus.CREATED, HttpStatus.CONFLICT);
+          assertThat(primary.isDone()).isFalse();
+          CollectionBackend.ControlWork held = currentControl();
+          assertThat(held.runningCycleId()).isNotNull();
+          assertThat(held.runningFastCycleId()).isNull();
           verify(http).page(changed);
           assertThat(lnvPublicRead("/matches/" + changedMatch).has("sets")).isFalse();
         } finally {
@@ -763,9 +769,10 @@ class CollectorSportingBoundaryIntegrationTest {
         primary.get(20, TimeUnit.SECONDS);
       }
     } else {
-      passage.execute(cycle);
+      runPrimary.run();
     }
 
+    // Then
     verify(http, times(directDetail ? 2 : 1)).page(changed);
     verify(http, times(overrun ? 1 : 0)).page(unchanged);
     verify(http, times(detailDue ? 1 : 0)).postPage(eq(changed), any(), eq(StandardCharsets.UTF_8));
@@ -794,12 +801,8 @@ class CollectorSportingBoundaryIntegrationTest {
             "DELETE FROM collection_result WHERE control_id=? AND scope_id=? AND stage='DETAILS'",
             CONTROL,
             unchangedMatch);
-        var current =
-            lifecycle.work().controls().stream()
-                .filter(work -> work.id().equals(CONTROL))
-                .findFirst()
-                .orElseThrow();
-        try (var worker = Executors.newSingleThreadExecutor()) {
+        CollectionBackend.ControlWork current = currentControl();
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
           Future<?> primary =
               worker.submit(
                   () ->
@@ -818,19 +821,23 @@ class CollectorSportingBoundaryIntegrationTest {
             assertThat(routineStarted.await(15, TimeUnit.SECONDS)).isTrue();
             runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=TRUE WHERE id=?", POOL);
             supplierTime.set(pointsPublishedAt);
-            int exchangesWhileHeld = mockingDetails(http).getInvocations().size();
+            verify(http).page(phase);
+            verify(http).page(index);
+            verify(http).page(unchanged);
+            verifyNoMoreInteractions(http);
             assertThat(Duration.between(totalObservedAt, clock.instant()))
                 .isBetween(Duration.ofMinutes(5), Duration.ofMinutes(10));
             supplierTime.set(clock.instant());
+
+            // When
             competitionTick.run();
+
+            // Then
             assertLnvPoints(changedMatch);
             assertThat(primary.isDone()).isFalse();
-            assertThat(mockingDetails(http).getInvocations()).hasSize(exchangesWhileHeld + 1);
-            var work =
-                lifecycle.work().controls().stream()
-                    .filter(item -> item.id().equals(CONTROL))
-                    .findFirst()
-                    .orElseThrow();
+            verify(http, times(2)).page(changed);
+            verifyNoMoreInteractions(http);
+            CollectionBackend.ControlWork work = currentControl();
             assertThat(work.runningCycleId()).isNotNull();
             assertThat(work.runningFastCycleId()).isNull();
             assertThat(
@@ -847,16 +854,22 @@ class CollectorSportingBoundaryIntegrationTest {
                     "DETAILS:" + changedMatch + ":true",
                     "STANDINGS_AFTER_FINAL_SCORE:" + POOL + ":false");
             competitionTick.run();
-            assertThat(mockingDetails(http).getInvocations()).hasSize(exchangesWhileHeld + 1);
+            assertThat(admissionResponses).endsWith(HttpStatus.CREATED, HttpStatus.CONFLICT);
+            verifyNoMoreInteractions(http);
           } finally {
             releaseRoutine.countDown();
           }
           primary.get(20, TimeUnit.SECONDS);
+          assertThat(runtime.completedPassages(CONTROL)).hasSize(2);
         }
       } else {
         supplierTime.set(clock.instant());
         long admissions = count(HttpMethod.POST, "/ingestion/collection-cycles");
+
+        // When
         competitionTick.run();
+
+        // Then
         assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles"))
             .isEqualTo(admissions + 1);
         assertLnvPoints(changedMatch);
@@ -878,26 +891,21 @@ class CollectorSportingBoundaryIntegrationTest {
         .containsExactly("PLAIN_RESULT");
   }
 
-  private Runnable competitionTick(CollectPassage passage) {
-    var timer = mock(TaskScheduler.class);
-    when(timer.getClock()).thenReturn(Clock.systemUTC());
-    new AcquisitionScheduler(
-            timer,
-            Runnable::run,
-            lifecycle,
-            mock(DiscoverSeasonSources.class),
-            passage,
-            mock(QualifySource.class))
-        .start();
-    ArgumentCaptor<Runnable> trigger = ArgumentCaptor.forClass(Runnable.class);
-    verify(timer)
-        .schedule(
-            trigger.capture(),
-            argThat(
-                (Trigger candidate) ->
-                    candidate instanceof CronTrigger cron
-                        && "0 */5 * * * *".equals(cron.getExpression())));
-    return trigger.getValue();
+  private CollectionBackend.ControlWork currentControl() {
+    return lifecycle.work().controls().stream()
+        .filter(control -> control.id().equals(CONTROL))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private CollectionBackend.Target calendarTarget(
+      List<CollectionBackend.Target> targets, UUID pool) {
+    return targets.stream()
+        .filter(
+            target ->
+                target.kind() == CollectionTargetKindEnum.CALENDAR && pool.equals(target.poolId()))
+        .findFirst()
+        .orElseThrow();
   }
 
   private void assertLnvPoints(UUID match) {
@@ -912,7 +920,8 @@ class CollectorSportingBoundaryIntegrationTest {
   @DisplayName(
       "An admitted LNV phase publishes its score and points while other calendars can be held")
   void publishesIndependentLnvPhaseWhileCalendarResponseIsHeld(boolean nextTick) throws Exception {
-    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    // Given
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     URI origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
     String phaseA = "/CompetitionMatches.aspx?ID=901&PID=902";
     String phaseB = "/CompetitionMatches.aspx?ID=901&PID=905";
@@ -953,22 +962,17 @@ class CollectorSportingBoundaryIntegrationTest {
             .replace("SetOspiti\">1", "SetOspiti\">3");
     String calendarC =
         calendar.replace("903", "907").replace("PID=902", "PID=906").replace("990", "992");
-    var earlier = Jsoup.parse(calendarB, origin.resolve(phaseB).toString());
+    Document earlier = Jsoup.parse(calendarB, origin.resolve(phaseB).toString());
     earlier.select("[id$=_LB_SetCasa], [id$=_LB_SetOspiti]").remove();
-    var clock = Clock.systemUTC();
-    var seed = lifecycle.admit(CONTROL, null, 0, null);
-    var target =
-        backend.targets(seed.getCycle().id(), 0).items().stream()
-            .filter(
-                item ->
-                    item.kind() == CollectionTargetKindEnum.CALENDAR && other.equals(item.poolId()))
-            .findFirst()
-            .orElseThrow();
-    var earlierMatch =
+    Clock clock = Clock.systemUTC();
+    CollectorLifecycle.AdmittedCycle seed = lifecycle.admit(CONTROL, null, 0, null);
+    CollectionBackend.Target target =
+        calendarTarget(backend.targets(seed.getCycle().id(), 0).items(), other);
+    LnvAcquisition.Calendar earlierMatch =
         lnvReader(mock(ProviderHttpClient.class), clock)
             .fromPage(earlier, origin.resolve(phaseB), clock.instant())
             .calendar(target);
-    var accepted =
+    SportingObservation.CalendarOutcome accepted =
         sporting.calendar(other, context(seed, seed.nextReadOrdinal()), earlierMatch.observation());
     assertThat(accepted.acceptedCount()).isOne();
     UUID matchB = accepted.outcomes().getFirst().resourceId();
@@ -1022,7 +1026,7 @@ class CollectorSportingBoundaryIntegrationTest {
         "phase-follower@example.invalid");
     runtime.sql.update(
         "INSERT INTO pool_follow(id,account_id,pool_id) VALUES (?,?,?)",
-        UUID.randomUUID(),
+        UUID.fromString("00000000-0000-4000-8000-000000000212"),
         follower,
         other);
 
@@ -1031,11 +1035,11 @@ class CollectorSportingBoundaryIntegrationTest {
             .replace("Home>1", "Home>3")
             .replace("Guest>3", "Guest>1")
             .replace("25/23 20/25 20/25 20/25", "25/23 25/20 20/25 25/20");
-    var held = new CountDownLatch(1);
-    var release = new CountDownLatch(1);
-    var exchanges = new CopyOnWriteArrayList<String>();
-    var active = new AtomicInteger();
-    var peak = new AtomicInteger();
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    List<String> exchanges = new CopyOnWriteArrayList<>();
+    AtomicInteger active = new AtomicInteger();
+    AtomicInteger peak = new AtomicInteger();
     server.createContext(
         "/",
         exchange -> {
@@ -1076,7 +1080,7 @@ class CollectorSportingBoundaryIntegrationTest {
           }
         });
     List<String> origins = List.of(origin.toString());
-    var limits =
+    AcquisitionProperties limits =
         new AcquisitionProperties(
             origins,
             origins,
@@ -1093,16 +1097,17 @@ class CollectorSportingBoundaryIntegrationTest {
             null,
             null,
             List.of());
-    var meters = new SimpleMeterRegistry();
-    try (var peers = Executors.newVirtualThreadPerTaskExecutor();
-        var passages = Executors.newVirtualThreadPerTaskExecutor();
-        var http = new AcquisitionConfiguration(meters).lnvProviderClient(limits)) {
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    try (ExecutorService peers = Executors.newVirtualThreadPerTaskExecutor();
+        ExecutorService passages = Executors.newVirtualThreadPerTaskExecutor();
+        ProviderHttpClient http =
+            new AcquisitionConfiguration(meters).lnvProviderClient(limits, lifecycle)) {
       server.setExecutor(peers);
       server.start();
-      var discovery =
+      DiscoverSeasonSources discovery =
           new DiscoverSeasonSources(
               http, http, new FfvbDiscovery(), new LnvDiscovery(), backend, lifecycle, clock);
-      var passage =
+      CollectPassage passage =
           new CollectPassage(
               backend,
               sporting,
@@ -1117,21 +1122,16 @@ class CollectorSportingBoundaryIntegrationTest {
               meters,
               Tracer.NOOP,
               new FfvbPassageActivity());
-      var timer = mock(TaskScheduler.class);
+      TaskScheduler timer = mock(TaskScheduler.class);
       when(timer.getClock()).thenReturn(Clock.systemUTC());
       new AcquisitionScheduler(
               timer, passages::execute, lifecycle, discovery, passage, mock(QualifySource.class))
           .start();
-      var callback = ArgumentCaptor.forClass(Runnable.class);
-      verify(timer)
-          .schedule(
-              callback.capture(),
-              argThat(
-                  (Trigger trigger) ->
-                      trigger instanceof CronTrigger cron
-                          && "0 */5 * * * *".equals(cron.getExpression())));
+      Runnable competitionTick = poll(timer, "0 */5 * * * *");
+
+      // When
       Instant primaryTick = clock.instant();
-      callback.getValue().run();
+      competitionTick.run();
       assertThat(held.await(15, TimeUnit.SECONDS)).isTrue();
       Instant started = nextTick ? clock.instant() : primaryTick;
       if (nextTick) {
@@ -1146,9 +1146,11 @@ class CollectorSportingBoundaryIntegrationTest {
                     CONTROL))
             .containsExactly(POOL);
         runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=TRUE WHERE id=?", other);
-        callback.getValue().run();
+        competitionTick.run();
       }
-      var visible = new AtomicReference<Instant>();
+
+      // Then
+      AtomicReference<Instant> visible = new AtomicReference<>();
       Runnable observeB =
           () -> {
             assertPublicLnvScore(other, 1, 3);
@@ -1173,19 +1175,9 @@ class CollectorSportingBoundaryIntegrationTest {
                 if (!nextTick) {
                   assertPublicLnvScore(third, 3, 1);
                 }
-                assertThat(
-                        runtime.sql.queryForObject(
-                            """
-                            SELECT cycle.id<>? AND cycle.completed_at IS NOT NULL
-                              AND cycle.interruption_reason IS NULL
-                            FROM collection_control AS control
-                            JOIN collection_cycle AS cycle ON cycle.id=control.current_cycle_id
-                            WHERE control.id=?
-                            """,
-                            Boolean.class,
-                            seed.getCycle().id(),
-                            CONTROL))
-                    .isTrue();
+                assertThat(runtime.completedPassages(CONTROL))
+                    .doesNotContain(seed.getCycle().id())
+                    .hasSize(nextTick ? 2 : 1);
               });
       if (nextTick) {
         assertThat(exchanges).containsExactlyInAnyOrder(phaseA, phaseB, detailA, detailB);
@@ -1283,7 +1275,7 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   private LnvObservationReader lnvReader(ProviderHttpClient http, Clock clock) {
-    var properties =
+    AcquisitionProperties properties =
         new AcquisitionProperties(
             List.of(),
             List.of(),
@@ -1312,12 +1304,12 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   private String lnvSharedPage(URI table, int points) throws IOException {
-    var fixture =
+    Document fixture =
         Jsoup.parse(
             new ClassPathResource("acquisition/lnv/calendar.html")
                 .getContentAsString(StandardCharsets.UTF_8)
                 .replace("23:30", "19:30"));
-    var firstGroup = fixture.getElementById("Content_Main_903");
+    Element firstGroup = fixture.getElementById("Content_Main_903");
     String secondGroup =
         firstGroup
             .outerHtml()
@@ -2243,13 +2235,6 @@ class CollectorSportingBoundaryIntegrationTest {
         .count();
   }
 
-  /**
-   * One recorded native exchange; JSON is decoded only by assertions that inspect a payload.
-   *
-   * @param method actual HTTP method
-   * @param path canonical resource path, without credentials
-   * @param body synthetic request bytes supplied by the native interceptor
-   */
   private enum FinalScorePath {
     CALENDAR_OFF_CADENCE,
     CALENDAR_WITH_DELAYED_POINTS,
@@ -2259,5 +2244,12 @@ class CollectorSportingBoundaryIntegrationTest {
     DIRECT_DETAIL
   }
 
+  /**
+   * One recorded native exchange; JSON is decoded only by assertions that inspect a payload.
+   *
+   * @param method actual HTTP method
+   * @param path canonical resource path, without credentials
+   * @param body synthetic request bytes supplied by the native interceptor
+   */
   private record Request(HttpMethod method, String path, byte[] body) {}
 }

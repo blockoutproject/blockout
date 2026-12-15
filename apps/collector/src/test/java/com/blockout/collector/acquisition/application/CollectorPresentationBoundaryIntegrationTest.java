@@ -10,12 +10,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
-import com.blockout.collector.generated.ingestion.api.CollectionApi;
-import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.GeocodingOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
@@ -26,8 +20,6 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import java.sql.DriverManager;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -46,13 +38,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.core.io.ByteArrayResource;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
@@ -114,14 +104,7 @@ class CollectorPresentationBoundaryIntegrationTest {
    */
   @BeforeEach
   void prepareBoundaries() throws Exception {
-    try (Connection connection =
-        DriverManager.getConnection(
-            System.getProperty("qualification.database-url"),
-            System.getProperty("qualification.migration-user"),
-            System.getProperty("qualification.migration-password"))) {
-      ScriptUtils.executeSqlScript(connection, new ClassPathResource("collector-sporting.sql"));
-      ScriptUtils.executeSqlScript(connection, new ClassPathResource("collector-presentation.sql"));
-    }
+    runtime.resetSportingDatabase("collector-presentation.sql");
     runtime.sql.update("DELETE FROM account WHERE id=?", ACCOUNT);
     runtime.sql.update(
         "INSERT INTO account(id,issuer,subject,username,email) VALUES (?,?,?,?,?)",
@@ -147,14 +130,8 @@ class CollectorPresentationBoundaryIntegrationTest {
               }
               return execution.execute(request, body);
             });
-    backend =
-        new CollectionBackendClient(
-            new CollectorOperationsApi(transport.api()),
-            new CollectionApi(transport.api()),
-            new CollectionBackendMapperImpl());
-    sporting =
-        new SportingObservationClient(
-            new SportingApi(transport.api()), new SportingObservationMapperImpl());
+    backend = transport.collectionBackend();
+    sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
     mobileHttp = HttpClient.newHttpClient();

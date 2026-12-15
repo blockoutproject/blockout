@@ -114,7 +114,7 @@ public class CollectPassage {
           new LnvPassage(lnv, observations, active, nextOrdinal, clock));
       seasonless =
           new SeasonlessAcquisition(
-              clubs, geocoder, sporting, clock, stageMapper, observations, active, nextOrdinal);
+              clubs, geocoder, sporting, clock, stageMapper, observations, nextOrdinal);
     }
 
     private void collect() {
@@ -127,7 +127,7 @@ public class CollectPassage {
       long page = 0;
       CollectionBackend.TargetPage targets;
       do {
-        targets = backend.targets(context.getCycle().id(), page++);
+        targets = backend.targets(context.activeId(), page++);
         for (CollectionBackend.Target target : targets.items()) {
           switch (target.kind()) {
             case DISCOVERY -> catalogs.add(target);

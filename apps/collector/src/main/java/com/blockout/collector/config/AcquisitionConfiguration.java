@@ -1,5 +1,6 @@
 package com.blockout.collector.config;
 
+import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
@@ -9,6 +10,7 @@ import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.api.SportingApi;
 import io.github.resilience4j.ratelimiter.RateLimiter;
 import io.github.resilience4j.ratelimiter.RateLimiterConfig;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
@@ -133,7 +135,9 @@ public class AcquisitionConfiguration {
    */
   @Bean
   public ProviderHttpClient ffvbProviderClient(
-      AcquisitionProperties properties, FfvbPassageActivity activity) {
+      AcquisitionProperties properties,
+      FfvbPassageActivity activity,
+      CollectorLifecycle lifecycle) {
     Gauge.builder("collection.ffvb.peak.active", activity, value -> value.isFast() ? 1 : 0)
         .description("Whether the shared FFVB peak budget is active")
         .register(meters);
@@ -147,12 +151,13 @@ public class AcquisitionConfiguration {
                 (request, scope, chain) -> {
                   // Wait before leasing a connection so quiet work leaves room for fast passages.
                   if (!activity.isFast()) {
-                    RateLimiter.waitForPermission(quiet);
+                    awaitPermit(quiet, lifecycle);
                   }
                   return chain.proceed(request, scope);
                 });
     return client(
         "ffvb",
+        lifecycle,
         properties.ffvbOrigins(),
         properties,
         new PermitSettings(properties.ffvbPeakRefreshPeriod(), ordinary.permitTimeout()),
@@ -168,9 +173,11 @@ public class AcquisitionConfiguration {
    * @return context-owned LNV client
    */
   @Bean
-  public ProviderHttpClient lnvProviderClient(AcquisitionProperties properties) {
+  public ProviderHttpClient lnvProviderClient(
+      AcquisitionProperties properties, CollectorLifecycle lifecycle) {
     return client(
         "lnv",
+        lifecycle,
         properties.lnvOrigins(),
         properties,
         properties.resolvePermitSettings(properties.lnvBudget()),
@@ -186,9 +193,11 @@ public class AcquisitionConfiguration {
    * @return context-owned IGN client
    */
   @Bean
-  public ProviderHttpClient ignProviderClient(AcquisitionProperties properties) {
+  public ProviderHttpClient ignProviderClient(
+      AcquisitionProperties properties, CollectorLifecycle lifecycle) {
     return client(
         "ign",
+        lifecycle,
         properties.ignOrigins(),
         properties,
         properties.resolvePermitSettings(properties.ignBudget()),
@@ -202,6 +211,7 @@ public class AcquisitionConfiguration {
    * provider call starts here.
    *
    * @param name finite provider budget name
+   * @param lifecycle local authority for each physical exchange after the permit wait
    * @param allowedOrigins configured exact origins including allowed redirect destinations
    * @param properties validated budgets
    * @param permits resolved permit settings for this provider
@@ -212,6 +222,7 @@ public class AcquisitionConfiguration {
    */
   private ProviderHttpClient client(
       String name,
+      CollectorLifecycle lifecycle,
       List<String> allowedOrigins,
       AcquisitionProperties properties,
       PermitSettings permits,
@@ -261,7 +272,7 @@ public class AcquisitionConfiguration {
                 ChainElement.MAIN_TRANSPORT.name(),
                 "provider-exchange",
                 (request, scope, chain) -> {
-                  RateLimiter.waitForPermission(limiter);
+                  awaitPermit(limiter, lifecycle);
                   // This runs once per permitted transport exchange, including retries and
                   // redirects, before the logical response reaches the caller.
                   String operation =
@@ -293,6 +304,15 @@ public class AcquisitionConfiguration {
             .build();
     return new ProviderHttpClient(
         http, origins, properties.maxResponseBytes(), pageHeaders, name, meters);
+  }
+
+  /** Check cancellation after either permit wait, before attributing a refusal or an exchange. */
+  private static void awaitPermit(RateLimiter limiter, CollectorLifecycle lifecycle) {
+    boolean permitted = limiter.acquirePermission();
+    lifecycle.requireActive();
+    if (!permitted) {
+      throw RequestNotPermitted.createRequestNotPermitted(limiter);
+    }
   }
 
   private RateLimiter limiter(

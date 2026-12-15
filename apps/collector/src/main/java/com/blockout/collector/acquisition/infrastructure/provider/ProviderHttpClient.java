@@ -89,7 +89,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return actual status and bounded body
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when the finite provider permit wait is exhausted or interrupted
+   * @throws RequestNotPermitted when the finite provider permit wait is exhausted
    */
   public StatusResponse readStatus(URI uri, List<Header> headers, Set<Integer> acceptedStatuses) {
     requireOrigin(uri, origins);
@@ -114,7 +114,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return complete decompressed response, or a direct acquisition failure
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when the finite provider permit wait is exhausted or interrupted
+   * @throws RequestNotPermitted when the finite provider permit wait is exhausted
    */
   public byte[] post(URI uri, List<? extends NameValuePair> fields, Charset charset) {
     HttpPost request = form(uri, fields, charset);
@@ -132,7 +132,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return final allowed response context, or a direct acquisition failure
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when the finite provider permit wait is exhausted or interrupted
+   * @throws RequestNotPermitted when the finite provider permit wait is exhausted
    */
   public ProviderResponse postPage(URI uri, List<? extends NameValuePair> fields, Charset charset) {
     return pageResponse(form(uri, fields, charset), HttpClientContext.create());

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
@@ -271,6 +272,9 @@ public class AcquisitionScheduler {
     try {
       lifecycle.requireActive();
       work.run();
+    } catch (CancellationException stopped) {
+      // Supersession is already reported by the lifecycle. A cancelled worker needs no retry.
+      return;
     } catch (CollectionBackendFailure failure) {
       log.atWarn()
           .addKeyValue("operation", "collection_schedule")

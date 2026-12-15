@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -64,7 +65,8 @@ public class CollectorLifecycle {
 
   /**
    * Allocates one cycle UUID and attempts admission once. Only its successful response permits
-   * provider reads.
+   * provider reads. This standalone admission leaves the cycle unowned. Scheduled work must use
+   * {@link #runCycle} so reconciliation can distinguish a live worker from an abandoned cycle.
    *
    * @param controlId selected control, absent for validation
    * @param sourceBindingId selected candidate, absent for collection
@@ -154,12 +156,14 @@ public class CollectorLifecycle {
   }
 
   /**
-   * Stops a superseded startup after one current-runtime read, preserving the original refusal.
+   * Checks for supersession once while the worker is active, preserving the original refusal.
    *
    * @param failure original work, admission or execution failure; only conflicts need inspection
    */
   public void inspectConflict(CollectionBackendFailure failure) {
-    if (failure.getKind() != CollectionBackendFailure.Kind.CONFLICT) {
+    if (failure.getKind() != CollectionBackendFailure.Kind.CONFLICT
+        || !active
+        || Thread.currentThread().isInterrupted()) {
       return;
     }
     try {
@@ -195,7 +199,7 @@ public class CollectorLifecycle {
     if (context.getCycle().controlId() == null) {
       throw new IllegalArgumentException("Control completion requires a control passage");
     }
-    backend.complete(context.getCycle().id(), completedAt);
+    backend.complete(context.activeId(), completedAt);
   }
 
   /** Reads the start of the exact cycle before forming its recovery intent. */
@@ -226,6 +230,7 @@ public class CollectorLifecycle {
         || !context.getCycle().id().equals(result.cycleId())) {
       throw new IllegalArgumentException("Candidate result requires its admitted context");
     }
+    requireActive();
     try {
       backend.validate(context.getCycle().sourceBindingId(), result);
     } catch (CollectionBackendFailure failure) {
@@ -234,10 +239,13 @@ public class CollectorLifecycle {
     }
   }
 
-  /** Refuses work before startup confirmation or after supersession. */
-  void requireActive() {
+  /** Requires confirmed startup and refuses new work after supersession or worker cancellation. */
+  public void requireActive() {
     if (!active) {
-      throw new IllegalStateException("Collector is not active");
+      throw new CancellationException("Collector is not active");
+    }
+    if (Thread.currentThread().isInterrupted()) {
+      throw new CancellationException("Collection worker interrupted");
     }
   }
 
@@ -259,7 +267,15 @@ public class CollectorLifecycle {
     }
 
     /**
-     * Allocates the next safe ordinal immediately before a provider read.
+     * Rechecks local authority before a new exchange. The backend still fences each transaction.
+     */
+    UUID activeId() {
+      requireActive();
+      return cycle.id();
+    }
+
+    /**
+     * Checks local activity and allocates the next safe ordinal before a provider read.
      *
      * @return next safe logical ordinal, allocated immediately before a provider read
      */

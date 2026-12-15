@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
 import com.blockout.collector.acquisition.lnv.LnvAcquisitionException;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery;
@@ -52,8 +53,14 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -65,6 +72,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.mockito.stubbing.Answer;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -386,32 +394,26 @@ class CollectPassageTest {
   }
 
   @Test
-  @DisplayName("Submits the ready calendar while the three other exports are still downloading")
+  @DisplayName("The fifth FFVB export starts while the first ready calendar awaits acceptance")
   void submitsReadyCalendarFirst() {
     // Given
-    List<CollectionBackend.Target> calendars =
-        IntStream.rangeClosed(1, 4)
-            .mapToObj(
-                index -> {
-                  UUID pool = new UUID(0, index);
-                  return target(CollectionTargetKindEnum.CALENDAR).toBuilder()
-                      .scopeId(pool)
-                      .poolId(pool)
-                      .url(URI.create(SOURCE + "&poule=" + index))
-                      .fastWindow(true)
-                      .build();
-                })
-            .toList();
+    List<CollectionBackend.Target> calendars = fiveFastCalendars();
     CollectorLifecycle.AdmittedCycle admitted = admitFfvb(calendars);
-    CollectionBackend.Target ready = calendars.getLast();
-    CountDownLatch downloading = new CountDownLatch(calendars.size());
+    CollectionBackend.Target ready = calendars.get(3);
+    CountDownLatch downloading = new CountDownLatch(4);
+    CountDownLatch fifthStarted = new CountDownLatch(1);
     CountDownLatch accepted = new CountDownLatch(1);
     when(ffvb.read(any())).thenReturn(resource);
     doAnswer(
             call -> {
-              downloading.countDown();
-              assertThat(downloading.await(5, TimeUnit.SECONDS)).isTrue();
-              if (!List.of(ready).equals(call.getArgument(0))) {
+              List<CollectionBackend.Target> scopes = call.getArgument(0);
+              if (scopes.contains(calendars.getLast())) {
+                fifthStarted.countDown();
+              } else {
+                downloading.countDown();
+                assertThat(downloading.await(5, TimeUnit.SECONDS)).isTrue();
+              }
+              if (!scopes.contains(ready)) {
                 assertThat(accepted.await(5, TimeUnit.SECONDS)).isTrue();
               }
               return null;
@@ -425,6 +427,7 @@ class CollectPassageTest {
         .thenAnswer(
             call -> {
               if (ready.poolId().equals(call.getArgument(0))) {
+                assertThat(fifthStarted.await(5, TimeUnit.SECONDS)).isTrue();
                 accepted.countDown();
               }
               return new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, true);
@@ -441,12 +444,178 @@ class CollectPassageTest {
   }
 
   @Test
-  @DisplayName("Stopping during an HTML read prevents further exports and sporting writes")
-  void stopsBeforeExport() {
+  @DisplayName(
+      "Interrupting a passage waiting for FFVB reads cancels the batch without refilling it")
+  void interruptsWaitingPassage() throws Exception {
     // Given
+    List<CollectionBackend.Target> calendars = fiveFastCalendars();
+    CollectorLifecycle.AdmittedCycle admitted = admitFfvb(calendars);
+    CountDownLatch downloading = new CountDownLatch(4);
+    CountDownLatch release = new CountDownLatch(1);
+    when(ffvb.read(any()))
+        .thenAnswer(
+            call -> {
+              downloading.countDown();
+              release.await();
+              return resource;
+            });
+    FutureTask<Boolean> passageResult =
+        new FutureTask<>(
+            () -> {
+              assertThatThrownBy(() -> passage.execute(admitted))
+                  .isInstanceOf(CancellationException.class)
+                  .hasCauseInstanceOf(InterruptedException.class);
+              return Thread.currentThread().isInterrupted();
+            });
+    Thread coordinator = Thread.ofPlatform().start(passageResult);
+    try {
+      assertThat(downloading.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(ffvbActivity.isFast()).isTrue();
+
+      // When
+      coordinator.interrupt();
+
+      // Then
+      assertThat(passageResult.get(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(ffvbActivity.isFast()).isFalse();
+      verify(ffvb, times(4)).read(any());
+      verifyNoInteractions(sporting);
+      verify(backend, never()).record(any(), any());
+      verify(backend, never()).complete(any(), any());
+    } finally {
+      release.countDown();
+    }
+  }
+
+  private List<CollectionBackend.Target> fiveFastCalendars() {
+    return IntStream.rangeClosed(1, 5)
+        .mapToObj(
+            index -> {
+              UUID pool = new UUID(0, index);
+              return target(CollectionTargetKindEnum.CALENDAR).toBuilder()
+                  .scopeId(pool)
+                  .poolId(pool)
+                  .url(URI.create(SOURCE + "&poule=" + index))
+                  .fastWindow(true)
+                  .build();
+            })
+        .toList();
+  }
+
+  @ParameterizedTest(name = "Another target page available - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Supersession during target paging stops before fetching another page or closing")
+  void stopsDuringTargetSelection(boolean hasNext) {
+    // Given
+    CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+    UUID cycle = admitted.getCycle().id();
+    when(backend.targets(cycle, 0))
+        .thenAnswer(
+            call -> {
+              lifecycle.stop();
+              return new CollectionBackend.TargetPage(List.of(), 0, hasNext);
+            });
+
+    // When / Then
+    assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(IllegalStateException.class);
+    verify(backend, never()).targets(cycle, 1);
+    verify(backend, never()).complete(any(), any());
+    verifyNoInteractions(ffvb, lnv, sporting);
+  }
+
+  @ParameterizedTest(name = "Only the worker is interrupted - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("A late LNV detail response cannot start a sporting or evidence submission")
+  void stopsBeforeSubmittingLateDetail(boolean workerOnly) {
+    // Given
+    CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+    URI url = URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
+    CollectionBackend.Target detail =
+        target(CollectionTargetKindEnum.DETAILS).toBuilder()
+            .provider(CollectionProviderEnum.LNV)
+            .matchId(POOL)
+            .url(url)
+            .build();
+    when(backend.targets(admitted.getCycle().id(), 0))
+        .thenReturn(new CollectionBackend.TargetPage(List.of(detail), 0, false));
+    LnvAcquisition.Resource page = mock(LnvAcquisition.Resource.class);
+    when(lnv.read(url))
+        .thenAnswer(
+            call -> {
+              if (workerOnly) {
+                Thread.currentThread().interrupt();
+              } else {
+                lifecycle.stop();
+              }
+              return page;
+            });
+    when(page.detail(detail))
+        .thenReturn(new LnvAcquisition.Detail(SportingObservation.Facts.builder().build(), NOW));
+
+    // When
+    try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+      Future<?> worker = executor.submit(() -> passage.execute(admitted));
+
+      // Then
+      assertThatThrownBy(() -> worker.get(5, TimeUnit.SECONDS))
+          .hasCauseInstanceOf(CancellationException.class);
+    }
+    assertThat(lifecycle.isActive()).isEqualTo(workerOnly);
+    verifyNoInteractions(sporting);
+    verify(backend, never()).record(any(), any());
+    verify(backend, never()).complete(any(), any());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(CollectionProviderEnum.class)
+  @DisplayName(
+      "An interrupted publication reader cannot report a provider failure from another thread")
+  void cancelsInterruptedPublication(CollectionProviderEnum provider) {
+    // Given
+    CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+    URI source =
+        provider == CollectionProviderEnum.FFVB
+            ? SOURCE
+            : URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=902");
+    CollectionBackend.Target first =
+        target(CollectionTargetKindEnum.CALENDAR).toBuilder()
+            .provider(provider)
+            .url(source)
+            .build();
+    UUID other = new UUID(0, 2);
+    CollectionBackend.Target second =
+        first.toBuilder().scopeId(other).poolId(other).url(URI.create(source + "&group=2")).build();
+    when(backend.targets(admitted.getCycle().id(), 0))
+        .thenReturn(new CollectionBackend.TargetPage(List.of(first, second), 0, false));
+    Answer<Void> cancelled =
+        call -> {
+          Thread.currentThread().interrupt();
+          throw new CancellationException("Synthetic interruption");
+        };
+    switch (provider) {
+      case FFVB -> when(ffvb.read(any())).thenAnswer(cancelled);
+      case LNV -> when(lnv.read(any())).thenAnswer(cancelled);
+    }
+
+    // When / Then
+    assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(CancellationException.class);
+    assertThat(lifecycle.isActive()).isTrue();
+    verify(backend, never()).record(any(), any());
+    verify(backend, never()).complete(any(), any());
+    verifyNoInteractions(sporting);
+  }
+
+  @ParameterizedTest(name = "Concurrent publication readers - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Stopping during an HTML read prevents further exports and sporting writes")
+  void stopsBeforeExport(boolean concurrent) {
+    // Given
+    CollectionBackend.Target first = target(CollectionTargetKindEnum.CALENDAR);
+    CollectionBackend.Target other =
+        first.toBuilder().url(SOURCE.resolve("vbspo_calendrier.php?tour=01")).build();
     CollectorLifecycle.AdmittedCycle admitted =
-        admitFfvb(List.of(target(CollectionTargetKindEnum.CALENDAR)));
-    when(ffvb.read(SOURCE))
+        admitFfvb(concurrent ? List.of(first, other) : List.of(first));
+    when(ffvb.read(any()))
         .thenAnswer(
             call -> {
               lifecycle.stop();
@@ -454,7 +623,10 @@ class CollectPassageTest {
             });
 
     // When / Then
-    assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(CancellationException.class);
+    assertThat(meters.find("collection.passage.duration").timers())
+        .extracting(timer -> timer.getId().getTag("outcome"), Timer::count)
+        .containsExactly(tuple("failed", 1L));
     verify(resource, never()).prepareExport(any());
     verifyNoInteractions(sporting);
     verify(backend, never()).complete(any(), any());
@@ -830,18 +1002,25 @@ class CollectPassageTest {
           SportingObservation.Facts.builder()
               .scoresheetUrl(JsonNullable.of(detail.url().resolve("Scoresheet.pdf")))
               .build();
+      SportingObservation.Facts statistics =
+          SportingObservation.Facts.builder()
+              .statisticsUrl(JsonNullable.of(detail.url().resolve("Statistics.pdf")))
+              .build();
       when(lnv.read(detail.url())).thenReturn(first, second);
       when(first.detail(detail)).thenReturn(new LnvAcquisition.Detail(initial, NOW));
       when(second.detail(detail)).thenReturn(new LnvAcquisition.Detail(corrected, NOW));
-      when(first.prepareDocument(detail, "Scoresheet"))
+      when(first.prepareDocument(detail, DocumentTab.SCORESHEET))
           .thenReturn(() -> new LnvAcquisition.Detail(scoresheet, NOW));
+      when(first.prepareDocument(detail, DocumentTab.DATA_VOLLEY))
+          .thenReturn(() -> new LnvAcquisition.Detail(statistics, NOW));
       when(sporting.detail(eq(detailMatch), any(), eq(initial))).thenReturn(followUp(detail, null));
       when(sporting.detail(eq(detailMatch), any(), eq(corrected)))
           .thenReturn(followUp(detail, null));
-      when(sporting.detail(eq(detailMatch), any(), eq(scoresheet)))
-          .thenReturn(
-              new SportingObservation.Outcome(
-                  "2", ObservationOutcomeEnum.ACCEPTED, detailMatch, null, null, null));
+      SportingObservation.Outcome accepted =
+          new SportingObservation.Outcome(
+              "2", ObservationOutcomeEnum.ACCEPTED, detailMatch, null, null, null);
+      when(sporting.detail(eq(detailMatch), any(), eq(scoresheet))).thenReturn(accepted);
+      when(sporting.detail(eq(detailMatch), any(), eq(statistics))).thenReturn(accepted);
       when(lnv.read(table.url())).thenReturn(tablePage);
       provideTable(tablePage, table);
 
@@ -861,14 +1040,14 @@ class CollectPassageTest {
       order.verify(lnv).read(table.url());
       order.verify(sporting).standings(eq(POOL), any(), eq(standings));
       order.verify(sporting).detail(eq(detailMatch), any(), eq(scoresheet));
+      order.verify(sporting).detail(eq(detailMatch), any(), eq(statistics));
       assertThat(laterRead.getValue().readOrdinal())
           .isGreaterThan(firstRead.getValue().readOrdinal());
       verify(lnv, times(2)).read(detail.url());
       verify(lnv).read(table.url());
-      verify(first).prepareDocument(detail, "Scoresheet");
-      verify(first).prepareDocument(detail, "DataVolley");
       verify(second, never()).prepareDocument(any(), any());
       verify(sporting).detail(eq(detailMatch), any(), eq(scoresheet));
+      verify(sporting).detail(eq(detailMatch), any(), eq(statistics));
     }
 
     private SportingObservation.Outcome followUp(CollectionBackend.Target target, Boolean created) {
@@ -919,7 +1098,6 @@ class CollectPassageTest {
       LnvAcquisition.Resource detailPage = mock(LnvAcquisition.Resource.class);
       when(lnv.read(calendar.url())).thenReturn(calendarPage);
       when(lnv.read(detail.url())).thenReturn(detailPage);
-      when(lnv.documentIndexes(any())).thenReturn((target, read) -> null);
       when(calendarPage.calendar(calendar))
           .thenReturn(new LnvAcquisition.Calendar(rows, NOW, null));
       when(detailPage.detail(detail)).thenReturn(new LnvAcquisition.Detail(facts, NOW));
@@ -1028,7 +1206,6 @@ class CollectPassageTest {
           .thenReturn(new LnvAcquisition.Calendar(calendar, NOW, null));
       when(resource.standings(standingsTarget))
           .thenReturn(new ProviderObservation<>(standings, NOW));
-      when(lnv.documentIndexes(any())).thenReturn((target, read) -> null);
       when(sporting.calendar(eq(POOL), any(), eq(calendar)))
           .thenReturn(
               new SportingObservation.CalendarOutcome(
@@ -1120,7 +1297,6 @@ class CollectPassageTest {
           .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
       when(lnv.read(page)).thenReturn(shared);
       when(shared.calendar(target)).thenReturn(new LnvAcquisition.Calendar(calendar, NOW, null));
-      when(lnv.documentIndexes(any())).thenReturn((owner, evidence) -> null);
       when(sporting.calendar(eq(POOL), any(), eq(calendar)))
           .thenReturn(
               new SportingObservation.CalendarOutcome(
@@ -1241,7 +1417,6 @@ class CollectPassageTest {
       LnvAcquisition.Calendar calendarRead = new LnvAcquisition.Calendar(empty, readAt, null);
       when(shared.calendar(calendar)).thenReturn(calendarRead);
       when(shared.calendar(secondCalendar)).thenReturn(calendarRead);
-      when(lnv.documentIndexes(any())).thenReturn((owner, evidence) -> null);
       when(backend.targets(cycle, 0))
           .thenReturn(new CollectionBackend.TargetPage(List.of(source, calendar), 0, true));
       when(backend.targets(cycle, 1))
@@ -1386,8 +1561,16 @@ class CollectPassageTest {
       when(calendarResource.calendar(calendarTarget))
           .thenReturn(new LnvAcquisition.Calendar(calendar, NOW, "LAM"));
       when(lnv.documentIndexes(any()))
-          .thenReturn(
-              (owner, evidence) -> new LnvAcquisition.DocumentRead(Map.of("990", sheet), NOW, 1));
+          .thenAnswer(
+              call -> {
+                LongSupplier nextOrdinal = call.getArgument(0);
+                return (LnvAcquisition.DocumentIndexes)
+                    (owner, evidence) ->
+                        new LnvAcquisition.DocumentRead(
+                            ProviderReadAttempt.capture(() -> Map.of("990", sheet)),
+                            NOW,
+                            nextOrdinal.getAsLong());
+              });
       when(sporting.calendar(eq(POOL), any(), eq(calendar)))
           .thenReturn(
               new SportingObservation.CalendarOutcome(
@@ -1429,23 +1612,26 @@ class CollectPassageTest {
       ArgumentCaptor<SportingObservation.Context> documentContext =
           ArgumentCaptor.forClass(SportingObservation.Context.class);
       verify(sporting).detail(eq(match), documentContext.capture(), eq(documentFacts));
-      assertThat(documentContext.getValue().readOrdinal()).isEqualTo(1);
+      assertThat(documentContext.getValue().readOrdinal()).isEqualTo(3);
       ArgumentCaptor<CollectionBackend.Result> results =
           ArgumentCaptor.forClass(CollectionBackend.Result.class);
       verify(backend, atLeastOnce()).record(eq(admitted.getCycle().id()), results.capture());
-      CollectionBackend.Result last =
-          results.getAllValues().stream()
-              .filter(
-                  item ->
-                      item.scopeId().equals(match)
-                          && item.phase() == CollectionPhaseEnum.INTEGRATION)
-              .reduce((earlier, later) -> later)
-              .orElseThrow();
-      assertThat(last.outcome()).isEqualTo(CollectionOutcomeEnum.PARTIAL);
-      assertThat(last.obtainedCount()).isEqualTo(1);
-      assertThat(last.rejectedCount()).isEqualTo(1);
-      assertThat(last.reason()).contains("Information-sheet association", "document-refused");
-      assertThat(last.reasonType()).isEqualTo(URI.create("urn:blockout:document-refused"));
+      assertThat(results.getAllValues())
+          .filteredOn(
+              item ->
+                  item.scopeId().equals(match) && item.phase() == CollectionPhaseEnum.INTEGRATION)
+          .singleElement()
+          .satisfies(
+              last -> {
+                assertThat(last.readOrdinal()).isEqualTo(documentContext.getValue().readOrdinal());
+                assertThat(last.outcome()).isEqualTo(CollectionOutcomeEnum.PARTIAL);
+                assertThat(last.obtainedCount()).isEqualTo(1);
+                assertThat(last.rejectedCount()).isEqualTo(1);
+                assertThat(last.reason())
+                    .contains("Information-sheet association", "document-refused");
+                assertThat(last.reasonType())
+                    .isEqualTo(URI.create("urn:blockout:document-refused"));
+              });
     }
   }
 
@@ -1654,6 +1840,30 @@ class CollectPassageTest {
     }
 
     @Test
+    @DisplayName("An interrupted worker preserves a target refusal without another runtime read")
+    void stopsBeforeConflictInspection() throws Exception {
+      // Given
+      CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+      when(backend.targets(admitted.getCycle().id(), 0))
+          .thenAnswer(
+              call -> {
+                Thread.currentThread().interrupt();
+                throw new CollectionBackendFailure(CollectionBackendFailure.Kind.CONFLICT, null);
+              });
+
+      // When
+      try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+        executor.submit(() -> passage.execute(admitted)).get(5, TimeUnit.SECONDS);
+      }
+
+      // Then
+      verify(backend).current(); // Startup only.
+      assertThat(lifecycle.isActive()).isTrue();
+      verifyNoInteractions(sporting, ffvb, lnv, clubs, geocoder, discovery);
+      verify(backend, never()).complete(any(), any());
+    }
+
+    @Test
     @DisplayName("A failed runtime inspection preserves the admitted passage refusal")
     void preservesRefusalWhenRuntimeReadFails() {
       // Given
@@ -1722,6 +1932,7 @@ class CollectPassageTest {
       // When / Then
       assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(IllegalStateException.class);
       verify(resource, never()).standings(any());
+      verify(backend, times(1)).record(eq(admitted.getCycle().id()), any());
       verify(backend, never()).complete(any(), any());
       assertThat(meters.get("collection.passage.duration").tag("outcome", "failed").timer().count())
           .isEqualTo(1);

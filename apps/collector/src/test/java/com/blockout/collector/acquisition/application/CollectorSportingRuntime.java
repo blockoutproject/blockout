@@ -18,13 +18,19 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -139,6 +145,37 @@ final class CollectorSportingRuntime implements AutoCloseable {
       close();
       throw failure;
     }
+  }
+
+  /** Resets only the explicit disposable database, keeping the backend on its restricted role. */
+  void resetSportingDatabase(String... additionalFixtures) throws SQLException {
+    try (Connection connection = migrationConnection()) {
+      ScriptUtils.executeSqlScript(connection, new ClassPathResource("collector-sporting.sql"));
+      for (String fixture : additionalFixtures) {
+        ScriptUtils.executeSqlScript(connection, new ClassPathResource(fixture));
+      }
+    }
+  }
+
+  /** Caller-owned migration connection for fixture setup and database fault injection. */
+  Connection migrationConnection() throws SQLException {
+    return DriverManager.getConnection(
+        required("qualification.database-url"),
+        required("qualification.migration-user"),
+        required("qualification.migration-password"));
+  }
+
+  /** Reads the retained primary and follow-up only after completion without interruption. */
+  List<UUID> completedPassages(UUID control) {
+    return sql.queryForList(
+        """
+        SELECT cycle.id FROM collection_control AS control
+        JOIN collection_cycle AS cycle ON cycle.control_id = control.id
+          AND cycle.id IN (control.current_cycle_id, control.current_fast_cycle_id)
+        WHERE control.id = ? AND cycle.completed_at IS NOT NULL AND cycle.interruption_reason IS NULL
+        """,
+        UUID.class,
+        control);
   }
 
   /**

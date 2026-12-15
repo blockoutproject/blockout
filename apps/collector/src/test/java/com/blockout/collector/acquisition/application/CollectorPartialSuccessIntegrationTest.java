@@ -13,14 +13,7 @@ import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
 import com.blockout.collector.acquisition.ffvb.FfvbPage;
 import com.blockout.collector.acquisition.ffvb.FfvbScope;
 import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.generated.ingestion.api.CollectionApi;
-import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
-import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
@@ -33,7 +26,6 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
@@ -63,7 +55,6 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpMethod;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -132,9 +123,7 @@ class CollectorPartialSuccessIntegrationTest {
    */
   @BeforeEach
   void connect() throws Exception {
-    try (Connection connection = migrationConnection()) {
-      ScriptUtils.executeSqlScript(connection, new ClassPathResource("collector-sporting.sql"));
-    }
+    runtime.resetSportingDatabase();
     transport =
         runtime.connect(
             observations,
@@ -148,14 +137,8 @@ class CollectorPartialSuccessIntegrationTest {
               }
               return execution.execute(request, body);
             });
-    backend =
-        new CollectionBackendClient(
-            new CollectorOperationsApi(transport.api()),
-            new CollectionApi(transport.api()),
-            new CollectionBackendMapperImpl());
-    sporting =
-        new SportingObservationClient(
-            new SportingApi(transport.api()), new SportingObservationMapperImpl());
+    backend = transport.collectionBackend();
+    sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
   }
@@ -394,7 +377,7 @@ class CollectorPartialSuccessIntegrationTest {
         .thenReturn(new ProviderObservation<>(complete(ffvbMatch("GOOD", ORIGINAL_DATE)), NOW));
     when(source.standings(any()))
         .thenReturn(new ProviderObservation<>(replacement, NOW.plusSeconds(60)));
-    try (Connection migration = migrationConnection();
+    try (Connection migration = runtime.migrationConnection();
         Statement fault = migration.createStatement()) {
       fault.execute(
           "ALTER TABLE sporting_standing_row ADD CONSTRAINT qualification_194_row CHECK (source_name <> 'Synthetic refused row')");
@@ -1060,18 +1043,5 @@ class CollectorPartialSuccessIntegrationTest {
         pool,
         stage,
         phase);
-  }
-
-  /**
-   * Opens the explicit disposable database's migration role for fixture/reset fault injection.
-   *
-   * @return caller-owned connection; the executable backend continues using its restricted role
-   * @throws java.sql.SQLException when the supplied local database is unavailable
-   */
-  private Connection migrationConnection() throws java.sql.SQLException {
-    return DriverManager.getConnection(
-        System.getProperty("qualification.database-url"),
-        System.getProperty("qualification.migration-user"),
-        System.getProperty("qualification.migration-password"));
   }
 }

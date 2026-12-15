@@ -21,7 +21,6 @@ final class SeasonlessAcquisition {
   private final Clock clock;
   private final CollectionStageMapper stageMapper;
   private final PassageObservations observations;
-  private final Runnable requireActive;
   private final LongSupplier nextOrdinal;
 
   /**
@@ -36,7 +35,6 @@ final class SeasonlessAcquisition {
     if (target.kind() == CollectionTargetKindEnum.GEOCODING && target.municipality() == null) {
       return;
     }
-    requireActive.run();
     long ordinal = nextOrdinal.getAsLong();
     SportingObservation.Club sheet;
     SportingObservation.Locality point;
@@ -68,7 +66,6 @@ final class SeasonlessAcquisition {
         observedAt,
         point == null ? null : "IGN location: " + point.outcome().getValue());
     SportingObservation.Context evidence = observations.sourceContext(ordinal, observedAt);
-    requireActive.run();
     CollectionStageEnum stage = stageMapper.toStage(target.kind());
     SportingObservation.Outcome outcome =
         observations.submitOnce(

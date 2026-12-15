@@ -3,6 +3,7 @@ package com.blockout.collector.acquisition.infrastructure.backend;
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
+import com.blockout.collector.generated.ingestion.model.CollectionCycleInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -31,7 +32,7 @@ public class CollectionBackendClient implements CollectionBackend {
   public Optional<Instant> runningCycleStartedAt(UUID cycleId, UUID incarnationId) {
     return BackendExchange.once(
         () -> {
-          var cycle = api.getCollectionCycle(cycleId);
+          CollectionCycleInternalResponse cycle = api.getCollectionCycle(cycleId);
           if (!cycleId.equals(cycle.getId())
               || !incarnationId.equals(cycle.getIncarnationId())
               || cycle.getState() != CollectionCycleStateEnum.RUNNING) {

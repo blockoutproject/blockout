@@ -11,6 +11,7 @@ import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CompetitionPassage;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.LnvAcquisition;
+import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.PublicationReads;
 import com.blockout.collector.acquisition.application.SportingObservation;
@@ -49,7 +50,8 @@ public final class LnvPassage implements CompetitionPassage {
   private final Map<UUID, Target> standings = new LinkedHashMap<>();
   private final Set<UUID> readMatches = new LinkedHashSet<>();
   private final Map<UUID, Target> scheduledDetails = new LinkedHashMap<>();
-  private final Deque<Runnable> documents = new ArrayDeque<>();
+  private final Deque<Runnable> matchForms = new ArrayDeque<>();
+  private final Deque<Runnable> sheetIndexes = new ArrayDeque<>();
   private final Map<UUID, Long> standingsAfter = new LinkedHashMap<>();
   private final Map<UUID, Map<CollectionPhaseEnum, DetailTotal>> totals = new LinkedHashMap<>();
   private LnvAcquisition.DocumentIndexes indexes;
@@ -90,7 +92,10 @@ public final class LnvPassage implements CompetitionPassage {
     collectDetails(present, false);
     collectDetails(present, true);
     collectRemainingStandings(present);
-    collectDocuments();
+    collectDocuments(matchForms);
+    // A shared index keeps its original ordinal. Read it after every match form so its
+    // information sheets are still current for later groups in the same championship.
+    collectDocuments(sheetIndexes);
   }
 
   private void collectDetails(Predicate<Target> present, boolean pointsFollowUp) {
@@ -156,6 +161,8 @@ public final class LnvPassage implements CompetitionPassage {
   }
 
   private Runnable read(Publication publication, long ordinal) {
+    // The passage thread allocated the ordinal before dispatch to this reader.
+    requireActive.run();
     LnvAcquisition.Resource resource;
     try {
       resource = lnv.read(publication.url());
@@ -214,17 +221,19 @@ public final class LnvPassage implements CompetitionPassage {
     }
     Map<String, SportingObservation.Match> matches = new LinkedHashMap<>();
     read.observation().matches().forEach(match -> matches.put(match.nativeMatchReference(), match));
+    List<SportingObservation.Outcome> resolved = new ArrayList<>();
     for (SportingObservation.Outcome item : outcome.outcomes()) {
-      if (!accepted(item)) {
+      if (!accepted(item) || item.resourceId() == null) {
         continue;
       }
       SportingObservation.Match match = matches.get(item.sourceReference());
       if (match == null) {
         continue;
       }
+      resolved.add(item);
       boolean first = Boolean.TRUE.equals(item.created());
       URI detailUrl = first ? match.detailUrl() : item.sportingDetailFollowUpUrl();
-      if (item.resourceId() != null && detailUrl != null) {
+      if (detailUrl != null) {
         Target scheduled = scheduledDetails.get(item.resourceId());
         if (scheduled != null) {
           collectDetailOnce(scheduled, !scheduled.pointsFollowUp());
@@ -241,14 +250,13 @@ public final class LnvPassage implements CompetitionPassage {
         }
       }
     }
-    if (read.documentCompetition() != null) {
-      documents.addLast(() -> informationSheets(target, read, outcome));
+    if (read.documentCompetition() != null && !resolved.isEmpty()) {
+      sheetIndexes.addLast(() -> informationSheets(target, read, resolved));
     }
   }
 
-  private void collectDocuments() {
+  private void collectDocuments(Deque<Runnable> documents) {
     while (!documents.isEmpty()) {
-      requireActive.run();
       documents.removeFirst().run();
     }
   }
@@ -258,41 +266,38 @@ public final class LnvPassage implements CompetitionPassage {
    *
    * @param target admitted calendar owner
    * @param calendar independently acquired sporting identities and dates
-   * @param outcome actual F02 identity resolutions
+   * @param resolved matches with an acknowledged F02 identity
    */
   private void informationSheets(
-      Target target,
-      LnvAcquisition.Calendar calendar,
-      SportingObservation.CalendarOutcome outcome) {
-    long ordinal = nextReadOrdinal.getAsLong();
-    LnvAcquisition.DocumentRead read;
-    try {
-      if (indexes == null) {
-        indexes = lnv.documentIndexes(nextReadOrdinal);
-      }
-      read = indexes.informationSheets(target, calendar);
-    } catch (RuntimeException failure) {
-      for (SportingObservation.Outcome item : outcome.outcomes()) {
-        if (accepted(item) && item.resourceId() != null) {
-          addEvidence(
-              item.resourceId(),
-              ordinal,
-              CollectionPhaseEnum.ACQUISITION,
-              CollectionOutcomeEnum.FAILED,
-              clock.instant(),
-              AcquisitionFailure.reasonType(failure),
-              "Information-sheet index: " + AcquisitionFailure.diagnostic(failure));
-        }
-      }
-      return;
+      Target target, LnvAcquisition.Calendar calendar, List<SportingObservation.Outcome> resolved) {
+    requireActive.run();
+    if (indexes == null) {
+      indexes = lnv.documentIndexes(nextReadOrdinal);
     }
+    LnvAcquisition.DocumentRead read = indexes.informationSheets(target, calendar);
     if (read == null) {
       return;
     }
-    ordinal = read.readOrdinal();
-    for (SportingObservation.Outcome item : outcome.outcomes()) {
-      SportingObservation.InformationSheet sheet = read.observation().get(item.sourceReference());
-      if (!accepted(item) || item.resourceId() == null || sheet == null) {
+    long ordinal = read.readOrdinal();
+    Map<String, SportingObservation.InformationSheet> sheets;
+    try {
+      sheets = read.sheets().value();
+    } catch (RuntimeException failure) {
+      for (SportingObservation.Outcome item : resolved) {
+        addEvidence(
+            item.resourceId(),
+            ordinal,
+            CollectionPhaseEnum.ACQUISITION,
+            CollectionOutcomeEnum.FAILED,
+            read.observedAt(),
+            AcquisitionFailure.reasonType(failure),
+            "Information-sheet index: " + AcquisitionFailure.diagnostic(failure));
+      }
+      return;
+    }
+    for (SportingObservation.Outcome item : resolved) {
+      SportingObservation.InformationSheet sheet = sheets.get(item.sourceReference());
+      if (sheet == null) {
         continue;
       }
       requireActive.run();
@@ -330,7 +335,6 @@ public final class LnvPassage implements CompetitionPassage {
 
   private SportingObservation.Outcome collectSportingDetail(
       Target target, boolean includeDocuments) {
-    requireActive.run();
     long ordinal = nextReadOrdinal.getAsLong();
     LnvAcquisition.Resource resource;
     try {
@@ -345,23 +349,23 @@ public final class LnvPassage implements CompetitionPassage {
       standingsAfter.put(target.poolId(), ordinal);
     }
     if (includeDocuments) {
-      deferDocument(target, resource, ordinal, "Scoresheet");
-      deferDocument(target, resource, ordinal, "DataVolley");
+      deferDocument(target, resource, ordinal, DocumentTab.SCORESHEET);
+      deferDocument(target, resource, ordinal, DocumentTab.DATA_VOLLEY);
     }
     return outcome;
   }
 
   private void deferDocument(
-      Target target, LnvAcquisition.Resource resource, long pageOrdinal, String label) {
+      Target target, LnvAcquisition.Resource resource, long pageOrdinal, DocumentTab tab) {
     Supplier<LnvAcquisition.Detail> submission;
     try {
-      submission = resource.prepareDocument(target, label);
+      submission = resource.prepareDocument(target, tab);
     } catch (RuntimeException failure) {
       detailAcquisitionFailed(target, pageOrdinal, failure, false);
       return;
     }
     if (submission != null) {
-      documents.addLast(
+      matchForms.addLast(
           () -> collectMatchPart(target, nextReadOrdinal.getAsLong(), submission, false));
     }
   }
@@ -490,10 +494,7 @@ public final class LnvPassage implements CompetitionPassage {
     return total;
   }
 
-  /**
-   * Publishes each stable match/phase once after its independent parts have completed, so reused
-   * older XML cannot hide a refusal behind an already recorded newer detail ordinal.
-   */
+  /** Publishes each match and phase once so later document successes preserve earlier refusals. */
   @Override
   public void flushEvidence() {
     for (Map.Entry<UUID, Map<CollectionPhaseEnum, DetailTotal>> match : totals.entrySet()) {

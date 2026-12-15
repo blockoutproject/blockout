@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.jsoup.Connection;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.nodes.FormElement;
@@ -211,7 +212,7 @@ public class FfvbDiscovery {
   private void round(
       Document page, FormElement form, URI url, String season, String organizer, Catalog catalog) {
     Map<String, String> fields = new LinkedHashMap<>();
-    for (var field : form.formData()) {
+    for (Connection.KeyVal field : form.formData()) {
       String previous = fields.putIfAbsent(field.key(), field.value());
       if (previous != null && !previous.equals(field.value())) {
         throw invalid();

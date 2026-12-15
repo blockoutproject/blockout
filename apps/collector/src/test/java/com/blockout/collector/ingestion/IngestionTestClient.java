@@ -1,6 +1,13 @@
 package com.blockout.collector.ingestion;
 
+import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
+import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
+import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
+import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
 import com.blockout.collector.generated.ingestion.ApiClient;
+import com.blockout.collector.generated.ingestion.api.CollectionApi;
+import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
+import com.blockout.collector.generated.ingestion.api.SportingApi;
 import io.micrometer.observation.ObservationRegistry;
 import java.time.Duration;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
@@ -18,19 +25,10 @@ public record IngestionTestClient(ApiClient api, HttpComponentsClientHttpRequest
    * @return owned native client and connection pool
    */
   public static IngestionTestClient connect(String baseUrl) {
-    return connect(baseUrl, (request, body, execution) -> execution.execute(request, body));
-  }
-
-  /**
-   * Uses the production client configuration with a controlled native interceptor.
-   *
-   * @param baseUrl controlled listener
-   * @param interceptor test authentication, exchange observation or fault injection
-   * @return owned generated client and connection pool
-   */
-  public static IngestionTestClient connect(
-      String baseUrl, ClientHttpRequestInterceptor interceptor) {
-    return connect(baseUrl, ObservationRegistry.NOOP, interceptor);
+    return connect(
+        baseUrl,
+        ObservationRegistry.NOOP,
+        (request, body, execution) -> execution.execute(request, body));
   }
 
   /**
@@ -52,6 +50,15 @@ public record IngestionTestClient(ApiClient api, HttpComponentsClientHttpRequest
         configuration.ingestionApiClient(factory, observations, properties, interceptor);
     client.setBearerToken("harmless-test-token");
     return new IngestionTestClient(client, factory);
+  }
+
+  public CollectionBackendClient collectionBackend() {
+    return new CollectionBackendClient(
+        new CollectorOperationsApi(api), new CollectionApi(api), new CollectionBackendMapperImpl());
+  }
+
+  public SportingObservationClient sportingBackend() {
+    return new SportingObservationClient(new SportingApi(api), new SportingObservationMapperImpl());
   }
 
   /** Releases the native pool after each scenario. */

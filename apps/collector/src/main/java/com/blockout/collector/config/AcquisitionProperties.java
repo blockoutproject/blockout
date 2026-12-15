@@ -105,5 +105,11 @@ public record AcquisitionProperties(
       @Min(1900) long seasonStartYear,
       @NotBlank String championshipReference,
       @NotBlank String nativeTeamReference,
-      @NotBlank String xmlTeamLabel) {}
+      @NotBlank String xmlTeamLabel) {
+    /** A team label is verified only for its full sporting season and championship. */
+    public boolean appliesTo(String season, String championship) {
+      return championshipReference.equals(championship)
+          && (seasonStartYear + "/" + (seasonStartYear + 1)).equals(season);
+    }
+  }
 }

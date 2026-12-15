@@ -29,25 +29,28 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.Answer;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /** Exercises simultaneous native triggers through both providers' official entry reads. */
+@DisplayName("Independent acquisition timer triggers")
 class AcquisitionTimerIntegrationTest {
   @Test
   @DisplayName("Both providers reach their first official entry while both work polls are held")
   void isolatesEntryReadsAndWorkPolls() throws InterruptedException {
-    // All four production cron triggers fire one nanosecond after registration.
+    // Given all four production cron triggers fire one nanosecond after registration.
     Clock clock = Clock.fixed(Instant.parse("2026-10-24T09:59:59.999999999Z"), ZoneOffset.UTC);
-    var timer = new AcquisitionConfiguration(mock(MeterRegistry.class)).acquisitionTimer(clock);
-    var entered = new CountDownLatch(4);
-    var release = new CountDownLatch(1);
-    var completed = new CountDownLatch(4);
+    ThreadPoolTaskScheduler timer =
+        new AcquisitionConfiguration(mock(MeterRegistry.class)).acquisitionTimer(clock);
+    CountDownLatch entered = new CountDownLatch(4);
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch completed = new CountDownLatch(4);
     timer.setTaskDecorator(
         tick ->
             () -> {
               tick.run();
               completed.countDown();
             });
-    var http = mock(ProviderPages.class);
+    ProviderPages http = mock(ProviderPages.class);
     Answer<ProviderResponse> holdEntry =
         call -> {
           entered.countDown();
@@ -56,7 +59,7 @@ class AcquisitionTimerIntegrationTest {
         };
     when(http.currentEntryPage(any())).thenAnswer(holdEntry);
     when(http.page(any())).thenAnswer(holdEntry);
-    var lifecycle = mock(CollectorLifecycle.class);
+    CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
     when(lifecycle.isActive()).thenReturn(true);
     when(lifecycle.work())
         .thenAnswer(
@@ -65,7 +68,7 @@ class AcquisitionTimerIntegrationTest {
               release.await();
               return new CollectionBackend.Work(List.of(), List.of());
             });
-    var discovery =
+    DiscoverSeasonSources discovery =
         new DiscoverSeasonSources(
             http,
             http,
@@ -77,6 +80,7 @@ class AcquisitionTimerIntegrationTest {
 
     timer.initialize();
     try {
+      // When
       new AcquisitionScheduler(
               timer,
               Runnable::run,
@@ -86,6 +90,7 @@ class AcquisitionTimerIntegrationTest {
               mock(QualifySource.class))
           .start();
 
+      // Then
       assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
       verify(http).currentEntryPage(FfvbSourceDiscovery.ENTRIES.getFirst().url());
       verify(http).page(LnvSourceDiscovery.ENTRIES.getFirst().url());
