@@ -20,6 +20,7 @@ import {
   userEvent,
   waitFor,
   fireEvent,
+  within,
 } from "@testing-library/react-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
@@ -234,8 +235,9 @@ it("shows loading without publishing defaults, then retries a failed initial rea
     mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
   ).toBe(false);
 });
-it("keeps platforms in a single column and stacks summaries and actions as text grows", async () => {
+it("keeps an edited platform open and the preview usable as text grows", async () => {
   // Given
+  const user = userEvent.setup();
   const window = Dimensions.get("window");
   const display = Dimensions.get("screen");
 
@@ -251,24 +253,31 @@ it("keeps platforms in a single column and stacks summaries and actions as text 
   try {
     await resize(1);
     await renderSettings();
-    const ios = await screen.findByRole("button", { name: "iOS" });
-    const android = screen.getByRole("button", { name: "Android" });
-    const platforms = ios.parent!.parent!;
-    const summary = screen.getByText("iOS").parent;
-    const actions = screen.getByRole("button", { name: "Aperçu" }).parent!
-      .parent!;
-    expect(platforms.children).toEqual([ios.parent, android.parent]);
-    expect(platforms).not.toHaveStyle({ flexDirection: "row" });
-    expect(summary).toHaveStyle({ flexDirection: "row" });
-    expect(actions).toHaveStyle({ flexDirection: "row" });
+    await user.press(
+      await screen.findByRole("button", { name: "iOS", expanded: false }),
+    );
+    await user.paste(screen.getByLabelText("Version minimale iOS"), "1.8.0");
 
     // When
     await resize(2);
 
     // Then
-    expect(platforms).not.toHaveStyle({ flexDirection: "row" });
-    expect(summary).toHaveStyle({ flexDirection: "column" });
-    expect(actions).not.toHaveStyle({ flexDirection: "row" });
+    expect(
+      screen.getByRole("button", { name: "iOS", expanded: true }),
+    ).toHaveAccessibilityValue({ text: "1.8.0" });
+    expect(screen.getByLabelText("Version minimale iOS")).toHaveDisplayValue(
+      "1.8.0",
+    );
+    expect(
+      screen.getByRole("button", { name: "Android", expanded: false }),
+    ).toHaveAccessibilityValue({ text: initial.android.minimumVersion });
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+    await user.press(screen.getByRole("button", { name: "Aperçu" }));
+    expect(
+      await screen.findByRole("header", {
+        name: "Place à la nouvelle version",
+      }),
+    ).toBeVisible();
   } finally {
     await act(async () => Dimensions.set({ window, screen: display }));
   }
@@ -875,23 +884,28 @@ it("previews absent optional copy with the same fallback and preserves the draft
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
 
   // Then
+  const heading = await screen.findByRole("header", {
+    name: "Place à la nouvelle version",
+  });
+  // The form underneath also displays the fallback as field guidance.
+  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
+  const preview = within(modal);
   expect(
-    await screen.findByRole("header", { name: "Place à la nouvelle version" }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getAllByText(
+    preview.getByText(
       "Pour continuer, installez la dernière version de Blockout.",
-    ).length,
-  ).toBeGreaterThan(0);
+    ),
+  ).toBeVisible();
   expect(
-    screen.getByRole("button", { name: "Mettre à jour l’application" }),
+    preview.getByRole("button", { name: "Mettre à jour l’application" }),
   ).toBeDisabled();
 
   // When
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await user.press(preview.getByRole("button", { name: "Fermer" }));
 
   // Then
+  expect(heading).not.toBeOnTheScreen();
   expect(screen.getByLabelText("Message commun")).toHaveDisplayValue("");
+  expect(screen.getByLabelText("Message commun")).toBeEnabled();
   expect(expoFetch).not.toHaveBeenCalled();
 });
 

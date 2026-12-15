@@ -810,16 +810,18 @@ it("refuses blank text before sending any mutation", async () => {
 });
 it("previews the unsaved maintenance gate locally and keeps the draft on close", async () => {
   // Given
+  const user = userEvent.setup();
   await renderSettings();
   const message = await screen.findByLabelText("Message de maintenance");
   const image = screen.getByLabelText("URL de l’image");
   const url = "https://media.example.invalid/preview.png";
-  await fireEvent.changeText(message, "Travaux en cours");
-  await fireEvent.changeText(image, url);
+  await user.clear(message);
+  await user.type(message, "Travaux en cours");
+  await user.paste(image, url);
   jest.mocked(expoFetch).mockClear();
 
   // When
-  await userEvent.press(screen.getByRole("button", { name: "Aperçu" }));
+  await user.press(screen.getByRole("button", { name: "Aperçu" }));
 
   // Then
   expect(
@@ -845,7 +847,7 @@ it("previews the unsaved maintenance gate locally and keeps the draft on close",
   ).not.toBeOnTheScreen();
 
   // When
-  await userEvent.press(screen.getByRole("button", { name: "Fermer" }));
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
 
   // Then
   expect(screen.queryByText("APERÇU")).not.toBeOnTheScreen();
