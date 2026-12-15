@@ -29,6 +29,7 @@ import {
 } from "../announcement-provider";
 
 const mockRead = jest.fn<Promise<Response>, []>();
+const mockImage = jest.fn<Promise<Response>, [string, RequestInit]>();
 const mockEvent = jest.fn<Promise<Response>, [string, RequestInit]>(
   async () => new Response(null, { status: 204 }),
 );
@@ -78,9 +79,16 @@ jest.mock("expo-notifications", () => ({
     canAskAgain: true,
   }),
 }));
+jest.mock("@/shared/api/binary-image-preview", () => ({
+  binaryImagePreview: async () => "data:image/png;base64,c3ludGhldGlj",
+}));
 jest.mock("expo/fetch", () => ({
-  fetch: (url: string, init: RequestInit) =>
-    url.endsWith("/events") ? mockEvent(url, init) : mockRead(),
+  fetch: (url: string, init: RequestInit) => {
+    if (url.includes("/images/")) {
+      return mockImage(url, init);
+    }
+    return url.endsWith("/events") ? mockEvent(url, init) : mockRead();
+  },
 }));
 jest.mock("@/features/accounts/current-account", () => ({
   useAccountSession: () => mockSession,
@@ -188,10 +196,17 @@ it("opens once across account changes and a restart with a live correction", asy
   expect(screen.queryByTestId(modal)).toBeNull();
   await screen.unmount();
   client.clear();
+  const imageId = "00000000-0000-4000-8000-000000000023";
+  const path = `/announcements/${id}/images/${imageId}`;
   const corrected = {
     ...active,
-    message: { ...active.message, url: "https://club.example/inscription" },
+    message: {
+      ...active.message,
+      url: "https://club.example/inscription",
+      images: [{ id: imageId, url: path, width: 800, height: 600 }],
+    },
   };
+  mockImage.mockResolvedValueOnce(new Response("synthetic image"));
   mockRead.mockImplementation(async () =>
     Response.json({ announcement: corrected }),
   );
@@ -199,6 +214,7 @@ it("opens once across account changes and a restart with a live correction", asy
   await screen.rerender(<App focused />);
   const reopen = await screen.findByRole("button", { name: badge });
   expect(screen.queryByTestId(modal)).toBeNull();
+  expect(mockImage).not.toHaveBeenCalled();
 
   // When
   await userEvent.press(reopen);
@@ -207,6 +223,13 @@ it("opens once across account changes and a restart with a live correction", asy
   expect(
     await screen.findByRole("button", { name: "En savoir plus" }),
   ).toBeEnabled();
+  expect(
+    await screen.findByRole("image", { name: "Image de l’annonce" }),
+  ).toBeVisible();
+  expect(mockImage).toHaveBeenCalledWith(
+    process.env.EXPO_PUBLIC_API_URL + path,
+    expect.objectContaining({ method: "GET" }),
+  );
   expect(mockBegin.mock.calls).toEqual([[true], [false]]);
 });
 

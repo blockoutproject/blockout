@@ -92,7 +92,12 @@ it("keeps the sponsor and disabled common action across slides even when the fir
   expect(screen.getByText("Le 13 juin · Paris")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
 
+  jest.mocked(ScrollView.prototype.scrollTo).mockClear();
   await user.press(screen.getByRole("button", { name: "Image précédente" }));
+  expect(ScrollView.prototype.scrollTo).toHaveBeenCalledWith({
+    x: 0,
+    animated: false,
+  });
   expect(screen.getByRole("header", { name: "Le stage" })).toBeVisible();
   expect(
     screen.getByRole("image", { name: "Image indisponible" }),

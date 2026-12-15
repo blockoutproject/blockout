@@ -81,11 +81,12 @@ afterEach(() => {
 });
 
 it("counts actual visibility once and each accepted press, including a failed handoff", async () => {
-  // Given the first handoff fails.
+  // Given the first handoff stays pending until the native failure arrives.
   const user = userEvent.setup();
+  const first = Promise.withResolvers<void>();
   const open = jest
     .spyOn(Linking, "openURL")
-    .mockRejectedValueOnce(new Error("Native failure"))
+    .mockReturnValueOnce(first.promise)
     .mockResolvedValueOnce(undefined);
   await show(true);
   expect(mockRecord).not.toHaveBeenCalled();
@@ -101,18 +102,28 @@ it("counts actual visibility once and each accepted press, including a failed ha
   expect(open).not.toHaveBeenCalled();
   expect(mockRecord.mock.calls).toEqual([[id, "automatic-display"]]);
 
-  // When the reader retries from the same slide.
-  await user.press(screen.getByRole("button", { name: "En savoir plus" }));
-  expect(await screen.findByRole("alert")).toBeVisible();
+  // When a second press arrives before the first handoff settles.
+  const action = screen.getByRole("button", { name: "En savoir plus" });
+  await user.press(action);
+  expect(action).toBeBusy();
+  expect(action).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Fermer l’annonce" }),
+  ).toBeEnabled();
+  await user.press(action);
   expect(open.mock.calls).toEqual([[url]]);
   expect(mockRecord.mock.calls).toEqual([
     [id, "automatic-display"],
     [id, "link-click"],
   ]);
-  await user.press(screen.getByRole("button", { name: "En savoir plus" }));
+  await act(() => first.reject(new Error("Native failure")));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(action).toBeEnabled();
+  expect(open).toHaveBeenCalledTimes(1);
+  await user.press(action);
   await fireEvent(modal, "show");
 
-  // Then each press requested the original URL and the repeated show counted nothing.
+  // Then only the explicit retry counts again, even if the native show repeats.
   expect(open.mock.calls).toEqual([[url], [url]]);
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("header", { name: "Ateliers" })).toBeVisible();
@@ -174,6 +185,8 @@ it("keeps a custom link on every slide", async () => {
 
   // Then
   expect(open.mock.calls).toEqual([[url], [url]]);
+  expect(screen.getByRole("header", { name: "Ateliers" })).toBeVisible();
+  expect(mockAutomatic).not.toHaveBeenCalled();
   expect(mockRecord.mock.calls).toEqual([
     [id, "voluntary-opening"],
     [id, "link-click"],
