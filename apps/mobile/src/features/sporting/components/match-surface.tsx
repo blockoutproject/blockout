@@ -1,9 +1,16 @@
 import type { PropsWithChildren } from "react";
 import { StyleSheet, View } from "react-native";
 import type { SportingDivisionResponse } from "../../../../.generated/schemas/index.zod";
+import { divisionBorderColor } from "../presentation";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { RevealSection } from "@/shared/components/section-content-reveal";
+
+/** The score and stream panels share identical content bounds. */
+export const matchPanelContent = {
+  padding: tokens.layout.surface.inset,
+  gap: tokens.layout.surface.gap,
+};
 
 /** Match surfaces share the current division border. Content owns its internal insets. */
 export interface MatchSurfaceProps extends PropsWithChildren {
@@ -36,11 +43,7 @@ export function MatchSurface({
         accessible={false}
         style={[
           styles.stroke,
-          {
-            borderColor: division
-              ? `${division.color}${colors.contextBorderAlpha}`
-              : colors.border,
-          },
+          { borderColor: divisionBorderColor(colors, division?.color) },
         ]}
       />
     </>

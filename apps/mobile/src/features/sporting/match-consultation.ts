@@ -12,4 +12,6 @@ export { SportingMedia } from "./components/sporting-media";
 
 export { DivisionPaint } from "./components/division-paint";
 
+export { divisionBorderColor, divisionTextColor } from "./presentation";
+
 export { formatSportingSchedule } from "./model/sporting-time";

@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { genderLabel, formatLabel } from "../classification-presentation";
 import { SportingLink } from "../link";
+import { divisionBorderColor } from "../presentation";
 import { ChevronRight } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -156,9 +157,7 @@ export function SportingIdentity({
             ? division && <SportingDivisionAtmosphere division={division} />
             : atmosphere
         }
-        borderColor={
-          division ? `${division.color}${colors.contextBorderAlpha}` : undefined
-        }
+        borderColor={divisionBorderColor(colors, division?.color)}
       >
         <View style={styles.heading}>
           <Text style={[styles.eyebrow, { color: colors.secondaryText }]}>

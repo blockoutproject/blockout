@@ -1,4 +1,4 @@
-import { divisionTextColor } from "../presentation";
+import { divisionTextColor, sportingCardStyle } from "../presentation";
 import { SportingLink } from "../link";
 import { Fragment } from "react";
 import { ChevronRight } from "lucide-react-native";
@@ -59,7 +59,9 @@ export function MatchSummary({
     : formatSportingSchedule(match.schedule, displayTimeZone);
   const poolContent = (
     <>
-      {contextual && division && <DivisionPaint division={division} />}
+      {contextual && division && (
+        <DivisionPaint division={division} foreground={onAccent} />
+      )}
       {!division && (
         <SportingMedia kind="division" identity={match.pool.pool} />
       )}
@@ -106,7 +108,7 @@ export function MatchSummary({
           kind="pool"
           id={match.pool.pool.id}
           label={match.pool.pool.name}
-          style={[styles.pool, { backgroundColor: colors.surface }]}
+          style={sportingCardStyle(colors, styles.pool)}
         >
           {poolContent}
           <ChevronRight
@@ -201,7 +203,7 @@ export function MatchSummary({
                   key={team.id}
                   kind="team"
                   id={team.id}
-                  style={styles.team}
+                  style={sportingCardStyle(colors, styles.team)}
                   label={`${team.name} - Score ${side} : ${score ?? "indisponible"}`}
                 >
                   {content}
@@ -275,8 +277,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     minHeight: tokens.sporting.headerMinHeight,
-    padding: tokens.spacing.md,
-    gap: tokens.spacing.md,
+    paddingHorizontal: tokens.layout.surface.inset,
+    paddingVertical: tokens.spacing.md,
+    gap: tokens.layout.surface.gap,
     overflow: "hidden",
     borderTopLeftRadius: tokens.radius.panelInset,
     borderTopRightRadius: tokens.radius.panelInset,
@@ -296,7 +299,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     columnGap: tokens.spacing.sm,
     rowGap: tokens.spacing.xs,
-    paddingHorizontal: tokens.spacing.lg,
+    paddingHorizontal: tokens.layout.surface.inset,
     paddingVertical: tokens.spacing.sm,
   },
   status: {
@@ -318,9 +321,9 @@ const styles = StyleSheet.create({
   team: {
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.md,
+    gap: tokens.layout.surface.gap,
     minHeight: tokens.sporting.teamMinHeight,
-    paddingHorizontal: tokens.spacing.lg,
+    paddingHorizontal: tokens.layout.surface.inset,
     paddingVertical: tokens.spacing.md,
   },
   scoreCell: {

@@ -19,6 +19,7 @@ import { SelectionIndicator } from "@/shared/components/selection-indicator";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
 import { EmptyState } from "@/shared/components/state-card";
+import { selectionPress } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { useConsultationQueries } from "../api/use-consultation-queries";
@@ -101,9 +102,16 @@ export function PoolStandings({
         accessibilityLabel="Présentation du classement"
       >
         <SelectionIndicator
-          style={[styles.layoutIndicator, indicatorPosition]}
+          style={[
+            styles.layoutIndicator,
+            !divisionColor && {
+              borderWidth: tokens.border.thin,
+              borderColor: colors.fieldBorder,
+            },
+            indicatorPosition,
+          ]}
           fill={selectedFill}
-          radius={tokens.radius.control}
+          radius={tokens.layout.selection.layoutRadius}
         />
         {(
           [
@@ -117,28 +125,27 @@ export function PoolStandings({
             accessibilityLabel={label}
             accessibilityState={{ checked: layout === value }}
             onPress={() => setLayout(value)}
-            style={styles.layoutAction}
+            style={({ pressed }) => [
+              styles.layoutAction,
+              pressed && selectionPress,
+            ]}
           >
             <Icon
               accessible={false}
               size={tokens.size.icon.md}
               color={colors.icon}
             />
-            {selectedIcon !== colors.icon && (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.layoutInk,
-                  value === "cards" ? cardsInk : listInk,
-                ]}
-              >
-                <Icon
-                  accessible={false}
-                  size={tokens.size.icon.md}
-                  color={selectedIcon}
-                />
-              </Animated.View>
-            )}
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.layoutInk, value === "cards" ? cardsInk : listInk]}
+            >
+              <Icon
+                accessible={false}
+                size={tokens.size.icon.md}
+                color={selectedIcon}
+                strokeWidth={tokens.layout.selection.checkedStroke}
+              />
+            </Animated.View>
           </Pressable>
         ))}
       </View>
@@ -247,6 +254,7 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.xs,
   },
   layoutAction: {
+    borderRadius: tokens.layout.selection.layoutRadius,
     width: tokens.touch.minimum,
     height: tokens.touch.minimum,
     alignItems: "center",

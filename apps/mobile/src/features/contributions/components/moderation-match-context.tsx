@@ -1,4 +1,3 @@
-import { divisionTextColor } from "@/features/sporting/presentation";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ArrowUpRight } from "lucide-react-native";
 import { Link } from "expo-router";
@@ -11,6 +10,7 @@ import {
   SportingLogo,
   SportingMedia,
   DivisionPaint,
+  divisionTextColor,
   formatSportingSchedule,
 } from "@/features/sporting/match-consultation";
 
@@ -47,7 +47,7 @@ export function ModerationMatchContext({
       >
         {division ? (
           <>
-            <DivisionPaint division={division} />
+            <DivisionPaint division={division} foreground={ribbonTextColor} />
             <SportingLogo kind="division" identity={division} />
           </>
         ) : (
@@ -132,12 +132,13 @@ export function ModerationMatchContext({
 
 const styles = StyleSheet.create({
   ribbon: {
-    padding: tokens.spacing.md,
+    paddingHorizontal: tokens.layout.surface.inset,
+    paddingVertical: tokens.spacing.md,
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.md,
+    gap: tokens.layout.surface.gap,
   },
-  body: { padding: tokens.spacing.lg, gap: tokens.spacing.sm },
+  body: { padding: tokens.layout.surface.inset, gap: tokens.spacing.sm },
   team: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
   open: {
     minWidth: tokens.touch.minimum,

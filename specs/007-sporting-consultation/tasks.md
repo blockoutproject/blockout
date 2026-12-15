@@ -256,6 +256,11 @@ description: "Implementation tasks for F03 sporting consultation and navigation"
 - [x] T061 Reconcile all A01–A35, FR-001–036 and SC-001–008 against `specs/007-sporting-consultation/quickstart.md` and normal delivery evidence, linking actual F01/F02/F06/F08/F10/F11/F12/F13 integrations without copying their task catalogues. Keep unavailable native/source/privacy/consumer evidence unchecked, state scope of fixture/device observations and preserve existing design gates. No provider activation, production change or new permission follows from completing the documentary task breakdown.
 - [x] T095 Version effective public club, team and division logo references and reuse versioned artwork in memory under FR-034. Verify replacement, view remounts, shared halo and foreground reads, inheritance, old references and existing refusal and maintenance behavior.
 
+### Sporting surfaces (#125)
+
+- [x] T249 Apply FR-003, FR-016, FR-020 and FR-034 in `apps/mobile/src/features/sporting/` and the division and moderation consumers. Cover calendar continuity, press feedback and ribbon contrast in `__tests__/presentation.test.ts`.
+- [x] T250 Review the [sporting surfaces](quickstart.md#sporting-surfaces) on iOS and Android. Local development clients with synthetic reads showed calendar groups and discovery cards in both appearances, including dark and pale divisions. Android also showed completed scores. iOS showed the contextual stream action, the standings selector and ranked rows. Visual acceptance and full accessibility qualification remain separate.
+
 ---
 
 ## Dependencies & Execution Order

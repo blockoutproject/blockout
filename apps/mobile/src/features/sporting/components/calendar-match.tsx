@@ -3,7 +3,11 @@ import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { divisionTextColor } from "../presentation";
+import {
+  divisionBorderColor,
+  divisionTextColor,
+  sportingCardStyle,
+} from "../presentation";
 import { SportingLink } from "../link";
 import { formatSportingTime } from "../model/sporting-time";
 import { SportingLogo } from "./sporting-identity";
@@ -27,9 +31,7 @@ export function CalendarMatch({
   const { fontScale } = useWindowDimensions();
   const division = match.pool.classification.division;
   const accent = division?.color ?? context.primary;
-  const borderColor = division
-    ? `${accent}${colors.contextBorderAlpha}`
-    : colors.border;
+  const borderColor = divisionBorderColor(colors, division?.color);
   const foreground = division ? divisionTextColor(accent) : context.onAction;
   const result = match.result;
   const hasScore =
@@ -68,10 +70,10 @@ export function CalendarMatch({
       id={match.id}
       label={matchLabel}
       active={active}
-      style={[
+      style={sportingCardStyle(colors, [
         calendarStyles.matchCard,
-        { borderColor, backgroundColor: colors.raised },
-      ]}
+        { borderColor },
+      ])}
     >
       {status && (
         <View style={[styles.status, { backgroundColor: colors.inverse }]}>
@@ -98,7 +100,7 @@ export function CalendarMatch({
                 styles.matchTeamRow,
                 index > 0 && {
                   borderTopWidth: tokens.border.thin,
-                  borderColor,
+                  borderColor: colors.border,
                 },
               ]}
             >
@@ -148,14 +150,19 @@ export function CalendarMatch({
     </SportingLink>
   );
   return (
-    <View style={[styles.shadow, { boxShadow: colors.nestedCardShadow }]}>
+    <View
+      style={{
+        borderRadius: calendarStyles.matchCard.borderRadius,
+        backgroundColor: colors.raised,
+        boxShadow: colors.nestedCardShadow,
+      }}
+    >
       {card}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  shadow: { borderRadius: tokens.radius.control },
   matchTeamRow: { paddingVertical: 0 },
   teamIdentity: {
     flex: 1,

@@ -13,7 +13,7 @@ import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { safeWebsite } from "@/shared/native/safe-website";
-import { MatchSurface } from "./match-surface";
+import { MatchSurface, matchPanelContent } from "./match-surface";
 
 /** Public match detail and the actions available to its current viewer. */
 interface MatchLinksProps {
@@ -67,7 +67,7 @@ export function MatchLinks({
   }
   return (
     <MatchSurface division={division} raised revealBlock="links">
-      <View style={styles.content}>
+      <View style={matchPanelContent}>
         <View style={styles.header}>
           <Text
             accessibilityRole="header"
@@ -143,17 +143,13 @@ function OpenStreamButton({
 }
 
 const styles = StyleSheet.create({
-  content: {
-    padding: tokens.spacing.lg,
-    gap: tokens.spacing.md,
-  },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.md,
+    gap: tokens.layout.surface.gap,
   },
   title: { ...tokens.typography.heading, flex: 1, minWidth: 0 },
-  destination: { gap: tokens.spacing.md },
+  destination: { gap: tokens.layout.surface.gap },
   source: {
     flexDirection: "row",
     alignItems: "center",

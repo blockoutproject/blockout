@@ -32,7 +32,7 @@ import { Button } from "@/shared/components/button";
 import { EmptyState } from "@/shared/components/state-card";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { CalendarLoading } from "./calendar-loading";
-import { calendarStyles } from "./calendar-styles";
+import { calendarPoolSurface, calendarStyles } from "./calendar-styles";
 import { useCalendarLayout } from "../hooks/use-calendar-layout";
 import { ScreenState } from "@/shared/components/screen-state";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
@@ -53,7 +53,6 @@ import {
 } from "../model/sporting-time";
 import { genderLabel } from "../classification-presentation";
 import { SportingLink } from "../link";
-
 import { CalendarMatch } from "./calendar-match";
 import { SportingLogo } from "./sporting-identity";
 import { SportingMedia } from "./sporting-media";
@@ -442,7 +441,7 @@ function CalendarDate({
 /** Extends the shadow past each interior join, where the cell clips it to a continuous side edge. */
 function CalendarGroupPart({
   divisionColor,
-  first,
+  first = false,
   last,
   children,
 }: Readonly<
@@ -453,11 +452,6 @@ function CalendarGroupPart({
   }>
 >) {
   const { colors } = useTheme();
-  const tint =
-    divisionColor && `${divisionColor}${colors.calendarPoolSurfaceAlpha}`;
-  const startAlpha = first
-    ? colors.calendarPoolHeaderAlpha
-    : colors.calendarPoolSurfaceAlpha;
   return (
     <View
       style={[
@@ -471,16 +465,7 @@ function CalendarGroupPart({
           styles.groupPart,
           first ? styles.groupStart : styles.groupContinueAbove,
           last ? styles.groupEnd : styles.groupContinueBelow,
-          {
-            backgroundColor: colors.surface,
-            backgroundImage: tint
-              ? `linear-gradient(${divisionColor}${startAlpha}, ${tint} 60%)`
-              : undefined,
-            borderColor: divisionColor
-              ? `${divisionColor}${colors.contextBorderAlpha}`
-              : colors.border,
-            boxShadow: colors.cardShadow,
-          },
+          calendarPoolSurface(colors, divisionColor, first),
         ]}
       >
         {children}

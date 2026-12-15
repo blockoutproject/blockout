@@ -1,5 +1,9 @@
 import { genderLabel, formatLabel } from "../classification-presentation";
-import { divisionTextColor } from "../presentation";
+import {
+  divisionBorderColor,
+  divisionTextColor,
+  sportingCardStyle,
+} from "../presentation";
 import { SportingDivisionAtmosphere, SportingLogo } from "./sporting-identity";
 import { SportingMedia } from "./sporting-media";
 import type { ReactNode } from "react";
@@ -69,10 +73,10 @@ export function SportingEntityCard({
   ]
     .filter(Boolean)
     .join(", ");
-  const outline =
-    division && !clubTeam
-      ? `${division.color}${colors.contextBorderAlpha}`
-      : colors.border;
+  const outline = divisionBorderColor(
+    colors,
+    clubTeam ? undefined : division?.color,
+  );
   const style = [
     styles.card,
     clubTeam && styles.clubTeam,
@@ -193,7 +197,7 @@ export function SportingEntityCard({
         accessibilityRole="link"
         accessibilityLabel={label}
         onPress={() => onOpen(kind, identity.id)}
-        style={style}
+        style={sportingCardStyle(colors, style)}
       >
         {atmosphere}
         {content}
@@ -347,7 +351,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingRight: tokens.spacing.md,
-    gap: tokens.spacing.md,
+    gap: tokens.layout.surface.gap,
   },
   clubRail: {
     width: tokens.sporting.clubTeam.railWidth,
@@ -373,15 +377,15 @@ const styles = StyleSheet.create({
   identity: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: tokens.spacing.lg,
+    paddingHorizontal: tokens.layout.surface.inset,
     paddingVertical: tokens.spacing.md,
-    gap: tokens.spacing.md,
+    gap: tokens.layout.surface.gap,
   },
   name: { flex: 1, minWidth: 0, gap: tokens.spacing.xs },
   metadata: {
     flexDirection: "row",
     flexWrap: "wrap",
-    paddingHorizontal: tokens.spacing.lg,
+    paddingHorizontal: tokens.layout.surface.inset,
     paddingVertical: tokens.spacing.md,
     gap: tokens.spacing.tight,
   },
