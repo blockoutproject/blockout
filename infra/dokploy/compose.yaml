@@ -9,6 +9,7 @@ services:
       LOGGING_FILE_NAME: /var/log/blockout/application.log
     volumes:
       - backend-logs:/var/log/blockout
+      - backend-cleanup-logs:/app/logs
     networks:
       - data
       - telemetry
@@ -51,6 +52,9 @@ networks:
     external: true
 
 volumes:
+  backend-cleanup-logs:
+    name: ${BACKEND_CLEANUP_LOG_VOLUME:?Set the restricted backend cleanup log volume}
+    external: true
   backend-logs:
     name: ${BACKEND_LOG_VOLUME:?Set BACKEND_LOG_VOLUME to the environment backend log volume}
     external: true

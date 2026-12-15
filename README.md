@@ -48,10 +48,10 @@ Copy the backend [environment example](apps/backend/.env.example) to `apps/backe
 set -a
 . apps/backend/.env.local
 set +a
-npx nx run backend:serve
+(umask 077 && npx nx run backend:serve)
 ```
 
-The backend defaults to port 8080. For authenticated development, configure the authorized issuer, audiences and client IDs.
+The backend writes [private cleanup diagnostics](specs/005-accounts-identity/plan.md#erasure-and-manual-resolution) under `logs/` in its working directory. Check permissions on any existing directory and files before startup. Keep them private and separate from ordinary log collection. The backend defaults to port 8080. For authenticated development, configure the authorized issuer, audiences and client IDs.
 
 #### Collector
 

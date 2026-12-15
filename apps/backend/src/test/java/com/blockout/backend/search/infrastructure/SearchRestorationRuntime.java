@@ -160,6 +160,7 @@ final class SearchRestorationRuntime implements AutoCloseable {
             jar.toString(),
             "--server.address=127.0.0.1",
             "--server.port=" + port,
+            "--blockout.logging.cleanup-directory=" + output,
             "--spring.datasource.hikari.data-source-properties.ApplicationName=search-restoration-serving");
     Map<String, String> environment = builder.environment();
     environment.clear();

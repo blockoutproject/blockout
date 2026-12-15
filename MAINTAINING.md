@@ -24,6 +24,12 @@ Both paths check ancestry and mobile API compatibility. Review the draft notes, 
 
 ## Verify the rollout
 
+Before manual or automated deployment, mount a separate persistent volume at `/app/logs` on each environment's backend. The [Dokploy script](.github/scripts/dokploy.sh) updates the application image only. When using the [Compose file](infra/dokploy/compose.yaml), set `BACKEND_CLEANUP_LOG_VOLUME` to that external volume before running either profile.
+
+Verify that only the backend and authorized cleanup operators can access the directory. Check ownership and write access for UID 10001 (mode `0700`), including on existing volumes. Keep it out of ordinary log shipping, alerts and support notifications.
+
+Confirm the source environment and handling of all copies, including existing console and file copies from earlier versions. Remove references once resolved unless another obligation applies. Account for the open file when rotating or removing evidence. The [F05 cleanup procedure](specs/005-accounts-identity/plan.md#erasure-and-manual-resolution) sets the purpose. Record access and removal decisions privately.
+
 Before either rollout, check the old backend against the migrated schema and the old collector against the new backend. If either is incompatible, stop the collector, then the backend, before migration. Use the [schema checks](specs/003-shared-quality/quickstart.md#data-and-schema) for migrations. Keep [admitted mobile versions compatible](specs/003-shared-quality/contracts/README.md#compatibility-and-coordinated-changes).
 
 In each environment, compare the actual images with the manifest and check these steps in order.

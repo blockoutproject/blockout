@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+  <springProperty name="consoleEnabled" source="logging.console.enabled" defaultValue="true"/>
+  <condition class="ch.qos.logback.core.boolex.PropertyEqualityCondition">
+    <key>consoleEnabled</key>
+    <value>true</value>
+  </condition>
+  <if>
+    <then>
+      <include resource="org/springframework/boot/logging/logback/structured-console-appender.xml"/>
+      <root level="INFO"><appender-ref ref="CONSOLE"/></root>
+    </then>
+  </if>
+  <condition class="ch.qos.logback.core.boolex.IsPropertyDefinedCondition">
+    <key>LOG_FILE</key>
+  </condition>
+  <if>
+    <then>
+      <include resource="org/springframework/boot/logging/logback/structured-file-appender.xml"/>
+      <root level="INFO"><appender-ref ref="FILE"/></root>
+    </then>
+  </if>
+
+  <!-- F05 evidence must never propagate to the console, ordinary file or root exporters. -->
+  <springProperty name="cleanupDirectory" source="blockout.logging.cleanup-directory"/>
+  <appender name="CLEANUP" class="ch.qos.logback.core.FileAppender">
+    <file>${cleanupDirectory}/account-cleanup.log</file>
+    <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+      <format>com.blockout.backend.accounts.infrastructure.AccountCleanupLogFormatter</format>
+    </encoder>
+  </appender>
+  <logger name="com.blockout.backend.accounts.application.OriginalTargetCleanup" level="WARN" additivity="false">
+    <appender-ref ref="CLEANUP"/>
+  </logger>
+</configuration>

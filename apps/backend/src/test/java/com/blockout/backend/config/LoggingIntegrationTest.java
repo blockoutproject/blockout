@@ -9,42 +9,73 @@ import com.blockout.backend.accounts.application.AccountCleanup.Outcome;
 import com.blockout.backend.accounts.application.OriginalAccountTargets;
 import com.blockout.backend.accounts.application.OriginalTargetCleanup;
 import com.blockout.backend.shared.image.ImageObjects;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Exercises the application's native console encoder without starting HTTP or persistence. */
+/**
+ * Exercises the application's native logging configuration without starting HTTP or persistence.
+ */
 @ExtendWith(OutputCaptureExtension.class)
-@SpringBootTest(
-    classes = LoggingIntegrationTest.LoggingConfiguration.class,
-    webEnvironment = SpringBootTest.WebEnvironment.NONE,
-    properties = {
-      "spring.main.banner-mode=off",
-      "spring.main.log-startup-info=false",
-      "spring.main.keep-alive=false"
-    })
 @DisplayName("Backend telemetry privacy")
 class LoggingIntegrationTest {
   private static final Logger LOG = LoggerFactory.getLogger(LoggingIntegrationTest.class);
+  private final String previousLogFile = System.getProperty("LOG_FILE");
+  private ConfigurableApplicationContext context;
+  private Path logFile;
+  private Path cleanupFile;
+
+  @BeforeEach
+  void startLogging(@TempDir Path directory) {
+    logFile = directory.resolve("application.log");
+    Path restricted = directory.resolve("private");
+    cleanupFile = restricted.resolve("account-cleanup.log");
+    context =
+        SpringApplication.run(
+            LoggingConfiguration.class,
+            "--spring.main.banner-mode=off",
+            "--spring.main.log-startup-info=false",
+            "--spring.main.web-application-type=none",
+            "--blockout.logging.cleanup-directory=" + restricted,
+            "--logging.file.name=" + logFile);
+  }
+
+  @AfterEach
+  void closeContext() {
+    context.close();
+    // Boot publishes LOG_FILE to the JVM and leaves it set when the context closes.
+    if (previousLogFile == null) {
+      System.clearProperty("LOG_FILE");
+    } else {
+      System.setProperty("LOG_FILE", previousLogFile);
+    }
+  }
 
   @Test
   @DisplayName("Keeps technical failure context while rejecting free-form sensitive data")
-  void excludesSensitiveContext(CapturedOutput output) {
+  void excludesSensitiveContext(CapturedOutput output) throws IOException {
     // Given
     String traceId = "803b448a0489f84084905d3093480352";
     IllegalStateException failure =
@@ -58,6 +89,8 @@ class LoggingIntegrationTest {
           .addKeyValue("authorization", "Bearer harmless-secret")
           .addKeyValue("payload", "private-provider-body")
           .addKeyValue("original_account_id", "unapproved-personal-reference")
+          .addKeyValue(
+              "account_cleanup", Map.of("revenuecat_app_user_id", "unapproved-personal-reference"))
           .setCause(failure)
           .log("https://example.invalid/private?token=harmless-secret");
     }
@@ -70,7 +103,7 @@ class LoggingIntegrationTest {
             "private@example.invalid",
             "unapproved-personal-reference",
             "example.invalid/private");
-    JsonNode event = JsonMapper.builder().build().readTree(output.getOut().strip());
+    JsonNode event = ordinaryEvent(output);
     assertThat(event.path("service").path("name").asText()).isEqualTo("blockout-backend");
     assertThat(event.path("log").path("level").asText()).isEqualTo("ERROR");
     assertThat(event.path("operation").asText()).isEqualTo("http_request");
@@ -85,7 +118,7 @@ class LoggingIntegrationTest {
   @Test
   @DisplayName(
       "Excludes advertising, location and support content from ordinary integration errors")
-  void excludesPurposeLimitedContent(CapturedOutput output) {
+  void excludesPurposeLimitedContent(CapturedOutput output) throws IOException {
     // Given
     Map<String, Object> provider = Map.of("receipt", "synthetic-private-provider-object");
     try (MDC.MDCCloseable ignored =
@@ -107,7 +140,7 @@ class LoggingIntegrationTest {
     }
 
     // Then
-    JsonNode event = JsonMapper.builder().build().readTree(output.getOut().strip());
+    JsonNode event = ordinaryEvent(output);
     assertThat(event.path("operation").asText()).isEqualTo("http_request");
     assertThat(event.path("outcome").asText()).isEqualTo("failed");
     assertThat(event.path("error").path("type").asText())
@@ -118,41 +151,30 @@ class LoggingIntegrationTest {
   }
 
   @Test
-  @DisplayName("Retains only the approved original-target references for private account cleanup")
-  void preservesPrivateCleanupTargets(CapturedOutput output) {
+  @DisplayName("Ordinary loggers cannot publish cleanup fields through structured data or MDC")
+  void rejectsUnownedReferences(CapturedOutput output) throws IOException {
     // Given
-    String originalAccountId = "00000000-0000-4000-8000-000000000001";
-
-    // When
-    LOG.atWarn()
-        .addKeyValue("operation", "account_cleanup")
-        .addKeyValue("outcome", "uncertain")
-        .addKeyValue("provider", "auth0")
-        .addKeyValue("account_cleanup.original_account_id", originalAccountId)
-        .addKeyValue("account_cleanup.auth0_subject", "auth0|harmless-original")
-        .addKeyValue("account_cleanup.revenuecat_app_user_id", "harmless-original")
-        .addKeyValue("account_cleanup.email", "private@example.invalid")
-        .addKeyValue("account_cleanup.token", "harmless-secret")
-        .log("Private cleanup requires manual verification");
+    try (MDC.MDCCloseable ignored =
+        MDC.putCloseable("account_cleanup.auth0_subject", "auth0|synthetic-mdc")) {
+      // When
+      LOG.atWarn()
+          .addKeyValue("operation", "account_cleanup")
+          .addKeyValue("account_cleanup.original_account_id", "synthetic-dotted")
+          .log("Unrelated event");
+    }
 
     // Then
-    assertThat(output.getAll()).doesNotContain("private@example.invalid", "harmless-secret");
-    JsonNode event = JsonMapper.builder().build().readTree(output.getOut().strip());
+    JsonNode event = ordinaryEvent(output);
     assertThat(event.path("operation").asText()).isEqualTo("account_cleanup");
-    assertThat(event.path("outcome").asText()).isEqualTo("uncertain");
-    assertThat(event.path("account_cleanup").path("original_account_id").asText())
-        .isEqualTo(originalAccountId);
-    assertThat(event.path("account_cleanup").path("auth0_subject").asText())
-        .isEqualTo("auth0|harmless-original");
-    assertThat(event.path("account_cleanup").path("revenuecat_app_user_id").asText())
-        .isEqualTo("harmless-original");
+    assertThat(event.has("account_cleanup")).isFalse();
+    assertThat(output.getAll()).doesNotContain("synthetic-");
   }
 
   @ParameterizedTest(name = "Encodes the original {0} target without provider content")
   @ValueSource(strings = {"auth0", "revenuecat", "s3"})
   @DisplayName("Encodes actual cleanup failures with only the necessary original target")
-  void encodesOriginalTargetCleanup(String provider, CapturedOutput output) {
-    // Given: provider boundaries are controlled; the cleanup owner and ECS encoder are real.
+  void encodesOriginalTargetCleanup(String provider, CapturedOutput output) throws IOException {
+    // Given - Only the provider boundaries are controlled.
     UUID original = UUID.fromString("00000000-0000-4000-8000-000000000280");
     String photoKey = "images/00000000-0000-4000-8000-000000000001";
     String bucket = "blockout-test-images";
@@ -183,18 +205,21 @@ class LoggingIntegrationTest {
             },
             images);
 
-    // When
-    cleanup.clean(
-        new OriginalAccountTargets(
-            original,
-            "https://synthetic-private-issuer.example.invalid/",
-            "auth0|synthetic-original",
-            List.of("synthetic-original-customer"),
-            photoKey));
+    try (MDC.MDCCloseable ignored =
+        MDC.putCloseable("account_cleanup.auth0_subject", "auth0|synthetic-private-mdc")) {
+      // When
+      cleanup.clean(
+          new OriginalAccountTargets(
+              original,
+              "https://synthetic-private-issuer.example.invalid/",
+              "auth0|synthetic-original",
+              List.of("synthetic-original-customer"),
+              photoKey));
+    }
 
-    // Then: the object emitted by production keeps its provider-specific private exception.
+    // Then
+    JsonNode event = privateEvent(output);
     JsonMapper mapper = JsonMapper.builder().build();
-    JsonNode event = mapper.readTree(output.getOut().strip());
     assertThat(event.path("operation").asText()).isEqualTo("account_cleanup");
     assertThat(event.has("scope")).isFalse();
     assertThat(event.path("provider").asText()).isEqualTo(provider);
@@ -212,8 +237,89 @@ class LoggingIntegrationTest {
       default -> throw new AssertionError(provider);
     }
     assertThat(event.path("account_cleanup")).isEqualTo(mapper.valueToTree(reference));
-    assertThat(output.getAll())
+  }
+
+  @Test
+  @DisplayName("Private output rejects extra structured fields, message text and exceptions")
+  void limitsPrivateFields(CapturedOutput output) throws IOException {
+    // Given
+    Logger owner = LoggerFactory.getLogger(OriginalTargetCleanup.class);
+    String original = "00000000-0000-4000-8000-000000000280";
+
+    // When
+    owner
+        .atWarn()
+        .addKeyValue("operation", "account_cleanup")
+        .addKeyValue("payload", "synthetic-payload")
+        .addKeyValue(
+            "account_cleanup",
+            Map.of(
+                "original_account_id",
+                original,
+                "email",
+                "synthetic-private-email@example.invalid",
+                "token",
+                "synthetic-token"))
+        .setCause(new IllegalStateException("synthetic-private-provider-response"))
+        .log("synthetic-private-message");
+
+    // Then
+    JsonNode event = privateEvent(output);
+    assertThat(event.path("account_cleanup").path("original_account_id").asText())
+        .isEqualTo(original);
+    assertThat(event.path("account_cleanup").size()).isOne();
+  }
+
+  @Test
+  @DisplayName("Missing RevenueCat evidence produces one diagnostic without a blank target")
+  void omitsBlankCustomerReferences(CapturedOutput output) throws IOException {
+    // Given
+    UUID original = UUID.fromString("00000000-0000-4000-8000-000000000280");
+    OriginalTargetCleanup cleanup =
+        new OriginalTargetCleanup(
+            (issuer, subject) -> Outcome.REMOVED,
+            customer -> Outcome.QUEUED,
+            mock(ImageObjects.class));
+
+    // When
+    cleanup.clean(
+        new OriginalAccountTargets(
+            original,
+            "https://identity.example.invalid/",
+            "auth0|synthetic",
+            List.of("", " ", "known-customer"),
+            null));
+
+    // Then
+    JsonNode event = privateEvent(output);
+    assertThat(event.path("reason").asText()).isEqualTo("missing_target");
+    assertThat(event.path("provider").asText()).isEqualTo("revenuecat");
+    assertThat(event.path("account_cleanup"))
+        .isEqualTo(
+            JsonMapper.builder()
+                .build()
+                .valueToTree(Map.of("original_account_id", original.toString())));
+  }
+
+  /** One failure belongs to the operator file only, even when both ordinary sinks are active. */
+  private JsonNode privateEvent(CapturedOutput output) throws IOException {
+    assertThat(output.getAll()).isEmpty();
+    assertThat(Files.readAllLines(logFile)).isEmpty();
+    List<String> events = Files.readAllLines(cleanupFile);
+    assertThat(events).hasSize(1);
+    assertThat(events.getFirst())
         .doesNotContain("synthetic-private-", "synthetic-token", "synthetic-payload");
+    JsonNode event = JsonMapper.builder().build().readTree(events.getFirst());
+    assertThat(event.path("@timestamp").asText()).isNotBlank();
+    return event;
+  }
+
+  /** Ordinary events must match across both ECS destinations and stay out of operator evidence. */
+  private JsonNode ordinaryEvent(CapturedOutput output) throws IOException {
+    String event = output.getOut().strip();
+    assertThat(Files.readAllLines(logFile)).containsExactly(event);
+    assertThat(Files.readAllLines(cleanupFile)).isEmpty();
+    return JsonMapper.builder().build().readTree(event);
   }
 
   /** Supplies only a configuration source; Boot itself owns logging initialization. */

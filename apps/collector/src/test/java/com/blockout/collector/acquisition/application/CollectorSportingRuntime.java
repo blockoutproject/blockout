@@ -99,6 +99,7 @@ final class CollectorSportingRuntime implements AutoCloseable {
             jar.toString(),
             "--server.address=127.0.0.1",
             "--server.port=" + port,
+            "--blockout.logging.cleanup-directory=target/test-logs",
             "--spring.datasource.url=" + databaseUrl,
             "--spring.datasource.username=" + databaseUser,
             "--spring.datasource.password=" + databasePassword,

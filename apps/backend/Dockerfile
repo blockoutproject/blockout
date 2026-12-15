@@ -66,7 +66,8 @@ RUN apt-get update \
   && apt-get install --yes --no-install-recommends curl \
   && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 10001 blockout \
-  && install -d -o blockout -g blockout /var/log/blockout
+  && install -d -o blockout -g blockout /var/log/blockout \
+  && install -d -m 0700 -o blockout -g blockout /app/logs
 WORKDIR /app
 COPY --from=github-cli /usr/local/bin/gh /usr/local/bin/gh
 COPY --from=build /workspace/apps/backend/target/backend-0.0.0-SNAPSHOT.jar app.jar

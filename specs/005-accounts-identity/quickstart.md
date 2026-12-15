@@ -44,11 +44,11 @@ Run the backend erasure suites with controlled provider I/O:
 
 ```sh
 ./mvnw -B -ntp -pl apps/backend verify \
-  -Dtest=AccountErasureWebMvcTest,OriginalTargetCleanupTest \
-  -Dit.test=EraseAccountIntegrationTest,AccountCleanupIntegrationTest
+  -Dtest=AccountErasureWebMvcTest,OriginalTargetCleanupTest,ErasureDiagnosticsTest \
+  -Dit.test=EraseAccountIntegrationTest,AccountCleanupIntegrationTest,LoggingIntegrationTest
 ```
 
-Check transaction rollback on local failure and bounded cleanup of the verified original target after success.
+Check transaction rollback on local failure and bounded cleanup of the verified original target after success. For each controlled provider failure, verify one private event containing only the affected references. Check both ordinary outputs and HTTP observations for target identifiers. A queued RevenueCat deletion needs no failure event.
 
 ### Local erasure races and return
 
