@@ -24,7 +24,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 @DisplayName("Application image replacement completion")
 class ImageObjectsTest {
   @Test
-  @DisplayName("Reports an unknown SQL outcome once and leaves both candidate objects readable")
+  @DisplayName("Reports an uncertain batch once and discards only the unused upload")
   void preservesBothObjectsWhenCompletionIsUnknown() {
     // Given
     InMemoryS3 s3 = new InMemoryS3();
@@ -39,13 +39,16 @@ class ImageObjectsTest {
     logger.addAppender(events);
 
     String replacementKey;
+    String unused;
     try (ImageObjects.Change change = images.change()) {
       // When
-      replacementKey = change.upload(Category.PROFILES, replacement, "image/png");
+      replacementKey = change.upload(Category.ANNOUNCEMENTS, replacement, "image/png");
+      unused = change.upload(Category.ANNOUNCEMENTS, new byte[] {3}, "image/png");
       TransactionSynchronizationManager.initSynchronization();
       TransactionSynchronizationManager.setActualTransactionActive(true);
       try {
-        change.replace(previousKey, replacementKey);
+        change.replace(null, replacementKey);
+        change.replace(previousKey, null);
         TransactionSynchronizationUtils.triggerAfterCompletion(
             TransactionSynchronization.STATUS_UNKNOWN);
       } finally {
@@ -59,6 +62,7 @@ class ImageObjectsTest {
     // Then
     assertThat(images.read(previousKey)).isEqualTo(original);
     assertThat(images.read(replacementKey)).isEqualTo(replacement);
+    assertThatThrownBy(() -> images.read(unused)).hasRootCauseInstanceOf(NoSuchKeyException.class);
     assertThat(events.list)
         .singleElement()
         .satisfies(

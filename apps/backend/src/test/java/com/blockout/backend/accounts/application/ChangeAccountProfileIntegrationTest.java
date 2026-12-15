@@ -82,6 +82,9 @@ class ChangeAccountProfileIntegrationTest {
   // Storage fixtures exercise transaction semantics; ImageIO content has its own processor suite.
   private static final ProfilePhoto PHOTO = new ProfilePhoto(new byte[] {1, 2, 3}, "image/png");
   @Autowired private ChangeAccountProfile changes;
+  @Autowired private EraseAccount erasure;
+  @MockitoBean private AccountCleanup.Auth0 auth0;
+  @MockitoBean private AccountCleanup.RevenueCat revenueCat;
   @MockitoSpyBean private AccountStore accounts;
   @Autowired private ReadAccount reads;
   @Autowired private ImageObjects images;
@@ -332,23 +335,35 @@ class ChangeAccountProfileIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  @DisplayName("Discards the upload if the original account disappears before acceptance")
+  @DisplayName("Erases the original during PUT without affecting a new holder photo")
   void refusesDeletedOriginal(boolean recreate) {
     // Given
-    AtomicReference<String> uploaded = new AtomicReference<>();
+    when(auth0.remove(ISSUER, "auth0|one")).thenReturn(AccountCleanup.Outcome.REMOVED);
+    when(revenueCat.remove(id.toString())).thenReturn(AccountCleanup.Outcome.QUEUED);
+    changes.change(ISSUER, "auth0|one", id, null, ProfilePhotoActionEnum.REPLACE, PHOTO);
+    ProfilePhoto returned = new ProfilePhoto(new byte[] {6, 7}, "image/jpeg");
     doAnswer(
             invocation -> {
               assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
               Object response = invocation.callRealMethod();
-              uploaded.set(invocation.<PutObjectRequest>getArgument(0).key());
-              sql.update("DELETE FROM account WHERE id = ?", id);
+              erasure.erase(ISSUER, "auth0|one", id);
               if (recreate) {
-                transaction.executeWithoutResult(
-                    status ->
-                        accounts.create(ISSUER, "auth0|one", "Replacement", "new@example.invalid"));
+                Account replacement =
+                    transaction.execute(
+                        status ->
+                            accounts.create(
+                                ISSUER, "auth0|one", "Replacement", "new@example.invalid"));
+                changes.change(
+                    ISSUER,
+                    "auth0|one",
+                    replacement.id(),
+                    null,
+                    ProfilePhotoActionEnum.REPLACE,
+                    returned);
               }
               return response;
             })
+        .doCallRealMethod()
         .when(storage)
         .putObject(any(PutObjectRequest.class), any(RequestBody.class));
 
@@ -359,13 +374,15 @@ class ChangeAccountProfileIntegrationTest {
                     ISSUER, "auth0|one", id, "Late_name", ProfilePhotoActionEnum.REPLACE, PHOTO))
         .isInstanceOf(AccountNotFoundException.class);
     assertThat(accounts.findById(id)).isEmpty();
-    assertThat(uploaded.get()).isNotNull();
-    assertThatThrownBy(() -> images.read(uploaded.get()))
-        .hasRootCauseInstanceOf(NoSuchKeyException.class);
+    ArgumentCaptor<PutObjectRequest> uploads = ArgumentCaptor.forClass(PutObjectRequest.class);
+    verify(storage, times(recreate ? 3 : 2)).putObject(uploads.capture(), any(RequestBody.class));
+    storage.assertDiscarded(uploads.getAllValues().getFirst());
+    storage.assertDiscarded(uploads.getAllValues().get(1));
     if (recreate) {
       ReadAccount.View replacement = reads.current(ISSUER, "auth0|one");
       assertThat(replacement.account().username()).isEqualTo("Replacement");
-      assertThat(replacement.hasPhoto()).isFalse();
+      assertThat(reads.photo(ISSUER, "auth0|one", replacement.account().id()).bytes())
+          .isEqualTo(returned.bytes());
     }
   }
 
