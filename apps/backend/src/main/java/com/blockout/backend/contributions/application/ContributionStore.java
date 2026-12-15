@@ -3,6 +3,7 @@ package com.blockout.backend.contributions.application;
 import com.blockout.backend.contributions.domain.ContributionQuota;
 import com.blockout.backend.contributions.domain.ContributionState;
 import com.blockout.backend.contributions.domain.ContributionVersion;
+import com.blockout.backend.shared.pagination.PageOffset;
 import jakarta.persistence.criteria.CommonAbstractCriteria;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Expression;
@@ -19,6 +20,28 @@ import java.util.UUID;
 public interface ContributionStore {
   /** Fixed page size for personal contribution and moderation reads. */
   int PAGE_SIZE = 20;
+
+  /** The requested or following page exceeds the native twenty-item offset range. */
+  final class UnsupportedPage extends IllegalArgumentException {}
+
+  /**
+   * @return the requested page as a JPA page index
+   * @throws UnsupportedPage when the starting offset cannot be represented
+   */
+  static int pageIndex(long page) {
+    if (page < 0 || page > PageOffset.maxPage(PAGE_SIZE)) {
+      throw new UnsupportedPage();
+    }
+    return (int) page;
+  }
+
+  /**
+   * @return the following index, or null only at exhaustion
+   * @throws UnsupportedPage when a known continuation cannot be requested
+   */
+  static Long nextPage(long page, boolean hasNext) {
+    return hasNext ? (long) pageIndex(page + 1) : null;
+  }
 
   /**
    * Clears the original reporter's reasons while retaining each counted report and its timestamp.

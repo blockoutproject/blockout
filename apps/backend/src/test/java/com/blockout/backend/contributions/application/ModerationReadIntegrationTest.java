@@ -8,6 +8,7 @@ import com.blockout.backend.generated.mobile.model.StreamModerationFilterEnum;
 import com.blockout.backend.generated.mobile.model.StreamPlatformEnum;
 import com.blockout.backend.generated.mobile.model.StreamVersionFilterEnum;
 import java.sql.Timestamp;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,8 +61,34 @@ class ModerationReadIntegrationTest extends ContributionScenario {
         .isInstanceOf(
             com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException
                 .class);
-    assertThatThrownBy(() -> moderation.queue(OTHER, null, "", null, null, 107374183))
-        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  @DisplayName("Moderation rejects a requested offset outside the native page range")
+  void rejectsUnsupportedOffset() {
+    // Given
+    moderator(OTHER);
+
+    // When / Then
+    assertThatThrownBy(() -> moderation.queue(OTHER, null, "", null, null, 107_374_183))
+        .isInstanceOf(ContributionStore.UnsupportedPage.class);
+  }
+
+  @Test
+  @DisplayName("Moderation rejects a continuation beyond the last supported offset")
+  void rejectsUnsupportedContinuation() {
+    // Given
+    moderator(OTHER);
+    submit(AUTHOR, "0", "https://youtu.be/last", false);
+    int lastPage = 107_374_182;
+    org.mockito.Mockito.doReturn(new ModerationStore.QueuePage(List.of(matchId), true))
+        .when(readStore)
+        .queue(null, "", null, StreamModerationFilterEnum.ALL, lastPage);
+
+    // When / Then
+    assertThatThrownBy(
+            () -> moderation.queue(OTHER, null, "", null, StreamModerationFilterEnum.ALL, lastPage))
+        .isInstanceOf(ContributionStore.UnsupportedPage.class);
   }
 
   @Test

@@ -2,6 +2,7 @@ package com.blockout.backend.contributions.api;
 
 import com.blockout.backend.contributions.application.ContributionConflictException;
 import com.blockout.backend.contributions.application.ContributionRejectedException;
+import com.blockout.backend.contributions.application.ContributionStore.UnsupportedPage;
 import com.blockout.backend.shared.http.HttpProblems;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -13,6 +14,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 @Order(0)
 public class ContributionExceptionHandler {
+
+  /** An unsupported offset or continuation cannot be presented as an exhausted collection. */
+  @ExceptionHandler(UnsupportedPage.class)
+  ResponseEntity<Object> invalidPage() {
+    return HttpProblems.response(HttpStatus.BAD_REQUEST, "urn:blockout:problem:invalid-request");
+  }
 
   /**
    * Refuses an empty normalized report reason without logging its private input.
