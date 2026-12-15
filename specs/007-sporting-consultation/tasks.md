@@ -259,7 +259,7 @@ description: "Implementation tasks for F03 sporting consultation and navigation"
 ### Sporting surfaces (#125)
 
 - [x] T249 Apply FR-003, FR-016, FR-020 and FR-034 in `apps/mobile/src/features/sporting/` and the division and moderation consumers. Cover calendar continuity, press feedback and ribbon contrast in the calendar and presentation checks. Compare identity and pool tint independently and check neutral match separators.
-- [x] T250 Review the [sporting surfaces](quickstart.md#sporting-surfaces) on iOS and Android. Local development clients with synthetic reads showed calendar groups and discovery cards in both appearances, including dark and pale divisions. Android also showed completed scores. iOS showed the contextual stream action, the standings selector and ranked rows. Visual acceptance and full accessibility qualification remain separate.
+- [x] T250 Review the [sporting surfaces](quickstart.md#sporting-surfaces) on iOS and Android. Both local clients showed the pool identity, standings, match detail and calendar in both appearances. A separate local calendar contained white and black divisions and a group of two matches without a division. Android also showed the lighter identity and its more strongly tinted pool together. Earlier checks covered discovery cards and completed scores before the finish was revised. Visual acceptance and full accessibility qualification remain separate.
 
 ---
 
