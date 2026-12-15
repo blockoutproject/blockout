@@ -1,5 +1,7 @@
 package com.blockout.collector.acquisition.lnv;
 
+import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.MATCH_PAGE;
+import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.documentTabs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -34,12 +36,10 @@ class LnvDocumentReferencesTest {
   @DisplayName("Unqualified text cannot establish normal document unavailability")
   void rejectsUnqualifiedFileAbsence(String html) {
     // Given
-    URI page = URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
+    Document document = LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), MATCH_PAGE);
 
     // When
-    boolean unavailable =
-        new LnvDocumentReferences()
-            .unavailableFile(LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page));
+    boolean unavailable = new LnvDocumentReferences().unavailableFile(document);
 
     // Then
     assertThat(unavailable).isFalse();
@@ -50,26 +50,12 @@ class LnvDocumentReferencesTest {
   @DisplayName("Rejects non-object client state as an acquisition refusal")
   void rejectsNonObjectClientState(String state) {
     // Given
-    URI page = URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
-    String html =
-        """
-        <form method=post action="MatchStatistics.aspx?mID=990&ID=901">
-        <div id=Tabs><li class=rtsLI>Scoresheet</li></div>
-        <input type=hidden id=State name=State value='%s'>
-        </form><script>
-        $create(Telerik.Web.UI.RadTabStrip, {"_postBackReference":"__doPostBack('tabs','arguments')","clientStateFieldID":"State","tabData":[{}]}, null, null, $get("Tabs"));
-        </script>
-        """
-            .formatted(state);
+    Document document = documentTabs();
+    document.getElementById("NativeTabs_State").attr("value", state);
     LnvDocumentReferences references = new LnvDocumentReferences();
 
     // When / Then
-    assertThatThrownBy(
-            () ->
-                references.form(
-                    LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page),
-                    page,
-                    DocumentTab.SCORESHEET))
+    assertThatThrownBy(() -> references.form(document, MATCH_PAGE, DocumentTab.SCORESHEET))
         .isInstanceOf(LnvAcquisitionException.class);
   }
 
@@ -77,35 +63,11 @@ class LnvDocumentReferencesTest {
   @DisplayName("A document postback selects controls without changing the shared match page")
   void preservesSubmittedFormControls() {
     // Given
-    URI page = URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
-    String html =
-        """
-        <form method=post action="MatchStatistics.aspx?mID=990&ID=901">
-        <input type=hidden name=__VIEWSTATE value=synthetic-state>
-        <input type=hidden name=filter value=first>
-        <input type=hidden name=disabled-state value=not-submitted disabled>
-        <select name=language><option value=fr selected>French</option></select>
-        <input type=checkbox name=confirmed value=yes checked>
-        <input type=checkbox name=unchecked value=no>
-        <input type=submit name=previous-image value=Prev>
-        <input type=hidden name=filter value=second>
-        <input type=submit name=next-image value=Next>
-        <input type=image name=image-button src=button.png>
-        <input type=reset name=reset-button value=Reset>
-        <button type=submit name=submit-button>Submit
-          <input type=hidden name=button-state value=unselected>
-        </button>
-        <div id=NativeTabs><ul><li class=rtsLI>Scoresheet</li></ul></div>
-        <input type=hidden id=NativeTabs_State name=Native$Tabs$State value='{"selectedIndexes":[]}'>
-        </form><script>
-        $create(Telerik.Web.UI.RadTabStrip, {"_postBackReference":"__doPostBack('actual$Control','arguments')","clientStateFieldID":"NativeTabs_State","tabData":[{"value":"sheet"}]}, null, null, $get("NativeTabs"));
-        </script>
-        """;
-    Document document = LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page);
+    Document document = documentTabs();
 
     // When
     LnvDocumentReferences.Form form =
-        new LnvDocumentReferences().form(document, page, DocumentTab.SCORESHEET);
+        new LnvDocumentReferences().form(document, MATCH_PAGE, DocumentTab.SCORESHEET);
 
     // Then
     assertThat(form.fields())
@@ -137,65 +99,51 @@ class LnvDocumentReferencesTest {
   @DisplayName("The actual tab order and hidden state determine the document form request")
   void resolvesPublishedDocumentForm(String action) {
     // Given
-    URI page = URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
-    String html =
-        """
-        <form method=post action="%s">
-        <input type=hidden name=__VIEWSTATE value=synthetic-state>
-        <input type=hidden name=__EVENTVALIDATION value=synthetic-validation>
-        <div id=NativeTabs><ul><li class=rtsLI>Scoresheet</li><li class=rtsLI>Statistics</li><li class=rtsLI>DataVolley</li></ul></div>
-        <input type=hidden id=NativeTabs_State name=Native$Tabs$State value='{"selectedIndexes":["1"]}'>
-        </form><script>
-        $create(Telerik.Web.UI.RadTabStrip, {"_postBackReference":"__doPostBack('actual$Control','arguments')","clientStateFieldID":"NativeTabs_State","tabData":[{"value":"sheet"},{"value":"stats"},{"value":"volley"}]}, null, null, $get("NativeTabs"));
-        </script>
-        """
-            .formatted(action);
+    Document document = documentTabs();
+    document.selectFirst("form").attr("action", action);
+    LnvDocumentReferences references = new LnvDocumentReferences();
 
     // When
-    LnvDocumentReferences.Form form =
-        new LnvDocumentReferences()
-            .form(
-                LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), page),
-                page,
-                DocumentTab.SCORESHEET);
+    LnvDocumentReferences.Form scoresheet =
+        references.form(document, MATCH_PAGE, DocumentTab.SCORESHEET);
+    LnvDocumentReferences.Form statistics =
+        references.form(document, MATCH_PAGE, DocumentTab.DATA_VOLLEY);
 
     // Then
-    assertThat(form.action()).isEqualTo(page);
+    assertPostback(scoresheet, "0");
+    assertPostback(statistics, "2");
+    assertThat(document.getElementById("NativeTabs_State").val())
+        .isEqualTo("{\"selectedIndexes\":[\"1\"]}");
+  }
+
+  private static void assertPostback(LnvDocumentReferences.Form form, String index) {
+    assertThat(form.action()).isEqualTo(MATCH_PAGE);
+    assertThat(form.fields())
+        .extracting(NameValuePair::getName, NameValuePair::getValue)
+        .contains(
+            tuple("__VIEWSTATE", "synthetic-state"),
+            tuple("__EVENTVALIDATION", "synthetic-validation"),
+            tuple("__EVENTTARGET", "actual$Control"));
     assertThat(form.fields())
         .filteredOn(field -> field.getName().equals("Native$Tabs$State"))
+        .extracting(NameValuePair::getValue)
+        .containsExactly("{\"selectedIndexes\":[\"" + index + "\"]}");
+    assertThat(form.fields())
+        .filteredOn(field -> field.getName().equals("__EVENTARGUMENT"))
         .singleElement()
-        .satisfies(field -> assertThat(field.getValue()).contains("\"selectedIndexes\":[\"0\"]"));
-    assertThat(form.fields())
-        .anySatisfy(
-            field -> {
-              assertThat(field.getName()).isEqualTo("__EVENTTARGET");
-              assertThat(field.getValue()).isEqualTo("actual$Control");
-            });
-    assertThat(form.fields())
-        .anySatisfy(
-            field -> {
-              assertThat(field.getName()).isEqualTo("__EVENTARGUMENT");
-              assertThat(field.getValue()).contains("\"index\":\"0\"");
-            });
-    assertThat(form.fields())
-        .anySatisfy(
-            field -> {
-              assertThat(field.getName()).isEqualTo("__VIEWSTATE");
-              assertThat(field.getValue()).isEqualTo("synthetic-state");
-            });
+        .satisfies(field -> assertThat(field.getValue()).contains("\"index\":\"" + index + "\""));
   }
 
   @Test
   @DisplayName("Reads the exact published PDF link")
   void readsPublishedPdf() {
     // Given
-    URI page = URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
     byte[] html =
         "<iframe src='https://documents.example.invalid/qualified.pdf'></iframe>"
             .getBytes(StandardCharsets.UTF_8);
 
     // When
-    URI pdf = new LnvDocumentReferences().publishedPdf(LnvPage.parse(html, page));
+    URI pdf = new LnvDocumentReferences().publishedPdf(LnvPage.parse(html, MATCH_PAGE));
 
     // Then
     assertThat(pdf).isEqualTo(URI.create("https://documents.example.invalid/qualified.pdf"));

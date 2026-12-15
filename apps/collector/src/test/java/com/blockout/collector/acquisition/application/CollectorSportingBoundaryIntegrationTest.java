@@ -334,9 +334,10 @@ class CollectorSportingBoundaryIntegrationTest {
     return new ProviderResponse(html.getBytes(StandardCharsets.UTF_8), url);
   }
 
-  @Test
-  @DisplayName("Discovery reuse publishes both LNV sporting details before optional supplier work")
-  void publishesLnvSportingFactsBeforeOptionalWork() throws Exception {
+  @ParameterizedTest(name = "The second calendar advances a scheduled detail - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Discovery publishes both LNV scores before forms and a single shared index")
+  void publishesLnvSportingFactsBeforeOptionalWork(boolean advancesDetail) throws Exception {
     // Given
     URI root = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
     URI phase = root.resolve("CompetitionMatches.aspx?ID=901&PID=902");
@@ -404,7 +405,7 @@ class CollectorSportingBoundaryIntegrationTest {
               }
               if (url.equals(first) || url.equals(second)) {
                 assertThat(correctionPublished.getCount()).isZero();
-                return providerPage(url, lnvDetailHtml(url.equals(first)));
+                return providerPage(url, lnvDetailHtml(url.equals(first) || advancesDetail));
               }
               assertThat(url).isEqualTo(index);
               holdReply(optionalStarted, release);
@@ -415,10 +416,11 @@ class CollectorSportingBoundaryIntegrationTest {
                       + lnvIndexMatch("18-10-2026", "SYN2")
                       + "</Competition>");
             });
-    when(http.postPage(eq(first), any(), eq(StandardCharsets.UTF_8)))
+    when(http.postPage(any(), any(), eq(StandardCharsets.UTF_8)))
         .thenAnswer(
             invocation -> {
-              exchanges.add("POST " + first.getPath() + "?" + first.getQuery());
+              URI matchPage = invocation.getArgument(0);
+              exchanges.add("POST " + matchPage.getPath() + "?" + matchPage.getQuery());
               holdReply(optionalStarted, release);
               List<NameValuePair> fields = invocation.getArgument(1);
               assertThat(fields)
@@ -428,16 +430,19 @@ class CollectorSportingBoundaryIntegrationTest {
               assertThat(fields)
                   .extracting(NameValuePair::getValue)
                   .startsWith("first", "second", "sheet");
-              return providerPage(first, "<a href='synthetic-sheet.pdf'>Scoresheet</a>");
+              String pdf = matchPage.equals(first) ? "first.pdf" : "second.pdf";
+              return providerPage(matchPage, "<a href='" + pdf + "'>Scoresheet</a>");
             });
 
     CollectorLifecycle.AdmittedCycle seed = lifecycle.admit(CONTROL, null, 0, null);
     CollectionBackend.Target priorTarget =
         calendarTarget(backend.targets(seed.getCycle().id(), 0).items(), other);
-    LnvAcquisition.Calendar prior =
-        reader
-            .fromPage(Jsoup.parse(calendarPage, phase.toString()), phase, NOW)
-            .calendar(priorTarget);
+    Document previous = Jsoup.parse(calendarPage, phase.toString());
+    if (advancesDetail) {
+      // The next calendar will publish this match's first final score.
+      previous.select("[id$=_LB_SetCasa], [id$=_LB_SetOspiti]").remove();
+    }
+    LnvAcquisition.Calendar prior = reader.fromPage(previous, phase, NOW).calendar(priorTarget);
     SportingObservation.CalendarOutcome seeded =
         sporting.calendar(other, context(seed, seed.nextReadOrdinal()), prior.observation());
     assertThat(seeded.acceptedCount()).isEqualTo(1);
@@ -488,10 +493,11 @@ class CollectorSportingBoundaryIntegrationTest {
             "GET /MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902",
             "GET /CompetitionMatches.aspx?ID=901&PID=902");
     List<String> expectedExchanges = new ArrayList<>(sportingReads);
-    expectedExchanges.addAll(
-        List.of(
-            "POST /MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902",
-            "GET /xml/calendrier-LAM.xml"));
+    expectedExchanges.add("POST /MatchStatistics.aspx?mID=990&ID=901&CID=903&PID=902");
+    if (advancesDetail) {
+      expectedExchanges.add("POST /MatchStatistics.aspx?mID=991&ID=901&CID=904&PID=902");
+    }
+    expectedExchanges.add("GET /xml/calendrier-LAM.xml");
     assertThat(exchanges).containsExactlyInAnyOrderElementsOf(expectedExchanges);
     verifyNoMoreInteractions(ignoreStubs(http));
     assertThat(
@@ -516,7 +522,8 @@ class CollectorSportingBoundaryIntegrationTest {
                 .valueStream()
                 .map(document -> document.get("kind").asString())
                 .toList())
-        .containsExactly("information");
+        .containsExactlyElementsOf(
+            advancesDetail ? List.of("information", "scoresheet") : List.of("information"));
     assertThat(
             runtime.sql.queryForList(
                 """
@@ -527,8 +534,8 @@ class CollectorSportingBoundaryIntegrationTest {
         .containsExactlyInAnyOrder(
             "990:ACQUISITION:PARTIAL:3:1",
             "990:INTEGRATION:SUCCESS:3:0",
-            "991:ACQUISITION:SUCCESS:2:0",
-            "991:INTEGRATION:SUCCESS:2:0");
+            advancesDetail ? "991:ACQUISITION:PARTIAL:3:1" : "991:ACQUISITION:SUCCESS:2:0",
+            advancesDetail ? "991:INTEGRATION:SUCCESS:3:0" : "991:INTEGRATION:SUCCESS:2:0");
     assertThat(
             runtime.sql.queryForList(
                 "SELECT outcome FROM collection_result WHERE stage='LOGO'", String.class))

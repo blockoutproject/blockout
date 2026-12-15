@@ -50,7 +50,8 @@ public final class LnvPassage implements CompetitionPassage {
   private final Map<UUID, Target> standings = new LinkedHashMap<>();
   private final Set<UUID> readMatches = new LinkedHashSet<>();
   private final Map<UUID, Target> scheduledDetails = new LinkedHashMap<>();
-  private final Deque<Runnable> documents = new ArrayDeque<>();
+  private final Deque<Runnable> matchForms = new ArrayDeque<>();
+  private final Deque<Runnable> sheetIndexes = new ArrayDeque<>();
   private final Map<UUID, Long> standingsAfter = new LinkedHashMap<>();
   private final Map<UUID, Map<CollectionPhaseEnum, DetailTotal>> totals = new LinkedHashMap<>();
   private LnvAcquisition.DocumentIndexes indexes;
@@ -91,7 +92,10 @@ public final class LnvPassage implements CompetitionPassage {
     collectDetails(present, false);
     collectDetails(present, true);
     collectRemainingStandings(present);
-    collectDocuments();
+    collectDocuments(matchForms);
+    // A shared index keeps its original ordinal. Read it after every match form so its
+    // information sheets are still current for later groups in the same championship.
+    collectDocuments(sheetIndexes);
   }
 
   private void collectDetails(Predicate<Target> present, boolean pointsFollowUp) {
@@ -243,11 +247,11 @@ public final class LnvPassage implements CompetitionPassage {
       }
     }
     if (read.documentCompetition() != null) {
-      documents.addLast(() -> informationSheets(target, read, outcome));
+      sheetIndexes.addLast(() -> informationSheets(target, read, outcome));
     }
   }
 
-  private void collectDocuments() {
+  private void collectDocuments(Deque<Runnable> documents) {
     while (!documents.isEmpty()) {
       requireActive.run();
       documents.removeFirst().run();
@@ -362,7 +366,7 @@ public final class LnvPassage implements CompetitionPassage {
       return;
     }
     if (submission != null) {
-      documents.addLast(
+      matchForms.addLast(
           () -> collectMatchPart(target, nextReadOrdinal.getAsLong(), submission, false));
     }
   }

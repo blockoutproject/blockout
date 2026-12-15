@@ -1,9 +1,12 @@
 package com.blockout.collector.acquisition.lnv;
 
+import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.MATCH_PAGE;
+import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.documentTabs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -34,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import org.apache.hc.core5.http.message.BasicNameValuePair;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,47 +52,46 @@ import org.springframework.core.NestedExceptionUtils;
  */
 @DisplayName("LNV source observations and passage-local auxiliary indexes")
 class LnvObservationReaderTest {
-  private static final URI MATCH_PAGE =
-      URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
   private static final CollectionBackend.Target DOCUMENT_TARGET =
       CollectionBackend.Target.builder()
           .nativeMatchReference("990")
           .competitionReference("901")
           .build();
 
-  private LnvAcquisition.Resource documentPage(LnvObservationReader reader, String label) {
-    String html =
-        """
-        <form method=post><input type=hidden id=State name=State value='{}'>
-        <div id=Tabs><li class=rtsLI>%s</li></div></form><script>
-        $create(Telerik.Web.UI.RadTabStrip, {"_postBackReference":"__doPostBack('tabs','arguments')","clientStateFieldID":"State","tabData":[{}]}, null, null, $get("Tabs"));
-        </script>
-        """
-            .formatted(label);
-    return reader.fromPage(
-        LnvPage.parse(html.getBytes(StandardCharsets.UTF_8), MATCH_PAGE),
-        MATCH_PAGE,
-        Instant.EPOCH);
-  }
-
   @Test
-  @DisplayName("Scoresheet and DataVolley publish separate PDF references for the same match")
+  @DisplayName("Two tabs on one match form return their own PDF references")
   void keepsDocumentReferencesSeparate() {
     // Given
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     LnvObservationReader reader = documentReader(http);
-    LnvAcquisition.Resource sheetTab = documentPage(reader, "Scoresheet");
-    LnvAcquisition.Resource statsTab = documentPage(reader, "DataVolley");
+    LnvAcquisition.Resource resource = reader.fromPage(documentTabs(), MATCH_PAGE, Instant.EPOCH);
     URI sheet = URI.create("https://documents.example.invalid/sheet.pdf");
     URI stats = URI.create("https://documents.example.invalid/stats.pdf");
-    when(http.postPage(eq(MATCH_PAGE), any(), eq(StandardCharsets.UTF_8)))
-        .thenReturn(publishedPdf(sheet), publishedPdf(stats));
+    BasicNameValuePair sheetTab =
+        new BasicNameValuePair("Native$Tabs$State", "{\"selectedIndexes\":[\"0\"]}");
+    BasicNameValuePair statsTab =
+        new BasicNameValuePair("Native$Tabs$State", "{\"selectedIndexes\":[\"2\"]}");
+    doReturn(publishedPdf(sheet))
+        .when(http)
+        .postPage(
+            eq(MATCH_PAGE),
+            argThat(fields -> fields.contains(sheetTab)),
+            eq(StandardCharsets.UTF_8));
+    doReturn(publishedPdf(stats))
+        .when(http)
+        .postPage(
+            eq(MATCH_PAGE),
+            argThat(fields -> fields.contains(statsTab)),
+            eq(StandardCharsets.UTF_8));
 
     // When
-    LnvAcquisition.Detail scoresheet =
-        sheetTab.prepareDocument(DOCUMENT_TARGET, DocumentTab.SCORESHEET).get();
-    LnvAcquisition.Detail statistics =
-        statsTab.prepareDocument(DOCUMENT_TARGET, DocumentTab.DATA_VOLLEY).get();
+    Supplier<LnvAcquisition.Detail> readSheet =
+        resource.prepareDocument(DOCUMENT_TARGET, DocumentTab.SCORESHEET);
+    Supplier<LnvAcquisition.Detail> readStats =
+        resource.prepareDocument(DOCUMENT_TARGET, DocumentTab.DATA_VOLLEY);
+    verifyNoInteractions(http);
+    LnvAcquisition.Detail scoresheet = readSheet.get();
+    LnvAcquisition.Detail statistics = readStats.get();
 
     // Then
     assertThat(scoresheet.observation().scoresheetUrl()).isEqualTo(JsonNullable.of(sheet));
@@ -103,33 +106,40 @@ class LnvObservationReaderTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"SCORESHEET, Scoresheet", "DATA_VOLLEY, DataVolley"})
-  @DisplayName("An explicit unavailable file supplies no replacement document reference")
-  void preservesUnavailableDocument(DocumentTab tab, String label) {
+  @CsvSource({"SCORESHEET, DATA_VOLLEY", "DATA_VOLLEY, SCORESHEET"})
+  @DisplayName("An unavailable document leaves the other tab usable on the same form")
+  void preservesUnavailableDocument(DocumentTab missingTab, DocumentTab otherTab) {
     // Given
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     LnvObservationReader reader = documentReader(http);
-    LnvAcquisition.Resource resource = documentPage(reader, label);
-    doReturn(
-            new ProviderResponse(
-                """
-                <div id=Content_Main_ctl17_DIVNoDataAvailableScoresheet>
-                  <span id=Content_Main_ctl17_LBL_DataNotAvailableScoresheet>Fichier non disponible</span>
-                </div>
-                """
-                    .getBytes(StandardCharsets.UTF_8),
-                MATCH_PAGE))
-        .when(http)
-        .postPage(any(), any(), eq(StandardCharsets.UTF_8));
+    LnvAcquisition.Resource resource = reader.fromPage(documentTabs(), MATCH_PAGE, Instant.EPOCH);
+    ProviderResponse missing =
+        new ProviderResponse(
+            """
+            <div id=Content_Main_ctl17_DIVNoDataAvailableScoresheet>
+              <span id=Content_Main_ctl17_LBL_DataNotAvailableScoresheet>Fichier non disponible</span>
+            </div>
+            """
+                .getBytes(StandardCharsets.UTF_8),
+            MATCH_PAGE);
+    URI pdf = URI.create("https://documents.example.invalid/available.pdf");
+    when(http.postPage(eq(MATCH_PAGE), any(), eq(StandardCharsets.UTF_8)))
+        .thenReturn(missing, publishedPdf(pdf));
 
     // When
-    Supplier<LnvAcquisition.Detail> submission = resource.prepareDocument(DOCUMENT_TARGET, tab);
+    Supplier<LnvAcquisition.Detail> first = resource.prepareDocument(DOCUMENT_TARGET, missingTab);
+    Supplier<LnvAcquisition.Detail> second = resource.prepareDocument(DOCUMENT_TARGET, otherTab);
     verifyNoInteractions(http);
-    LnvAcquisition.Detail read = submission.get();
+    LnvAcquisition.Detail unavailable = first.get();
+    SportingObservation.Facts available = second.get().observation();
 
     // Then
-    assertThat(read).isNull();
-    verify(http).postPage(any(), any(), eq(StandardCharsets.UTF_8));
+    assertThat(unavailable).isNull();
+    assertThat(available)
+        .extracting(
+            SportingObservation.Facts::scoresheetUrl, SportingObservation.Facts::statisticsUrl)
+        .containsExactlyInAnyOrder(null, JsonNullable.of(pdf));
+    verify(http, times(2)).postPage(eq(MATCH_PAGE), any(), eq(StandardCharsets.UTF_8));
     verifyNoMoreInteractions(http);
   }
 
@@ -319,7 +329,7 @@ class LnvObservationReaderTest {
     // Given
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     LnvObservationReader reader = documentReader(http);
-    LnvAcquisition.Resource resource = documentPage(reader, "Scoresheet");
+    LnvAcquisition.Resource resource = reader.fromPage(documentTabs(), MATCH_PAGE, Instant.EPOCH);
     CollectionBackend.Target target = DOCUMENT_TARGET.toBuilder().seasonLabel("2026/2027").build();
     doReturn(
             new ProviderResponse(
