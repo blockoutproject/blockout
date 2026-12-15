@@ -80,17 +80,13 @@ async function edit() {
       </ActionFeedbackProvider>
     </ThemeProvider>,
   );
-  const user = userEvent.setup();
-  return {
-    values,
-    retainUntil,
-    user,
-    press: (name: string) => user.press(screen.getByLabelText(name)),
-  };
+  return { values, retainUntil };
 }
 
 it("moves individual wording with the selected image, including a return to a single image", async () => {
-  const { values, user, press } = await edit();
+  // Given the editor already has a square cover and shared wording.
+  const user = userEvent.setup();
+  const { values } = await edit();
   picker.launchImageLibraryAsync.mockResolvedValueOnce({
     canceled: false,
     assets: [pickedImage()],
@@ -100,9 +96,12 @@ it("moves individual wording with the selected image, including a return to a si
     width: 1600,
     height: 900,
   });
-  await press("Ajouter des images");
+  await user.press(screen.getByRole("button", { name: "Ajouter des images" }));
   expect(screen.getByText(/1:1/)).toBeOnTheScreen();
-  await press("Un texte par image");
+  const mode = screen.getByRole("checkbox", { name: "Un texte par image" });
+  expect(mode).not.toBeChecked();
+  await user.press(mode);
+  expect(mode).toBeChecked();
   await user.type(
     screen.getAllByLabelText("Sous-texte (facultatif)")[1],
     " du soir",
@@ -111,9 +110,17 @@ it("moves individual wording with the selected image, including a return to a si
     skipBlur: true,
   });
   const dismiss = jest.spyOn(Keyboard, "dismiss");
-  await press("Descendre l’image 1");
+
+  // When
+  await user.press(screen.getByRole("button", { name: "Descendre l’image 1" }));
+
+  // Then the displayed fields and the draft agree on which image moved.
   expect(dismiss).toHaveBeenCalled();
   expect(screen.getByText(/16:9/)).toBeOnTheScreen();
+  expect(screen.getAllByLabelText("Titre")[1]).toHaveDisplayValue("Stage A");
+  expect(
+    screen.getAllByLabelText("Sous-texte (facultatif)")[0],
+  ).toHaveDisplayValue("Commun du soir");
   expect(values().images).toMatchObject([
     {
       title: "Stage",
@@ -122,28 +129,35 @@ it("moves individual wording with the selected image, including a return to a si
     },
     { id: "cover", title: "Stage A", text: "Commun" },
   ]);
-  await press("Un texte par image");
+  await user.press(mode);
+  expect(mode).not.toBeChecked();
   expect(screen.getByLabelText("Sous-texte (facultatif)")).toHaveDisplayValue(
     "Commun",
   );
-  await press("Un texte par image");
+  await user.press(mode);
   await user.type(screen.getAllByLabelText("Titre")[0], " B", {
     skipBlur: true,
   });
   dismiss.mockClear();
-  await press("Retirer l’image 2");
+  await user.press(screen.getByRole("button", { name: "Retirer l’image 2" }));
   expect(dismiss).toHaveBeenCalled();
+  expect(
+    screen.queryByRole("checkbox", { name: "Un texte par image" }),
+  ).toBeNull();
   expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Stage B");
   expect(screen.getByLabelText("Sous-texte (facultatif)")).toHaveDisplayValue(
     "Commun du soir",
   );
   expect(screen.queryByText(/première image/)).toBeNull();
-  await press("Retirer l’image 1");
+  await user.press(screen.getByRole("button", { name: "Retirer l’image 1" }));
   expect(files.get("file:///cache/new.jpg")?.exists).toBe(false);
 });
 
 it("rejects a failed batch, caps mixed selections at five and releases files when the last upload settles", async () => {
-  const { values, retainUntil, press } = await edit();
+  // Given the second image cannot be prepared.
+  const user = userEvent.setup();
+  const { values, retainUntil } = await edit();
+  const add = screen.getByRole("button", { name: "Ajouter des images" });
   picker.launchImageLibraryAsync.mockResolvedValueOnce({
     canceled: false,
     assets: [pickedImage(), pickedImage(2)],
@@ -155,20 +169,41 @@ it("rejects a failed batch, caps mixed selections at five and releases files whe
       height: 600,
     })
     .mockRejectedValueOnce(new Error("Unreadable"));
-  await press("Ajouter des images");
-  expect(values().images).toHaveLength(1);
+  await user.press(add);
+  expect(
+    await screen.findByRole("alert", {
+      name: /Impossible d’ajouter ces images/,
+    }),
+  ).toBeVisible();
+  expect(values().images).toEqual([expect.objectContaining({ id: "cover" })]);
   expect(files.get("file:///cache/first.jpg")?.exists).toBe(false);
+
+  // When the operator fills the four remaining slots and leaves during upload.
   picker.launchImageLibraryAsync.mockResolvedValueOnce({
     canceled: false,
     assets: Array.from({ length: 4 }, (_, i) => pickedImage(i)),
   });
-  await press("Ajouter des images");
+  await user.press(add);
+  expect(picker.launchImageLibraryAsync).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      allowsMultipleSelection: true,
+      selectionLimit: 4,
+    }),
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(values().images).toHaveLength(5);
-  expect(screen.getByLabelText("Ajouter des images")).toBeDisabled();
+  expect(add).toBeDisabled();
+  await user.press(add);
+  expect(picker.launchImageLibraryAsync).toHaveBeenCalledTimes(2);
+  expect(
+    screen.getAllByRole("button", { name: /Retirer l’image/ }),
+  ).toHaveLength(5);
   const file = values().images[1].file;
   const upload = Promise.withResolvers<void>();
   retainUntil(upload.promise);
   await cleanup();
+
+  // Then
   expect(file?.exists).toBe(true);
   upload.resolve();
   await upload.promise;

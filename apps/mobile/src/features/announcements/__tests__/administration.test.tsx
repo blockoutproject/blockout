@@ -7,6 +7,7 @@ import {
   render,
   renderHook,
   screen,
+  userEvent,
   waitFor,
 } from "@testing-library/react-native";
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
@@ -323,6 +324,7 @@ const ended = {
 };
 
 it("reads only the scheduled cover before selection and keeps the preview available after a missing image", async () => {
+  // Given the list has only a summary and its cover request fails.
   mockFetch.mockClear();
   await render(
     <ThemeProvider>
@@ -333,14 +335,20 @@ it("reads only the scheduled cover before selection and keeps the preview availa
     { wrapper: Providers },
   );
 
-  await screen.findByLabelText("Image indisponible");
+  await screen.findByRole("image", { name: "Image indisponible" });
   const reads = requests();
   expect(reads).toContainEqual(["GET", coverPath]);
   expect(reads).not.toContainEqual(["GET", `${overviewPath}/${next.id}`]);
-  await fireEvent.press(screen.getByRole("button", { name: /Stage/ }));
+
+  // When
+  await userEvent.press(screen.getByRole("button", { name: /Stage/ }));
+
+  // Then the private detail is loaded on demand, even without the image.
+  expect(await screen.findByRole("header", { name: next.label })).toBeVisible();
+  expect(requests()).toContainEqual(["GET", `${overviewPath}/${next.id}`]);
   expect(
-    await screen.findByLabelText("Annuler la programmation"),
-  ).toBeOnTheScreen();
+    screen.getByRole("button", { name: "Annuler la programmation" }),
+  ).toBeEnabled();
 });
 
 function renderHistory() {
@@ -353,6 +361,8 @@ function renderHistory() {
 }
 
 it("retries an initial history error, reloads empty results and refreshes the totals", async () => {
+  // Given
+  const user = userEvent.setup();
   historyRead
     .mockResolvedValueOnce(new Response(null, { status: 400 }))
     .mockResolvedValueOnce(Response.json({ items: [] }))
@@ -363,12 +373,15 @@ it("retries an initial history error, reloads empty results and refreshes the to
       }),
     );
   await renderHistory();
-  await fireEvent.press(
-    await screen.findByRole("button", { name: "Réessayer" }),
-  );
+
+  // When
+  await user.press(await screen.findByRole("button", { name: "Réessayer" }));
   expect(await screen.findByText("Aucune annonce terminée")).toBeOnTheScreen();
-  await fireEvent.press(screen.getByRole("button", { name: "Actualiser" }));
-  expect(await screen.findByText(ended.label)).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Actualiser" }));
+
+  // Then
+  await screen.findByRole("header", { name: ended.label });
+  await fireEvent(screen.getByTestId("announcement-history"), "ready");
   expect(screen.getByText(/de 11:00 à 14:15/)).toBeOnTheScreen();
   expect(screen.getByLabelText("Affichages automatiques, 1")).toBeOnTheScreen();
   expect(screen.getByLabelText("Ouvertures volontaires, 1")).toBeOnTheScreen();
@@ -376,9 +389,9 @@ it("retries an initial history error, reloads empty results and refreshes the to
   expect(screen.queryByRole("image")).toBeNull();
 
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
-  expect(
-    await screen.findByLabelText("Clics sur le lien, 3"),
-  ).toBeOnTheScreen();
+  expect(await screen.findByLabelText("Clics sur le lien, 3")).toBeVisible();
+  expect(screen.getByRole("header", { name: ended.label })).toBeVisible();
+  expect(screen.queryByLabelText("Clics sur le lien, 2")).toBeNull();
 });
 
 it("withdraws the loaded history when the next page is forbidden", async () => {
@@ -396,6 +409,7 @@ it("withdraws the loaded history when the next page is forbidden", async () => {
 });
 
 it("keeps the list and retries only the failed cursor before appending older results", async () => {
+  // Given
   const older = {
     ...ended,
     id: "00000000-0000-4000-8000-000000000032",
@@ -412,19 +426,28 @@ it("keeps the list and retries only the failed cursor before appending older res
     .mockResolvedValueOnce(new Response(null, { status: 400 }))
     .mockResolvedValueOnce(Response.json({ items: [older] }));
   await renderHistory();
-  await screen.findByText(ended.label);
+  const title = await screen.findByRole("header", { name: ended.label });
   const list = screen.getByTestId("announcement-history");
+  await fireEvent(list, "ready");
   await fireEvent(list, "endReached");
   const retry = await screen.findByRole("button", { name: "Réessayer" });
-  expect(screen.getByText(ended.label)).toBeOnTheScreen();
+  expect(title).toBeVisible();
   expect(screen.getByLabelText("Actualiser les données")).toBeDisabled();
   await fireEvent(list, "endReached");
   expect(historyRead).toHaveBeenCalledTimes(2);
-  await fireEvent.press(retry);
-  expect(await screen.findByText(older.label)).toBeOnTheScreen();
-  expect(await screen.findByLabelText("Image indisponible")).toBeOnTheScreen();
+
+  // When
+  await userEvent.press(retry);
+
+  // Then the original results remain alongside the older page.
+  expect(
+    await screen.findByRole("header", { name: older.label }),
+  ).toBeVisible();
+  expect(
+    await screen.findByRole("image", { name: "Image indisponible" }),
+  ).toBeVisible();
   expect(screen.getByText(/au 2 juin 2026 à 00:00/)).toBeOnTheScreen();
-  expect(screen.getByText(ended.label)).toBeOnTheScreen();
+  expect(screen.getByRole("header", { name: ended.label })).toBeVisible();
   expect(screen.getAllByRole("header", { name: "Résultats" })).toHaveLength(2);
   expect(screen.getByLabelText("Clics sur le lien, 2")).toBeOnTheScreen();
   expect(screen.getByLabelText("Clics sur le lien, 0")).toBeOnTheScreen();
