@@ -64,7 +64,8 @@ public class CollectorLifecycle {
 
   /**
    * Allocates one cycle UUID and attempts admission once. Only its successful response permits
-   * provider reads.
+   * provider reads. This standalone admission leaves the cycle unowned. Scheduled work must use
+   * {@link #runCycle} so reconciliation can distinguish a live worker from an abandoned cycle.
    *
    * @param controlId selected control, absent for validation
    * @param sourceBindingId selected candidate, absent for collection
