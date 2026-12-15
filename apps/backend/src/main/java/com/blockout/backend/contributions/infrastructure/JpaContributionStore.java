@@ -77,17 +77,8 @@ public class JpaContributionStore implements ContributionStore {
 
   /** {@inheritDoc} */
   @Override
-  public Set<UUID> activeMatchIds(Set<UUID> matchIds) {
-    if (matchIds.isEmpty()) {
-      return Set.of();
-    }
-    return Set.copyOf(versions.findMatchIdsByMatchIdInAndState(matchIds, State.ACTIVE));
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public Optional<Link> activeLink(UUID matchId) {
-    return versions.findLink(matchId, State.ACTIVE);
+  public List<Link> activeLinks(Set<UUID> matchIds) {
+    return matchIds.isEmpty() ? List.of() : versions.findLinks(matchIds, State.ACTIVE);
   }
 
   /** {@inheritDoc} */

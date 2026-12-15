@@ -24,24 +24,13 @@ interface ContributionVersionRepository extends JpaRepository<ContributionVersio
   @Query("SELECT v.matchId FROM ContributionVersionEntity v WHERE v.id = :versionId")
   Optional<UUID> findMatchId(UUID versionId);
 
-  /**
-   * Selects active public-link identities for an already admitted bounded match selection.
-   *
-   * @param matchIds current sporting identities
-   * @param state active lifecycle selected by the store
-   * @return matching identities without loading contribution bodies
-   */
-  @Query(
-      "SELECT v.matchId FROM ContributionVersionEntity v WHERE v.matchId IN :matchIds AND v.state = :state")
-  List<UUID> findMatchIdsByMatchIdInAndState(Collection<UUID> matchIds, State state);
-
-  /** Selects the public pair without attaching a version or reading its attribution. */
+  /** Reads the public fields needed to identify usable links without attaching a version. */
   @Query(
       """
-      SELECT NEW com.blockout.backend.contributions.application.ReadPublicContribution$Link(v.id, v.address)
-      FROM ContributionVersionEntity v WHERE v.matchId = :matchId AND v.state = :state
+      SELECT NEW com.blockout.backend.contributions.application.ReadPublicContribution$Link(v.matchId, v.id, v.address)
+      FROM ContributionVersionEntity v WHERE v.matchId IN :matchIds AND v.state = :state
       """)
-  Optional<Link> findLink(UUID matchId, State state);
+  List<Link> findLinks(Collection<UUID> matchIds, State state);
 
   /**
    * Selects every attribution needed before acquiring account locks in UUID order.

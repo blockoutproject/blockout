@@ -87,20 +87,12 @@ public interface ContributionStore {
   void hold(UUID matchId, UUID versionId);
 
   /**
-   * Reads active-link presence for a bounded set of already consultable sporting matches.
+   * Projects the active version identity and address per match without any attribution.
    *
-   * @param matchIds identities admitted by F03 in the caller's consistent transaction
-   * @return matches with a currently active contributed link, without address or attribution
+   * @param matchIds bounded selection admitted by F03 in the caller's consistent transaction
+   * @return active candidates for public address validation
    */
-  Set<UUID> activeMatchIds(Set<UUID> matchIds);
-
-  /**
-   * Reads only the active version's public identity and literal address.
-   *
-   * @param matchId sporting identity already admitted in the current transaction
-   * @return the public pair, or empty when no version is active
-   */
-  Optional<ReadPublicContribution.Link> activeLink(UUID matchId);
+  List<ReadPublicContribution.Link> activeLinks(Set<UUID> matchIds);
 
   /**
    * Reads state without creating activity; absence means initial revision and no hold.

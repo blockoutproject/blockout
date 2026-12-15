@@ -4,6 +4,8 @@ import com.blockout.backend.contributions.domain.StreamAddress;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -24,12 +26,12 @@ public class ReadPublicContribution {
    * @return identities with an active public contribution
    */
   public Set<UUID> availableForConsultableMatches(Set<UUID> matchIds) {
-    return store.activeMatchIds(matchIds);
+    return available(matchIds).map(Link::matchId).collect(Collectors.toUnmodifiableSet());
   }
 
   /** Reads current presence for a match whose visibility the caller has checked under lock. */
   public boolean availableForConsultableMatch(UUID matchId) {
-    return store.activeMatchIds(Set.of(matchId)).contains(matchId);
+    return readForConsultableMatch(matchId).isPresent();
   }
 
   /**
@@ -39,19 +41,15 @@ public class ReadPublicContribution {
    * @return exact contributed identity/address when publicly permitted
    */
   public Optional<Link> readForConsultableMatch(UUID matchId) {
-    return store.activeLink(matchId);
+    return available(Set.of(matchId)).findFirst();
   }
 
-  /**
-   * Public pair owned by one active version, without historical addresses or attribution.
-   *
-   * @param contributionId exact active version identity
-   * @param address current authorized literal address
-   */
-  public record Link(UUID contributionId, String address) {
-    /** Applies the same address recognition as a full retained version. */
-    public Link {
-      address = new StreamAddress(address).value();
-    }
+  /** Match detail and notification eligibility must agree even for previously stored links. */
+  private Stream<Link> available(Set<UUID> matchIds) {
+    return store.activeLinks(matchIds).stream()
+        .filter(link -> new StreamAddress(link.address()).isPublishable());
   }
+
+  /** Active candidate, without historical addresses or attribution. */
+  public record Link(UUID matchId, UUID contributionId, String address) {}
 }
