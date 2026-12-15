@@ -14,7 +14,10 @@ import type {
 import { ApiError } from "@/shared/api/api-fetch";
 import { useSportingAuthority } from "./classification";
 import { invalidateSportingReads } from "./invalidate-sporting-reads";
-import { createSportingReader } from "./sporting-administration-queries";
+import {
+  canUpdateEditorRead,
+  createSportingReader,
+} from "./sporting-administration-queries";
 
 export type ClubContacts = ClubContactsResponse;
 
@@ -36,14 +39,13 @@ export function useClubContacts(clubId: string, enabled: boolean) {
   });
 
   /** Credential retrieval and a preceding presentation change may outlive the original grant. */
-  function canUseContacts() {
+  function hasContactGrant() {
     const account = client.getQueryData<AccountResponse | null>(
       getGetMyAccountQueryKey(),
     );
     return (
       account?.accountId === accountId &&
-      account.permissions.manageSportingPresentation &&
-      client.getQueryData<ClubContacts | null>(queryKey) != null
+      account.permissions.manageSportingPresentation
     );
   }
 
@@ -52,14 +54,14 @@ export function useClubContacts(clubId: string, enabled: boolean) {
     gcTime: 0,
     mutationFn: async (patch: ClubContactPatch): Promise<ClubContacts> => {
       const options = await authority.request();
-      if (!canUseContacts()) {
+      if (!hasContactGrant() || client.getQueryData(queryKey) == null) {
         throw new ApiError("cancelled");
       }
       return setClubContacts(clubId, patch, options);
     },
     onSuccess: (accepted) => {
       // Acknowledgement settles the write even if the contact read was withdrawn.
-      if (canUseContacts()) {
+      if (hasContactGrant() && canUpdateEditorRead(client, queryKey)) {
         client.setQueryData(queryKey, accepted);
       }
     },

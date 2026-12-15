@@ -1165,6 +1165,37 @@ it("keeps the production route closed until native admission is composed", async
   ).not.toBeOnTheScreen();
 });
 
+it("initializes a new visit from its own read after a previous save arrives late", async () => {
+  // Given
+  const user = userEvent.setup();
+  const response = Promise.withResolvers<Response>();
+  const view = await renderSettings();
+  await user.clear(await screen.findByLabelText("Message de maintenance"));
+  await user.type(
+    screen.getByLabelText("Message de maintenance"),
+    "First edit",
+  );
+  mockFetch.mockReturnValueOnce(response.promise);
+  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+  await view.rerender(<></>);
+  await waitFor(() =>
+    expect(
+      client.getQueryState(getGetMaintenanceSettingsQueryKey()),
+    ).toBeUndefined(),
+  );
+
+  // When
+  stored.message = "More recent edit";
+  await act(() =>
+    response.resolve(json({ ...initial, message: "First edit" })),
+  );
+  await view.rerender(<MaintenanceSettingsScreen />);
+
+  // Then
+  expect(await screen.findByDisplayValue(stored.message)).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+});
+
 it("starts a fresh local draft after unmounting a failed pending save", async () => {
   // Given
   const user = userEvent.setup();

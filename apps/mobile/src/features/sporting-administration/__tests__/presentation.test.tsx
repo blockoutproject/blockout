@@ -1623,67 +1623,67 @@ it("shows the current presentation error without restoring refused data or losin
   ).toHaveLength(0);
 });
 
-it("keeps withdrawn data and its current error while an earlier accepted save invalidates the read", async () => {
-  // Given
-  const user = userEvent.setup();
-  const save = Promise.withResolvers<Response>();
-  const pendingRead = Promise.withResolvers<Response>();
-  await renderEditor();
-  await user.clear(await screen.findByLabelText("Nom complet personnalisé"));
-  await user.type(
-    screen.getByLabelText("Nom complet personnalisé"),
-    "Submitted draft",
-  );
-  let status = 200;
-  mockFetch.mockImplementation((url, options) => {
-    if (options?.method === "PATCH") {
-      return save.promise;
-    }
-    if (String(url).endsWith("/presentation")) {
-      if (status === 0) {
+it.each([
+  { outcome: "withdrawn", statuses: [403, 503], retained: null },
+  { outcome: "retained", statuses: [503], retained: initial },
+])(
+  "keeps $outcome data and its current error while an earlier accepted save invalidates the read",
+  async ({ statuses, retained }) => {
+    // Given
+    const user = userEvent.setup();
+    const save = Promise.withResolvers<Response>();
+    const pendingRead = Promise.withResolvers<Response>();
+    await renderEditor();
+    await user.clear(await screen.findByLabelText("Nom complet personnalisé"));
+    await user.type(
+      screen.getByLabelText("Nom complet personnalisé"),
+      "Submitted draft",
+    );
+    mockFetch.mockImplementation((url, options) => {
+      if (options?.method === "PATCH") {
+        return save.promise;
+      }
+      if (String(url).endsWith("/presentation")) {
         return pendingRead.promise;
       }
-      if (status !== 200) {
-        return Promise.resolve(json({ status }, status));
-      }
+      return respond(url, options);
+    });
+    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    const queryKey = getGetTeamPresentationQueryKey(resourceId);
+    for (const status of statuses) {
+      mockFetch.mockResolvedValueOnce(json({ status }, status));
+      await act(async () => client.refetchQueries({ queryKey, exact: true }));
     }
-    return respond(url, options);
-  });
-  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-  const queryKey = getGetTeamPresentationQueryKey(resourceId);
-  status = 403;
-  await act(async () => client.refetchQueries({ queryKey, exact: true }));
-  status = 503;
-  await act(async () => client.refetchQueries({ queryKey, exact: true }));
 
-  // When
-  status = 0;
-  await act(async () =>
-    save.resolve(
-      json({
-        ...initial,
+    // When
+    await act(async () =>
+      save.resolve(
+        json({
+          ...initial,
+          names: { ...names, manualName: "Submitted draft" },
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(client.getQueryState(queryKey)?.fetchStatus).toBe("fetching"),
+    );
 
-        names: { ...names, manualName: "Submitted draft" },
-      }),
-    ),
-  );
-  await waitFor(() =>
-    expect(client.getQueryState(queryKey)?.fetchStatus).toBe("fetching"),
-  );
+    // Then
+    expect(client.getQueryData(queryKey)).toEqual(retained);
+    expect(client.getQueryState(queryKey)?.error).toMatchObject({
+      status: 503,
+    });
+    expect(screen.getByRole("button", { name: "Réessayer" })).toBeOnTheScreen();
+    expect(
+      screen.queryByRole("button", { name: "Enregistrer" }),
+    ).not.toBeOnTheScreen();
 
-  // Then
-  expect(client.getQueryData(queryKey)).toBeNull();
-  expect(client.getQueryState(queryKey)?.error).toMatchObject({ status: 503 });
-  expect(screen.getByRole("button", { name: "Réessayer" })).toBeOnTheScreen();
-  expect(
-    screen.queryByRole("button", { name: "Enregistrer" }),
-  ).not.toBeOnTheScreen();
-
-  await act(async () => {
-    await client.cancelQueries({ queryKey, exact: true });
-    pendingRead.resolve(json({ status: 503 }, 503));
-  });
-});
+    await act(async () => {
+      await client.cancelQueries({ queryKey, exact: true });
+      pendingRead.resolve(json({ status: 503 }, 503));
+    });
+  },
+);
 
 it("keeps a dirty draft and prepared logo during background refetch", async () => {
   // Given

@@ -32,7 +32,10 @@ import {
   toPoolPresentationBody,
   toTeamPresentationBody,
 } from "./presentation-request";
-import { createSportingAdministrationQueries } from "./sporting-administration-queries";
+import {
+  canUpdateEditorRead,
+  createSportingAdministrationQueries,
+} from "./sporting-administration-queries";
 
 type PresentationDataByKind = {
   club: SportingPresentationResponse;
@@ -164,11 +167,9 @@ export function usePresentation<Kind extends PresentationKind>(
       }
     },
     onSuccess: (accepted) => {
-      // An acknowledged save cannot restore data withdrawn by a current refusal.
-      client.setQueryData<PresentationDataByKind[PresentationKind] | null>(
-        queryKey,
-        (current) => (current === null ? undefined : accepted.data),
-      );
+      if (canUpdateEditorRead(client, queryKey)) {
+        client.setQueryData(queryKey, accepted.data);
+      }
       if (target.kind === "division") {
         invalidateMappingReads(client);
       }

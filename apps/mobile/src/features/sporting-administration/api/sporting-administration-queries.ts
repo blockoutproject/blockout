@@ -1,5 +1,10 @@
 import { isResourceReadRefused } from "@/shared/api/access-denied";
-import { queryOptions, type QueryFunctionContext } from "@tanstack/react-query";
+import {
+  queryOptions,
+  type QueryClient,
+  type QueryFunctionContext,
+  type QueryKey,
+} from "@tanstack/react-query";
 import {
   getClubPresentation,
   getTeamPresentation,
@@ -52,6 +57,12 @@ function markEditorReadRefused({ client, queryKey }: QueryFunctionContext) {
   client.setQueryData(queryKey, null, {
     updatedAt: client.getQueryState(queryKey)?.dataUpdatedAt ?? 0,
   });
+}
+
+/** A save may update an existing editor, but only a read can open or recover it. */
+export function canUpdateEditorRead(client: QueryClient, queryKey: QueryKey) {
+  const read = client.getQueryState(queryKey);
+  return read?.status === "success" && read.data != null;
 }
 
 /** Canonical generated DTO reads; editor-specific projections belong to Query select. */

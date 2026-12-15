@@ -39,9 +39,9 @@ export function useMaintenanceSettings(enabled: boolean) {
     void invalidateAccess();
   }
 
-  /** An acknowledgement does not recover a failed required read. */
+  /** An acknowledgement cannot initialize another visit or recover a failed read. */
   function accept(accepted: MaintenanceSettingsResponse) {
-    if (client.getQueryState(queryKey)?.status !== "error") {
+    if (client.getQueryState(queryKey)?.status === "success") {
       client.setQueryData(queryKey, accepted);
     }
   }

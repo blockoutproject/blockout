@@ -17,7 +17,6 @@ import {
 import type {
   AccountPermissionsResponse,
   AccountResponse,
-  ClassificationDetailResponse,
   SetClassificationRequest,
   SetDivisionActivityRequest,
 } from "../../../../.generated/schemas/index.zod";
@@ -31,7 +30,10 @@ import {
   invalidateMappingReads,
   invalidateSportingReads,
 } from "./invalidate-sporting-reads";
-import { createSportingAdministrationQueries } from "./sporting-administration-queries";
+import {
+  canUpdateEditorRead,
+  createSportingAdministrationQueries,
+} from "./sporting-administration-queries";
 
 /** Original correction scope; neither presentation nor identity is writable here. */
 export interface ClassificationTarget {
@@ -131,12 +133,10 @@ export function useClassification(
         ? setPackClassification(target.id, body, options)
         : setPoolClassification(target.id, body, options);
     },
-    // An acknowledged save cannot restore data withdrawn by a current refusal.
     onSuccess: (accepted) => {
-      client.setQueryData<ClassificationDetailResponse | null>(
-        queryKey,
-        (current) => (current === null ? undefined : accepted),
-      );
+      if (canUpdateEditorRead(client, queryKey)) {
+        client.setQueryData(queryKey, accepted);
+      }
     },
     onSettled: invalidateReads,
   });
