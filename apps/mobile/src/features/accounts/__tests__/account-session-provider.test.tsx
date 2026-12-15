@@ -388,11 +388,16 @@ it("keeps the previous account unavailable until a fresh read after reconnecting
   const hook = await renderHook(useIdentity, { wrapper: SessionProviders });
   await waitFor(() => expect(hook.result.current.usable).toBe(true));
   const code = CredentialsManagerErrorCodes.NO_REFRESH_TOKEN;
-  const delayed = Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+  const staleSuccess =
+    Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+  const staleFailure =
+    Promise.withResolvers<ReturnType<typeof credentialsFor>>();
   mockAuth0.getCredentials
-    .mockReturnValueOnce(delayed.promise)
+    .mockReturnValueOnce(staleSuccess.promise)
+    .mockReturnValueOnce(staleFailure.promise)
     .mockRejectedValueOnce({ code, message: "Expired" });
-  const previous = hook.result.current.session.getCredentials();
+  const success = hook.result.current.session.getCredentials();
+  const failure = hook.result.current.session.getCredentials();
   await act(async () => {
     await expect(
       hook.result.current.session.getCredentials(),
@@ -440,15 +445,22 @@ it("keeps the previous account unavailable until a fresh read after reconnecting
     await waitFor(() => expect(hook.result.current.usable).toBe(true));
     expect(hook.result.current.account.data).toEqual(refreshed);
 
-    // When: a second renewal from before the login reports the old session loss.
+    // When: both outcomes from before the login arrive under the same subject.
     await act(async () => {
-      delayed.reject({ code, message: "Expired" });
-      await expect(previous).rejects.toMatchObject({ kind: "cancelled" });
+      staleSuccess.resolve(credentialsFor("auth0|a"));
+      staleFailure.reject({ code, message: "Expired" });
+      await expect(success).rejects.toMatchObject({ kind: "cancelled" });
+      await expect(failure).rejects.toMatchObject({ kind: "cancelled" });
     });
 
     // Then
     expect(hook.result.current.session.status).toBe("authenticated");
     expect(hook.result.current.account.data).toEqual(refreshed);
+    expect(mockFetch.mock.calls.map(([, request]) => request?.method)).toEqual([
+      "GET",
+      "POST",
+      "GET",
+    ]);
   } finally {
     await act(() => read.resolve(Response.json(account)));
   }
