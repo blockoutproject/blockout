@@ -1,6 +1,6 @@
 import { Platform, type TextStyle } from "react-native";
 import { cardSurfaces } from "./card-surfaces";
-import { raisedDark } from "./finishes";
+import { neutralSurface, raisedDark } from "./finishes";
 
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
 const reference = { white: "#FFFFFF", neutral900: "#171717" };
@@ -103,7 +103,7 @@ export const appearanceColors = {
     canvasTintStart: 0.01,
     canvasHighlightEnd: 0.075,
     canvasTintEnd: 0.08,
-    surface: "#19191A",
+    surface: neutralSurface.dark,
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
     mediaPlaceholder: "#2B2B2D",

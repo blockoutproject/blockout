@@ -1,9 +1,9 @@
-import { neutralSurface, raisedDark } from "./finishes";
+import { neutralSurface } from "./finishes";
 import { mixHex } from "./solid-foreground";
 
 /** Keep the artwork halo independent from the tint on the card behind it. */
 export function cardSurfaces(dark: boolean) {
-  const neutral = dark ? raisedDark : neutralSurface.light;
+  const neutral = dark ? neutralSurface.dark : neutralSurface.light;
   const fallback = dark ? "#91A8D4" : "#7891B3";
   const reflection = dark
     ? "#FFFFFF00 15%, #FFFFFF16 45%, #FFFFFF09 59%, #FFFFFF00 80%"
