@@ -115,22 +115,22 @@ export function Button({
 const styles = StyleSheet.create({
   compact: {
     minHeight: tokens.size.control.compact,
-    paddingHorizontal: tokens.spacing.md,
-    paddingVertical: tokens.spacing.sm,
+    paddingHorizontal: tokens.layout.actions.compactInset,
+    paddingVertical: tokens.layout.actions.verticalInset,
   },
   compactOutline: {
     // Account for the inset border within the compact visual height.
-    paddingHorizontal: tokens.spacing.md - tokens.border.thin,
-    paddingVertical: tokens.spacing.sm - tokens.border.thin,
+    paddingHorizontal: tokens.layout.actions.compactInset - tokens.border.thin,
+    paddingVertical: tokens.layout.actions.verticalInset - tokens.border.thin,
   },
   action: {
     minHeight: tokens.size.control.default,
-    paddingHorizontal: tokens.spacing.lg,
-    paddingVertical: tokens.spacing.sm,
-    borderRadius: tokens.radius.full,
+    paddingHorizontal: tokens.layout.actions.inset,
+    paddingVertical: tokens.layout.actions.verticalInset,
+    borderRadius: tokens.layout.actions.radius,
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.sm,
+    gap: tokens.layout.actions.iconGap,
   },
   container: { alignSelf: "stretch" },
   content: { alignSelf: "flex-start", maxWidth: "100%" },

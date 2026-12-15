@@ -42,6 +42,7 @@ import { safeWebsite } from "@/shared/native/safe-website";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
 import { useTheme } from "@/shared/theme/theme-provider";
+import { announcementSurface } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { useOperatorImage } from "../api/administration";
 import { useAnnouncementImage } from "../api/reader";
@@ -136,12 +137,7 @@ function CarouselArrow({
   const { colors, scheme } = useTheme();
   return (
     <IconButton {...action}>
-      <View
-        style={[
-          styles.control,
-          scheme === "dark" ? styles.darkControl : styles.lightControl,
-        ]}
-      >
+      <View style={[styles.control, announcementSurface[scheme].arrow]}>
         <Icon
           accessible={false}
           color={colors.icon}
@@ -239,7 +235,7 @@ export function AnnouncementCard({
                   <Surface
                     accessibilityViewIsModal
                     onAccessibilityEscape={onClose}
-                    style={[styles.card, styles[scheme]]}
+                    style={[styles.card, announcementSurface[scheme].card]}
                   >
                     <View style={styles.toolbar}>
                       <ScrollView
@@ -252,7 +248,7 @@ export function AnnouncementCard({
                           style={[
                             tokens.typography.label,
                             {
-                              color: scheme === "dark" ? "#ECEBF4" : "#484752",
+                              color: announcementSurface[scheme].byline,
                             },
                           ]}
                         >
@@ -493,33 +489,6 @@ const closeInset =
   (tokens.layout.header + tokens.spacing.sm - tokens.touch.minimum) / 2;
 const controlSize = tokens.touch.minimum - 2 * tokens.spacing.sm;
 
-// Fade each color to its transparent shade to keep the center clear.
-function pearlSurface(dark: boolean) {
-  const blue = dark ? "#455888" : "#AFCCFC";
-  const lilac = dark ? "#705892" : "#CEBAF3";
-  const mint = dark ? "#25545C" : "#98E3DD";
-  const peach = dark ? "#975E4E" : "#FFCDAF";
-  const rose = dark ? "#77395A" : "#FFD1D8";
-  const shine = dark ? "#EEE5FF20" : "#FFFFFF";
-  return {
-    backgroundColor: dark ? "#1D1E26" : "#FAF9F7",
-    boxShadow: dark
-      ? "inset 0px 1.5px 1.5px #FFFFFF42, inset 0px -2px 3px #0304146B, inset 1px 0px 2px #E6F3FF19, 0px 3px 6px #00000033, 0px 12px 30px #00000040"
-      : "inset 0px 1.5px 1.5px #FFFFFFEE, inset 0px -2px 3px #332B521F, inset 1px 0px 2px #FFFFFF70, 0px 3px 6px #151E341C, 0px 12px 30px #151E342E",
-    backgroundImage: [
-      `radial-gradient(ellipse 42% 16% at 20% 0%, ${shine}, #FFFFFF00)`,
-      `radial-gradient(ellipse 54% 17% at 100% -1%, ${blue}, ${blue}00)`,
-      `radial-gradient(ellipse 41% 15% at 65% -4%, ${lilac}, ${lilac}00)`,
-      `radial-gradient(ellipse 30% 20% at -5% 7%, ${mint}, ${mint}00)`,
-      `radial-gradient(ellipse 18% 52% at -3% 60%, ${lilac}, ${lilac}00)`,
-      `radial-gradient(ellipse 19% 34% at 104% 39%, ${mint}, ${mint}00)`,
-      `radial-gradient(ellipse 33% 24% at 99% 101%, ${peach}, ${peach}00)`,
-      `radial-gradient(ellipse 59% 21% at 78% 105%, ${rose}, ${rose}00)`,
-      `radial-gradient(ellipse 35% 20% at 6% 104%, ${blue}, ${blue}00)`,
-    ].join(", "),
-  };
-}
-
 const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: "center", padding: tokens.spacing.screen },
   card: {
@@ -529,8 +498,6 @@ const styles = StyleSheet.create({
     maxHeight: "100%",
     flexShrink: 1,
   },
-  light: pearlSurface(false),
-  dark: pearlSurface(true),
   toolbar: {
     flexDirection: "row",
     alignItems: "center",
@@ -539,8 +506,6 @@ const styles = StyleSheet.create({
     paddingBottom: closeInset - tokens.spacing.xs,
     paddingLeft: inset,
   },
-  lightControl: { backgroundColor: "#FFFFFFA6", borderColor: "#18112E16" },
-  darkControl: { backgroundColor: "#FFFFFF16", borderColor: "#FFFFFF22" },
   control: {
     width: controlSize,
     height: controlSize,

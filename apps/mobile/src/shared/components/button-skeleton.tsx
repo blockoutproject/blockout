@@ -13,9 +13,12 @@ export function ButtonSkeleton({
   const compact = size === "compact";
   const height = Math.max(
     compact ? tokens.size.control.compact : tokens.size.control.default,
-    tokens.typography.strong.lineHeight * fontScale + tokens.spacing.sm * 2,
+    tokens.typography.strong.lineHeight * fontScale +
+      tokens.layout.actions.verticalInset * 2,
   );
-  const shape = <Skeleton height={height} radius={tokens.radius.full} />;
+  const shape = (
+    <Skeleton height={height} radius={tokens.layout.actions.radius} />
+  );
   return compact ? <View style={compactTarget}>{shape}</View> : shape;
 }
 

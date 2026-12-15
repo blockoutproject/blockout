@@ -168,15 +168,18 @@ const styles = StyleSheet.create({
   rail: {
     alignItems: "center",
     flexDirection: "row",
-    gap: tokens.spacing.sm,
+    gap: tokens.layout.selection.gap,
     paddingHorizontal: tokens.spacing.screen,
   },
   tab: {
     minHeight: tokens.touch.minimum,
-    borderRadius: tokens.radius.control,
+    borderRadius: tokens.layout.selection.tabRadius,
     paddingHorizontal: tokens.spacing.lg,
     paddingVertical: tokens.spacing.xs,
     justifyContent: "center",
   },
-  indicator: { position: "absolute", borderRadius: tokens.radius.control },
+  indicator: {
+    position: "absolute",
+    borderRadius: tokens.layout.selection.tabRadius,
+  },
 });

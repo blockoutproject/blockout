@@ -65,11 +65,11 @@ const styles = StyleSheet.create({
   },
   pill: {
     minHeight: 34,
-    paddingHorizontal: tokens.spacing.md,
+    paddingHorizontal: tokens.layout.actions.compactInset,
     paddingVertical: tokens.spacing.xs,
-    borderRadius: tokens.radius.full,
+    borderRadius: tokens.layout.actions.radius,
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.sm,
+    gap: tokens.layout.actions.iconGap,
   },
 });

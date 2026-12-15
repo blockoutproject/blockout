@@ -14,7 +14,7 @@ interface SelectionIndicatorProps {
 export function SelectionIndicator({
   style,
   fill,
-  radius = tokens.radius.panelInset,
+  radius = tokens.layout.selection.capsuleRadius,
 }: Readonly<SelectionIndicatorProps>) {
   if (!style) {
     return null;

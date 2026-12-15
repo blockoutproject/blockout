@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
     borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.panel,
     padding: tokens.layout.surface.inset,
-    gap: tokens.spacing.md,
+    gap: tokens.layout.surface.gap,
     overflow: "hidden",
   },
 });
