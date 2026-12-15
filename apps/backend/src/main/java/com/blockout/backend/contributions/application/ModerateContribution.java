@@ -78,7 +78,7 @@ public class ModerateContribution {
       throw new ContributionConflictException();
     }
     if (approval) {
-      return publish(actor, matchId, versionId, false);
+      return publish(actor, target, false);
     }
     ContributionVersion changed =
         store.decide(
@@ -118,14 +118,18 @@ public class ModerateContribution {
     if (!ContributionDecision.canReactivate(source.state())) {
       throw new ContributionConflictException();
     }
-    return publish(actor, matchId, versionId, true);
+    return publish(actor, source, true);
   }
 
   private SubmitContribution.Outcome publish(
-      UUID actor, UUID matchId, UUID versionId, boolean reactivation) {
+      UUID actor, ContributionVersion source, boolean reactivation) {
+    UUID matchId = source.matchId();
     Facts facts = sporting.read(matchId);
     requirePublication(facts);
-    ContributionVersion active = store.select(versionId, actor, clock.instant(), reactivation);
+    if (!source.address().hasValidPort()) {
+      throw new ContributionRejectedException(Status.INVALID_ADDRESS);
+    }
+    ContributionVersion active = store.select(source.id(), actor, clock.instant(), reactivation);
     String next = Long.toString(store.advance(matchId, true).revision());
     announcements.processAcceptedPublication(facts, clock.instant());
     return new SubmitContribution.Outcome(active, next, reactivation);

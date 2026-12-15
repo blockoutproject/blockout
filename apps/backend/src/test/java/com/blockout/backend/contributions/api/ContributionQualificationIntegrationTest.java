@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.blockout.backend.accounts.application.AccountStore;
 import com.blockout.backend.accounts.application.EraseAccount;
 import com.blockout.backend.contributions.application.SubmitContribution;
+import com.blockout.backend.contributions.domain.ContributionVersion.State;
 import com.blockout.backend.contributions.support.ContributionScenario;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import java.sql.Timestamp;
@@ -28,6 +29,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -338,6 +340,69 @@ class ContributionQualificationIntegrationTest extends ContributionScenario {
         // Then
         .andExpect(status().isBadRequest());
     assertThat(count("contribution_version")).isZero();
+  }
+
+  @Test
+  @DisplayName("A stream URL with an out-of-range port cannot advance the match revision")
+  void rejectsUnusableStreamPort() throws Exception {
+    // Given
+    String path = "/accounts/" + AUTHOR + "/matches/" + matchId + "/stream-contributions";
+
+    // When / Then
+    mvc.perform(
+            post(path)
+                .with(principal(AUTHOR))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"revision":"0","url":"https://youtu.be:65536/live"}
+                    """))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(header().string("Cache-Control", "no-store"));
+    assertThat(contributions.state(matchId).revision()).isZero();
+    assertThat(count("contribution_version")).isZero();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({"PENDING,canApprove", "REJECTED,canReactivate"})
+  @DisplayName("An older URL with an invalid port stays readable but cannot be published")
+  void refusesToPublishUnusableRetainedAddress(State state, String capability) throws Exception {
+    // Given
+    moderator(OTHER);
+    result(2, ResultStateEnum.FINAL);
+    UUID version = submit(AUTHOR, "0", "https://youtu.be/pending", false).version().id();
+    String retained = "https://youtu.be:65536/pending";
+    sql.update(
+        "UPDATE contribution_version SET address=?, state=? WHERE id=?",
+        retained,
+        state.name(),
+        version);
+    MockHttpServletRequestBuilder request =
+        state == State.PENDING
+            ? patch(member(version))
+                .content(
+                    """
+            {"actorAccountId":"%s","revision":"1","action":"approve"}
+            """
+                        .formatted(OTHER))
+            : post(member(version) + "/reactivations")
+                .content(
+                    """
+            {"actorAccountId":"%s","revision":"1"}
+            """
+                        .formatted(OTHER));
+
+    // When
+    JsonNode detail = read(get(member(version)), OTHER);
+    ResultActions response =
+        mvc.perform(request.with(principal(OTHER)).contentType(MediaType.APPLICATION_JSON));
+
+    // Then
+    response.andExpect(status().isUnprocessableContent());
+    assertThat(detail.at("/contribution/url").asString()).isEqualTo(retained);
+    assertThat(detail.at("/contribution/" + capability).booleanValue()).isFalse();
+    assertThat(contributions.state(matchId).revision()).isEqualTo(1);
+    assertThat(contributions.active(matchId)).isEmpty();
   }
 
   @ParameterizedTest(name = "page = {0}")

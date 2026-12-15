@@ -15,6 +15,14 @@ public record StreamAddress(String value) {
     recognize(value);
   }
 
+  /**
+   * Java URI accepts numeric ports beyond the HTTP range. Keep previously stored literals readable
+   * for withdrawal and moderation while refusing to publish them again.
+   */
+  public boolean hasValidPort() {
+    return URI.create(value).getPort() <= 65535;
+  }
+
   /** Recognized providers, independent of transport and provider APIs. */
   public enum Platform {
     YOUTUBE,
