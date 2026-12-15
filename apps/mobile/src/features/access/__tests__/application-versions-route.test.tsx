@@ -29,6 +29,7 @@ import {
   mockAuth0,
 } from "@/features/accounts/test-support/native-auth0";
 import { useCurrentAccount } from "@/features/accounts/current-account";
+import { accountResponse } from "@/features/accounts/test-support/account-response";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 
 // Native manifest projection of the documented expo-router plugin option in app.config.ts.
@@ -470,6 +471,68 @@ it("drops a protected-route draft and ignores its obsolete discard confirmation"
     mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
   ).toBe(false);
 });
+
+it.each([
+  {
+    endpoint: "maintenance",
+    field: "Message de maintenance",
+    initial: "Maintenance demo",
+  },
+  { endpoint: "application-versions", field: "Message commun", initial: "" },
+])(
+  "keeps the new account's $endpoint editor independent of a pending save under the same subject",
+  async ({ endpoint, field, initial }) => {
+    // Given
+    const permissions = {
+      manageMaintenance: true,
+      manageApplicationVersions: true,
+    };
+    const serve = accessResponses(permissions);
+    const save = Promise.withResolvers<Response>();
+    mockFetch.mockImplementation((url, options) =>
+      options?.method === "PATCH" ? save.promise : serve(url),
+    );
+    await openRoute("/access");
+    await screen.findByRole("link", { name: "Accès administrateur" });
+    await act(() => router.push(`/administration/${endpoint}`));
+    const user = userEvent.setup();
+    await user.clear(await screen.findByLabelText(field));
+    await user.type(screen.getByLabelText(field), "First draft");
+    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    await screen.findByRole("button", { name: "Enregistrer", busy: true });
+
+    // When
+    mockFetch.mockResolvedValueOnce(
+      Response.json(
+        accountResponse({
+          accountId: "00000000-0000-4000-8000-000000000186",
+          permissions,
+        }),
+      ),
+    );
+    await user.press(
+      screen.getByRole("button", { name: "Relire les permissions" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText(field)).toHaveDisplayValue(initial),
+    );
+    await user.clear(screen.getByLabelText(field));
+    await user.type(screen.getByLabelText(field), "New draft");
+    const accepted = await serve(
+      `https://api.example.invalid/administration/${endpoint}`,
+    );
+    await act(() => save.resolve(accepted));
+
+    // Then
+    expect(screen.getByLabelText(field)).toHaveDisplayValue("New draft");
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+    expect(
+      screen.queryByText("Modifications enregistrées."),
+    ).not.toBeOnTheScreen();
+    expect(screen).toHavePathname(`/administration/${endpoint}`);
+  },
+);
+
 it.each(["acknowledgement", "lost response"] as const)(
   "keeps a fresh protected-route draft usable after an abandoned save's late %s",
   async (result) => {

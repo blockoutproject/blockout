@@ -37,6 +37,7 @@ export function useApplicationVersionsSettings(enabled: boolean) {
     mutationKey: [
       ...queryKey,
       ...getChangeApplicationVersionSettingsMutationKey(),
+      session.accountId,
     ],
     mutationFn: async (body: ChangeApplicationVersionsRequest) =>
       changeApplicationVersionSettings(body, await request()),

@@ -46,15 +46,24 @@ export function useMaintenanceSettings(enabled: boolean) {
     }
   }
 
+  // The settings are global, but pending actions belong to the business account that submitted them.
   const content = useMutation({
-    mutationKey: [...queryKey, ...getChangeMaintenanceSettingsMutationKey()],
+    mutationKey: [
+      ...queryKey,
+      ...getChangeMaintenanceSettingsMutationKey(),
+      session.accountId,
+    ],
     mutationFn: async (body: ChangeMaintenanceRequest) =>
       changeMaintenanceSettings(body, await request()),
     onSuccess: accept,
     onSettled: invalidate,
   });
   const activation = useMutation({
-    mutationKey: [...queryKey, ...getSetMaintenanceActivationMutationKey()],
+    mutationKey: [
+      ...queryKey,
+      ...getSetMaintenanceActivationMutationKey(),
+      session.accountId,
+    ],
     mutationFn: async (body: SetMaintenanceActivationRequest) =>
       setMaintenanceActivation(body, await request()),
     onSuccess: accept,
