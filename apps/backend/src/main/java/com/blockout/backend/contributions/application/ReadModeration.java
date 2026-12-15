@@ -230,7 +230,7 @@ public class ReadModeration {
                             ? null
                             : names.get(v.decision().actorId()),
                         counts.getOrDefault(v.id(), 0L),
-                        canPublish && v.address().hasValidPort())));
+                        canPublish && v.address().isPublishable())));
   }
 
   /** Bounded queue plus ordinary continuation. */

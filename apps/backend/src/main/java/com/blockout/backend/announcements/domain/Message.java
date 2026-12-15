@@ -1,5 +1,6 @@
 package com.blockout.backend.announcements.domain;
 
+import com.blockout.backend.shared.validation.HttpUrl;
 import com.blockout.backend.shared.validation.TextTrimming;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -57,11 +58,7 @@ public record Message(
 
   private static void validateLink(String url) {
     try {
-      URI uri = new URI(url);
-      if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
-          || uri.getHost() == null
-          || uri.getRawUserInfo() != null
-          || uri.getPort() > 65535) {
+      if (!HttpUrl.isValid(new URI(url))) {
         throw new InvalidAnnouncement();
       }
     } catch (URISyntaxException invalid) {

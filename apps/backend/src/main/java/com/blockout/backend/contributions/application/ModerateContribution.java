@@ -126,7 +126,7 @@ public class ModerateContribution {
     UUID matchId = source.matchId();
     Facts facts = sporting.read(matchId);
     requirePublication(facts);
-    if (!source.address().hasValidPort()) {
+    if (!source.address().isPublishable()) {
       throw new ContributionRejectedException(Status.INVALID_ADDRESS);
     }
     ContributionVersion active = store.select(source.id(), actor, clock.instant(), reactivation);

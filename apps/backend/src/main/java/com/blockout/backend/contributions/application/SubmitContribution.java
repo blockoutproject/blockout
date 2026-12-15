@@ -55,7 +55,7 @@ public class SubmitContribution {
     } catch (IllegalArgumentException invalid) {
       throw new ContributionRejectedException(Status.INVALID_ADDRESS);
     }
-    if (!proposed.hasValidPort()) {
+    if (!proposed.isPublishable()) {
       throw new ContributionRejectedException(Status.INVALID_ADDRESS);
     }
     Facts facts = sporting.lock(matchId);

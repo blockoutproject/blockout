@@ -36,7 +36,7 @@ class StreamAddressTest {
     StreamAddress address = new StreamAddress(literal);
 
     // Then
-    assertThat(address.hasValidPort()).isTrue();
+    assertThat(address.isPublishable()).isTrue();
     assertThat(address.platform()).isEqualTo(platform);
     assertThat(address.value()).isEqualTo(literal);
   }
