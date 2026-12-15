@@ -38,7 +38,7 @@ export function AnnouncementReader({
   }, [onClose]);
 
   function onShow() {
-    if (shown.current || !visible) {
+    if (shown.current) {
       return;
     }
     if (

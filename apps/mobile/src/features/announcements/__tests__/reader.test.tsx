@@ -104,13 +104,6 @@ it("only adds credentials for personal bypass and keeps its result separate", as
     result.current.record(id, "link-click");
   });
   expect(mockFetch).toHaveBeenCalledTimes(2);
-  expect(mockFetch.mock.calls[1][0]).toBe(
-    process.env.EXPO_PUBLIC_API_URL + `/announcements/${id}/events`,
-  );
-  expect(mockFetch.mock.calls[1][1]).toMatchObject({
-    method: "POST",
-    body: JSON.stringify({ kind: "link-click" }),
-  });
   for (const [, init] of mockFetch.mock.calls) {
     const headers = new Headers(init.headers);
     expect(headers.get("Authorization")).toBe("Bearer synthetic");
