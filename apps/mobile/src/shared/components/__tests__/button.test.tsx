@@ -1,8 +1,8 @@
 import { render, screen, userEvent } from "@testing-library/react-native";
 import { ChevronRight } from "lucide-react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { appearanceColors, tokens } from "@/shared/theme/tokens";
 import { Button } from "../button";
+import { SeasonSelector } from "../season-selector";
 import { TextAction } from "../text-action";
 
 it("announces one complete action independently of its decorative glyph", async () => {
@@ -84,38 +84,60 @@ it.each([
   },
 );
 
-it("preserves the compact touch slot and full contrast of a pending secondary action", async () => {
+it("keeps a pending compact selection checked and unavailable", async () => {
   // Given
-  const label = "Modifier la présentation de cette compétition régionale";
+  const onPress = jest.fn();
+  const user = userEvent.setup();
   await render(
-    <ThemeProvider>
-      <Button
-        label={label}
-        onPress={jest.fn()}
-        variant="secondary"
-        size="compact"
-        loading
-        disabled
-      />
-    </ThemeProvider>,
+    <Button
+      label="Suivi"
+      onPress={onPress}
+      variant="secondary"
+      size="compact"
+      selected
+      loading
+    />,
+    { wrapper: ThemeProvider },
   );
 
   // When
   const action = screen.getByRole("button", {
-    name: label,
+    name: "Suivi",
+    selected: true,
     busy: true,
-    disabled: true,
   });
-  const text = screen.getByText(label);
+  await user.press(action);
 
   // Then
-  expect(action).toHaveStyle({ minHeight: tokens.touch.minimum });
-  expect(text.parent).toHaveStyle({
-    opacity: 1,
-    minHeight: tokens.size.control.compact,
-    backgroundColor: appearanceColors.light.surface,
-    borderWidth: tokens.border.thin,
-    borderColor: appearanceColors.light.border,
-  });
-  expect(text).not.toHaveProp("numberOfLines");
+  expect(action).toBeDisabled();
+  expect(onPress).not.toHaveBeenCalled();
 });
+
+it.each([
+  { disabled: false, openings: 1 },
+  { disabled: true, openings: 0 },
+])(
+  "announces the current season and respects availability (disabled=$disabled)",
+  async ({ disabled, openings }) => {
+    // Given
+    const onPress = jest.fn();
+    const user = userEvent.setup();
+    await render(
+      <SeasonSelector
+        label="2026/2027"
+        accessibilityLabel="Saison"
+        disabled={disabled}
+        onPress={onPress}
+      />,
+      { wrapper: ThemeProvider },
+    );
+
+    // When
+    const target = screen.getByRole("button", { name: "Saison", disabled });
+    await user.press(target);
+
+    // Then
+    expect(target).toHaveAccessibilityValue({ text: "2026/2027" });
+    expect(onPress).toHaveBeenCalledTimes(openings);
+  },
+);

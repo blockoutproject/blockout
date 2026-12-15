@@ -213,6 +213,24 @@ it("mounts the available previews up front and admits content at settlement", as
   ).toBeNull();
 });
 
+it("keeps the selected tab and its draft when the compact layout widens", async () => {
+  // Given
+  await render(<Example />);
+  await layoutNativeTabs(320);
+  const user = userEvent.setup();
+  await user.press(screen.getByRole("tab", { name: "Deuxième" }));
+  await user.type(screen.getByLabelText("Note retenue"), "Brouillon");
+
+  // When
+  await layoutNativeTabs(400);
+
+  // Then
+  expect(
+    screen.getByRole("tab", { name: "Deuxième", selected: true }),
+  ).toBeOnTheScreen();
+  expect(screen.getByLabelText("Note retenue")).toHaveDisplayValue("Brouillon");
+});
+
 it("shows the preview of an invalidated scene until it is selected again", async () => {
   // Given
   const view = await render(<Example resetKey="criteria-a" />);

@@ -1,35 +1,71 @@
 import type { ComponentProps } from "react";
 import { StyleSheet } from "react-native";
-import Animated, { type DerivedValue } from "react-native-reanimated";
+import Animated, {
+  type DerivedValue,
+  processColor,
+  useAnimatedStyle,
+} from "react-native-reanimated";
+import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 
 interface SelectionIndicatorProps {
   /** The control owns the geometry and supplies it once its bounds are available. */
   style?: ComponentProps<typeof Animated.View>["style"];
-  fill: string | DerivedValue<string>;
+  fill: string;
+  /** The capsule animates the fill. Its destination determines the sheen. */
+  animatedFill?: DerivedValue<string>;
   radius?: number;
 }
 
-/** Decorative selection surface shared by the navigation capsule and standings controls. */
+/** Decorative surface for tabs and layout selectors. Each owner supplies its measured bounds. */
 export function SelectionIndicator({
   style,
   fill,
+  animatedFill,
   radius = tokens.layout.selection.capsuleRadius,
 }: Readonly<SelectionIndicatorProps>) {
+  const { colors } = useTheme();
   if (!style) {
     return null;
   }
+  const sheen = colors.navigation.selection(fill);
   return (
     <Animated.View
       accessible={false}
       pointerEvents="none"
       style={[
         styles.indicator,
-        { backgroundColor: fill, borderRadius: radius },
+        { backgroundColor: animatedFill ?? fill, borderRadius: radius },
+        !animatedFill && sheen,
         style,
       ]}
-    />
+    >
+      {animatedFill && sheen && (
+        <CapsuleSheen
+          current={animatedFill}
+          fill={fill}
+          style={{ ...sheen, borderRadius: radius }}
+        />
+      )}
+    </Animated.View>
   );
+}
+
+/** The destination highlight can wash out the outgoing label while its background is changing. */
+function CapsuleSheen({
+  current,
+  fill,
+  style,
+}: Readonly<{
+  current: DerivedValue<string>;
+  fill: string;
+  style: { backgroundImage: string; borderRadius: number };
+}>) {
+  const target = processColor(fill);
+  const visibility = useAnimatedStyle(() => ({
+    opacity: processColor(current.value) === target ? 1 : 0,
+  }));
+  return <Animated.View style={[StyleSheet.absoluteFill, style, visibility]} />;
 }
 
 const styles = StyleSheet.create({

@@ -53,12 +53,14 @@ jest.mock("@legendapp/list/react-native", () => {
 });
 
 /** Supplies the layout absent from the native test renderer; these bounds prove no geometry. */
-export async function layoutNativeTabs() {
+export async function layoutNativeTabs(width = mockViewport.width) {
   const nodes = screen.container.queryAll(
     (node) => typeof node.props.onLayout === "function",
   );
   for (const node of nodes) {
-    await fireEvent(node, "layout", { nativeEvent: { layout: mockViewport } });
+    await fireEvent(node, "layout", {
+      nativeEvent: { layout: { ...mockViewport, width } },
+    });
   }
 }
 

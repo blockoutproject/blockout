@@ -11,6 +11,8 @@ import Animated, {
   useAnimatedStyle,
   type SharedValue,
 } from "react-native-reanimated";
+import { SelectionIndicator } from "./selection-indicator";
+import { selectionPress } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { solidForeground } from "@/shared/theme/solid-foreground";
@@ -38,6 +40,13 @@ export function NavigationTabBar({
   const rail = useRef<ScrollViewInstance>(null);
   const [layouts, setLayouts] = useState<Record<string, LayoutRectangle>>({});
   const [width, setWidth] = useState(0);
+  // Use the available rail width: a season picker or header actions can share this row.
+  const compact = width > 0 && width <= tokens.layout.width.compact;
+  // Home's three labels need about 256 points with the usual compact padding.
+  const compactInset =
+    width < tokens.layout.width.narrow
+      ? tokens.spacing.sm
+      : tokens.layout.selection.compactTabInset;
   const rectangles = tabs.map(({ id }) => layouts[id]);
   const target = rectangles[selected];
   useEffect(() => {
@@ -49,6 +58,7 @@ export function NavigationTabBar({
     }
   }, [reducedMotion, target, width]);
 
+  const inset = tokens.layout.selection.tabVerticalInset;
   const indicator = useAnimatedStyle(() => {
     const page = reducedMotion ? selected : position.get();
     const index = Math.floor(page);
@@ -61,11 +71,19 @@ export function NavigationTabBar({
     return {
       opacity: 1,
       left: from.x + (to.x - from.x) * fraction,
-      top: from.y + (to.y - from.y) * fraction,
+      top: from.y + (to.y - from.y) * fraction + inset,
       width: from.width + (to.width - from.width) * fraction,
-      height: from.height + (to.height - from.height) * fraction,
+      height: from.height + (to.height - from.height) * fraction - 2 * inset,
     };
   });
+
+  const selectionIndicator = (
+    <SelectionIndicator
+      radius={tokens.layout.selection.tabRadius}
+      style={target ? indicator : styles.initialIndicator}
+      fill={selection.fill}
+    />
+  );
 
   return (
     <ScrollView
@@ -76,15 +94,7 @@ export function NavigationTabBar({
       contentContainerStyle={styles.rail}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
-      <Animated.View
-        accessible={false}
-        pointerEvents="none"
-        style={[
-          styles.indicator,
-          { backgroundColor: selection.fill },
-          indicator,
-        ]}
-      />
+      {target && selectionIndicator}
       {tabs.map(({ id, label }, index) => (
         <Pressable
           key={id}
@@ -106,11 +116,11 @@ export function NavigationTabBar({
           }}
           style={({ pressed }) => [
             styles.tab,
-            selected === index &&
-              !target && { backgroundColor: selection.fill },
-            { opacity: pressed ? tokens.opacity.pressed : 1 },
+            compact && { paddingHorizontal: compactInset },
+            pressed && selectionPress,
           ]}
         >
+          {selected === index && !target && selectionIndicator}
           <NavigationTabLabel
             index={index}
             page={reducedMotion ? selected : position}
@@ -171,15 +181,18 @@ const styles = StyleSheet.create({
     gap: tokens.layout.selection.gap,
     paddingHorizontal: tokens.spacing.screen,
   },
+  initialIndicator: {
+    ...StyleSheet.absoluteFill,
+    top: tokens.layout.selection.tabVerticalInset,
+    bottom: tokens.layout.selection.tabVerticalInset,
+  },
   tab: {
+    minWidth: tokens.touch.minimum,
+    alignItems: "center",
     minHeight: tokens.touch.minimum,
     borderRadius: tokens.layout.selection.tabRadius,
-    paddingHorizontal: tokens.spacing.lg,
+    paddingHorizontal: tokens.layout.selection.tabInset,
     paddingVertical: tokens.spacing.xs,
     justifyContent: "center",
-  },
-  indicator: {
-    position: "absolute",
-    borderRadius: tokens.layout.selection.tabRadius,
   },
 });

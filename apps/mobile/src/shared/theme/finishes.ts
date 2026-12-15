@@ -1,10 +1,16 @@
+import { mixHex, solidForeground } from "./solid-foreground";
+
 /** The same neutral base supports surface-specific translucency. */
 export const neutralSurface = { light: "#FFFFFF", dark: "#181819" };
 
 export const raisedDark = neutralSurface.dark + "F5";
 
 /** The announcement rim replaces the ordinary edge. The face and its shadow stay identical. */
-function commandSurface(dark: boolean, kind: "header" | "announcement") {
+function commandSurface(
+  dark: boolean,
+  kind: "header" | "announcement" | "season",
+) {
+  const season = kind === "season";
   const gradient = dark
     ? "#454855, #373A44 40%, #282B34 86%, #30343D"
     : "#FFFFFF 16%, #FCFDFF 57%, #F2F6FB 92%, #F8FAFE";
@@ -15,13 +21,15 @@ function commandSurface(dark: boolean, kind: "header" | "announcement") {
     : "inset 0px 1.2px 1.1px #FFFFFFF9, inset 0px -1.1px 1.1px #AFC1DD40";
   const shadow = dark
     ? undefined
-    : "0px 1.5px 2.5px #14264129, 0px 4px 9px #29456A17";
+    : season
+      ? "0px 1px 2px #14263D20, 0px 3px 6px #26395E10"
+      : "0px 1.5px 2.5px #14264129, 0px 4px 9px #29456A17";
   const frame =
     kind === "announcement"
       ? undefined
-      : `inset 0px 0px 0px 0.64px ${edge}, ${bevel}`;
+      : `inset 0px 0px 0px ${season ? 0.74 : 0.64}px ${edge}, ${bevel}`;
   return {
-    backgroundImage: `radial-gradient(ellipse 75% 56% at 19% 0%, ${gloss}, #FFFFFF00), linear-gradient(146deg, ${gradient})`,
+    backgroundImage: `radial-gradient(ellipse 75% 56% at 19% 0%, ${gloss}, #FFFFFF00), linear-gradient(${season ? 122 : 146}deg, ${gradient})`,
     boxShadow: [frame, shadow].filter(Boolean).join(", ") || undefined,
   };
 }
@@ -98,5 +106,92 @@ export const announcementSurface = {
     card: pearlSurface(true),
     arrow: { backgroundColor: "#FFFFFF16", borderColor: "#FFFFFF22" },
     byline: "#ECEBF4",
+  },
+};
+
+/** A soft edge on neutral actions. Pressing changes the edge only. */
+export const actionFinish = {
+  light: {
+    primary: {
+      backgroundImage: "linear-gradient(167deg, #393A3F, #202125 48%, #141416)",
+      boxShadow: "inset 0px 1px 1px #FFFFFF38, inset 0px -1px 2px #00000038",
+    },
+    season: commandSurface(false, "season"),
+    secondary: {
+      backgroundColor: neutralSurface.light,
+      backgroundImage: "linear-gradient(145deg, #FFFFFF, #FCFDFF 60%, #F5F8FC)",
+      boxShadow: "inset 0px 0px 0px 0.67px #2538592C",
+    },
+  },
+  dark: {
+    primary: {
+      backgroundImage:
+        "linear-gradient(167deg, #FFFFFF 8%, #F2F3F6 52%, #E0E2E8)",
+      boxShadow: "inset 0px 1px 1px #FFFFFF, inset 0px -1px 2px #171A2426",
+    },
+    season: commandSurface(true, "season"),
+    secondary: {
+      backgroundColor: raisedDark,
+      backgroundImage:
+        "linear-gradient(145deg, #FFFFFF12, #FFFFFF02 62%, #FFFFFF00)",
+      boxShadow: "inset 0px 0px 0px 0.67px #D1DEFF31",
+    },
+  },
+  pressed: {
+    boxShadow: "inset 0px 2px 4px #090E1B55, inset 0px -1px 1px #FFFFFF26",
+  },
+};
+
+/** Two fine strokes keep the pressed edge visible even on a mid-grey division. */
+export const selectionPress = {
+  boxShadow: "inset 0px 0px 0px 1px #FFFFFF99, inset 0px 0px 0px 2px #00000066",
+};
+
+/** White selection on the dark neutral rail. */
+export const lightSelection = "#F1F1F2";
+
+/** Preserve the foreground even at the strongest highlight or shade. Translucent choices stay flat. */
+function selection(fill: string) {
+  if (fill.length !== 7) {
+    return undefined;
+  }
+  if (fill === lightSelection) {
+    return {
+      backgroundImage:
+        "linear-gradient(145deg, #FFFFFFCD, #FFFFFF8A 46%, #FFFFFF57 85%, #FFFFFF63)",
+    };
+  }
+  const ink = solidForeground(fill);
+  const extreme =
+    ink === "#FFFFFF"
+      ? mixHex(fill, "#FFFFFF", 0x36 / 255)
+      : mixHex(fill, "#020C21", 0x1a / 255);
+  if (solidForeground(extreme) !== ink) {
+    return undefined;
+  }
+  return {
+    backgroundImage:
+      "linear-gradient(145deg, #FFFFFF36, #FFFFFF06 38%, #020C211A 75%, #FFFFFF08)",
+  };
+}
+
+/** The frosted background sits over the native blur, underneath selection and labels. */
+export const navigationFinish = {
+  light: {
+    selection,
+    capsule: {
+      backgroundColor: neutralSurface.light + "C7",
+      backgroundImage:
+        "linear-gradient(151deg, #FFFFFF78, #FAFCFF33 52%, #FFFFFF22)",
+      boxShadow: "inset 0px 0px 0px 0.65px #23375529",
+    },
+  },
+  dark: {
+    selection,
+    capsule: {
+      backgroundColor: neutralSurface.dark + "C7",
+      backgroundImage: "linear-gradient(151deg, #FFFFFF0F, #FFFFFF00 62%)",
+      boxShadow: "inset 0px 0px 0px 0.65px #F0F5FF29",
+    },
   },
 };

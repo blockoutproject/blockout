@@ -227,7 +227,7 @@ export function ApplicationVersionsForm({
               style={[
                 styles.check,
                 {
-                  borderColor: colors.border,
+                  borderColor: colors.fieldBorder,
                   backgroundColor: checked ? colors.text : colors.surface,
                 },
               ]}

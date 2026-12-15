@@ -1,37 +1,44 @@
 import { appearanceColors, tokens } from "@/shared/theme/tokens";
-import { buttonPaint, controlOpacity } from "../control-styles";
+import { actionFinish } from "@/shared/theme/finishes";
+import { buttonFeedback, buttonPaint, controlOpacity } from "../control-styles";
 
 it.each(["light", "dark"] as const)(
-  "uses flat neutral and semantic fills in %s appearance",
+  "reserves satin for neutral actions and preserves semantic fills in %s appearance",
   (scheme) => {
     // Given
     const colors = appearanceColors[scheme];
 
-    // When / Then
-    for (const variant of ["primary", "inverse"] as const) {
-      expect(buttonPaint(variant, colors)).toEqual({
-        foreground: colors.onInverse,
-        surface: { backgroundColor: colors.inverse },
-      });
-    }
-    expect(buttonPaint("success", colors)).toEqual({
-      foreground: colors.onSuccessAction,
-      surface: { backgroundColor: colors.successAction },
-    });
-    expect(buttonPaint("destructive", colors)).toEqual({
-      foreground: colors.onDangerAction,
-      surface: { backgroundColor: colors.dangerAction },
-    });
-    expect(buttonPaint("secondary", colors)).toEqual({
-      foreground: colors.text,
-      surface: {
-        backgroundColor: colors.surface,
-        borderColor: colors.border,
-        borderWidth: tokens.border.thin,
-      },
+    // When
+    const primary = buttonPaint("primary", colors);
+    const inverse = buttonPaint("inverse", colors);
+    const secondary = buttonPaint("secondary", colors);
+    const success = buttonPaint("success", colors);
+    const destructive = buttonPaint("destructive", colors);
+
+    // Then
+    expect(inverse).toEqual(primary);
+    expect(primary.surface).toHaveProperty("backgroundImage");
+    expect(secondary.surface).toHaveProperty("backgroundImage");
+    expect(success.surface).toEqual({ backgroundColor: colors.successAction });
+    expect(destructive.surface).toEqual({
+      backgroundColor: colors.dangerAction,
     });
   },
 );
+
+it("reserves the inset press for available buttons and keeps progress opaque", () => {
+  // When
+  const pressed = buttonFeedback(false, true);
+  const disabled = buttonFeedback(true, true);
+  const pending = buttonFeedback(true, true, true);
+
+  // Then
+  expect(pressed).toEqual(actionFinish.pressed);
+  expect(disabled).toEqual({
+    opacity: tokens.opacity.disabled,
+  });
+  expect(pending).toEqual(buttonFeedback(false, false));
+});
 
 it("keeps progress legible even when the owner also disables submission", () => {
   expect(controlOpacity(true, true, true)).toBe(1);
@@ -115,3 +122,18 @@ it.each([
     });
   },
 );
+
+it("keeps the selection flat when the reflection would change its readable foreground", () => {
+  // Given
+  const { selection } = appearanceColors.light.navigation;
+
+  // When
+  const nearWhiteInkLimit = selection("#707070");
+  const nearBlackInkLimit = selection("#777777");
+  const saturated = selection("#005699");
+
+  // Then
+  expect(nearWhiteInkLimit).toBeUndefined();
+  expect(nearBlackInkLimit).toBeUndefined();
+  expect(saturated).toHaveProperty("backgroundImage");
+});

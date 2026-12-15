@@ -22,7 +22,6 @@ import Animated, {
 import { useAccountSession } from "@/features/accounts/current-account";
 import { actionState } from "@/shared/components/action";
 import { LoadingIndicator } from "@/shared/components/loading-indicator";
-import { controlOpacity } from "@/shared/components/control-styles";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { membershipColors, tokens } from "@/shared/theme/tokens";
 import { canShowProOffer } from "../pro-offering";
@@ -83,8 +82,8 @@ function EligibleProOffer() {
         {
           backgroundColor: colors.surface,
           borderColor: premium.border,
-          boxShadow: colors.cardShadow,
-          opacity: controlOpacity(false, pressed, pending),
+          boxShadow:
+            pressed && !pending ? colors.nestedCardShadow : colors.cardShadow,
         },
       ]}
     >

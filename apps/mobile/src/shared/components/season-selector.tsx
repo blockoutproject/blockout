@@ -1,8 +1,4 @@
-import {
-  compactTarget,
-  controlOpacity,
-  secondarySurface,
-} from "./control-styles";
+import { compactTarget, buttonFeedback } from "./control-styles";
 import { ChevronDown } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
@@ -32,29 +28,31 @@ export function SeasonSelector({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        compactTarget,
-        styles.target,
-        {
-          opacity: controlOpacity(disabled, pressed),
-        },
-      ]}
+      style={[compactTarget, styles.target]}
     >
-      <View style={[styles.pill, secondarySurface(colors)]}>
-        <Text
+      {({ pressed }) => (
+        <View
           style={[
-            tokens.typography.label,
-            { color: colors.text, flexShrink: 1 },
+            styles.pill,
+            colors.action.season,
+            buttonFeedback(disabled, pressed),
           ]}
         >
-          {label}
-        </Text>
-        <ChevronDown
-          accessible={false}
-          size={tokens.size.icon.sm}
-          color={colors.icon}
-        />
-      </View>
+          <Text
+            style={[
+              tokens.typography.label,
+              { color: colors.text, flexShrink: 1 },
+            ]}
+          >
+            {label}
+          </Text>
+          <ChevronDown
+            accessible={false}
+            size={tokens.size.icon.sm}
+            color={colors.icon}
+          />
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -64,7 +62,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   pill: {
-    minHeight: 34,
+    minHeight: tokens.size.control.season,
     paddingHorizontal: tokens.layout.actions.compactInset,
     paddingVertical: tokens.spacing.xs,
     borderRadius: tokens.layout.actions.radius,
