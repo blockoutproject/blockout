@@ -1,12 +1,13 @@
 package com.blockout.backend.announcements.application;
 
-import static com.blockout.backend.access.domain.Permission.MANAGE_ANNOUNCEMENTS;
 import static com.blockout.backend.shared.mapping.TemporalMapping.toDate;
 
 import com.blockout.backend.access.application.CurrentPermissions;
+import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.announcements.domain.PublicationPeriod;
 import com.blockout.backend.announcements.infrastructure.AnnouncementEntity;
 import com.blockout.backend.announcements.infrastructure.AnnouncementRepository;
+import com.blockout.backend.announcements.infrastructure.OrderedImageEntity;
 import com.blockout.backend.announcements.infrastructure.OrderedImageRepository;
 import com.blockout.backend.announcements.infrastructure.SharedDraftRepository;
 import com.blockout.backend.generated.mobile.model.ActiveAnnouncementResponse;
@@ -14,6 +15,7 @@ import com.blockout.backend.generated.mobile.model.AnnouncementOverviewResponse;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
 import com.blockout.backend.generated.mobile.model.ScheduledAnnouncementResponse;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.UUID;
@@ -36,12 +38,12 @@ public class ReadPublishing {
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public AnnouncementOverviewResponse overview(UUID actor) {
-    permissions.requireForRead(actor, MANAGE_ANNOUNCEMENTS);
-    var now = clock.instant();
-    var overview =
+    permissions.requireForRead(actor, Permission.MANAGE_ANNOUNCEMENTS);
+    Instant now = clock.instant();
+    AnnouncementOverviewResponse overview =
         new AnnouncementOverviewResponse(
             PublicationPeriod.today(now), drafts.current().getMessage() != null, new ArrayList<>());
-    for (var row : announcements.findByEndsAtAfterOrderByStartsAt(now)) {
+    for (AnnouncementEntity row : announcements.findByEndsAtAfterOrderByStartsAt(now)) {
       if (row.isScheduledAt(now)) {
         overview.addScheduledItem(scheduled(row));
       } else {
@@ -58,7 +60,7 @@ public class ReadPublishing {
   }
 
   private static ScheduledAnnouncementResponse scheduled(AnnouncementEntity row) {
-    var first = row.getImages().isEmpty() ? null : row.getImages().getFirst();
+    OrderedImageEntity first = row.getImages().isEmpty() ? null : row.getImages().getFirst();
     return new ScheduledAnnouncementResponse(
             row.getId(),
             PublishingMapper.label(row, first),
@@ -69,15 +71,16 @@ public class ReadPublishing {
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public EditableAnnouncementResponse editable(UUID actor, UUID id) {
-    permissions.requireForRead(actor, MANAGE_ANNOUNCEMENTS);
-    var now = clock.instant();
-    var row = announcements.findByIdAndEndsAtAfter(id, now).orElseThrow(NotFound::new);
+    permissions.requireForRead(actor, Permission.MANAGE_ANNOUNCEMENTS);
+    Instant now = clock.instant();
+    AnnouncementEntity row =
+        announcements.findByIdAndEndsAtAfter(id, now).orElseThrow(NotFound::new);
     return mapper.editable(row, row.getImages(), now);
   }
 
   /** Fetch private bytes only after both current grant and ownership reads have completed. */
   public Optional<AnnouncementImages.Image> image(UUID actor, UUID id) {
-    permissions.requireForRead(actor, MANAGE_ANNOUNCEMENTS);
+    permissions.requireForRead(actor, Permission.MANAGE_ANNOUNCEMENTS);
     return images.forOperator(id, clock.instant()).map(files::read);
   }
 

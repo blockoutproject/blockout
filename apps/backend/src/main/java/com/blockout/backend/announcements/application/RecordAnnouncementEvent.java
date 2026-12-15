@@ -3,6 +3,7 @@ package com.blockout.backend.announcements.application;
 import com.blockout.backend.announcements.infrastructure.AnnouncementRepository;
 import com.blockout.backend.generated.mobile.model.AnnouncementEventKindEnum;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -17,7 +18,7 @@ public class RecordAnnouncementEvent {
 
   @Transactional
   public void record(UUID id, AnnouncementEventKindEnum kind) {
-    var now = clock.instant();
+    Instant now = clock.instant();
     switch (kind) {
       case AUTOMATIC_DISPLAY -> announcements.countAutomaticDisplay(id, now);
       case VOLUNTARY_OPENING -> announcements.countVoluntaryOpening(id, now);

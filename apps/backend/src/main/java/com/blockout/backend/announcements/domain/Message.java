@@ -1,9 +1,6 @@
 package com.blockout.backend.announcements.domain;
 
 import com.blockout.backend.shared.validation.TextTrimming;
-import jakarta.persistence.Embeddable;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
@@ -11,9 +8,8 @@ import java.util.List;
 /**
  * Common editorial fields of a saved draft or a publication. Images own their individual wording.
  */
-@Embeddable
 public record Message(
-    @Enumerated(EnumType.STRING) WordingMode wordingMode,
+    WordingMode wordingMode,
     String title,
     String text,
     String sponsorName,

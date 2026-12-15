@@ -6,6 +6,7 @@ import com.blockout.backend.announcements.infrastructure.AnnouncementEntity;
 import com.blockout.backend.announcements.infrastructure.AnnouncementRepository;
 import com.blockout.backend.announcements.infrastructure.OrderedImageRepository;
 import com.blockout.backend.generated.mobile.api.AnnouncementsApi;
+import com.blockout.backend.generated.mobile.model.AnnouncementMessageResponse;
 import com.blockout.backend.generated.mobile.model.CurrentAnnouncementResponse;
 import com.blockout.backend.generated.mobile.model.VisibleAnnouncementResponse;
 import java.time.Clock;
@@ -30,13 +31,13 @@ public class ReadCurrentAnnouncement {
 
   @Transactional(readOnly = true)
   public CurrentAnnouncementResponse current() {
-    var response = new CurrentAnnouncementResponse();
+    CurrentAnnouncementResponse response = new CurrentAnnouncementResponse();
     announcements.active(clock.instant()).map(this::visible).ifPresent(response::announcement);
     return response;
   }
 
   private VisibleAnnouncementResponse visible(AnnouncementEntity row) {
-    var message =
+    AnnouncementMessageResponse message =
         mapper.message(
             row.getMessage(),
             row.getImages(),

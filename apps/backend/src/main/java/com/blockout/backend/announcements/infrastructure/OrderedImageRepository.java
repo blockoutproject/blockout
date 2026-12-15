@@ -14,17 +14,16 @@ public interface OrderedImageRepository extends Repository<OrderedImageEntity, U
   @Transactional(readOnly = true)
   @Query(
       """
-      select i from OrderedImageEntity i left join i.announcement a
-      where i.id = :id and (i.draft is not null or a.endsAt > :now or i.position = 0)
+      SELECT i FROM OrderedImageEntity i LEFT JOIN i.announcement a
+      WHERE i.id = :id AND (i.draft IS NOT NULL OR a.endsAt > :now OR i.position = 0)
       """)
   Optional<OrderedImageEntity> forOperator(UUID id, Instant now);
 
   @Transactional(readOnly = true)
   @Query(
-      """
-      select i from OrderedImageEntity i join i.announcement a
-      where i.id = :imageId and a.id = :id and a.startsAt <= :now and a.endsAt > :now
-      """)
+      "SELECT i FROM OrderedImageEntity i JOIN i.announcement a "
+          + "WHERE i.id = :imageId AND a.id = :id AND "
+          + AnnouncementRepository.ACTIVE)
   Optional<OrderedImageEntity> active(UUID id, UUID imageId, Instant now);
 
   OrderedImageEntity save(OrderedImageEntity image);
