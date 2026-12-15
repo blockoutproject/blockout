@@ -311,11 +311,11 @@ class ProviderHttpClientIntegrationTest {
     URI page = origin.resolve("/source");
     PermitSettings limited = new PermitSettings(Duration.ofDays(1), Duration.ZERO);
     AcquisitionProperties limits = providerLimits(Duration.ofNanos(1), limited, null, null);
-    var configuration = new AcquisitionConfiguration(meters);
+    AcquisitionConfiguration configuration = new AcquisitionConfiguration(meters);
 
-    try (var ffvb = configuration.ffvbProviderClient(limits, activity);
-        var lnv = configuration.lnvProviderClient(limits);
-        var ign = configuration.ignProviderClient(limits)) {
+    try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity);
+        ProviderHttpClient lnv = configuration.lnvProviderClient(limits);
+        ProviderHttpClient ign = configuration.ignProviderClient(limits)) {
       // When / Then
       ffvb.page(page);
       assertThatThrownBy(() -> ffvb.currentEntryPage(page)).isInstanceOf(RequestNotPermitted.class);
@@ -339,7 +339,8 @@ class ProviderHttpClientIntegrationTest {
     PermitSettings limited = new PermitSettings(period, Duration.ZERO);
     AcquisitionProperties limits = providerLimits(period, limited, null, null);
 
-    try (var ffvb = new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity)) {
+    try (ProviderHttpClient ffvb =
+        new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity)) {
       // When / Then
       activity.run(
           peak,
@@ -364,11 +365,11 @@ class ProviderHttpClientIntegrationTest {
     AcquisitionProperties limits =
         providerLimits(
             Duration.ofNanos(1), null, limitLnv ? limited : null, limitLnv ? null : limited);
-    var configuration = new AcquisitionConfiguration(meters);
+    AcquisitionConfiguration configuration = new AcquisitionConfiguration(meters);
 
-    try (var ffvb = configuration.ffvbProviderClient(limits, activity);
-        var lnv = configuration.lnvProviderClient(limits);
-        var ign = configuration.ignProviderClient(limits)) {
+    try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity);
+        ProviderHttpClient lnv = configuration.lnvProviderClient(limits);
+        ProviderHttpClient ign = configuration.ignProviderClient(limits)) {
       // When / Then
       ProviderHttpClient limitedClient = limitLnv ? lnv : ign;
       ProviderHttpClient inheritedClient = limitLnv ? ign : lnv;

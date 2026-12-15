@@ -240,14 +240,23 @@ class AcquisitionSchedulerTest {
   @Test
   @DisplayName("Six submissions give the seventh control the next turn for its slot")
   void rotatesAtCapacity() {
-    var controls = LongStream.rangeClosed(1, 7).mapToObj(this::competition).toList();
-    var work = new CollectionBackend.Work(controls.reversed(), List.of());
+    // Given
+    List<CollectionBackend.ControlWork> controls =
+        LongStream.rangeClosed(1, 7).mapToObj(this::competition).toList();
+    CollectionBackend.Work work = new CollectionBackend.Work(controls.reversed(), List.of());
     when(backend.work(lifecycle.getIncarnationId())).thenReturn(work);
     Runnable tick = poll(timer, "0 */5 * * * *");
 
-    fire(timer, tick, 0, 6);
-    fire(timer, tick, 60, 1);
-    fire(timer, tick, 120, 1);
+    // When
+    availableWorkers = 6;
+    tick.run();
+    for (int minute : List.of(60, 120)) {
+      when(timer.getClock()).thenReturn(atMinute(minute));
+      availableWorkers = 1;
+      tick.run();
+    }
+
+    // Then
     assertThat(admissions.subList(0, 7))
         .extracting(CollectionBackend.StartCycle::controlId)
         .containsExactlyElementsOf(
@@ -255,16 +264,18 @@ class AcquisitionSchedulerTest {
     assertThat(admissions.get(7).controlId()).isEqualTo(controls.getFirst().id());
 
     // A replacement process starts from its fresh projection, without retaining a pending job.
-    var restarted = new CollectorLifecycle(backend);
+    CollectorLifecycle restarted = new CollectorLifecycle(backend);
     when(backend.current())
         .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
     when(backend.register(1, restarted.getIncarnationId()))
         .thenReturn(new CollectionBackend.Runtime(2, restarted.getIncarnationId()));
     restarted.start();
     when(backend.work(restarted.getIncarnationId())).thenReturn(work);
-    var newTimer = mock(TaskScheduler.class);
+    TaskScheduler newTimer = mock(TaskScheduler.class);
     schedule(newTimer, restarted);
-    fire(newTimer, poll(newTimer, "0 */5 * * * *"), 180, 1);
+    when(newTimer.getClock()).thenReturn(atMinute(180));
+    availableWorkers = 1;
+    poll(newTimer, "0 */5 * * * *").run();
     assertThat(admissions).hasSize(9);
     assertThat(admissions.getLast().controlId()).isEqualTo(controls.getFirst().id());
     assertThat(admissions.getLast().incarnationId()).isEqualTo(restarted.getIncarnationId());
@@ -273,18 +284,25 @@ class AcquisitionSchedulerTest {
   @Test
   @DisplayName("Intervening five-minute polls do not consume a later half-hour opportunity")
   void rotatesWhereBothCalendarsAreDue() {
-    var a = competition(1);
-    var b = competition(2);
+    // Given
+    CollectionBackend.ControlWork a = competition(1);
+    CollectionBackend.ControlWork b = competition(2);
     when(backend.work(lifecycle.getIncarnationId()))
         .thenReturn(new CollectionBackend.Work(List.of(a, b), List.of()));
     Runnable tick = poll(timer, "0 */5 * * * *");
     List<UUID> halfHours = new ArrayList<>();
+
+    // When
     for (int minute = 0; minute <= 90; minute += 5) {
-      fire(timer, tick, minute, 1);
+      when(timer.getClock()).thenReturn(atMinute(minute));
+      availableWorkers = 1;
+      tick.run();
       if (minute % 30 == 0) {
         halfHours.add(admissions.getLast().controlId());
       }
     }
+
+    // Then
     assertThat(admissions).hasSize(19);
     assertThat(admissions.get(1).controlId()).isEqualTo(b.id());
     assertThat(halfHours).containsExactly(a.id(), a.id(), b.id(), b.id());
@@ -295,24 +313,29 @@ class AcquisitionSchedulerTest {
       "A removed validation gives way to current intent and a control can share its UUID with a"
           + " binding")
   void rotatesAcrossCurrentMinuteWork() {
+    // Given
     UUID lower = new UUID(0, 5);
     UUID removed = new UUID(0, 10);
     UUID shared = new UUID(0, 20);
-    var original =
+    CollectionBackend.Work original =
         new CollectionBackend.Work(
             List.of(manualControl(shared, 1)),
             List.of(new CollectionBackend.ValidationWork(removed, 2)));
-    var updated =
+    CollectionBackend.Work updated =
         new CollectionBackend.Work(
             List.of(manualControl(shared, 3), manualControl(lower, 1)),
             List.of(new CollectionBackend.ValidationWork(shared, 4)));
     when(backend.work(lifecycle.getIncarnationId())).thenReturn(original, updated, updated);
     Runnable tick = poll(timer, "0 * * * * *");
 
-    fire(timer, tick, 0, 1);
-    fire(timer, tick, 1, 1);
-    fire(timer, tick, 2, 1);
+    // When
+    for (int minute = 0; minute < 3; minute++) {
+      when(timer.getClock()).thenReturn(atMinute(minute));
+      availableWorkers = 1;
+      tick.run();
+    }
 
+    // Then
     assertThat(admissions)
         .extracting(CollectionBackend.StartCycle::sourceBindingId)
         .containsExactly(removed, null, shared);
@@ -328,6 +351,7 @@ class AcquisitionSchedulerTest {
   @Test
   @DisplayName("A saturated minute poll still reconciles both cycles of its FFVB control")
   void reconcilesPrimaryAndFastCycles() {
+    // Given
     availableWorkers = 0;
     UUID fast = UUID.fromString("00000000-0000-4000-8000-000000000186");
     Instant now = Instant.parse("2026-12-05T16:05:00Z");
@@ -342,8 +366,10 @@ class AcquisitionSchedulerTest {
                 List.of(periodicControl(4, CollectionSeasonStateEnum.ACTIVE, REQUEST, fast)),
                 List.of(new CollectionBackend.ValidationWork(CONTROL, 1))));
 
+    // When
     poll(timer, "0 * * * * *").run();
 
+    // Then
     verify(backend).interrupt(REQUEST, incarnation, now);
     verify(backend).interrupt(fast, incarnation, fastStartedAt);
     verify(backend, never()).admit(any());
@@ -358,6 +384,7 @@ class AcquisitionSchedulerTest {
     org.mockito.ArgumentCaptor<Trigger> triggers =
         org.mockito.ArgumentCaptor.forClass(Trigger.class);
 
+    // When
     verify(timer, times(4)).schedule(any(Runnable.class), triggers.capture());
     List<Instant> initial =
         triggers.getAllValues().stream().map(trigger -> trigger.nextExecution(context)).toList();
@@ -394,11 +421,8 @@ class AcquisitionSchedulerTest {
         null);
   }
 
-  private void fire(TaskScheduler timer, Runnable tick, int minute, int available) {
-    when(timer.getClock())
-        .thenReturn(Clock.fixed(Instant.EPOCH.plusSeconds(minute * 60L), ZoneOffset.UTC));
-    availableWorkers = available;
-    tick.run();
+  private static Clock atMinute(int minute) {
+    return Clock.fixed(Instant.EPOCH.plusSeconds(minute * 60L), ZoneOffset.UTC);
   }
 
   private CollectionBackend.Work pendingWork(boolean validation) {
