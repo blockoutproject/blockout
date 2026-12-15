@@ -249,7 +249,7 @@ public class ReadSportingResources {
    */
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public Image clubLogo(UUID id, String version) {
-    return readLogo(owners.publicLogoObject(SportingProjectionChanges.Kind.CLUB, id), version);
+    return readLogo(owners.publicClubLogoObject(id), version);
   }
 
   /**
@@ -262,7 +262,7 @@ public class ReadSportingResources {
    */
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public Image divisionLogo(UUID id, String version) {
-    return readLogo(owners.publicLogoObject(SportingProjectionChanges.Kind.DIVISION, id), version);
+    return readLogo(owners.publicDivisionLogoObject(id), version);
   }
 
   /**

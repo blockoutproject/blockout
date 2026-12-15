@@ -1,12 +1,9 @@
 package com.blockout.backend.sporting.application.model;
 
 import com.blockout.backend.config.MappingConfiguration;
-import com.blockout.backend.sporting.application.SportingProjectionChanges;
 import java.util.UUID;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
-import org.mapstruct.MappingConstants;
-import org.mapstruct.ValueMapping;
 
 /** Mechanical adaptation between owned sporting values after the use case decides associations. */
 @Mapper(config = MappingConfiguration.class)
@@ -29,15 +26,4 @@ public interface SportingModelMapper {
    */
   @Mapping(target = "teamId", source = "teamId")
   StandingsView.Row toRow(StandingsView.Row source, UUID teamId);
-
-  /**
-   * Maps public resource kinds; division and season activity have separate owner rules.
-   *
-   * @param source projection scope
-   * @return corresponding public visibility kind
-   * @throws IllegalArgumentException when the scope has no public visibility contract
-   */
-  @ValueMapping(source = "DIVISION", target = MappingConstants.THROW_EXCEPTION)
-  @ValueMapping(source = "SEASON", target = MappingConstants.THROW_EXCEPTION)
-  SportingVisibility.Kind toVisibilityKind(SportingProjectionChanges.Kind source);
 }

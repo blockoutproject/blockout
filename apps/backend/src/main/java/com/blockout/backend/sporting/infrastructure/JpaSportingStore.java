@@ -771,12 +771,16 @@ public class JpaSportingStore implements SportingStore {
       DivisionEntity division = new DivisionEntity(name, color, gradient, mapper.toEntity(logo));
       return mapper.toDetail(divisions.saveAndFlush(division));
     } catch (DataIntegrityViolationException failure) {
-      if (failure.getCause() instanceof ConstraintViolationException constraint
-          && "uk_division_name".equals(constraint.getConstraintName())) {
-        throw new SportingConflictException("conflict", List.of());
-      }
-      throw failure;
+      throw divisionWriteFailure(failure);
     }
+  }
+
+  private static RuntimeException divisionWriteFailure(DataIntegrityViolationException failure) {
+    if (failure.getCause() instanceof ConstraintViolationException constraint
+        && "uk_division_name".equals(constraint.getConstraintName())) {
+      return new SportingConflictException("conflict", List.of());
+    }
+    return failure;
   }
 
   /** {@inheritDoc} */
@@ -1204,11 +1208,7 @@ public class JpaSportingStore implements SportingStore {
         // Resolve the named uniqueness constraint before returning the accepted presentation.
         divisions.flush();
       } catch (DataIntegrityViolationException failure) {
-        if (failure.getCause() instanceof ConstraintViolationException constraint
-            && "uk_division_name".equals(constraint.getConstraintName())) {
-          throw new SportingConflictException("conflict", List.of());
-        }
-        throw failure;
+        throw divisionWriteFailure(failure);
       }
     }
     return mapper.toDetail(division);
@@ -1336,12 +1336,6 @@ public class JpaSportingStore implements SportingStore {
 
   /** {@inheritDoc} */
   @Override
-  public Optional<LogoObject> effectiveLogo(Kind kind, UUID id) {
-    return kind == Kind.TEAM ? teamLogo(id, TeamLogoSelectionEnum.EFFECTIVE) : manualLogo(kind, id);
-  }
-
-  /** {@inheritDoc} */
-  @Override
   public Optional<LogoObject> teamLogo(UUID id, TeamLogoSelectionEnum selection) {
     return teams
         .findById(id)
@@ -1356,7 +1350,7 @@ public class JpaSportingStore implements SportingStore {
               }
               return team.getClub() == null
                   ? Optional.empty()
-                  : effectiveLogo(Kind.CLUB, team.getClub().getId());
+                  : manualLogo(Kind.CLUB, team.getClub().getId());
             });
   }
 

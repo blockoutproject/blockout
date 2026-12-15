@@ -767,7 +767,7 @@ public interface SportingStore {
   void saveLocality(
       UUID id, SportingPresentation.LocalityObservation observation, ObservationOrder order);
 
-  /** Reads only the explicit override under the sporting root, excluding all fallback artwork. */
+  /** Reads only the direct association in the caller's snapshot or lock, excluding fallbacks. */
   Optional<SportingPresentation.LogoObject> manualLogo(Kind kind, UUID id);
 
   /** Reads only the accepted supplier logo for the fenced team, independent of manual artwork. */
@@ -790,15 +790,6 @@ public interface SportingStore {
       SportingPresentation.LogoObject logo,
       ObservationOrder order,
       MatchObservation.Context context);
-
-  /**
-   * Resolves the current object through resource-specific inheritance.
-   *
-   * @param kind club, team or division
-   * @param id stable owner; caller enforces current public eligibility when needed
-   * @return detached effective artwork reference, or empty when absent
-   */
-  Optional<SportingPresentation.LogoObject> effectiveLogo(Kind kind, UUID id);
 
   /**
    * Resolves effective or automatic team artwork without duplicating an inherited reference.

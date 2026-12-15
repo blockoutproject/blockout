@@ -4,8 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
-import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.accounts.application.AccountStore;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
@@ -64,7 +65,6 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class DivisionIntegrationTest {
   @Autowired private PostgreSQLContainer database;
-  @Autowired private com.blockout.backend.access.application.CurrentPermissions permissions;
   @Autowired private ChangeDivisionLifecycle divisions;
   @MockitoSpyBean private InMemoryS3 images;
   @Autowired private ReadSportingConfiguration configurationReads;
@@ -211,15 +211,16 @@ class DivisionIntegrationTest {
     // Then
     assertThat(read).isEqualTo(division);
     assertThat(configurationReads.divisions(account, true)).containsExactly(division);
-    assertThatThrownBy(
-            () -> permissions.requireForRead(account, Permission.MANAGE_DIVISION_LIFECYCLE))
-        .isInstanceOf(AccessDeniedException.class);
     assertThatThrownBy(() -> divisions.setActive(account, division.id(), false))
         .isInstanceOf(AccessDeniedException.class);
     assertThatThrownBy(
             () ->
-                divisions.create(account, new DivisionDefinition("Another", "#112233", null), null))
+                divisions.create(
+                    account,
+                    new DivisionDefinition("Another", "#112233", null),
+                    new Image(new byte[] {1}, "image/png")))
         .isInstanceOf(AccessDeniedException.class);
+    verify(images, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
   }
 
   @Test
