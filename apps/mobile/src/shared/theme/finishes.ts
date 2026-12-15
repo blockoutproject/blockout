@@ -76,3 +76,37 @@ export const announcementSurface = {
     byline: "#ECEBF4",
   },
 };
+
+/** A soft edge on neutral actions, with no elevation. Pressing changes the edge only. */
+export const actionFinish = {
+  light: {
+    primary: {
+      backgroundImage: "linear-gradient(167deg, #393A3F, #202125 48%, #141416)",
+      boxShadow: "inset 0px 1px 1px #FFFFFF38, inset 0px -1px 2px #00000038",
+    },
+    secondary: {
+      backgroundImage:
+        "linear-gradient(167deg, #FFFFFF 14%, #F9FAFC 55%, #EEF0F4)",
+      boxShadow: "inset 0px 1px 1px #FFFFFF, inset 0px -1px 1px #2631460C",
+    },
+  },
+  dark: {
+    primary: {
+      backgroundImage:
+        "linear-gradient(167deg, #FFFFFF 8%, #F2F3F6 52%, #E0E2E8)",
+      boxShadow: "inset 0px 1px 1px #FFFFFF, inset 0px -1px 2px #171A2426",
+    },
+    secondary: {
+      backgroundImage: "linear-gradient(167deg, #303136, #232428 58%, #1D1E21)",
+      boxShadow: "inset 0px 1px 1px #FFFFFF12, inset 0px -1px 1px #00000040",
+    },
+  },
+  pressed: {
+    boxShadow: "inset 0px 2px 4px #090E1B55, inset 0px -1px 1px #FFFFFF26",
+  },
+};
+
+/** A flat, temporary inner stroke keeps selection ink opaque on any division. */
+export const selectionPress = {
+  boxShadow: "inset 0px 0px 0px 2px #80808066",
+};

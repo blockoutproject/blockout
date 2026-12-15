@@ -11,6 +11,7 @@ import Animated, {
   useAnimatedStyle,
   type SharedValue,
 } from "react-native-reanimated";
+import { selectionPress } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { solidForeground } from "@/shared/theme/solid-foreground";
@@ -38,6 +39,8 @@ export function NavigationTabBar({
   const rail = useRef<ScrollViewInstance>(null);
   const [layouts, setLayouts] = useState<Record<string, LayoutRectangle>>({});
   const [width, setWidth] = useState(0);
+  // Use the available rail width: a season picker or header actions can share this row.
+  const compact = width > 0 && width <= tokens.layout.width.compact;
   const rectangles = tabs.map(({ id }) => layouts[id]);
   const target = rectangles[selected];
   useEffect(() => {
@@ -73,7 +76,7 @@ export function NavigationTabBar({
       ref={rail}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.rail}
+      contentContainerStyle={[styles.rail, compact && styles.compactRail]}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
       <Animated.View
@@ -106,9 +109,10 @@ export function NavigationTabBar({
           }}
           style={({ pressed }) => [
             styles.tab,
+            compact && styles.compactTab,
             selected === index &&
               !target && { backgroundColor: selection.fill },
-            { opacity: pressed ? tokens.opacity.pressed : 1 },
+            pressed && selectionPress,
           ]}
         >
           <NavigationTabLabel
@@ -171,10 +175,17 @@ const styles = StyleSheet.create({
     gap: tokens.layout.selection.gap,
     paddingHorizontal: tokens.spacing.screen,
   },
+  compactRail: {
+    gap: tokens.layout.selection.compactGap,
+    paddingEnd: tokens.layout.selection.compactGap,
+  },
+  compactTab: { paddingHorizontal: tokens.layout.selection.compactTabInset },
   tab: {
+    minWidth: tokens.touch.minimum,
+    alignItems: "center",
     minHeight: tokens.touch.minimum,
     borderRadius: tokens.layout.selection.tabRadius,
-    paddingHorizontal: tokens.spacing.lg,
+    paddingHorizontal: tokens.layout.selection.tabInset,
     paddingVertical: tokens.spacing.xs,
     justifyContent: "center",
   },

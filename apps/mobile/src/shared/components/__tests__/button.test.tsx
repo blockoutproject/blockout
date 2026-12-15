@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { appearanceColors, tokens } from "@/shared/theme/tokens";
 import { Button } from "../button";
+import { SeasonSelector } from "../season-selector";
 import { TextAction } from "../text-action";
 
 it("announces one complete action independently of its decorative glyph", async () => {
@@ -118,4 +119,30 @@ it("preserves the compact touch slot and full contrast of a pending secondary ac
     borderColor: appearanceColors.light.border,
   });
   expect(text).not.toHaveProp("numberOfLines");
+});
+
+it("shares the secondary finish with the season value without shrinking its touch target", async () => {
+  const onPress = jest.fn();
+  await render(
+    <ThemeProvider>
+      <SeasonSelector
+        label="2026/2027"
+        accessibilityLabel="Saison"
+        onPress={onPress}
+      />
+      <Button variant="secondary" label="Annuler" onPress={jest.fn()} />
+    </ThemeProvider>,
+  );
+  const target = screen.getByRole("button", { name: "Saison" });
+  expect(target).toHaveAccessibilityValue({ text: "2026/2027" });
+  expect(target).toHaveStyle({ minHeight: tokens.touch.minimum });
+  expect(screen.getByText("2026/2027").parent).toHaveStyle({
+    ...appearanceColors.light.action.secondary,
+    minHeight: tokens.size.control.season,
+  });
+  expect(screen.getByText("Annuler").parent).toHaveStyle(
+    appearanceColors.light.action.secondary,
+  );
+  await userEvent.setup().press(target);
+  expect(onPress).toHaveBeenCalledTimes(1);
 });

@@ -50,6 +50,7 @@ import {
 } from "react-native-safe-area-context";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { useTheme } from "@/shared/theme/theme-provider";
+import { selectionPress } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { SelectionIndicator } from "@/shared/components/selection-indicator";
 import {
@@ -366,9 +367,7 @@ function TabButton({
         // Router sizing survives; this composition owns vertical icon/label alignment.
         styles.button,
         isFocused && initialFill && { backgroundColor: initialFill },
-        {
-          opacity: state.pressed ? tokens.opacity.pressed : 1,
-        },
+        state.pressed && selectionPress,
         hidden && styles.hidden,
       ]}
     >

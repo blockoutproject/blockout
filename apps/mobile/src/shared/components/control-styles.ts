@@ -1,4 +1,5 @@
 import type { ViewStyle } from "react-native";
+import { actionFinish } from "@/shared/theme/finishes";
 import {
   actionColorStops,
   readableGradient,
@@ -15,6 +16,7 @@ export const compactTarget = {
 
 export function secondarySurface(colors: Theme["colors"]) {
   return {
+    ...colors.action.secondary,
     backgroundColor: colors.surface,
     borderColor: colors.border,
     borderWidth: tokens.border.thin,
@@ -24,7 +26,7 @@ export function secondarySurface(colors: Theme["colors"]) {
 export type ButtonVariant =
   "primary" | "inverse" | "success" | "destructive" | "secondary";
 
-/** Only division actions can request a gradient. Every other role has one opaque surface. */
+/** Only neutral actions get satin. Sporting and semantic fills retain their own contrast. */
 export function buttonPaint(
   variant: ButtonVariant,
   colors: Theme["colors"],
@@ -38,7 +40,10 @@ export function buttonPaint(
         ? divisionPaint(contextColor, variant, contextGradient)
         : {
             foreground: colors.onInverse,
-            surface: { backgroundColor: colors.inverse },
+            surface: {
+              backgroundColor: colors.inverse,
+              ...colors.action.primary,
+            },
           };
     case "success":
       return {
@@ -83,6 +88,17 @@ function divisionPaint(
         }
       : surface,
   };
+}
+
+/** Press the edge of a filled control without dimming its label or progress. */
+export function buttonFeedback(
+  disabled: boolean,
+  pressed: boolean,
+  loading = false,
+) {
+  return pressed && !disabled && !loading
+    ? actionFinish.pressed
+    : { opacity: controlOpacity(disabled, false, loading) };
 }
 
 /** Keep progress at full contrast while activation is locked. */

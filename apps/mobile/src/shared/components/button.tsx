@@ -2,7 +2,7 @@ import { actionState, type LabeledActionProps } from "./action";
 import {
   buttonPaint,
   compactTarget,
-  controlOpacity,
+  buttonFeedback,
   type ButtonVariant,
 } from "./control-styles";
 import type { LucideIcon } from "lucide-react-native";
@@ -84,10 +84,8 @@ export function Button({
               variant === "secondary" &&
               styles.compactOutline,
             surface,
-            {
-              justifyContent: contentAlignment,
-              opacity: controlOpacity(disabled, pressed, loading),
-            },
+            buttonFeedback(disabled, pressed, loading),
+            { justifyContent: contentAlignment },
           ]}
         >
           {LeadingIcon && icon}

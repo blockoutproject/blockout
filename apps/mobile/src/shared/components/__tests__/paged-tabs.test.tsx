@@ -19,6 +19,7 @@ import {
   userEvent,
 } from "@testing-library/react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
+import { tokens } from "@/shared/theme/tokens";
 import { PagedTabs } from "../paged-tabs";
 
 /** A retained feature draft exposes scene lifetime without observing component internals. */
@@ -211,6 +212,22 @@ it("mounts the available previews up front and admits content at settlement", as
   expect(
     screen.queryByText("Dernière scène", { includeHiddenElements: true }),
   ).toBeNull();
+});
+
+it("fits tabs beside other controls and restores their insets when space returns", async () => {
+  await render(<Example />);
+  const tab = screen.getByRole("tab", { name: "Premier" });
+  for (const [width, paddingHorizontal] of [
+    [tokens.layout.width.compact, tokens.layout.selection.compactTabInset],
+    [400, tokens.layout.selection.tabInset],
+  ]) {
+    await layoutNativeTabs(width);
+    expect(tab).toHaveStyle({
+      minWidth: tokens.touch.minimum,
+      minHeight: tokens.touch.minimum,
+      paddingHorizontal,
+    });
+  }
 });
 
 it("shows the preview of an invalidated scene until it is selected again", async () => {

@@ -1,4 +1,5 @@
 import { Platform, type TextStyle } from "react-native";
+import { actionFinish } from "./finishes";
 
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
 const reference = { white: "#FFFFFF", neutral900: "#171717" };
@@ -23,6 +24,7 @@ const actionColors = {
 /** Semantic color roles retain identical keys in light and dark modes. */
 export const appearanceColors = {
   light: {
+    action: actionFinish.light,
     canvas: "#FCFCFD",
     canvasHighlight: "#7E8FB2",
     canvasHighlightStart: 0.025,
@@ -93,6 +95,7 @@ export const appearanceColors = {
     successToastSubtle: "#287E6311",
   },
   dark: {
+    action: actionFinish.dark,
     canvas: "#0D0D0E",
     canvasHighlight: "#7885A5",
     canvasHighlightStart: 0.05,
@@ -243,6 +246,9 @@ export const tokens = {
     },
     selection: {
       tabRadius: radius.control,
+      tabInset: spacing.lg,
+      compactTabInset: spacing.sm,
+      compactGap: spacing.xs,
       capsuleRadius: radius.panelInset,
       layoutRadius: radius.control,
       gap: spacing.sm,
@@ -276,7 +282,7 @@ export const tokens = {
     },
   },
   size: {
-    control: { default: 48, compact: 36 },
+    control: { default: 48, compact: 36, season: 34 },
     icon: { sm: 16, md: 20, lg: 24 },
     media: { row: 40, entity: 48, match: 32, profile: 64, mapMarker: 52 },
   },

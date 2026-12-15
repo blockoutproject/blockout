@@ -1,8 +1,9 @@
 import { appearanceColors, tokens } from "@/shared/theme/tokens";
-import { buttonPaint, controlOpacity } from "../control-styles";
+import { actionFinish } from "@/shared/theme/finishes";
+import { buttonFeedback, buttonPaint, controlOpacity } from "../control-styles";
 
 it.each(["light", "dark"] as const)(
-  "uses flat neutral and semantic fills in %s appearance",
+  "reserves satin for neutral actions and preserves semantic fills in %s appearance",
   (scheme) => {
     // Given
     const colors = appearanceColors[scheme];
@@ -11,7 +12,7 @@ it.each(["light", "dark"] as const)(
     for (const variant of ["primary", "inverse"] as const) {
       expect(buttonPaint(variant, colors)).toEqual({
         foreground: colors.onInverse,
-        surface: { backgroundColor: colors.inverse },
+        surface: { backgroundColor: colors.inverse, ...colors.action.primary },
       });
     }
     expect(buttonPaint("success", colors)).toEqual({
@@ -25,6 +26,7 @@ it.each(["light", "dark"] as const)(
     expect(buttonPaint("secondary", colors)).toEqual({
       foreground: colors.text,
       surface: {
+        ...colors.action.secondary,
         backgroundColor: colors.surface,
         borderColor: colors.border,
         borderWidth: tokens.border.thin,
@@ -32,6 +34,15 @@ it.each(["light", "dark"] as const)(
     });
   },
 );
+
+it("reserves the inset press for available buttons and keeps progress opaque", () => {
+  expect(buttonFeedback(false, true)).toEqual(actionFinish.pressed);
+  expect(buttonFeedback(true, true)).toEqual({
+    opacity: tokens.opacity.disabled,
+  });
+  expect(buttonFeedback(true, true, true)).toEqual({ opacity: 1 });
+  expect(buttonFeedback(false, false)).toEqual({ opacity: 1 });
+});
 
 it("keeps progress legible even when the owner also disables submission", () => {
   expect(controlOpacity(true, true, true)).toBe(1);
