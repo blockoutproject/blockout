@@ -25,19 +25,10 @@ public record IngestionTestClient(ApiClient api, HttpComponentsClientHttpRequest
    * @return owned native client and connection pool
    */
   public static IngestionTestClient connect(String baseUrl) {
-    return connect(baseUrl, (request, body, execution) -> execution.execute(request, body));
-  }
-
-  /**
-   * Uses the production client configuration with a controlled native interceptor.
-   *
-   * @param baseUrl controlled listener
-   * @param interceptor test authentication, exchange observation or fault injection
-   * @return owned generated client and connection pool
-   */
-  public static IngestionTestClient connect(
-      String baseUrl, ClientHttpRequestInterceptor interceptor) {
-    return connect(baseUrl, ObservationRegistry.NOOP, interceptor);
+    return connect(
+        baseUrl,
+        ObservationRegistry.NOOP,
+        (request, body, execution) -> execution.execute(request, body));
   }
 
   /**
