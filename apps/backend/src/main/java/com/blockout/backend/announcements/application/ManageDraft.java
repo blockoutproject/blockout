@@ -1,9 +1,8 @@
 package com.blockout.backend.announcements.application;
 
-import static com.blockout.backend.access.domain.Permission.MANAGE_ANNOUNCEMENTS;
-
 import com.blockout.backend.access.application.ActionAuthorization;
 import com.blockout.backend.access.application.CurrentPermissions;
+import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.announcements.application.AnnouncementImages.Batch;
 import com.blockout.backend.announcements.application.AnnouncementImages.Selection;
 import com.blockout.backend.announcements.domain.Message;
@@ -85,7 +84,7 @@ public class ManageDraft {
 
   /** Check before inspecting private targets, validating submitted content or uploading files. */
   void requireOperator(UUID actor) {
-    permissions.requireForRead(actor, MANAGE_ANNOUNCEMENTS);
+    permissions.requireForRead(actor, Permission.MANAGE_ANNOUNCEMENTS);
   }
 
   /**
@@ -98,8 +97,11 @@ public class ManageDraft {
       return transactions.execute(
           status -> {
             SharedDraftEntity draft = drafts.currentForUpdate();
-            authorization.require(actor, MANAGE_ANNOUNCEMENTS);
-            return accept.apply(draft, batch);
+            authorization.require(actor, Permission.MANAGE_ANNOUNCEMENTS);
+            T result = accept.apply(draft, batch);
+            // Detect rejected SQL writes while unpublished uploads can still be discarded.
+            status.flush();
+            return result;
           });
     }
   }

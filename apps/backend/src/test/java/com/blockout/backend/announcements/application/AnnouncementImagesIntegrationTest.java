@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.postgresql.util.PSQLException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.security.access.AccessDeniedException;
@@ -39,7 +40,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 @DisplayName("Private announcement images")
@@ -84,6 +84,27 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  @DisplayName("Retires an unpublished replacement when PostgreSQL rejects the draft write")
+  void discardsUnpublishedReplacementOnFlushFailure() throws Exception {
+    // Given
+    AnnouncementImageRequest entry = new AnnouncementImageRequest();
+    Submission first = submission(List.of(entry), image(2, 3));
+    AnnouncementDraftResponse original = drafts.save(OPERATOR, first);
+    UUID id = original.getMessage().getImages().getFirst().getId();
+    // PostgreSQL cannot store the embedded zero in a text column.
+    Message invalid = new Message(Message.WordingMode.SHARED, "Bad\0title", null, null, null, null);
+    Submission replacement =
+        new Submission(invalid, submission(List.of(entry), image(3, 4)).images(), null, null);
+
+    // When / Then
+    assertThatThrownBy(() -> drafts.save(OPERATOR, replacement))
+        .hasRootCauseInstanceOf(PSQLException.class);
+    assertThat(drafts.read(OPERATOR).getDraft()).isEqualTo(original);
+    assertThat(reads.image(OPERATOR, id)).contains(first.images().getFirst().upload());
+    storage.assertDiscarded(uploads(2).getLast());
+  }
+
+  @Test
   @DisplayName("Discards the entire batch after the second upload loses its acknowledgement")
   void cleansUpBothUploadsAndKeepsTheOriginal() throws Exception {
     // Given
@@ -106,23 +127,25 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
     assertThatThrownBy(() -> drafts.save(OPERATOR, next))
         .isInstanceOf(DataAccessResourceFailureException.class);
 
-    List<String> keys = uploadedKeys(3);
-    assertThat(keys).allMatch(key -> key.startsWith("images/announcements/"));
-    assertDeleted(keys.get(1));
-    assertDeleted(keys.get(2));
+    List<PutObjectRequest> uploads = uploads(3);
+    assertThat(uploads).allMatch(upload -> upload.key().startsWith("images/announcements/"));
+    storage.assertDiscarded(uploads.get(1));
+    storage.assertDiscarded(uploads.getLast());
     assertThat(drafts.read(OPERATOR).getDraft()).isEqualTo(original);
     assertThat(reads.image(OPERATOR, id)).contains(first.images().getFirst().upload());
   }
 
-  @Test
-  @DisplayName("Allows a competing save during upload and rejects a now retired draft image")
-  void letsAnotherOperatorSaveDuringUpload() throws Exception {
+  @ParameterizedTest(name = "Retain the displaced image = {0}")
+  @ValueSource(booleans = {true, false})
+  @DisplayName("Keeps only the last successful draft when another editor saves during upload")
+  void letsAnotherOperatorSaveDuringUpload(boolean retainOriginal) throws Exception {
     // Given
     AnnouncementImageRequest entry = new AnnouncementImageRequest();
     AnnouncementDraftResponse original =
         drafts.save(OPERATOR, submission(List.of(entry), image(2, 3)));
     AnnouncementImageRequest retained = retained(original.getMessage().getImages().getFirst());
-    Submission pending = submission(List.of(retained, entry), image(3, 4));
+    Submission pending =
+        submission(retainOriginal ? List.of(retained, entry) : List.of(entry), image(3, 4));
     Submission competing = submission(List.of(entry), image(4, 5));
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
       doAnswer(
@@ -137,16 +160,21 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
           .putObject(any(PutObjectRequest.class), any(RequestBody.class));
 
       // When / Then
-      assertThatThrownBy(() -> drafts.save(OPERATOR, pending))
-          .isInstanceOf(InvalidAnnouncement.class);
+      if (retainOriginal) {
+        assertThatThrownBy(() -> drafts.save(OPERATOR, pending))
+            .isInstanceOf(InvalidAnnouncement.class);
+      } else {
+        drafts.save(OPERATOR, pending);
+      }
     }
 
-    List<String> keys = uploadedKeys(3);
-    assertDeleted(keys.getFirst());
-    assertDeleted(keys.get(1));
+    List<PutObjectRequest> uploads = uploads(3);
+    storage.assertDiscarded(uploads.getFirst());
+    storage.assertDiscarded(retainOriginal ? uploads.get(1) : uploads.getLast());
+    String winner = (retainOriginal ? uploads.getLast() : uploads.get(1)).key();
     assertThat(sql.queryForList("SELECT object_key FROM announcement_image", String.class))
-        .containsExactly(keys.getLast());
-    assertThat(objects.read(keys.getLast())).isEqualTo(image(4, 5));
+        .containsExactly(winner);
+    assertThat(objects.read(winner)).isEqualTo(retainOriginal ? image(4, 5) : image(3, 4));
   }
 
   @Test
@@ -185,7 +213,7 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
     assertThatThrownBy(() -> drafts.save(OPERATOR, input))
         .isInstanceOf(AccessDeniedException.class);
     assertThat(drafts.read(OTHER).getDraft()).isNull();
-    assertDeleted(uploadedKeys(1).getFirst());
+    storage.assertDiscarded(uploads(1).getFirst());
   }
 
   @ParameterizedTest(name = "Previously published = {0}")
@@ -205,6 +233,26 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
     assertThatThrownBy(
             () -> changes.change(OPERATOR, target, AnnouncementStageEnum.ACTIVE, correction, null))
         .isInstanceOf(ReadPublishing.NotFound.class);
+    verify(storage, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+  }
+
+  @Test
+  @DisplayName("Refuses a scheduled correction before upload if the publication is already live")
+  void refusesAStaleStageBeforeUpload() throws Exception {
+    // Given
+    LocalDate day = LocalDate.of(2026, 6, 11);
+    Submission input = submission(List.of(new AnnouncementImageRequest()), image(2, 3));
+    EditableAnnouncementResponse target =
+        publications.publish(OPERATOR, new Submission(input.message(), List.of(), day, day), null);
+    Submission correction = new Submission(input.message(), input.images(), day, day);
+    when(clock.instant()).thenReturn(target.getStartsAt().toInstant());
+
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                changes.change(
+                    OPERATOR, target.getId(), AnnouncementStageEnum.SCHEDULED, correction, null))
+        .isInstanceOf(ManageAnnouncement.StageConflict.class);
     verify(storage, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
   }
 
@@ -239,25 +287,21 @@ class AnnouncementImagesIntegrationTest extends PublishingScenario {
         .isInstanceOf(ReadPublishing.NotFound.class);
     assertThat(reads.overview(OPERATOR).getActive().getMessage().getTitle())
         .isEqualTo("Replacement");
-    List<String> keys = uploadedKeys(2);
+    List<PutObjectRequest> uploads = uploads(2);
     assertThat(
             sql.queryForList(
                 "SELECT object_key FROM announcement_image WHERE announcement_id = ?",
                 String.class,
                 id))
-        .containsExactly(keys.getFirst());
-    assertThat(objects.read(keys.getFirst())).isEqualTo(image(2, 3));
-    assertDeleted(keys.getLast());
+        .containsExactly(uploads.getFirst().key());
+    assertThat(objects.read(uploads.getFirst().key())).isEqualTo(image(2, 3));
+    storage.assertDiscarded(uploads.getLast());
   }
 
-  private List<String> uploadedKeys(int expected) {
+  private List<PutObjectRequest> uploads(int expected) {
     ArgumentCaptor<PutObjectRequest> uploads = ArgumentCaptor.forClass(PutObjectRequest.class);
     verify(storage, times(expected)).putObject(uploads.capture(), any(RequestBody.class));
-    return uploads.getAllValues().stream().map(PutObjectRequest::key).toList();
-  }
-
-  private void assertDeleted(String key) {
-    assertThatThrownBy(() -> objects.read(key)).hasRootCauseInstanceOf(NoSuchKeyException.class);
+    return uploads.getAllValues();
   }
 
   private static Submission submission(List<AnnouncementImageRequest> entries, byte[]... files) {

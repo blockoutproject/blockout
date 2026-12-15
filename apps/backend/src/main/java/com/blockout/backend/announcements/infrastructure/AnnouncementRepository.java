@@ -18,11 +18,7 @@ public interface AnnouncementRepository extends Repository<AnnouncementEntity, U
 
   void delete(AnnouncementEntity publication);
 
-  Optional<AnnouncementEntity> findById(UUID id);
-
   @Transactional(readOnly = true)
-  boolean existsByIdAndEndsAtAfter(UUID id, Instant now);
-
   Optional<AnnouncementEntity> findByIdAndEndsAtAfter(UUID id, Instant now);
 
   @EntityGraph(attributePaths = "images")

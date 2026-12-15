@@ -31,18 +31,15 @@ public class ManageAnnouncement {
       Submission input,
       UUID expectedActiveId) {
     drafts.requireOperator(actor);
-    if (!announcements.existsByIdAndEndsAtAfter(id, publications.acceptanceTime())) {
-      throw new ReadPublishing.NotFound();
-    }
+    requireTarget(id, expectedStage, publications.acceptanceTime());
     Message message = input.confirmedMessage();
     return drafts.edit(
         actor,
         input.images(),
         (_, batch) -> {
-          AnnouncementEntity target = targetForWrite(id);
-          List<OrderedImageEntity> ordered = batch.replacePublication(target);
           Instant now = publications.acceptanceTime();
-          requireStage(target, expectedStage, now);
+          AnnouncementEntity target = requireTarget(id, expectedStage, now);
+          List<OrderedImageEntity> ordered = batch.replacePublication(target);
           PublicationPeriod period;
           if (expectedStage == AnnouncementStageEnum.ACTIVE) {
             if (input.startDate() != null || expectedActiveId != null) {
@@ -64,9 +61,8 @@ public class ManageAnnouncement {
         actor,
         List.of(),
         (_, batch) -> {
-          AnnouncementEntity target = targetForWrite(id);
           Instant now = publications.acceptanceTime();
-          requireStage(target, expectedStage, now);
+          AnnouncementEntity target = requireTarget(id, expectedStage, now);
           if (expectedStage == AnnouncementStageEnum.SCHEDULED) {
             batch.replacePublication(target);
             announcements.delete(target);
@@ -77,19 +73,14 @@ public class ManageAnnouncement {
         });
   }
 
-  private AnnouncementEntity targetForWrite(UUID id) {
-    return announcements.findById(id).orElseThrow(ReadPublishing.NotFound::new);
-  }
-
-  private static void requireStage(
-      AnnouncementEntity target, AnnouncementStageEnum expected, Instant now) {
-    if (!target.getEndsAt().isAfter(now)) {
-      throw new ReadPublishing.NotFound();
-    }
+  private AnnouncementEntity requireTarget(UUID id, AnnouncementStageEnum expected, Instant now) {
+    AnnouncementEntity target =
+        announcements.findByIdAndEndsAtAfter(id, now).orElseThrow(ReadPublishing.NotFound::new);
     boolean expectScheduled = expected == AnnouncementStageEnum.SCHEDULED;
     if (target.isScheduledAt(now) != expectScheduled) {
       throw new StageConflict();
     }
+    return target;
   }
 
   public static final class StageConflict extends RuntimeException {}
