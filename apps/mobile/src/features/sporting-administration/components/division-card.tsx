@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { DivisionResponse } from "../../../../.generated/schemas/index.zod";
 import {
-  divisionBorderColor,
   DivisionPaint,
   SportingMedia,
 } from "@/features/sporting/match-consultation";
@@ -34,7 +33,7 @@ export function DivisionCard({
     <DivisionCardFrame
       name={division.name}
       onPress={onPress}
-      borderColor={divisionBorderColor(colors, division.color)}
+      borderColor={colors.card.contextBorder(division.color)}
       artwork={
         <>
           <DivisionPaint division={division} />

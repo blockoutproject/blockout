@@ -21,6 +21,20 @@ export const calendarStyles = StyleSheet.create({
     gap: tokens.spacing.sm,
     paddingBottom: tokens.spacing.sm,
   },
+  groupPart: {
+    paddingHorizontal: tokens.border.thin,
+    overflow: "hidden",
+  },
+  groupStart: {
+    paddingTop: tokens.border.thin,
+    borderTopLeftRadius: tokens.radius.panel,
+    borderTopRightRadius: tokens.radius.panel,
+  },
+  groupEnd: {
+    paddingBottom: tokens.border.thin,
+    borderBottomLeftRadius: tokens.radius.panel,
+    borderBottomRightRadius: tokens.radius.panel,
+  },
   poolHeading: {
     flexDirection: "row",
     alignItems: "center",

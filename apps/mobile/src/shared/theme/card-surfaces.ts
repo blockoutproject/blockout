@@ -48,6 +48,9 @@ export function cardSurfaces(dark: boolean) {
   }
 
   return {
+    contextBorder(tone: string) {
+      return tone + (dark ? "6B" : "4D");
+    },
     identity(tone = fallback, borderColor?: string) {
       return panel(tone, identityTint, 137, borderColor);
     },

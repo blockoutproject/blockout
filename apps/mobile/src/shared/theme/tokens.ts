@@ -70,7 +70,6 @@ export const appearanceColors = {
     // Neutral primary and inverse actions share this contrast pair.
     inverse: reference.neutral900,
     onInverse: "#F7F7F8",
-    contextBorderAlpha: "4D",
     sportingSurfaceAlpha: "0C",
     border: "#20212424",
     fieldBorder: "#83868D",
@@ -136,7 +135,6 @@ export const appearanceColors = {
     raised: raisedDark,
     inverse: "#F7F7F8",
     onInverse: reference.neutral900,
-    contextBorderAlpha: "6B",
     sportingSurfaceAlpha: "1C",
     border: "#FFFFFF2E",
     fieldBorder: "#74777F",

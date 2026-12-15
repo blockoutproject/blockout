@@ -91,7 +91,9 @@ function PoolGroupSkeleton({
   return (
     <View
       style={[
-        styles.poolGroup,
+        calendarStyles.groupPart,
+        calendarStyles.groupStart,
+        calendarStyles.groupEnd,
         stacked ? styles.fullWidth : styles.fillColumn,
         colors.card.raised,
       ]}
@@ -185,14 +187,8 @@ const styles = StyleSheet.create({
     marginBottom: tokens.layout.list.gap,
   },
   stackedGroup: { flexDirection: "column" },
-  poolGroup: {
-    minWidth: 0,
-    padding: tokens.border.thin,
-    borderRadius: tokens.radius.panel,
-    overflow: "hidden",
-  },
-  fillColumn: { flex: 1 },
-  fullWidth: { width: "100%" },
+  fillColumn: { flex: 1, minWidth: 0 },
+  fullWidth: { width: "100%", minWidth: 0 },
   time: { alignItems: "center" },
   teamCopy: { flex: 1, minWidth: 0 },
 });

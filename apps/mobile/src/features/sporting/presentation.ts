@@ -23,11 +23,6 @@ export function sportingCardStyle(
   ];
 }
 
-/** Apply the division outline to the catalogue artwork. */
-export function divisionBorderColor(colors: Theme["colors"], color?: string) {
-  return color ? `${color}${colors.contextBorderAlpha}` : colors.border;
-}
-
 /** Preserve authored samples. A ribbon with text may fall back to its solid primary. */
 export function divisionGradient(
   division: Pick<SportingDivisionResponse, "color" | "gradient">,

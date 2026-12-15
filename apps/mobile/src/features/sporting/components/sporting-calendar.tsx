@@ -462,9 +462,9 @@ function CalendarGroupPart({
     >
       <View
         style={[
-          styles.groupPart,
-          first ? styles.groupStart : styles.groupContinueAbove,
-          last ? styles.groupEnd : styles.groupContinueBelow,
+          calendarStyles.groupPart,
+          first ? calendarStyles.groupStart : styles.groupContinueAbove,
+          last ? calendarStyles.groupEnd : styles.groupContinueBelow,
           colors.card.pool(divisionColor, first, last),
         ]}
       >
@@ -587,20 +587,6 @@ const styles = StyleSheet.create({
     paddingTop: groupShadowGutter,
   },
   groupClipEnd: { paddingBottom: tokens.layout.list.gap },
-  groupPart: {
-    paddingHorizontal: tokens.border.thin,
-    overflow: "hidden",
-  },
-  groupStart: {
-    paddingTop: tokens.border.thin,
-    borderTopLeftRadius: tokens.radius.panel,
-    borderTopRightRadius: tokens.radius.panel,
-  },
-  groupEnd: {
-    paddingBottom: tokens.border.thin,
-    borderBottomLeftRadius: tokens.radius.panel,
-    borderBottomRightRadius: tokens.radius.panel,
-  },
   groupContinueAbove: {
     marginTop: -groupShadowOverlap,
     paddingTop: groupShadowOverlap,
