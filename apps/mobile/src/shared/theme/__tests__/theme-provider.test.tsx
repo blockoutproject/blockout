@@ -103,7 +103,7 @@ it("updates navigation surfaces and preserves a mounted draft when native appear
   // Then
   expect(screen.getByText("dark")).toBeOnTheScreen();
   expect(screen.getByLabelText("Surfaces natives")).toHaveTextContent(
-    "#0D0D0E #19191A",
+    "#0D0D0E #181819",
   );
   expect(screen.getByDisplayValue("Valeur conservée")).toBeOnTheScreen();
 });

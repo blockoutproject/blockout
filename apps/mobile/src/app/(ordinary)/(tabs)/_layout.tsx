@@ -430,7 +430,7 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.optical,
     paddingVertical: tokens.spacing.sm,
     paddingHorizontal: tokens.spacing.xs,
-    borderRadius: tokens.radius.lg,
+    borderRadius: tokens.layout.selection.capsuleRadius,
   },
   oneRow: { flexGrow: 1, flexBasis: 0 },
   twoColumns: { flexGrow: 1, flexBasis: "45%" },

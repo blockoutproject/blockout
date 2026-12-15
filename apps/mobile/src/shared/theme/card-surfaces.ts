@@ -1,0 +1,45 @@
+import { neutralSurface } from "./finishes";
+import { mixHex } from "./solid-foreground";
+
+/** Keep the artwork halo independent from the tint on the card behind it. */
+export function cardSurfaces(dark: boolean) {
+  const neutral = dark ? neutralSurface.dark : neutralSurface.light;
+  const fallback = dark ? "#91A8D4" : "#7891B3";
+  const reflection = dark
+    ? "#FFFFFF00 15%, #FFFFFF16 45%, #FFFFFF09 59%, #FFFFFF00 80%"
+    : "#FFFFFF00 15%, #FFFFFF7F 45%, #FFFFFF3D 59%, #FFFFFF00 80%";
+  const base = dark
+    ? "#32353F, #202128 52%, #252833"
+    : "#FFFFFF, #F4F7FC 38%, #FDFEFF 72%, #F1F5FB";
+  const identityTint = dark
+    ? { top: "21", body: "10" }
+    : { top: "1E", body: "10" };
+
+  function identity(tone = fallback, borderColor?: string) {
+    const edge =
+      borderColor ??
+      (dark
+        ? mixHex(tone, "#FFFFFF", 0.36) + "52"
+        : mixHex(tone, "#000000", 0.19) + "45");
+    const cast = dark
+      ? "0px 4px 10px " + mixHex(tone, "#000000", 0.9) + "63"
+      : "0px 3px 9px " + mixHex(tone, "#151C30", 0.76) + "24";
+    return {
+      backgroundColor: dark ? "#202128" : neutralSurface.light,
+      backgroundImage: [
+        `linear-gradient(137deg, ${reflection})`,
+        `linear-gradient(180deg, ${tone}${identityTint.top}, ${tone}${identityTint.body} 59%)`,
+        `linear-gradient(137deg, ${base})`,
+      ].join(", "),
+      boxShadow: `inset 0px 0px 0px 0.63px ${edge}, ${cast}`,
+    };
+  }
+
+  return {
+    identity,
+    raised: {
+      backgroundColor: neutral,
+      boxShadow: dark ? "0px 4px 10px #03030655" : "0px 3px 9px #1725441A",
+    },
+  };
+}

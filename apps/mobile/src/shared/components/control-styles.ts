@@ -1,6 +1,9 @@
 import type { ViewStyle } from "react-native";
-import { convertToRGBA } from "react-native-reanimated";
-import { solidForeground } from "@/shared/theme/solid-foreground";
+import {
+  actionColorStops,
+  readableGradient,
+  solidForeground,
+} from "@/shared/theme/solid-foreground";
 import { tokens } from "@/shared/theme/tokens";
 import type { Theme } from "@/shared/theme/theme-provider";
 
@@ -55,24 +58,6 @@ export function buttonPaint(
   }
 }
 
-/** A small shade change keeps readable ink on a contextual inverse action. */
-function actionColorStops(
-  color: string,
-  lighter = false,
-): readonly [string, string] {
-  const tint = lighter ? 255 : 0;
-  const end = `#${[1, 3, 5]
-    .map((start) =>
-      Math.round(
-        Number.parseInt(color.slice(start, start + 2), 16) * 0.92 + tint * 0.08,
-      )
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
-  return [color, end];
-}
-
 /** Bounds interpolated opaque colors so the primary ink remains readable across the gradient. */
 function divisionPaint(
   color: string,
@@ -84,35 +69,20 @@ function divisionPaint(
     variant === "inverse"
       ? actionColorStops(color, foreground === "#000000")
       : (gradient ?? actionColorStops(color));
+  const uniform = stops.every(
+    (stop) => stop.toLowerCase() === color.toLowerCase(),
+  );
   const surface = { backgroundColor: color };
-  if (stops.every((stop) => stop.toLowerCase() === color.toLowerCase())) {
+  if (uniform || !readableGradient(foreground, stops)) {
     return { foreground, surface };
   }
-  // Opaque sRGB interpolation is never brighter than both endpoints, but can be darker.
-  const readable =
-    foreground === "#FFFFFF"
-      ? stops.every((stop) => solidForeground(stop) === foreground)
-      : supportsBlackText(stops);
   return {
     foreground,
-    surface: readable
-      ? {
-          ...surface,
-          backgroundImage: `linear-gradient(120deg, ${stops.join(", ")})`,
-        }
-      : surface,
+    surface: {
+      ...surface,
+      backgroundImage: `linear-gradient(120deg, ${stops.join(", ")})`,
+    },
   };
-}
-
-/** Bound the darkest interpolated shade of each segment by its channel minima. */
-function supportsBlackText(stops: readonly string[]) {
-  const channels = stops.map((stop) => convertToRGBA(stop));
-  return channels.slice(1).every((next, index) => {
-    const bound = channels[index]
-      .slice(0, 3)
-      .map((channel, i) => Math.round(Math.min(channel, next[i]) * 255));
-    return solidForeground(`rgb(${bound.join(", ")})`) === "#000000";
-  });
 }
 
 /** Keep progress at full contrast while activation is locked. */

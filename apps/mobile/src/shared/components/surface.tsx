@@ -18,8 +18,9 @@ export function Surface({
       {...props}
       style={[
         styles.surface,
-        { backgroundColor: colors.surface, borderColor: colors.border },
-        raised && { boxShadow: colors.cardShadow },
+        raised
+          ? [colors.card.raised, { borderColor: "transparent" }]
+          : { backgroundColor: colors.surface, borderColor: colors.border },
         style,
       ]}
     >
@@ -66,7 +67,7 @@ const styles = StyleSheet.create({
     borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.panel,
     padding: tokens.layout.surface.inset,
-    gap: tokens.spacing.md,
+    gap: tokens.layout.surface.gap,
     overflow: "hidden",
   },
 });
