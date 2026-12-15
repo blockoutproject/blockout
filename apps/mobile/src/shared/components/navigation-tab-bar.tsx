@@ -11,6 +11,7 @@ import Animated, {
   useAnimatedStyle,
   type SharedValue,
 } from "react-native-reanimated";
+import { SelectionIndicator } from "./selection-indicator";
 import { selectionPress } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -76,17 +77,13 @@ export function NavigationTabBar({
       ref={rail}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.rail, compact && styles.compactRail]}
+      contentContainerStyle={styles.rail}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
-      <Animated.View
-        accessible={false}
-        pointerEvents="none"
-        style={[
-          styles.indicator,
-          { backgroundColor: selection.fill },
-          indicator,
-        ]}
+      <SelectionIndicator
+        radius={tokens.layout.selection.tabRadius}
+        style={indicator}
+        fill={selection.fill}
       />
       {tabs.map(({ id, label }, index) => (
         <Pressable
@@ -175,10 +172,6 @@ const styles = StyleSheet.create({
     gap: tokens.layout.selection.gap,
     paddingHorizontal: tokens.spacing.screen,
   },
-  compactRail: {
-    gap: tokens.layout.selection.compactGap,
-    paddingEnd: tokens.layout.selection.compactGap,
-  },
   compactTab: { paddingHorizontal: tokens.layout.selection.compactTabInset },
   tab: {
     minWidth: tokens.touch.minimum,
@@ -188,9 +181,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.layout.selection.tabInset,
     paddingVertical: tokens.spacing.xs,
     justifyContent: "center",
-  },
-  indicator: {
-    position: "absolute",
-    borderRadius: tokens.layout.selection.tabRadius,
   },
 });
