@@ -237,7 +237,6 @@ export function AnnouncementCard({
                   style={[styles.story, swipe.style]}
                 >
                   <Surface
-                    raised
                     accessibilityViewIsModal
                     onAccessibilityEscape={onClose}
                     style={[styles.card, styles[scheme]]}
@@ -504,6 +503,9 @@ function pearlSurface(dark: boolean) {
   const shine = dark ? "#EEE5FF20" : "#FFFFFF";
   return {
     backgroundColor: dark ? "#1D1E26" : "#FAF9F7",
+    boxShadow: dark
+      ? "inset 0px 1.5px 1.5px #FFFFFF42, inset 0px -2px 3px #0304146B, inset 1px 0px 2px #E6F3FF19, 0px 3px 6px #00000033, 0px 12px 30px #00000040"
+      : "inset 0px 1.5px 1.5px #FFFFFFEE, inset 0px -2px 3px #332B521F, inset 1px 0px 2px #FFFFFF70, 0px 3px 6px #151E341C, 0px 12px 30px #151E342E",
     backgroundImage: [
       `radial-gradient(ellipse 42% 16% at 20% 0%, ${shine}, #FFFFFF00)`,
       `radial-gradient(ellipse 54% 17% at 100% -1%, ${blue}, ${blue}00)`,
