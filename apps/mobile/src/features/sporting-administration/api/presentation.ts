@@ -20,6 +20,8 @@ import type {
   SportingPresentationResponse,
 } from "../../../../.generated/schemas/index.zod";
 import type { PresentationValues } from "../schemas/presentation-schema";
+import { captureCurrentRead } from "@/shared/query/capture-current-read";
+import { afterAdministrationWrite } from "@/features/access/admission";
 import { useSportingAuthority } from "./classification";
 import {
   invalidateDivisionCatalogue,
@@ -32,10 +34,7 @@ import {
   toPoolPresentationBody,
   toTeamPresentationBody,
 } from "./presentation-request";
-import {
-  canUpdateEditorRead,
-  createSportingAdministrationQueries,
-} from "./sporting-administration-queries";
+import { createSportingAdministrationQueries } from "./sporting-administration-queries";
 
 type PresentationDataByKind = {
   club: SportingPresentationResponse;
@@ -166,15 +165,16 @@ export function usePresentation<Kind extends PresentationKind>(
           };
       }
     },
-    onSuccess: (accepted) => {
-      if (canUpdateEditorRead(client, queryKey)) {
+    onMutate: () => captureCurrentRead(client, queryKey),
+    onSuccess: (accepted, _variables, isCurrent) => {
+      if (isCurrent()) {
         client.setQueryData(queryKey, accepted.data);
       }
       if (target.kind === "division") {
         invalidateMappingReads(client);
       }
     },
-    onSettled: invalidateReads,
+    onSettled: afterAdministrationWrite(invalidateReads),
   });
   return { query, save };
 }

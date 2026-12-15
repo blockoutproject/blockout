@@ -10,12 +10,11 @@ import type {
   SetClubContactsBody,
 } from "../../../../.generated/schemas/index.zod";
 import { ApiError } from "@/shared/api/api-fetch";
+import { captureCurrentRead } from "@/shared/query/capture-current-read";
+import { afterAdministrationWrite } from "@/features/access/admission";
 import { useSportingAuthority } from "./classification";
 import { invalidateSportingReads } from "./invalidate-sporting-reads";
-import {
-  canUpdateEditorRead,
-  createSportingReader,
-} from "./sporting-administration-queries";
+import { createSportingReader } from "./sporting-administration-queries";
 
 export type ClubContacts = ClubContactsResponse;
 
@@ -46,19 +45,20 @@ export function useClubContacts(clubId: string, enabled: boolean) {
       }
       return setClubContacts(clubId, patch, options);
     },
-    onSuccess: (accepted) => {
+    onMutate: () => captureCurrentRead(client, queryKey),
+    onSuccess: (accepted, _variables, isCurrent) => {
       // Acknowledgement settles the write even if the contact read was withdrawn.
       if (
         authority.hasCurrentGrant("manageSportingPresentation") &&
-        canUpdateEditorRead(client, queryKey)
+        isCurrent()
       ) {
         client.setQueryData(queryKey, accepted);
       }
     },
-    onSettled: () => {
+    onSettled: afterAdministrationWrite(() => {
       void client.invalidateQueries({ queryKey, exact: true });
       invalidateSportingReads(client);
-    },
+    }),
   });
   return { query, save };
 }

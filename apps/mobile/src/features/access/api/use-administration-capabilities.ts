@@ -56,3 +56,22 @@ export function useAdministrationCapabilities() {
     hasCurrentGrant,
   };
 }
+
+/**
+ * These writes return a representation and send no AbortSignal. Only a response or
+ * a transport failure can require reconciliation. A lost response still counts,
+ * while credential failure or a withdrawn command leaves the reads alone.
+ */
+export function afterAdministrationWrite(invalidate: () => void) {
+  return (accepted: unknown, error: Error | null) => {
+    if (
+      accepted !== undefined ||
+      (error instanceof ApiError &&
+        (error.kind === "http" ||
+          error.kind === "network" ||
+          error.kind === "schema"))
+    ) {
+      invalidate();
+    }
+  };
+}

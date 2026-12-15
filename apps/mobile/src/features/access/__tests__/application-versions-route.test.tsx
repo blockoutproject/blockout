@@ -9,6 +9,7 @@ import {
   userEvent,
   fireEvent,
 } from "@testing-library/react-native";
+import { CredentialsManagerErrorCodes } from "react-native-auth0";
 import { Link, Stack, router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { Alert, Text, Pressable } from "react-native";
@@ -82,6 +83,7 @@ const mockFetch = jest.fn<
   [RequestInfo | URL, RequestInit?]
 >();
 const environment = { ...process.env };
+const operatorId = "00000000-0000-4000-8000-000000000185";
 
 // These route scenarios start after common discovery has been explicitly completed.
 jest.mock("@react-native-async-storage/async-storage", () =>
@@ -200,7 +202,7 @@ function accessResponses(
     }
     if (String(url).endsWith("/accounts/me")) {
       return Response.json({
-        accountId: "00000000-0000-4000-8000-000000000185",
+        accountId: operatorId,
         username: "Operator_185",
         email: "operator@example.invalid",
         hasPhoto: false,
@@ -472,14 +474,15 @@ it("drops a protected-route draft and ignores its obsolete discard confirmation"
   ).toBe(false);
 });
 
-async function replaceSettingsOperator(
+async function refreshSettingsOperator(
   user: ReturnType<typeof userEvent.setup>,
   permissions: Record<string, boolean>,
+  accountId = "00000000-0000-4000-8000-000000000186",
 ) {
   mockFetch.mockResolvedValueOnce(
     Response.json(
       accountResponse({
-        accountId: "00000000-0000-4000-8000-000000000186",
+        accountId,
         permissions,
       }),
     ),
@@ -489,35 +492,65 @@ async function replaceSettingsOperator(
   );
 }
 
-it("does not dispatch a settings change when the business account changes during credential retrieval", async () => {
-  // Given
-  const permissions = { manageMaintenance: true };
-  mockFetch.mockImplementation(accessResponses(permissions));
-  await openRoute("/access");
-  await screen.findByRole("link", { name: "Accès administrateur" });
-  await act(() => router.push("/administration/maintenance"));
-  const user = userEvent.setup();
-  await user.type(
-    await screen.findByLabelText("Message de maintenance"),
-    "First draft",
-  );
-  const credentials =
-    Promise.withResolvers<ReturnType<typeof credentialsFor>>();
-  mockAuth0.getCredentials.mockReturnValueOnce(credentials.promise);
-  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-  await screen.findByRole("button", { name: "Enregistrer", busy: true });
+it.each(["account replacement", "grant loss", "offline"])(
+  "leaves settings and admission alone when credential retrieval ends without dispatch (%s)",
+  async (change) => {
+    // Given
+    const permissions = { manageMaintenance: true };
+    mockFetch.mockImplementation(accessResponses(permissions));
+    await openRoute("/access");
+    await screen.findByRole("link", { name: "Accès administrateur" });
+    await act(() => router.push("/administration/maintenance"));
+    const user = userEvent.setup();
+    await user.type(
+      await screen.findByLabelText("Message de maintenance"),
+      "First draft",
+    );
+    const credentials =
+      Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+    mockAuth0.getCredentials.mockReturnValueOnce(credentials.promise);
+    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    await screen.findByRole("button", { name: "Enregistrer", busy: true });
 
-  // When
-  await replaceSettingsOperator(user, permissions);
-  await screen.findByDisplayValue("Maintenance demo");
-  await act(() => credentials.resolve(credentialsFor("auth0|operator180")));
+    // When
+    if (change === "account replacement") {
+      await refreshSettingsOperator(user, permissions);
+      await screen.findByDisplayValue("Maintenance demo");
+    } else if (change === "grant loss") {
+      await refreshSettingsOperator(
+        user,
+        { manageApplicationVersions: true },
+        operatorId,
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByLabelText("Message de maintenance"),
+        ).not.toBeOnTheScreen(),
+      );
+    }
+    const calls = mockFetch.mock.calls.length;
+    if (change === "offline") {
+      await act(() =>
+        credentials.reject({
+          code: CredentialsManagerErrorCodes.NO_NETWORK,
+          message: "Offline",
+        }),
+      );
+      await screen.findByRole("alert");
+      expect(
+        screen.getByLabelText("Message de maintenance"),
+      ).toHaveDisplayValue(/First draft/);
+    } else {
+      await act(() => credentials.resolve(credentialsFor("auth0|operator180")));
+    }
 
-  // Then
-  expect(
-    mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
-  ).toBe(false);
-  expect(screen).toHavePathname("/administration/maintenance");
-});
+    // Then
+    expect(
+      mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
+    ).toBe(false);
+    expect(mockFetch).toHaveBeenCalledTimes(calls);
+  },
+);
 
 it.each([
   {
@@ -554,7 +587,7 @@ it.each([
     );
 
     // When
-    await replaceSettingsOperator(user, permissions);
+    await refreshSettingsOperator(user, permissions);
     await waitFor(() =>
       expect(screen.getByLabelText(field)).toHaveDisplayValue(initial),
     );
@@ -575,7 +608,7 @@ it.each([
   },
 );
 
-it.each(["acknowledgement", "lost response"] as const)(
+it.each(["acknowledgement", "lost response", "invalid response"] as const)(
   "keeps a fresh protected-route draft usable after an abandoned save's late %s",
   async (result) => {
     // Given
@@ -619,6 +652,7 @@ it.each(["acknowledgement", "lost response"] as const)(
     const message = await screen.findByLabelText("Message commun");
     expect(message).toHaveDisplayValue("");
     await user.type(message, "Fresh draft");
+    const calls = mockFetch.mock.calls.length;
     await act(async () => {
       if (result === "acknowledgement") {
         save.resolve(
@@ -626,12 +660,26 @@ it.each(["acknowledgement", "lost response"] as const)(
             "https://api.example.invalid/administration/application-versions",
           ),
         );
+      } else if (result === "invalid response") {
+        save.resolve(Response.json({}));
       } else {
         save.reject(new TypeError("Lost response"));
       }
     });
 
     // Then
+    expect(
+      mockFetch.mock.calls
+        .slice(calls)
+        .map(
+          ([url, request]) =>
+            `${request?.method} ${new URL(String(url)).pathname}`,
+        )
+        .sort(),
+    ).toEqual([
+      "GET /administration/application-versions",
+      "GET /application-access",
+    ]);
     expect(screen.getByLabelText("Message commun")).toHaveDisplayValue(
       "Fresh draft",
     );

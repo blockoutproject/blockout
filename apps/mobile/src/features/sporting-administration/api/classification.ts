@@ -13,7 +13,11 @@ import type {
   SetClassificationRequest,
   SetDivisionActivityRequest,
 } from "../../../../.generated/schemas/index.zod";
-import { useAdministrationCapabilities } from "@/features/access/admission";
+import { captureCurrentRead } from "@/shared/query/capture-current-read";
+import {
+  afterAdministrationWrite,
+  useAdministrationCapabilities,
+} from "@/features/access/admission";
 import { canReadDivisions } from "@/features/access/division-catalog-access";
 import { useOperationalVersionAdmission } from "@/features/access/operational-version-admission";
 import {
@@ -22,10 +26,7 @@ import {
   invalidateMappingReads,
   invalidateSportingReads,
 } from "./invalidate-sporting-reads";
-import {
-  canUpdateEditorRead,
-  createSportingAdministrationQueries,
-} from "./sporting-administration-queries";
+import { createSportingAdministrationQueries } from "./sporting-administration-queries";
 
 /** Original correction scope; neither presentation nor identity is writable here. */
 export interface ClassificationTarget {
@@ -101,12 +102,13 @@ export function useClassification(
         ? setPackClassification(target.id, body, options)
         : setPoolClassification(target.id, body, options);
     },
-    onSuccess: (accepted) => {
-      if (canUpdateEditorRead(client, queryKey)) {
+    onMutate: () => captureCurrentRead(client, queryKey),
+    onSuccess: (accepted, _variables, isCurrent) => {
+      if (isCurrent()) {
         client.setQueryData(queryKey, accepted);
       }
     },
-    onSettled: invalidateReads,
+    onSettled: afterAdministrationWrite(invalidateReads),
   });
   return { query, save };
 }
@@ -116,7 +118,7 @@ export function useDivisions(enabled = true) {
   const authority = useSportingAuthority("divisions");
   const options = createSportingAdministrationQueries(authority).divisions();
   const query = useQuery({ ...options, enabled: options.enabled && enabled });
-  return { authority, query, queryKey: options.queryKey };
+  return { authority, query };
 }
 
 /** Activity is a separate desired-state mutation with normal invalidation. */
@@ -145,12 +147,7 @@ export function useDivisionActivity(id: string) {
       }
       return setDivisionActivity(id, body, options);
     },
-    onSettled: (accepted, error) => {
-      // A withdrawn confirmation has no server result to reconcile.
-      if (accepted || error) {
-        invalidateReads();
-      }
-    },
+    onSettled: afterAdministrationWrite(invalidateReads),
   });
-  return { authority, save, queryKey };
+  return { authority, save };
 }

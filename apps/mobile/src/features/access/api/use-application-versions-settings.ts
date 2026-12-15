@@ -6,7 +6,10 @@ import {
 } from "../../../../.generated/mobile";
 import type { ChangeApplicationVersionsRequest } from "../../../../.generated/schemas/index.zod";
 import { createApplicationVersionsQueryOptions } from "./access-settings-queries";
-import { useAdministrationCapabilities } from "./use-administration-capabilities";
+import {
+  afterAdministrationWrite,
+  useAdministrationCapabilities,
+} from "./use-administration-capabilities";
 
 /** Reads one settings group and lets normal Query invalidation refresh its server projections. */
 export function useApplicationVersionsSettings() {
@@ -22,7 +25,7 @@ export function useApplicationVersionsSettings() {
   const queryKey = options.queryKey;
   const query = useQuery(options);
 
-  /** Refreshes the private editor and complete admission result after any explicit attempt. */
+  /** Refreshes the private editor and complete admission result after an attempted write. */
   function invalidate() {
     void client.invalidateQueries({ queryKey, exact: true });
     void invalidateAccess();
@@ -39,7 +42,7 @@ export function useApplicationVersionsSettings() {
         body,
         await command("manageApplicationVersions"),
       ),
-    onSettled: invalidate,
+    onSettled: afterAdministrationWrite(invalidate),
   });
-  return { account, canManage, query, queryKey, content };
+  return { account, canManage, query, content };
 }

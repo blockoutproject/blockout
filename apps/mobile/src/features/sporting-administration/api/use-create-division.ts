@@ -5,6 +5,7 @@ import {
   getGetDivisionQueryKey,
 } from "../../../../.generated/mobile";
 import type { PresentationValues } from "../schemas/presentation-schema";
+import { afterAdministrationWrite } from "@/features/access/admission";
 import { useSportingAuthority } from "./classification";
 import { invalidateDivisionCatalogue } from "./invalidate-sporting-reads";
 import { toDivisionBody } from "./presentation-request";
@@ -37,7 +38,9 @@ export function useCreateDivision() {
       }
     },
     // An independently mounted catalogue can refresh even after this visit has closed.
-    onSettled: () => invalidateDivisionCatalogue(client),
+    onSettled: afterAdministrationWrite(() =>
+      invalidateDivisionCatalogue(client),
+    ),
   });
 
   return { authority, save, hasCurrentGrant };

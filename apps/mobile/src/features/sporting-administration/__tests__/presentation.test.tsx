@@ -396,6 +396,7 @@ it("drops a presentation save if the original account disappears during credenti
     client.refetchQueries({ queryKey: getGetMyAccountQueryKey(), exact: true }),
   );
   await screen.findByDisplayValue("Current name");
+  const calls = mockFetch.mock.calls.length;
   await act(() => credentials.resolve(credentialsFor("auth0|operator")));
   await waitFor(() => expect(client.isMutating()).toBe(0));
 
@@ -403,6 +404,7 @@ it("drops a presentation save if the original account disappears during credenti
   expect(
     mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
   ).toBe(false);
+  expect(mockFetch).toHaveBeenCalledTimes(calls);
 });
 
 it("starts a fresh draft and releases its logo when the business account changes under the same principal", async () => {
