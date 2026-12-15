@@ -494,7 +494,7 @@ class CurrentPresentationIntegrationTest {
     events.clear();
 
     // When
-    ingestion.acceptSource(proTeam, context(professional, 2), sourceLogo);
+    ingestion.acceptSource(ingestion.requireSource(proTeam, context(professional, 2)), sourceLogo);
 
     // Then
     assertLogo(proTeam, manualLogo);
@@ -531,7 +531,10 @@ class CurrentPresentationIntegrationTest {
         .doesNotContain("Manual professional");
     assertThat(read("/teams/" + proTeam).at("/team/team/name").asString())
         .isEqualTo("Corrected professional");
-    assertThat(ingestion.acceptSource(proTeam, context(professional, 1), clubLogo).outcome())
+    assertThat(
+            ingestion
+                .acceptSource(ingestion.requireSource(proTeam, context(professional, 1)), clubLogo)
+                .outcome())
         .isEqualTo(ObservationOutcomeEnum.STALE);
     assertLogo(proTeam, sourceLogo);
     projection.rebuild();

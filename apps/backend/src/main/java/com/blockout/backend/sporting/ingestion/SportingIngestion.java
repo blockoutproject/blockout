@@ -141,57 +141,51 @@ public class SportingIngestion {
         clubOrder(clubId, observation.context(), CollectionTargetKindEnum.GEOCODING));
   }
 
-  /** Checks team membership and source before the controller decodes the upload. */
-  public void requireSource(UUID teamId, Context context) {
-    logo(teamId, context);
+  /** The original observation and its server-selected parent, reauthorized at every write. */
+  public record SourceTarget(UUID teamId, Context context, UUID poolId) {}
+
+  /** Selects the team's admitted calendar once, before the controller decodes the upload. */
+  public SourceTarget requireSource(UUID teamId, Context context) {
+    AdmittedScope<Target> admission =
+        cycles.requireTeamLogo(context.cycleId(), sporting.teamPools(teamId));
     images.requireSource(teamId);
+    return new SourceTarget(teamId, context, admission.scope().poolId());
   }
 
   /**
-   * A new source object needs a separate upload. Retain the original admitted parent across that
-   * gap and reacquire all F01 fences before considering the observation again.
+   * Rechecks the original parent after decoding and again after any upload. A team can join another
+   * admitted phase during either step without changing the observation's scope.
    */
   @Transactional(propagation = Propagation.NEVER)
-  public ObservationOutcome acceptSource(UUID teamId, Context context, Image image) {
+  public ObservationOutcome acceptSource(SourceTarget source, Image image) {
     try (Change change = objects.change()) {
       LogoUpload upload = new LogoUpload(change, image);
-      SourceAcceptance first =
-          transactions.execute(status -> acceptSource(teamId, context, upload, null));
-      if (first.outcome() != null) {
-        return first.outcome();
+      ObservationOutcome accepted = transactions.execute(status -> acceptLogo(source, upload));
+      if (accepted != null) {
+        return accepted;
       }
       upload.upload(Category.TEAMS);
-      return transactions.execute(
-          status -> acceptSource(teamId, context, upload, first.poolId()).outcome());
+      return transactions.execute(status -> acceptLogo(source, upload));
     }
   }
 
-  private SourceAcceptance acceptSource(
-      UUID teamId, Context context, LogoUpload upload, UUID originalPool) {
-    AdmittedScope<Target> admission = logo(teamId, context);
-    Target target = admission.scope();
-    if (originalPool != null && !originalPool.equals(target.poolId())) {
+  private ObservationOutcome acceptLogo(SourceTarget source, LogoUpload upload) {
+    Context context = source.context();
+    AdmittedScope<Target> admission = calendar(source.poolId(), context);
+    if (!sporting.teamPools(source.teamId()).contains(source.poolId())) {
       throw CollectionConflictException.invalidContext();
     }
-    ObservationOutcome outcome =
-        images.acceptSource(
-            teamId,
-            context,
-            upload,
-            context.order(admission.cycle().cycleOrder()),
-            target.poolId(),
-            classification(target));
-    return new SourceAcceptance(target.poolId(), outcome);
+    return images.acceptSource(
+        source.teamId(),
+        context,
+        upload,
+        context.order(admission.cycle().cycleOrder()),
+        source.poolId(),
+        classification(admission.scope()));
   }
-
-  private record SourceAcceptance(UUID poolId, ObservationOutcome outcome) {}
 
   private AdmittedScope<Target> calendar(UUID poolId, Context context) {
     return cycles.requireTarget(context.cycleId(), poolId, CollectionTargetKindEnum.CALENDAR);
-  }
-
-  private AdmittedScope<Target> logo(UUID teamId, Context context) {
-    return cycles.requireTeamLogo(context.cycleId(), sporting.teamPools(teamId));
   }
 
   private ObservationOrder clubOrder(UUID clubId, Context context, CollectionTargetKindEnum kind) {

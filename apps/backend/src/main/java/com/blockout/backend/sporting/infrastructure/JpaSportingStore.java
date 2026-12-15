@@ -1131,6 +1131,7 @@ public class JpaSportingStore implements SportingStore {
         !Objects.equals(before.names().manualName(), manualName)
             || !Objects.equals(before.names().manualShortName(), manualShortName);
     SportingLogo next = mapper.toEntity(logo);
+    // Flush changed references before commit so a rejected write releases the unused upload.
     switch (kind) {
       case CLUB -> {
         ClubEntity club = clubs.findById(id).orElseThrow();
@@ -1140,6 +1141,7 @@ public class JpaSportingStore implements SportingStore {
           if (logoChanged) {
             club.setLogo(next);
             club.setLogoBucket(null);
+            clubs.flush();
           }
           changes.submit(kind, id);
         }
@@ -1152,6 +1154,7 @@ public class JpaSportingStore implements SportingStore {
           team.setManualShortName(manualShortName);
           if (logoChanged) {
             team.setLogo(next);
+            teams.flush();
           }
           changes.submit(kind, id);
         }
@@ -1308,14 +1311,15 @@ public class JpaSportingStore implements SportingStore {
     TeamEntity team = teams.findById(id).orElseThrow();
     SportingLogo next = mapper.toEntity(logo);
     boolean changed = !next.equals(team.getSourceLogo());
-    if (changed) {
-      team.setSourceLogo(next);
-      changes.submit(Kind.TEAM, id);
-    }
     team.setLogoCycleOrder(order.cycleOrder());
     team.setLogoReadOrdinal(order.readOrdinal());
     team.setLogoObservedAt(context.observedAt());
     team.setLogoPublishedAt(context.providerPublishedAt());
+    if (changed) {
+      team.setSourceLogo(next);
+      teams.flush();
+      changes.submit(Kind.TEAM, id);
+    }
     return changed;
   }
 

@@ -467,7 +467,7 @@ class InitialReconstructionIntegrationTest {
         sql.queryForObject(
             "SELECT home_team_id FROM sporting_match WHERE pool_id=?", UUID.class, pool);
     Image image = new ValidateSportingImage().validate(SportingImageFixture.image("PNG", 0x112233));
-    ingestion.acceptSource(team, context(first, 2), image);
+    ingestion.acceptSource(ingestion.requireSource(team, context(first, 2)), image);
     for (CollectionPhaseEnum phase : CollectionPhaseEnum.values()) {
       results.record(
           first.id(),

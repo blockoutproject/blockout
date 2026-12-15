@@ -14,6 +14,7 @@ import com.blockout.backend.sporting.application.model.MatchObservation;
 import com.blockout.backend.sporting.application.model.SportingPresentation.Image;
 import com.blockout.backend.sporting.ingestion.AcceptCalendar;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
+import com.blockout.backend.sporting.ingestion.SportingIngestion.SourceTarget;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -91,11 +92,11 @@ public class SportingIngestionController implements SportingApi {
       OffsetDateTime providerPublishedAt) {
     MatchObservation.Context context =
         mapper.toContext(cycleId, readOrdinal, observedAt, providerPublishedAt);
-    ingestion.requireSource(teamId, context);
+    SourceTarget source = ingestion.requireSource(teamId, context);
     Image validated = imageParts.validateImage(body);
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(mapper.toDto(ingestion.acceptSource(teamId, context, validated)));
+        .body(mapper.toDto(ingestion.acceptSource(source, validated)));
   }
 
   /** {@inheritDoc} */
