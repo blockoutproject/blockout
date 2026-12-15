@@ -11,7 +11,7 @@ import { useForm, useFormState } from "react-hook-form";
 import { StyleSheet, Text, View } from "react-native";
 import type { ModeratedStreamContributionsResponse } from "../../../../.generated/schemas/index.zod";
 import { ApiError } from "@/shared/api/api-fetch";
-import { isAccessDenied } from "@/shared/api/access-denied";
+import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { Button } from "@/shared/components/button";
 import { IconButton } from "@/shared/components/icon-button";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
@@ -97,10 +97,7 @@ export function ModerationPublicationForm({
     editing.publish.isPending ||
     editing.change.isPending ||
     editing.reactivate.isPending;
-  const refused =
-    isAccessDenied(editing.query.error) ||
-    (editing.query.error instanceof ApiError &&
-      editing.query.error.status === 404);
+  const refused = isResourceReadRefused(editing.query.error);
   const disabled = !editing.canRetain || !current?.canPublish || refused;
   const withdrawalDisabled = !editing.canRetain || busy || refused;
   const withdrawing =

@@ -5,7 +5,7 @@ import {
   getMyAccount,
 } from "../../../../.generated/mobile";
 import { ApiError } from "@/shared/api/api-fetch";
-import { isAccessDenied } from "@/shared/api/access-denied";
+import { isResourceReadRefused } from "@/shared/api/access-denied";
 import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
 import type { AccountSession } from "../session/account-session-provider";
 import { requiresReauthentication } from "../session/native-session";
@@ -50,13 +50,7 @@ export function currentAccountQuery(
           throw new ApiError("cancelled");
         }
         // Refused or deleted accounts cannot leave a usable personal profile in this lifetime.
-        if (
-          isAccessDenied(error) ||
-          requiresReauthentication(error) ||
-          (error instanceof ApiError &&
-            error.kind === "http" &&
-            error.status === 404)
-        ) {
+        if (isResourceReadRefused(error) || requiresReauthentication(error)) {
           client.setQueryData<AccountResponse | null>(queryKey, null);
           if (previous?.hasPhoto) {
             await withdrawProfilePhoto(client, previous.accountId);
