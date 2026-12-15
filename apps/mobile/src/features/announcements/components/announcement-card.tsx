@@ -118,29 +118,6 @@ export function defaultActionLabel(hasLink: boolean) {
   return hasLink ? "En savoir plus" : "Compris";
 }
 
-/** Preview supplies no handler. The reader owns dismissal and external navigation. */
-export function AnnouncementAction({
-  message,
-  onPress,
-  loading,
-}: Readonly<{
-  message: AnnouncementMessageResponse;
-  onPress?: () => void;
-  loading?: boolean;
-}>) {
-  const hasLink = !!message.url?.trim();
-  return (
-    <Button
-      fullWidth
-      label={message.actionLabel?.trim() || defaultActionLabel(hasLink)}
-      trailingIcon={hasLink ? ArrowUpRight : undefined}
-      disabled={!onPress}
-      loading={loading}
-      onPress={onPress}
-    />
-  );
-}
-
 function CardControl({
   icon: Icon,
   ...action
@@ -312,15 +289,13 @@ export function AnnouncementCard({
                             {text}
                           </Text>
                         )}
-                        {reader ? (
-                          <ReaderAction
-                            message={message}
-                            onLink={reader.onLink}
-                            onClose={onClose}
-                          />
-                        ) : (
+                        <AnnouncementAction
+                          message={message}
+                          reader={reader}
+                          onClose={onClose}
+                        />
+                        {!reader && (
                           <>
-                            <AnnouncementAction message={message} />
                             <View
                               style={[
                                 styles.details,
@@ -354,26 +329,28 @@ export function AnnouncementCard({
   );
 }
 
-/** Keep handoff feedback inside the reader and count only explicit link attempts. */
-function ReaderAction({
+/** Keep handoff feedback inside the modal and leave the preview inert. */
+function AnnouncementAction({
   message,
-  onLink,
+  reader,
   onClose,
-}: Readonly<{
-  message: AnnouncementMessageResponse;
-  onLink(): void;
-  onClose(): void;
-}>) {
-  const destination = safeWebsite(message.url?.trim());
-  const { open, pending } = useNativeHandoff(destination, undefined, onLink);
-  return destination ? (
-    <AnnouncementAction
-      message={message}
-      onPress={() => void open()}
+}: Readonly<Pick<AnnouncementCardProps, "message" | "reader" | "onClose">>) {
+  const url = message.url?.trim();
+  const destination = reader && safeWebsite(url);
+  const { open, pending } = useNativeHandoff(
+    destination,
+    undefined,
+    reader?.onLink,
+  );
+  return (
+    <Button
+      fullWidth
+      label={message.actionLabel?.trim() || defaultActionLabel(!!url)}
+      trailingIcon={url ? ArrowUpRight : undefined}
+      disabled={!reader}
       loading={pending}
+      onPress={reader && (destination ? open : onClose)}
     />
-  ) : (
-    <AnnouncementAction message={message} onPress={onClose} />
   );
 }
 

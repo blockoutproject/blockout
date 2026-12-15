@@ -4,6 +4,7 @@ import static com.blockout.backend.sporting.support.SportingIngestionFixture.CON
 import static com.blockout.backend.sporting.support.SportingIngestionFixture.DIVISION;
 import static com.blockout.backend.sporting.support.SportingIngestionFixture.SOURCE;
 import static com.blockout.backend.sporting.support.SportingIngestionFixture.candidate;
+import static com.blockout.backend.sporting.support.SportingIngestionFixture.reversed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -167,8 +168,7 @@ class CalendarAcceptanceIntegrationTest {
 
   @Test
   @ExtendWith(OutputCaptureExtension.class)
-  @DisplayName(
-      "Distinguishes an exact reversal from a known replacement and preserves both matches")
+  @DisplayName("Commits a rescheduled FFVB reversal while refusing a known replacement")
   void checksBothRetainedSides(CapturedOutput output) {
     // Given
     LocalDate date = LocalDate.of(2026, 10, 4);
@@ -177,8 +177,7 @@ class CalendarAcceptanceIntegrationTest {
     List<ObservationOutcome> retained =
         calendars.accept(pool, calendar(1, List.of(first, second))).outcomes();
     MatchObservation.Facts changed = candidate("M1", "Home", date.plusDays(1)).facts();
-    CalendarObservation.Match reversed =
-        new CalendarObservation.Match("M1", first.away(), first.home(), changed, null);
+    CalendarObservation.Match reversed = reversed(first, changed);
     CalendarObservation.Match replacement =
         new CalendarObservation.Match("M2", second.away(), first.home(), changed, null);
 
@@ -187,23 +186,56 @@ class CalendarAcceptanceIntegrationTest {
         calendars.accept(pool, calendar(2, List.of(reversed, replacement)));
 
     // Then
-    assertThat(result.rejectedCount()).isEqualTo(2);
     assertThat(result.outcomes())
-        .extracting(outcome -> outcome.reasonType().toString())
-        .containsOnly("urn:blockout:problem:unprocessable-content");
+        .extracting(ObservationOutcome::outcome)
+        .containsExactly(ObservationOutcomeEnum.ACCEPTED, ObservationOutcomeEnum.REJECTED);
     assertThat(result.absenceReconciled()).isFalse();
     assertThat(refusals(output))
         .extracting(event -> event.path("reason").asText())
-        .containsExactlyInAnyOrder("reversed_participants", "different_known_participant");
-    for (ObservationOutcome match : retained) {
-      assertThat(
-              sql.queryForMap(
-                  "SELECT home_team_id, away_team_id, local_date FROM sporting_match WHERE id=?",
-                  match.resourceId()))
-          .containsEntry("home_team_id", match.homeTeamId())
-          .containsEntry("away_team_id", match.awayTeamId())
-          .containsEntry("local_date", java.sql.Date.valueOf(date));
-    }
+        .containsExactly("different_known_participant");
+    assertThat(date("M1")).isEqualTo(date.plusDays(1));
+    ObservationOutcome refused = retained.getLast();
+    assertThat(
+            sql.queryForMap(
+                "SELECT home_team_id, away_team_id, local_date FROM sporting_match WHERE id=?",
+                refused.resourceId()))
+        .containsEntry("home_team_id", refused.homeTeamId())
+        .containsEntry("away_team_id", refused.awayTeamId())
+        .containsEntry("local_date", java.sql.Date.valueOf(date));
+  }
+
+  @Test
+  @DisplayName("A change of sides alone updates the same FFVB match once and allows reconciliation")
+  void reversesOnlyCurrentEncounter() {
+    // Given
+    CalendarObservation.Match first = candidate("M1", "Home", null);
+    CalendarObservation.Match sibling = candidate("M2", "Home", null);
+    CalendarObservation original = calendar(1, List.of(first, sibling));
+    ObservationOutcome previous = calendars.accept(pool, original).outcomes().getFirst();
+    CalendarObservation.Match reversed = reversed(first, first.facts());
+    CalendarObservation current = calendar(2, List.of(reversed, sibling));
+
+    // When
+    ObservationOutcome.Calendar result = calendars.accept(pool, current);
+
+    // Then
+    assertThat(result.absenceReconciled()).isTrue();
+    assertThat(result.outcomes())
+        .extracting(
+            ObservationOutcome::outcome,
+            ObservationOutcome::homeTeamId,
+            ObservationOutcome::awayTeamId)
+        .containsExactly(
+            tuple(ObservationOutcomeEnum.ACCEPTED, previous.awayTeamId(), previous.homeTeamId()),
+            tuple(ObservationOutcomeEnum.UNCHANGED, previous.homeTeamId(), previous.awayTeamId()));
+    ObservationOutcome corrected = result.outcomes().getFirst();
+    assertThat(corrected.resourceId()).isEqualTo(previous.resourceId());
+    assertThat(corrected.created()).isFalse();
+    assertThat(corrected.finalResultChanged()).isFalse();
+    assertThat(calendars.accept(pool, current).unchangedCount()).isEqualTo(2);
+    assertThat(calendars.accept(pool, original).staleCount()).isEqualTo(2);
+    assertThat(calendars.accept(pool, calendar(3, current.matches())).unchangedCount())
+        .isEqualTo(2);
   }
 
   @Test

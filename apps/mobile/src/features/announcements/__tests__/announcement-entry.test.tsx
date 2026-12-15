@@ -8,7 +8,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import { AppState, Text, View, type AppStateStatus } from "react-native";
+import {
+  AppState,
+  Linking,
+  Text,
+  View,
+  type AppStateStatus,
+} from "react-native";
+import * as mobile from "../../../../.generated/mobile";
 import type { MaintenanceBypass } from "@/features/access/queries/use-application-access";
 import { useGuestNavigation } from "@/features/accounts/hooks/use-guest-navigation";
 import { createQueryClient } from "@/shared/query/query-client";
@@ -259,6 +266,12 @@ it.each([false, true])(
   "keeps only an already visible card across a foreground return (shown %s)",
   async (shown) => {
     const change = trackAppState();
+    const url = "https://club.example/programme";
+    mockRead.mockResolvedValueOnce(
+      Response.json({
+        announcement: { ...active, message: { ...active.message, url } },
+      }),
+    );
     await render(<App />);
     await screen.rerender(<App focused />);
     const card = screen.getByTestId(modal);
@@ -275,6 +288,17 @@ it.each([false, true])(
     ).toHaveBeenCalledTimes(shown ? 1 : 0);
     if (shown) {
       expect(screen.getByText(active.message.title)).toBeOnTheScreen();
+      const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+      const record = jest.spyOn(mobile, "recordAnnouncementEvent");
+      await fireEvent.press(screen.getByLabelText("En savoir plus"));
+      expect(open).toHaveBeenCalledWith(url);
+      await waitFor(() =>
+        expect(record).toHaveBeenCalledWith(
+          id,
+          { kind: "link-click" },
+          expect.anything(),
+        ),
+      );
     } else {
       expect(screen.queryByTestId(modal)).toBeNull();
       expect(mockAdvertising.endAnnouncement).toHaveBeenCalledTimes(1);
