@@ -308,7 +308,7 @@ class SupportMultipartIntegrationTest {
       verify(cases).complete(31L);
     } else {
       assertProblem(response, 413, "payload-too-large");
-      verifyNoInteractions(cases, attachments, signal);
+      verifyNoInteractions(create, cases, attachments, signal);
     }
   }
 
