@@ -145,7 +145,7 @@ export const appearanceColors = {
     capsuleShadow: "0px 3px 12px #00000073",
     text: "#F7F7F8",
     accentPrimary: "#F1F1F2",
-    secondaryText: "#D7DAE1",
+    secondaryText: "#E1E4EB",
     icon: "#F7F7F8",
     error: "#FFB3C3",
     ...actionColors,
