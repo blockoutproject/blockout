@@ -321,6 +321,61 @@ it("clears personal choice only after a successful complete inactive check", asy
   await waitFor(() => expect(result.current.ordinary.bypass).toBeUndefined());
 });
 
+it("keeps the new operator's choice when the previous operator's save is refused late", async () => {
+  // Given
+  const { result } = await renderAccessHooks();
+  await waitFor(() => expect(result.current.access.canBypass).toBe(true));
+  await act(() => {
+    result.current.access.bypassMaintenance();
+  });
+  const response = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(response.promise);
+  const save = result.current.profile.save.mutateAsync({
+    metadata: { username: "Updated" },
+  });
+  await waitFor(() =>
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining(account.accountId),
+      expect.objectContaining({ method: "PATCH" }),
+    ),
+  );
+  const next = {
+    ...account,
+    accountId: "00000000-0000-4000-8000-000000000181",
+  };
+  const credentials = credentialsFor("auth0|operator181");
+  mockAuth0.webAuth.mockResolvedValueOnce(credentials);
+  mockAuth0.getCredentials.mockResolvedValue(credentials);
+  mockFetch.mockResolvedValueOnce(Response.json(next));
+  await act(async () => {
+    await result.current.session.signIn("https://api.example.invalid");
+  });
+  await waitFor(() =>
+    expect(result.current.session.accountId).toBe(next.accountId),
+  );
+  expect(result.current.access.ordinary).toBe(false);
+  await act(() => {
+    result.current.access.bypassMaintenance();
+  });
+  expect(result.current.access.ordinary).toBe(true);
+
+  // When
+  full.maintenance.message = "Updated maintenance";
+  await act(async () => {
+    response.resolve(new Response(null, { status: 403 }));
+    await expect(save).rejects.toMatchObject({ kind: "http", status: 403 });
+  });
+
+  // Then
+  await waitFor(() =>
+    expect(result.current.access.snapshot.maintenance?.message).toBe(
+      "Updated maintenance",
+    ),
+  );
+  expect(result.current.access.ordinary).toBe(true);
+  expect(result.current.ordinary.bypass?.accountId).toBe(next.accountId);
+});
+
 it.each([401, 403])(
   "clears current personal intent after its HTTP %i refusal",
   async (status) => {
