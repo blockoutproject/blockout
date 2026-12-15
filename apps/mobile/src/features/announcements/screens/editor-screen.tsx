@@ -7,29 +7,28 @@ import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import {
   useAnnouncementDraft,
   useAnnouncementOverview,
+  useEditableAnnouncement,
 } from "../api/administration";
 import { AnnouncementForm } from "../forms/announcement-form";
 
 /** Direct entry also needs the Paris day and schedule before enabling publication. */
-export function AnnouncementEditorScreen() {
+export function AnnouncementEditorScreen({ id }: Readonly<{ id?: string }>) {
   const overview = useAnnouncementOverview();
-  const draft = useAnnouncementDraft();
-  const failed = hasReadError(overview)
-    ? overview
-    : hasReadError(draft)
-      ? draft
-      : undefined;
+  const draft = useAnnouncementDraft(!id);
+  const target = useEditableAnnouncement(id);
+  const source = id ? target : draft;
+  const failed = [overview, source].find(hasReadError);
 
   function refresh() {
-    return Promise.all([draft.refetch(), overview.refetch()]);
+    return Promise.all([source.refetch(), overview.refetch()]);
   }
 
-  if (!overview.data || !draft.data) {
+  if (!overview.data || !source.data) {
     return (
       <Page header={<PageHeader title="Annonce" />}>
         <PageReadState pending={!failed}>
           <ReadFeedback
-            query={failed ?? (overview.data ? draft : overview)}
+            query={failed ?? (overview.data ? source : overview)}
             onRetry={failed?.refetch}
             loadingContent={
               <LoadingGroup label="Chargement de l’annonce">
@@ -46,9 +45,10 @@ export function AnnouncementEditorScreen() {
   return (
     <AnnouncementForm
       overview={overview.data}
-      draft={draft.data.draft}
+      draft={id ? undefined : draft.data?.draft}
+      publication={target.data}
       failed={failed}
-      fetching={overview.isFetching || draft.isFetching}
+      fetching={overview.isFetching || source.isFetching}
       refresh={refresh}
     />
   );

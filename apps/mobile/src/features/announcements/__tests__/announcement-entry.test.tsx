@@ -171,7 +171,7 @@ afterEach(async () => {
 const badge = "Annonce du moment";
 const modal = "announcement-modal";
 
-it("uses the ready member read exactly once, including across account remounts", async () => {
+it("opens once across account changes and a restart with a live correction", async () => {
   await render(<App />);
   await screen.rerender(<App focused />);
   await fireEvent(screen.getByTestId(modal), "show");
@@ -182,9 +182,21 @@ it("uses the ready member read exactly once, including across account remounts",
   expect(await screen.findByLabelText(badge)).toBeOnTheScreen();
   expect(screen.queryByTestId(modal)).toBeNull();
   await screen.unmount();
+  client.clear();
+  const corrected = {
+    ...active,
+    message: { ...active.message, url: "https://club.example/inscription" },
+  };
+  mockRead.mockImplementation(async () =>
+    Response.json({ announcement: corrected }),
+  );
   await render(<App />);
   await screen.rerender(<App focused />);
+  expect(await screen.findByLabelText(badge)).toBeOnTheScreen();
   expect(screen.queryByTestId(modal)).toBeNull();
+  await fireEvent.press(screen.getByLabelText(badge));
+  expect(await screen.findByLabelText("En savoir plus")).toBeOnTheScreen();
+  expect(mockBegin.mock.calls).toEqual([[true], [false]]);
 });
 
 it.each([false, true])(

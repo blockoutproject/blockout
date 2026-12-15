@@ -8,8 +8,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type {
   AnnouncementDraftResponse,
   AnnouncementOverviewResponse,
+  EditableAnnouncementResponse,
 } from "../../../../.generated/schemas/index.zod";
-import { ApiError } from "@/shared/api/api-fetch";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
@@ -32,8 +32,18 @@ import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useAnnouncementActions } from "../api/administration";
-import { draftBody, publicationBody } from "../api/announcement-body";
-import { announcementLabel, isoDate, period } from "../calendar";
+import { announcementFailure } from "../api/announcement-failure";
+import {
+  changeBody,
+  draftBody,
+  publicationBody,
+} from "../api/announcement-body";
+import {
+  announcementLabel,
+  isoDate,
+  period,
+  publicationDays,
+} from "../calendar";
 import {
   AnnouncementCard,
   defaultActionLabel,
@@ -54,6 +64,7 @@ import {
 
 interface FormProps {
   draft?: AnnouncementDraftResponse;
+  publication?: EditableAnnouncementResponse;
   overview: AnnouncementOverviewResponse;
   failed?: ReadFeedbackQuery;
   fetching: boolean;
@@ -62,6 +73,7 @@ interface FormProps {
 
 export function AnnouncementForm({
   draft,
+  publication,
   overview,
   failed,
   fetching,
@@ -72,14 +84,20 @@ export function AnnouncementForm({
   const navigation = useNavigation();
   const confirm = useActionConfirmation();
   const feedback = useActionFeedback({ retainSuccessOnUnmount: true });
-  const { save, publish, discard } = useAnnouncementActions();
+  const { save, publish, discard, change } = useAnnouncementActions();
+  // Refreshes must not turn a scheduled edit into a live correction at midnight.
+  const [target] = useState(publication);
+  const live = target?.stage === "active";
   const [preview, setPreview] = useState<AnnouncementValues>();
   const submitting = useRef<"save" | "publish" | "discard" | null>(null);
   const form = useForm<AnnouncementValues>({
-    defaultValues: announcementValues(draft, overview.today),
+    defaultValues: announcementValues(
+      target ? { message: target.message, ...publicationDays(target) } : draft,
+      overview.today,
+    ),
     resolver: (values, context, options) =>
       zodResolver(
-        announcementSchema(overview, submitting.current === "publish"),
+        announcementSchema(overview, submitting.current === "publish", target),
       )(values, context, options),
   });
   const {
@@ -100,10 +118,15 @@ export function AnnouncementForm({
     save.isPending ||
     discard.isPending ||
     publish.isPending ||
+    change.isPending ||
     images.pending ||
     !!failed;
   const heading = [tokens.typography.headingSm, { color: colors.text }];
   if (failed && preview) {
+    setPreview(undefined);
+  }
+
+  function closePreview() {
     setPreview(undefined);
   }
 
@@ -117,18 +140,8 @@ export function AnnouncementForm({
   }
 
   function refused(error: unknown) {
-    if (!navigation.isFocused()) {
-      return;
-    }
-    if (error instanceof ApiError && error.status === 409) {
-      feedback.error(
-        error.problem?.type ===
-          "urn:blockout:problem:announcement-schedule-conflict"
-          ? "Ces dates chevauchent une autre annonce."
-          : "La diffusion a changé. Actualisez les données.",
-      );
-    } else {
-      feedback.error();
+    if (navigation.isFocused()) {
+      feedback.error(announcementFailure(error));
     }
   }
 
@@ -142,24 +155,36 @@ export function AnnouncementForm({
       return attempt;
     }
     const body = publicationBody(values);
-    const now = body.metadata.startDate === overview.today;
-    const target = now && overview.active;
-    if (target) {
+    const now = !live && body.metadata.startDate === overview.today;
+    const replacement = now && overview.active;
+    if (replacement && replacement.id !== target?.id) {
       const confirmed = await confirm({
         title: "Remplacer l’annonce ?",
-        message: `« ${announcementLabel(target.message)} » prendra fin immédiatement. « ${announcementLabel(values)} » sera visible par tous.`,
+        message: `« ${announcementLabel(replacement.message)} » prendra fin immédiatement. « ${announcementLabel(values)} » sera visible par tous.`,
         confirmLabel: "Remplacer et publier",
       });
       if (!confirmed) {
         return;
       }
-      body.metadata.expectedActiveId = target.id;
+      body.metadata.expectedActiveId = replacement.id;
     }
-    const attempt = publish.mutateAsync(body, {
+    const callbacks = {
       onSuccess: () =>
-        accepted(now ? "Annonce publiée." : "Annonce programmée."),
+        accepted(
+          now
+            ? "Annonce publiée."
+            : target
+              ? "Modifications enregistrées."
+              : "Annonce programmée.",
+        ),
       onError: refused,
-    });
+    };
+    const attempt = target
+      ? change.mutateAsync(
+          { id: target.id, data: changeBody(body, target.stage) },
+          callbacks,
+        )
+      : publish.mutateAsync(body, callbacks);
     images.retainUntil(attempt);
     return attempt;
   }
@@ -204,7 +229,15 @@ export function AnnouncementForm({
       edges={["top", "right", "left"]}
       header={
         <PageHeader
-          title={draft ? "Brouillon" : "Nouvelle annonce"}
+          title={
+            live
+              ? "Annonce en ligne"
+              : target
+                ? "Annonce programmée"
+                : draft
+                  ? "Brouillon"
+                  : "Nouvelle annonce"
+          }
           action={
             !failed && (
               <IconButton
@@ -304,17 +337,28 @@ export function AnnouncementForm({
               </Text>
             </View>
             <ActionGroup adaptive>
-              {(["startDate", "endDate"] as const).map((name) => (
+              {live ? (
+                <Text style={[tokens.typography.body, { color: colors.text }]}>
+                  En ligne depuis le {start}
+                </Text>
+              ) : (
                 <AnnouncementField
-                  key={name}
                   form={form}
-                  name={name}
-                  label={name === "startDate" ? "Début" : "Fin incluse"}
+                  name="startDate"
+                  label="Début"
                   placeholder="JJ/MM/AAAA"
                   inputMode="numeric"
                   editable={!busy}
                 />
-              ))}
+              )}
+              <AnnouncementField
+                form={form}
+                name="endDate"
+                label="Fin incluse"
+                placeholder="JJ/MM/AAAA"
+                inputMode="numeric"
+                editable={!busy}
+              />
             </ActionGroup>
             <FieldMessage helper="Les dates suivent l’heure de Paris." />
           </Surface>
@@ -345,35 +389,46 @@ export function AnnouncementForm({
               <Button
                 fullWidth
                 label={
-                  startDay === overview.today
+                  !live && startDay === overview.today
                     ? "Publier maintenant"
-                    : startDay > overview.today &&
-                        announcementDay.safeParse(startDay).success
-                      ? "Programmer"
-                      : "Publier"
+                    : target
+                      ? "Enregistrer les modifications"
+                      : startDay > overview.today &&
+                          announcementDay.safeParse(startDay).success
+                        ? "Programmer"
+                        : "Publier"
                 }
-                disabled={busy}
-                loading={publish.isPending}
+                disabled={busy || (!!target && !isDirty)}
+                loading={publish.isPending || change.isPending}
                 onPress={() => void submit("publish")}
               />
-              <Button
-                fullWidth
-                variant="secondary"
-                label="Enregistrer le brouillon"
-                disabled={busy || !isDirty}
-                loading={save.isPending}
-                onPress={() => void submit("save")}
-              />
+              {!target && (
+                <Button
+                  fullWidth
+                  variant="secondary"
+                  label="Enregistrer le brouillon"
+                  disabled={busy || !isDirty}
+                  loading={save.isPending}
+                  onPress={() => void submit("save")}
+                />
+              )}
             </ActionGroup>
           </PageContent>
         </SafeAreaView>
       )}
       {preview && (
         <AnnouncementCard
-          editor
           message={preview}
           period={period(preview.startDate, preview.endDate)}
-          onClose={() => setPreview(undefined)}
+          onClose={closePreview}
+          actions={
+            <Button
+              fullWidth
+              variant="secondary"
+              label="Retour à l’éditeur"
+              onPress={closePreview}
+            />
+          }
         />
       )}
     </Page>

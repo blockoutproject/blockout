@@ -1,4 +1,6 @@
 import type {
+  AnnouncementStageEnum,
+  ChangeAnnouncementBody,
   PublishAnnouncementBody,
   SaveAnnouncementDraftBody,
 } from "../../../../.generated/schemas/index.zod";
@@ -57,6 +59,21 @@ export function publicationBody(
       message,
       startDate: isoDate(values.startDate),
       endDate: isoDate(values.endDate),
+    },
+    images,
+  };
+}
+
+/** A live change leaves the first instant entirely with the server. */
+export function changeBody(
+  { metadata, images }: PublishAnnouncementBody,
+  expectedStage: AnnouncementStageEnum,
+): ChangeAnnouncementBody {
+  return {
+    metadata: {
+      ...metadata,
+      expectedStage,
+      startDate: expectedStage === "scheduled" ? metadata.startDate : undefined,
     },
     images,
   };

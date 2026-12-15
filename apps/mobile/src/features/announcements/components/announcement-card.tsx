@@ -6,7 +6,7 @@ import {
   type LucideIcon,
   X,
 } from "lucide-react-native";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Modal,
   Pressable,
@@ -146,7 +146,7 @@ function CardControl({
 interface AnnouncementCardProps {
   message: AnnouncementMessageResponse;
   period?: string;
-  editor?: boolean;
+  actions?: ReactNode;
   reader?: {
     id: string;
     visible: boolean;
@@ -161,7 +161,7 @@ interface AnnouncementCardProps {
 export function AnnouncementCard({
   message,
   period,
-  editor,
+  actions,
   reader,
   onClose,
 }: Readonly<AnnouncementCardProps>) {
@@ -295,31 +295,26 @@ export function AnnouncementCard({
                           onClose={onClose}
                         />
                         {!reader && (
-                          <View
-                            style={[
-                              styles.details,
-                              { backgroundColor: colors.subtle },
-                            ]}
-                          >
-                            <Text
+                          <>
+                            <View
                               style={[
-                                tokens.typography.strong,
-                                { color: colors.text },
+                                styles.details,
+                                { backgroundColor: colors.subtle },
                               ]}
                             >
-                              Tout le monde
-                            </Text>
-                            <Text style={secondary}>{period}</Text>
-                            {!!url && <Text style={secondary}>{url}</Text>}
-                          </View>
-                        )}
-                        {editor && (
-                          <Button
-                            fullWidth
-                            variant="secondary"
-                            label="Retour à l’éditeur"
-                            onPress={onClose}
-                          />
+                              <Text
+                                style={[
+                                  tokens.typography.strong,
+                                  { color: colors.text },
+                                ]}
+                              >
+                                Tout le monde
+                              </Text>
+                              <Text style={secondary}>{period}</Text>
+                              {!!url && <Text style={secondary}>{url}</Text>}
+                            </View>
+                            {actions}
+                          </>
                         )}
                       </View>
                     </ScrollView>

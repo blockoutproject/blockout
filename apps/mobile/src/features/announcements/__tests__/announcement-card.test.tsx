@@ -16,12 +16,10 @@ it("keeps the sponsor and disabled common action across slides even when the fir
   jest
     .mocked(AccessibilityInfo.isReduceMotionEnabled)
     .mockResolvedValueOnce(true);
-  const close = jest.fn();
   await render(
     <ThemeProvider>
       <AnnouncementCard
-        editor
-        onClose={close}
+        onClose={jest.fn()}
         period="Le 13 juin · Paris"
         message={{
           wordingMode: "per-image",
@@ -73,10 +71,6 @@ it("keeps the sponsor and disabled common action across slides even when the fir
   expect(screen.getByText("Tout le monde")).toBeOnTheScreen();
   expect(screen.getByText("Le 13 juin · Paris")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
-  await fireEvent.press(
-    screen.getByRole("button", { name: "Retour à l’éditeur" }),
-  );
-  expect(close).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the selected page across rapid presses, swipes, resizing and a shorter list", async () => {

@@ -1,24 +1,37 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { File } from "expo-file-system";
 import {
+  changeAnnouncement,
   discardAnnouncementDraft,
   getAnnouncementDraft,
   getAnnouncementOverview,
+  getChangeAnnouncementMutationKey,
   getDiscardAnnouncementDraftMutationKey,
+  getEditableAnnouncement,
   getGetAnnouncementDraftQueryKey,
   getGetAnnouncementOverviewQueryKey,
+  getGetEditableAnnouncementQueryKey,
   getGetMyAccountQueryKey,
   getGetOperatorAnnouncementImageQueryKey,
   getGetOperatorAnnouncementImageUrl,
   getOperatorAnnouncementImage,
   getPublishAnnouncementMutationKey,
+  getRemoveAnnouncementMutationKey,
   getSaveAnnouncementDraftMutationKey,
   publishAnnouncement,
+  removeAnnouncement,
   saveAnnouncementDraft,
+  type ChangeAnnouncementMutationVariables,
 } from "../../../../.generated/mobile";
 import type {
   AccountResponse,
   AnnouncementImageResponse,
+  EditableAnnouncementResponse,
   PublishAnnouncementBody,
   SaveAnnouncementDraftBody,
 } from "../../../../.generated/schemas/index.zod";
@@ -87,7 +100,19 @@ function useOperator() {
     };
   }
 
-  return { client, enabled, key, request };
+  /** The editor or preview closes on acceptance. Only the overview needs an immediate reread. */
+  function refresh(id?: string) {
+    const source = id
+      ? getGetEditableAnnouncementQueryKey(id)
+      : getGetAnnouncementDraftQueryKey();
+    void client.invalidateQueries({
+      queryKey: [...key, ...source],
+      refetchType: "none",
+    });
+    void client.invalidateQueries({ queryKey: key, exact: true });
+  }
+
+  return { enabled, key, request, refresh };
 }
 
 export function useAnnouncementOverview() {
@@ -101,13 +126,25 @@ export function useAnnouncementOverview() {
   });
 }
 
-export function useAnnouncementDraft() {
+export function useAnnouncementDraft(open = true) {
   const { enabled, key, request } = useOperator();
   return useQuery({
     queryKey: [...key, ...getGetAnnouncementDraftQueryKey()],
     gcTime: 0,
     queryFn: async ({ signal }) => getAnnouncementDraft(await request(signal)),
-    enabled: (query) => enabled && query.state.status !== "error",
+    enabled: (query) => open && enabled && query.state.status !== "error",
+  });
+}
+
+export function useEditableAnnouncement(id?: string) {
+  const { enabled, key, request } = useOperator();
+  return useQuery({
+    queryKey: [...key, ...getGetEditableAnnouncementQueryKey(id ?? "")],
+    gcTime: 0,
+    queryFn: id
+      ? async ({ signal }) => getEditableAnnouncement(id, await request(signal))
+      : skipToken,
+    enabled: (query) => !!id && enabled && query.state.status !== "error",
   });
 }
 
@@ -143,16 +180,8 @@ export function useOperatorImage(image: AnnouncementImageResponse) {
 }
 
 export function useAnnouncementActions() {
-  const { client, key, request } = useOperator();
-
-  /** The editor closes on acceptance. Only the overview needs an immediate reread. */
-  function onSuccess() {
-    void client.invalidateQueries({
-      queryKey: [...key, ...getGetAnnouncementDraftQueryKey()],
-      refetchType: "none",
-    });
-    void client.invalidateQueries({ queryKey: key, exact: true });
-  }
+  const { request, refresh } = useOperator();
+  const onSuccess = () => refresh();
 
   const save = useMutation({
     mutationKey: getSaveAnnouncementDraftMutationKey(),
@@ -174,5 +203,26 @@ export function useAnnouncementActions() {
     gcTime: 0,
     onSuccess,
   });
-  return { save, discard, publish };
+  const change = useMutation({
+    mutationKey: getChangeAnnouncementMutationKey(),
+    mutationFn: async ({ id, data }: ChangeAnnouncementMutationVariables) =>
+      changeAnnouncement(id, data, await request()),
+    gcTime: 0,
+    onSuccess: (_, { id }) => refresh(id),
+  });
+  return { save, discard, publish, change };
+}
+
+export function useRemoveAnnouncement() {
+  const { request, refresh } = useOperator();
+  return useMutation({
+    mutationKey: getRemoveAnnouncementMutationKey(),
+    mutationFn: async ({
+      id,
+      stage,
+    }: Pick<EditableAnnouncementResponse, "id" | "stage">) =>
+      removeAnnouncement(id, { stage }, await request()),
+    gcTime: 0,
+    onSuccess: (_, { id }) => refresh(id),
+  });
 }

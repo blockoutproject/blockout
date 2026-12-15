@@ -1,6 +1,7 @@
 package com.blockout.backend.announcements.application;
 
 import com.blockout.backend.announcements.domain.InvalidAnnouncement;
+import com.blockout.backend.announcements.infrastructure.AnnouncementEntity;
 import com.blockout.backend.announcements.infrastructure.OrderedImageEntity;
 import com.blockout.backend.announcements.infrastructure.OrderedImageRepository;
 import com.blockout.backend.announcements.infrastructure.SharedDraftEntity;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -97,11 +99,23 @@ public class AnnouncementImages {
     }
   }
 
-  /** Every ID is consumed once. Only leftover objects retire on commit. */
   @Transactional(propagation = Propagation.MANDATORY)
   public List<OrderedImageEntity> replaceDraft(SharedDraftEntity draft, List<Selection> entries) {
+    return replace(images.findByDraftOrderByPosition(draft), entries, image -> image.saveTo(draft));
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  List<OrderedImageEntity> replacePublication(AnnouncementEntity target, List<Selection> entries) {
+    return replace(target.getImages(), entries, image -> image.publish(target));
+  }
+
+  /** Every ID is consumed once. Only leftover objects retire on commit. */
+  private List<OrderedImageEntity> replace(
+      List<OrderedImageEntity> current,
+      List<Selection> entries,
+      Consumer<OrderedImageEntity> assignOwner) {
     Map<UUID, OrderedImageEntity> remaining = new HashMap<>();
-    for (var image : images.findByDraftOrderByPosition(draft)) {
+    for (var image : current) {
       remaining.put(image.getId(), image);
     }
     List<OrderedImageEntity> ordered = new ArrayList<>();
@@ -115,7 +129,8 @@ public class AnnouncementImages {
       } else {
         Image file = entry.upload();
         String key = objects.replace(Category.ANNOUNCEMENTS, null, file.bytes(), file.mediaType());
-        image = new OrderedImageEntity(draft, key, file.mediaType(), file.width(), file.height());
+        image = new OrderedImageEntity(key, file.mediaType(), file.width(), file.height());
+        assignOwner.accept(image);
       }
       image.place(ordered.size(), entry.title(), entry.text());
       if (image.getId() == null) {

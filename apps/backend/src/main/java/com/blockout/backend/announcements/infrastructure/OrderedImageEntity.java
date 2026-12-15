@@ -33,9 +33,7 @@ public class OrderedImageEntity {
   private String title;
   private String text;
 
-  public OrderedImageEntity(
-      SharedDraftEntity draft, String objectKey, String mediaType, int width, int height) {
-    this.draft = draft;
+  public OrderedImageEntity(String objectKey, String mediaType, int width, int height) {
     this.objectKey = objectKey;
     this.mediaType = mediaType;
     this.width = width;
@@ -46,6 +44,10 @@ public class OrderedImageEntity {
     this.position = position;
     this.title = title;
     this.text = text;
+  }
+
+  public void saveTo(SharedDraftEntity draft) {
+    this.draft = draft;
   }
 
   public void publish(AnnouncementEntity publication) {

@@ -1,12 +1,12 @@
 package com.blockout.backend.announcements.application;
 
-import com.blockout.backend.announcements.application.AnnouncementImages.Selection;
 import com.blockout.backend.announcements.application.ManageDraft.Submission;
 import com.blockout.backend.announcements.domain.PublicationPeriod;
 import com.blockout.backend.announcements.infrastructure.AnnouncementEntity;
 import com.blockout.backend.announcements.infrastructure.AnnouncementRepository;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -26,20 +26,31 @@ public class PublishAnnouncement {
   @Transactional
   public EditableAnnouncementResponse publish(UUID actor, Submission input, UUID expectedActiveId) {
     var draft = drafts.lockForWrite(actor);
-    var message = input.message().confirmed(input.images().stream().map(Selection::title).toList());
+    var message = input.confirmedMessage();
     var ordered = images.replaceDraft(draft, input.images());
 
-    // Uploads can cross midnight. Decide against the Paris day at acceptance, at SQL precision.
-    var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+    var now = acceptanceTime();
     var period = PublicationPeriod.starting(input.startDate(), input.endDate(), now);
-    var overlaps = announcements.overlapping(period.startsAt(), period.endsAt());
-    period.requireAvailable(now, expectedActiveId, overlaps);
-    overlaps.forEach(previous -> previous.endAt(now));
+    reserve(period, now, expectedActiveId, null);
 
-    var publication =
-        announcements.save(new AnnouncementEntity(message, period.startsAt(), period.endsAt()));
+    var publication = announcements.save(new AnnouncementEntity(message, period));
     ordered.forEach(image -> image.publish(publication));
     draft.clear();
     return mapper.editable(publication, ordered, now);
+  }
+
+  /** Uploads can cross midnight. Decide against the Paris day at acceptance, at SQL precision. */
+  Instant acceptanceTime() {
+    return clock.instant().truncatedTo(ChronoUnit.MICROS);
+  }
+
+  /** Under the editorial lock, exclude only the edited row before checking replacement. */
+  void reserve(PublicationPeriod period, Instant now, UUID expectedActiveId, UUID editedId) {
+    var overlaps =
+        announcements.overlapping(period.startsAt(), period.endsAt()).stream()
+            .filter(row -> !row.getId().equals(editedId))
+            .toList();
+    period.requireAvailable(now, expectedActiveId, overlaps);
+    overlaps.forEach(previous -> previous.endAt(now));
   }
 }
