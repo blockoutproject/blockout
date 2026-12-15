@@ -58,6 +58,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
@@ -393,32 +394,26 @@ class CollectPassageTest {
   }
 
   @Test
-  @DisplayName("Submits the ready calendar while the three other exports are still downloading")
+  @DisplayName("The fifth FFVB export starts while the first ready calendar awaits acceptance")
   void submitsReadyCalendarFirst() {
     // Given
-    List<CollectionBackend.Target> calendars =
-        IntStream.rangeClosed(1, 4)
-            .mapToObj(
-                index -> {
-                  UUID pool = new UUID(0, index);
-                  return target(CollectionTargetKindEnum.CALENDAR).toBuilder()
-                      .scopeId(pool)
-                      .poolId(pool)
-                      .url(URI.create(SOURCE + "&poule=" + index))
-                      .fastWindow(true)
-                      .build();
-                })
-            .toList();
+    List<CollectionBackend.Target> calendars = fiveFastCalendars();
     CollectorLifecycle.AdmittedCycle admitted = admitFfvb(calendars);
-    CollectionBackend.Target ready = calendars.getLast();
-    CountDownLatch downloading = new CountDownLatch(calendars.size());
+    CollectionBackend.Target ready = calendars.get(3);
+    CountDownLatch downloading = new CountDownLatch(4);
+    CountDownLatch fifthStarted = new CountDownLatch(1);
     CountDownLatch accepted = new CountDownLatch(1);
     when(ffvb.read(any())).thenReturn(resource);
     doAnswer(
             call -> {
-              downloading.countDown();
-              assertThat(downloading.await(5, TimeUnit.SECONDS)).isTrue();
-              if (!List.of(ready).equals(call.getArgument(0))) {
+              List<CollectionBackend.Target> scopes = call.getArgument(0);
+              if (scopes.contains(calendars.getLast())) {
+                fifthStarted.countDown();
+              } else {
+                downloading.countDown();
+                assertThat(downloading.await(5, TimeUnit.SECONDS)).isTrue();
+              }
+              if (!scopes.contains(ready)) {
                 assertThat(accepted.await(5, TimeUnit.SECONDS)).isTrue();
               }
               return null;
@@ -432,6 +427,7 @@ class CollectPassageTest {
         .thenAnswer(
             call -> {
               if (ready.poolId().equals(call.getArgument(0))) {
+                assertThat(fifthStarted.await(5, TimeUnit.SECONDS)).isTrue();
                 accepted.countDown();
               }
               return new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, true);
@@ -445,6 +441,65 @@ class CollectPassageTest {
       verify(sporting).calendar(eq(calendar.poolId()), any(), eq(matches));
     }
     verify(backend).complete(eq(admitted.getCycle().id()), any());
+  }
+
+  @Test
+  @DisplayName(
+      "Interrupting a passage waiting for FFVB reads cancels the batch without refilling it")
+  void interruptsWaitingPassage() throws Exception {
+    // Given
+    List<CollectionBackend.Target> calendars = fiveFastCalendars();
+    CollectorLifecycle.AdmittedCycle admitted = admitFfvb(calendars);
+    CountDownLatch downloading = new CountDownLatch(4);
+    CountDownLatch release = new CountDownLatch(1);
+    when(ffvb.read(any()))
+        .thenAnswer(
+            call -> {
+              downloading.countDown();
+              release.await();
+              return resource;
+            });
+    FutureTask<Boolean> passageResult =
+        new FutureTask<>(
+            () -> {
+              assertThatThrownBy(() -> passage.execute(admitted))
+                  .isInstanceOf(CancellationException.class)
+                  .hasCauseInstanceOf(InterruptedException.class);
+              return Thread.currentThread().isInterrupted();
+            });
+    Thread coordinator = Thread.ofPlatform().start(passageResult);
+    try {
+      assertThat(downloading.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(ffvbActivity.isFast()).isTrue();
+
+      // When
+      coordinator.interrupt();
+
+      // Then
+      assertThat(passageResult.get(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(ffvbActivity.isFast()).isFalse();
+      verify(ffvb, times(4)).read(any());
+      verifyNoInteractions(sporting);
+      verify(backend, never()).record(any(), any());
+      verify(backend, never()).complete(any(), any());
+    } finally {
+      release.countDown();
+    }
+  }
+
+  private List<CollectionBackend.Target> fiveFastCalendars() {
+    return IntStream.rangeClosed(1, 5)
+        .mapToObj(
+            index -> {
+              UUID pool = new UUID(0, index);
+              return target(CollectionTargetKindEnum.CALENDAR).toBuilder()
+                  .scopeId(pool)
+                  .poolId(pool)
+                  .url(URI.create(SOURCE + "&poule=" + index))
+                  .fastWindow(true)
+                  .build();
+            })
+        .toList();
   }
 
   @ParameterizedTest(name = "Another target page available - {0}")
