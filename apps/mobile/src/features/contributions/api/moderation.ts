@@ -29,7 +29,6 @@ import {
   type StreamVersionFilterEnum,
   type UpdateModeratedStreamContributionRequest,
 } from "../../../../.generated/schemas/index.zod";
-import { ApiError } from "@/shared/api/api-fetch";
 import {
   isAccessDenied,
   isResourceReadRefused,
@@ -38,6 +37,7 @@ import { withdrawCachedRead } from "@/shared/api/withdraw-cached-read";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import { useAccountAvailability } from "@/features/accounts/current-account";
 import { useConsultationQueries } from "@/features/sporting/match-consultation";
+import { contributionRefetchType } from "./contribution-refetch";
 
 /** Queue selection; native infinite-query page parameters own continuation. */
 export type ModerationFilters = Omit<ListStreamModerationParams, "page">;
@@ -216,17 +216,7 @@ export function useModerationMatch(
     if (isAccessDenied(error)) {
       client.removeQueries({ predicate: isModerationQuery });
     }
-    const refetchType =
-      error &&
-      !(
-        error instanceof ApiError &&
-        error.kind === "http" &&
-        error.status !== 408 &&
-        error.status !== 429 &&
-        (error.status ?? 0) < 500
-      )
-        ? "none"
-        : "active";
+    const refetchType = contributionRefetchType(error);
     for (const queryKey of [
       getListStreamModerationQueryKey(),
       getListModeratedStreamContributionsQueryKey(matchId),
