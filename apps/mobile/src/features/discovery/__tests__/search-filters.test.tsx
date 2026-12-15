@@ -175,7 +175,7 @@ afterEach(async () => {
 
 /** Mounts real query/session owners and the production Search sheet groups with controlled HTTP/native I/O. */
 async function renderSearch() {
-  const result = await renderRouter(
+  await renderRouter(
     {
       _layout: SearchJourneyLayout,
       search: SearchScreen,
@@ -212,22 +212,7 @@ async function renderSearch() {
     },
   );
   await layoutNativeTabs();
-  return result;
 }
-
-it("opens sporting filters without waiting for an account", async () => {
-  // Given
-  const user = userEvent.setup();
-  await renderSearch();
-
-  // When
-  await user.press(await screen.findByRole("button", { name: "Filtres" }));
-
-  // Then
-  expect(
-    screen.getByRole("header", { name: "Filtrer les équipes" }),
-  ).toBeOnTheScreen();
-});
 
 function lastSearchParams(path: "/teams" | "/pools" | "/clubs") {
   const read = mockFetch.mock.calls
@@ -256,6 +241,29 @@ async function applyFilters() {
     .setup()
     .press(screen.getByRole("button", { name: "Appliquer les filtres" }));
 }
+
+it("opens sporting filters and accepts a season while native account restoration is pending", async () => {
+  // Given
+  const restoration = Promise.withResolvers<boolean>();
+  mockAuth0.hasValidCredentials.mockReturnValue(restoration.promise);
+  try {
+    await renderSearch();
+
+    // When
+    await openFilters();
+    await choose("Saison", oldSeason.label);
+
+    // Then
+    expect(
+      screen.getByRole("header", { name: "Filtrer les équipes" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Saison" }),
+    ).toHaveAccessibilityValue({ text: oldSeason.label });
+  } finally {
+    await act(async () => restoration.resolve(false));
+  }
+});
 
 it("retains independent team and pool criteria through Clubs with shared text", async () => {
   // Given

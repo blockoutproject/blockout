@@ -236,11 +236,10 @@ function SearchOwners({
 
 /** Keeps screen scenarios under the same query, session and native presentation owners. */
 async function renderSearch() {
-  const result = await render(<SearchScreen />, {
+  await render(<SearchScreen />, {
     wrapper: SearchOwners,
   });
   await layoutNativeTabs();
-  return result;
 }
 
 it("defers public search options until enabled and retains them while paused", async () => {
@@ -290,8 +289,6 @@ it.each(["guest", "unresolved"])(
     const restoration = Promise.withResolvers<boolean>();
     if (access === "unresolved") {
       mockAuth0.hasValidCredentials.mockReturnValue(restoration.promise);
-    } else {
-      mockAuth0.hasValidCredentials.mockResolvedValue(access !== "guest");
     }
     const user = userEvent.setup();
     try {
