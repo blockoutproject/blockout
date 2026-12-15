@@ -18,7 +18,6 @@ import java.util.UUID;
 import java.util.function.LongSupplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.stereotype.Service;
 
 /**
@@ -76,15 +75,11 @@ public class CollectPassage {
         throw failure;
       }
       lifecycle.inspectConflict(failure);
-      LoggingEventBuilder event =
-          log.atWarn()
-              .addKeyValue("operation", "collection_passage")
-              .addKeyValue("cycleId", context.getCycle().id())
-              .addKeyValue("outcome", "refused");
-      if (failure.getStage() != null) {
-        event.addKeyValue("stage", failure.getStage());
-      }
-      event.log("Backend refused an operation in the admitted passage");
+      log.atWarn()
+          .addKeyValue("operation", "collection_passage")
+          .addKeyValue("cycleId", context.getCycle().id())
+          .addKeyValue("outcome", "refused")
+          .log("Backend refused an operation in the admitted passage");
     } finally {
       duration.stop(
           Timer.builder("collection.passage.duration")

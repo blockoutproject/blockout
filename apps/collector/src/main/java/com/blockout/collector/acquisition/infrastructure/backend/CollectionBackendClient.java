@@ -1,7 +1,6 @@
 package com.blockout.collector.acquisition.infrastructure.backend;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
-import com.blockout.collector.acquisition.application.CollectionBackendFailure.Stage;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
@@ -24,16 +23,13 @@ public class CollectionBackendClient implements CollectionBackend {
   /** {@inheritDoc} */
   @Override
   public Work work(UUID incarnationId) {
-    return BackendExchange.once(
-        Stage.WORK, null, () -> mapper.toView(api.getCollectionWork(incarnationId)));
+    return BackendExchange.once(() -> mapper.toView(api.getCollectionWork(incarnationId)));
   }
 
   /** {@inheritDoc} */
   @Override
   public Optional<Instant> runningCycleStartedAt(UUID cycleId, UUID incarnationId) {
     return BackendExchange.once(
-        Stage.CYCLE,
-        cycleId,
         () -> {
           var cycle = api.getCollectionCycle(cycleId);
           if (!cycleId.equals(cycle.getId())
@@ -77,8 +73,6 @@ public class CollectionBackendClient implements CollectionBackend {
   @Override
   public TargetPage targets(UUID cycleId, long page) {
     return BackendExchange.once(
-        Stage.TARGETS,
-        cycleId,
         () -> mapper.toView(api.listCollectionCycleTargets(cycleId, page, 50)));
   }
 
@@ -91,18 +85,13 @@ public class CollectionBackendClient implements CollectionBackend {
   /** {@inheritDoc} */
   @Override
   public void complete(UUID cycleId, Instant completedAt) {
-    BackendExchange.once(
-        Stage.COMPLETE,
-        cycleId,
-        () -> api.completeCollectionCycle(cycleId, mapper.toDto(completedAt)));
+    BackendExchange.once(() -> api.completeCollectionCycle(cycleId, mapper.toDto(completedAt)));
   }
 
   /** {@inheritDoc} */
   @Override
   public void interrupt(UUID cycleId, UUID incarnationId, Instant interruptedAt) {
     BackendExchange.once(
-        Stage.INTERRUPT,
-        cycleId,
         () ->
             api.interruptCollectionCycle(
                 cycleId, mapper.toInterruption(incarnationId, interruptedAt)));
@@ -112,8 +101,6 @@ public class CollectionBackendClient implements CollectionBackend {
   @Override
   public void validate(UUID sourceBindingId, Validation result) {
     BackendExchange.once(
-        Stage.VALIDATE,
-        result.cycleId(),
         () -> api.submitCollectionSourceValidation(sourceBindingId, mapper.toDto(result)));
   }
 }
