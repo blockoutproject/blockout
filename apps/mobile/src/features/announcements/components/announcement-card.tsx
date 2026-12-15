@@ -180,7 +180,11 @@ export function AnnouncementCard({
   const text = copy.text?.trim();
   const sponsor = message.sponsorName?.trim();
   const paged = images.length > 1;
-  const swipe = useAnnouncementSwipe(paged, reducedMotion, onClose);
+  const swipe = useAnnouncementSwipe(
+    paged ? styles.page : undefined,
+    reducedMotion,
+    onClose,
+  );
 
   function showImage(next: number) {
     if (next !== index && images[next]) {
@@ -326,7 +330,6 @@ function AnnouncementAction({
       fullWidth
       label={message.actionLabel?.trim() || defaultActionLabel(!!url)}
       trailingIcon={url ? ArrowUpRight : undefined}
-      preview={!reader}
       loading={pending}
       onPress={reader && (destination ? open : onClose)}
     />

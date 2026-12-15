@@ -7,6 +7,7 @@ import {
   render,
   renderHook,
   screen,
+  userEvent,
   waitFor,
   within,
 } from "@testing-library/react-native";
@@ -323,7 +324,9 @@ const ended = {
   totals: { automaticDisplays: 1, voluntaryOpenings: 1, linkClicks: 2 },
 };
 
-it("reads only the scheduled cover before selection and keeps the preview available after a missing image", async () => {
+it("loads only the cover until selection and retries a failed scheduled preview in place", async () => {
+  // Given
+  const user = userEvent.setup();
   mockFetch.mockClear();
   await render(
     <ThemeProvider>
@@ -338,7 +341,13 @@ it("reads only the scheduled cover before selection and keeps the preview availa
   const reads = requests();
   expect(reads).toContainEqual(["GET", coverPath]);
   expect(reads).not.toContainEqual(["GET", `${overviewPath}/${next.id}`]);
-  await fireEvent.press(screen.getByRole("button", { name: /^Stage,/ }));
+
+  // When
+  mockFetch.mockResolvedValueOnce(new Response(null, { status: 400 }));
+  await user.press(screen.getByRole("button", { name: /^Stage,/ }));
+  await user.press(await screen.findByRole("button", { name: "Réessayer" }));
+
+  // Then
   expect(await screen.findByRole("header", { name: "Stage" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
   const preview = within(screen.getByTestId("announcement-modal"));

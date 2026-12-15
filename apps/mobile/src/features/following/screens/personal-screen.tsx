@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useRouter, useIsFocused } from "expo-router";
 import { createLucideIcon } from "lucide-react-native";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import {
   useAccountSession,
@@ -121,7 +121,7 @@ export function PersonalScreen() {
 }
 
 /** Keeps Home branding and its adjacent actions together in ordinary chrome and the pager's collapsible header. */
-function PersonalHeader() {
+function PersonalHeader({ badge }: Readonly<{ badge?: ReactNode }>) {
   const { colors, proAccent } = useTheme();
   const configuredInstagram = safeWebsite(
     process.env.EXPO_PUBLIC_INSTAGRAM_URL?.trim(),
@@ -144,6 +144,7 @@ function PersonalHeader() {
             />
           </IconButton>
         )}
+        {badge}
         <SupportFlagAction origin={{ screen: "home" }} />
       </View>
     </BrandHeader>
@@ -162,8 +163,6 @@ function PersonalSpace({
   const season = scope?.season;
   const router = useRouter();
   const [tab, setTab] = useState("upcoming");
-  const { width, fontScale } = useWindowDimensions();
-  const stacked = !!badge && width < tokens.layout.width.compact * fontScale;
   const focused = useIsFocused();
   const profileFailed = hasReadError(profile);
   const ready =
@@ -184,18 +183,14 @@ function PersonalSpace({
   function controls(tabBar: ReactNode) {
     return (
       <View style={styles.controls}>
-        {stacked && <View>{tabBar}</View>}
-        <View style={styles.row}>
-          {!stacked && <View style={styles.fill}>{tabBar}</View>}
-          {badge}
-          <View style={stacked ? styles.fill : styles.season}>
-            <PersonalSeasonSelector
-              options={scope?.blocked ? undefined : season?.options.data}
-              seasonId={season?.seasonId}
-              onPress={() => router.push("/season")}
-              disabled={!ready}
-            />
-          </View>
+        <View style={styles.tabs}>{tabBar}</View>
+        <View style={styles.season}>
+          <PersonalSeasonSelector
+            options={scope?.blocked ? undefined : season?.options.data}
+            seasonId={season?.seasonId}
+            onPress={() => router.push("/season")}
+            disabled={!ready}
+          />
         </View>
       </View>
     );
@@ -206,7 +201,7 @@ function PersonalSpace({
       <PagedTabs
         selected={tab}
         onSelect={setTab}
-        collapsibleHeader={<PersonalHeader />}
+        collapsibleHeader={<PersonalHeader badge={badge} />}
         fadeHeaderOnScroll
         renderTabBar={controls}
         tabBarMinHeight={tokens.spacing.sm + tokens.touch.minimum}
@@ -282,13 +277,13 @@ const tabs = [
 const styles = StyleSheet.create({
   guest: { justifyContent: "center" },
   actions: { flexDirection: "row", alignItems: "center" },
-  controls: { paddingTop: tokens.spacing.sm, gap: tokens.spacing.sm },
-  row: {
+  controls: {
+    paddingTop: tokens.spacing.sm,
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
     paddingRight: tokens.spacing.screen,
   },
-  fill: { flex: 1, minWidth: 0 },
+  tabs: { flex: 1, minWidth: 0 },
   season: { maxWidth: "50%" },
 });

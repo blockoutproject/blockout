@@ -402,10 +402,16 @@ it("shows results only for the live announcement and keeps clicks without a curr
 
 it.each([
   ["En cours", "current", "active", "Retirer maintenant"],
-  ["Stage", "next", "scheduled", "Annuler la programmation"],
+  [
+    "Stage, Le 13/06/2026 (heure de Paris)",
+    "next",
+    "scheduled",
+    "Annuler la programmation",
+  ],
 ])(
   "confirms removal of %s from the overview",
   async (label, id, stage, action) => {
+    // Given
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const user = userEvent.setup();
     await render(<Editor overview />);
@@ -413,17 +419,23 @@ it.each([
     mockRemove.mockReturnValueOnce(removal.promise);
     const edit = screen.getByLabelText(`Modifier - ${label}`);
     const cancel = screen.getByLabelText(`${action} - ${label}`);
+
+    // When
     await user.press(edit);
     expect(mockPush).toHaveBeenCalledWith({
       pathname: "/administration/announcements/editor",
       params: { id },
     });
     await user.press(cancel);
-    expect(alert.mock.calls[0][1]).toContain(label);
+    expect(alert.mock.calls[0][1]).toContain(
+      stage === "active" ? "En cours" : "Le 13/06/2026",
+    );
     alert.mock.calls[0][2]?.[0].onPress?.();
     expect(mockRemove).not.toHaveBeenCalled();
     await user.press(cancel);
     alert.mock.calls[1][2]?.[1].onPress?.();
+
+    // Then
     await waitFor(() => expect(mockRemove).toHaveBeenCalledTimes(1));
     expect(mockRemove.mock.calls[0][0]).toEqual({ id, stage });
     await screen.findByRole("button", {
@@ -447,7 +459,9 @@ it.each([true, false])(
     const user = userEvent.setup();
     await render(<Editor overview />);
     const row = screen.getByRole("button", { name: /^Stage,/ });
-    await user.press(screen.getByLabelText("Annuler la programmation - Stage"));
+    await user.press(
+      screen.getByLabelText(/^Annuler la programmation - Stage,/),
+    );
     alert.mock.calls[0][2]?.[1].onPress?.();
     await waitFor(() => expect(row).toBeDisabled());
     mockFocused = focused;
@@ -455,6 +469,6 @@ it.each([true, false])(
     await waitFor(() => expect(row).toBeEnabled());
     expect(!!screen.queryByText(/La diffusion a changé/)).toBe(focused);
     expect(mockRemove).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText("Modifier - Stage")).toBeEnabled();
+    expect(screen.getByLabelText(/^Modifier - Stage,/)).toBeEnabled();
   },
 );

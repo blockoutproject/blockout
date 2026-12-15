@@ -16,14 +16,25 @@ import { tokens } from "@/shared/theme/tokens";
 
 const rest = { x: 0, y: 0, tilt: 0, opacity: 1 };
 
-function contains(frame: ReturnType<typeof measure>, point: TouchData) {
+interface GalleryPadding {
+  paddingHorizontal: number;
+  paddingVertical: number;
+}
+
+function contains(
+  frame: ReturnType<typeof measure>,
+  point: TouchData,
+  padding?: GalleryPadding,
+) {
   "worklet";
+  const x = padding?.paddingHorizontal ?? 0;
+  const y = padding?.paddingVertical ?? 0;
   return (
     frame &&
-    point.absoluteX >= frame.pageX &&
-    point.absoluteX <= frame.pageX + frame.width &&
-    point.absoluteY >= frame.pageY &&
-    point.absoluteY <= frame.pageY + frame.height
+    point.absoluteX >= frame.pageX + x &&
+    point.absoluteX <= frame.pageX + frame.width - x &&
+    point.absoluteY >= frame.pageY + y &&
+    point.absoluteY <= frame.pageY + frame.height - y
   );
 }
 
@@ -48,7 +59,7 @@ function useScrollRegion() {
 
 /** Give each drag to exactly one owner before the nested native scroll views start. */
 export function useAnnouncementSwipe(
-  gallery: boolean,
+  gallery: GalleryPadding | undefined,
   reducedMotion: boolean,
   onClose: () => void,
 ) {
@@ -82,16 +93,12 @@ export function useAnnouncementSwipe(
       }
       start.set(null);
       const horizontal = Math.abs(dx) > 1.45 * Math.abs(dy);
-      if (horizontal) {
-        if (gallery && contains(measure(pager), from)) {
-          GestureStateManager.fail(handlerTag);
-          return;
-        }
-      } else if (
-        scrollStory(from) ||
-        scrollByline(from) ||
-        scrollFooter(from)
-      ) {
+      const scrolling = horizontal
+        ? gallery &&
+          contains(measure(story.ref), from) &&
+          contains(measure(pager), from, gallery)
+        : scrollStory(from) || scrollByline(from) || scrollFooter(from);
+      if (scrolling) {
         GestureStateManager.fail(handlerTag);
         return;
       }

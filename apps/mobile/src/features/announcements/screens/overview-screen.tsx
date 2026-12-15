@@ -88,21 +88,24 @@ export function AnnouncementOverviewScreen() {
     );
   }
   const { active, hasDraft, scheduled } = query.data;
+  const sponsor = active?.message.sponsorName?.trim();
+  const previewFailed = hasReadError(upcoming);
   const preview =
     active && active.id === previewId
       ? active
-      : scheduledId && !hasReadError(upcoming)
+      : scheduledId && !previewFailed
         ? upcoming.data
         : undefined;
 
   function row(
     id: string,
     label: string,
-    details: string[],
+    period: string,
     cover?: AnnouncementImageResponse,
   ) {
-    const failed = scheduledId === id && hasReadError(upcoming);
+    const failed = scheduledId === id && previewFailed;
     const live = active?.id === id;
+    const target = live ? label : `${label}, ${period}`;
     const removeLabel = live
       ? "Retirer maintenant"
       : "Annuler la programmation";
@@ -116,7 +119,7 @@ export function AnnouncementOverviewScreen() {
           live
             ? "ne sera plus proposée. Ses résultats resteront dans l’historique."
             : "ne sera pas publiée. Ses dates seront libérées."
-        }`,
+        }\n\n${period}`,
         confirmLabel: removeLabel,
         cancelLabel: live ? "Annuler" : "Conserver",
         destructive: true,
@@ -148,18 +151,32 @@ export function AnnouncementOverviewScreen() {
       <EntryGroup>
         <AnnouncementSummary
           label={label}
-          details={details}
+          details={
+            live
+              ? [
+                  ...(sponsor ? [`Sponsorisé par ${sponsor}`] : []),
+                  "Tout le monde, invités compris",
+                  period,
+                ]
+              : [period]
+          }
           cover={cover}
           disabled={remove.isPending || failed}
           loading={scheduledId === id && upcoming.isLoading}
           onPress={() => setPreviewId(id)}
         />
-        {failed && <ReadFeedback query={upcoming} loadingContent={null} />}
+        {failed && (
+          <ReadFeedback
+            query={upcoming}
+            onRetry={upcoming.refetch}
+            loadingContent={null}
+          />
+        )}
         {live && <AnnouncementResults totals={active.totals} />}
         <ActionGroup adaptive>
           <TextAction
             label="Modifier"
-            accessibilityLabel={`Modifier - ${label}`}
+            accessibilityLabel={`Modifier - ${target}`}
             disabled={remove.isPending}
             onPress={() =>
               router.push({
@@ -171,7 +188,7 @@ export function AnnouncementOverviewScreen() {
           <TextAction
             tone="destructive"
             label={removeLabel}
-            accessibilityLabel={`${removeLabel} - ${label}`}
+            accessibilityLabel={`${removeLabel} - ${target}`}
             disabled={remove.isPending}
             loading={pending}
             onPress={() => void removePublication()}
@@ -182,8 +199,6 @@ export function AnnouncementOverviewScreen() {
   }
 
   const title = [tokens.typography.headingSm, { color: colors.text }];
-  const label = active && announcementLabel(active.message);
-  const sponsor = active?.message.sponsorName?.trim();
 
   return (
     <Page header={header} edges={["top", "right", "left"]}>
@@ -201,19 +216,15 @@ export function AnnouncementOverviewScreen() {
         }
         ListHeaderComponent={
           <View style={styles.header}>
-            {active && label ? (
+            {active ? (
               <View style={styles.section}>
                 <Text accessibilityRole="header" style={title}>
                   En ligne
                 </Text>
                 {row(
                   active.id,
-                  label,
-                  [
-                    ...(sponsor ? [`Sponsorisé par ${sponsor}`] : []),
-                    "Tout le monde, invités compris",
-                    publicationPeriod(active),
-                  ],
+                  announcementLabel(active.message),
+                  publicationPeriod(active),
                   active.message.images[0],
                 )}
               </View>
@@ -240,7 +251,7 @@ export function AnnouncementOverviewScreen() {
         }
         ItemSeparatorComponent={ListSeparator}
         renderItem={({ item }) =>
-          row(item.id, item.label, [publicationPeriod(item)], item.cover)
+          row(item.id, item.label, publicationPeriod(item), item.cover)
         }
       />
       <SafeAreaView edges={["bottom"]}>
