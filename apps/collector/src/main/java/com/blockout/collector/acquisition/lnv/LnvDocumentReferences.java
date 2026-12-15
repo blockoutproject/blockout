@@ -26,26 +26,6 @@ import tools.jackson.databind.node.ObjectNode;
 /** Narrow auxiliary document interpretation; XML never supplies sporting identity or facts. */
 @Component
 public class LnvDocumentReferences {
-  /**
-   * Selects only the three approved auxiliary indexes from the actual championship heading.
-   *
-   * @param title published native championship heading
-   * @return documented XML competition code, or null without qualified scope
-   */
-  public String competitionCode(String title) {
-    String text = title.toLowerCase(Locale.ROOT);
-    if (text.contains("alterna volstar") || text.contains("ligue a masculine")) {
-      return "LAM";
-    }
-    if (text.contains("saforelle volstar") || text.contains("ligue a féminine")) {
-      return "LAF";
-    }
-    if (text.contains("volstar masculine 2") || text.contains("ligue b masculine")) {
-      return "LBM";
-    }
-    return null;
-  }
-
   private static final Pattern TAB =
       Pattern.compile(
           "\\$create\\(Telerik\\.Web\\.UI\\.RadTabStrip,\\s*(\\{.*?\\}),\\s*null,\\s*null,\\s*\\$get\\(\"([^\"]+)\"\\)\\)");
@@ -168,7 +148,7 @@ public class LnvDocumentReferences {
    * Associates a document code only through verified scoped identities and unique exact evidence.
    *
    * @param index native XML DOM parsed once from the complete bounded passage read, never mutated
-   * @param year qualified sporting start year
+   * @param season admitted sporting season
    * @param championship native LNV championship
    * @param code designated XML championship label
    * @param home native home TeamID
@@ -180,15 +160,15 @@ public class LnvDocumentReferences {
    */
   SportingObservation.InformationSheet informationSheet(
       Document index,
-      long year,
+      String season,
       String championship,
       String code,
       String home,
       String away,
       LocalDate date,
       List<DocumentTeamAssociation> associations) {
-    String homeLabel = label(year, championship, home, associations);
-    String awayLabel = label(year, championship, away, associations);
+    String homeLabel = label(season, championship, home, associations);
+    String awayLabel = label(season, championship, away, associations);
     if (date == null || homeLabel == null || awayLabel == null) {
       return null;
     }
@@ -212,7 +192,7 @@ public class LnvDocumentReferences {
     if (reference.isBlank()) {
       return null;
     }
-    return new SportingObservation.InformationSheet(year + "/" + (year + 1), "AALNV", reference);
+    return new SportingObservation.InformationSheet(season, "AALNV", reference);
   }
 
   /**
@@ -258,21 +238,19 @@ public class LnvDocumentReferences {
   /**
    * Requires one exact association; conflicting configuration remains unavailable.
    *
-   * @param year sporting year
+   * @param season admitted sporting season
    * @param championship native championship
    * @param team native TeamID
    * @param associations verified configuration
    * @return unique XML label or absence
    */
   private String label(
-      long year, String championship, String team, List<DocumentTeamAssociation> associations) {
+      String season, String championship, String team, List<DocumentTeamAssociation> associations) {
     List<String> labels =
         associations.stream()
             .filter(
                 item ->
-                    item.seasonStartYear() == year
-                        && item.championshipReference().equals(championship)
-                        && item.nativeTeamReference().equals(team))
+                    item.appliesTo(season, championship) && item.nativeTeamReference().equals(team))
             .map(DocumentTeamAssociation::xmlTeamLabel)
             .distinct()
             .toList();

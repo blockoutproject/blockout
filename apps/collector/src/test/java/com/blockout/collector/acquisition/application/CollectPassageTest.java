@@ -59,6 +59,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -1042,7 +1043,6 @@ class CollectPassageTest {
       LnvAcquisition.Resource detailPage = mock(LnvAcquisition.Resource.class);
       when(lnv.read(calendar.url())).thenReturn(calendarPage);
       when(lnv.read(detail.url())).thenReturn(detailPage);
-      when(lnv.documentIndexes(any())).thenReturn((target, read) -> null);
       when(calendarPage.calendar(calendar))
           .thenReturn(new LnvAcquisition.Calendar(rows, NOW, null));
       when(detailPage.detail(detail)).thenReturn(new LnvAcquisition.Detail(facts, NOW));
@@ -1151,7 +1151,6 @@ class CollectPassageTest {
           .thenReturn(new LnvAcquisition.Calendar(calendar, NOW, null));
       when(resource.standings(standingsTarget))
           .thenReturn(new ProviderObservation<>(standings, NOW));
-      when(lnv.documentIndexes(any())).thenReturn((target, read) -> null);
       when(sporting.calendar(eq(POOL), any(), eq(calendar)))
           .thenReturn(
               new SportingObservation.CalendarOutcome(
@@ -1243,7 +1242,6 @@ class CollectPassageTest {
           .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
       when(lnv.read(page)).thenReturn(shared);
       when(shared.calendar(target)).thenReturn(new LnvAcquisition.Calendar(calendar, NOW, null));
-      when(lnv.documentIndexes(any())).thenReturn((owner, evidence) -> null);
       when(sporting.calendar(eq(POOL), any(), eq(calendar)))
           .thenReturn(
               new SportingObservation.CalendarOutcome(
@@ -1364,7 +1362,6 @@ class CollectPassageTest {
       LnvAcquisition.Calendar calendarRead = new LnvAcquisition.Calendar(empty, readAt, null);
       when(shared.calendar(calendar)).thenReturn(calendarRead);
       when(shared.calendar(secondCalendar)).thenReturn(calendarRead);
-      when(lnv.documentIndexes(any())).thenReturn((owner, evidence) -> null);
       when(backend.targets(cycle, 0))
           .thenReturn(new CollectionBackend.TargetPage(List.of(source, calendar), 0, true));
       when(backend.targets(cycle, 1))
@@ -1509,8 +1506,16 @@ class CollectPassageTest {
       when(calendarResource.calendar(calendarTarget))
           .thenReturn(new LnvAcquisition.Calendar(calendar, NOW, "LAM"));
       when(lnv.documentIndexes(any()))
-          .thenReturn(
-              (owner, evidence) -> new LnvAcquisition.DocumentRead(Map.of("990", sheet), NOW, 1));
+          .thenAnswer(
+              call -> {
+                LongSupplier nextOrdinal = call.getArgument(0);
+                return (LnvAcquisition.DocumentIndexes)
+                    (owner, evidence) ->
+                        new LnvAcquisition.DocumentRead(
+                            ProviderReadAttempt.capture(() -> Map.of("990", sheet)),
+                            NOW,
+                            nextOrdinal.getAsLong());
+              });
       when(sporting.calendar(eq(POOL), any(), eq(calendar)))
           .thenReturn(
               new SportingObservation.CalendarOutcome(
@@ -1552,23 +1557,26 @@ class CollectPassageTest {
       ArgumentCaptor<SportingObservation.Context> documentContext =
           ArgumentCaptor.forClass(SportingObservation.Context.class);
       verify(sporting).detail(eq(match), documentContext.capture(), eq(documentFacts));
-      assertThat(documentContext.getValue().readOrdinal()).isEqualTo(1);
+      assertThat(documentContext.getValue().readOrdinal()).isEqualTo(3);
       ArgumentCaptor<CollectionBackend.Result> results =
           ArgumentCaptor.forClass(CollectionBackend.Result.class);
       verify(backend, atLeastOnce()).record(eq(admitted.getCycle().id()), results.capture());
-      CollectionBackend.Result last =
-          results.getAllValues().stream()
-              .filter(
-                  item ->
-                      item.scopeId().equals(match)
-                          && item.phase() == CollectionPhaseEnum.INTEGRATION)
-              .reduce((earlier, later) -> later)
-              .orElseThrow();
-      assertThat(last.outcome()).isEqualTo(CollectionOutcomeEnum.PARTIAL);
-      assertThat(last.obtainedCount()).isEqualTo(1);
-      assertThat(last.rejectedCount()).isEqualTo(1);
-      assertThat(last.reason()).contains("Information-sheet association", "document-refused");
-      assertThat(last.reasonType()).isEqualTo(URI.create("urn:blockout:document-refused"));
+      assertThat(results.getAllValues())
+          .filteredOn(
+              item ->
+                  item.scopeId().equals(match) && item.phase() == CollectionPhaseEnum.INTEGRATION)
+          .singleElement()
+          .satisfies(
+              last -> {
+                assertThat(last.readOrdinal()).isEqualTo(documentContext.getValue().readOrdinal());
+                assertThat(last.outcome()).isEqualTo(CollectionOutcomeEnum.PARTIAL);
+                assertThat(last.obtainedCount()).isEqualTo(1);
+                assertThat(last.rejectedCount()).isEqualTo(1);
+                assertThat(last.reason())
+                    .contains("Information-sheet association", "document-refused");
+                assertThat(last.reasonType())
+                    .isEqualTo(URI.create("urn:blockout:document-refused"));
+              });
     }
   }
 

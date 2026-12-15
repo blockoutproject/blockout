@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.lnv;
 
+import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.ASSOCIATIONS;
 import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.MATCH_PAGE;
 import static com.blockout.collector.acquisition.lnv.LnvDocumentFixture.documentTabs;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -8,11 +9,9 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.application.SportingObservation;
-import com.blockout.collector.config.AcquisitionProperties;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
-import java.util.List;
 import org.apache.hc.core5.http.NameValuePair;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -159,16 +158,25 @@ class LnvDocumentReferencesTest {
     SportingObservation.InformationSheet sheet =
         new LnvDocumentReferences()
             .informationSheet(
-                index, 2026, "901", "LAM", "001", "002", LocalDate.of(2026, 10, 17), ASSOCIATIONS);
+                index,
+                "2026/2027",
+                "901",
+                "LAM",
+                "001",
+                "002",
+                LocalDate.of(2026, 10, 17),
+                ASSOCIATIONS);
 
     // Then
     assertThat(sheet)
         .isEqualTo(new SportingObservation.InformationSheet("2026/2027", "AALNV", "00AA"));
   }
 
-  @Test
-  @DisplayName("Refuses document associations belonging to another season")
-  void rejectsForeignAssociationSeason() {
+  @ParameterizedTest
+  @CsvSource({"2025/2026, 901", "2026/2027, 902", "2026/2028, 901"})
+  @DisplayName(
+      "An exact participant and date match still requires the verified season and championship")
+  void rejectsForeignAssociation(String season, String championship) {
     // Given
     Document index = Jsoup.parse(documentIndex(1), "", Parser.xmlParser());
 
@@ -176,7 +184,14 @@ class LnvDocumentReferencesTest {
     SportingObservation.InformationSheet sheet =
         new LnvDocumentReferences()
             .informationSheet(
-                index, 2025, "901", "LAM", "001", "002", LocalDate.of(2025, 10, 17), ASSOCIATIONS);
+                index,
+                season,
+                championship,
+                "LAM",
+                "001",
+                "002",
+                LocalDate.of(2026, 10, 17),
+                ASSOCIATIONS);
 
     // Then
     assertThat(sheet).isNull();
@@ -192,7 +207,14 @@ class LnvDocumentReferencesTest {
     SportingObservation.InformationSheet sheet =
         new LnvDocumentReferences()
             .informationSheet(
-                index, 2026, "901", "LAM", "001", "002", LocalDate.of(2026, 10, 17), ASSOCIATIONS);
+                index,
+                "2026/2027",
+                "901",
+                "LAM",
+                "001",
+                "002",
+                LocalDate.of(2026, 10, 17),
+                ASSOCIATIONS);
 
     // Then
     assertThat(sheet).isNull();
@@ -214,7 +236,7 @@ class LnvDocumentReferencesTest {
             () ->
                 references.informationSheet(
                     index,
-                    2026,
+                    "2026/2027",
                     "901",
                     "LAM",
                     "001",
@@ -235,16 +257,11 @@ class LnvDocumentReferencesTest {
     // When
     SportingObservation.InformationSheet sheet =
         new LnvDocumentReferences()
-            .informationSheet(index, 2026, "901", "LAM", "001", away, date, ASSOCIATIONS);
+            .informationSheet(index, "2026/2027", "901", "LAM", "001", away, date, ASSOCIATIONS);
 
     // Then
     assertThat(sheet).isNull();
   }
-
-  private static final List<AcquisitionProperties.DocumentTeamAssociation> ASSOCIATIONS =
-      List.of(
-          new AcquisitionProperties.DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
-          new AcquisitionProperties.DocumentTeamAssociation(2026, "901", "002", "AWAY XML"));
 
   /**
    * Builds one explicit native document entry, repeated only for the ambiguity scenario.

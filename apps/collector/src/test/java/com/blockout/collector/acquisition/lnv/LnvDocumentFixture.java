@@ -1,16 +1,31 @@
 package com.blockout.collector.acquisition.lnv;
 
+import com.blockout.collector.config.AcquisitionProperties.DocumentTeamAssociation;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.jsoup.nodes.Document;
+import org.springframework.core.io.ClassPathResource;
 
-/** Both PDF tabs share the match form. The initially selected Statistics tab has no PDF. */
+/** Synthetic native LNV calendar, verified team labels and match form. */
 final class LnvDocumentFixture {
   static final URI MATCH_PAGE =
       URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
 
+  static final List<DocumentTeamAssociation> ASSOCIATIONS =
+      List.of(
+          new DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
+          new DocumentTeamAssociation(2026, "901", "002", "AWAY XML"));
+
   private LnvDocumentFixture() {}
 
+  static String calendarHtml() throws IOException {
+    return new ClassPathResource("acquisition/lnv/calendar.html")
+        .getContentAsString(StandardCharsets.UTF_8);
+  }
+
+  /** Both PDF tabs share the match form. The initially selected Statistics tab has no PDF. */
   static Document documentTabs() {
     String html =
         """

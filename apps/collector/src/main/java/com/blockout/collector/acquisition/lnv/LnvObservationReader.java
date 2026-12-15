@@ -88,7 +88,7 @@ public class LnvObservationReader implements LnvAcquisition {
                 target.groupReference(),
                 target.seasonLabel());
         return new Calendar(
-            read.calendar(), observedAt, documents.competitionCode(read.groupTitle()));
+            read.calendar(), observedAt, LnvDiscovery.Championship.documentCode(read.groupTitle()));
       }
 
       /** {@inheritDoc} */
@@ -158,54 +158,59 @@ public class LnvObservationReader implements LnvAcquisition {
   /** {@inheritDoc} */
   @Override
   public DocumentIndexes documentIndexes(LongSupplier nextOrdinal) {
-    Map<String, ProviderReadAttempt<Index>> indexes = new LinkedHashMap<>();
+    Map<String, Index> indexes = new LinkedHashMap<>();
     return (target, calendar) -> {
       String code = calendar.documentCompetition();
       if (code == null) {
         return null;
       }
-      long year = Long.parseLong(target.seasonLabel().substring(0, 4));
       if (properties.documentTeamAssociations().stream()
-          .noneMatch(
-              item ->
-                  item.seasonStartYear() == year
-                      && item.championshipReference().equals(target.competitionReference()))) {
+          .noneMatch(item -> item.appliesTo(target.seasonLabel(), target.competitionReference()))) {
         return null;
       }
-      Index index =
-          indexes
-              .computeIfAbsent(
-                  code, key -> ProviderReadAttempt.capture(() -> readIndex(key, nextOrdinal)))
-              .value();
-      Map<String, SportingObservation.InformationSheet> sheets = new LinkedHashMap<>();
-      for (SportingObservation.Match match : calendar.observation().matches()) {
-        LocalDate date =
-            match.facts().localDate() == null ? null : match.facts().localDate().orElse(null);
-        SportingObservation.InformationSheet sheet =
-            documents.informationSheet(
-                index.document(),
-                year,
-                target.competitionReference(),
-                code,
-                match.home().nativeTeamReference(),
-                match.away().nativeTeamReference(),
-                date,
-                properties.documentTeamAssociations());
-        if (sheet != null) {
-          sheets.put(match.nativeMatchReference(), sheet);
-        }
-      }
-      return new DocumentRead(Map.copyOf(sheets), index.observedAt(), index.readOrdinal());
+      Index index = indexes.computeIfAbsent(code, key -> readIndex(key, nextOrdinal));
+      return new DocumentRead(
+          ProviderReadAttempt.capture(
+              () -> associateSheets(index.document().value(), target, calendar)),
+          index.observedAt(),
+          index.readOrdinal());
     };
+  }
+
+  private Map<String, SportingObservation.InformationSheet> associateSheets(
+      Document index, CollectionBackend.Target target, Calendar calendar) {
+    Map<String, SportingObservation.InformationSheet> sheets = new LinkedHashMap<>();
+    for (SportingObservation.Match match : calendar.observation().matches()) {
+      LocalDate date =
+          match.facts().localDate() == null ? null : match.facts().localDate().orElse(null);
+      SportingObservation.InformationSheet sheet =
+          documents.informationSheet(
+              index,
+              target.seasonLabel(),
+              target.competitionReference(),
+              calendar.documentCompetition(),
+              match.home().nativeTeamReference(),
+              match.away().nativeTeamReference(),
+              date,
+              properties.documentTeamAssociations());
+      if (sheet != null) {
+        sheets.put(match.nativeMatchReference(), sheet);
+      }
+    }
+    return Map.copyOf(sheets);
   }
 
   private Index readIndex(String code, LongSupplier nextOrdinal) {
     long ordinal = nextOrdinal.getAsLong();
-    ProviderResponse xml =
-        http.page(URI.create("https://www.lnv.fr/xml/calendrier-" + code + ".xml"));
+    ProviderReadAttempt<ProviderResponse> xml =
+        ProviderReadAttempt.capture(
+            () -> http.page(URI.create("https://www.lnv.fr/xml/calendrier-" + code + ".xml")));
     Instant observedAt = clock.instant();
-    Document document =
-        Jsoup.parse(new String(xml.body(), LnvPage.CHARSET), "", Parser.xmlParser());
+    ProviderReadAttempt<Document> document =
+        ProviderReadAttempt.capture(
+            () ->
+                Jsoup.parse(
+                    new String(xml.value().body(), LnvPage.CHARSET), "", Parser.xmlParser()));
     return new Index(document, observedAt, ordinal);
   }
 
@@ -213,7 +218,8 @@ public class LnvObservationReader implements LnvAcquisition {
    * Native auxiliary DOM and its actual observation token, read without mutation during one
    * sequential passage. The bounded source bytes are discarded after this single parse.
    */
-  private record Index(Document document, Instant observedAt, long readOrdinal) {}
+  private record Index(
+      ProviderReadAttempt<Document> document, Instant observedAt, long readOrdinal) {}
 
   /**
    * Checks the published season heading on standings, detail and document pages.

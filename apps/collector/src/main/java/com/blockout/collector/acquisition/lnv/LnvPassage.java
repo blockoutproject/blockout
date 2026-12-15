@@ -221,17 +221,19 @@ public final class LnvPassage implements CompetitionPassage {
     }
     Map<String, SportingObservation.Match> matches = new LinkedHashMap<>();
     read.observation().matches().forEach(match -> matches.put(match.nativeMatchReference(), match));
+    List<SportingObservation.Outcome> resolved = new ArrayList<>();
     for (SportingObservation.Outcome item : outcome.outcomes()) {
-      if (!accepted(item)) {
+      if (!accepted(item) || item.resourceId() == null) {
         continue;
       }
       SportingObservation.Match match = matches.get(item.sourceReference());
       if (match == null) {
         continue;
       }
+      resolved.add(item);
       boolean first = Boolean.TRUE.equals(item.created());
       URI detailUrl = first ? match.detailUrl() : item.sportingDetailFollowUpUrl();
-      if (item.resourceId() != null && detailUrl != null) {
+      if (detailUrl != null) {
         Target scheduled = scheduledDetails.get(item.resourceId());
         if (scheduled != null) {
           collectDetailOnce(scheduled, !scheduled.pointsFollowUp());
@@ -248,8 +250,8 @@ public final class LnvPassage implements CompetitionPassage {
         }
       }
     }
-    if (read.documentCompetition() != null) {
-      sheetIndexes.addLast(() -> informationSheets(target, read, outcome));
+    if (read.documentCompetition() != null && !resolved.isEmpty()) {
+      sheetIndexes.addLast(() -> informationSheets(target, read, resolved));
     }
   }
 
@@ -264,41 +266,38 @@ public final class LnvPassage implements CompetitionPassage {
    *
    * @param target admitted calendar owner
    * @param calendar independently acquired sporting identities and dates
-   * @param outcome actual F02 identity resolutions
+   * @param resolved matches with an acknowledged F02 identity
    */
   private void informationSheets(
-      Target target,
-      LnvAcquisition.Calendar calendar,
-      SportingObservation.CalendarOutcome outcome) {
-    long ordinal = nextReadOrdinal.getAsLong();
-    LnvAcquisition.DocumentRead read;
-    try {
-      if (indexes == null) {
-        indexes = lnv.documentIndexes(nextReadOrdinal);
-      }
-      read = indexes.informationSheets(target, calendar);
-    } catch (RuntimeException failure) {
-      for (SportingObservation.Outcome item : outcome.outcomes()) {
-        if (accepted(item) && item.resourceId() != null) {
-          addEvidence(
-              item.resourceId(),
-              ordinal,
-              CollectionPhaseEnum.ACQUISITION,
-              CollectionOutcomeEnum.FAILED,
-              clock.instant(),
-              AcquisitionFailure.reasonType(failure),
-              "Information-sheet index: " + AcquisitionFailure.diagnostic(failure));
-        }
-      }
-      return;
+      Target target, LnvAcquisition.Calendar calendar, List<SportingObservation.Outcome> resolved) {
+    requireActive.run();
+    if (indexes == null) {
+      indexes = lnv.documentIndexes(nextReadOrdinal);
     }
+    LnvAcquisition.DocumentRead read = indexes.informationSheets(target, calendar);
     if (read == null) {
       return;
     }
-    ordinal = read.readOrdinal();
-    for (SportingObservation.Outcome item : outcome.outcomes()) {
-      SportingObservation.InformationSheet sheet = read.observation().get(item.sourceReference());
-      if (!accepted(item) || item.resourceId() == null || sheet == null) {
+    long ordinal = read.readOrdinal();
+    Map<String, SportingObservation.InformationSheet> sheets;
+    try {
+      sheets = read.sheets().value();
+    } catch (RuntimeException failure) {
+      for (SportingObservation.Outcome item : resolved) {
+        addEvidence(
+            item.resourceId(),
+            ordinal,
+            CollectionPhaseEnum.ACQUISITION,
+            CollectionOutcomeEnum.FAILED,
+            read.observedAt(),
+            AcquisitionFailure.reasonType(failure),
+            "Information-sheet index: " + AcquisitionFailure.diagnostic(failure));
+      }
+      return;
+    }
+    for (SportingObservation.Outcome item : resolved) {
+      SportingObservation.InformationSheet sheet = sheets.get(item.sourceReference());
+      if (sheet == null) {
         continue;
       }
       requireActive.run();

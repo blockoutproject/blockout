@@ -90,10 +90,8 @@ public interface LnvAcquisition {
      *
      * @param target admitted pool
      * @param calendar actual sporting evidence
-     * @return qualified codes with the original index read time, or null without configured
-     *     associations
-     * @throws RuntimeException when the index cannot be read or interpreted; a failed read is not
-     *     retried by another scope of this passage
+     * @return the acquisition attempt with its original time and order, or null without configured
+     *     associations. Another scope reuses a failed read without retrying it.
      */
     DocumentRead informationSheets(CollectionBackend.Target target, Calendar calendar);
   }
@@ -119,9 +117,9 @@ public interface LnvAcquisition {
     }
   }
 
-  /** Auxiliary references retain both the timestamp and logical order of the original XML read. */
+  /** Both successful associations and failures retain the original XML observation token. */
   record DocumentRead(
-      Map<String, SportingObservation.InformationSheet> observation,
+      ProviderReadAttempt<Map<String, SportingObservation.InformationSheet>> sheets,
       Instant observedAt,
       long readOrdinal) {}
 }

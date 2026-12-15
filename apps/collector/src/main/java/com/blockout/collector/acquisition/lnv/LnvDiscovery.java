@@ -24,14 +24,38 @@ public class LnvDiscovery {
 
   /** The covered LNV championships, including their published historical labels. */
   public enum Championship {
-    WOMEN_FIRST("saforelle volstar", "saforelle power 6", "ligue a féminine"),
-    MEN_FIRST("alterna volstar", "marmara spikeligue", "ligue a masculine"),
-    MEN_SECOND("volstar masculine 2", "ligue b masculine");
+    WOMEN_FIRST("LAF", List.of("saforelle volstar", "ligue a féminine"), "saforelle power 6"),
+    MEN_FIRST("LAM", List.of("alterna volstar", "ligue a masculine"), "marmara spikeligue"),
+    MEN_SECOND("LBM", List.of("volstar masculine 2", "ligue b masculine"));
 
-    private final List<String> labels;
+    private final String documentCode;
+    private final List<String> documentLabels;
+    private final List<String> historicalLabels;
 
-    Championship(String... labels) {
-      this.labels = List.of(labels);
+    Championship(String documentCode, List<String> documentLabels, String... historicalLabels) {
+      this.documentCode = documentCode;
+      this.documentLabels = documentLabels;
+      this.historicalLabels = List.of(historicalLabels);
+    }
+
+    private static Championship identify(String title) {
+      List<Championship> matches =
+          Arrays.stream(values())
+              .filter(
+                  item ->
+                      item.documentLabels.stream().anyMatch(title::contains)
+                          || item.historicalLabels.stream().anyMatch(title::contains))
+              .toList();
+      return matches.size() == 1 ? matches.getFirst() : null;
+    }
+
+    /** A historical label can identify a championship without authorizing its document index. */
+    static String documentCode(String heading) {
+      String title = heading.toLowerCase(Locale.ROOT);
+      Championship match = identify(title);
+      return match != null && match.documentLabels.stream().anyMatch(title::contains)
+          ? match.documentCode
+          : null;
     }
   }
 
@@ -66,15 +90,11 @@ public class LnvDiscovery {
         page.select("title, .CompetitionDescription_Header, [id$=lbl_title]")
             .text()
             .toLowerCase(Locale.ROOT);
-    List<Championship> championships =
-        Arrays.stream(Championship.values())
-            .filter(championship -> championship.labels.stream().anyMatch(title::contains))
-            .toList();
-    if (championships.size() != 1) {
+    Championship championship = Championship.identify(title);
+    if (championship == null) {
       throw new LnvAcquisitionException("Missing or contradictory LNV championship heading");
     }
-    return new Root(
-        championships.getFirst(), LnvPage.seasonHeading(page), phaseLinks(page, competition));
+    return new Root(championship, LnvPage.seasonHeading(page), phaseLinks(page, competition));
   }
 
   /**
