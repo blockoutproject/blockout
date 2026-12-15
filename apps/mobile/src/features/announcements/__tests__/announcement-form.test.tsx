@@ -190,50 +190,6 @@ it("returns from the preview to the same unsaved correction", async () => {
   expect(mockChange).not.toHaveBeenCalled();
 });
 
-it("checks scheduled overlaps first and sends only the live identity confirmed in the native dialog", async () => {
-  // Given the draft ends on the first day of Stage.
-  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  const user = userEvent.setup();
-  await render(<Editor />);
-  expect(
-    screen.getByRole("button", { name: "Enregistrer le brouillon" }),
-  ).toBeDisabled();
-  const publish = screen.getByRole("button", { name: "Publier maintenant" });
-  await user.press(publish);
-  expect(
-    await screen.findByRole("alert", { name: /chevauchent.*Stage/ }),
-  ).toBeVisible();
-  expect(alert).not.toHaveBeenCalled();
-
-  // When the operator shortens the period and cancels the first confirmation.
-  const end = screen.getByLabelText("Fin incluse");
-  await user.clear(end);
-  await user.type(end, "12062026");
-  expect(end).toHaveDisplayValue("12/06/2026");
-  expect(screen.queryByRole("alert")).toBeNull();
-  await user.press(publish);
-  await user.press(publish);
-  expect(alert).toHaveBeenCalledTimes(1);
-  expect(alert.mock.lastCall?.[1]).toMatch(/En cours.*Nouvelle/);
-  await act(nativeAlertAction("Annuler"));
-  expect(mockPublish).not.toHaveBeenCalled();
-
-  // Then only a new, confirmed press publishes the replacement.
-  await user.press(publish);
-  expect(alert).toHaveBeenCalledTimes(2);
-  expect(mockPublish).not.toHaveBeenCalled();
-  await act(nativeAlertAction("Remplacer et publier"));
-  await waitFor(() =>
-    expect(mockDone).toHaveBeenCalledWith("/administration/announcements"),
-  );
-  expect(mockPublish).toHaveBeenCalledTimes(1);
-  expect(mockPublish.mock.calls[0][0].metadata).toMatchObject({
-    expectedActiveId: mockOverview.active.id,
-    endDate: "2026-06-12",
-    message: { title: "Nouvelle" },
-  });
-});
-
 it("preserves an explicit label equal to the link default until the operator clears it", async () => {
   // Given
   const user = userEvent.setup();
@@ -472,6 +428,7 @@ it("excludes the edited schedule and checks other periods before confirming an i
   expect(alert.mock.lastCall?.[1]).toMatch(/En cours.*Stage/);
   await act(nativeAlertAction("Annuler"));
   expect(mockChange).not.toHaveBeenCalled();
+  expect(mockDone).not.toHaveBeenCalled();
 
   // Then confirming changes the schedule instead of publishing the draft.
   await user.press(publish);

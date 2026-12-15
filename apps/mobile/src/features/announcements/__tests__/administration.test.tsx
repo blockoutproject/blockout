@@ -1,4 +1,5 @@
 import type { PropsWithChildren } from "react";
+import { Alert } from "react-native";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   act,
@@ -21,8 +22,10 @@ import {
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
 import "@/shared/native/test-support/tab-view-native";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
+import { AnnouncementEditorScreen } from "../screens/editor-screen";
 import { AnnouncementOverviewScreen } from "../screens/overview-screen";
 import { AnnouncementHistoryScreen } from "../screens/history-screen";
 import {
@@ -43,11 +46,17 @@ jest.mock("react-native-auth0", () => {
   ).mockAuth0;
   return jest.requireActual("react-native-auth0");
 });
+jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
+jest.mock("react-native-keyboard-controller", () =>
+  jest.requireActual("react-native-keyboard-controller/jest"),
+);
+const mockDone = jest.fn();
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useNavigation: () => ({ isFocused: () => true }),
   useIsFocused: () => true,
-  useRouter: () => ({}),
+  useRouter: () => ({ dismissTo: mockDone }),
+  usePreventRemove: () => jest.fn(),
 }));
 jest.mock("expo/fetch", () => ({
   fetch: (url: string, init: RequestInit) => mockFetch(url, init),
@@ -71,17 +80,26 @@ const next = {
   endsAt: "2026-06-12T22:00:00Z",
   cover: { id: coverId, url: coverPath, width: 200, height: 140 },
 };
-const overview = { today: "2026-06-10", hasDraft: true, scheduled: [next] };
-const draft = {
-  message: { wordingMode: "shared", images: [], text: "Brouillon" },
-};
-
-const publication = {
+const live = {
   id,
-  stage: "active" as const,
   startsAt: "2026-06-08T22:00:00Z",
   endsAt: "2026-06-11T22:00:00Z",
   message: { wordingMode: "shared" as const, images: [], title: "En ligne" },
+};
+const publication = { ...live, stage: "active" as const };
+const overview = {
+  today: "2026-06-10",
+  hasDraft: true,
+  active: {
+    ...live,
+    totals: { automaticDisplays: 8, voluntaryOpenings: 0, linkClicks: 2 },
+  },
+  scheduled: [next],
+};
+const draft = {
+  startDate: overview.today,
+  endDate: "2026-06-12",
+  message: { wordingMode: "shared", images: [], title: "Nouvelle" },
 };
 
 function Providers({ children }: PropsWithChildren) {
@@ -119,7 +137,7 @@ beforeEach(() => {
   mockAuth0.hasValidCredentials.mockResolvedValue(true);
   mockAuth0.getCredentials.mockResolvedValue(credentialsFor("auth0|operator"));
   historyRead.mockReset();
-  mockFetch.mockImplementation(async (url) => {
+  mockFetch.mockReset().mockImplementation(async (url) => {
     switch (new URL(url).pathname) {
       case "/application-access":
         return Response.json(applicationAccessResponse());
@@ -158,6 +176,7 @@ beforeEach(() => {
 afterEach(async () => {
   await cleanup();
   client.clear();
+  jest.restoreAllMocks();
   process.env = { ...environment };
 });
 
@@ -191,6 +210,143 @@ it("withdraws the draft and schedule on private media refusal, even during refre
   expect(result.current.draft.data).toBeUndefined();
   expect(result.current.overview.data).toBeUndefined();
   expect(result.current.overview.error).toMatchObject({ status: 403 });
+});
+
+function renderEditor() {
+  return render(
+    <ThemeProvider>
+      <ActionFeedbackProvider scopeKey="editor">
+        <AnnouncementEditorScreen />
+      </ActionFeedbackProvider>
+    </ThemeProvider>,
+    { wrapper: Providers },
+  );
+}
+
+it("checks scheduled overlaps first and sends only the replacement confirmed after cancellation", async () => {
+  // Given the shared draft overlaps Stage by a day.
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const user = userEvent.setup();
+  await renderEditor();
+  const publish = await screen.findByRole("button", {
+    name: "Publier maintenant",
+  });
+  const save = screen.getByRole("button", { name: "Enregistrer le brouillon" });
+  expect(save).toBeDisabled();
+  mockFetch.mockClear();
+  await user.press(publish);
+  expect(
+    await screen.findByRole("alert", { name: /chevauchent.*Stage/ }),
+  ).toBeVisible();
+  expect(alert).not.toHaveBeenCalled();
+
+  // When the operator shortens the period and cancels the first confirmation.
+  const end = screen.getByLabelText("Fin incluse");
+  await user.clear(end);
+  await user.type(end, "11062026");
+  expect(end).toHaveDisplayValue("11/06/2026");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.press(publish);
+  await user.press(publish);
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(alert.mock.lastCall?.[1]).toMatch(/En ligne.*Nouvelle/);
+  await act(nativeAlertAction("Annuler"));
+  expect(mockDone).not.toHaveBeenCalled();
+  expect(mockFetch).not.toHaveBeenCalled();
+
+  // Then only the newly confirmed content is sent, once, before the schedule refreshes.
+  const title = screen.getByLabelText("Titre");
+  await user.paste(title, "Tournoi");
+  expect(save).toBeEnabled();
+  await user.press(publish);
+  expect(alert).toHaveBeenCalledTimes(2);
+  expect(alert.mock.lastCall?.[1]).toMatch(/En ligne.*Tournoi/);
+  expect(mockFetch).not.toHaveBeenCalled();
+  const receipt = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(receipt.promise);
+  await act(nativeAlertAction("Remplacer et publier"));
+  await waitFor(() => expect(publish).toBeBusy());
+  expect(publish).toBeDisabled();
+  expect(title).toBeDisabled();
+  expect(save).toBeDisabled();
+  await user.press(publish);
+  expect(requests()).toEqual([["POST", overviewPath]]);
+  expect(mockDone).not.toHaveBeenCalled();
+  const form = mockFetch.mock.calls[0][1].body as FormData;
+  const metadata = form.get("metadata") as Blob;
+  expect(JSON.parse(await metadata.text())).toMatchObject({
+    expectedActiveId: live.id,
+    startDate: overview.today,
+    endDate: "2026-06-11",
+    message: { title: "Tournoi" },
+  });
+
+  const replacement = {
+    id: "00000000-0000-4000-8000-000000000036",
+    startsAt: "2026-06-10T12:00:00Z",
+    endsAt: "2026-06-11T22:00:00Z",
+    message: { ...draft.message, title: "Tournoi" },
+  };
+  mockFetch.mockResolvedValueOnce(
+    Response.json({
+      ...overview,
+      hasDraft: false,
+      active: {
+        ...replacement,
+        totals: { automaticDisplays: 0, voluntaryOpenings: 0, linkClicks: 0 },
+      },
+    }),
+  );
+  await act(async () =>
+    receipt.resolve(
+      Response.json({ ...replacement, stage: "active" }, { status: 201 }),
+    ),
+  );
+  await waitFor(() =>
+    expect(mockDone).toHaveBeenCalledWith("/administration/announcements"),
+  );
+  expect(mockDone).toHaveBeenCalledTimes(1);
+  await waitFor(() =>
+    expect(requests()).toEqual([
+      ["POST", overviewPath],
+      ["GET", overviewPath],
+    ]),
+  );
+});
+
+it("discards only the shared draft after explicit confirmation", async () => {
+  // Given
+  const user = userEvent.setup();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await renderEditor();
+  const discard = await screen.findByRole("button", {
+    name: "Supprimer le brouillon",
+  });
+  mockFetch.mockClear();
+
+  // When
+  await user.press(discard);
+  await act(nativeAlertAction("Annuler"));
+  expect(screen.getByLabelText("Titre")).toHaveDisplayValue(
+    draft.message.title,
+  );
+  expect(mockDone).not.toHaveBeenCalled();
+  await user.press(discard);
+  expect(alert).toHaveBeenCalledTimes(2);
+  expect(mockFetch).not.toHaveBeenCalled();
+  mockFetch
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({ ...overview, hasDraft: false }));
+  await act(nativeAlertAction("Supprimer"));
+
+  // Then
+  await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(requests()).toEqual([
+      ["DELETE", overviewPath + "/draft"],
+      ["GET", overviewPath],
+    ]),
+  );
 });
 
 it("permits another explicit save after a lost response and refreshes the schedule only after acceptance", async () => {
