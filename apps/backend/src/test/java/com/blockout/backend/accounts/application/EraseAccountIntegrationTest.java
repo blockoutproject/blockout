@@ -58,6 +58,7 @@ import org.springframework.mock.web.MockPart;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -303,69 +304,75 @@ class EraseAccountIntegrationTest extends ContributionScenario {
         photos.prepare(png(4), "image/png"));
     when(auth0.remove(any(), any())).thenReturn(AccountCleanup.Outcome.REMOVED);
     when(revenueCat.remove(any())).thenReturn(AccountCleanup.Outcome.QUEUED);
-    CompletableFuture<Integer> erasurePid = new CompletableFuture<>();
+    CompletableFuture<Void> locked = new CompletableFuture<>();
+    CompletableFuture<Void> checked = new CompletableFuture<>();
+    AccountStore target = AopTestUtils.getUltimateTargetObject(accounts);
+    doAnswer(
+            invocation -> {
+              Object current = invocation.callRealMethod();
+              locked.complete(null);
+              int blocker = sql.queryForObject("SELECT pg_backend_pid()", Integer.class);
+              PostgresTestDatabase.awaitContender(sql, blocker);
+              return current;
+            })
+        .doAnswer(
+            invocation -> {
+              Object current = invocation.callRealMethod();
+              // Leave the committed profile visible for the independent private read.
+              checked.get(10, TimeUnit.SECONDS);
+              return current;
+            })
+        .when(target)
+        .lockById(FOLLOWER);
+
+    // When
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
       Future<?> erased =
-          new TransactionTemplate(transactions)
-              .execute(
-                  status -> {
-                    assertThat(locks.lock(FOLLOWER)).isTrue();
-                    switch (writer) {
-                      case "profile" ->
-                          profiles.change(
-                              ISSUER, FOLLOWER.toString(), FOLLOWER, "Updated", null, null);
-                      case "photo-replace", "photo-remove" ->
-                          profiles.change(
-                              ISSUER,
-                              FOLLOWER.toString(),
-                              FOLLOWER,
-                              "PhotoWriter",
-                              writer.equals("photo-replace")
-                                  ? ProfilePhotoActionEnum.REPLACE
-                                  : ProfilePhotoActionEnum.REMOVE,
-                              writer.equals("photo-replace") ? photo : null);
-                      case "follow" -> follow(FOLLOWER);
-                      case "destination" ->
-                          destinations.replace(
-                              new Registration(CONNECTION, INSTALLATION, FOLLOWER, "Expo[race]"));
-                      case "grant" -> moderator(FOLLOWER);
-                      default -> throw new IllegalArgumentException(writer);
-                    }
-                    if (writer.startsWith("photo-")) {
-                      assertThat(
-                              readsAccount
-                                  .original(ISSUER, FOLLOWER.toString(), FOLLOWER)
-                                  .account()
-                                  .username())
-                          .isEqualTo("PhotoWriter");
-                      assertThat(accounts.hasPhoto(FOLLOWER))
-                          .isEqualTo(writer.equals("photo-replace"));
-                      if (writer.equals("photo-replace")) {
-                        assertThat(
-                                readsAccount.photo(ISSUER, FOLLOWER.toString(), FOLLOWER).bytes())
-                            .isEqualTo(photo.bytes());
-                      }
-                    }
-                    doAnswer(
-                            call -> {
-                              erasurePid.complete(
-                                  sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                              return call.callRealMethod();
-                            })
-                        .when(
-                            org.springframework.test.util.AopTestUtils
-                                .<AccountStore>getUltimateTargetObject(accounts))
-                        .lockById(FOLLOWER);
-                    Future<?> deleting =
-                        worker.submit(() -> erasure.erase(ISSUER, FOLLOWER.toString(), FOLLOWER));
-                    PostgresTestDatabase.awaitBlocked(sql, erasurePid);
-                    assertThat(deleting.isDone()).isFalse();
-                    return deleting;
-                  });
+          worker.submit(
+              () -> {
+                locked.get(10, TimeUnit.SECONDS);
+                erasure.erase(ISSUER, FOLLOWER.toString(), FOLLOWER);
+                return null;
+              });
+      try {
+        switch (writer) {
+          case "profile" ->
+              profiles.change(ISSUER, FOLLOWER.toString(), FOLLOWER, "Updated", null, null);
+          case "photo-replace", "photo-remove" -> {
+            boolean replace = writer.equals("photo-replace");
+            profiles.change(
+                ISSUER,
+                FOLLOWER.toString(),
+                FOLLOWER,
+                "PhotoWriter",
+                replace ? ProfilePhotoActionEnum.REPLACE : ProfilePhotoActionEnum.REMOVE,
+                replace ? photo : null);
+            assertThat(
+                    readsAccount
+                        .original(ISSUER, FOLLOWER.toString(), FOLLOWER)
+                        .account()
+                        .username())
+                .isEqualTo("PhotoWriter");
+            assertThat(accounts.hasPhoto(FOLLOWER)).isEqualTo(replace);
+            if (replace) {
+              assertThat(readsAccount.photo(ISSUER, FOLLOWER.toString(), FOLLOWER).bytes())
+                  .isEqualTo(photo.bytes());
+            }
+          }
+          case "follow" -> follow(FOLLOWER);
+          case "destination" ->
+              destinations.replace(
+                  new Registration(CONNECTION, INSTALLATION, FOLLOWER, "Expo[race]"));
+          case "grant" -> grantUnderAccountLock();
+          default -> throw new IllegalArgumentException(writer);
+        }
+        assertThat(erased.isDone()).isFalse();
+      } finally {
+        checked.complete(null);
+      }
       erased.get(10, TimeUnit.SECONDS);
     }
 
-    // When: worker closure waits for the real erasure commit after the writer releases its lock.
     // Then
     assertThat(accounts.findById(FOLLOWER)).isEmpty();
     assertThat(accounts.hasPhoto(FOLLOWER)).isFalse();
@@ -400,73 +407,53 @@ class EraseAccountIntegrationTest extends ContributionScenario {
     when(auth0.remove(any(), any())).thenReturn(AccountCleanup.Outcome.REMOVED);
     when(revenueCat.remove(any())).thenReturn(AccountCleanup.Outcome.QUEUED);
     CompletableFuture<Void> deleteScheduled = new CompletableFuture<>();
-    CompletableFuture<Void> commit = new CompletableFuture<>();
-    CompletableFuture<Integer> writerPid = new CompletableFuture<>();
+    AccountStore target = AopTestUtils.getUltimateTargetObject(accounts);
     doAnswer(
             call -> {
               Object photoKey = call.callRealMethod();
               deleteScheduled.complete(null);
-              commit.get(10, TimeUnit.SECONDS);
+              int blocker = sql.queryForObject("SELECT pg_backend_pid()", Integer.class);
+              PostgresTestDatabase.awaitContender(sql, blocker);
               return photoKey;
             })
-        .when(
-            org.springframework.test.util.AopTestUtils.<AccountStore>getUltimateTargetObject(
-                accounts))
+        .when(target)
         .erase(FOLLOWER);
-    try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
-      Future<?> erasing =
-          workers.submit(() -> erasure.erase(ISSUER, FOLLOWER.toString(), FOLLOWER));
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      Future<?> erasing = worker.submit(() -> erasure.erase(ISSUER, FOLLOWER.toString(), FOLLOWER));
       deleteScheduled.get(10, TimeUnit.SECONDS);
-      Future<?> writing =
-          workers.submit(
-              () ->
-                  new TransactionTemplate(transactions)
-                      .executeWithoutResult(
-                          status -> {
-                            writerPid.complete(
-                                sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                            switch (writer) {
-                              case "profile" ->
-                                  profiles.change(
-                                      ISSUER, FOLLOWER.toString(), FOLLOWER, "TooLate", null, null);
-                              case "photo-replace", "photo-remove" ->
-                                  profiles.change(
-                                      ISSUER,
-                                      FOLLOWER.toString(),
-                                      FOLLOWER,
-                                      "TooLatePhoto",
-                                      writer.equals("photo-replace")
-                                          ? ProfilePhotoActionEnum.REPLACE
-                                          : ProfilePhotoActionEnum.REMOVE,
-                                      writer.equals("photo-replace") ? photo : null);
-                              case "follow" -> follow(FOLLOWER);
-                              case "destination" ->
-                                  destinations.replace(
-                                      new Registration(
-                                          CONNECTION, INSTALLATION, FOLLOWER, "Expo[late]"));
-                              case "grant" -> {
-                                if (!locks.lock(FOLLOWER)) {
-                                  throw new AccountNotFoundException();
-                                }
-                                moderator(FOLLOWER);
-                              }
-                              default -> throw new IllegalArgumentException(writer);
-                            }
-                          }));
-      PostgresTestDatabase.awaitBlocked(sql, writerPid);
 
-      // When
-      commit.complete(null);
-      erasing.get(10, TimeUnit.SECONDS);
-
-      // Then
+      // When / Then
       Class<? extends RuntimeException> refusal =
           switch (writer) {
             case "destination" ->
                 com.blockout.backend.notifications.application.NotificationNotFoundException.class;
             default -> AccountNotFoundException.class;
           };
-      assertThatThrownBy(() -> writing.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(refusal);
+      assertThatThrownBy(
+              () -> {
+                switch (writer) {
+                  case "profile" ->
+                      profiles.change(ISSUER, FOLLOWER.toString(), FOLLOWER, "TooLate", null, null);
+                  case "photo-replace", "photo-remove" ->
+                      profiles.change(
+                          ISSUER,
+                          FOLLOWER.toString(),
+                          FOLLOWER,
+                          "TooLatePhoto",
+                          writer.equals("photo-replace")
+                              ? ProfilePhotoActionEnum.REPLACE
+                              : ProfilePhotoActionEnum.REMOVE,
+                          writer.equals("photo-replace") ? photo : null);
+                  case "follow" -> follow(FOLLOWER);
+                  case "destination" ->
+                      destinations.replace(
+                          new Registration(CONNECTION, INSTALLATION, FOLLOWER, "Expo[late]"));
+                  case "grant" -> grantUnderAccountLock();
+                  default -> throw new IllegalArgumentException(writer);
+                }
+              })
+          .isInstanceOf(refusal);
+      erasing.get(10, TimeUnit.SECONDS);
       assertThat(accounts.findById(FOLLOWER)).isEmpty();
       assertThat(accounts.hasPhoto(FOLLOWER)).isFalse();
       for (String table : List.of("account_permission", "pool_follow", "push_subscription")) {
@@ -476,9 +463,19 @@ class EraseAccountIntegrationTest extends ContributionScenario {
             .as(table)
             .isZero();
       }
-    } finally {
-      commit.complete(null);
     }
+  }
+
+  /** Only the grant fixture needs an explicit transaction, as the real writers own theirs. */
+  private void grantUnderAccountLock() {
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              if (!locks.lock(FOLLOWER)) {
+                throw new AccountNotFoundException();
+              }
+              moderator(FOLLOWER);
+            });
   }
 
   @Test

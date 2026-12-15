@@ -2,6 +2,7 @@ package com.blockout.backend.accounts.api;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -19,7 +20,6 @@ import com.blockout.backend.access.application.MaintenanceAdmission;
 import com.blockout.backend.accounts.application.AccountAccess;
 import com.blockout.backend.accounts.application.AccountStore;
 import com.blockout.backend.accounts.application.EstablishAccount;
-import com.blockout.backend.accounts.application.ProfilePhoto;
 import com.blockout.backend.accounts.application.ReadAccount;
 import com.blockout.backend.accounts.application.exception.UsernameUnavailableException;
 import com.blockout.backend.accounts.domain.Account;
@@ -27,6 +27,7 @@ import com.blockout.backend.accounts.infrastructure.AccountActivityMetrics;
 import com.blockout.backend.config.HttpConfiguration;
 import com.blockout.backend.config.SecurityConfiguration;
 import com.blockout.backend.shared.http.ApiExceptionHandler;
+import com.blockout.backend.shared.image.ImageObjects;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.Set;
@@ -36,7 +37,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -47,6 +50,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Generated multipart binding with real security, JSON policy and controlled persistence/admission.
@@ -72,10 +77,20 @@ class AccountProfileWebMvcTest {
   private static final UUID ID = UUID.fromString("00000000-0000-4000-8000-000000000173");
   @Autowired private MockMvc mvc;
   @MockitoBean private AccountStore store;
+  @MockitoBean private ImageObjects images;
   @MockitoBean private EstablishAccount establishment;
   @MockitoBean private CurrentPermissions permissions;
   @MockitoBean private MaintenanceAdmission admission;
   @MockitoBean private AccountActivityMetrics activity;
+
+  /** Runs the application callback in the MVC slice. PostgreSQL tests verify transactions. */
+  @TestConfiguration(proxyBeanMethods = false)
+  static class ProfileTransactions {
+    @Bean
+    TransactionTemplate transactions() {
+      return new TransactionTemplate(mock(PlatformTransactionManager.class));
+    }
+  }
 
   @ParameterizedTest
   @ValueSource(
@@ -129,6 +144,7 @@ class AccountProfileWebMvcTest {
     when(store.lockById(ID)).thenReturn(Optional.of(original));
     when(store.findById(ID)).thenReturn(Optional.of(original));
     when(permissions.forAccount(ID)).thenReturn(Set.of());
+    when(images.change()).thenReturn(mock(ImageObjects.Change.class));
 
     // When
     ResultActions response = mvc.perform(patch("{\"username\":\"" + username + "\"}"));
@@ -269,7 +285,8 @@ class AccountProfileWebMvcTest {
     // Given
     byte[] bytes = new byte[] {1, 2, 3};
     when(store.photo(ISSUER, "auth0|one", ID))
-        .thenReturn(Optional.of(new ProfilePhoto(bytes, "image/png")));
+        .thenReturn(Optional.of(new AccountStore.PhotoReference("images/original", "image/png")));
+    when(images.read("images/original")).thenReturn(bytes);
 
     // When
     ResultActions response = mvc.perform(get("/accounts/" + ID + "/photo").with(principal()));

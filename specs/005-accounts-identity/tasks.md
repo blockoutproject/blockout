@@ -203,7 +203,7 @@ description: "Implementation tasks for F05 accounts, sessions and erasure"
 
 ---
 
-- [x] T090 [US2] Publish the private S3 reference and media type with the supplied profile changes in `apps/backend/src/main/java/com/blockout/backend/accounts/infrastructure/JpaAccountStore.java` and preserve the existing holder-only binary route. Extend `apps/backend/src/test/java/com/blockout/backend/accounts/application/ChangeAccountProfileIntegrationTest.java` for failed upload or commit, retirement of superseded bytes and explicit removal. [F13](../003-shared-quality/quickstart.md#preproduction-application-images) owns the hosted photo cases.
+- [x] T090 [US2] Publish the private S3 reference and media type with the supplied profile changes in `apps/backend/src/main/java/com/blockout/backend/accounts/infrastructure/JpaAccountStore.java` and preserve the existing holder-only binary route. Extend `apps/backend/src/test/java/com/blockout/backend/accounts/application/ChangeAccountProfileIntegrationTest.java` for a concurrent save or original-account erasure during upload, failed upload or commit, retirement of superseded bytes and explicit removal. [F13](../003-shared-quality/quickstart.md#preproduction-application-images) owns the hosted photo cases.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 

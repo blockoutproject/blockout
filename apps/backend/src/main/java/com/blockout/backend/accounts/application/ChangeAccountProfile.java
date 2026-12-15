@@ -1,15 +1,20 @@
 package com.blockout.backend.accounts.application;
 
+import com.blockout.backend.accounts.application.AccountStore.PhotoReference;
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
 import com.blockout.backend.accounts.application.exception.InvalidProfileChangeException;
 import com.blockout.backend.accounts.application.exception.UsernameUnavailableException;
 import com.blockout.backend.accounts.domain.AccountUsername;
 import com.blockout.backend.generated.mobile.model.ProfilePhotoActionEnum;
+import com.blockout.backend.shared.image.ImageObjects;
+import com.blockout.backend.shared.image.ImageObjects.Category;
 import com.blockout.backend.shared.validation.TextTrimming;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Applies supplied profile fields under the original account row lock. */
 @Service
@@ -18,9 +23,12 @@ public class ChangeAccountProfile {
   private final AccountStore accounts;
   private final AccountAccess access;
   private final ReadAccount reads;
+  private final ImageObjects images;
+  private final TransactionTemplate transactions;
 
   /**
-   * Commits supplied fields only; accepted photo bytes must pass header recognition outside SQL.
+   * Checks ownership before upload, then rechecks the original under lock. Only the locked
+   * association can identify the object displaced by this save, including a concurrent edit.
    *
    * @param issuer validated caller issuer
    * @param subject validated caller subject
@@ -34,7 +42,7 @@ public class ChangeAccountProfile {
    *     owner
    * @throws UsernameUnavailableException when another account holds the supplied username
    */
-  @Transactional
+  @Transactional(propagation = Propagation.NEVER)
   public ReadAccount.View change(
       String issuer,
       String subject,
@@ -48,8 +56,25 @@ public class ChangeAccountProfile {
       throw new InvalidProfileChangeException();
     }
     ProfilePhoto.requireConsistentIntent(photoAction, photo != null);
-    access.lockOwnedOriginal(issuer, subject, id);
-    accounts.changeProfile(id, normalized, photoAction, photo);
-    return reads.original(issuer, subject, id);
+    if (photo != null && access.currentId(issuer, subject).filter(id::equals).isEmpty()) {
+      throw new AccountNotFoundException();
+    }
+    try (ImageObjects.Change change = images.change()) {
+      PhotoReference replacement =
+          photo == null
+              ? null
+              : new PhotoReference(
+                  change.upload(Category.PROFILES, photo.bytes(), photo.mediaType()),
+                  photo.mediaType());
+      return transactions.execute(
+          status -> {
+            access.lockOwnedOriginal(issuer, subject, id);
+            String previous = accounts.changeProfile(id, normalized, photoAction, replacement);
+            if (photoAction != null) {
+              change.replace(previous, replacement == null ? null : replacement.photoKey());
+            }
+            return reads.original(issuer, subject, id);
+          });
+    }
   }
 }

@@ -65,29 +65,32 @@ public interface AccountStore {
    */
   boolean hasPhoto(UUID id);
 
+  /** The owned object and media type committed together on the original account. */
+  record PhotoReference(String photoKey, String photoMediaType) {}
+
   /**
-   * Checks the original holder and resolves their current photo reference before fetching bytes.
+   * Checks the original holder and resolves their current photo reference without fetching bytes.
    *
    * @param issuer exact validated issuer
    * @param subject exact validated subject
    * @param id original lifecycle UUID
-   * @return accepted photo, or empty for an absent photo or a different holder
+   * @return accepted reference, or empty for an absent photo or a different holder
    */
-  Optional<ProfilePhoto> photo(String issuer, String subject, UUID id);
+  Optional<PhotoReference> photo(String issuer, String subject, UUID id);
 
   /**
    * Applies supplied profile fields to an already locked original row and flushes uniqueness.
-   * Omitted values preserve the locked current state. Replacement uploads before SQL publication,
-   * and deletion of the superseded photo follows the commit.
+   * Omitted values preserve the locked current state.
    *
    * @param id original UUID locked by the caller
    * @param username normalized supplied username, or null to preserve
    * @param photoAction supplied canonical photo intent, or null to preserve
-   * @param photo accepted original replacement bytes, otherwise null
+   * @param replacement uploaded reference for replacement only
+   * @return superseded owned key under the lock, or null if none was displaced
    * @throws UsernameUnavailableException when another account holds the supplied username
    */
-  void changeProfile(
-      UUID id, String username, ProfilePhotoActionEnum photoAction, ProfilePhoto photo);
+  String changeProfile(
+      UUID id, String username, ProfilePhotoActionEnum photoAction, PhotoReference replacement);
 
   /**
    * Locks the original account until the caller's transaction completes. Acquire any domain root

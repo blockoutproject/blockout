@@ -1,14 +1,11 @@
 package com.blockout.backend.accounts.infrastructure;
 
 import com.blockout.backend.accounts.application.AccountStore;
-import com.blockout.backend.accounts.application.ProfilePhoto;
 import com.blockout.backend.accounts.application.exception.AccountCreationConflictException;
 import com.blockout.backend.accounts.application.exception.AccountUnavailableException;
 import com.blockout.backend.accounts.application.exception.UsernameUnavailableException;
 import com.blockout.backend.accounts.domain.Account;
 import com.blockout.backend.generated.mobile.model.ProfilePhotoActionEnum;
-import com.blockout.backend.shared.image.ImageObjects;
-import com.blockout.backend.shared.image.ImageObjects.Category;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -46,7 +43,6 @@ public class JpaAccountStore implements AccountStore {
   }
 
   private final AccountRepository accounts;
-  private final ImageObjects images;
   private final AccountPersistenceMapper mapper;
 
   /** {@inheritDoc} */
@@ -75,32 +71,30 @@ public class JpaAccountStore implements AccountStore {
 
   /** {@inheritDoc} */
   @Override
-  public Optional<ProfilePhoto> photo(String issuer, String subject, UUID id) {
-    return accounts
-        .findByIdAndIssuerAndSubjectAndPhotoKeyIsNotNull(id, issuer, subject)
-        .map(
-            account ->
-                new ProfilePhoto(images.read(account.getPhotoKey()), account.getPhotoMediaType()));
+  public Optional<PhotoReference> photo(String issuer, String subject, UUID id) {
+    return accounts.findByIdAndIssuerAndSubjectAndPhotoKeyIsNotNull(id, issuer, subject);
   }
 
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public void changeProfile(
-      UUID id, String username, ProfilePhotoActionEnum photoAction, ProfilePhoto photo) {
+  public String changeProfile(
+      UUID id, String username, ProfilePhotoActionEnum photoAction, PhotoReference replacement) {
     try {
       AccountEntity account = accounts.findById(id).orElseThrow();
       if (username != null) {
         account.setUsername(username);
       }
+      String previous = null;
       if (photoAction != null) {
-        byte[] bytes = photo == null ? null : photo.bytes();
-        String mediaType = photo == null ? null : photo.mediaType();
+        previous = account.getPhotoKey();
         account.replacePhoto(
-            images.replace(Category.PROFILES, account.getPhotoKey(), bytes, mediaType), mediaType);
+            replacement == null ? null : replacement.photoKey(),
+            replacement == null ? null : replacement.photoMediaType());
       }
       // Flush before returning so only the named username constraint becomes a business refusal.
       accounts.flush();
+      return previous;
     } catch (DataIntegrityViolationException failure) {
       if ("uk_account_username".equals(constraintName(failure))) {
         throw new UsernameUnavailableException();
