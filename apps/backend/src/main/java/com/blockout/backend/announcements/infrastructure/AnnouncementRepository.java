@@ -24,8 +24,11 @@ public interface AnnouncementRepository extends Repository<AnnouncementEntity, U
   @EntityGraph(attributePaths = "images")
   List<AnnouncementEntity> findByEndsAtAfterOrderByStartsAt(Instant now);
 
+  /** Public content and its image URLs must expire at the same instant. */
+  String ACTIVE = "a.startsAt <= :now AND a.endsAt > :now";
+
   @EntityGraph(attributePaths = "images")
-  @Query("select a from AnnouncementEntity a where a.startsAt <= :now and a.endsAt > :now")
+  @Query("SELECT a FROM AnnouncementEntity a WHERE " + ACTIVE)
   Optional<AnnouncementEntity> active(Instant now);
 
   @Query("select a from AnnouncementEntity a where a.startsAt < :end and a.endsAt > :start")

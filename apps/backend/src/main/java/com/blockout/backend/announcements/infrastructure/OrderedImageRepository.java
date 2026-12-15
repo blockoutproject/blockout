@@ -32,10 +32,8 @@ public interface OrderedImageRepository extends Repository<OrderedImageEntity, U
   @Transactional(readOnly = true)
   @Query(
       FILE
-          + """
-      JOIN i.announcement a
-      WHERE i.id = :imageId AND a.id = :id AND a.startsAt <= :now AND a.endsAt > :now
-      """)
+          + "JOIN i.announcement a WHERE i.id = :imageId AND a.id = :id AND "
+          + AnnouncementRepository.ACTIVE)
   Optional<ImageReference> active(UUID id, UUID imageId, Instant now);
 
   OrderedImageEntity save(OrderedImageEntity image);
