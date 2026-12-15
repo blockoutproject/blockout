@@ -1,5 +1,7 @@
 package com.blockout.backend.testsupport;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -17,7 +19,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 
-/** Stores isolated fixture bytes at the same SDK boundary used by the transactional image owner. */
+/** Stores isolated fixture bytes at the SDK boundary used by the image owners. */
 public class InMemoryS3 implements S3Client {
   private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
 
@@ -28,6 +30,13 @@ public class InMemoryS3 implements S3Client {
         request -> request.bucket("blockout-test-images").key(key).contentType(mediaType),
         RequestBody.fromBytes(bytes));
     return key;
+  }
+
+  /** Check that the exact object attempted by the caller is no longer readable. */
+  public void assertDiscarded(PutObjectRequest upload) {
+    GetObjectRequest read =
+        GetObjectRequest.builder().bucket(upload.bucket()).key(upload.key()).build();
+    assertThatThrownBy(() -> getObjectAsBytes(read)).isInstanceOf(NoSuchKeyException.class);
   }
 
   @Override

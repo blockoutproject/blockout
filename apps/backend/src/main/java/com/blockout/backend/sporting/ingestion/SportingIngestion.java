@@ -1,10 +1,14 @@
 package com.blockout.backend.sporting.ingestion;
 
+import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess.AdmittedScope;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.shared.image.ImageObjects;
+import com.blockout.backend.shared.image.ImageObjects.Category;
+import com.blockout.backend.shared.image.ImageObjects.Change;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.model.CalendarObservation;
 import com.blockout.backend.sporting.application.model.CatalogObservation;
@@ -25,13 +29,16 @@ import com.blockout.backend.sporting.application.service.AcceptMatchObservation.
 import com.blockout.backend.sporting.application.service.AcceptMatchObservation.Scope;
 import com.blockout.backend.sporting.application.service.AcceptSourceImage;
 import com.blockout.backend.sporting.application.service.AcceptStandings;
+import com.blockout.backend.sporting.application.service.LogoUpload;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
 import java.net.URI;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Holds the collection scope through each sporting commit and authorizes its follow-up read. */
 @Service
@@ -46,6 +53,8 @@ public class SportingIngestion {
   private final AcceptClubDetails clubs;
   private final AcceptClubLocality localities;
   private final AcceptSourceImage images;
+  private final ImageObjects objects;
+  private final TransactionTemplate transactions;
 
   /** Opens a calendar with the order of its admitted cycle and original read. */
   public ObservationOrder begin(UUID poolId, Context context) {
@@ -138,18 +147,44 @@ public class SportingIngestion {
     images.requireSource(teamId);
   }
 
-  /** Rechecks the admitted parent after decoding and holds it through image publication. */
+  /**
+   * A new source object needs a separate upload. Retain the original admitted parent across that
+   * gap and reacquire all F01 fences before considering the observation again.
+   */
+  @Transactional(propagation = Propagation.NEVER)
   public ObservationOutcome acceptSource(UUID teamId, Context context, Image image) {
-    var admission = logo(teamId, context);
-    Target target = admission.scope();
-    return images.acceptSource(
-        teamId,
-        context,
-        image,
-        context.order(admission.cycle().cycleOrder()),
-        target.poolId(),
-        classification(target));
+    try (Change change = objects.change()) {
+      LogoUpload upload = new LogoUpload(change, image);
+      SourceAcceptance first =
+          transactions.execute(status -> acceptSource(teamId, context, upload, null));
+      if (first.outcome() != null) {
+        return first.outcome();
+      }
+      upload.upload(Category.TEAMS);
+      return transactions.execute(
+          status -> acceptSource(teamId, context, upload, first.poolId()).outcome());
+    }
   }
+
+  private SourceAcceptance acceptSource(
+      UUID teamId, Context context, LogoUpload upload, UUID originalPool) {
+    AdmittedScope<Target> admission = logo(teamId, context);
+    Target target = admission.scope();
+    if (originalPool != null && !originalPool.equals(target.poolId())) {
+      throw CollectionConflictException.invalidContext();
+    }
+    ObservationOutcome outcome =
+        images.acceptSource(
+            teamId,
+            context,
+            upload,
+            context.order(admission.cycle().cycleOrder()),
+            target.poolId(),
+            classification(target));
+    return new SourceAcceptance(target.poolId(), outcome);
+  }
+
+  private record SourceAcceptance(UUID poolId, ObservationOutcome outcome) {}
 
   private AdmittedScope<Target> calendar(UUID poolId, Context context) {
     return cycles.requireTarget(context.cycleId(), poolId, CollectionTargetKindEnum.CALENDAR);

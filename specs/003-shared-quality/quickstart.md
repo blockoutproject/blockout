@@ -92,7 +92,7 @@ On disposable PostgreSQL, apply the full changelog to an empty schema. For a sch
 
 ### Local image testing
 
-Use the existing S3 test double and synthetic files to verify upload, authorized read, replacement and removal.
+Use the existing S3 test double and synthetic files to verify upload, authorized read, replacement and removal. Pause a PUT and complete a competing write on PostgreSQL. Verify the original target and current authority at acceptance. Check partial batches, lost upload acknowledgements and both candidates after a lost commit acknowledgement against the [storage rules](plan.md#application-image-storage).
 
 ### Hosted preproduction
 

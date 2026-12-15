@@ -50,68 +50,12 @@ public class ImageObjects {
 
   /** Reads a verified legacy association from its original bucket and key. */
   public byte[] read(String bucket, String key) {
+    requireOutsideTransaction();
     try {
       return s3.getObjectAsBytes(request -> request.bucket(bucket).key(key)).asByteArray();
     } catch (SdkException failure) {
       throw new DataAccessResourceFailureException("Application image read unavailable", failure);
     }
-  }
-
-  /**
-   * Uploads a replacement before the caller publishes it in the current SQL transaction.
-   *
-   * @param category namespace for a new owned object
-   * @param previousOwnedKey exact key eligible for deletion, or null for an absent or read-only
-   *     association
-   * @param bytes accepted replacement, or null for explicit removal
-   * @param mediaType detected type of a replacement, or null for removal
-   * @return fresh owned key, or null when clearing the reference
-   */
-  public String replace(
-      Category category, String previousOwnedKey, byte[] bytes, String mediaType) {
-    String replacementKey =
-        bytes == null ? null : "images/" + category.segment + "/" + UUID.randomUUID();
-    if (previousOwnedKey != null || replacementKey != null) {
-      // A lost response can leave an object even if putObject never returns successfully.
-      cleanOnCompletion(previousOwnedKey, replacementKey);
-    }
-    if (replacementKey == null) {
-      return null;
-    }
-    try {
-      s3.putObject(
-          request -> request.bucket(bucket()).key(replacementKey).contentType(mediaType),
-          RequestBody.fromBytes(bytes));
-      return replacementKey;
-    } catch (SdkException failure) {
-      throw new DataAccessResourceFailureException("Application image upload unavailable", failure);
-    }
-  }
-
-  /** Deletes an owned object for an already committed operation with its own failure handling. */
-  public void delete(String key) {
-    s3.deleteObject(request -> request.bucket(bucket()).key(key));
-  }
-
-  private void cleanOnCompletion(String previousOwnedKey, String replacementKey) {
-    TransactionSynchronizationManager.registerSynchronization(
-        new TransactionSynchronization() {
-          @Override
-          public void afterCompletion(int status) {
-            if (status == STATUS_UNKNOWN) {
-              reportCleanup("transaction_outcome_unknown");
-              return;
-            }
-            String obsoleteKey = status == STATUS_COMMITTED ? previousOwnedKey : replacementKey;
-            if (obsoleteKey != null) {
-              try {
-                delete(obsoleteKey);
-              } catch (SdkException failure) {
-                reportCleanup("object_deletion_unconfirmed");
-              }
-            }
-          }
-        });
   }
 
   /**
@@ -121,6 +65,12 @@ public class ImageObjects {
   public Change change() {
     requireOutsideTransaction();
     return new Change();
+  }
+
+  /** Deletes an owned object for an already committed operation with its own failure handling. */
+  public void delete(String key) {
+    requireOutsideTransaction();
+    s3.deleteObject(request -> request.bucket(bucket()).key(key));
   }
 
   private static void requireOutsideTransaction() {
