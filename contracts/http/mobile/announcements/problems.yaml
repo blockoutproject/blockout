@@ -1,0 +1,13 @@
+responses:
+  PublicationConflict:
+    description: >-
+      A conflicting period (urn:blockout:problem:announcement-schedule-conflict) or a missing
+      confirmation, changed replacement target or stale stage (urn:blockout:problem:conflict)
+      leaves the draft and all publications unchanged.
+    headers:
+      Cache-Control:
+        $ref: ../../common/headers.yaml#/NoStore
+    content:
+      application/problem+json:
+        schema:
+          $ref: ../../common/problems.yaml#/schemas/ProblemResponse

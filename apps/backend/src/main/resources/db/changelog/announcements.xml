@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="announcements-initial" author="blockout">
+    <!-- A null wording mode marks the empty slot. Even an incomplete saved message has a mode. -->
+    <createTable tableName="announcement_draft">
+      <column name="id" type="INT"><constraints nullable="false" primaryKey="true"/></column>
+      <column name="wording_mode" type="VARCHAR(32)"/>
+      <column name="title" type="TEXT"/>
+      <column name="text" type="TEXT"/>
+      <column name="sponsor_name" type="TEXT"/>
+      <column name="url" type="TEXT"/>
+      <column name="action_label" type="TEXT"/>
+      <column name="start_date" type="DATE"/>
+      <column name="end_date" type="DATE"/>
+    </createTable>
+    <sql>ALTER TABLE announcement_draft ADD CONSTRAINT ck_announcement_draft_slot CHECK (id = 1)</sql>
+    <insert tableName="announcement_draft"><column name="id" valueNumeric="1"/></insert>
+
+    <createTable tableName="announcement">
+      <column name="id" type="UUID"><constraints nullable="false" primaryKey="true"/></column>
+      <column name="wording_mode" type="VARCHAR(32)"><constraints nullable="false"/></column>
+      <column name="title" type="TEXT"/>
+      <column name="text" type="TEXT"/>
+      <column name="sponsor_name" type="TEXT"/>
+      <column name="url" type="TEXT"/>
+      <column name="action_label" type="TEXT"/>
+      <column name="starts_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+      <column name="ends_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+      <column name="automatic_displays" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+      <column name="voluntary_openings" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+      <column name="link_clicks" type="BIGINT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+    </createTable>
+    <sql>
+      ALTER TABLE announcement ADD CONSTRAINT ck_announcement_period CHECK (ends_at >= starts_at);
+      ALTER TABLE announcement ADD CONSTRAINT ck_announcement_totals CHECK (
+        automatic_displays >= 0 AND voluntary_openings >= 0 AND link_clicks >= 0);
+    </sql>
+    <createIndex tableName="announcement" indexName="ix_announcement_period">
+      <column name="starts_at"/><column name="ends_at"/>
+    </createIndex>
+    <createIndex tableName="announcement" indexName="ix_announcement_history">
+      <column name="ends_at" descending="true"/><column name="id" descending="true"/>
+    </createIndex>
+
+    <createTable tableName="announcement_image">
+      <column name="id" type="UUID"><constraints nullable="false" primaryKey="true"/></column>
+      <column name="draft_id" type="INT"/>
+      <column name="announcement_id" type="UUID"/>
+      <column name="position" type="INT"><constraints nullable="false"/></column>
+      <column name="object_key" type="TEXT"><constraints nullable="false"/></column>
+      <column name="media_type" type="VARCHAR(255)"><constraints nullable="false"/></column>
+      <column name="width" type="INT"><constraints nullable="false"/></column>
+      <column name="height" type="INT"><constraints nullable="false"/></column>
+      <column name="title" type="TEXT"/>
+      <column name="text" type="TEXT"/>
+    </createTable>
+    <addForeignKeyConstraint baseTableName="announcement_image" baseColumnNames="draft_id"
+                             referencedTableName="announcement_draft" referencedColumnNames="id"
+                             constraintName="fk_announcement_image_draft"/>
+    <addForeignKeyConstraint baseTableName="announcement_image" baseColumnNames="announcement_id"
+                             referencedTableName="announcement" referencedColumnNames="id"
+                             constraintName="fk_announcement_image_publication" onDelete="CASCADE"/>
+    <sql>
+      ALTER TABLE announcement_image ADD CONSTRAINT ck_announcement_image_owner CHECK (
+        num_nonnulls(draft_id, announcement_id) = 1);
+      ALTER TABLE announcement_image ADD CONSTRAINT ck_announcement_image_position CHECK (position BETWEEN 0 AND 4);
+      ALTER TABLE announcement_image ADD CONSTRAINT ck_announcement_image_media CHECK (
+        media_type IN ('image/png', 'image/jpeg') AND width > 0 AND height > 0);
+    </sql>
+    <!-- Check final positions at commit so two retained images can trade places. -->
+    <addUniqueConstraint tableName="announcement_image" columnNames="draft_id,position"
+                         constraintName="uk_announcement_image_draft_position" deferrable="true" initiallyDeferred="true"/>
+    <addUniqueConstraint tableName="announcement_image" columnNames="announcement_id,position"
+                         constraintName="uk_announcement_image_position" deferrable="true" initiallyDeferred="true"/>
+  </changeSet>
+</databaseChangeLog>

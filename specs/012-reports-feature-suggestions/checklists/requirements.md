@@ -31,4 +31,6 @@
 
 ## Notes
 
+A01 and FR-001/FR-006 cover guest and member access after dismissal and exclude announcement data from automatic context.
+
 The current F10 requirements integrate complete private sending, explicit retry without receipt lookup, ordinary manual GitHub handling and provider-owned support storage. F11 privacy and F13 diagnostic/retry consumers are reconciled. F12 global gates still suppress support routes, while ordinary sign-in/loading failures retain access. The implementation-independence items remain unchecked because the accepted private GitHub storage and mounted RHF ownership are explicit constraints. This checklist assesses requirement quality; [plan.md](../plan.md) records the scoped design approvals and future qualification limits.

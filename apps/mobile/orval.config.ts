@@ -1,5 +1,21 @@
 import { defineConfig } from "orval";
 
+const singleImage = {
+  formData: {
+    path: "src/shared/api/image-form-data.ts",
+    name: "imageFormData",
+  },
+};
+
+const repeatedImages = {
+  formData: {
+    path: "src/shared/api/repeated-image-form-data.ts",
+    name: "repeatedImageFormData",
+  },
+};
+
+const blobResponse = { requestOptions: { responseType: "blob" } };
+
 /** Generates all active mobile consumers from the same bundled contract as the server. */
 export default defineConfig({
   mobile: {
@@ -12,47 +28,22 @@ export default defineConfig({
       clean: true,
       override: {
         operations: {
-          setClubPresentation: {
-            formData: {
-              path: "src/shared/api/image-form-data.ts",
-              name: "imageFormData",
-            },
-          },
-          setTeamPresentation: {
-            formData: {
-              path: "src/shared/api/image-form-data.ts",
-              name: "imageFormData",
-            },
-          },
-          createDivision: {
-            formData: {
-              path: "src/shared/api/image-form-data.ts",
-              name: "imageFormData",
-            },
-          },
-          setDivisionPresentation: {
-            formData: {
-              path: "src/shared/api/image-form-data.ts",
-              name: "imageFormData",
-            },
-          },
-          changeAccountProfile: {
-            formData: {
-              path: "src/shared/api/image-form-data.ts",
-              name: "imageFormData",
-            },
-          },
-          createSupportRequest: {
-            formData: {
-              path: "src/features/support/api/support-form-data.ts",
-              name: "supportFormData",
-            },
-          },
-          getClubLogo: { requestOptions: { responseType: "blob" } },
-          getTeamLogo: { requestOptions: { responseType: "blob" } },
-          getDivisionLogo: { requestOptions: { responseType: "blob" } },
-          getMatchDocument: { requestOptions: { responseType: "blob" } },
-          getAccountPhoto: { requestOptions: { responseType: "blob" } },
+          setClubPresentation: singleImage,
+          setTeamPresentation: singleImage,
+          createDivision: singleImage,
+          setDivisionPresentation: singleImage,
+          changeAccountProfile: singleImage,
+          createSupportRequest: repeatedImages,
+          saveAnnouncementDraft: repeatedImages,
+          publishAnnouncement: repeatedImages,
+          changeAnnouncement: repeatedImages,
+          getAnnouncementImage: blobResponse,
+          getOperatorAnnouncementImage: blobResponse,
+          getClubLogo: blobResponse,
+          getTeamLogo: blobResponse,
+          getDivisionLogo: blobResponse,
+          getMatchDocument: blobResponse,
+          getAccountPhoto: blobResponse,
         },
         mutator: { path: "src/shared/api/api-fetch.ts", name: "apiFetch" },
         includeSchemaInArguments: true,

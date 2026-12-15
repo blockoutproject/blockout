@@ -15,6 +15,7 @@ import liquibase.Contexts;
 import liquibase.LabelExpression;
 import liquibase.Liquibase;
 import liquibase.database.jvm.JdbcConnection;
+import liquibase.exception.LiquibaseException;
 import liquibase.resource.ClassLoaderResourceAccessor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,8 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -37,6 +40,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DisplayName("Explicit database creation and application startup")
 class DatabaseConfigurationIntegrationTest {
   @Container private static final PostgreSQLContainer DATABASE = PostgresTestDatabase.create();
+  private static final String MASTER = "db/changelog/db.changelog-master.xml";
 
   @Test
   @DisplayName(
@@ -44,14 +48,79 @@ class DatabaseConfigurationIntegrationTest {
   void startsAfterBaselineCreation() throws Exception {
     // Given
     createSchema("migrated");
-    migrate("migrated", "db/changelog/db.changelog-master.xml");
+    applyMasterTwice("migrated");
     migrate("migrated", "db/changelog/database-fixture.xml");
 
     // When
     try (ConfigurableApplicationContext context = startApplication("migrated")) {
       // Then
+      assertAnnouncementMigration(context.getBean(JdbcTemplate.class));
       assertThat(((WebServerApplicationContext) context).getWebServer().getPort()).isPositive();
     }
+  }
+
+  @Test
+  @DisplayName("Upgrades the V2 baseline without changing permissions, settings or sequence state")
+  void upgradesExistingSchema() throws Exception {
+    // Given the seven immutable changesets deployed in v2.0.4
+    createSchema("upgrade");
+    try (Connection connection = migrationConnection("upgrade");
+        Liquibase liquibase = openChangelog(connection, MASTER)) {
+      liquibase.update(7, new Contexts(), new LabelExpression());
+    }
+    try (Connection connection = applicationConnection("upgrade")) {
+      JdbcTemplate sql = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+      sql.update(
+          """
+          INSERT INTO account(id, issuer, subject, username, email)
+          VALUES (gen_random_uuid(), 'fixture', 'operator', 'Operator', 'operator@example.invalid')
+          """);
+      sql.update(
+          "INSERT INTO account_permission(account_id, permission) SELECT id, 'maintenance.manage' FROM account");
+      sql.update("UPDATE access_settings SET message='Prepared' WHERE id='maintenance'");
+      sql.execute("SELECT nextval('collection_cycle_order')");
+
+      // When
+      applyMasterTwice("upgrade");
+
+      // Then
+      assertAnnouncementMigration(sql, "maintenance.manage");
+      assertThat(
+              sql.queryForObject(
+                  "SELECT message FROM access_settings WHERE id='maintenance'", String.class))
+          .isEqualTo("Prepared");
+      assertThat(sql.queryForObject("SELECT nextval('collection_cycle_order')", Long.class))
+          .isEqualTo(2L);
+    }
+  }
+
+  private void applyMasterTwice(String schema) throws Exception {
+    migrate(schema, MASTER);
+    try (Connection connection = migrationConnection(schema);
+        Liquibase liquibase = openChangelog(connection, MASTER)) {
+      Contexts contexts = new Contexts();
+      LabelExpression labels = new LabelExpression();
+      assertThat(liquibase.listUnrunChangeSets(contexts, labels)).isEmpty();
+      liquibase.update(contexts, labels);
+    }
+  }
+
+  private void assertAnnouncementMigration(JdbcTemplate sql, String... expectedPermissions) {
+    assertThat(
+            sql.queryForList(
+                """
+                SELECT id FROM announcement_draft
+                WHERE wording_mode IS NULL AND start_date IS NULL AND end_date IS NULL
+                """,
+                Integer.class))
+        .containsExactly(1);
+    assertThat(sql.queryForList("SELECT permission FROM account_permission", String.class))
+        .containsExactly(expectedPermissions);
+    assertThat(
+            sql.queryForObject(
+                "SELECT count(*) FROM databasechangelog WHERE id='announcements-initial'",
+                Integer.class))
+        .isOne();
   }
 
   @Test
@@ -99,9 +168,9 @@ class DatabaseConfigurationIntegrationTest {
       delimiter = '|',
       textBlock =
           """
-      create | CREATE TABLE forbidden(id bigint)
-      alter  | ALTER TABLE startup_fixture ADD COLUMN forbidden text
-      """)
+          create | CREATE TABLE forbidden(id bigint)
+          alter  | ALTER TABLE startup_fixture ADD COLUMN forbidden text
+          """)
   @DisplayName("Denies application schema writes")
   void refusesApplicationDdl(String operation, String statement) throws Exception {
     // Given
@@ -125,8 +194,7 @@ class DatabaseConfigurationIntegrationTest {
    * @throws SQLException if isolated role setup fails
    */
   private void createSchema(String schema) throws SQLException {
-    try (Connection connection =
-            DriverManager.getConnection(url(schema), "blockout_migration", "harmless-migration");
+    try (Connection connection = migrationConnection(schema);
         Statement sql = connection.createStatement()) {
       sql.execute("CREATE SCHEMA " + schema);
       sql.execute("GRANT USAGE ON SCHEMA " + schema + " TO blockout_app");
@@ -141,6 +209,16 @@ class DatabaseConfigurationIntegrationTest {
     }
   }
 
+  private Connection migrationConnection(String schema) throws SQLException {
+    return DriverManager.getConnection(url(schema), "blockout_migration", "harmless-migration");
+  }
+
+  private Liquibase openChangelog(Connection connection, String changelog)
+      throws LiquibaseException {
+    return new Liquibase(
+        changelog, new ClassLoaderResourceAccessor(), new JdbcConnection(connection));
+  }
+
   /**
    * Runs the same Liquibase engine explicitly, before starting any application context.
    *
@@ -149,11 +227,8 @@ class DatabaseConfigurationIntegrationTest {
    * @throws Exception if the migration cannot complete
    */
   private void migrate(String schema, String changelog) throws Exception {
-    try (Connection connection =
-            DriverManager.getConnection(url(schema), "blockout_migration", "harmless-migration");
-        Liquibase liquibase =
-            new Liquibase(
-                changelog, new ClassLoaderResourceAccessor(), new JdbcConnection(connection))) {
+    try (Connection connection = migrationConnection(schema);
+        Liquibase liquibase = openChangelog(connection, changelog)) {
       liquibase.update(new Contexts(), new LabelExpression());
     }
   }

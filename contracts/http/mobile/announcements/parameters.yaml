@@ -1,0 +1,34 @@
+Announcement:
+  name: id
+  in: path
+  required: true
+  description: Exact publication, stable across corrections.
+  schema:
+    type: string
+    format: uuid
+    description: Publication identity.
+Image:
+  name: imageId
+  in: path
+  required: true
+  description: Image identity supplied by the backend.
+  schema:
+    type: string
+    format: uuid
+    description: Opaque image reference.
+Stage:
+  name: stage
+  in: query
+  required: true
+  description: Cancel only a scheduled publication or withdraw only an active one.
+  schema:
+    $ref: ./schemas.yaml#/AnnouncementStageEnum
+HistoryCursor:
+  name: cursor
+  in: query
+  required: false
+  description: Omit for the newest page. Malformed continuations return 400.
+  schema:
+    type: string
+    minLength: 1
+    description: Opaque nextCursor from the preceding response.
