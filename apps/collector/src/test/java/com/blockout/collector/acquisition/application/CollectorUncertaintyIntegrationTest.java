@@ -530,7 +530,7 @@ class CollectorUncertaintyIntegrationTest {
             List.of());
     try (ProviderHttpClient http =
         new AcquisitionConfiguration(new SimpleMeterRegistry())
-            .ffvbProviderClient(properties, new FfvbPassageActivity())) {
+            .ffvbProviderClient(properties, new FfvbPassageActivity(), lifecycle)) {
       runtime.sql.update(
           "UPDATE sporting_pool SET calendar_url=? WHERE id=?",
           origin.resolve("/calendar").toString(),

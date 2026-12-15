@@ -14,7 +14,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpExchange;
@@ -118,12 +117,11 @@ class FfvbPublicationLatencyIntegrationTest {
   @AutoClose private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   @AutoClose private final HttpClient publicHttp = HttpClient.newHttpClient();
   @AutoClose private CollectorSportingRuntime runtime;
-  @AutoClose private ProviderHttpClient http;
+  @AutoClose private FfvbCompetitionFixture competition;
   @AutoClose private IngestionTestClient transport;
   private HttpServer peer;
   private URI origin;
   private RestClient reads;
-  private FfvbCompetitionFixture competition;
   private String routineUrl;
   private String sharedUrl;
   private volatile Duration routineDelay;
@@ -143,13 +141,11 @@ class FfvbPublicationLatencyIntegrationTest {
         new AcquisitionProperties(
             origins, origins, origins, WAIT, 16384, 0, 2, 1, null, null, WAIT, null, null, null,
             List.of());
-    FfvbPassageActivity activity = new FfvbPassageActivity();
-    http = new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity);
     runtime = new CollectorSportingRuntime();
     runtime.resetSportingDatabase();
     transport = runtime.connect(timedIngestion());
     transport.factory().setReadTimeout(WAIT);
-    competition = new FfvbCompetitionFixture(transport, http, activity, meters);
+    competition = new FfvbCompetitionFixture(transport, limits, meters);
     when(timer.getClock()).thenReturn(clock);
 
     JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(publicHttp);
@@ -189,7 +185,7 @@ class FfvbPublicationLatencyIntegrationTest {
               null));
       events.clear();
     }
-    Runnable tick = competition.competitionTick(timer, workers, http, clock, clock);
+    Runnable tick = competition.competitionTick(timer, workers, competition.http, clock, clock);
     assertNoCompletedMatches(ROUTINE_POOL);
 
     // When
@@ -210,7 +206,7 @@ class FfvbPublicationLatencyIntegrationTest {
     seedCurrentSeasonPublications();
     seedLateScopes();
     competition.lifecycle.start();
-    Runnable tick = competition.competitionTick(timer, workers, http, clock, clock);
+    Runnable tick = competition.competitionTick(timer, workers, competition.http, clock, clock);
     assertThat(list(ROUTINE_POOL)).isEmpty();
     mark("due tick");
     tick.run();
@@ -466,7 +462,7 @@ class FfvbPublicationLatencyIntegrationTest {
     logger.addAppender(saturation);
     try {
       when(timer.getClock()).thenReturn(slotClock);
-      Runnable tick = competition.competitionTick(timer, worker, http, clock, clock);
+      Runnable tick = competition.competitionTick(timer, worker, competition.http, clock, clock);
       for (int round = 0; round < controls.size(); round++) {
         int deferred = 1 - round;
         gate.set(new CompletableFuture<>());
@@ -561,7 +557,8 @@ class FfvbPublicationLatencyIntegrationTest {
       seedGroups(offCadence(sharedUrl));
       routineDelay = ROUTINE_DELAY;
       competition.lifecycle.start();
-      Runnable tick = competition.competitionTick(timer, Runnable::run, http, clock, observations);
+      Runnable tick =
+          competition.competitionTick(timer, Runnable::run, competition.http, clock, observations);
       assertNoCompletedMatches(ROUTINE_POOL);
       tick.run();
       assertInitialTotals();
@@ -606,7 +603,7 @@ class FfvbPublicationLatencyIntegrationTest {
       competition.lifecycle.start();
       Runnable tick =
           competition.competitionTick(
-              timer, workers, roundDiscoveryPages(http, origin), clock, observations);
+              timer, workers, roundDiscoveryPages(competition.http, origin), clock, observations);
       assertNoCompletedMatches(ROUTINE_POOL);
       tick.run();
       awaitPassage();
@@ -714,7 +711,8 @@ class FfvbPublicationLatencyIntegrationTest {
       runtime.sql.update(
           "UPDATE sporting_pool SET id = ? WHERE id = ?", LAST_ROUTINE_POOL, ROUTINE_POOL);
       competition.lifecycle.start();
-      Runnable tick = competition.competitionTick(timer, workers, http, clock, observations);
+      Runnable tick =
+          competition.competitionTick(timer, workers, competition.http, clock, observations);
       assertNoCompletedMatches(LAST_ROUTINE_POOL);
       List<String> initialRequests = List.of(SHARED_PAGE, SHARED_EXPORT, ROUTINE_PAGE);
       Future<?> primary;

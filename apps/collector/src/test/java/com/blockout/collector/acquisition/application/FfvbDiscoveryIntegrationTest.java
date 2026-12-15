@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Checks physical reads at a controlled FFVB peer. */
 @DisplayName("FFVB discovery supplier exchanges")
@@ -163,6 +165,26 @@ class FfvbDiscoveryIntegrationTest {
     }
   }
 
+  @ParameterizedTest(name = "The initial request returns HTTP {0}")
+  @ValueSource(ints = {302, 503})
+  @DisplayName("A stopped collector neither follows a redirect nor retries an in-flight read")
+  void stopsBeforeNextExchange(int status) {
+    // Given
+    openClient();
+    server.createContext(
+        ROOT_PATH,
+        exchange -> {
+          lifecycle.stop();
+          exchange.getResponseHeaders().set("Location", MENU_PATH);
+          reply(exchange, status, "");
+        });
+
+    // When / Then
+    assertThatThrownBy(() -> client.currentEntryPage(loopback.resolve(ROOT_PATH)))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(exchanges).containsExactly("GET " + ROOT_PATH);
+  }
+
   private void openClient() {
     List<String> origins = List.of(loopback.toString());
     AcquisitionProperties properties =
@@ -182,7 +204,8 @@ class FfvbDiscoveryIntegrationTest {
             null,
             null,
             List.of());
-    client = new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity);
+    client =
+        new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity, lifecycle);
   }
 
   private DiscoverSeasonSources discovery() {

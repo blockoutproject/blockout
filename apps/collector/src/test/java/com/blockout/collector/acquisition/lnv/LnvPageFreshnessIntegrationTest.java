@@ -1,7 +1,9 @@
 package com.blockout.collector.acquisition.lnv;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
+import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
@@ -56,7 +58,8 @@ class LnvPageFreshnessIntegrationTest {
             null,
             List.of());
     try (ProviderHttpClient http =
-        new AcquisitionConfiguration(new SimpleMeterRegistry()).lnvProviderClient(properties)) {
+        new AcquisitionConfiguration(new SimpleMeterRegistry())
+            .lnvProviderClient(properties, mock(CollectorLifecycle.class))) {
       // When
       http.page(origin.resolve("/page"));
       http.page(origin.resolve("/page"));

@@ -161,6 +161,8 @@ public final class LnvPassage implements CompetitionPassage {
   }
 
   private Runnable read(Publication publication, long ordinal) {
+    // The passage thread allocated the ordinal before dispatch to this reader.
+    requireActive.run();
     LnvAcquisition.Resource resource;
     try {
       resource = lnv.read(publication.url());
@@ -253,7 +255,6 @@ public final class LnvPassage implements CompetitionPassage {
 
   private void collectDocuments(Deque<Runnable> documents) {
     while (!documents.isEmpty()) {
-      requireActive.run();
       documents.removeFirst().run();
     }
   }
@@ -335,7 +336,6 @@ public final class LnvPassage implements CompetitionPassage {
 
   private SportingObservation.Outcome collectSportingDetail(
       Target target, boolean includeDocuments) {
-    requireActive.run();
     long ordinal = nextReadOrdinal.getAsLong();
     LnvAcquisition.Resource resource;
     try {
@@ -495,10 +495,7 @@ public final class LnvPassage implements CompetitionPassage {
     return total;
   }
 
-  /**
-   * Publishes each stable match/phase once after its independent parts have completed, so reused
-   * older XML cannot hide a refusal behind an already recorded newer detail ordinal.
-   */
+  /** Publishes each match and phase once so later document successes preserve earlier refusals. */
   @Override
   public void flushEvidence() {
     for (Map.Entry<UUID, Map<CollectionPhaseEnum, DetailTotal>> match : totals.entrySet()) {

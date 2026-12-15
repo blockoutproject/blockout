@@ -2,7 +2,9 @@ package com.blockout.collector.acquisition.infrastructure.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
+import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.config.AcquisitionConfiguration;
@@ -55,6 +57,7 @@ class ProviderHttpClientIntegrationTest {
   private static final String FETCH_DURATION = "collection.provider.fetch.duration";
   private static final String EXCHANGE = "collection.provider.exchange";
 
+  private final CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
   private final FfvbPassageActivity activity = new FfvbPassageActivity();
   private final MockClock meterClock = new MockClock();
   private final SimpleMeterRegistry meters =
@@ -313,9 +316,9 @@ class ProviderHttpClientIntegrationTest {
     AcquisitionProperties limits = providerLimits(Duration.ofNanos(1), limited, null, null);
     AcquisitionConfiguration configuration = new AcquisitionConfiguration(meters);
 
-    try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity);
-        ProviderHttpClient lnv = configuration.lnvProviderClient(limits);
-        ProviderHttpClient ign = configuration.ignProviderClient(limits)) {
+    try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity, lifecycle);
+        ProviderHttpClient lnv = configuration.lnvProviderClient(limits, lifecycle);
+        ProviderHttpClient ign = configuration.ignProviderClient(limits, lifecycle)) {
       // When / Then
       ffvb.page(page);
       assertThatThrownBy(() -> ffvb.currentEntryPage(page)).isInstanceOf(RequestNotPermitted.class);
@@ -340,7 +343,7 @@ class ProviderHttpClientIntegrationTest {
     AcquisitionProperties limits = providerLimits(period, limited, null, null);
 
     try (ProviderHttpClient ffvb =
-        new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity)) {
+        new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity, lifecycle)) {
       // When / Then
       activity.run(
           peak,
@@ -367,9 +370,9 @@ class ProviderHttpClientIntegrationTest {
             Duration.ofNanos(1), null, limitLnv ? limited : null, limitLnv ? null : limited);
     AcquisitionConfiguration configuration = new AcquisitionConfiguration(meters);
 
-    try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity);
-        ProviderHttpClient lnv = configuration.lnvProviderClient(limits);
-        ProviderHttpClient ign = configuration.ignProviderClient(limits)) {
+    try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity, lifecycle);
+        ProviderHttpClient lnv = configuration.lnvProviderClient(limits, lifecycle);
+        ProviderHttpClient ign = configuration.ignProviderClient(limits, lifecycle)) {
       // When / Then
       ProviderHttpClient limitedClient = limitLnv ? lnv : ign;
       ProviderHttpClient inheritedClient = limitLnv ? ign : lnv;
@@ -722,7 +725,7 @@ class ProviderHttpClientIntegrationTest {
             null,
             null,
             List.of());
-    return new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity);
+    return new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity, lifecycle);
   }
 
   /**

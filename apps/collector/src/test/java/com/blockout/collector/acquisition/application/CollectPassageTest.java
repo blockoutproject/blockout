@@ -53,7 +53,11 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
@@ -439,6 +443,71 @@ class CollectPassageTest {
       verify(sporting).calendar(eq(calendar.poolId()), any(), eq(matches));
     }
     verify(backend).complete(eq(admitted.getCycle().id()), any());
+  }
+
+  @ParameterizedTest(name = "Another target page available - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Supersession during target paging stops before fetching another page or closing")
+  void stopsDuringTargetSelection(boolean hasNext) {
+    // Given
+    CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+    UUID cycle = admitted.getCycle().id();
+    when(backend.targets(cycle, 0))
+        .thenAnswer(
+            call -> {
+              lifecycle.stop();
+              return new CollectionBackend.TargetPage(List.of(), 0, hasNext);
+            });
+
+    // When / Then
+    assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(IllegalStateException.class);
+    verify(backend, never()).targets(cycle, 1);
+    verify(backend, never()).complete(any(), any());
+    verifyNoInteractions(ffvb, lnv, sporting);
+  }
+
+  @ParameterizedTest(name = "Only the worker is interrupted - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("A late LNV detail response cannot start a sporting or evidence submission")
+  void stopsBeforeSubmittingLateDetail(boolean workerOnly) {
+    // Given
+    CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+    URI url = URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
+    CollectionBackend.Target detail =
+        target(CollectionTargetKindEnum.DETAILS).toBuilder()
+            .provider(CollectionProviderEnum.LNV)
+            .matchId(POOL)
+            .url(url)
+            .build();
+    when(backend.targets(admitted.getCycle().id(), 0))
+        .thenReturn(new CollectionBackend.TargetPage(List.of(detail), 0, false));
+    LnvAcquisition.Resource page = mock(LnvAcquisition.Resource.class);
+    when(lnv.read(url))
+        .thenAnswer(
+            call -> {
+              if (workerOnly) {
+                Thread.currentThread().interrupt();
+              } else {
+                lifecycle.stop();
+              }
+              return page;
+            });
+    when(page.detail(detail))
+        .thenReturn(new LnvAcquisition.Detail(SportingObservation.Facts.builder().build(), NOW));
+
+    // When
+    try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+      Future<?> worker = executor.submit(() -> passage.execute(admitted));
+
+      // Then
+      assertThatThrownBy(() -> worker.get(5, TimeUnit.SECONDS))
+          .hasCauseInstanceOf(
+              workerOnly ? CancellationException.class : IllegalStateException.class);
+    }
+    assertThat(lifecycle.isActive()).isEqualTo(workerOnly);
+    verifyNoInteractions(sporting);
+    verify(backend, never()).record(any(), any());
+    verify(backend, never()).complete(any(), any());
   }
 
   @Test
@@ -1662,6 +1731,30 @@ class CollectPassageTest {
     }
 
     @Test
+    @DisplayName("An interrupted worker preserves a target refusal without another runtime read")
+    void stopsBeforeConflictInspection() throws Exception {
+      // Given
+      CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+      when(backend.targets(admitted.getCycle().id(), 0))
+          .thenAnswer(
+              call -> {
+                Thread.currentThread().interrupt();
+                throw new CollectionBackendFailure(CollectionBackendFailure.Kind.CONFLICT, null);
+              });
+
+      // When
+      try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+        executor.submit(() -> passage.execute(admitted)).get(5, TimeUnit.SECONDS);
+      }
+
+      // Then
+      verify(backend).current(); // Startup only.
+      assertThat(lifecycle.isActive()).isTrue();
+      verifyNoInteractions(sporting, ffvb, lnv, clubs, geocoder, discovery);
+      verify(backend, never()).complete(any(), any());
+    }
+
+    @Test
     @DisplayName("A failed runtime inspection preserves the admitted passage refusal")
     void preservesRefusalWhenRuntimeReadFails() {
       // Given
@@ -1730,6 +1823,7 @@ class CollectPassageTest {
       // When / Then
       assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(IllegalStateException.class);
       verify(resource, never()).standings(any());
+      verify(backend, times(1)).record(eq(admitted.getCycle().id()), any());
       verify(backend, never()).complete(any(), any());
       assertThat(meters.get("collection.passage.duration").tag("outcome", "failed").timer().count())
           .isEqualTo(1);

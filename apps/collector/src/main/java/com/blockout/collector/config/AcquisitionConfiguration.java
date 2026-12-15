@@ -1,5 +1,6 @@
 package com.blockout.collector.config;
 
+import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
@@ -133,7 +134,9 @@ public class AcquisitionConfiguration {
    */
   @Bean
   public ProviderHttpClient ffvbProviderClient(
-      AcquisitionProperties properties, FfvbPassageActivity activity) {
+      AcquisitionProperties properties,
+      FfvbPassageActivity activity,
+      CollectorLifecycle lifecycle) {
     Gauge.builder("collection.ffvb.peak.active", activity, value -> value.isFast() ? 1 : 0)
         .description("Whether the shared FFVB peak budget is active")
         .register(meters);
@@ -153,6 +156,7 @@ public class AcquisitionConfiguration {
                 });
     return client(
         "ffvb",
+        lifecycle,
         properties.ffvbOrigins(),
         properties,
         new PermitSettings(properties.ffvbPeakRefreshPeriod(), ordinary.permitTimeout()),
@@ -168,9 +172,11 @@ public class AcquisitionConfiguration {
    * @return context-owned LNV client
    */
   @Bean
-  public ProviderHttpClient lnvProviderClient(AcquisitionProperties properties) {
+  public ProviderHttpClient lnvProviderClient(
+      AcquisitionProperties properties, CollectorLifecycle lifecycle) {
     return client(
         "lnv",
+        lifecycle,
         properties.lnvOrigins(),
         properties,
         properties.resolvePermitSettings(properties.lnvBudget()),
@@ -186,9 +192,11 @@ public class AcquisitionConfiguration {
    * @return context-owned IGN client
    */
   @Bean
-  public ProviderHttpClient ignProviderClient(AcquisitionProperties properties) {
+  public ProviderHttpClient ignProviderClient(
+      AcquisitionProperties properties, CollectorLifecycle lifecycle) {
     return client(
         "ign",
+        lifecycle,
         properties.ignOrigins(),
         properties,
         properties.resolvePermitSettings(properties.ignBudget()),
@@ -202,6 +210,7 @@ public class AcquisitionConfiguration {
    * provider call starts here.
    *
    * @param name finite provider budget name
+   * @param lifecycle local authority for each physical exchange after the permit wait
    * @param allowedOrigins configured exact origins including allowed redirect destinations
    * @param properties validated budgets
    * @param permits resolved permit settings for this provider
@@ -212,6 +221,7 @@ public class AcquisitionConfiguration {
    */
   private ProviderHttpClient client(
       String name,
+      CollectorLifecycle lifecycle,
       List<String> allowedOrigins,
       AcquisitionProperties properties,
       PermitSettings permits,
@@ -262,6 +272,7 @@ public class AcquisitionConfiguration {
                 "provider-exchange",
                 (request, scope, chain) -> {
                   RateLimiter.waitForPermission(limiter);
+                  lifecycle.requireActive();
                   // This runs once per permitted transport exchange, including retries and
                   // redirects, before the logical response reaches the caller.
                   String operation =

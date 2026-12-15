@@ -12,8 +12,6 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpExchange;
@@ -105,7 +103,6 @@ class FfvbUrgentOverlapIntegrationTest {
                   scorePublished.get()
                       ? clock.instant()
                       : clock.instant().minus(Duration.ofMinutes(10)));
-      FfvbPassageActivity activity = new FfvbPassageActivity();
       List<String> origins = List.of(origin.toString());
       AcquisitionProperties limits =
           new AcquisitionProperties(
@@ -126,15 +123,13 @@ class FfvbUrgentOverlapIntegrationTest {
               List.of());
       try (CollectorSportingRuntime runtime = new CollectorSportingRuntime();
           HttpClient publicHttp = HttpClient.newHttpClient();
-          ProviderHttpClient http =
-              new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity);
           IngestionTestClient transport =
-              runtime.connect((request, body, execution) -> execution.execute(request, body))) {
+              runtime.connect((request, body, execution) -> execution.execute(request, body));
+          FfvbCompetitionFixture competition =
+              new FfvbCompetitionFixture(transport, limits, meters)) {
         transport.factory().setReadTimeout(WAIT);
         runtime.resetSportingDatabase();
         seedDatabase(runtime, origin, held);
-        FfvbCompetitionFixture competition =
-            new FfvbCompetitionFixture(transport, http, activity, meters);
         competition.lifecycle.start();
         SportingObservation.Match scheduled =
             new SportingObservation.Match(
@@ -152,7 +147,7 @@ class FfvbUrgentOverlapIntegrationTest {
         TaskScheduler timer = mock(TaskScheduler.class);
         when(timer.getClock()).thenReturn(clock);
         Runnable competitionTick =
-            competition.competitionTick(timer, calls, http, observations, observations);
+            competition.competitionTick(timer, calls, competition.http, observations, observations);
 
         String matchPath = "/matches/" + match;
         String standingsPath = "/pools/" + FAST_POOL + "/standings";

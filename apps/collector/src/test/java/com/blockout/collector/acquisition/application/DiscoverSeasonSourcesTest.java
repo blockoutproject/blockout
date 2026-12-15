@@ -627,6 +627,30 @@ class DiscoverSeasonSourcesTest {
       verifyNoMoreInteractions(http);
     }
 
+    @Test
+    @DisplayName("An LNV championship returned after replacement cannot propose a season")
+    void discardsLateChampionshipEvidence() {
+      // Given
+      URI entry = URI.create("https://www.lnv.fr/competitions/saforelle-volstar");
+      URI candidate = URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901");
+      when(http.page(entry))
+          .thenReturn(response(entry, "<iframe src='" + candidate + "'></iframe>"));
+      when(http.page(candidate))
+          .thenAnswer(
+              call -> {
+                lifecycle.stop();
+                return response(
+                    candidate,
+                    "<title>Saforelle VOLSTAR 2026/2027</title><a href='CompetitionMatches.aspx?ID=901&PID=903'>Phase</a>");
+              });
+
+      // When / Then
+      assertThatThrownBy(registeredService::currentLnvEntries)
+          .isInstanceOf(IllegalStateException.class);
+      verify(http).page(candidate);
+      verify(backend, never()).observeSource(any());
+    }
+
     /**
      * A failed supersession inspection must not discard independent source-entry opportunities. The
      * generated HTTP boundary is replaced; the real lifecycle owns conflict inspection.

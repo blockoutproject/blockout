@@ -1100,7 +1100,8 @@ class CollectorSportingBoundaryIntegrationTest {
     SimpleMeterRegistry meters = new SimpleMeterRegistry();
     try (ExecutorService peers = Executors.newVirtualThreadPerTaskExecutor();
         ExecutorService passages = Executors.newVirtualThreadPerTaskExecutor();
-        ProviderHttpClient http = new AcquisitionConfiguration(meters).lnvProviderClient(limits)) {
+        ProviderHttpClient http =
+            new AcquisitionConfiguration(meters).lnvProviderClient(limits, lifecycle)) {
       server.setExecutor(peers);
       server.start();
       DiscoverSeasonSources discovery =

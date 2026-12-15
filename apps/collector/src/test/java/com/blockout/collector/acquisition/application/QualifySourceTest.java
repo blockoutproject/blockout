@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.application;
 
 import static com.blockout.collector.acquisition.application.CollectionCycleFixture.runningCandidate;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
@@ -74,9 +75,10 @@ class QualifySourceTest {
     verifyNoInteractions(lnvHttp);
   }
 
-  @Test
-  @DisplayName("Qualification uses the admitted historical FFVB selector and only sends validation")
-  void qualifiesAdmittedFfvbArchive() {
+  @ParameterizedTest(name = "Collector replaced during the read - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Only the active collector submits validation of the admitted FFVB archive")
+  void qualifiesAdmittedFfvbArchive(boolean replaced) {
     // Given
     CollectionBackend backend = mock(CollectionBackend.class);
     CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
@@ -100,17 +102,29 @@ class QualifySourceTest {
         </select></form>
         """
             .getBytes(StandardCharsets.UTF_8);
-    when(ffvbHttp.page(url)).thenReturn(new ProviderResponse(page, url));
+    when(ffvbHttp.page(url))
+        .thenAnswer(
+            call -> {
+              if (replaced) {
+                lifecycle.stop();
+              }
+              return new ProviderResponse(page, url);
+            });
     Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
     DiscoverSeasonSources discovery =
         new DiscoverSeasonSources(
             ffvbHttp, lnvHttp, new FfvbDiscovery(), new LnvDiscovery(), backend, lifecycle, clock);
     QualifySource service = new QualifySource(discovery, lifecycle, clock);
 
-    // When
+    // When / Then
+    if (replaced) {
+      assertThatThrownBy(() -> service.execute(context)).isInstanceOf(IllegalStateException.class);
+      verify(ffvbHttp).page(url);
+      verifyNoInteractions(backend);
+      return;
+    }
     service.execute(context);
 
-    // Then
     verify(ffvbHttp).page(url);
     verifyNoMoreInteractions(ffvbHttp);
     verifyNoInteractions(lnvHttp);

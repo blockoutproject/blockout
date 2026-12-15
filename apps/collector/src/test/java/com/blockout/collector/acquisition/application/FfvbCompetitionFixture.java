@@ -10,6 +10,8 @@ import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
 import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery;
+import com.blockout.collector.config.AcquisitionConfiguration;
+import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpExchange;
 import io.micrometer.core.instrument.Counter;
@@ -33,31 +35,32 @@ import org.springframework.scheduling.TaskScheduler;
 
 /**
  * Real FFVB collection and generated ingestion clients for the scheduled publication checks. The
- * test supplies the timer, worker capacity, provider clocks and loopback transport.
+ * test supplies the timer, worker capacity, provider clocks and loopback limits.
  */
-final class FfvbCompetitionFixture {
+final class FfvbCompetitionFixture implements AutoCloseable {
   static final UUID CONTROL = UUID.fromString("00000000-0000-4000-8000-000000000197");
   static final UUID SOURCE = UUID.fromString("00000000-0000-4000-8000-000000000196");
   static final DateTimeFormatter LOCAL_TIME = DateTimeFormatter.ofPattern("HH:mm");
 
   private final CollectionBackend backend;
   private final SportingBackend sporting;
-  private final ProviderHttpClient http;
-  private final FfvbPassageActivity activity;
+  final ProviderHttpClient http;
+  private final FfvbPassageActivity activity = new FfvbPassageActivity();
   private final SimpleMeterRegistry meters;
   final CollectorLifecycle lifecycle;
 
   FfvbCompetitionFixture(
-      IngestionTestClient transport,
-      ProviderHttpClient http,
-      FfvbPassageActivity activity,
-      SimpleMeterRegistry meters) {
+      IngestionTestClient transport, AcquisitionProperties limits, SimpleMeterRegistry meters) {
     backend = transport.collectionBackend();
     sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
-    this.http = http;
-    this.activity = activity;
+    http = new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity, lifecycle);
     this.meters = meters;
+  }
+
+  @Override
+  public void close() throws IOException {
+    http.close();
   }
 
   /** Captures the production callback without running it. Only unrelated families are stubbed. */

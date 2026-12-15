@@ -203,6 +203,7 @@ public class DiscoverSeasonSources {
     if (!season.endsWith(Long.toString(year + 1))) {
       return false;
     }
+    lifecycle.requireActive();
     backend.observeSource(
         new CollectionBackend.SourceProposal(
             lifecycle.getIncarnationId(),

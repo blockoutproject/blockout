@@ -19,7 +19,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CancellationException;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -162,9 +161,6 @@ public final class FfvbPublications implements CompetitionPassage {
 
   private Read prepare(List<Target> scopes, long ordinal, Resource resource) {
     requireActive.run();
-    if (Thread.currentThread().isInterrupted()) {
-      throw new CancellationException("FFVB publication read cancelled");
-    }
     resource.prepareExport(scopes);
     return new Read(
         scopes.stream().sorted(Comparator.comparing(t -> !fast(t))).toList(),
