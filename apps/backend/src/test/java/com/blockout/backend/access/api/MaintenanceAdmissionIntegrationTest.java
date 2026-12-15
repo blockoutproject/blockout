@@ -1,6 +1,7 @@
 package com.blockout.backend.access.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -8,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.blockout.backend.access.application.AccessSettingsStore;
 import com.blockout.backend.access.application.MaintenanceAdmission;
 import com.blockout.backend.access.domain.AccessSettingsUnavailableException;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
@@ -32,12 +34,10 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Actual Spring security, grants, settings, operations and migrated PostgreSQL. A test-owned
- * ordinary read observes admission without pretending to qualify the unfinished discovery consumer.
+ * Exercises ordinary admission through the real search options endpoint. Its choices come from
+ * migrated PostgreSQL without requiring an OpenSearch service.
  */
 @SpringBootTest(
     properties = {
@@ -47,14 +47,16 @@ import org.springframework.web.bind.annotation.RestController;
       "blockout.legacy.store-url-android=https://play.google.com/store/apps/details?id=com.blockout.app"
     })
 @AutoConfigureMockMvc
-@Import({PostgresTestConfiguration.class, MaintenanceAdmissionIntegrationTest.OrdinaryRead.class})
+@Import(PostgresTestConfiguration.class)
 @DisplayName("Current SQL maintenance across shared HTTP admission")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class MaintenanceAdmissionIntegrationTest {
   private static final UUID ACCOUNT = UUID.fromString("00000000-0000-4000-8000-000000000177");
+  private static final String PUBLIC_READ = "/sporting-search-options?resourceType=team";
   @Autowired private MockMvc mvc;
   @Autowired private JdbcTemplate sql;
   @Autowired private MaintenanceAdmission admission;
+  @Autowired private AccessSettingsStore settings;
   @Autowired private PlatformTransactionManager transactions;
 
   /** Restores only the disposable account and settings used by this suite. */
@@ -68,7 +70,7 @@ class MaintenanceAdmissionIntegrationTest {
         ACCOUNT);
   }
 
-  @ParameterizedTest
+  @ParameterizedTest(name = "Bypass header = {0}")
   @NullSource
   @ValueSource(strings = {"false"})
   @DisplayName("Blocks public business reads without explicit bypass even for a granted operator")
@@ -77,7 +79,7 @@ class MaintenanceAdmissionIntegrationTest {
     sql.update(
         "INSERT INTO account_permission (account_id, permission) VALUES (?, 'maintenance.bypass')",
         ACCOUNT);
-    MockHttpServletRequestBuilder request = get("/clubs").with(principal());
+    MockHttpServletRequestBuilder request = get(PUBLIC_READ).with(principal());
     if (intent != null) {
       request.header("Blockout-Maintenance-Bypass", intent);
     }
@@ -89,6 +91,7 @@ class MaintenanceAdmissionIntegrationTest {
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:maintenance"))
         .andExpect(jsonPath("$.maintenance.active").value(true))
         .andExpect(jsonPath("$.maintenance.message").value("Pause en cours"))
+        .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(header().doesNotExist("Retry-After"));
   }
 
@@ -96,34 +99,44 @@ class MaintenanceAdmissionIntegrationTest {
   @DisplayName(
       "Requires credentials for guest bypass without making the public read private when inactive")
   void checksGuestBypass() throws Exception {
-    // Given / When
-    mvc.perform(get("/clubs").header("Blockout-Maintenance-Bypass", "true"))
-        // Then
+    // Given
+    mvc.perform(get(PUBLIC_READ).header("Blockout-Maintenance-Bypass", "true"))
         .andExpect(status().isUnauthorized())
         .andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.startsWith("Bearer")));
+
+    // When
     sql.update("UPDATE access_settings SET active=false, revision=4 WHERE id='maintenance'");
-    mvc.perform(get("/clubs").header("Blockout-Maintenance-Bypass", "true"))
-        .andExpect(status().isOk());
+
+    // Then
+    mvc.perform(get(PUBLIC_READ).header("Blockout-Maintenance-Bypass", "true"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.resourceType").value("team"));
   }
 
-  @Test
-  @DisplayName("Checks the current bypass grant and exact usable lifecycle on each public read")
-  void rechecksCurrentGrant() throws Exception {
+  @ParameterizedTest(name = "Account erased = {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Refuses a previously admitted bypass after grant withdrawal or account erasure")
+  void rechecksCurrentGrant(boolean eraseAccount) throws Exception {
     // Given
     sql.update(
         "INSERT INTO account_permission (account_id, permission) VALUES (?, 'maintenance.bypass')",
         ACCOUNT);
 
+    mvc.perform(get(PUBLIC_READ).with(principal()).header("Blockout-Maintenance-Bypass", "true"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.resourceType").value("team"));
+
     // When
-    mvc.perform(get("/clubs").with(principal()).header("Blockout-Maintenance-Bypass", "true"))
-        // Then
-        .andExpect(status().isOk());
-    sql.update("DELETE FROM account_permission WHERE account_id=?", ACCOUNT);
-    mvc.perform(get("/clubs").with(principal()).header("Blockout-Maintenance-Bypass", "true"))
-        .andExpect(status().isForbidden());
-    sql.update("DELETE FROM account WHERE id=?", ACCOUNT);
-    mvc.perform(get("/clubs").with(principal()).header("Blockout-Maintenance-Bypass", "true"))
-        .andExpect(status().isForbidden());
+    if (eraseAccount) {
+      sql.update("DELETE FROM account WHERE id=?", ACCOUNT);
+    } else {
+      sql.update("DELETE FROM account_permission WHERE account_id=?", ACCOUNT);
+    }
+
+    // Then
+    mvc.perform(get(PUBLIC_READ).with(principal()).header("Blockout-Maintenance-Bypass", "true"))
+        .andExpect(status().isForbidden())
+        .andExpect(header().string("Cache-Control", "no-store"));
   }
 
   @Test
@@ -142,12 +155,16 @@ class MaintenanceAdmissionIntegrationTest {
         .andExpect(status().isForbidden());
     mvc.perform(get("/administration/divisions").with(principal()))
         .andExpect(status().isForbidden());
-    mvc.perform(get("/clubs").with(principal()).header("Blockout-Maintenance-Bypass", "true"))
+    mvc.perform(get(PUBLIC_READ).with(principal()).header("Blockout-Maintenance-Bypass", "true"))
         .andExpect(status().isForbidden());
+
+    // When
     sql.update("DELETE FROM account_permission WHERE account_id=?", ACCOUNT);
     sql.update(
         "INSERT INTO account_permission (account_id, permission) VALUES (?, 'maintenance.bypass')",
         ACCOUNT);
+
+    // Then
     mvc.perform(get("/administration/maintenance").with(principal()))
         .andExpect(status().isForbidden());
     mvc.perform(
@@ -165,7 +182,7 @@ class MaintenanceAdmissionIntegrationTest {
     sql.update(
         "INSERT INTO account_permission (account_id, permission) VALUES (?, 'maintenance.manage')",
         ACCOUNT);
-    mvc.perform(get("/clubs")).andExpect(status().isOk());
+    mvc.perform(get(PUBLIC_READ)).andExpect(status().isOk());
 
     // When
     mvc.perform(
@@ -175,7 +192,9 @@ class MaintenanceAdmissionIntegrationTest {
                 .content("{\"active\":true}"))
         // Then
         .andExpect(status().isOk());
-    mvc.perform(get("/clubs")).andExpect(status().isServiceUnavailable());
+    mvc.perform(get(PUBLIC_READ))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.type").value("urn:blockout:problem:maintenance"));
     assertThat(admission.currentMaintenance().active()).isTrue();
   }
 
@@ -188,10 +207,13 @@ class MaintenanceAdmissionIntegrationTest {
     TransactionTemplate activation = new TransactionTemplate(transactions);
     activation.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
-    // When
     caller.executeWithoutResult(
         status -> {
+          // Load the old row in the caller's persistence context before the independent commit.
+          assertThat(settings.maintenance().active()).isFalse();
           assertThat(admission.currentMaintenance().active()).isFalse();
+
+          // When
           activation.executeWithoutResult(
               change ->
                   sql.update(
@@ -242,12 +264,13 @@ class MaintenanceAdmissionIntegrationTest {
     sql.update("UPDATE access_settings SET message=' ' WHERE id='maintenance'");
 
     // When
-    mvc.perform(get("/clubs"))
+    mvc.perform(get(PUBLIC_READ))
         // Then
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:unavailable"))
+        .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(jsonPath("$.maintenance").doesNotExist());
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> admission.currentMaintenance())
+    assertThatThrownBy(admission::currentMaintenance)
         .isInstanceOf(AccessSettingsUnavailableException.class);
   }
 
@@ -260,17 +283,5 @@ class MaintenanceAdmissionIntegrationTest {
                     .issuer("https://identity.example.invalid/")
                     .subject("auth0|177")
                     .claim("azp", "mobile-test"));
-  }
-
-  /**
-   * Observes shared admission for a public ordinary resource whose domain consumer is future work.
-   */
-  @RestController
-  static class OrdinaryRead {
-    /** Returns only a bounded marker once shared admission has passed. */
-    @GetMapping("/clubs")
-    String read() {
-      return "admitted";
-    }
   }
 }
