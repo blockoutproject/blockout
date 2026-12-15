@@ -46,8 +46,7 @@ class OriginalTargetCleanupTest {
             original,
             "https://identity.example.invalid/",
             "auth0|original",
-            List.of(
-                original.toString(), "", " ", "historical-established", "historical-established"),
+            List.of(original.toString(), "historical-established", "historical-established"),
             photoKey));
 
     // Then

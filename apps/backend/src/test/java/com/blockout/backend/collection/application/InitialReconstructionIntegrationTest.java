@@ -1408,7 +1408,6 @@ class InitialReconstructionIntegrationTest {
                 "-jar",
                 Path.of("target", "backend-0.0.0-SNAPSHOT.jar").toAbsolutePath().toString(),
                 "--spring.profiles.active=initial-reconstruction",
-                "--blockout.logging.cleanup-directory=target/test-logs",
                 "--spring.datasource.url="
                     + database.getJdbcUrl().replace("/postgres", "/blockout"),
                 "--spring.datasource.username=blockout_app",

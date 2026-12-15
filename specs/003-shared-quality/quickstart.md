@@ -104,9 +104,7 @@ Qualify the owning image flow in an authorized environment with test fixtures. C
 
 ## Application diagnostics and health
 
-Verify aggregate readiness and run both services' `LoggingIntegrationTest` with synthetic fixtures. Compare the console and the optional ordinary file. Each event should appear once per intended destination. Check safe exception types, observation times and counts. Keep credentials, raw payloads and personal references out of both outputs. Check that disabling an ordinary destination leaves private cleanup evidence available and that a previous context cannot redirect output.
-
-Run the [server erasure checks](../005-accounts-identity/quickstart.md#server-erasure) for the private exception. Local checks exercise application rendering and HTTP observation attributes. Actual access permissions, transport, forwarded copies and removal require separate verification in the [rollout](../../MAINTAINING.md#verify-the-rollout).
+Verify aggregate readiness. Run each service's `LoggingIntegrationTest` with synthetic fixtures. Compare the console and ordinary file for one copy of each expected event with safe technical context. Run the [server erasure checks](../005-accounts-identity/quickstart.md#server-erasure) for the private exception.
 
 Check [sporting diagnostics](contracts/README.md#sporting-diagnostics) with controlled FFVB and LNV reads, a corrected score and a rollback. Verify that only changed committed finals outside reconstruction appear and that repeated refusals retain their count.
 

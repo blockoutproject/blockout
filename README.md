@@ -51,7 +51,9 @@ set +a
 (umask 077 && npx nx run backend:serve)
 ```
 
-The backend writes [private cleanup diagnostics](specs/005-accounts-identity/plan.md#erasure-and-manual-resolution) under `logs/` in its working directory. Check permissions on any existing directory and files before startup. Keep them private and separate from ordinary log collection. The backend defaults to port 8080. For authenticated development, configure the authorized issuer, audiences and client IDs.
+Keep the backend’s [cleanup log](specs/005-accounts-identity/plan.md#erasure-and-manual-resolution) private. The default directory is `logs/` in the working directory. Check permissions on existing files and directories before startup.
+
+The backend defaults to port 8080. For authenticated development, configure the authorized issuer, audiences and client IDs.
 
 #### Collector
 

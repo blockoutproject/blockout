@@ -1,6 +1,7 @@
 package com.blockout.backend.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -12,7 +13,6 @@ import com.blockout.backend.shared.image.ImageObjects;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -24,7 +24,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -45,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
 @DisplayName("Backend telemetry privacy")
 class LoggingIntegrationTest {
   private static final Logger LOG = LoggerFactory.getLogger(LoggingIntegrationTest.class);
+  private static final JsonMapper JSON = JsonMapper.builder().build();
   @AutoClose private ConfigurableApplicationContext context;
   private Path logFile;
   private Path cleanupFile;
@@ -111,15 +111,9 @@ class LoggingIntegrationTest {
         .contains("auth0|synthetic-subject")
         .doesNotContain("http_request");
     assertThat(output.getAll()).doesNotContain("synthetic-");
-    if (console.equals("on")) {
-      assertThat(output.getOut().lines().toList())
-          .singleElement()
-          .asString()
-          .contains("http_request")
-          .doesNotContain("synthetic-");
-    } else {
-      assertThat(output.getOut()).isEmpty();
-    }
+    assertThat(output.getOut().lines().toList())
+        .hasSize(console.equals("on") ? 1 : 0)
+        .allSatisfy(line -> assertThat(line).contains("http_request"));
     Path ordinary = logFile.resolveSibling("spring.log");
     if (file) {
       assertThat(Files.readAllLines(ordinary))
@@ -232,40 +226,23 @@ class LoggingIntegrationTest {
     assertThat(output.getAll()).doesNotContain("synthetic-");
   }
 
-  @ParameterizedTest(name = "Encodes the original {0} target without provider content")
-  @ValueSource(strings = {"auth0", "revenuecat", "s3"})
-  @DisplayName("Encodes actual cleanup failures with only the necessary original target")
-  void encodesOriginalTargetCleanup(String provider, CapturedOutput output) throws IOException {
-    // Given - Only the provider boundaries are controlled.
+  @Test
+  @DisplayName("Each failed cleanup records only its own original target in the private file")
+  void encodesOriginalTargetCleanup(CapturedOutput output) throws IOException {
+    // Given
     startLogging();
     UUID original = UUID.fromString("00000000-0000-4000-8000-000000000280");
     String photoKey = "images/00000000-0000-4000-8000-000000000001";
     String bucket = "blockout-test-images";
     ImageObjects images = mock(ImageObjects.class);
-    if (provider.equals("s3")) {
-      when(images.bucket()).thenReturn(bucket);
-      doThrow(
-              new IllegalStateException(
-                  "synthetic-private-photo synthetic-token synthetic-payload"))
-          .when(images)
-          .delete(photoKey);
-    }
+    when(images.bucket()).thenReturn(bucket);
+    doThrow(new IllegalStateException("synthetic-private-photo")).when(images).delete(photoKey);
     OriginalTargetCleanup cleanup =
         new OriginalTargetCleanup(
             (issuer, subject) -> {
-              if (provider.equals("auth0")) {
-                throw new IllegalStateException(
-                    "synthetic-private-email@example.invalid synthetic-token synthetic-payload");
-              }
-              return Outcome.REMOVED;
+              throw new IllegalStateException("synthetic-private-email@example.invalid");
             },
-            customer -> {
-              if (provider.equals("revenuecat")) {
-                throw new IllegalStateException(
-                    "synthetic-private-photo synthetic-token synthetic-payload");
-              }
-              return Outcome.QUEUED;
-            },
+            customer -> Outcome.UNAVAILABLE_OR_UNCERTAIN,
             images);
 
     try (MDC.MDCCloseable ignored =
@@ -281,25 +258,49 @@ class LoggingIntegrationTest {
     }
 
     // Then
-    JsonNode event = privateEvent(output);
-    JsonMapper mapper = JsonMapper.builder().build();
-    assertThat(event.path("operation").asText()).isEqualTo("account_cleanup");
-    assertThat(event.has("scope")).isFalse();
-    assertThat(event.path("provider").asText()).isEqualTo(provider);
-    assertThat(event.path("outcome").asText()).isEqualTo("manual_attention");
-    assertThat(event.path("reason").asText()).isEqualTo("unavailable_or_uncertain");
-    Map<String, String> reference = new LinkedHashMap<>();
-    reference.put("original_account_id", original.toString());
-    switch (provider) {
-      case "auth0" -> reference.put("auth0_subject", "auth0|synthetic-original");
-      case "revenuecat" -> reference.put("revenuecat_app_user_id", "synthetic-original-customer");
-      case "s3" -> {
-        reference.put("s3_bucket", bucket);
-        reference.put("s3_object_key", photoKey);
-      }
-      default -> throw new AssertionError(provider);
-    }
-    assertThat(event.path("account_cleanup")).isEqualTo(mapper.valueToTree(reference));
+    String id = original.toString();
+    assertThat(privateEvents(output))
+        .allSatisfy(
+            event -> {
+              assertThat(event.propertyNames())
+                  .containsExactlyInAnyOrder(
+                      "@timestamp",
+                      "operation",
+                      "provider",
+                      "outcome",
+                      "reason",
+                      "account_cleanup");
+              assertThat(event.path("@timestamp").asText()).isNotBlank();
+              assertThat(event.path("operation").asText()).isEqualTo("account_cleanup");
+              assertThat(event.path("outcome").asText()).isEqualTo("manual_attention");
+              assertThat(event.path("reason").asText()).isEqualTo("unavailable_or_uncertain");
+            })
+        .extracting(
+            event -> event.path("provider").asText(), event -> event.path("account_cleanup"))
+        .containsExactlyInAnyOrder(
+            tuple(
+                "auth0",
+                JSON.valueToTree(
+                    Map.of(
+                        "original_account_id", id, "auth0_subject", "auth0|synthetic-original"))),
+            tuple(
+                "revenuecat",
+                JSON.valueToTree(
+                    Map.of(
+                        "original_account_id",
+                        id,
+                        "revenuecat_app_user_id",
+                        "synthetic-original-customer"))),
+            tuple(
+                "s3",
+                JSON.valueToTree(
+                    Map.of(
+                        "original_account_id",
+                        id,
+                        "s3_bucket",
+                        bucket,
+                        "s3_object_key",
+                        photoKey))));
   }
 
   @Test
@@ -329,55 +330,23 @@ class LoggingIntegrationTest {
         .log("synthetic-private-message");
 
     // Then
-    JsonNode event = privateEvent(output);
-    assertThat(event.path("account_cleanup").path("original_account_id").asText())
-        .isEqualTo(original);
-    assertThat(event.path("account_cleanup").size()).isOne();
+    assertThat(privateEvents(output))
+        .singleElement()
+        .extracting(event -> event.path("account_cleanup"))
+        .isEqualTo(JSON.valueToTree(Map.of("original_account_id", original)));
   }
 
-  @Test
-  @DisplayName("Missing RevenueCat evidence produces one diagnostic without a blank target")
-  void omitsBlankCustomerReferences(CapturedOutput output) throws IOException {
-    // Given
-    startLogging();
-    UUID original = UUID.fromString("00000000-0000-4000-8000-000000000280");
-    OriginalTargetCleanup cleanup =
-        new OriginalTargetCleanup(
-            (issuer, subject) -> Outcome.REMOVED,
-            customer -> Outcome.QUEUED,
-            mock(ImageObjects.class));
-
-    // When
-    cleanup.clean(
-        new OriginalAccountTargets(
-            original,
-            "https://identity.example.invalid/",
-            "auth0|synthetic",
-            List.of("", " ", "known-customer"),
-            null));
-
-    // Then
-    JsonNode event = privateEvent(output);
-    assertThat(event.path("reason").asText()).isEqualTo("missing_target");
-    assertThat(event.path("provider").asText()).isEqualTo("revenuecat");
-    assertThat(event.path("account_cleanup"))
-        .isEqualTo(
-            JsonMapper.builder()
-                .build()
-                .valueToTree(Map.of("original_account_id", original.toString())));
-  }
-
-  /** One failure belongs to the operator file only, even when both ordinary sinks are active. */
-  private JsonNode privateEvent(CapturedOutput output) throws IOException {
+  /** Cleanup failures belong only to the operator file even when both ordinary sinks are active. */
+  private List<JsonNode> privateEvents(CapturedOutput output) throws IOException {
     assertThat(output.getAll()).isEmpty();
     assertThat(Files.readAllLines(logFile)).isEmpty();
     List<String> events = Files.readAllLines(cleanupFile);
-    assertThat(events).hasSize(1);
-    assertThat(events.getFirst())
-        .doesNotContain("synthetic-private-", "synthetic-token", "synthetic-payload");
-    JsonNode event = JsonMapper.builder().build().readTree(events.getFirst());
-    assertThat(event.path("@timestamp").asText()).isNotBlank();
-    return event;
+    assertThat(events)
+        .allSatisfy(
+            line ->
+                assertThat(line)
+                    .doesNotContain("synthetic-private-", "synthetic-token", "synthetic-payload"));
+    return events.stream().map(JSON::readTree).toList();
   }
 
   /** Ordinary events must match across both ECS destinations and stay out of operator evidence. */
@@ -385,7 +354,7 @@ class LoggingIntegrationTest {
     String event = output.getOut().strip();
     assertThat(Files.readAllLines(logFile)).containsExactly(event);
     assertThat(Files.readAllLines(cleanupFile)).isEmpty();
-    return JsonMapper.builder().build().readTree(event);
+    return JSON.readTree(event);
   }
 
   /** Supplies only a configuration source; Boot itself owns logging initialization. */

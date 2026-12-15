@@ -5,7 +5,6 @@ import com.blockout.backend.shared.image.ImageObjects;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -50,13 +49,12 @@ public class OriginalTargetCleanup {
         diagnostic(targets, "auth0", Map.of("auth0_subject", targets.subject()), result);
       }
     }
-    Set<String> customers = new LinkedHashSet<>(targets.revenueCatIds());
-    boolean missingCustomer = customers.removeIf(String::isBlank);
-    if (customers.isEmpty() || missingCustomer) {
+    if (targets.revenueCatIds().isEmpty()) {
       diagnostic(targets, "revenuecat", Map.of(), Outcome.MISSING_TARGET);
     }
-    for (String target : customers) {
-      Outcome result = attempt(() -> revenueCat.remove(target));
+    for (String target : new LinkedHashSet<>(targets.revenueCatIds())) {
+      Outcome result =
+          target.isBlank() ? Outcome.MISSING_TARGET : attempt(() -> revenueCat.remove(target));
       if (result.needsAttention()) {
         diagnostic(targets, "revenuecat", Map.of("revenuecat_app_user_id", target), result);
       }
