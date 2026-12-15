@@ -61,6 +61,7 @@ export function DivisionsScreen() {
       action={
         canCreate && (
           <IconButton
+            surface="header"
             label="Créer une division"
             onPress={() => router.push("/administration/divisions/new")}
           >

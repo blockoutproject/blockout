@@ -407,14 +407,51 @@ it.each([
   },
 );
 
-it("keeps Home tabs and the announcement badge usable through a round trip to large text", async () => {
+it.each([true, false])(
+  "places the announcement first in the Home shortcuts (Instagram enabled %s)",
+  async (instagram) => {
+    // Given
+    if (instagram) {
+      process.env.EXPO_PUBLIC_INSTAGRAM_URL =
+        "https://www.instagram.com/blockoutproject/";
+    } else {
+      delete process.env.EXPO_PUBLIC_INSTAGRAM_URL;
+    }
+    const open = jest.fn();
+    jest.spyOn(announcements, "useAnnouncementEntry").mockReturnValue({
+      badge: <IconButton label="Annonce du moment" onPress={open} />,
+      reader: false,
+    });
+    await mount();
+    await screen.findByRole("button", {
+      name: "Saison des suivis",
+      disabled: false,
+    });
+    await layoutNativeTabs();
+    const badge = screen.getByRole("button", { name: "Annonce du moment" });
+    const support = screen.getByRole("button", {
+      name: "Signaler un problème",
+    });
+    const actions = screen.getAllByRole("button");
+
+    // When
+    await userEvent.press(badge);
+
+    // Then
+    const first = actions.indexOf(badge);
+    if (instagram) {
+      expect(actions[first + 1]).toBe(
+        screen.getByRole("button", { name: "Instagram" }),
+      );
+    }
+    expect(actions[first + (instagram ? 2 : 1)]).toBe(support);
+    expect(open).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("preserves tabs and season through a round trip to large text", async () => {
   const window = Dimensions.get("window");
   const display = Dimensions.get("screen");
-  const open = jest.fn();
-  jest.spyOn(announcements, "useAnnouncementEntry").mockReturnValue({
-    badge: <IconButton label="Annonce du moment" onPress={open} />,
-    reader: false,
-  });
   const resize = (width: number, fontScale: number) =>
     act(async () =>
       Dimensions.set({
@@ -429,26 +466,16 @@ it("keeps Home tabs and the announcement badge usable through a round trip to la
       name: "Saison des suivis",
       disabled: false,
     });
-    const badge = () =>
-      screen.getByRole("button", { name: "Annonce du moment" });
-    const tabsAlongsideBadge = () =>
-      within(badge().parent!).queryAllByRole("tab");
-    expect(tabsAlongsideBadge()).toHaveLength(3);
-
     await resize(320, 3.2);
     await layoutNativeTabs();
-    expect(tabsAlongsideBadge()).toHaveLength(0);
     for (const name of ["Terminés", "À venir", "Suivis"]) {
       await userEvent.press(screen.getByRole("tab", { name }));
       expect(
         screen.getByRole("tab", { name, selected: true }),
       ).toBeOnTheScreen();
     }
-    await userEvent.press(badge());
-    expect(open).toHaveBeenCalledTimes(1);
     await resize(412, 1);
     await layoutNativeTabs();
-    expect(tabsAlongsideBadge()).toHaveLength(3);
     expect(
       screen.getByRole("tab", { name: "Suivis", selected: true }),
     ).toBeOnTheScreen();

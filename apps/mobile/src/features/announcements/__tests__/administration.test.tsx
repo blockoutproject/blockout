@@ -10,6 +10,7 @@ import {
   screen,
   userEvent,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
 import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
@@ -82,6 +83,12 @@ const next = {
   startsAt: "2026-06-11T22:00:00Z",
   endsAt: "2026-06-12T22:00:00Z",
   cover: { id: coverId, url: coverPath, width: 200, height: 140 },
+};
+const scheduledPath = `${overviewPath}/${next.id}`;
+const scheduled = {
+  ...next,
+  stage: "scheduled",
+  message: { wordingMode: "shared", title: next.label, images: [next.cover] },
 };
 const live = {
   id,
@@ -158,16 +165,8 @@ beforeEach(() => {
         return Response.json(overview);
       case draftPath:
         return Response.json({ draft });
-      case `${overviewPath}/${next.id}`:
-        return Response.json({
-          ...next,
-          stage: "scheduled",
-          message: {
-            wordingMode: "shared",
-            title: next.label,
-            images: [next.cover],
-          },
-        });
+      case scheduledPath:
+        return Response.json(scheduled);
       case publicationPath:
         return Response.json(publication);
       case `${overviewPath}/history`:
@@ -563,8 +562,9 @@ const ended = {
   totals: { automaticDisplays: 1, voluntaryOpenings: 1, linkClicks: 2 },
 };
 
-it("reads only the scheduled cover before selection and keeps the preview available after a missing image", async () => {
-  // Given the list has only a summary and its cover request fails.
+it("loads only the cover until selection and retries a failed scheduled preview in place", async () => {
+  // Given the scheduled summary is available but its cover returns 404.
+  const user = userEvent.setup();
   mockFetch.mockClear();
   await render(
     <ThemeProvider>
@@ -578,17 +578,37 @@ it("reads only the scheduled cover before selection and keeps the preview availa
   await screen.findByRole("image", { name: "Image indisponible" });
   const reads = requests();
   expect(reads).toContainEqual(["GET", coverPath]);
-  expect(reads).not.toContainEqual(["GET", `${overviewPath}/${next.id}`]);
-
-  // When
-  await userEvent.press(screen.getByRole("button", { name: /Stage/ }));
-
-  // Then the private detail is loaded on demand, even without the image.
-  expect(await screen.findByRole("header", { name: next.label })).toBeVisible();
-  expect(requests()).toContainEqual(["GET", `${overviewPath}/${next.id}`]);
+  expect(reads).not.toContainEqual(["GET", scheduledPath]);
   expect(
-    screen.getByRole("button", { name: "Annuler la programmation" }),
+    screen.getByRole("button", { name: /^Annuler la programmation - Stage,/ }),
   ).toBeEnabled();
+
+  // When the detail request fails and the operator retries it.
+  mockFetch
+    .mockClear()
+    .mockResolvedValueOnce(new Response(null, { status: 400 }));
+  await user.press(screen.getByRole("button", { name: /^Stage,/ }));
+  const retryButton = await screen.findByRole("button", { name: "Réessayer" });
+  expect(requests()).toEqual([["GET", scheduledPath]]);
+  const retry = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(retry.promise);
+  await user.press(retryButton);
+
+  // Then only the retry is busy, and the recovered preview has no editing actions.
+  await screen.findByRole("button", { name: "Réessayer", busy: true });
+  expect(screen.getAllByRole("button", { busy: true })).toHaveLength(1);
+  expect(requests()).toEqual([
+    ["GET", scheduledPath],
+    ["GET", scheduledPath],
+  ]);
+  await act(async () => retry.resolve(Response.json(scheduled)));
+  expect(await screen.findByRole("header", { name: next.label })).toBeVisible();
+  const preview = within(screen.getByTestId("announcement-modal"));
+  expect(preview.getByRole("button", { name: "Compris" })).toBeDisabled();
+  expect(preview.queryByRole("button", { name: /^Modifier/ })).toBeNull();
+  expect(
+    preview.queryByRole("button", { name: /^Annuler la programmation/ }),
+  ).toBeNull();
 });
 
 function renderHistory() {

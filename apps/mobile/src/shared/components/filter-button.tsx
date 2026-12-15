@@ -1,6 +1,6 @@
-import { controlOpacity, secondarySurface } from "./control-styles";
+import { IconButton } from "./icon-button";
 import { Image } from "expo-image";
-import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 
@@ -18,19 +18,11 @@ export function FilterButton({
     tokens.typography.body.lineHeight * fontScale + tokens.spacing.md * 2,
   );
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={active ? "Filtres actifs" : "Filtres"}
+    <IconButton
+      surface="header"
+      targetSize={size}
+      label={active ? "Filtres actifs" : "Filtres"}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        secondarySurface(colors),
-        {
-          width: size,
-          minHeight: size,
-          opacity: controlOpacity(false, pressed),
-        },
-      ]}
     >
       <Image
         accessible={false}
@@ -51,21 +43,16 @@ export function FilterButton({
           ]}
         />
       )}
-    </Pressable>
+    </IconButton>
   );
 }
 
 const styles = StyleSheet.create({
-  button: {
-    borderRadius: tokens.radius.full,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   icon: { width: tokens.size.icon.lg, height: tokens.size.icon.lg },
   indicator: {
     position: "absolute",
-    top: 3,
-    right: 3,
+    top: 0,
+    right: 0,
     width: 11,
     height: 11,
     borderRadius: tokens.radius.full,

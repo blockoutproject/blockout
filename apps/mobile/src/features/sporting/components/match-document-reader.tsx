@@ -56,7 +56,11 @@ export function MatchDocumentReader({
       <SafeAreaProvider>
         <Page accessibilityViewIsModal>
           <View style={styles.header}>
-            <IconButton label="Fermer le document" onPress={onClose}>
+            <IconButton
+              surface="header"
+              label="Fermer le document"
+              onPress={onClose}
+            >
               <X
                 accessible={false}
                 size={tokens.size.icon.lg}

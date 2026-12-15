@@ -205,7 +205,8 @@ it("opens once across account changes and a restart with a live correction", asy
       images: [{ id: imageId, url: path, width: 800, height: 600 }],
     },
   };
-  mockImage.mockResolvedValueOnce(new Response("synthetic image"));
+  const download = Promise.withResolvers<Response>();
+  mockImage.mockReturnValueOnce(download.promise);
   mockRead.mockImplementation(async () =>
     Response.json({ announcement: corrected }),
   );
@@ -217,13 +218,23 @@ it("opens once across account changes and a restart with a live correction", asy
 
   // When
   await userEvent.press(reopen);
+  const loading = await screen.findByRole("progressbar", {
+    name: "Chargement de l’image",
+  });
+  expect(
+    screen.getByRole("button", { name: "Fermer l’annonce" }),
+  ).toBeEnabled();
+  expect(screen.getByRole("button", { name: "En savoir plus" })).toBeEnabled();
+  await act(async () => download.resolve(new Response("synthetic image")));
+  const image = await screen.findByTestId("announcement-image");
+  expect(loading).toBeVisible();
+  expect(screen.queryByRole("image")).toBeNull();
+  await fireEvent(image, "display");
 
   // Then
+  expect(screen.queryByRole("progressbar")).toBeNull();
   expect(
-    await screen.findByRole("button", { name: "En savoir plus" }),
-  ).toBeEnabled();
-  expect(
-    await screen.findByRole("image", { name: "Image de l’annonce" }),
+    screen.getByRole("image", { name: "Image de l’annonce" }),
   ).toBeVisible();
   expect(mockImage).toHaveBeenCalledWith(
     process.env.EXPO_PUBLIC_API_URL + path,

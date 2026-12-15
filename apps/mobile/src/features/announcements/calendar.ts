@@ -47,13 +47,6 @@ export function isoDate(value: string) {
   return value.split("/").reverse().join("-");
 }
 
-export function period(start: string, end: string) {
-  if (start && start === end) {
-    return `Le ${start} (heure de Paris)`;
-  }
-  return `Du ${start || "…"} au ${end || "…"} inclus (heure de Paris)`;
-}
-
 export function announcementLabel(message: AnnouncementMessageResponse) {
   const copy = message.wordingMode === "shared" ? message : message.images[0];
   return copy?.title?.trim() || "Sans titre";
@@ -61,7 +54,11 @@ export function announcementLabel(message: AnnouncementMessageResponse) {
 
 export function publicationPeriod(item: { startsAt: string; endsAt: string }) {
   const dates = publicationDays(item);
-  return period(displayDate(dates.startDate), displayDate(dates.endDate));
+  const start = displayDate(dates.startDate);
+  const end = displayDate(dates.endDate);
+  return start === end
+    ? `Le ${start} (heure de Paris)`
+    : `Du ${start} au ${end} inclus (heure de Paris)`;
 }
 
 const historyDate = new Intl.DateTimeFormat("fr-FR", {

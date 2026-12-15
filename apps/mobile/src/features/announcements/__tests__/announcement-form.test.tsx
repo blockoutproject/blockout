@@ -164,6 +164,9 @@ it("returns from the preview to the same unsaved correction", async () => {
   expect(action).toBeDisabled();
   await user.press(action);
   expect(screen.getByRole("header", { name: "Modifié" })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Retour à l’éditeur" }),
+  ).toBeNull();
   await user.press(screen.getByRole("button", { name: "Fermer l’annonce" }));
   expect(screen.queryByRole("header", { name: "Modifié" })).toBeNull();
   expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Modifié");
@@ -175,7 +178,8 @@ it("returns from the preview to the same unsaved correction", async () => {
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
   expect(screen.getByRole("header", { name: "Modifié" })).toBeVisible();
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
-  await user.press(screen.getByRole("button", { name: "Retour à l’éditeur" }));
+  expect(screen.queryByText("https://club.example/actualites")).toBeNull();
+  await user.press(screen.getByRole("button", { name: "Fermer l’annonce" }));
   expect(screen.queryByRole("header", { name: "Modifié" })).toBeNull();
   expect(
     screen.getByLabelText("Adresse du lien (facultatif)"),
@@ -203,7 +207,7 @@ it("preserves an explicit label equal to the link default until the operator cle
 
   // Then
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
-  await user.press(screen.getByRole("button", { name: "Retour à l’éditeur" }));
+  await user.press(screen.getByRole("button", { name: "Fermer l’annonce" }));
   await user.clear(label);
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
   expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
@@ -386,6 +390,7 @@ it("shows only live totals including past clicks and opens the history", async (
 it.each([
   {
     label: "En cours",
+    period: "Du 09/06/2026 au 10/06/2026 inclus (heure de Paris)",
     id: mockOverview.active.id,
     stage: "active",
     action: "Retirer maintenant",
@@ -394,6 +399,7 @@ it.each([
   },
   {
     label: "Stage",
+    period: "Le 13/06/2026 (heure de Paris)",
     id: mockScheduled.id,
     stage: "scheduled",
     action: "Annuler la programmation",
@@ -401,44 +407,46 @@ it.each([
     success: "Programmation annulée.",
   },
 ])(
-  "confirms removal of $label from its private preview",
-  async ({ label, id, stage, action, cancel, success }) => {
+  "confirms removal of $label from the overview",
+  async ({ label, period, id, stage, action, cancel, success }) => {
     // Given
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const user = userEvent.setup();
     await render(<Editor overview />);
     const removal = Promise.withResolvers<void>();
     mockRemove.mockReturnValueOnce(removal.promise);
-    const row = screen.getByRole("button", { name: new RegExp(label) });
-    await user.press(row);
-    await user.press(screen.getByRole("button", { name: "Modifier" }));
+    const target = stage === "active" ? label : `${label}, ${period}`;
+    const edit = screen.getByRole("button", { name: `Modifier - ${target}` });
+    const remove = screen.getByRole("button", {
+      name: `${action} - ${target}`,
+    });
+    await user.press(edit);
     expect(mockPush).toHaveBeenCalledWith({
       pathname: "/administration/announcements/editor",
       params: { id },
     });
-    expect(screen.queryByRole("button", { name: action })).toBeNull();
 
     // When the operator backs out, then explicitly confirms removal.
-    await user.press(row);
-    await user.press(screen.getByRole("button", { name: action }));
+    await user.press(remove);
     expect(alert.mock.lastCall?.[1]).toContain(label);
+    expect(alert.mock.lastCall?.[1]).toContain(period);
     await act(nativeAlertAction(cancel));
     expect(mockRemove).not.toHaveBeenCalled();
-    await user.press(screen.getByRole("button", { name: action }));
+    await user.press(remove);
     expect(alert).toHaveBeenCalledTimes(2);
     expect(mockRemove).not.toHaveBeenCalled();
     await act(nativeAlertAction(action));
 
-    // Then the preview stays locked until the removal succeeds.
+    // Then both actions stay locked until the removal succeeds.
     await waitFor(() => expect(mockRemove).toHaveBeenCalledTimes(1));
     expect(mockRemove.mock.calls[0][0]).toEqual({ id, stage });
-    expect(
-      await screen.findByRole("button", { name: action, busy: true }),
-    ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Modifier" })).toBeDisabled();
+    await waitFor(() => expect(remove).toBeBusy());
+    expect(remove).toBeDisabled();
+    expect(edit).toBeDisabled();
     await act(async () => removal.resolve());
     expect(await screen.findByRole("alert", { name: success })).toBeVisible();
-    expect(screen.queryByRole("button", { name: action })).toBeNull();
+    expect(remove).toBeEnabled();
+    expect(edit).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Reprendre le brouillon" }),
     ).toBeEnabled();
@@ -454,10 +462,11 @@ it.each([true, false])(
     mockRemove.mockReturnValueOnce(removal.promise);
     const user = userEvent.setup();
     await render(<Editor overview />);
-    const row = screen.getByRole("button", { name: /Stage/ });
-    await user.press(row);
+    const row = screen.getByRole("button", { name: /^Stage,/ });
     await user.press(
-      screen.getByRole("button", { name: "Annuler la programmation" }),
+      screen.getByRole("button", {
+        name: /^Annuler la programmation - Stage,/,
+      }),
     );
     await act(nativeAlertAction("Annuler la programmation"));
     await waitFor(() => expect(row).toBeDisabled());
@@ -472,6 +481,8 @@ it.each([true, false])(
       !!screen.queryByRole("alert", { name: /La diffusion a changé/ }),
     ).toBe(focused);
     expect(mockRemove).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: "Modifier" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /^Modifier - Stage,/ }),
+    ).toBeEnabled();
   },
 );

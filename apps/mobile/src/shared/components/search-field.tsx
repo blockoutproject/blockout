@@ -83,7 +83,7 @@ export function SearchField({
         {!!value && (
           <IconButton
             label="Effacer la recherche"
-            size="control"
+            targetSize={tokens.size.control.default}
             onPress={onClear}
             disabled={!isEditable}
           >

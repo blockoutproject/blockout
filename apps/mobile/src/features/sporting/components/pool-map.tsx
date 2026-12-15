@@ -524,6 +524,7 @@ function ParticipantMap({
               ]}
             >
               <IconButton
+                surface="header"
                 label="Fermer"
                 onPress={() => setSelection(undefined)}
               >

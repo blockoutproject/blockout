@@ -79,7 +79,12 @@ export function Sheet({
           >
             {title}
           </Text>
-          <IconButton label="Fermer" onPress={onClose} disabled={closeDisabled}>
+          <IconButton
+            surface="header"
+            label="Fermer"
+            onPress={onClose}
+            disabled={closeDisabled}
+          >
             <X
               accessible={false}
               size={tokens.size.icon.lg}

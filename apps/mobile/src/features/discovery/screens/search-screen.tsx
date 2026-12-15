@@ -284,9 +284,8 @@ const styles = StyleSheet.create({
   navigation: {
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.spacing.sm,
     paddingTop: tokens.spacing.sm,
     paddingRight: tokens.spacing.screen,
   },
-  tabs: { flex: 1, minWidth: 0 },
+  tabs: { flex: 1, minWidth: 0, marginRight: tokens.spacing.sm },
 });

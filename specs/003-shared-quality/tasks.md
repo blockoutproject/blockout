@@ -437,6 +437,12 @@ Construction tasks retain their stated component and consumer scope. T204/T205 c
 
 On iPhone SE (iOS 17.0, 375 pt, Large and Accessibility Large) and Android 10 (320 dp, 100% and 200%), native development clients rendered the screens with synthetic reads in both appearances. Both platform rows could remain open. The maintenance preview opened and closed locally. Clearing the Divisions search restored the list. Closing classification returned to the same pack and Back restored Mapping. At enlarged sizes, the closed season badge and minimum values stayed intact. Long page titles kept the shared one-line truncation. The moderation action remained reachable by scrolling. Route tests covered grants, Back and recovery. The isolated native review did not exercise authenticated navigation, actual saves, store handoff or provider data.
 
+### Header actions (#39)
+
+- [x] T269 [US6] Apply FR-034 to header icon actions in `apps/mobile/src/shared/components/` and their consumers, including headers outside `PageHeader`. Verify representative iOS and Android cases in the [native checks](quickstart.md#controls-appearance-and-accessibility).
+
+Local iOS and Android development clients rendered the Home actions and announcement close control in both appearances with synthetic data. Android also covered the filter sheet, Profile, the administration header, the centered Match score after scrolling and the document viewer with an unavailable file.
+
 **Checkpoint**: US6 is complete only when its independent test has actual evidence. Unavailable owner/runtime/provider inputs leave the affected tasks pending; continue unrelated ready work using the dependencies below.
 
 ---

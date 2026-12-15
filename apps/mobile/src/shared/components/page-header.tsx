@@ -75,6 +75,7 @@ export function PageHeader({
   });
   const backButton = back ? (
     <IconButton
+      surface="header"
       label="Retour"
       onPress={
         onBack ??

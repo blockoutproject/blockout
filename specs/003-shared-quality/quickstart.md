@@ -52,6 +52,8 @@ Compare the changed flow with the [approved design scope](spec.md#evidence-scope
 
 ### Controls, appearance and accessibility
 
+For #39 check single and grouped actions on both sides in light and dark appearances at compact widths. Include Back, Close, filters, an administration screen, a sheet and a document viewer. Check pressed and pending states, functional indicators, the centered Match score and touch targets (44 pt on iOS, 48 dp on Android, retaining larger controls). Check that passive artwork and content actions are unchanged.
+
 For #93 compare the administration editors, season status, Suivi, Sources, Bilan, Divisions, Mapping and moderation in both appearances at compact widths and with enlarged text. Check that the local preview keeps the draft, both platform rows can stay open and the action pairs reflow. Contrast field clear, criteria reset, true empty, required read failure and failed continuation. Check Back, current grants and the initial loading layout. Separate synthetic screen checks from authenticated saves and provider evidence.
 
 For #86 compare Login, filters, Profile, a team, a match and operator controls in both appearances against the approved action review. Check neutral solids, secondary borders, text actions, checked classification and contextual sporting contrast. At 320 logical points and enlarged text, check collection, moderation and version actions for stacking and reachable labels. Increase and restore the system text size with the form mounted. Check both the current layout and a fresh launch. Exercise pressed, disabled and pending controls, including image changes and safe Retry. Keep provider screens outside this comparison.

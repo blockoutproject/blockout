@@ -709,7 +709,7 @@ it.each(["revocation", "account change"])(
       client.setQueryData(getGetMyAccountQueryKey(), next);
     });
     await waitFor(() =>
-      expect(screen.queryByLabelText("Retour à l’éditeur")).toBeNull(),
+      expect(screen.queryByLabelText("Fermer l’annonce")).toBeNull(),
     );
     if (change === "account change") {
       expect(await screen.findByDisplayValue("Autre compte")).toBeOnTheScreen();

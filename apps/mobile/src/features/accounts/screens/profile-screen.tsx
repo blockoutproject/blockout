@@ -212,6 +212,7 @@ function ProfileHeader({
         <>
           {onEdit && (
             <IconButton
+              surface="header"
               label="Modifier mon profil"
               onPress={onEdit}
               disabled={disabled}

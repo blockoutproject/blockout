@@ -15,7 +15,7 @@ A draft can retain unfinished fields and images without wording. File admission 
 
 One button applies to the whole message. Accept an optional complete HTTP or HTTPS link with a host without contacting the destination. Preserve a nonblank `actionLabel` with or without a link, even when it matches the displayed default. Store missing or blank labels as absent in drafts and publications. The client resolves the defaults in [FR-004](spec.md#functional-requirements) from the current link. Changing or removing a link never creates or clears a custom label.
 
-The first image in the current order defines the common frame from its dimensions, even if its download fails. Fit every image proportionally inside it without cropping. Recalculate the frame after changing the first image. A failed image leaves the title, any supporting text, sponsorship, dismissal and button usable.
+The first image’s dimensions determine the aspect ratio of every frame, even if its download fails. Fit each image inside its frame without cropping. Recalculate the ratio after changing the first image. A failed image leaves the title, any supporting text, sponsorship, dismissal and button usable.
 
 ## Calendar
 

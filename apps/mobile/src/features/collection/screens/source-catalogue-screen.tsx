@@ -83,6 +83,7 @@ export function SourceCatalogueScreen({
       action={
         current?.acceptedUrl && (
           <IconButton
+            surface="header"
             label="Ouvrir le site officiel"
             loading={handoff.pending}
             onPress={() => void handoff.open()}

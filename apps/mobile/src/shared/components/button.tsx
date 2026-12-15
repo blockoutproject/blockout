@@ -65,7 +65,7 @@ export function Button({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      {...actionState(disabled, loading, { selected })}
+      {...actionState(disabled || !onPress, loading, { selected })}
       onPress={onPress}
       style={[
         fullWidth ? styles.container : styles.content,

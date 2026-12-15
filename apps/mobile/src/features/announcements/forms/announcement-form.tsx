@@ -38,12 +38,7 @@ import {
   draftBody,
   publicationBody,
 } from "../api/announcement-body";
-import {
-  announcementLabel,
-  isoDate,
-  period,
-  publicationDays,
-} from "../calendar";
+import { announcementLabel, isoDate, publicationDays } from "../calendar";
 import {
   AnnouncementCard,
   defaultActionLabel,
@@ -123,10 +118,6 @@ export function AnnouncementForm({
     !!failed;
   const heading = [tokens.typography.headingSm, { color: colors.text }];
   if (failed && preview) {
-    setPreview(undefined);
-  }
-
-  function closePreview() {
     setPreview(undefined);
   }
 
@@ -241,6 +232,7 @@ export function AnnouncementForm({
           action={
             !failed && (
               <IconButton
+                surface="header"
                 label="Aperçu"
                 disabled={busy}
                 onPress={() => {
@@ -419,16 +411,7 @@ export function AnnouncementForm({
       {preview && (
         <AnnouncementCard
           message={preview}
-          period={period(preview.startDate, preview.endDate)}
-          onClose={closePreview}
-          actions={
-            <Button
-              fullWidth
-              variant="secondary"
-              label="Retour à l’éditeur"
-              onPress={closePreview}
-            />
-          }
+          onClose={() => setPreview(undefined)}
         />
       )}
     </Page>

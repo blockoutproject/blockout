@@ -27,7 +27,6 @@ it("keeps the sponsor and disabled common action across slides even when the fir
     <ThemeProvider>
       <AnnouncementCard
         onClose={jest.fn()}
-        period="Le 13 juin · Paris"
         message={{
           wordingMode: "per-image",
           sponsorName: "Club exemple",
@@ -54,13 +53,11 @@ it("keeps the sponsor and disabled common action across slides even when the fir
   );
 
   await fireEvent.layout(carousel(), { width: 280 });
-  await fireEvent(
-    screen.getByRole("image", { name: "Image de l’annonce" }),
-    "error",
-    {
-      nativeEvent: { error: "Decode failed" },
-    },
-  );
+  expect(screen.getByRole("progressbar")).toBeVisible();
+  await fireEvent(screen.getByTestId("announcement-image"), "error", {
+    nativeEvent: { error: "Decode failed" },
+  });
+  expect(screen.queryByRole("progressbar")).toBeNull();
   expect(
     screen.getByRole("image", { name: "Image indisponible" }),
   ).toBeVisible();
@@ -73,6 +70,8 @@ it("keeps the sponsor and disabled common action across slides even when the fir
 
   // When
   await user.press(screen.getByRole("button", { name: "Image suivante" }));
+
+  await fireEvent(screen.getByTestId("announcement-image"), "display");
 
   // Then only the failed slide shows the fallback.
   expect(ScrollView.prototype.scrollTo).toHaveBeenCalledWith({
@@ -88,8 +87,7 @@ it("keeps the sponsor and disabled common action across slides even when the fir
   expect(screen.getByRole("header", { name: "Les ateliers" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Image suivante" })).toBeDisabled();
   expect(screen.getByText("Sponsorisé par Club exemple")).toBeOnTheScreen();
-  expect(screen.getByText("Tout le monde")).toBeOnTheScreen();
-  expect(screen.getByText("Le 13 juin · Paris")).toBeOnTheScreen();
+  expect(screen.queryByText("Tout le monde")).toBeNull();
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
 
   jest.mocked(ScrollView.prototype.scrollTo).mockClear();
@@ -123,7 +121,6 @@ it("keeps the selected page across rapid presses, swipes, resizing and a shorter
       <ThemeProvider>
         <AnnouncementCard
           onClose={jest.fn()}
-          period="Le 13 juin · Paris"
           message={{ wordingMode: "per-image", images: images.slice(0, count) }}
         />
       </ThemeProvider>
@@ -137,11 +134,18 @@ it("keeps the selected page across rapid presses, swipes, resizing and a shorter
     fireEvent(pager, "momentumScrollEnd", {
       nativeEvent: { contentOffset: { x }, layoutMeasurement: { width: 300 } },
     });
+  const mountedImages = () =>
+    screen.getAllByTestId("announcement-image", {
+      includeHiddenElements: true,
+    });
   await fireEvent.layout(pager, { width: 300 });
+  expect(mountedImages()).toHaveLength(2);
+  await fireEvent(screen.getByTestId("announcement-image"), "display");
   const next = screen.getByRole("button", { name: "Image suivante" });
 
   // When the second press arrives before the first scroll settles.
   await user.press(next);
+  expect(mountedImages()).toHaveLength(3);
   expect(scrollTo).toHaveBeenCalledWith({ x: 300, animated: true });
   await user.press(next);
   expect(scrollTo).toHaveBeenCalledWith({ x: 600, animated: true });

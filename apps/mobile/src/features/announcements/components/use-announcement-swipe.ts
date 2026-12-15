@@ -16,28 +16,57 @@ import { tokens } from "@/shared/theme/tokens";
 
 const rest = { x: 0, y: 0, tilt: 0, opacity: 1 };
 
-function contains(frame: ReturnType<typeof measure>, point: TouchData) {
+interface GalleryPadding {
+  paddingHorizontal: number;
+  paddingVertical: number;
+}
+
+function contains(
+  frame: ReturnType<typeof measure>,
+  point: TouchData,
+  padding?: GalleryPadding,
+) {
   "worklet";
+  const x = padding?.paddingHorizontal ?? 0;
+  const y = padding?.paddingVertical ?? 0;
   return (
     frame &&
-    point.absoluteX >= frame.pageX &&
-    point.absoluteX <= frame.pageX + frame.width &&
-    point.absoluteY >= frame.pageY &&
-    point.absoluteY <= frame.pageY + frame.height
+    point.absoluteX >= frame.pageX + x &&
+    point.absoluteX <= frame.pageX + frame.width - x &&
+    point.absoluteY >= frame.pageY + y &&
+    point.absoluteY <= frame.pageY + frame.height - y
   );
+}
+
+function useScrollRegion() {
+  const ref = useAnimatedRef<ScrollViewInstance>();
+  const contentHeight = useSharedValue(0);
+  return {
+    ref,
+    onContentSizeChange: (_: number, height: number) =>
+      contentHeight.set(height),
+    canScroll(point: TouchData) {
+      "worklet";
+      const frame = measure(ref);
+      return (
+        frame &&
+        contains(frame, point) &&
+        contentHeight.get() > frame.height + 1
+      );
+    },
+  };
 }
 
 /** Give each drag to exactly one owner before the nested native scroll views start. */
 export function useAnnouncementSwipe(
-  gallery: boolean,
+  gallery: GalleryPadding | undefined,
   reducedMotion: boolean,
   onClose: () => void,
 ) {
-  const story = useAnimatedRef<ScrollViewInstance>();
-  const byline = useAnimatedRef<ScrollViewInstance>();
+  const { canScroll: scrollStory, ...story } = useScrollRegion();
+  const { canScroll: scrollByline, ...byline } = useScrollRegion();
+  const { canScroll: scrollFooter, ...footer } = useScrollRegion();
   const pager = useAnimatedRef<ScrollViewInstance>();
-  const storyHeight = useSharedValue(0);
-  const bylineHeight = useSharedValue(0);
   const size = useSharedValue({ width: 0, height: 0 });
   const pivot = useSharedValue(0);
   const start = useSharedValue<TouchData | null>(null);
@@ -64,25 +93,14 @@ export function useAnnouncementSwipe(
       }
       start.set(null);
       const horizontal = Math.abs(dx) > 1.45 * Math.abs(dy);
-      if (horizontal) {
-        if (gallery && contains(measure(pager), from)) {
-          GestureStateManager.fail(handlerTag);
-          return;
-        }
-      } else {
-        const body = measure(story);
-        const credit = measure(byline);
-        if (
-          (body &&
-            contains(body, from) &&
-            storyHeight.get() > body.height + 1) ||
-          (credit &&
-            contains(credit, from) &&
-            bylineHeight.get() > credit.height + 1)
-        ) {
-          GestureStateManager.fail(handlerTag);
-          return;
-        }
+      const scrolling = horizontal
+        ? gallery &&
+          contains(measure(story.ref), from) &&
+          contains(measure(pager), from, gallery)
+        : scrollStory(from) || scrollByline(from) || scrollFooter(from);
+      if (scrolling) {
+        GestureStateManager.fail(handlerTag);
+        return;
       }
       pivot.set(0.5 - from.y / Math.max(1, size.get().height));
       GestureStateManager.activate(handlerTag);
@@ -163,18 +181,9 @@ export function useAnnouncementSwipe(
     scrim,
     onLayout: ({ nativeEvent }: LayoutChangeEvent) =>
       size.set(nativeEvent.layout),
-    story: {
-      ref: story,
-      requireToFail: gesture,
-      onContentSizeChange: (_: number, height: number) =>
-        storyHeight.set(height),
-    },
-    byline: {
-      ref: byline,
-      requireToFail: gesture,
-      onContentSizeChange: (_: number, height: number) =>
-        bylineHeight.set(height),
-    },
+    story: { ...story, requireToFail: gesture },
+    byline: { ...byline, requireToFail: gesture },
+    footer: { ...footer, requireToFail: gesture },
     pager: { ref: pager, requireToFail: gesture },
   };
 }

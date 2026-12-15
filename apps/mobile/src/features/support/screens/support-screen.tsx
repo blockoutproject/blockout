@@ -67,6 +67,7 @@ function SupportHeader() {
       back={false}
       action={
         <IconButton
+          surface="header"
           label="Fermer"
           onPress={() =>
             router.canGoBack() ? router.back() : router.replace(homeHref)

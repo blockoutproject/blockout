@@ -40,45 +40,56 @@ function observeDecision() {
 }
 
 it("reserves horizontal drags only on a multi-image photo and keeps the initial direction", async () => {
+  // Given
   const { activate, fail } = observeDecision();
-  jest.mocked(Reanimated.measure).mockReturnValue({
+  const padding = { paddingHorizontal: 16, paddingVertical: 4 };
+  const { result, rerender } = await renderHook(
+    (gallery: boolean) =>
+      useAnnouncementSwipe(gallery ? padding : undefined, false, jest.fn()),
+    { initialProps: true },
+  );
+  jest.mocked(Reanimated.measure).mockImplementation((ref) => ({
     x: 0,
     y: 0,
     pageX: 10,
-    pageY: 100,
+    pageY: Object.is(ref, result.current.pager.ref) ? 20 : 100,
     width: 300,
     height: 200,
-  });
-  const { result, rerender } = await renderHook(
-    (gallery: boolean) => useAnnouncementSwipe(gallery, false, jest.fn()),
-    { initialProps: true },
-  );
+  }));
   const pan = result.current.gesture.config;
+
+  // When
   pan.onTouchesDown?.(touch(150, 200, 1));
   pan.onTouchesMove?.(touch(152, 203, 2));
   expect(activate).not.toHaveBeenCalled();
   expect(fail).not.toHaveBeenCalled();
   pan.onTouchesMove?.(touch(120, 209, 2));
   pan.onTouchesMove?.(touch(120, 290, 2));
+
+  // Then
   expect(fail).toHaveBeenCalledTimes(1);
   expect(activate).not.toHaveBeenCalled();
 
-  pan.onTouchesDown?.(touch(150, 340, 1));
-  pan.onTouchesMove?.(touch(185, 344, 2));
+  // The gutter and the part scrolled behind the header are outside the visible photo.
+  pan.onTouchesDown?.(touch(15, 200, 1));
+  pan.onTouchesMove?.(touch(55, 202, 2));
   expect(activate).toHaveBeenCalledTimes(1);
+  pan.onTouchesDown?.(touch(150, 60, 1));
+  pan.onTouchesMove?.(touch(185, 64, 2));
+  expect(activate).toHaveBeenCalledTimes(2);
   await rerender(false);
   const single = result.current.gesture.config;
   single.onTouchesDown?.(touch(150, 200, 1));
   single.onTouchesMove?.(touch(120, 209, 2));
-  expect(activate).toHaveBeenCalledTimes(2);
+  expect(activate).toHaveBeenCalledTimes(3);
 });
 
-it.each(["story", "byline"] as const)(
+it.each(["story", "byline", "footer"] as const)(
   "gives a vertical drag to the %s only while its content overflows",
   async (region) => {
     const { activate, fail } = observeDecision();
     const { result } = await renderHook(() =>
-      useAnnouncementSwipe(true, false, jest.fn()),
+      useAnnouncementSwipe(undefined, false, jest.fn()),
     );
     const scroll = result.current[region];
     jest
