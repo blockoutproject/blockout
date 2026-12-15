@@ -104,7 +104,7 @@ Qualify the owning image flow in an authorized environment with test fixtures. C
 
 ## Application diagnostics and health
 
-Verify aggregate readiness and that technical diagnostics exclude credentials, payloads and private identifiers. Use local fixtures for error and failure cases.
+Verify aggregate readiness. Run each service's `LoggingIntegrationTest` with synthetic fixtures. Compare the console and ordinary file for one copy of each expected event with safe technical context. Run the [server erasure checks](../005-accounts-identity/quickstart.md#server-erasure) for the private exception.
 
 Check [sporting diagnostics](contracts/README.md#sporting-diagnostics) with controlled FFVB and LNV reads, a corrected score and a rollback. Verify that only changed committed finals outside reconstruction appear and that repeated refusals retain their count.
 

@@ -24,46 +24,68 @@ import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.tracing.Tracer;
+import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.util.TestPropertyValues;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Qualifies native collector diagnostics from controlled failures without network calls. */
 @ExtendWith(OutputCaptureExtension.class)
-@SpringBootTest(
-    classes = LoggingIntegrationTest.LoggingConfiguration.class,
-    webEnvironment = SpringBootTest.WebEnvironment.NONE,
-    properties = {
-      "spring.main.banner-mode=off",
-      "spring.main.log-startup-info=false",
-      "spring.main.keep-alive=false"
-    })
 @DisplayName("Collector telemetry context and privacy")
 class LoggingIntegrationTest {
   private static final Logger LOG = LoggerFactory.getLogger(LoggingIntegrationTest.class);
+
+  @AutoClose private ConfigurableApplicationContext context;
+  private Path logFile;
+
+  @BeforeEach
+  void startLogging(@TempDir Path directory) {
+    logFile = directory.resolve("application.log");
+    // A cached Spring context can leave Boot logging initialized in this test JVM.
+    LoggingSystem.get(getClass().getClassLoader()).cleanUp();
+    context =
+        TestPropertyValues.of("LOG_FILE=")
+            .applyToSystemProperties(
+                () ->
+                    SpringApplication.run(
+                        LoggingConfiguration.class,
+                        "--spring.main.banner-mode=off",
+                        "--spring.main.log-startup-info=false",
+                        "--spring.main.keep-alive=false",
+                        "--logging.file.name=" + logFile));
+  }
 
   @ParameterizedTest(name = "{0} evidence write")
   @CsvSource({"REJECTED, rejected", "UNCONFIRMED, unconfirmed"})
   @DisplayName("Reports the evidence write failure once with the original safe acquisition reason")
   void reportsEvidenceWriteFailure(
-      CollectionBackendFailure.Kind kind, String outcome, CapturedOutput output) {
+      CollectionBackendFailure.Kind kind, String outcome, CapturedOutput output)
+      throws IOException {
     // Given
     Instant now = Instant.parse("2026-10-21T08:00:00Z");
     UUID control = UUID.fromString("00000000-0000-4000-8000-000000000153");
@@ -129,28 +151,24 @@ class LoggingIntegrationTest {
     verify(backend).record(eq(admitted.getCycle().id()), any());
     verify(backend).complete(admitted.getCycle().id(), now);
     assertThat(output.getAll()).doesNotContain("private-provider-body", "harmless-secret");
-    JsonMapper json = JsonMapper.builder().build();
-    List<JsonNode> events = output.getOut().lines().map(json::readTree).toList();
-    assertThat(events)
-        .singleElement()
-        .satisfies(
-            event -> {
-              assertThat(event.path("operation").asText()).isEqualTo("collection_result");
-              assertThat(event.path("cycleId").asText())
-                  .isEqualTo(admitted.getCycle().id().toString());
-              assertThat(event.path("collection_control").asText()).isEqualTo(control.toString());
-              assertThat(event.path("scope").asText()).isEqualTo(scope.toString());
-              assertThat(event.path("stage").asText()).isEqualTo("calendar");
-              assertThat(event.path("phase").asText()).isEqualTo("acquisition");
-              assertThat(event.path("outcome").asText()).isEqualTo(outcome);
-              assertThat(event.path("reason").asText()).isEqualTo("IllegalStateException");
-            });
+    JsonNode event = singleEvent(output);
+    assertThat(event.path("operation").asText()).isEqualTo("collection_result");
+    assertThat(event.path("cycleId").asText()).isEqualTo(admitted.getCycle().id().toString());
+    assertThat(event.path("collection_control").asText()).isEqualTo(control.toString());
+    assertThat(event.path("scope").asText()).isEqualTo(scope.toString());
+    assertThat(event.path("stage").asText()).isEqualTo("calendar");
+    assertThat(event.path("phase").asText()).isEqualTo("acquisition");
+    assertThat(event.path("outcome").asText()).isEqualTo(outcome);
+    assertThat(event.path("reason").asText()).isEqualTo("IllegalStateException");
+    assertThat(event.propertyNames())
+        .doesNotContain(
+            "collection_read_ordinal", "collection_observed_at", "affected_count", "partial_count");
   }
 
   @Test
   @DisplayName(
       "Preserves scheduling attribution without credentials, payloads or personal references")
-  void excludesSensitiveContext(CapturedOutput output) {
+  void excludesSensitiveContext(CapturedOutput output) throws IOException {
     // Given
     IllegalStateException failure =
         new IllegalStateException("harmless-secret", new RuntimeException("private-provider-body"));
@@ -179,8 +197,7 @@ class LoggingIntegrationTest {
             "private@example.invalid",
             "unapproved-personal-reference",
             "example.invalid/private");
-    JsonNode event = JsonMapper.builder().build().readTree(output.getOut().strip());
-    assertThat(event.path("service").path("name").asText()).isEqualTo("blockout-collector");
+    JsonNode event = singleEvent(output);
     assertThat(event.path("operation").asText()).isEqualTo("collection_schedule");
     assertThat(event.path("collection_season").asText())
         .isEqualTo("00000000-0000-4000-8000-000000000183");
@@ -191,7 +208,19 @@ class LoggingIntegrationTest {
     assertThat(event.path("provider").asText()).isEqualTo("ffvb");
     assertThat(event.path("error").path("type").asText())
         .isEqualTo(IllegalStateException.class.getName());
-    assertThat(event.has("account_cleanup")).isFalse();
+    assertThat(event.path("error").propertyNames()).containsExactly("type");
+    assertThat(event.propertyNames())
+        .doesNotContain("account_cleanup", "message", "authorization", "payload", "email");
+  }
+
+  /** Both native destinations must receive exactly one copy of the same filtered event. */
+  private JsonNode singleEvent(CapturedOutput output) throws IOException {
+    String line = output.getOut().strip();
+    assertThat(Files.readAllLines(logFile)).containsExactly(line);
+    JsonNode event = JsonMapper.builder().build().readTree(line);
+    assertThat(event.path("service").path("name").asText()).isEqualTo("blockout-collector");
+    assertThat(event.path("log").path("level").asText()).isEqualTo("ERROR");
+    return event;
   }
 
   /** Supplies only a configuration source; no source adapter or generated client is initialized. */
