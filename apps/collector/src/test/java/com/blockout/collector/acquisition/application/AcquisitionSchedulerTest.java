@@ -79,16 +79,16 @@ class AcquisitionSchedulerTest {
         .when(passages)
         .execute(any());
 
-    // When
+    // When the first tick fails unexpectedly
     tick.run();
+    assertThat(output).contains("collection_schedule", "ERROR", "failed");
+
+    // When the next tick stops during the passage
     tick.run();
 
     // Then
     verify(passages, times(2)).execute(any());
-    assertThat(output)
-        .containsOnlyOnce("Acquisition opportunity failed")
-        .contains("IllegalStateException")
-        .doesNotContain("Synthetic failure");
+    assertThat(output).containsOnlyOnce("collection_schedule").doesNotContain("Synthetic failure");
   }
 
   @ParameterizedTest
