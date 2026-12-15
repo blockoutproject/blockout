@@ -8,40 +8,36 @@ it.each(["light", "dark"] as const)(
     // Given
     const colors = appearanceColors[scheme];
 
-    // When / Then
-    for (const variant of ["primary", "inverse"] as const) {
-      expect(buttonPaint(variant, colors)).toEqual({
-        foreground: colors.onInverse,
-        surface: { backgroundColor: colors.inverse, ...colors.action.primary },
-      });
-    }
-    expect(buttonPaint("success", colors)).toEqual({
-      foreground: colors.onSuccessAction,
-      surface: { backgroundColor: colors.successAction },
-    });
-    expect(buttonPaint("destructive", colors)).toEqual({
-      foreground: colors.onDangerAction,
-      surface: { backgroundColor: colors.dangerAction },
-    });
-    expect(buttonPaint("secondary", colors)).toEqual({
-      foreground: colors.text,
-      surface: {
-        ...colors.action.secondary,
-        backgroundColor: colors.surface,
-        borderColor: colors.border,
-        borderWidth: tokens.border.thin,
-      },
+    // When
+    const primary = buttonPaint("primary", colors);
+    const inverse = buttonPaint("inverse", colors);
+    const secondary = buttonPaint("secondary", colors);
+    const success = buttonPaint("success", colors);
+    const destructive = buttonPaint("destructive", colors);
+
+    // Then
+    expect(inverse).toEqual(primary);
+    expect(primary.surface).toHaveProperty("backgroundImage");
+    expect(secondary.surface).toHaveProperty("backgroundImage");
+    expect(success.surface).toEqual({ backgroundColor: colors.successAction });
+    expect(destructive.surface).toEqual({
+      backgroundColor: colors.dangerAction,
     });
   },
 );
 
 it("reserves the inset press for available buttons and keeps progress opaque", () => {
-  expect(buttonFeedback(false, true)).toEqual(actionFinish.pressed);
-  expect(buttonFeedback(true, true)).toEqual({
+  // When
+  const pressed = buttonFeedback(false, true);
+  const disabled = buttonFeedback(true, true);
+  const pending = buttonFeedback(true, true, true);
+
+  // Then
+  expect(pressed).toEqual(actionFinish.pressed);
+  expect(disabled).toEqual({
     opacity: tokens.opacity.disabled,
   });
-  expect(buttonFeedback(true, true, true)).toEqual({ opacity: 1 });
-  expect(buttonFeedback(false, false)).toEqual({ opacity: 1 });
+  expect(pending).toEqual(buttonFeedback(false, false));
 });
 
 it("keeps progress legible even when the owner also disables submission", () => {

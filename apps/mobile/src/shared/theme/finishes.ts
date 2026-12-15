@@ -106,7 +106,7 @@ export const actionFinish = {
   },
 };
 
-/** A flat, temporary inner stroke keeps selection ink opaque on any division. */
+/** Two fine strokes keep the pressed edge visible even on a mid-grey division. */
 export const selectionPress = {
-  boxShadow: "inset 0px 0px 0px 2px #80808066",
+  boxShadow: "inset 0px 0px 0px 1px #FFFFFF99, inset 0px 0px 0px 2px #00000066",
 };

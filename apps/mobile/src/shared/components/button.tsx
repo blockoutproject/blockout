@@ -52,6 +52,12 @@ export function Button({
     contextColor,
     contextGradient,
   );
+  const compact = size === "compact";
+  const width = fullWidth ? styles.container : styles.content;
+  const { actions } = tokens.layout;
+  const inset = compact ? actions.compactInset : actions.inset;
+  // Include the outline inside the same dimensions as the loading silhouette.
+  const border = variant === "secondary" ? tokens.border.thin : 0;
   const Icon = LeadingIcon ?? TrailingIcon;
   const icon =
     Icon &&
@@ -67,10 +73,7 @@ export function Button({
       accessibilityHint={accessibilityHint}
       {...actionState(disabled || !onPress, loading, { selected })}
       onPress={onPress}
-      style={[
-        fullWidth ? styles.container : styles.content,
-        size === "compact" && compactTarget,
-      ]}
+      style={[width, compact && compactTarget]}
     >
       {({ pressed }) => (
         <View
@@ -78,14 +81,17 @@ export function Button({
           collapsable={false}
           style={[
             styles.action,
-            fullWidth ? styles.container : styles.content,
-            size === "compact" && styles.compact,
-            size === "compact" &&
-              variant === "secondary" &&
-              styles.compactOutline,
+            width,
+            {
+              minHeight: compact
+                ? tokens.size.control.compact
+                : tokens.size.control.default,
+              paddingHorizontal: inset - border,
+              paddingVertical: actions.verticalInset - border,
+              justifyContent: contentAlignment,
+            },
             surface,
             buttonFeedback(disabled, pressed, loading),
-            { justifyContent: contentAlignment },
           ]}
         >
           {LeadingIcon && icon}
@@ -111,20 +117,7 @@ export function Button({
 }
 
 const styles = StyleSheet.create({
-  compact: {
-    minHeight: tokens.size.control.compact,
-    paddingHorizontal: tokens.layout.actions.compactInset,
-    paddingVertical: tokens.layout.actions.verticalInset,
-  },
-  compactOutline: {
-    // Account for the inset border within the compact visual height.
-    paddingHorizontal: tokens.layout.actions.compactInset - tokens.border.thin,
-    paddingVertical: tokens.layout.actions.verticalInset - tokens.border.thin,
-  },
   action: {
-    minHeight: tokens.size.control.default,
-    paddingHorizontal: tokens.layout.actions.inset,
-    paddingVertical: tokens.layout.actions.verticalInset,
     borderRadius: tokens.layout.actions.radius,
     flexDirection: "row",
     alignItems: "center",

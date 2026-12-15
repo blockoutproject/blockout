@@ -248,7 +248,6 @@ export const tokens = {
       tabRadius: radius.control,
       tabInset: spacing.lg,
       compactTabInset: spacing.sm,
-      compactGap: spacing.xs,
       capsuleRadius: radius.panelInset,
       layoutRadius: radius.control,
       gap: spacing.sm,

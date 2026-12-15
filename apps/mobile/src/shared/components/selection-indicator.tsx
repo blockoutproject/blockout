@@ -10,7 +10,7 @@ interface SelectionIndicatorProps {
   radius?: number;
 }
 
-/** Decorative selection surface shared by the navigation capsule and standings controls. */
+/** Decorative surface for tabs and layout selectors. Each owner supplies its measured bounds. */
 export function SelectionIndicator({
   style,
   fill,
