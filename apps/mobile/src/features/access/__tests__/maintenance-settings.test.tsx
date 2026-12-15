@@ -21,6 +21,7 @@ import {
   userEvent,
   waitFor,
   fireEvent,
+  within,
 } from "@testing-library/react-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
@@ -808,7 +809,7 @@ it("refuses blank text before sending any mutation", async () => {
     false,
   );
 });
-it("previews the unsaved maintenance gate locally and keeps the draft on close", async () => {
+it("keeps the maintenance preview usable after an image failure and preserves the draft on close", async () => {
   // Given
   const user = userEvent.setup();
   await renderSettings();
@@ -829,10 +830,11 @@ it("previews the unsaved maintenance gate locally and keeps the draft on close",
       name: "Blockout est en cours de maintenance",
     }),
   ).toBeOnTheScreen();
-  expect(screen.getByText("Travaux en cours")).toBeOnTheScreen();
-  expect(screen.getByText("APERÇU")).toBeOnTheScreen();
-  const [preview] = screen.container.queryAll((node) => node.type === "Modal");
-  const [illustration] = preview.queryAll(
+  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
+  const preview = within(modal);
+  expect(preview.getByText("Travaux en cours")).toBeVisible();
+  expect(preview.getByText("APERÇU")).toBeVisible();
+  const [illustration] = modal.queryAll(
     (node) => node.props.cachePolicy === "memory",
   );
   expect(illustration).toHaveProp(
@@ -846,8 +848,13 @@ it("previews the unsaved maintenance gate locally and keeps the draft on close",
     screen.queryByRole("button", { name: "Mettre à jour l’application" }),
   ).not.toBeOnTheScreen();
 
-  // When
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  // When native decoding fails, the preview still offers the message and close action.
+  await fireEvent(illustration, "error", {
+    nativeEvent: { error: "Decode failed" },
+  });
+  expect(illustration).not.toBeOnTheScreen();
+  expect(preview.getByText("Travaux en cours")).toBeVisible();
+  await user.press(preview.getByRole("button", { name: "Fermer" }));
 
   // Then
   expect(screen.queryByText("APERÇU")).not.toBeOnTheScreen();

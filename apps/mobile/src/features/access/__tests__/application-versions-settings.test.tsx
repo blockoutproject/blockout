@@ -937,29 +937,55 @@ it.each([
   },
 );
 
-it("hands the validated current-platform preview link to the existing native store action without saving", async () => {
+it("opens the edited store link and keeps the unsaved draft after a native close", async () => {
   // Given
+  const user = userEvent.setup();
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   await renderSettings();
-  await screen.findByDisplayValue(initial.message);
-  const user = userEvent.setup();
-
-  // When
+  await user.press(await screen.findByRole("button", { name: "iOS" }));
+  const field = screen.getByLabelText("URL App Store iOS");
+  await user.paste(field, initial.android.storeUrl);
+  jest.mocked(expoFetch).mockClear();
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
-  await user.press(
-    await screen.findByRole("button", { name: "Mettre à jour l’application" }),
+  const disabled = screen.getByRole("button", {
+    name: "Mettre à jour l’application",
+  });
+  expect(disabled).toBeDisabled();
+  await user.press(disabled);
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(screen.queryByText("APERÇU")).toBeNull();
+
+  // When the operator corrects the wrong-platform URL without saving.
+  const link = "https://apps.apple.com/fr/app/blockout/id987654321";
+  await user.paste(field, link);
+  await user.paste(
+    screen.getByLabelText("Message commun"),
+    "Mise à jour requise",
   );
+  await user.press(screen.getByRole("button", { name: "Aperçu" }));
+  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
+  const preview = within(modal);
+  expect(preview.getByText("Mise à jour requise")).toBeVisible();
+  expect(open).not.toHaveBeenCalled();
+  await user.press(
+    preview.getByRole("button", { name: "Mettre à jour l’application" }),
+  );
+  expect(open.mock.calls).toEqual([[link]]);
+  await fireEvent(modal, "requestClose");
 
   // Then
-  expect(open).toHaveBeenCalledWith(initial.ios.storeUrl);
-  expect(
-    mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
-  ).toBe(false);
+  expect(screen.queryByText("APERÇU")).toBeNull();
+  expect(screen.getByLabelText("URL App Store iOS")).toHaveDisplayValue(link);
+  expect(screen.getByLabelText("Message commun")).toHaveDisplayValue(
+    "Mise à jour requise",
+  );
+  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+  expect(expoFetch).not.toHaveBeenCalled();
 });
 
 it("shows a store failure in the native preview and retires it when the preview closes", async () => {
   // Given
-  jest
+  const open = jest
     .spyOn(Linking, "openURL")
     .mockRejectedValue(new Error("Store unavailable"));
   await renderSettings();
@@ -973,19 +999,24 @@ it("shows a store failure in the native preview and retires it when the preview 
   );
 
   // Then
+  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
   expect(
-    await screen.findByRole("alert", { name: TECHNICAL_ERROR }),
-  ).toBeOnTheScreen();
+    await within(modal).findByRole("alert", { name: TECHNICAL_ERROR }),
+  ).toBeVisible();
+  expect(open.mock.calls).toEqual([[initial.ios.storeUrl]]);
   expect(
     screen.getByRole("button", { name: "Mettre à jour l’application" }),
   ).toBeEnabled();
 
   // When
   await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(screen.queryByText("APERÇU")).toBeNull();
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
 
   // Then
+  expect(screen.getByText("APERÇU")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  expect(open).toHaveBeenCalledTimes(1);
   expect(
     mockFetch.mock.calls.some(([, request]) => request?.method === "PATCH"),
   ).toBe(false);
@@ -994,21 +1025,33 @@ it("shows a store failure in the native preview and retires it when the preview 
 it("ignores a late store failure from a previously closed native preview", async () => {
   // Given
   const opening = Promise.withResolvers<void>();
-  jest.spyOn(Linking, "openURL").mockReturnValueOnce(opening.promise);
+  const open = jest
+    .spyOn(Linking, "openURL")
+    .mockReturnValueOnce(opening.promise);
   await renderSettings();
   await screen.findByDisplayValue(initial.message);
   const user = userEvent.setup();
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
-  await user.press(
-    screen.getByRole("button", { name: "Mettre à jour l’application" }),
-  );
+  const update = screen.getByRole("button", {
+    name: "Mettre à jour l’application",
+  });
+  await user.press(update);
+  expect(update).toBeBusy();
+  expect(update).toBeDisabled();
+  await user.press(update);
+  expect(open.mock.calls).toEqual([[initial.ios.storeUrl]]);
 
   // When
   await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(screen.queryByText("APERÇU")).toBeNull();
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
+  expect(
+    screen.getByRole("button", { name: "Mettre à jour l’application" }),
+  ).toBeEnabled();
   await act(() => opening.reject(new Error("Late native failure")));
 
   // Then
+  expect(open).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Mettre à jour l’application" }),
