@@ -30,7 +30,7 @@ For a link, use [native handoff](../../apps/mobile/src/shared/native/use-native-
 
 ## Calendar and results
 
-**Decision**: Derive availability on the server from actual start and exclusive end. Use [Java 25 local day boundaries](<https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/LocalDate.html#atStartOfDay(java.time.ZoneId)>) in Europe/Paris. Serialize editorial changes on the permanent draft row with a [PostgreSQL row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS). Increment one publication total atomically for each received event.
+**Decision**: Derive availability on the server from actual start and exclusive end. Truncate the clock to PostgreSQL microseconds for editorial decisions, reads and event counts so that rounding cannot move an observation into the next period. Use [Java 25 local day boundaries](<https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/LocalDate.html#atStartOfDay(java.time.ZoneId)>) in Europe/Paris. Serialize editorial changes on the permanent draft row with a [PostgreSQL row lock](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS). Increment one publication total atomically for each received event.
 
 **Rationale**: Calendar validation must also work when there are no scheduled rows to lock. The transaction protects the schedule without locking anyone's editor. Paris days can span 23 or 25 hours. Delayed presses from an open card still belong to its original publication. Aggregate counts may miss failed deliveries and cannot establish unique reach.
 

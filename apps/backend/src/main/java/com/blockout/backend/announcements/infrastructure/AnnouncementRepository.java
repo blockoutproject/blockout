@@ -1,6 +1,8 @@
 package com.blockout.backend.announcements.infrastructure;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +25,14 @@ public interface AnnouncementRepository extends Repository<AnnouncementEntity, U
 
   @EntityGraph(attributePaths = "images")
   List<AnnouncementEntity> findByEndsAtAfterOrderByStartsAt(Instant now);
+
+  /**
+   * Match the microsecond precision used when accepting a publication. Rounding up in JDBC can
+   * otherwise cross a boundary before the operator's Java clock reaches it.
+   */
+  static Instant observationTime(Clock clock) {
+    return clock.instant().truncatedTo(ChronoUnit.MICROS);
+  }
 
   /** Public content and its image URLs must expire at the same instant. */
   String ACTIVE = "a.startsAt <= :now AND a.endsAt > :now";

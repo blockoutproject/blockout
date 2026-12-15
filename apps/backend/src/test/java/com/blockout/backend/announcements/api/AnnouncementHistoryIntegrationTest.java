@@ -65,7 +65,6 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
     UUID id = publication.getId();
     AnnouncementImageResponse first = publication.getMessage().getImages().getFirst();
     AnnouncementImageResponse cover = publication.getMessage().getImages().getLast();
-    history().andExpect(jsonPath("$.items").isEmpty());
     events.record(id, AnnouncementEventKindEnum.AUTOMATIC_DISPLAY);
     events.record(id, AnnouncementEventKindEnum.VOLUNTARY_OPENING);
     events.record(id, AnnouncementEventKindEnum.LINK_CLICK);
@@ -80,6 +79,8 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
             new Submission(withoutLink, reordered, null, endDate),
             null);
     assertThat(corrected.getMessage().getUrl()).isNull();
+    when(clock.instant()).thenReturn(publication.getEndsAt().toInstant().minusNanos(1));
+    history().andExpect(jsonPath("$.items").isEmpty());
 
     // When
     when(clock.instant()).thenReturn(publication.getEndsAt().toInstant());

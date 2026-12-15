@@ -18,7 +18,7 @@ public class RecordAnnouncementEvent {
 
   @Transactional
   public void record(UUID id, AnnouncementEventKindEnum kind) {
-    Instant now = clock.instant();
+    Instant now = AnnouncementRepository.observationTime(clock);
     switch (kind) {
       case AUTOMATIC_DISPLAY -> announcements.countAutomaticDisplay(id, now);
       case VOLUNTARY_OPENING -> announcements.countVoluntaryOpening(id, now);

@@ -39,7 +39,7 @@ public class ReadPublishing {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public AnnouncementOverviewResponse overview(UUID actor) {
     permissions.requireForRead(actor, Permission.MANAGE_ANNOUNCEMENTS);
-    Instant now = clock.instant();
+    Instant now = AnnouncementRepository.observationTime(clock);
     AnnouncementOverviewResponse overview =
         new AnnouncementOverviewResponse(
             PublicationPeriod.today(now), drafts.current().getMessage() != null, new ArrayList<>());
@@ -72,7 +72,7 @@ public class ReadPublishing {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public EditableAnnouncementResponse editable(UUID actor, UUID id) {
     permissions.requireForRead(actor, Permission.MANAGE_ANNOUNCEMENTS);
-    Instant now = clock.instant();
+    Instant now = AnnouncementRepository.observationTime(clock);
     AnnouncementEntity row =
         announcements.findByIdAndEndsAtAfter(id, now).orElseThrow(NotFound::new);
     return mapper.editable(row, row.getImages(), now);
@@ -81,7 +81,7 @@ public class ReadPublishing {
   /** Fetch private bytes only after both current grant and ownership reads have completed. */
   public Optional<AnnouncementImages.Image> image(UUID actor, UUID id) {
     permissions.requireForRead(actor, Permission.MANAGE_ANNOUNCEMENTS);
-    return images.forOperator(id, clock.instant()).map(files::read);
+    return images.forOperator(id, AnnouncementRepository.observationTime(clock)).map(files::read);
   }
 
   public static final class NotFound extends RuntimeException {}

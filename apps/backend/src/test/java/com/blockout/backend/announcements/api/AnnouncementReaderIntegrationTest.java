@@ -56,6 +56,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     AnnouncementImageResponse second = publication.getMessage().getImages().getLast();
     URI url = IMAGE.expand(id, first.getId());
 
+    when(clock.instant()).thenReturn(publication.getStartsAt().toInstant().minusNanos(1));
     mvc.perform(get(CURRENT))
         .andExpect(status().isOk())
         .andExpect(content().json("{}", JsonCompareMode.STRICT));
@@ -90,12 +91,31 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     mvc.perform(get(IMAGE.expand(new UUID(0, 42), first.getId()))).andExpect(status().isNotFound());
     mvc.perform(get(first.getUrl())).andExpect(status().isUnauthorized());
 
+    when(clock.instant()).thenReturn(publication.getEndsAt().toInstant().minusNanos(1));
+    mvc.perform(get(CURRENT)).andExpect(jsonPath("$.announcement.id").value(id.toString()));
+    mvc.perform(get(url)).andExpect(status().isOk());
+
     when(clock.instant()).thenReturn(publication.getEndsAt().toInstant());
     mvc.perform(get(CURRENT))
         .andExpect(status().isOk())
         .andExpect(content().json("{}", JsonCompareMode.STRICT));
     mvc.perform(get(url)).andExpect(status().isNotFound());
     assertTotals(id, 0, 0, 0);
+  }
+
+  @Test
+  @DisplayName("A scheduled publication cannot receive an event just before it starts")
+  void ignoresEventsBeforeStart() throws Exception {
+    // Given
+    EditableAnnouncementResponse scheduled =
+        publications.publish(OPERATOR, individualWording(11), null);
+    when(clock.instant()).thenReturn(scheduled.getStartsAt().toInstant().minusNanos(1));
+
+    // When
+    report(scheduled.getId(), "automatic-display");
+
+    // Then
+    assertTotals(scheduled.getId(), 0, 0, 0);
   }
 
   @Test

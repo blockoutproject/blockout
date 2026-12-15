@@ -32,7 +32,10 @@ public class ReadCurrentAnnouncement {
   @Transactional(readOnly = true)
   public CurrentAnnouncementResponse current() {
     CurrentAnnouncementResponse response = new CurrentAnnouncementResponse();
-    announcements.active(clock.instant()).map(this::visible).ifPresent(response::announcement);
+    announcements
+        .active(AnnouncementRepository.observationTime(clock))
+        .map(this::visible)
+        .ifPresent(response::announcement);
     return response;
   }
 
@@ -51,6 +54,8 @@ public class ReadCurrentAnnouncement {
   }
 
   public Optional<AnnouncementImages.Image> image(UUID id, UUID imageId) {
-    return images.active(id, imageId, clock.instant()).map(files::read);
+    return images
+        .active(id, imageId, AnnouncementRepository.observationTime(clock))
+        .map(files::read);
   }
 }

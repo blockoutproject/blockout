@@ -371,8 +371,15 @@ class PublishingIntegrationTest extends PublishingScenario {
         .andExpect(jsonPath("$.scheduled[1].label").value("Second"))
         .andExpect(jsonPath("$.scheduled[2].label").value("Last"));
 
+    Instant midnight = Instant.parse("2026-06-12T22:00:00Z");
+    when(clock.instant()).thenReturn(midnight.minusNanos(1));
+    overview()
+        .andExpect(jsonPath("$.today").value("2026-06-12"))
+        .andExpect(jsonPath("$.active.message.title").value("First"))
+        .andExpect(jsonPath("$.scheduled[0].label").value("Second"));
+
     // When
-    when(clock.instant()).thenReturn(Instant.parse("2026-06-12T22:00:00Z"));
+    when(clock.instant()).thenReturn(midnight);
 
     // Then
     overview()
