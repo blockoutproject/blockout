@@ -569,9 +569,9 @@ class CollectPassageTest {
 
     // When / Then
     assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(CancellationException.class);
-    assertThat(
-            meters.get("collection.passage.duration").tag("outcome", "cancelled").timer().count())
-        .isOne();
+    assertThat(meters.find("collection.passage.duration").timers())
+        .extracting(timer -> timer.getId().getTag("outcome"), Timer::count)
+        .containsExactly(tuple("failed", 1L));
     verify(resource, never()).prepareExport(any());
     verifyNoInteractions(sporting);
     verify(backend, never()).complete(any(), any());
@@ -1879,8 +1879,7 @@ class CollectPassageTest {
       verify(resource, never()).standings(any());
       verify(backend, times(1)).record(eq(admitted.getCycle().id()), any());
       verify(backend, never()).complete(any(), any());
-      assertThat(
-              meters.get("collection.passage.duration").tag("outcome", "cancelled").timer().count())
+      assertThat(meters.get("collection.passage.duration").tag("outcome", "failed").timer().count())
           .isEqualTo(1);
     }
 

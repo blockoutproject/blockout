@@ -14,7 +14,6 @@ import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.CancellationException;
 import lombok.RequiredArgsConstructor;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -52,7 +51,6 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
 
   private enum FetchOutcome {
     SUCCESS,
-    CANCELLED,
     HTTP_ERROR,
     IO_ERROR,
     FAILED;
@@ -199,9 +197,6 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
       T result = http.execute(request, context, read);
       outcome = FetchOutcome.SUCCESS;
       return result;
-    } catch (CancellationException stopped) {
-      outcome = FetchOutcome.CANCELLED;
-      throw stopped;
     } catch (IOException failure) {
       outcome =
           failure instanceof HttpResponseException

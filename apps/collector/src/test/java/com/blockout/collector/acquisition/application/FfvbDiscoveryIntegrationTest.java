@@ -192,7 +192,7 @@ class FfvbDiscoveryIntegrationTest {
     assertOnlyExchange("current_entry", status);
     assertThat(meters.find("collection.provider.fetch.duration").timers())
         .extracting(timer -> timer.getId().getTag("outcome"), Timer::count)
-        .containsExactly(tuple("cancelled", 1L));
+        .containsExactly(tuple("failed", 1L));
   }
 
   @ParameterizedTest(name = "Interrupt only the waiting worker - {0}")
@@ -226,7 +226,7 @@ class FfvbDiscoveryIntegrationTest {
       assertOnlyExchange("ordinary", 200);
       assertThat(meters.find("collection.provider.fetch.duration").timers())
           .extracting(timer -> timer.getId().getTag("outcome"), Timer::count)
-          .containsExactlyInAnyOrder(tuple("success", 1L), tuple("cancelled", 1L));
+          .containsExactlyInAnyOrder(tuple("success", 1L), tuple("failed", 1L));
     } finally {
       pending.cancel(true);
     }

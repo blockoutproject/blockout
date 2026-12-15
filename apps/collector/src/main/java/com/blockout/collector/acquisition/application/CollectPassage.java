@@ -15,7 +15,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CancellationException;
 import java.util.function.LongSupplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -44,7 +43,6 @@ public class CollectPassage {
 
   private enum PassageOutcome {
     COMPLETED,
-    CANCELLED,
     REFUSED,
     UNCONFIRMED,
     FAILED;
@@ -67,9 +65,6 @@ public class CollectPassage {
     try {
       new SelectedReads(context).collect();
       outcome = PassageOutcome.COMPLETED;
-    } catch (CancellationException stopped) {
-      outcome = PassageOutcome.CANCELLED;
-      throw stopped;
     } catch (CollectionBackendFailure failure) {
       outcome =
           switch (failure.getKind()) {
@@ -88,8 +83,7 @@ public class CollectPassage {
     } finally {
       duration.stop(
           Timer.builder("collection.passage.duration")
-              .description(
-                  "Admitted control passage duration through closure, cancellation or failure")
+              .description("Admitted control passage duration through closure or failure")
               .tags("mode", context.getCycle().mode().getValue(), "outcome", outcome.tag)
               .register(meters));
     }
