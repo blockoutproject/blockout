@@ -52,10 +52,7 @@ export function cardSurfaces(dark: boolean) {
       return panel(tone, identityTint, 137, borderColor);
     },
     // Multiple virtual cells share a horizontal reflection. Only the first has a tinted heading.
-    pool(tone: string | undefined, first: boolean, last: boolean) {
-      if (!tone) {
-        return raised;
-      }
+    pool(tone = fallback, first: boolean, last: boolean) {
       const tint = first
         ? poolTint
         : { top: poolTint.body, body: poolTint.body };
