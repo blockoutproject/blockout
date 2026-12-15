@@ -59,7 +59,7 @@ public class ContributionExceptionHandler {
           HttpProblems.response(HttpStatus.CONFLICT, "urn:blockout:problem:stale-revision");
       case MATCH_UNAVAILABLE ->
           HttpProblems.response(HttpStatus.NOT_FOUND, "urn:blockout:problem:not-found");
-      case FORBIDDEN, NOT_OWNER ->
+      case FORBIDDEN ->
           HttpProblems.response(HttpStatus.FORBIDDEN, "urn:blockout:problem:forbidden");
       default ->
           HttpProblems.response(
