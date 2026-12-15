@@ -12,11 +12,12 @@ import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { EntryGroup } from "@/shared/components/entry-group";
-import { EntryRow } from "@/shared/components/entry-row";
 import { IconButton } from "@/shared/components/icon-button";
 import { ListLoading } from "@/shared/components/list-loading";
-import { Page, PageContent, PageScrollView } from "@/shared/components/page";
+import { ListSeparator } from "@/shared/components/list-separator";
+import { Page, PageContent, pageContentStyle } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
+import { PageList } from "@/shared/components/page-list";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ReloadButton } from "@/shared/components/reload-button";
@@ -32,11 +33,9 @@ import {
 } from "../api/administration";
 import { announcementFailure } from "../api/announcement-failure";
 import { announcementLabel, publicationPeriod } from "../calendar";
-import {
-  AnnouncementCard,
-  AnnouncementMedia,
-} from "../components/announcement-card";
+import { AnnouncementCard } from "../components/announcement-card";
 import { AnnouncementResults } from "../components/announcement-results";
+import { AnnouncementSummary } from "../components/announcement-summary";
 
 export function AnnouncementOverviewScreen() {
   const { colors } = useTheme();
@@ -122,7 +121,6 @@ export function AnnouncementOverviewScreen() {
   }
 
   const title = [tokens.typography.headingSm, { color: colors.text }];
-  const detail = [tokens.typography.metadata, { color: colors.secondaryText }];
   const label = active && announcementLabel(active.message);
   const sponsor = active?.message.sponsorName?.trim();
 
@@ -135,7 +133,6 @@ export function AnnouncementOverviewScreen() {
     if (scheduledId === id && hasReadError(upcoming)) {
       return (
         <ReadFeedback
-          key={id}
           query={upcoming}
           onRetry={upcoming.refetch}
           loadingContent={null}
@@ -143,23 +140,10 @@ export function AnnouncementOverviewScreen() {
       );
     }
     return (
-      <EntryRow
-        key={id}
+      <AnnouncementSummary
         label={label}
-        accessibilityLabel={[label, ...details].join(", ")}
-        trailing={
-          cover && <AnnouncementMedia image={cover} style={styles.cover} />
-        }
-        labelContent={
-          <>
-            {label}
-            <Text style={detail}>
-              {"\n"}
-              {details.join("\n")}
-            </Text>
-          </>
-        }
-        disclosure
+        details={details}
+        cover={cover}
         disabled={remove.isPending}
         loading={scheduledId === id && upcoming.isLoading}
         onPress={() => setPreviewId(id)}
@@ -169,7 +153,10 @@ export function AnnouncementOverviewScreen() {
 
   return (
     <Page header={header} edges={["top", "right", "left"]}>
-      <PageScrollView
+      <PageList
+        data={scheduled}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={pageContentStyle}
         refreshControl={
           active || scheduled.length > 0 ? (
             <DataRefreshControl
@@ -178,55 +165,55 @@ export function AnnouncementOverviewScreen() {
             />
           ) : undefined
         }
-      >
-        <PageContent>
-          {active && label ? (
-            <View style={styles.section}>
-              <Text accessibilityRole="header" style={title}>
-                En ligne
-              </Text>
-              <EntryGroup>
-                {row(
-                  active.id,
-                  label,
-                  [
-                    ...(sponsor ? [`Sponsorisé par ${sponsor}`] : []),
-                    "Tout le monde, invités compris",
-                    publicationPeriod(active),
-                  ],
-                  active.message.images[0],
-                )}
-                <AnnouncementResults totals={active.totals} />
-              </EntryGroup>
-            </View>
-          ) : (
-            <EmptyState
-              title="Aucune annonce en ligne"
-              description={
-                scheduled.length === 0
-                  ? "Aucune annonce n’est programmée pour le moment."
-                  : undefined
-              }
-            >
-              {scheduled.length === 0 && <ReloadButton query={query} />}
-            </EmptyState>
-          )}
-          {scheduled.length > 0 ? (
-            <View style={styles.section}>
-              <Text accessibilityRole="header" style={title}>
+        ListHeaderComponent={
+          <View style={styles.header}>
+            {active && label ? (
+              <View style={styles.section}>
+                <Text accessibilityRole="header" style={title}>
+                  En ligne
+                </Text>
+                <EntryGroup>
+                  {row(
+                    active.id,
+                    label,
+                    [
+                      ...(sponsor ? [`Sponsorisé par ${sponsor}`] : []),
+                      "Tout le monde, invités compris",
+                      publicationPeriod(active),
+                    ],
+                    active.message.images[0],
+                  )}
+                  <AnnouncementResults totals={active.totals} />
+                </EntryGroup>
+              </View>
+            ) : (
+              <EmptyState
+                title="Aucune annonce en ligne"
+                description={
+                  scheduled.length === 0
+                    ? "Aucune annonce n’est programmée pour le moment."
+                    : undefined
+                }
+              >
+                {scheduled.length === 0 && <ReloadButton query={query} />}
+              </EmptyState>
+            )}
+            {scheduled.length > 0 ? (
+              <Text accessibilityRole="header" style={[title, styles.upcoming]}>
                 À venir
               </Text>
-              <EntryGroup>
-                {scheduled.map((item) =>
-                  row(item.id, item.label, [publicationPeriod(item)]),
-                )}
-              </EntryGroup>
-            </View>
-          ) : (
-            active && <EmptyState title="Aucune annonce programmée" />
-          )}
-        </PageContent>
-      </PageScrollView>
+            ) : (
+              active && <EmptyState title="Aucune annonce programmée" />
+            )}
+          </View>
+        }
+        ItemSeparatorComponent={ListSeparator}
+        renderItem={({ item }) => (
+          <EntryGroup>
+            {row(item.id, item.label, [publicationPeriod(item)], item.cover)}
+          </EntryGroup>
+        )}
+      />
       <SafeAreaView edges={["bottom"]}>
         <PageContent>
           <Button
@@ -317,8 +304,6 @@ function AnnouncementPreview({
 
 const styles = StyleSheet.create({
   section: { gap: tokens.spacing.sm },
-  cover: {
-    width: tokens.size.control.default,
-    height: tokens.size.control.default,
-  },
+  header: { gap: tokens.spacing.lg },
+  upcoming: { marginBottom: tokens.spacing.sm },
 });

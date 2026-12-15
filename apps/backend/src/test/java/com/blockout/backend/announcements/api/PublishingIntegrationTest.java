@@ -126,7 +126,8 @@ class PublishingIntegrationTest extends PublishingScenario {
     overview()
         .andExpect(jsonPath("$.hasDraft").value(false))
         .andExpect(jsonPath("$.active.message.title").value("Live"))
-        .andExpect(jsonPath("$.scheduled[0].label").value("Next"));
+        .andExpect(jsonPath("$.scheduled[0].label").value("Next"))
+        .andExpect(jsonPath("$.scheduled[0].cover").doesNotHaveJsonPath());
   }
 
   @Test
@@ -217,6 +218,60 @@ class PublishingIntegrationTest extends PublishingScenario {
     overview().andExpect(jsonPath("$.scheduled[0].label").value("Match"));
     when(clock.instant()).thenReturn(Instant.parse("2026-06-12T22:00:00Z"));
     overview().andExpect(jsonPath("$.active.message.actionLabel").value("Fermer"));
+  }
+
+  @Test
+  void followsTheFirstScheduledImageAndItsTitleAfterReordering() throws Exception {
+    var landscape = image(5, 2);
+    var saved = saveImages(image(2, 3), landscape).getMessage().getImages();
+    var first = saved.getFirst();
+    var second = saved.getLast();
+    var created =
+        mvc.perform(
+                multipart(ROOT)
+                    .part(
+                        metadata(
+                            """
+                        {"message":{"wordingMode":"per-image","images":[
+                          {"retainedImageId":"%s","title":"Morning"},
+                          {"retainedImageId":"%s","title":"Afternoon","text":"Practice"}]},
+                         "startDate":"2026-06-13","endDate":"2026-06-13"}
+                        """
+                                .formatted(first.getId(), second.getId())))
+                    .with(actor(OPERATOR)))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse();
+    overview()
+        .andExpect(jsonPath("$.scheduled[0].label").value("Morning"))
+        .andExpect(jsonPath("$.scheduled[0].cover.id").value(first.getId().toString()));
+
+    mvc.perform(
+            multipart(HttpMethod.PUT, created.getHeader("Location"))
+                .part(
+                    metadata(
+                        """
+                    {"message":{"wordingMode":"per-image","images":[
+                      {"retainedImageId":"%s","title":"Afternoon","text":"Practice"},
+                      {"retainedImageId":"%s","title":"Morning"}]},
+                     "expectedStage":"scheduled","startDate":"2026-06-13","endDate":"2026-06-13"}
+                    """
+                            .formatted(second.getId(), first.getId())))
+                .with(actor(OPERATOR)))
+        .andExpect(status().isOk());
+    overview()
+        .andExpect(jsonPath("$.scheduled[0].label").value("Afternoon"))
+        .andExpect(jsonPath("$.scheduled[0].cover.id").value(second.getId().toString()))
+        .andExpect(jsonPath("$.scheduled[0].cover.url").value(second.getUrl()))
+        .andExpect(jsonPath("$.scheduled[0].cover.width").value(5))
+        .andExpect(jsonPath("$.scheduled[0].cover.height").value(2))
+        .andExpect(jsonPath("$.scheduled[0].cover.title").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.scheduled[0].cover.text").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.scheduled[0].cover.objectKey").doesNotHaveJsonPath());
+    mvc.perform(get(second.getUrl())).andExpect(status().isUnauthorized());
+    mvc.perform(get(second.getUrl()).with(actor(OPERATOR)))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(landscape));
   }
 
   @Test

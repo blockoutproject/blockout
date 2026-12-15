@@ -7,7 +7,6 @@ import com.blockout.backend.access.application.CurrentPermissions;
 import com.blockout.backend.announcements.infrastructure.AnnouncementRepository;
 import com.blockout.backend.announcements.infrastructure.AnnouncementRepository.HistoryEntry;
 import com.blockout.backend.generated.mobile.model.AnnouncementHistoryResponse;
-import com.blockout.backend.generated.mobile.model.AnnouncementImageResponse;
 import com.blockout.backend.generated.mobile.model.EndedAnnouncementResponse;
 import java.time.Clock;
 import java.util.UUID;
@@ -38,19 +37,12 @@ public class ReadAnnouncementHistory {
   private static EndedAnnouncementResponse summary(HistoryEntry entry) {
     var row = entry.getPublication();
     var cover = entry.getCover();
-    var summary =
-        new EndedAnnouncementResponse(
+    return new EndedAnnouncementResponse(
             row.getId(),
             PublishingMapper.label(row, cover),
             toDate(row.getStartsAt()),
             toDate(row.getEndsAt()),
-            PublishingMapper.totals(row));
-    if (cover != null) {
-      summary.cover(
-          new AnnouncementImageResponse(
-              cover.getId(), PublishingMapper.IMAGE_PATH.expand(cover.getId()).toString(),
-              cover.getWidth(), cover.getHeight()));
-    }
-    return summary;
+            PublishingMapper.totals(row))
+        .cover(PublishingMapper.cover(cover));
   }
 }

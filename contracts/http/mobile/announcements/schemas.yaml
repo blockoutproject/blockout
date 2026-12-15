@@ -316,7 +316,7 @@ ActiveAnnouncementResponse:
 ScheduledAnnouncementResponse:
   title: ScheduledAnnouncementResponse
   type: object
-  description: Future publication summary.
+  description: Future publication summary with the first image reference when available.
   additionalProperties: true
   required: [id, label, startsAt, endsAt]
   properties:
@@ -327,6 +327,8 @@ ScheduledAnnouncementResponse:
     label:
       type: string
       description: Shared title or the title of the first image.
+    cover:
+      $ref: "#/AnnouncementImageResponse"
     startsAt:
       type: string
       format: date-time

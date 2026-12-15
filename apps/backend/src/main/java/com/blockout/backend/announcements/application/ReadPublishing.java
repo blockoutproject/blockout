@@ -60,10 +60,11 @@ public class ReadPublishing {
   private static ScheduledAnnouncementResponse scheduled(AnnouncementEntity row) {
     var first = row.getImages().isEmpty() ? null : row.getImages().getFirst();
     return new ScheduledAnnouncementResponse(
-        row.getId(),
-        PublishingMapper.label(row, first),
-        toDate(row.getStartsAt()),
-        toDate(row.getEndsAt()));
+            row.getId(),
+            PublishingMapper.label(row, first),
+            toDate(row.getStartsAt()),
+            toDate(row.getEndsAt()))
+        .cover(PublishingMapper.cover(first));
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

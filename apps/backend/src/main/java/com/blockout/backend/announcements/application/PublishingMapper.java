@@ -20,6 +20,7 @@ import java.util.function.Function;
 import org.mapstruct.Context;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.Named;
 import org.springframework.web.util.UriTemplate;
 
 /** Map the same ordered content with the backend image addresses for the selected operation. */
@@ -46,6 +47,18 @@ public interface PublishingMapper {
 
   static String label(AnnouncementEntity row, OrderedImageEntity first) {
     return row.getMessage().label(first == null ? null : first.getTitle());
+  }
+
+  @Named("cover")
+  static AnnouncementImageResponse cover(OrderedImageEntity first) {
+    if (first == null) {
+      return null;
+    }
+    return new AnnouncementImageResponse(
+        first.getId(),
+        IMAGE_PATH.expand(first.getId()).toString(),
+        first.getWidth(),
+        first.getHeight());
   }
 
   static AnnouncementTotalsResponse totals(AnnouncementEntity row) {

@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react-native";
 import { Alert } from "react-native";
 import { ApiError } from "@/shared/api/api-fetch";
+import "@/shared/native/test-support/tab-view-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
 import { ThemeProvider } from "@/shared/theme/theme-provider";

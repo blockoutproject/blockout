@@ -18,9 +18,11 @@ import {
   mockAuth0,
 } from "@/features/accounts/test-support/native-auth0";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
+import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
 import "@/shared/native/test-support/tab-view-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
+import { AnnouncementOverviewScreen } from "../screens/overview-screen";
 import { AnnouncementHistoryScreen } from "../screens/history-screen";
 import {
   useAnnouncementActions,
@@ -61,7 +63,14 @@ const publicationPath = `${overviewPath}/${id}`;
 const coverId = "00000000-0000-4000-8000-000000000034";
 const coverPath = `${overviewPath}/images/${coverId}`;
 const imagePath = `${overviewPath}/images/${imageId}`;
-const overview = { today: "2026-06-10", hasDraft: true, scheduled: [] };
+const next = {
+  id: "00000000-0000-4000-8000-000000000035",
+  label: "Stage",
+  startsAt: "2026-06-11T22:00:00Z",
+  endsAt: "2026-06-12T22:00:00Z",
+  cover: { id: coverId, url: coverPath, width: 200, height: 140 },
+};
+const overview = { today: "2026-06-10", hasDraft: true, scheduled: [next] };
 const draft = {
   message: { wordingMode: "shared", images: [], text: "Brouillon" },
 };
@@ -114,6 +123,16 @@ beforeEach(() => {
         return Response.json(overview);
       case `${overviewPath}/draft`:
         return Response.json({ draft });
+      case `${overviewPath}/${next.id}`:
+        return Response.json({
+          ...next,
+          stage: "scheduled",
+          message: {
+            wordingMode: "shared",
+            title: next.label,
+            images: [next.cover],
+          },
+        });
       case publicationPath:
         return Response.json(publication);
       case `${overviewPath}/history`:
@@ -310,6 +329,27 @@ const ended = {
   totals: { automaticDisplays: 1, voluntaryOpenings: 1, linkClicks: 2 },
 };
 
+it("reads only the scheduled cover before selection and keeps the preview available after a missing image", async () => {
+  mockFetch.mockClear();
+  await render(
+    <ThemeProvider>
+      <ActionFeedbackProvider scopeKey="overview">
+        <AnnouncementOverviewScreen />
+      </ActionFeedbackProvider>
+    </ThemeProvider>,
+    { wrapper: Providers },
+  );
+
+  await screen.findByLabelText("Image indisponible");
+  const reads = mockFetch.mock.calls.map(([url]) => new URL(url).pathname);
+  expect(reads).toContain(coverPath);
+  expect(reads).not.toContain(`${overviewPath}/${next.id}`);
+  await fireEvent.press(screen.getByRole("button", { name: /Stage/ }));
+  expect(
+    await screen.findByLabelText("Annuler la programmation"),
+  ).toBeOnTheScreen();
+});
+
 function renderHistory() {
   return render(
     <ThemeProvider>
@@ -368,7 +408,7 @@ it("keeps the list and retries only the failed cursor before appending older res
     id: "00000000-0000-4000-8000-000000000032",
     label: "Stage",
     totals: { automaticDisplays: 0, voluntaryOpenings: 0, linkClicks: 0 },
-    cover: { id: coverId, url: coverPath, width: 200, height: 140 },
+    cover: next.cover,
     startsAt: "2026-05-30T22:00:00Z",
     endsAt: "2026-06-01T22:00:00Z",
   };
