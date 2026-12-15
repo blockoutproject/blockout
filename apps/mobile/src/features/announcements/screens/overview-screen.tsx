@@ -44,9 +44,10 @@ export function AnnouncementOverviewScreen() {
   const focused = useIsFocused();
   const navigation = useNavigation();
   const [previewId, setPreviewId] = useState<string>();
-  const scheduledId = query.data?.scheduled.find(
-    (item) => item.id === previewId,
-  )?.id;
+  const scheduledId =
+    previewId && query.data?.scheduled.some((item) => item.id === previewId)
+      ? previewId
+      : undefined;
   const upcoming = useEditableAnnouncement(scheduledId);
   const remove = useRemoveAnnouncement();
   const feedback = useActionFeedback();

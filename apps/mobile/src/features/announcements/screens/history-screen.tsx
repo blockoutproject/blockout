@@ -92,11 +92,7 @@ export function AnnouncementHistoryScreen() {
               <AnnouncementResults totals={item.totals} />
             </EntryGroup>
           )}
-          onEndReached={() => {
-            if (!query.isError) {
-              loadMore();
-            }
-          }}
+          onEndReached={failedNext ? undefined : loadMore}
           onEndReachedThreshold={0.5}
           loadingFeedback={{
             active: query.isPending && query.isFetching,

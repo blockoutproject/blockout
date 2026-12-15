@@ -67,17 +67,7 @@ class AnnouncementHistoryIntegrationTest extends PublishingScenario {
     events.record(id, VOLUNTARY_OPENING);
     events.record(id, LINK_CLICK);
     var reordered =
-        AnnouncementImages.prepare(
-            List.of(
-                new AnnouncementImageRequest()
-                    .retainedImageId(cover.getId())
-                    .title(cover.getTitle())
-                    .text(cover.getText()),
-                new AnnouncementImageRequest()
-                    .retainedImageId(first.getId())
-                    .title(first.getTitle())
-                    .text(first.getText())),
-            List.of());
+        AnnouncementImages.prepare(List.of(retained(cover), retained(first)), List.of());
     var withoutLink = new Message(Message.WordingMode.PER_IMAGE, null, null, null, null, null);
     var corrected =
         changes.change(

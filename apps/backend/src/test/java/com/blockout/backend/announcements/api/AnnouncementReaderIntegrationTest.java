@@ -218,12 +218,7 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
 
   private void correctWithoutLink(EditableAnnouncementResponse publication) {
     var last = publication.getMessage().getImages().getLast();
-    var retained =
-        new AnnouncementImageRequest()
-            .retainedImageId(last.getId())
-            .title(last.getTitle())
-            .text(last.getText());
-    var images = AnnouncementImages.prepare(List.of(retained), List.of());
+    var images = AnnouncementImages.prepare(List.of(retained(last)), List.of());
     var message =
         new Message(
             Message.WordingMode.SHARED,
