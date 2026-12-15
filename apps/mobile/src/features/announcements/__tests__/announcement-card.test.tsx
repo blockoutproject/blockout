@@ -3,6 +3,7 @@ import { AccessibilityInfo, ScrollView } from "react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { AnnouncementCard } from "../components/announcement-card";
 
+jest.mock("../api/reader", () => ({}));
 jest.mock("../api/administration", () => ({
   useOperatorImage: ({ id }: { id: string }) => "file:///" + id + ".jpg",
 }));

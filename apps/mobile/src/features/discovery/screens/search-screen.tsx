@@ -6,6 +6,7 @@ import { hashKey } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
 import { Eraser, Search } from "lucide-react-native";
 import { SupportFlagAction } from "@/features/support";
+import { useAnnouncementEntry } from "@/features/announcements/announcement-provider";
 import { useSearchVisit } from "../forms/search-visit";
 import { reconcileSearchFilters } from "../model/search-filters";
 import { Page } from "@/shared/components/page";
@@ -59,6 +60,7 @@ export function SearchScreen() {
   const router = useRouter();
   const [resource, setResource] = useState<DiscoveryResource>("team");
   const focused = useIsFocused();
+  const announcement = useAnnouncementEntry("search", focused);
   // A criteria reset replaces the scroller; the tab has only one initial presentation.
   const reveal = {
     team: useContentReveal(focused && resource === "team"),
@@ -225,6 +227,7 @@ export function SearchScreen() {
           <>
             <View style={styles.navigation}>
               <View style={styles.tabs}>{tabBar}</View>
+              {announcement.badge}
               <SupportFlagAction
                 origin={{ screen: "search" }}
                 beforeOpen={() => Keyboard.dismiss()}
@@ -271,6 +274,7 @@ export function SearchScreen() {
           </>
         )}
       />
+      {announcement.reader}
     </Page>
   );
 }

@@ -15,7 +15,12 @@ type AdvertisingOwner = ReturnType<typeof createInstallationAdvertisingPrivacy>;
 
 const Advertising = createContext<Pick<
   AdvertisingOwner,
-  "subscribe" | "getSnapshot" | "showPrivacyOptions" | "openSportingDestination"
+  | "subscribe"
+  | "getSnapshot"
+  | "showPrivacyOptions"
+  | "openSportingDestination"
+  | "endAnnouncement"
+  | "automaticAnnouncementDisplayed"
 > | null>(null);
 
 export function AdvertisingProvider({

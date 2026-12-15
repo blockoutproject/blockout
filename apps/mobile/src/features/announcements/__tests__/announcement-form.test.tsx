@@ -42,6 +42,7 @@ const mockOverview = {
   ],
 };
 
+jest.mock("../api/reader", () => ({}));
 jest.mock("../api/administration", () => {
   const { useMutation } = jest.requireActual("@tanstack/react-query");
   return {

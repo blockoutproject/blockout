@@ -1,6 +1,7 @@
 import { homeHref } from "@/shared/native/home-href";
 import { useRouter } from "expo-router";
 import { useActionFeedback } from "@/shared/components/action-feedback";
+import { useGuestAnnouncement } from "@/features/announcements/announcement-provider";
 import { useAccountSession } from "../session/account-session-provider";
 
 /**
@@ -11,6 +12,7 @@ export function useGuestNavigation() {
   const session = useAccountSession();
   const router = useRouter();
   const feedback = useActionFeedback();
+  const announcement = useGuestAnnouncement();
 
   /** Uses native local clearing; a failed action remains visible and retryable. */
   async function continueAsGuest() {
@@ -18,11 +20,13 @@ export function useGuestNavigation() {
       return;
     }
     feedback.clear();
+    announcement?.continueAsGuest();
     const clearing = session.clearCredentials();
     try {
       await clearing;
       router.replace(homeHref);
     } catch {
+      announcement?.skip();
       feedback.error();
     }
   }

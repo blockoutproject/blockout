@@ -1,4 +1,5 @@
 import { randomUUID } from "expo-crypto";
+import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import { Platform } from "react-native";
@@ -11,6 +12,18 @@ import type { InboxOwner, InboxRequest } from "../api/inbox-queries";
 import { readPushInstallation } from "./installation-identity";
 
 type GetCredentials = () => Promise<{ accessToken: string } | undefined>;
+
+const projectId: unknown =
+  Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
+
+export const pushProjectId =
+  typeof projectId === "string" ? projectId : undefined;
+
+export function needsPushPermissionPrompt(
+  permission: Notifications.NotificationPermissionsStatus,
+) {
+  return !permission.granted && permission.canAskAgain;
+}
 
 interface Connection extends InboxOwner {
   readonly accountId: string;
@@ -111,7 +124,7 @@ export function createPushRegistration() {
         }
         let permission = await Notifications.getPermissionsAsync();
         signal.throwIfAborted();
-        if (!permission.granted && permission.canAskAgain) {
+        if (needsPushPermissionPrompt(permission)) {
           permission = await Notifications.requestPermissionsAsync();
           signal.throwIfAborted();
         }

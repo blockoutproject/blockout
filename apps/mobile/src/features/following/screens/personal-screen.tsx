@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useRouter, useIsFocused } from "expo-router";
 import { createLucideIcon } from "lucide-react-native";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
 import {
   useAccountSession,
@@ -16,6 +16,7 @@ import { useSingleContentReveal } from "@/shared/components/content-reveal";
 import { BrandHeader } from "@/shared/components/brand-header";
 import { IconButton } from "@/shared/components/icon-button";
 import { SupportFlagAction } from "@/features/support";
+import { useAnnouncementEntry } from "@/features/announcements/announcement-provider";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { PagedTabs } from "@/shared/components/paged-tabs";
 import { PersonalCalendar } from "../components/personal-calendar";
@@ -66,6 +67,7 @@ const Instagram = createLucideIcon({
 export function PersonalScreen() {
   const session = useAccountSession();
   const focused = useIsFocused();
+  const announcement = useAnnouncementEntry("home", focused);
   const { motion: guestRevealStyle } = useSingleContentReveal(
     focused && session.status === "guest",
   );
@@ -95,10 +97,14 @@ export function PersonalScreen() {
   }
   if (authenticated) {
     return (
-      <PersonalSpace
-        key={`${session.subject}:${scope?.owner.accountId ?? ""}`}
-        scope={scope}
-      />
+      <>
+        <PersonalSpace
+          key={`${session.subject}:${scope?.owner.accountId ?? ""}`}
+          scope={scope}
+          badge={announcement.badge}
+        />
+        {announcement.reader}
+      </>
     );
   }
   return (
@@ -147,13 +153,17 @@ function PersonalHeader() {
 /** Keeps the native pager before a business UUID exists; private reads retain their matching personal scope. */
 function PersonalSpace({
   scope,
+  badge,
 }: Readonly<{
   scope: PersonalSeasonScope | null;
+  badge: ReactNode;
 }>) {
   const profile = useCurrentAccount();
   const season = scope?.season;
   const router = useRouter();
   const [tab, setTab] = useState("upcoming");
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = !!badge && width < tokens.layout.width.compact * fontScale;
   const focused = useIsFocused();
   const profileFailed = hasReadError(profile);
   const ready =
@@ -174,13 +184,19 @@ function PersonalSpace({
   function controls(tabBar: ReactNode) {
     return (
       <View style={styles.controls}>
-        <View style={styles.tabs}>{tabBar}</View>
-        <PersonalSeasonSelector
-          options={scope?.blocked ? undefined : season?.options.data}
-          seasonId={season?.seasonId}
-          onPress={() => router.push("/season")}
-          disabled={!ready}
-        />
+        {stacked && <View>{tabBar}</View>}
+        <View style={styles.row}>
+          {!stacked && <View style={styles.fill}>{tabBar}</View>}
+          {badge}
+          <View style={stacked ? styles.fill : styles.season}>
+            <PersonalSeasonSelector
+              options={scope?.blocked ? undefined : season?.options.data}
+              seasonId={season?.seasonId}
+              onPress={() => router.push("/season")}
+              disabled={!ready}
+            />
+          </View>
+        </View>
       </View>
     );
   }
@@ -266,12 +282,13 @@ const tabs = [
 const styles = StyleSheet.create({
   guest: { justifyContent: "center" },
   actions: { flexDirection: "row", alignItems: "center" },
-  controls: {
-    paddingTop: tokens.spacing.sm,
+  controls: { paddingTop: tokens.spacing.sm, gap: tokens.spacing.sm },
+  row: {
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
     paddingRight: tokens.spacing.screen,
   },
-  tabs: { flex: 1, minWidth: 0 },
+  fill: { flex: 1, minWidth: 0 },
+  season: { maxWidth: "50%" },
 });

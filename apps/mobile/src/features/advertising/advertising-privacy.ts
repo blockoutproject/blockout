@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import Constants from "expo-constants";
 import mobileAds, {
   AdsConsent,
+  AdsConsentStatus,
   AdsConsentPrivacyOptionsRequirementStatus,
   type AdsConsentInfo,
 } from "react-native-google-mobile-ads";
@@ -30,6 +31,8 @@ export function createAdvertisingPrivacy(configuration?: {
   let session = 0;
   let consent: AdsConsentInfo | null = null;
   let consentStep: "update" | "form" | "complete" = "update";
+  let consentFormStarted = false;
+  let announcementOpen = false;
   let sdk: "idle" | "initializing" | "ready" = "idle";
   let disposed = false;
   let snapshot: AdvertisingSnapshot = {
@@ -120,6 +123,12 @@ export function createAdvertisingPrivacy(configuration?: {
           consentStep = "form";
         }
         if (adUnitId && isFree()) {
+          if (announcementOpen) {
+            return;
+          }
+          if (consent?.status === AdsConsentStatus.REQUIRED) {
+            consentFormStarted = true;
+          }
           consent = await AdsConsent.loadAndShowConsentFormIfRequired();
           consentStep = "complete";
         }
@@ -163,15 +172,35 @@ export function createAdvertisingPrivacy(configuration?: {
       }
     },
     synchronize,
+    beginAnnouncement(automatic: boolean) {
+      if (
+        disposed ||
+        announcementOpen ||
+        (consentFormStarted && (automatic || snapshot.privacyOptionsPending))
+      ) {
+        return false;
+      }
+      announcementOpen = true;
+      return true;
+    },
+    endAnnouncement() {
+      announcementOpen = false;
+      if (consentStep === "form") {
+        void synchronize();
+      }
+    },
+    automaticAnnouncementDisplayed: interstitial.startInterval,
     async showPrivacyOptions() {
       if (
         disposed ||
+        announcementOpen ||
         !context?.ordinary ||
         snapshot.privacyOptionsPending ||
         !snapshot.privacyOptionsRequired
       ) {
         return;
       }
+      consentFormStarted = true;
       publish(true);
       interstitial.invalidate();
       try {
