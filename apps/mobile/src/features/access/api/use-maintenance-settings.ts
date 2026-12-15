@@ -12,22 +12,17 @@ import type {
   SetMaintenanceActivationRequest,
 } from "../../../../.generated/schemas/index.zod";
 import { createMaintenanceSettingsQueryOptions } from "./access-settings-queries";
-import { useAccountSession } from "@/features/accounts/current-account";
+import { useAdministrationCapabilities } from "./use-administration-capabilities";
 
 /** Reads one settings group and lets normal Query invalidation refresh its server projections. */
-export function useMaintenanceSettings(enabled: boolean) {
-  const session = useAccountSession();
-
-  /** Uses captured native credentials; the server owns current grant validation. */
-  async function request() {
-    const credentials = await session.getCredentials();
-    return { headers: { Authorization: `Bearer ${credentials.accessToken}` } };
-  }
-
+export function useMaintenanceSettings() {
+  const { session, account, permissions, request, command } =
+    useAdministrationCapabilities();
+  const canManage = permissions?.manageMaintenance === true;
   const client = useQueryClient();
   const { invalidate: invalidateAccess } = useApplicationAccess();
   const options = createMaintenanceSettingsQueryOptions({
-    enabled,
+    enabled: canManage,
     request,
   });
   const queryKey = options.queryKey;
@@ -54,7 +49,7 @@ export function useMaintenanceSettings(enabled: boolean) {
       session.accountId,
     ],
     mutationFn: async (body: ChangeMaintenanceRequest) =>
-      changeMaintenanceSettings(body, await request()),
+      changeMaintenanceSettings(body, await command("manageMaintenance")),
     onSuccess: accept,
     onSettled: invalidate,
   });
@@ -65,9 +60,9 @@ export function useMaintenanceSettings(enabled: boolean) {
       session.accountId,
     ],
     mutationFn: async (body: SetMaintenanceActivationRequest) =>
-      setMaintenanceActivation(body, await request()),
+      setMaintenanceActivation(body, await command("manageMaintenance")),
     onSuccess: accept,
     onSettled: invalidate,
   });
-  return { query, queryKey, content, activation };
+  return { account, canManage, query, queryKey, content, activation };
 }

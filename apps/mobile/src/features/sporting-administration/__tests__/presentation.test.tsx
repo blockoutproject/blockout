@@ -377,6 +377,34 @@ it("initializes the team fields and logo when an additive response arrives after
   ).not.toBeOnTheScreen();
 });
 
+it("drops a presentation save if the original account disappears during credential retrieval", async () => {
+  // Given
+  const user = userEvent.setup();
+  await renderEditor();
+  await user.type(await screen.findByDisplayValue("Current name"), " draft");
+  const credentials =
+    Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+  mockAuth0.getCredentials.mockReturnValueOnce(credentials.promise);
+  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+  await waitFor(() => expect(client.isMutating()).toBe(1));
+
+  // When
+  mockFetch.mockResolvedValueOnce(
+    json({ ...account, accountId: "00000000-0000-4000-8000-000000000002" }),
+  );
+  await act(() =>
+    client.refetchQueries({ queryKey: getGetMyAccountQueryKey(), exact: true }),
+  );
+  await screen.findByDisplayValue("Current name");
+  await act(() => credentials.resolve(credentialsFor("auth0|operator")));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+
+  // Then
+  expect(
+    mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
+  ).toBe(false);
+});
+
 it("starts a fresh draft and releases its logo when the business account changes under the same principal", async () => {
   // Given
   const user = userEvent.setup();
@@ -3284,11 +3312,17 @@ function DivisionListObserver() {
   );
 }
 
-/** Holds the exact detail of an existing division alongside the observed catalogue. */
-function ExistingDivisionObserver({ id }: Readonly<{ id: string }>) {
+/** Observes the exact division detail alongside an independent creation. */
+function ExistingDivisionObserver({
+  id,
+  enabled = true,
+}: Readonly<{ id: string; enabled?: boolean }>) {
   const authority = useSportingAuthority("divisions");
   const { data } = useQuery(
-    createSportingAdministrationQueries(authority).division(id),
+    createSportingAdministrationQueries({
+      ...authority,
+      enabled: enabled && authority.enabled,
+    }).division(id),
   );
   return <Text>{data?.name}</Text>;
 }
@@ -3336,6 +3370,7 @@ it.each([200, 503])(
       <>
         <DivisionListObserver />
         <ExistingDivisionObserver id={existing.id} />
+        <ExistingDivisionObserver id={created.id} enabled={false} />
       </>,
     );
     await screen.findByLabelText("Nom de la division");
@@ -3353,6 +3388,9 @@ it.each([200, 503])(
     // Then
     await screen.findByRole("button", { name: "Voir les divisions" });
     await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(client.getQueryData(getGetDivisionQueryKey(created.id))).toEqual(
+      created,
+    );
     expect(client.getQueryData(catalogueKey)).toEqual({
       items: refreshStatus === 200 ? [existing, created] : [existing],
     });
@@ -3383,64 +3421,87 @@ it.each([200, 503])(
   },
 );
 
-it("keeps the newer exact division read when an earlier 201 arrives late", async () => {
-  // Given
-  permissions = { manageDivisionLifecycle: true };
-  const created: DivisionResponse = {
-    id: resourceId,
-    name: "Initial name",
-    color: "#245FD8",
-    gradient: null,
-    logo,
-    active: true,
-  };
-  const creation = Promise.withResolvers<Response>();
-  const detail = Promise.withResolvers<Response>();
-  const detailPath = `/administration/divisions/${resourceId}`;
-  let creationAcknowledged = false;
-  mockFetch.mockImplementation((url, options) => {
-    if (options?.method === "POST") {
-      return creation.promise;
-    }
-    if (String(url).endsWith(detailPath)) {
-      return creationAcknowledged
-        ? Promise.resolve(json({ status: 503 }, 503))
-        : detail.promise;
-    }
-    return respond(url, options);
-  });
-  const user = userEvent.setup();
-  await renderEditor(
-    "division-creation",
-    <ExistingDivisionObserver id={resourceId} />,
-  );
-  await user.type(
-    await screen.findByLabelText("Nom de la division"),
-    created.name,
-  );
-  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-  await screen.findByRole("button", { name: "Enregistrer", busy: true });
+it.each([200, 503, "pending"] as const)(
+  "keeps the exact division read (%s) when an earlier 201 arrives late",
+  async (status) => {
+    // Given
+    permissions = { manageDivisionLifecycle: true };
+    const created: DivisionResponse = {
+      id: resourceId,
+      name: "Initial name",
+      color: "#245FD8",
+      gradient: null,
+      logo,
+      active: true,
+    };
+    const creation = Promise.withResolvers<Response>();
+    const detail = Promise.withResolvers<Response>();
+    const detailPath = `/administration/divisions/${resourceId}`;
+    const queryKey = getGetDivisionQueryKey(resourceId);
+    mockFetch.mockImplementation((url, options) => {
+      if (options?.method === "POST") {
+        return creation.promise;
+      }
+      if (String(url).endsWith(detailPath)) {
+        return detail.promise;
+      }
+      return respond(url, options);
+    });
+    const user = userEvent.setup();
+    await renderEditor(
+      "division-creation",
+      <PresentationScreen target={{ kind: "division", id: resourceId }} />,
+    );
+    await user.type(
+      await screen.findByLabelText("Nom de la division"),
+      created.name,
+    );
+    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    await screen.findByRole("button", { name: "Enregistrer", busy: true });
 
-  // When the other visit receives the newer division before the original POST response.
-  const current = { ...created, name: "Current name" };
-  await act(async () => detail.resolve(json(current)));
-  await screen.findByText(current.name);
-  creationAcknowledged = true;
-  await act(async () => creation.resolve(json(created, 201)));
+    // When the other visit has already started its own read.
+    const current = { ...created, name: "Current name" };
+    if (status !== "pending") {
+      await act(async () =>
+        detail.resolve(
+          status === 200 ? json(current) : json({ status }, status),
+        ),
+      );
+      await waitFor(() =>
+        expect(client.getQueryState(queryKey)?.status).toBe(
+          status === 200 ? "success" : "error",
+        ),
+      );
+    }
+    await act(async () => creation.resolve(json(created, 201)));
+    await screen.findByRole("button", { name: "Voir les divisions" });
+    if (status === "pending") {
+      try {
+        expect(client.getQueryState(queryKey)?.status).toBe("pending");
+      } finally {
+        await act(() => detail.resolve(json(current)));
+      }
+    }
 
-  // Then each visit retains the response for its own operation.
-  await screen.findByRole("button", { name: "Voir les divisions" });
-  expect(screen.getByLabelText("Nom de la division")).toHaveDisplayValue(
-    created.name,
-  );
-  expect(screen.getByText(current.name)).toBeOnTheScreen();
-  expect(client.getQueryData(getGetDivisionQueryKey(resourceId))).toEqual(
-    current,
-  );
-  expect(
-    mockFetch.mock.calls.filter(([url]) => String(url).endsWith(detailPath)),
-  ).toHaveLength(1);
-});
+    // Then each visit retains the response for its own operation.
+    expect(screen.getByDisplayValue(created.name)).toBeOnTheScreen();
+    if (status !== 503) {
+      expect(client.getQueryData(queryKey)).toEqual(current);
+      expect(await screen.findByDisplayValue(current.name)).toBeOnTheScreen();
+    } else {
+      expect(client.getQueryState(queryKey)?.error).toMatchObject({ status });
+      expect(
+        await screen.findByRole("button", { name: "Réessayer" }),
+      ).toBeEnabled();
+      expect(
+        screen.queryByRole("button", { name: "Désactiver la division" }),
+      ).not.toBeOnTheScreen();
+    }
+    expect(
+      mockFetch.mock.calls.filter(([url]) => String(url).endsWith(detailPath)),
+    ).toHaveLength(1);
+  },
+);
 
 it("keeps catalogue access and the dirty creation draft when a delayed 201 follows grant revocation", async () => {
   // Given

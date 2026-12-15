@@ -2,12 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getClubContacts,
   getGetClubContactsQueryKey,
-  getGetMyAccountQueryKey,
   getSetClubContactsMutationKey,
   setClubContacts,
 } from "../../../../.generated/mobile";
 import type {
-  AccountResponse,
   ClubContactsResponse,
   SetClubContactsBody,
 } from "../../../../.generated/schemas/index.zod";
@@ -38,30 +36,22 @@ export function useClubContacts(clubId: string, enabled: boolean) {
       read(context, (options) => getClubContacts(clubId, options)),
   });
 
-  /** Credential retrieval and a preceding presentation change may outlive the original grant. */
-  function hasContactGrant() {
-    const account = client.getQueryData<AccountResponse | null>(
-      getGetMyAccountQueryKey(),
-    );
-    return (
-      account?.accountId === accountId &&
-      account.permissions.manageSportingPresentation
-    );
-  }
-
   const save = useMutation({
     mutationKey: [...queryKey, ...getSetClubContactsMutationKey()],
     gcTime: 0,
     mutationFn: async (patch: ClubContactPatch): Promise<ClubContacts> => {
-      const options = await authority.request();
-      if (!hasContactGrant() || client.getQueryData(queryKey) == null) {
+      const options = await authority.command("manageSportingPresentation");
+      if (client.getQueryData(queryKey) == null) {
         throw new ApiError("cancelled");
       }
       return setClubContacts(clubId, patch, options);
     },
     onSuccess: (accepted) => {
       // Acknowledgement settles the write even if the contact read was withdrawn.
-      if (hasContactGrant() && canUpdateEditorRead(client, queryKey)) {
+      if (
+        authority.hasCurrentGrant("manageSportingPresentation") &&
+        canUpdateEditorRead(client, queryKey)
+      ) {
         client.setQueryData(queryKey, accepted);
       }
     },

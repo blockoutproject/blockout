@@ -472,6 +472,53 @@ it("drops a protected-route draft and ignores its obsolete discard confirmation"
   ).toBe(false);
 });
 
+async function replaceSettingsOperator(
+  user: ReturnType<typeof userEvent.setup>,
+  permissions: Record<string, boolean>,
+) {
+  mockFetch.mockResolvedValueOnce(
+    Response.json(
+      accountResponse({
+        accountId: "00000000-0000-4000-8000-000000000186",
+        permissions,
+      }),
+    ),
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Relire les permissions" }),
+  );
+}
+
+it("does not dispatch a settings change when the business account changes during credential retrieval", async () => {
+  // Given
+  const permissions = { manageMaintenance: true };
+  mockFetch.mockImplementation(accessResponses(permissions));
+  await openRoute("/access");
+  await screen.findByRole("link", { name: "Accès administrateur" });
+  await act(() => router.push("/administration/maintenance"));
+  const user = userEvent.setup();
+  await user.type(
+    await screen.findByLabelText("Message de maintenance"),
+    "First draft",
+  );
+  const credentials =
+    Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+  mockAuth0.getCredentials.mockReturnValueOnce(credentials.promise);
+  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+  await screen.findByRole("button", { name: "Enregistrer", busy: true });
+
+  // When
+  await replaceSettingsOperator(user, permissions);
+  await screen.findByDisplayValue("Maintenance demo");
+  await act(() => credentials.resolve(credentialsFor("auth0|operator180")));
+
+  // Then
+  expect(
+    mockFetch.mock.calls.some(([, options]) => options?.method === "PATCH"),
+  ).toBe(false);
+  expect(screen).toHavePathname("/administration/maintenance");
+});
+
 it.each([
   {
     endpoint: "maintenance",
@@ -501,18 +548,13 @@ it.each([
     await user.press(screen.getByRole("button", { name: "Enregistrer" }));
     await screen.findByRole("button", { name: "Enregistrer", busy: true });
 
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining(`/administration/${endpoint}`),
+      expect.objectContaining({ method: "PATCH" }),
+    );
+
     // When
-    mockFetch.mockResolvedValueOnce(
-      Response.json(
-        accountResponse({
-          accountId: "00000000-0000-4000-8000-000000000186",
-          permissions,
-        }),
-      ),
-    );
-    await user.press(
-      screen.getByRole("button", { name: "Relire les permissions" }),
-    );
+    await replaceSettingsOperator(user, permissions);
     await waitFor(() =>
       expect(screen.getByLabelText(field)).toHaveDisplayValue(initial),
     );

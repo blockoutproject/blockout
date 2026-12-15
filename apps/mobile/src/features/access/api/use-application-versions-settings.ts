@@ -6,22 +6,17 @@ import {
 } from "../../../../.generated/mobile";
 import type { ChangeApplicationVersionsRequest } from "../../../../.generated/schemas/index.zod";
 import { createApplicationVersionsQueryOptions } from "./access-settings-queries";
-import { useAccountSession } from "@/features/accounts/current-account";
+import { useAdministrationCapabilities } from "./use-administration-capabilities";
 
 /** Reads one settings group and lets normal Query invalidation refresh its server projections. */
-export function useApplicationVersionsSettings(enabled: boolean) {
-  const session = useAccountSession();
-
-  /** Supplies native credentials for the captured principal; the server validates current grants. */
-  async function request() {
-    const credentials = await session.getCredentials();
-    return { headers: { Authorization: `Bearer ${credentials.accessToken}` } };
-  }
-
+export function useApplicationVersionsSettings() {
+  const { session, account, permissions, request, command } =
+    useAdministrationCapabilities();
+  const canManage = permissions?.manageApplicationVersions === true;
   const client = useQueryClient();
   const { invalidate: invalidateAccess } = useApplicationAccess();
   const options = createApplicationVersionsQueryOptions({
-    enabled,
+    enabled: canManage,
     request,
   });
   const queryKey = options.queryKey;
@@ -40,8 +35,11 @@ export function useApplicationVersionsSettings(enabled: boolean) {
       session.accountId,
     ],
     mutationFn: async (body: ChangeApplicationVersionsRequest) =>
-      changeApplicationVersionSettings(body, await request()),
+      changeApplicationVersionSettings(
+        body,
+        await command("manageApplicationVersions"),
+      ),
     onSettled: invalidate,
   });
-  return { query, queryKey, content };
+  return { account, canManage, query, queryKey, content };
 }

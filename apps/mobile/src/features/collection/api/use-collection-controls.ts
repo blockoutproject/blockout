@@ -56,7 +56,11 @@ export function useCollectionControl(
       ...getSetCollectionActivityMutationKey(),
     ],
     mutationFn: async (body: SetCollectionActivityRequest) =>
-      setCollectionActivity(controlId, body, await authority.request()),
+      setCollectionActivity(
+        controlId,
+        body,
+        await authority.command("manageCollection"),
+      ),
     onSuccess: acceptResponse,
   });
   const request = useMutation({
@@ -64,7 +68,7 @@ export function useCollectionControl(
     // Orval's multi-success-status function supplies no decoder. Validate once at this consuming boundary.
     mutationFn: async () =>
       requestCollection(controlId, {
-        ...(await authority.request()),
+        ...(await authority.command("manageCollection")),
         schema: CollectionControlResponse,
       }),
     onSuccess: acceptResponse,

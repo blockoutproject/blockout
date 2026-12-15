@@ -143,7 +143,7 @@ it("does not admit the public from a successful partial management read", async 
   const { result } = await renderHook(
     () => ({
       access: useAccessAdmission(),
-      settings: useMaintenanceSettings(true),
+      settings: useMaintenanceSettings(),
     }),
     { wrapper: Providers },
   );

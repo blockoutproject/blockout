@@ -126,7 +126,7 @@ export function usePresentation<Kind extends PresentationKind>(
   const save = useMutation({
     mutationKey: [...queryKey, ...operationKey],
     mutationFn: async (values: PresentationValues): Promise<Presentation> => {
-      const options = await authority.request();
+      const options = await authority.command("manageSportingPresentation");
       switch (target.kind) {
         case "club":
           return {

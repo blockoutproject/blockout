@@ -1,12 +1,6 @@
-import {
-  type QueryClient,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getGetDivisionQueryKey,
-  getGetMyAccountQueryKey,
   getSetDivisionActivityMutationKey,
   getSetPackClassificationMutationKey,
   getSetPoolClassificationMutationKey,
@@ -16,14 +10,12 @@ import {
 } from "../../../../.generated/mobile";
 import type {
   AccountPermissionsResponse,
-  AccountResponse,
   SetClassificationRequest,
   SetDivisionActivityRequest,
 } from "../../../../.generated/schemas/index.zod";
 import { useAdministrationCapabilities } from "@/features/access/admission";
 import { canReadDivisions } from "@/features/access/division-catalog-access";
 import { useOperationalVersionAdmission } from "@/features/access/operational-version-admission";
-import { useAccountSession } from "@/features/accounts/current-account";
 import {
   invalidateClassificationReads,
   invalidateDivisionCatalogue,
@@ -62,39 +54,15 @@ function hasSportingPermission(
   return canReadDivisions(grants);
 }
 
-/** A delayed lifecycle command must still belong to the original account and its current grant. */
-export function hasCurrentDivisionLifecycleGrant(
-  client: QueryClient,
-  accountId: string | null,
-) {
-  const account = client.getQueryData<AccountResponse | null>(
-    getGetMyAccountQueryKey(),
-  );
-  return (
-    account?.accountId === accountId &&
-    hasSportingPermission(account.permissions, "lifecycle")
-  );
-}
-
 /** Presents the current action grant and prepares original-principal credentials. */
 export function useSportingAuthority(action: SportingAction) {
-  const session = useAccountSession();
   const capabilities = useAdministrationCapabilities();
   const version = useOperationalVersionAdmission();
   const enabled =
     hasSportingPermission(capabilities.permissions, action) &&
     version.satisfied;
 
-  /** The server validates the current action grant after native principal credential preparation. */
-  async function request(signal?: AbortSignal) {
-    const credentials = await session.getCredentials();
-    return {
-      signal,
-      headers: { Authorization: `Bearer ${credentials.accessToken}` },
-    };
-  }
-
-  return { ...capabilities, session, enabled, request };
+  return { ...capabilities, enabled };
 }
 
 /** Reads complete settings and submits a single atomic correction through generated transport. */
@@ -128,7 +96,7 @@ export function useClassification(
         : getSetPoolClassificationMutationKey()),
     ],
     mutationFn: async (body: SetClassificationRequest) => {
-      const options = await authority.request();
+      const options = await authority.command("manageSportingClassification");
       return target.kind === "pack"
         ? setPackClassification(target.id, body, options)
         : setPoolClassification(target.id, body, options);
@@ -170,10 +138,7 @@ export function useDivisionActivity(id: string) {
     mutationFn: async (body: SetDivisionActivityRequest) => {
       const options = await authority.request();
       if (
-        !hasCurrentDivisionLifecycleGrant(
-          client,
-          authority.session.accountId,
-        ) ||
+        !authority.hasCurrentGrant("manageDivisionLifecycle") ||
         client.getQueryData(queryKey) == null
       ) {
         return undefined;
