@@ -126,7 +126,8 @@ class PublishingIntegrationTest extends PublishingScenario {
     overview()
         .andExpect(jsonPath("$.hasDraft").value(false))
         .andExpect(jsonPath("$.active.message.title").value("Live"))
-        .andExpect(jsonPath("$.scheduled[0].label").value("Next"));
+        .andExpect(jsonPath("$.scheduled[0].label").value("Next"))
+        .andExpect(jsonPath("$.scheduled[0].cover").doesNotHaveJsonPath());
   }
 
   @Test
@@ -220,6 +221,60 @@ class PublishingIntegrationTest extends PublishingScenario {
   }
 
   @Test
+  void followsTheFirstScheduledImageAndItsTitleAfterReordering() throws Exception {
+    var landscape = image(5, 2);
+    var saved = saveImages(image(2, 3), landscape).getMessage().getImages();
+    var first = saved.getFirst();
+    var second = saved.getLast();
+    var created =
+        mvc.perform(
+                multipart(ROOT)
+                    .part(
+                        metadata(
+                            """
+                        {"message":{"wordingMode":"per-image","images":[
+                          {"retainedImageId":"%s","title":"Morning"},
+                          {"retainedImageId":"%s","title":"Afternoon","text":"Practice"}]},
+                         "startDate":"2026-06-13","endDate":"2026-06-13"}
+                        """
+                                .formatted(first.getId(), second.getId())))
+                    .with(actor(OPERATOR)))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse();
+    overview()
+        .andExpect(jsonPath("$.scheduled[0].label").value("Morning"))
+        .andExpect(jsonPath("$.scheduled[0].cover.id").value(first.getId().toString()));
+
+    mvc.perform(
+            multipart(HttpMethod.PUT, created.getHeader("Location"))
+                .part(
+                    metadata(
+                        """
+                    {"message":{"wordingMode":"per-image","images":[
+                      {"retainedImageId":"%s","title":"Afternoon","text":"Practice"},
+                      {"retainedImageId":"%s","title":"Morning"}]},
+                     "expectedStage":"scheduled","startDate":"2026-06-13","endDate":"2026-06-13"}
+                    """
+                            .formatted(second.getId(), first.getId())))
+                .with(actor(OPERATOR)))
+        .andExpect(status().isOk());
+    overview()
+        .andExpect(jsonPath("$.scheduled[0].label").value("Afternoon"))
+        .andExpect(jsonPath("$.scheduled[0].cover.id").value(second.getId().toString()))
+        .andExpect(jsonPath("$.scheduled[0].cover.url").value(second.getUrl()))
+        .andExpect(jsonPath("$.scheduled[0].cover.width").value(5))
+        .andExpect(jsonPath("$.scheduled[0].cover.height").value(2))
+        .andExpect(jsonPath("$.scheduled[0].cover.title").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.scheduled[0].cover.text").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.scheduled[0].cover.objectKey").doesNotHaveJsonPath());
+    mvc.perform(get(second.getUrl())).andExpect(status().isUnauthorized());
+    mvc.perform(get(second.getUrl()).with(actor(OPERATOR)))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(landscape));
+  }
+
+  @Test
   void distinguishesAConflictingPeriodFromAStaleOrMissingTarget() throws Exception {
     var live =
         mvc.perform(publish("Live", 10, 12))
@@ -227,26 +282,33 @@ class PublishingIntegrationTest extends PublishingScenario {
             .andReturn()
             .getResponse()
             .getHeader("Location");
+    var liveId = live.substring(live.lastIndexOf('/') + 1);
     mvc.perform(publish("Future", 13, 13)).andExpect(status().isCreated());
     byte[] photo = image(2, 3);
     String draftImage = saveImages(photo).getMessage().getImages().getFirst().getUrl();
     mvc.perform(publish("Conflict", 10, 13))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:announcement-schedule-conflict"));
+    mvc.perform(replace(liveId, 13))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.type").value("urn:blockout:problem:announcement-schedule-conflict"));
     mvc.perform(publish("Missing", 10, 12))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:conflict"));
-    mvc.perform(replace(UUID.randomUUID().toString()))
+    mvc.perform(replace(UUID.randomUUID().toString(), 12))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:conflict"));
     overview()
         .andExpect(jsonPath("$.hasDraft").value(true))
         .andExpect(jsonPath("$.active.message.title").value("Live"))
-        .andExpect(jsonPath("$.scheduled.length()").value(1));
+        .andExpect(jsonPath("$.active.endsAt").value("2026-06-12T22:00:00Z"))
+        .andExpect(jsonPath("$.scheduled.length()").value(1))
+        .andExpect(jsonPath("$.scheduled[0].startsAt").value("2026-06-12T22:00:00Z"))
+        .andExpect(jsonPath("$.scheduled[0].endsAt").value("2026-06-13T22:00:00Z"));
     mvc.perform(get(draftImage).with(actor(OPERATOR)))
         .andExpect(status().isOk())
         .andExpect(content().bytes(photo));
-    mvc.perform(replace(live.substring(live.lastIndexOf('/') + 1))).andExpect(status().isCreated());
+    mvc.perform(replace(liveId, 12)).andExpect(status().isCreated());
     mvc.perform(get(draftImage).with(actor(OPERATOR))).andExpect(status().isNotFound());
     mvc.perform(get(live).with(actor(OPERATOR))).andExpect(status().isNotFound());
     overview()
@@ -338,15 +400,15 @@ class PublishingIntegrationTest extends PublishingScenario {
         .with(actor(OPERATOR));
   }
 
-  private static MockMultipartHttpServletRequestBuilder replace(String expected) {
+  private static MockMultipartHttpServletRequestBuilder replace(String expected, int end) {
     return multipart(ROOT)
         .part(
             metadata(
                 """
         {"message":{"wordingMode":"shared","title":"Replacement","images":[]},
-         "startDate":"2026-06-10","endDate":"2026-06-12","expectedActiveId":"%s"}
+         "startDate":"2026-06-10","endDate":"2026-06-%d","expectedActiveId":"%s"}
         """
-                    .formatted(expected)))
+                    .formatted(end, expected)))
         .with(actor(OPERATOR));
   }
 }

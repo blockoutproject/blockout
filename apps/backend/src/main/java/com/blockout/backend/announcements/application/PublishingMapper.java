@@ -11,6 +11,7 @@ import com.blockout.backend.generated.mobile.model.AnnouncementImageResponse;
 import com.blockout.backend.generated.mobile.model.AnnouncementMessageRequest;
 import com.blockout.backend.generated.mobile.model.AnnouncementMessageResponse;
 import com.blockout.backend.generated.mobile.model.AnnouncementStageEnum;
+import com.blockout.backend.generated.mobile.model.AnnouncementTotalsResponse;
 import com.blockout.backend.generated.mobile.model.EditableAnnouncementResponse;
 import java.time.Instant;
 import java.util.List;
@@ -19,6 +20,7 @@ import java.util.function.Function;
 import org.mapstruct.Context;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.Named;
 import org.springframework.web.util.UriTemplate;
 
 /** Map the same ordered content with the backend image addresses for the selected operation. */
@@ -42,6 +44,27 @@ public interface PublishingMapper {
   @Mapping(target = "url", expression = "java(imageUrl.apply(image.getId()))")
   AnnouncementImageResponse image(
       OrderedImageEntity image, @Context Function<UUID, String> imageUrl);
+
+  static String label(AnnouncementEntity row, OrderedImageEntity first) {
+    return row.getMessage().label(first == null ? null : first.getTitle());
+  }
+
+  @Named("cover")
+  static AnnouncementImageResponse cover(OrderedImageEntity first) {
+    if (first == null) {
+      return null;
+    }
+    return new AnnouncementImageResponse(
+        first.getId(),
+        IMAGE_PATH.expand(first.getId()).toString(),
+        first.getWidth(),
+        first.getHeight());
+  }
+
+  static AnnouncementTotalsResponse totals(AnnouncementEntity row) {
+    return new AnnouncementTotalsResponse(
+        row.getAutomaticDisplays(), row.getVoluntaryOpenings(), row.getLinkClicks());
+  }
 
   default EditableAnnouncementResponse editable(
       AnnouncementEntity row, List<OrderedImageEntity> images, Instant now) {

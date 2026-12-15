@@ -3,7 +3,10 @@ import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
+  render,
   renderHook,
+  screen,
   waitFor,
 } from "@testing-library/react-native";
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
@@ -15,7 +18,12 @@ import {
   mockAuth0,
 } from "@/features/accounts/test-support/native-auth0";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
+import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
+import "@/shared/native/test-support/tab-view-native";
 import { createQueryClient } from "@/shared/query/query-client";
+import { ThemeProvider } from "@/shared/theme/theme-provider";
+import { AnnouncementOverviewScreen } from "../screens/overview-screen";
+import { AnnouncementHistoryScreen } from "../screens/history-screen";
 import {
   useAnnouncementActions,
   useAnnouncementDraft,
@@ -34,19 +42,35 @@ jest.mock("react-native-auth0", () => {
   ).mockAuth0;
   return jest.requireActual("react-native-auth0");
 });
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("expo-router"),
+  useNavigation: () => ({ isFocused: () => true }),
+  useIsFocused: () => true,
+  useRouter: () => ({}),
+}));
 jest.mock("expo/fetch", () => ({
   fetch: (url: string, init: RequestInit) => mockFetch(url, init),
 }));
 
 const mockFetch = jest.fn<Promise<Response>, [string, RequestInit]>();
+const historyRead = jest.fn<Promise<Response>, [string | null]>();
 const environment = { ...process.env };
 const client = createQueryClient();
 const imageId = "00000000-0000-4000-8000-000000000022";
 const overviewPath = "/administration/announcements";
 const id = "00000000-0000-4000-8000-000000000033";
 const publicationPath = `${overviewPath}/${id}`;
+const coverId = "00000000-0000-4000-8000-000000000034";
+const coverPath = `${overviewPath}/images/${coverId}`;
 const imagePath = `${overviewPath}/images/${imageId}`;
-const overview = { today: "2026-06-10", hasDraft: true, scheduled: [] };
+const next = {
+  id: "00000000-0000-4000-8000-000000000035",
+  label: "Stage",
+  startsAt: "2026-06-11T22:00:00Z",
+  endsAt: "2026-06-12T22:00:00Z",
+  cover: { id: coverId, url: coverPath, width: 200, height: 140 },
+};
+const overview = { today: "2026-06-10", hasDraft: true, scheduled: [next] };
 const draft = {
   message: { wordingMode: "shared", images: [], text: "Brouillon" },
 };
@@ -93,6 +117,7 @@ beforeEach(() => {
   });
   mockAuth0.hasValidCredentials.mockResolvedValue(true);
   mockAuth0.getCredentials.mockResolvedValue(credentialsFor("auth0|operator"));
+  historyRead.mockReset();
   mockFetch.mockImplementation(async (url) => {
     switch (new URL(url).pathname) {
       case "/application-access":
@@ -105,8 +130,22 @@ beforeEach(() => {
         return Response.json(overview);
       case `${overviewPath}/draft`:
         return Response.json({ draft });
+      case `${overviewPath}/${next.id}`:
+        return Response.json({
+          ...next,
+          stage: "scheduled",
+          message: {
+            wordingMode: "shared",
+            title: next.label,
+            images: [next.cover],
+          },
+        });
       case publicationPath:
         return Response.json(publication);
+      case `${overviewPath}/history`:
+        return historyRead(new URL(url).searchParams.get("cursor"));
+      case coverPath:
+        return new Response(null, { status: 404 });
       case imagePath:
         return new Response(null, { status: 403 });
       default:
@@ -273,4 +312,122 @@ it("does not discard a draft if the same principal changes accounts during crede
   expect(
     mockFetch.mock.calls.some(([, init]) => init.method === "DELETE"),
   ).toBe(false);
+});
+
+const ended = {
+  id: "00000000-0000-4000-8000-000000000031",
+  label: "Calendrier",
+  startsAt: "2026-06-10T09:00:00Z",
+  endsAt: "2026-06-10T12:15:00Z",
+  totals: { automaticDisplays: 1, voluntaryOpenings: 1, linkClicks: 2 },
+};
+
+it("reads only the scheduled cover before selection and keeps the preview available after a missing image", async () => {
+  mockFetch.mockClear();
+  await render(
+    <ThemeProvider>
+      <ActionFeedbackProvider scopeKey="overview">
+        <AnnouncementOverviewScreen />
+      </ActionFeedbackProvider>
+    </ThemeProvider>,
+    { wrapper: Providers },
+  );
+
+  await screen.findByLabelText("Image indisponible");
+  const reads = requests();
+  expect(reads).toContainEqual(["GET", coverPath]);
+  expect(reads).not.toContainEqual(["GET", `${overviewPath}/${next.id}`]);
+  await fireEvent.press(screen.getByRole("button", { name: /Stage/ }));
+  expect(
+    await screen.findByLabelText("Annuler la programmation"),
+  ).toBeOnTheScreen();
+});
+
+function renderHistory() {
+  return render(
+    <ThemeProvider>
+      <AnnouncementHistoryScreen />
+    </ThemeProvider>,
+    { wrapper: Providers },
+  );
+}
+
+it("retries an initial history error, reloads empty results and refreshes the totals", async () => {
+  historyRead
+    .mockResolvedValueOnce(new Response(null, { status: 400 }))
+    .mockResolvedValueOnce(Response.json({ items: [] }))
+    .mockResolvedValueOnce(Response.json({ items: [ended] }))
+    .mockResolvedValueOnce(
+      Response.json({
+        items: [{ ...ended, totals: { ...ended.totals, linkClicks: 3 } }],
+      }),
+    );
+  await renderHistory();
+  await fireEvent.press(
+    await screen.findByRole("button", { name: "Réessayer" }),
+  );
+  expect(await screen.findByText("Aucune annonce terminée")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "Actualiser" }));
+  expect(await screen.findByText(ended.label)).toBeOnTheScreen();
+  expect(screen.getByText(/de 11:00 à 14:15/)).toBeOnTheScreen();
+  expect(screen.getByLabelText("Affichages automatiques, 1")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Ouvertures volontaires, 1")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Clics sur le lien, 2")).toBeOnTheScreen();
+  expect(screen.queryByRole("image")).toBeNull();
+
+  await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
+  expect(
+    await screen.findByLabelText("Clics sur le lien, 3"),
+  ).toBeOnTheScreen();
+});
+
+it("withdraws the loaded history when the next page is forbidden", async () => {
+  historyRead
+    .mockResolvedValueOnce(
+      Response.json({ items: [ended], nextCursor: "older" }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  await renderHistory();
+  await screen.findByText(ended.label);
+  await fireEvent(screen.getByTestId("announcement-history"), "endReached");
+  await waitFor(() => expect(screen.queryByText(ended.label)).toBeNull());
+  expect(screen.queryByLabelText("Clics sur le lien, 2")).toBeNull();
+  expect(historyRead.mock.calls).toEqual([[null], ["older"]]);
+});
+
+it("keeps the list and retries only the failed cursor before appending older results", async () => {
+  const older = {
+    ...ended,
+    id: "00000000-0000-4000-8000-000000000032",
+    label: "Stage",
+    totals: { automaticDisplays: 0, voluntaryOpenings: 0, linkClicks: 0 },
+    cover: next.cover,
+    startsAt: "2026-05-30T22:00:00Z",
+    endsAt: "2026-06-01T22:00:00Z",
+  };
+  historyRead
+    .mockResolvedValueOnce(
+      Response.json({ items: [ended], nextCursor: "older" }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 400 }))
+    .mockResolvedValueOnce(Response.json({ items: [older] }));
+  await renderHistory();
+  await screen.findByText(ended.label);
+  const list = screen.getByTestId("announcement-history");
+  await fireEvent(list, "endReached");
+  const retry = await screen.findByRole("button", { name: "Réessayer" });
+  expect(screen.getByText(ended.label)).toBeOnTheScreen();
+  expect(screen.getByLabelText("Actualiser les données")).toBeDisabled();
+  await fireEvent(list, "endReached");
+  expect(historyRead).toHaveBeenCalledTimes(2);
+  await fireEvent.press(retry);
+  expect(await screen.findByText(older.label)).toBeOnTheScreen();
+  expect(await screen.findByLabelText("Image indisponible")).toBeOnTheScreen();
+  expect(screen.getByText(/au 2 juin 2026 à 00:00/)).toBeOnTheScreen();
+  expect(screen.getByText(ended.label)).toBeOnTheScreen();
+  expect(screen.getAllByRole("header", { name: "Résultats" })).toHaveLength(2);
+  expect(screen.getByLabelText("Clics sur le lien, 2")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Clics sur le lien, 0")).toBeOnTheScreen();
+  expect(list).toBeOnTheScreen();
+  expect(historyRead.mock.calls).toEqual([[null], ["older"], ["older"]]);
 });

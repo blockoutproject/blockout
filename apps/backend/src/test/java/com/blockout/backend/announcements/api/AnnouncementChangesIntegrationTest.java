@@ -24,7 +24,6 @@ import com.blockout.backend.shared.image.ImageObjects;
 import com.blockout.backend.testsupport.InMemoryS3;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -177,7 +176,8 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
     var moving = publish(12, 13).getId();
     publish(14, 14);
     var draft = drafts.save(OTHER, submission(15, 16));
-    when(clock.instant()).thenReturn(NOW.plusSeconds(5));
+    var replacedAt = NOW.plusSeconds(5);
+    when(clock.instant()).thenReturn(replacedAt);
 
     mvc.perform(reschedule(moving, 10, 14, null))
         .andExpect(status().isConflict())
@@ -189,20 +189,22 @@ class AnnouncementChangesIntegrationTest extends PublishingScenario {
     mvc.perform(reschedule(moving, 10, 13, live.getId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.stage").value("active"))
-        .andExpect(jsonPath("$.startsAt").value(NOW.plusSeconds(5).toString()));
-    assertThat(
-            sql.queryForObject(
-                    "select ends_at from announcement where id=?",
-                    OffsetDateTime.class,
-                    live.getId())
-                .toInstant())
-        .isEqualTo(NOW.plusSeconds(5));
+        .andExpect(jsonPath("$.startsAt").value(replacedAt.toString()));
     mvc.perform(reschedule(moving, 10, 13, live.getId())).andExpect(status().isConflict());
     mvc.perform(remove(live.getId(), "active")).andExpect(status().isNotFound());
     mvc.perform(correct(live.getId(), 11)).andExpect(status().isNotFound());
     mvc.perform(get(CURRENT)).andExpect(jsonPath("$.announcement.id").value(moving.toString()));
+    var withdrawnAt = replacedAt.plusSeconds(60);
+    when(clock.instant()).thenReturn(withdrawnAt);
     mvc.perform(remove(moving, "active")).andExpect(status().isNoContent());
     mvc.perform(get(CURRENT)).andExpect(jsonPath("$.announcement").doesNotExist());
+    mvc.perform(get(ROOT + "/history").with(actor(OPERATOR)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(2))
+        .andExpect(jsonPath("$.items[0].id").value(moving.toString()))
+        .andExpect(jsonPath("$.items[0].endsAt").value(withdrawnAt.toString()))
+        .andExpect(jsonPath("$.items[1].id").value(live.getId().toString()))
+        .andExpect(jsonPath("$.items[1].endsAt").value(replacedAt.toString()));
     assertThat(drafts.read(OPERATOR).getDraft()).isEqualTo(draft);
   }
 

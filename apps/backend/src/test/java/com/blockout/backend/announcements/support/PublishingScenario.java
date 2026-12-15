@@ -3,6 +3,8 @@ package com.blockout.backend.announcements.support;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
+import com.blockout.backend.generated.mobile.model.AnnouncementImageRequest;
+import com.blockout.backend.generated.mobile.model.AnnouncementImageResponse;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -68,6 +70,13 @@ public abstract class PublishingScenario {
     var bytes = new ByteArrayOutputStream();
     ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", bytes);
     return bytes.toByteArray();
+  }
+
+  protected static AnnouncementImageRequest retained(AnnouncementImageResponse image) {
+    return new AnnouncementImageRequest()
+        .retainedImageId(image.getId())
+        .title(image.getTitle())
+        .text(image.getText());
   }
 
   protected static MockPart metadata(String json) {

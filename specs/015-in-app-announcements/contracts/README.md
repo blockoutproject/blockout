@@ -18,6 +18,8 @@ At presentation, discard a candidate if the reader has left the screen, a newer 
 
 All paths below are relative to `/administration/announcements`. Require ordinary admission, a usable account and the current [F12 grant](../../013-administration-app-configuration/data-model.md#permission-projection) on every operation, including media. Use the private account query client. Access refusal or a departed owner withdraws the affected private data and invalidates obsolete callbacks.
 
+Future summaries include the first image as an optional private `cover` with ID, URL and dimensions only. Omit it when there are no images.
+
 | Method and relative path                          | Result                                                                                                                                                                                                                             |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET` collection                                  | 200 with current Paris day, draft presence, optional live publication with totals, and future summaries in start order. Show confirmed absence independently of the operator's display marker.                                     |

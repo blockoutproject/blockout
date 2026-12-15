@@ -63,3 +63,45 @@ export function publicationPeriod(item: { startsAt: string; endsAt: string }) {
   const dates = publicationDays(item);
   return period(displayDate(dates.startDate), displayDate(dates.endDate));
 }
+
+const historyDate = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Europe/Paris",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const timeOptions: Intl.DateTimeFormatOptions = {
+  timeZone: "Europe/Paris",
+  hour: "2-digit",
+  minute: "2-digit",
+};
+const historyTime = new Intl.DateTimeFormat("fr-FR", timeOptions);
+const zonedTime = new Intl.DateTimeFormat("fr-FR", {
+  ...timeOptions,
+  timeZoneName: "short",
+});
+
+function parisZone(instant: number) {
+  // Hermes on iOS renders the zone but can omit it from formatToParts.
+  return zonedTime.format(instant).replace(historyTime.format(instant), "");
+}
+
+/** History shows the actual end instant, including a midnight expiry or early withdrawal. */
+export function actualPeriod({
+  startsAt,
+  endsAt,
+}: {
+  startsAt: string;
+  endsAt: string;
+}) {
+  const start = Date.parse(startsAt);
+  const end = Date.parse(endsAt);
+  const first = historyDate.format(start);
+  const last = historyDate.format(end);
+  if (first === last) {
+    // The local clock can run backwards during the same publication.
+    const time = parisZone(start) === parisZone(end) ? historyTime : zonedTime;
+    return `Le ${first}\nde ${time.format(start)} à ${time.format(end)}`;
+  }
+  return `Du ${first} à ${historyTime.format(start)}\nau ${last} à ${historyTime.format(end)}`;
+}

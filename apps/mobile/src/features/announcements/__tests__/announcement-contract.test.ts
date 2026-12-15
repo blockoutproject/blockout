@@ -92,6 +92,38 @@ it("requires the live totals in the private overview", async () => {
   });
 });
 
+it("accepts scheduled summaries with or without a private cover and validates its dimensions", async () => {
+  const overview = { today: "2027-06-05", hasDraft: false };
+  const next = { id, label: "Stage", startsAt: "2027-06-06T22:00:00Z", endsAt };
+  const cover = {
+    id: imageId,
+    url: `/administration/announcements/images/${imageId}`,
+    width: 200,
+    height: 300,
+  };
+  mockFetch
+    .mockResolvedValueOnce(Response.json({ ...overview, scheduled: [next] }))
+    .mockResolvedValueOnce(
+      Response.json({ ...overview, scheduled: [{ ...next, cover }] }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        ...overview,
+        scheduled: [{ ...next, cover: { ...cover, width: 0 } }],
+      }),
+    );
+
+  await expect(getAnnouncementOverview()).resolves.toMatchObject({
+    scheduled: [next],
+  });
+  await expect(getAnnouncementOverview()).resolves.toMatchObject({
+    scheduled: [{ ...next, cover }],
+  });
+  await expect(getAnnouncementOverview()).rejects.toMatchObject({
+    kind: "schema",
+  });
+});
+
 it("sends the confirmed JSON and ordered new files for each editorial write", async () => {
   // Given
   const images = ["first", "second"].map(
