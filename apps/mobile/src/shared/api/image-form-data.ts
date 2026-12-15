@@ -1,19 +1,19 @@
-/** Generated image-write envelope; each operation owns the metadata schema and image intent. */
-export interface ImageFormDataBody {
-  metadata: object;
-  image?: Blob;
-}
-
-/**
- * Orval's multipart hook for one JSON metadata part and an optional binary image.
- * Native Fetch owns encoding and the boundary; absent images remain absent.
- */
-export function imageFormData(body: ImageFormDataBody): FormData {
+/** Start both multipart writes with the JSON part and leave the boundary to native Fetch. */
+export function metadataFormData(metadata: object): FormData {
   const form = new FormData();
   form.append(
     "metadata",
-    new Blob([JSON.stringify(body.metadata)], { type: "application/json" }),
+    new Blob([JSON.stringify(metadata)], { type: "application/json" }),
   );
+  return form;
+}
+
+/** Orval hook for a single optional image. */
+export function imageFormData(body: {
+  metadata: object;
+  image?: Blob;
+}): FormData {
+  const form = metadataFormData(body.metadata);
   if (body.image !== undefined) {
     form.append("image", body.image);
   }

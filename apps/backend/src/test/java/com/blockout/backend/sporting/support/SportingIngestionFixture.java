@@ -133,6 +133,13 @@ public final class SportingIngestionFixture {
   /** Known identities from an actual admitted cycle. */
   public record Scope(UUID season, UUID pool, CollectionState.Cycle cycle) {}
 
+  /** Keeps the native match reference and supplies the next observation in reverse team order. */
+  public static CalendarObservation.Match reversed(
+      CalendarObservation.Match match, MatchObservation.Facts facts) {
+    return new CalendarObservation.Match(
+        match.nativeMatchReference(), match.away(), match.home(), facts, match.detailUrl());
+  }
+
   /**
    * Supplies identity and optional schedule while leaving other fact groups omitted.
    *

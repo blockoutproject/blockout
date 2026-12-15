@@ -152,7 +152,7 @@ public class AcceptMatchObservation {
         created,
         candidate.detailUrl() == null ? schedule.detailUrl() : candidate.detailUrl().toString(),
         scope,
-        created || identity.namesChanged() || restored || scheduleChanged);
+        identity.changed() || restored || scheduleChanged);
   }
 
   /**

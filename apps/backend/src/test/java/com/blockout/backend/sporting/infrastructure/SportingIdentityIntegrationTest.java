@@ -384,6 +384,20 @@ class SportingIdentityIntegrationTest {
   }
 
   @Test
+  @DisplayName("An exact LNV reversal still requires verification")
+  void refusesProfessionalReversal() {
+    PoolView pool = pool(seasons.getOrCreate(2026L), "phase", null, CollectionProviderEnum.LNV);
+    TeamCandidate home = new TeamCandidate("T1", "Home", null, null);
+    TeamCandidate away = new TeamCandidate("T2", "Away", null, null);
+    MatchView match = identities.identifyMatch(pool.id(), "M1", home, away);
+
+    assertThatThrownBy(() -> identities.identifyMatch(pool.id(), "M1", away, home))
+        .isInstanceOf(UnresolvedSportingIdentityException.class)
+        .hasMessage("REVERSED_PARTICIPANTS");
+    assertThat(acquisitionReads.match(match.id())).contains(match);
+  }
+
+  @Test
   @DisplayName("Refuses to replace a retained LNV participant with a same-named established TeamID")
   void refusesDifferentProfessionalParticipant() {
     // Given
