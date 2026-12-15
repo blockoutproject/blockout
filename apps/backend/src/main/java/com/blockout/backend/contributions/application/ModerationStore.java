@@ -22,7 +22,7 @@ public interface ModerationStore {
    * Finds distinct matching roots using literal, combined version criteria and native pages.
    *
    * @param season optional canonical season
-   * @param query trimmed literal fragment, empty for no text filter
+   * @param query unmodified nonblank literal fragment, empty for no text filter
    * @param platform optional platform filter
    * @param state ALL, TO_REVIEW or one persisted lifecycle
    * @param page bounded zero-based twenty-item page

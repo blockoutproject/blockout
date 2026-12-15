@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /** Actual PostgreSQL literal search, independent counts and deterministic native private pages. */
@@ -61,6 +63,22 @@ class ModerationReadIntegrationTest extends ContributionScenario {
         .isInstanceOf(
             com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException
                 .class);
+  }
+
+  @ParameterizedTest(name = "[{index}] fragment = «{0}»")
+  @ValueSource(strings = {"literal%25!", "literal_%_5!", " literal_", " literal_"})
+  @DisplayName("Metacharacters and spaces in nonblank queries are part of the literal fragment")
+  void preservesLiteralFragment(String query) {
+    // Given
+    moderator(OTHER);
+    submit(AUTHOR, "0", "https://youtu.be/Literal_%25!fragment", false);
+
+    // When
+    ReadModeration.Queue queue =
+        moderation.queue(OTHER, null, query, null, StreamModerationFilterEnum.ACTIVE, 0);
+
+    // Then
+    assertThat(queue.items()).isEmpty();
   }
 
   @Test

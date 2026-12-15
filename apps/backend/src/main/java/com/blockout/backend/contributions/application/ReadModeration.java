@@ -65,7 +65,7 @@ public class ReadModeration {
     ModerationStore.QueuePage selected =
         reads.queue(
             season,
-            query == null ? "" : TextTrimming.trimIncludingJavaWhitespace(query),
+            query == null || TextTrimming.trimIncludingJavaWhitespace(query).isEmpty() ? "" : query,
             platform,
             state == null ? StreamModerationFilterEnum.TO_REVIEW : state,
             index);

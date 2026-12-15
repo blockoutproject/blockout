@@ -340,6 +340,29 @@ class ContributionQualificationIntegrationTest extends ContributionScenario {
     assertThat(count("contribution_version")).isZero();
   }
 
+  @ParameterizedTest(name = "page = {0}")
+  @CsvSource({"-1", "107374183"})
+  @DisplayName("Out-of-range pages are refused at the generated private HTTP boundary")
+  void rejectsUnsupportedPage(String page) throws Exception {
+    // Given
+    moderator(OTHER);
+    UUID version = submit(AUTHOR, "0", "https://youtu.be/active", false).version().id();
+    String personal = "/accounts/" + OTHER + "/matches/" + matchId + "/stream-contributions";
+
+    // When / Then
+    for (String path :
+        List.of(
+            personal,
+            "/administration/stream-moderation",
+            collection(),
+            member(version) + "/reports")) {
+      mvc.perform(get(path).queryParam("page", page).with(principal(OTHER)))
+          .andExpect(status().isBadRequest())
+          .andExpect(header().string("Cache-Control", "no-store"))
+          .andExpect(jsonPath("$.type").value("urn:blockout:problem:invalid-request"));
+    }
+  }
+
   @Test
   @DisplayName("A blank moderation query preserves the explicit state filter")
   void ignoresBlankModerationQuery() throws Exception {
