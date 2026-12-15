@@ -745,7 +745,7 @@ it("clears committed Bilan filters and an unsent search in one route change", as
   });
 });
 
-it("commits the literal search on native submit without publishing each edited character", async () => {
+it("keeps an overlong search editable and submits only the corrected text", async () => {
   // Given
   const user = userEvent.setup();
   await renderCollection(
@@ -764,12 +764,21 @@ it("commits the literal search on native submit without publishing each edited c
 
   // When
   const field = screen.getByLabelText("Rechercher dans le bilan");
-  await user.type(field, "  Poule ");
+  const limit = "x".repeat(200);
+  await user.paste(field, limit);
+  await user.type(field, "y", { submitEditing: true });
 
   // Then
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "La recherche est limitée à 200 caractères.",
+  );
+  expect(field).toHaveDisplayValue(limit + "y");
   expect(mockSetParams).not.toHaveBeenCalled();
 
   // When
+  await user.paste(field, "  Poule ");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(mockSetParams).not.toHaveBeenCalled();
   await user.type(field, "A  ", { submitEditing: true });
 
   // Then

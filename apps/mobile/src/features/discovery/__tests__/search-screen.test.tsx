@@ -509,17 +509,23 @@ it("accepts 200 Unicode code points and rejects longer input without truncation,
   await screen.findByText("Volley professionnel");
 
   // Then
-  expect(screen.getByDisplayValue(accepted)).toBeOnTheScreen();
+  const teams = mockFetch.mock.calls
+    .map(([url]) => new URL(url))
+    .findLast((url) => url.pathname === "/teams");
+  expect(teams?.searchParams.get("q")).toBe(accepted);
+  expect(input).toHaveDisplayValue(accepted);
   expect(screen.queryByText(/200|caractères/)).not.toBeOnTheScreen();
   expect(screen.queryByHintText(/200|caractères/)).not.toBeOnTheScreen();
   mockFetch.mockClear();
-  // When
-  await user.paste(input, accepted + "🏐");
+
+  // When the next keystroke crosses the limit.
+  await user.type(input, "x");
+
   // Then
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "La recherche est limitée à 200 caractères.",
   );
-  expect(screen.getByDisplayValue(accepted + "🏐")).toBeOnTheScreen();
+  expect(input).toHaveDisplayValue(accepted + "x");
   expect(mockFetch).not.toHaveBeenCalled();
   expect(screen.queryByText("Volley professionnel")).not.toBeOnTheScreen();
 });

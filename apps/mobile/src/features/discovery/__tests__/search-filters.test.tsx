@@ -357,31 +357,25 @@ it("reconciles unavailable choices after success while failed catalogue reads pr
   divisions = [];
   choicesFail = true;
 
-  // When
+  // When the catalogue fails, the selected IDs still apply to the next search.
   await user.press(screen.getByRole("button", { name: /Filtres/ }));
-  await waitFor(() =>
-    expect(
-      client
-        .getQueryCache()
-        .getAll()
-        .some(
-          (query) =>
-            query.queryKey[0] === "/sporting-search-options" &&
-            query.state.status === "error",
-        ),
-    ).toBe(true),
-  );
-  expect(screen.getByRole("alert")).toBeOnTheScreen();
+  expect(await screen.findByRole("alert")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Saison" })).toBeNull();
   expect(
     screen.queryByRole("button", { name: "Appliquer les filtres" }),
   ).toBeNull();
   await user.press(screen.getByRole("button", { name: "Fermer" }));
-  choicesFail = false;
-  await openFilters();
+  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
+  await waitFor(() =>
+    expect(lastSearchParams("/teams")).toEqual({
+      q: "Volley",
+      seasonId: oldSeason.id,
+      divisionId: division.id,
+    }),
+  );
 
-  // Then
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  // Then a successful empty catalogue removes both unavailable IDs.
+  choicesFail = false;
   await openFilters();
   expect(
     screen.getByRole("button", { name: "Saison" }),
@@ -389,6 +383,10 @@ it("reconciles unavailable choices after success while failed catalogue reads pr
   expect(
     screen.getByRole("button", { name: "Division" }),
   ).toHaveAccessibilityValue({ text: "Tout afficher" });
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await waitFor(() =>
+    expect(lastSearchParams("/teams")).toEqual({ q: "Volley" }),
+  );
 });
 
 it.each([false, true])(
