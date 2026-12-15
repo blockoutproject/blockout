@@ -33,7 +33,7 @@ public interface OrderedImageRepository extends Repository<OrderedImageEntity, U
   @Query(
       FILE
           + "JOIN i.announcement a WHERE i.id = :imageId AND a.id = :id AND "
-          + AnnouncementRepository.ACTIVE)
+          + AnnouncementRepository.ACTIVE_PERIOD)
   Optional<ImageReference> active(UUID id, UUID imageId, Instant now);
 
   OrderedImageEntity save(OrderedImageEntity image);

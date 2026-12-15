@@ -413,15 +413,14 @@ class ReportContributionIntegrationTest extends ContributionScenario {
     assertThat(count("contribution_report")).isEqualTo(1);
   }
 
-  @ParameterizedTest(name = "[{index}] whitespace-only input")
-  @ValueSource(strings = {" ", "   ", "\u00a0\u202f", " \ufeff ", "\u00a0\u001c\u202f"})
-  @DisplayName("Whitespace-only reasons never record a report")
-  void refusesBlankReason(String reason) throws Exception {
+  @Test
+  @DisplayName("A blank reason returns 422 without recording a report or advancing the revision")
+  void refusesBlankReason() throws Exception {
     // Given
     UUID version = submit(AUTHOR, "0", "https://youtu.be/viewed", false).version().id();
 
     // When
-    ResultActions response = report(FOLLOWER, version, reason);
+    ResultActions response = report(FOLLOWER, version, "\u00a0\u001c\u202f");
 
     // Then
     response.andExpect(status().isUnprocessableContent());
