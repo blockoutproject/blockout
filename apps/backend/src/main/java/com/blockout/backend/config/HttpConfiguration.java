@@ -1,19 +1,38 @@
 package com.blockout.backend.config;
 
 import com.fasterxml.jackson.annotation.Nulls;
+import io.micrometer.common.KeyValues;
 import org.openapitools.jackson.nullable.JsonNullableJackson3Module;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
+import org.springframework.boot.micrometer.observation.autoconfigure.ObservationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.server.observation.DefaultServerRequestObservationConvention;
+import org.springframework.http.server.observation.ServerRequestObservationContext;
+import org.springframework.http.server.observation.ServerRequestObservationConvention;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.cfg.CoercionAction;
 import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.type.LogicalType;
 
-/** Configures strict request binding while preserving generated nullable-field presence. */
+/** Configures request binding and HTTP diagnostics for the backend. */
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(ObservationProperties.class)
 public class HttpConfiguration {
+  /** Keep route metrics while omitting the expanded URL, which can identify an account. */
+  @Bean
+  ServerRequestObservationConvention serverRequestObservations(ObservationProperties properties) {
+    return new DefaultServerRequestObservationConvention(
+        properties.getHttp().getServer().getRequests().getName()) {
+      @Override
+      public KeyValues getHighCardinalityKeyValues(ServerRequestObservationContext context) {
+        return KeyValues.empty();
+      }
+    };
+  }
+
   /**
    * Rejects missing generated constructor arguments, unknown properties, scalar coercion and null
    * collection contents. Generated constructors bind required fields; nullable arguments still

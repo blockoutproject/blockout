@@ -7,6 +7,7 @@ import com.auth0.client.mgmt.ManagementApi;
 import com.auth0.client.mgmt.core.ClientOptions;
 import com.blockout.backend.accounts.application.AccountCleanup;
 import com.blockout.backend.accounts.application.AccountCleanup.Outcome;
+import com.blockout.backend.testsupport.HttpClientObservations;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -48,6 +49,7 @@ class AccountCleanupIntegrationTest {
   private boolean disconnect;
   private String redirect;
   private OkHttpClient http;
+  private final RestClient.Builder revenueBuilder = RestClient.builder();
   private JdkClientHttpRequestFactory revenueRequests;
   private HttpClient revenueHttp;
 
@@ -182,6 +184,29 @@ class AccountCleanupIntegrationTest {
     assertThat(result).isEqualTo(Outcome.QUEUED);
     assertThat(requests)
         .containsExactly("DELETE /v2/projects/synthetic-project/customers/" + ORIGINAL_ACCOUNT_ID);
+  }
+
+  @Test
+  @DisplayName("RevenueCat cleanup keeps the original customer out of HTTP observations")
+  void excludesRevenueCatCustomerFromObservations() {
+    // Given
+    HttpClientObservations observations = new HttpClientObservations();
+    observations.observe(revenueBuilder);
+    AccountCleanup.RevenueCat cleanup = revenueCat();
+    deleteStatus = 503;
+
+    // When
+    Outcome result = cleanup.remove(ORIGINAL_ACCOUNT_ID);
+
+    // Then
+    assertThat(result).isEqualTo(Outcome.UNAVAILABLE_OR_UNCERTAIN);
+    assertThat(requests)
+        .containsExactly("DELETE /v2/projects/synthetic-project/customers/" + ORIGINAL_ACCOUNT_ID);
+    assertThat(observations.getAttributes()).isEmpty();
+    // The shared builder still observes ordinary requests.
+    deleteStatus = 204;
+    revenueBuilder.build().get().uri(origin + "/health").retrieve().toBodilessEntity();
+    assertThat(observations.getAttributes()).singleElement().asString().contains("/health");
   }
 
   @Test
@@ -335,8 +360,7 @@ class AccountCleanupIntegrationTest {
     AccountCleanupProperties properties = properties(project, key);
     revenueHttp = configuration.revenueCatCleanupHttp(properties);
     revenueRequests = configuration.revenueCatCleanupRequests(properties, revenueHttp);
-    return configuration.revenueCatAccountCleanup(
-        RestClient.builder(), revenueRequests, properties);
+    return configuration.revenueCatAccountCleanup(revenueBuilder, revenueRequests, properties);
   }
 
   private AccountCleanupProperties properties(String project, String key) {

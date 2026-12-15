@@ -5,6 +5,7 @@ import com.blockout.backend.accounts.application.AccountCleanup;
 import com.blockout.backend.accounts.application.OriginalTargetCleanup;
 import com.blockout.backend.config.SecurityProperties;
 import com.blockout.backend.shared.image.ImageObjects;
+import io.micrometer.observation.ObservationRegistry;
 import java.net.http.HttpClient;
 import java.util.Optional;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -62,7 +63,7 @@ public class AccountCleanupConfiguration {
   }
 
   /**
-   * Uses ordinary Spring HTTP because no backend RevenueCat SDK is installed.
+   * Disables observations on this client because the expanded HTTP URL identifies the customer.
    *
    * @param builder native application HTTP builder
    * @param revenueCatCleanupRequests owned bounded transport
@@ -77,6 +78,7 @@ public class AccountCleanupConfiguration {
     return new RevenueCatAccountCleanup(
         builder
             .clone()
+            .observationRegistry(ObservationRegistry.NOOP)
             .requestFactory(revenueCatCleanupRequests)
             .baseUrl(properties.revenueCatBaseUrl().toString())
             .build(),
