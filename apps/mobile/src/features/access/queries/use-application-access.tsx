@@ -61,7 +61,6 @@ function useProcessAccess() {
       checking: query.isFetching,
       error: query.error,
     },
-    checking: query.isFetching,
     query,
     retry: () => query.refetch(),
   };
