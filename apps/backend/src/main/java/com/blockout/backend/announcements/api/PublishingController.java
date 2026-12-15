@@ -30,11 +30,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
@@ -56,12 +54,12 @@ public class PublishingController implements AnnouncementPublishingApi {
 
   @Override
   public ResponseEntity<AnnouncementOverviewResponse> getAnnouncementOverview(Boolean bypass) {
-    return ok(reads.overview(account.id()));
+    return AnnouncementResponses.ok(reads.overview(account.id()));
   }
 
   @Override
   public ResponseEntity<SharedDraftResponse> getAnnouncementDraft(Boolean bypass) {
-    return ok(drafts.read(account.id()));
+    return AnnouncementResponses.ok(drafts.read(account.id()));
   }
 
   @Override
@@ -71,13 +69,13 @@ public class PublishingController implements AnnouncementPublishingApi {
     var input =
         prepare(
             actor, metadata.getMessage(), metadata.getStartDate(), metadata.getEndDate(), images);
-    return ok(drafts.save(actor, input));
+    return AnnouncementResponses.ok(drafts.save(actor, input));
   }
 
   @Override
   public ResponseEntity<Void> discardAnnouncementDraft(Boolean bypass) {
     drafts.discard(account.id());
-    return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    return AnnouncementResponses.noContent();
   }
 
   @Override
@@ -97,17 +95,12 @@ public class PublishingController implements AnnouncementPublishingApi {
   @Override
   public ResponseEntity<EditableAnnouncementResponse> getEditableAnnouncement(
       UUID id, Boolean bypass) {
-    return ok(reads.editable(account.id(), id));
+    return AnnouncementResponses.ok(reads.editable(account.id(), id));
   }
 
   @Override
   public ResponseEntity<Resource> getOperatorAnnouncementImage(UUID imageId, Boolean bypass) {
-    var image = reads.image(account.id(), imageId);
-    return ResponseEntity.ok()
-        .cacheControl(CacheControl.noStore())
-        .contentType(MediaType.parseMediaType(image.mediaType()))
-        .contentLength(image.bytes().length)
-        .body(new ByteArrayResource(image.bytes()));
+    return AnnouncementResponses.image(reads.image(account.id(), imageId));
   }
 
   private Submission prepare(
@@ -141,10 +134,6 @@ public class PublishingController implements AnnouncementPublishingApi {
         AnnouncementImages.prepare(message.getImages(), originals),
         start,
         end);
-  }
-
-  private static <T> ResponseEntity<T> ok(T body) {
-    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
   }
 
   @ExceptionHandler(InvalidAnnouncement.class)

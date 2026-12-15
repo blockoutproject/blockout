@@ -2,6 +2,7 @@ package com.blockout.backend.config;
 
 import com.blockout.backend.access.api.MaintenanceAdmissionFilter;
 import com.blockout.backend.access.application.MaintenanceAdmission;
+import com.blockout.backend.generated.mobile.api.AnnouncementsApi;
 import com.blockout.backend.shared.http.SecurityProblemHandler;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -151,6 +152,8 @@ public class SecurityConfiguration {
                     .requestMatchers(
                         HttpMethod.GET,
                         "/application-access",
+                        AnnouncementsApi.PATH_GET_CURRENT_ANNOUNCEMENT,
+                        AnnouncementsApi.PATH_GET_ANNOUNCEMENT_IMAGE,
                         "/app-ads.txt",
                         "/legals/imprint",
                         "/legals/privacy",
@@ -174,7 +177,11 @@ public class SecurityConfiguration {
                         "/matches/{matchId}",
                         "/matches/{matchId}/documents/{documentKind}")
                     .access(publicMobile)
-                    .requestMatchers(HttpMethod.POST, "/support-requests", "/application-openings")
+                    .requestMatchers(
+                        HttpMethod.POST,
+                        "/support-requests",
+                        "/application-openings",
+                        AnnouncementsApi.PATH_RECORD_ANNOUNCEMENT_EVENT)
                     .access(publicMobile)
                     .anyRequest()
                     .access(mobileClient))
