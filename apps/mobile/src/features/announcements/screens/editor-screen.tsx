@@ -17,11 +17,7 @@ export function AnnouncementEditorScreen({ id }: Readonly<{ id?: string }>) {
   const draft = useAnnouncementDraft(!id);
   const target = useEditableAnnouncement(id);
   const source = id ? target : draft;
-  const failed = hasReadError(overview)
-    ? overview
-    : hasReadError(source)
-      ? source
-      : undefined;
+  const failed = [overview, source].find(hasReadError);
 
   function refresh() {
     return Promise.all([source.refetch(), overview.refetch()]);

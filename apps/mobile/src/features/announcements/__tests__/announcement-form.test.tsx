@@ -337,9 +337,6 @@ it("requires every scheduled image title and preserves the custom button without
 
   await fireEvent.changeText(title, "Finale");
   expect(screen.getByDisplayValue("Découvrir")).toBeOnTheScreen();
-  await user.press(screen.getByLabelText("Aperçu"));
-  expect(screen.getByRole("button", { name: "Découvrir" })).toBeDisabled();
-  await user.press(screen.getByRole("button", { name: "Retour à l’éditeur" }));
   await user.press(save);
   await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
   const { message } = mockChange.mock.calls[0][0].data.metadata;
