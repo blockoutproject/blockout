@@ -46,6 +46,15 @@ public final class MatchFacts {
     return notation != null && FFVB_ADMINISTRATIVE.matcher(notation).matches();
   }
 
+  /** Exchanges the sides of an accepted FFVB verdict, preserving a standalone F or P. */
+  public static String reverseFfvbVerdict(String notation) {
+    if (notation == null) {
+      return null;
+    }
+    String[] sides = notation.split("/");
+    return sides.length == 2 ? sides[1] + "/" + sides[0] : notation;
+  }
+
   /**
    * Derives FFVB points from an explicitly awarded side and set count.
    *

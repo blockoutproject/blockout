@@ -36,7 +36,7 @@ public class EstablishMatchIdentity {
    * @param home identified home participant; null represents no identifiable encounter
    * @param away identified away participant; null represents no identifiable encounter
    * @param existing retained match for this pool and reference, or null on first discovery
-   * @return stable match identity and whether participant source labels changed
+   * @return current match identity and whether the encounter, roles or labels changed
    * @throws UnresolvedSportingIdentityException if the pool lacks a classification or the
    *     observation cannot establish two distinct compatible participants
    */
@@ -53,19 +53,24 @@ public class EstablishMatchIdentity {
     boolean discovery = existing == null;
     TeamView homeTeam = resolveTeam(pool, home, discovery);
     TeamView awayTeam = resolveTeam(pool, away, discovery);
-    verifyParticipants(existing, homeTeam.id(), awayTeam.id());
+    boolean reversed =
+        requiresReversal(pool.key().provider(), existing, homeTeam.id(), awayTeam.id());
 
     boolean homeNameChanged = store.updateTeamSourceName(homeTeam.id(), home.sourceName());
     boolean awayNameChanged = store.updateTeamSourceName(awayTeam.id(), away.sourceName());
     store.participate(homeTeam.id(), poolId);
     store.participate(awayTeam.id(), poolId);
-    MatchView match =
-        discovery ? store.createMatch(poolId, reference, homeTeam.id(), awayTeam.id()) : existing;
-    return new IdentifiedMatch(match, homeNameChanged || awayNameChanged);
+    MatchView match = existing;
+    if (discovery) {
+      match = store.createMatch(poolId, reference, homeTeam.id(), awayTeam.id());
+    } else if (reversed) {
+      match = store.reverseMatchSides(existing.id());
+    }
+    return new IdentifiedMatch(match, discovery || reversed || homeNameChanged || awayNameChanged);
   }
 
-  /** Stable match identity and the source-label effects of participant resolution. */
-  public record IdentifiedMatch(MatchView match, boolean namesChanged) {}
+  /** The current sides and any change from discovery, role correction or source labels. */
+  public record IdentifiedMatch(MatchView match, boolean changed) {}
 
   /** Resolves a provider key in the pool. Only a new encounter can introduce a club or team. */
   private TeamView resolveTeam(PoolView pool, TeamCandidate candidate, boolean discovery) {
@@ -124,18 +129,21 @@ public class EstablishMatchIdentity {
   }
 
   /** Compares both qualified identities before any retained label or match can change. */
-  private static void verifyParticipants(MatchView existing, UUID home, UUID away) {
+  private static boolean requiresReversal(
+      CollectionProviderEnum provider, MatchView existing, UUID home, UUID away) {
     if (home.equals(away)) {
       throw new UnresolvedSportingIdentityException(Reason.SAME_TEAM);
     }
-    if (existing == null) {
-      return;
+    if (existing == null
+        || (home.equals(existing.homeTeamId()) && away.equals(existing.awayTeamId()))) {
+      return false;
     }
-    if (home.equals(existing.awayTeamId()) && away.equals(existing.homeTeamId())) {
-      throw new UnresolvedSportingIdentityException(Reason.REVERSED_PARTICIPANTS);
-    }
-    if (!home.equals(existing.homeTeamId()) || !away.equals(existing.awayTeamId())) {
+    if (!home.equals(existing.awayTeamId()) || !away.equals(existing.homeTeamId())) {
       throw new UnresolvedSportingIdentityException(Reason.DIFFERENT_KNOWN_PARTICIPANT);
     }
+    if (provider != CollectionProviderEnum.FFVB) {
+      throw new UnresolvedSportingIdentityException(Reason.REVERSED_PARTICIPANTS);
+    }
+    return true;
   }
 }
