@@ -12,6 +12,17 @@ import { requiresReauthentication } from "../session/native-session";
 
 const currentAccountKey = getGetMyAccountQueryKey();
 
+/** Read the original account after an async handoff. Its UUID can change within one private client. */
+export function currentAccountFor(
+  client: QueryClient,
+  accountId: string | null,
+) {
+  const account = client.getQueryData<AccountResponse | null>(
+    currentAccountKey,
+  );
+  return account?.accountId === accountId ? account : undefined;
+}
+
 /**
  * Shares one read between native identity and feature observers, without establishing an account.
  * Technical failures retain known data; refusal withdraws it until a successful read.

@@ -32,14 +32,16 @@ import {
   type ChangeAnnouncementMutationVariables,
 } from "../../../../.generated/mobile";
 import type {
-  AccountResponse,
   AnnouncementImageResponse,
   EditableAnnouncementResponse,
   PublishAnnouncementBody,
   SaveAnnouncementDraftBody,
 } from "../../../../.generated/schemas/index.zod";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
-import { useAccountAvailability } from "@/features/accounts/current-account";
+import {
+  currentAccountFor,
+  useAccountAvailability,
+} from "@/features/accounts/current-account";
 import { isAccessDenied } from "@/shared/api/access-denied";
 import {
   ApiError,
@@ -62,12 +64,9 @@ function useOperator() {
     account.data?.permissions?.manageAnnouncements === true;
 
   function stillGranted() {
-    const current = client.getQueryData<AccountResponse | null>(
-      getGetMyAccountQueryKey(),
-    );
     return (
-      current?.accountId === accountId &&
-      current.permissions?.manageAnnouncements === true
+      currentAccountFor(client, accountId)?.permissions.manageAnnouncements ===
+      true
     );
   }
 
