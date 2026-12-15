@@ -82,7 +82,6 @@ public class ImageObjects {
   /** Owns fresh keys until the feature publishes them or abandons the operation. */
   public final class Change implements AutoCloseable {
     private final Set<String> obsolete = new LinkedHashSet<>();
-    private boolean uncertain;
 
     private Change() {}
 
@@ -134,12 +133,12 @@ public class ImageObjects {
             @Override
             public void afterCompletion(int status) {
               if (status == STATUS_UNKNOWN || (status == STATUS_ROLLED_BACK && committing)) {
-                uncertain = true;
-              } else {
-                String key = status == STATUS_COMMITTED ? previousOwnedKey : uploadedKey;
-                if (key != null) {
-                  obsolete.add(key);
-                }
+                reportCleanup("transaction_outcome_unknown");
+                return;
+              }
+              String key = status == STATUS_COMMITTED ? previousOwnedKey : uploadedKey;
+              if (key != null) {
+                obsolete.add(key);
               }
             }
           });
@@ -149,9 +148,6 @@ public class ImageObjects {
 
     @Override
     public void close() {
-      if (uncertain) {
-        reportCleanup("transaction_outcome_unknown");
-      }
       for (String key : obsolete) {
         try {
           delete(key);
