@@ -41,7 +41,7 @@ export function ModerationMatchContext({
     <MatchSurface division={division}>
       <View
         style={[
-          styles.ribbon,
+          matchContextLayout.ribbon,
           { backgroundColor: division?.color ?? context.primary },
         ]}
       >
@@ -75,7 +75,7 @@ export function ModerationMatchContext({
             <Pressable
               accessibilityRole="link"
               accessibilityLabel="Voir le match"
-              style={styles.open}
+              style={matchContextLayout.open}
             >
               <ArrowUpRight
                 size={tokens.size.icon.md}
@@ -85,7 +85,7 @@ export function ModerationMatchContext({
           </Link>
         )}
       </View>
-      <View style={styles.body}>
+      <View style={matchContextLayout.body}>
         <Text
           style={[tokens.typography.metadata, { color: colors.secondaryText }]}
         >
@@ -97,7 +97,7 @@ export function ModerationMatchContext({
           { team: match.home, score: match.result?.homeSets },
           { team: match.away, score: match.result?.awaySets },
         ].map(({ team, score }) => (
-          <View key={team.id} style={styles.team}>
+          <View key={team.id} style={matchContextLayout.team}>
             <SportingLogo kind="team" identity={team} />
             <Text
               style={[
@@ -130,7 +130,8 @@ export function ModerationMatchContext({
   );
 }
 
-const styles = StyleSheet.create({
+/** Keep the match placeholder aligned with the loaded moderation card. */
+export const matchContextLayout = StyleSheet.create({
   ribbon: {
     paddingHorizontal: tokens.layout.surface.inset,
     paddingVertical: tokens.spacing.md,

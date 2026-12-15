@@ -12,6 +12,7 @@ import { Fragment } from "react";
 import { MatchSurface } from "@/features/sporting/match-consultation";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
+import { matchContextLayout } from "./moderation-match-context";
 
 /** Two decorative match cards reserve the first read of the moderation queue. */
 export function ModerationQueueLoading() {
@@ -80,7 +81,12 @@ function MatchPlaceholder({ queue = false }: Readonly<{ queue?: boolean }>) {
   const { fontScale } = useWindowDimensions();
   return (
     <MatchSurface>
-      <View style={[styles.ribbon, { backgroundColor: colors.skeletonHeader }]}>
+      <View
+        style={[
+          matchContextLayout.ribbon,
+          { backgroundColor: colors.skeletonHeader },
+        ]}
+      >
         <Skeleton
           width={tokens.size.media.row}
           height={tokens.size.media.row}
@@ -90,10 +96,10 @@ function MatchPlaceholder({ queue = false }: Readonly<{ queue?: boolean }>) {
           <TextSkeleton width="85%" />
         </View>
       </View>
-      <View style={styles.contextBody}>
+      <View style={matchContextLayout.body}>
         <TextSkeleton role="metadata" width="64%" />
         {[0, 1].map((index) => (
-          <View key={index} style={styles.row}>
+          <View key={index} style={matchContextLayout.team}>
             <Skeleton
               width={tokens.size.media.row}
               height={tokens.size.media.row}
@@ -160,13 +166,6 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.md,
   },
   row: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
-  ribbon: {
-    padding: tokens.spacing.md,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.md,
-  },
-  contextBody: { padding: tokens.spacing.lg, gap: tokens.spacing.sm },
   copy: { flex: 1, minWidth: 0 },
   badges: {
     borderTopWidth: tokens.border.thin,
