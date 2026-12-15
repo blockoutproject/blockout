@@ -1,6 +1,7 @@
 package com.blockout.backend.sporting.application.service;
 
 import static com.blockout.backend.sporting.support.SportingIngestionFixture.candidate;
+import static com.blockout.backend.sporting.support.SportingIngestionFixture.reversed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -53,6 +54,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -171,6 +173,82 @@ class MatchDetailsAndStandingsIntegrationTest {
     assertThat(accepted.resultObservedAt()).isEqualTo(context(3).observedAt());
     assertThat(accepted.resultPublishedAt()).isNull();
     assertThat(accepted.venueName()).isEqualTo("Synthetic venue");
+  }
+
+  @Test
+  @DisplayName("An FFVB reversal keeps the score and ordered sets with their teams and timestamps")
+  void reversesRetainedScoreAndSets() {
+    // Given
+    acceptHomeWin();
+    MatchDetails previous = details();
+
+    // When
+    ObservationOutcome outcome = reverseMatch(new MatchFactsInternalRequest());
+
+    // Then
+    assertThat(outcome.finalResultChanged()).isFalse();
+    ConsultationViews.MatchDetail view = consultation.match(matchId);
+    assertThat(view.match().home().name()).isEqualTo("Away");
+    assertThat(view.match().away().name()).isEqualTo("Home");
+    assertThat(view.match().result().homeSets()).isZero();
+    assertThat(view.match().result().awaySets()).isEqualTo(2);
+    assertThat(view.sets().items()).containsExactly(new SetScore(18, 25), new SetScore(21, 25));
+    MatchDetails accepted = details();
+    assertThat(accepted.resultObservedAt()).isEqualTo(previous.resultObservedAt());
+    assertThat(accepted.resultPublishedAt()).isEqualTo(previous.resultPublishedAt());
+    assertThat(accepted.setsObservedAt()).isEqualTo(previous.setsObservedAt());
+    assertThat(accepted.setsPublishedAt()).isEqualTo(previous.setsPublishedAt());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"3/F, F/3", "P/F, F/P", "P, P"})
+  @DisplayName("An FFVB reversal exchanges only two-sided administrative verdicts")
+  void reversesAdministrativeResult(String original, String expected) {
+    // Given
+    MatchResultInternalRequest verdict =
+        new MatchResultInternalRequest(ResultStateEnum.FINAL).specialLabel(original);
+    ingestion.detail(detail(2, new MatchFactsInternalRequest().result(verdict)));
+
+    // When
+    ObservationOutcome outcome = reverseMatch(new MatchFactsInternalRequest());
+
+    // Then
+    assertThat(outcome.outcome()).isEqualTo(ObservationOutcomeEnum.ACCEPTED);
+    assertThat(consultation.match(matchId).match().result().specialLabel()).isEqualTo(expected);
+  }
+
+  @Test
+  @DisplayName("The same totals after a reversal change the winner and invalidate retained points")
+  void correctsResultOnReversal() {
+    // Given
+    acceptHomeWin();
+
+    // When
+    ObservationOutcome outcome = reverseMatch(new MatchFactsInternalRequest().result(result(2, 0)));
+
+    // Then
+    assertThat(outcome.finalResultChanged()).isTrue();
+    MatchDetails accepted = details();
+    assertThat(accepted.result())
+        .isEqualTo(new MatchObservation.Result(ResultStateEnum.FINAL, 2, 0, null));
+    assertThat(accepted.sets()).isNull();
+    assertThat(accepted.missingSetPointsSince()).isEqualTo(context(3).observedAt());
+  }
+
+  @Test
+  @DisplayName("An explicit withdrawal on reversal removes the score and its points")
+  void withdrawsResultOnReversal() {
+    // Given
+    acceptHomeWin();
+
+    // When
+    ObservationOutcome outcome = reverseMatch(new MatchFactsInternalRequest().result(null));
+
+    // Then
+    assertThat(outcome.finalResultChanged()).isFalse();
+    ConsultationViews.MatchDetail view = consultation.match(matchId);
+    assertThat(view.match().result()).isNull();
+    assertThat(view.sets()).isNull();
   }
 
   @Test
@@ -761,6 +839,23 @@ class MatchDetailsAndStandingsIntegrationTest {
     // Then
     assertThat(outcome.outcome()).isEqualTo(ObservationOutcomeEnum.STALE);
     assertThat(table()).isEqualTo(previous);
+  }
+
+  private void acceptHomeWin() {
+    ingestion.detail(
+        detail(
+            2,
+            new MatchFactsInternalRequest()
+                .result(result(2, 0))
+                .sets(List.of(set(25, 18), set(25, 21)))));
+  }
+
+  private ObservationOutcome reverseMatch(MatchFactsInternalRequest facts) {
+    CalendarObservation.Match original = candidate("M1", "Home", null);
+    CalendarObservation.Match reversed = reversed(original, mapper.toFacts(facts));
+    CalendarObservation calendar =
+        new CalendarObservation(context(3), true, List.of(reversed), List.of(), List.of());
+    return calendars.accept(scope.pool(), calendar).outcomes().getFirst();
   }
 
   /**
