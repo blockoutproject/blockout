@@ -157,7 +157,8 @@ export default function TabsLayout() {
               }
             }}
             layout={selectionLayout}
-            selectedFill={animatedFill}
+            selectedFill={fill}
+            animatedFill={animatedFill}
             style={{
               // Hide the group without unregistering Expo Router's tab triggers.
               ...(!navigationVisible && styles.hidden),
@@ -215,7 +216,8 @@ export default function TabsLayout() {
 interface NavigationCapsuleProps extends ComponentPropsWithRef<typeof View> {
   target: RefObject<ViewInstance | null>;
   layout?: LayoutRectangle;
-  selectedFill: DerivedValue<string>;
+  selectedFill: string;
+  animatedFill: DerivedValue<string>;
 }
 
 /** Keeps the eligible Pro offer above the capsule inside one visibility, measurement and safe-area owner. */
@@ -223,11 +225,12 @@ function NavigationCapsule({
   children,
   layout,
   selectedFill,
+  animatedFill,
   target,
   style,
   ...props
 }: Readonly<NavigationCapsuleProps>) {
-  const { scheme, colors, membership, reducedMotion } = useTheme();
+  const { scheme, colors, membership, proAccent, reducedMotion } = useTheme();
   const indicatorFrame = useAnimatedStyle(() => {
     if (!layout) {
       return {};
@@ -252,12 +255,7 @@ function NavigationCapsule({
       style={[style, styles.navigation]}
     >
       <ProOffer />
-      <View
-        style={[
-          styles.capsule,
-          { borderColor: membership.border, boxShadow: colors.capsuleShadow },
-        ]}
-      >
+      <View style={[styles.capsule, { boxShadow: colors.capsuleShadow }]}>
         <BlurView
           pointerEvents="none"
           blurTarget={target}
@@ -267,10 +265,22 @@ function NavigationCapsule({
           blurReductionFactor={tokens.blur.navigation.androidReduction}
           style={StyleSheet.absoluteFill}
         />
+        <View
+          accessible={false}
+          pointerEvents="none"
+          style={[
+            styles.capsuleSurface,
+            colors.navigation.capsule,
+            proAccent && {
+              boxShadow: `inset 0px 0px 0px ${tokens.border.thin}px ${membership.border}`,
+            },
+          ]}
+        />
         <View style={styles.row}>
           <SelectionIndicator
             style={layout ? indicatorFrame : undefined}
             fill={selectedFill}
+            animatedFill={animatedFill}
           />
           {children}
         </View>
@@ -366,7 +376,11 @@ function TabButton({
         typeof style === "function" ? style(state) : style,
         // Router sizing survives; this composition owns vertical icon/label alignment.
         styles.button,
-        isFocused && initialFill && { backgroundColor: initialFill },
+        isFocused &&
+          initialFill && {
+            backgroundColor: initialFill,
+            ...colors.navigation.selection(initialFill),
+          },
         state.pressed && selectionPress,
         hidden && styles.hidden,
       ]}
@@ -410,10 +424,13 @@ const styles = StyleSheet.create({
   },
   capsule: {
     flexDirection: "column",
-    padding: tokens.spacing.xs,
+    padding: tokens.spacing.xs + tokens.border.thin,
     borderRadius: tokens.radius.panel,
-    borderWidth: tokens.border.thin,
     overflow: "hidden",
+  },
+  capsuleSurface: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: tokens.radius.panel,
   },
   row: {
     flexDirection: "row",

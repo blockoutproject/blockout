@@ -1,6 +1,11 @@
 import { Platform, type TextStyle } from "react-native";
 import { cardSurfaces } from "./card-surfaces";
-import { actionFinish, raisedDark } from "./finishes";
+import {
+  actionFinish,
+  lightSelection,
+  navigationFinish,
+  raisedDark,
+} from "./finishes";
 
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
 const reference = { white: "#FFFFFF", neutral900: "#171717" };
@@ -26,6 +31,7 @@ const actionColors = {
 export const appearanceColors = {
   light: {
     action: actionFinish.light,
+    navigation: navigationFinish.light,
     card: cardSurfaces(false),
     canvas: "#FCFCFD",
     canvasHighlight: "#7E8FB2",
@@ -70,7 +76,7 @@ export const appearanceColors = {
     fieldBorder: "#83868D",
     cardShadow: `${cardShadowGeometry} #181C2E20`,
     nestedCardShadow: `${nestedCardShadowGeometry} #181C2E14`,
-    capsuleShadow: "0px 5px 16px #14192426",
+    capsuleShadow: "0px 3px 12px #1424412B",
     text: "#1C1C1E",
     accentPrimary: reference.neutral900,
     secondaryText: "#414958",
@@ -98,6 +104,7 @@ export const appearanceColors = {
   },
   dark: {
     action: actionFinish.dark,
+    navigation: navigationFinish.dark,
     card: cardSurfaces(true),
     canvas: "#0D0D0E",
     canvasHighlight: "#7885A5",
@@ -136,7 +143,7 @@ export const appearanceColors = {
     fieldBorder: "#74777F",
     cardShadow: `${cardShadowGeometry} #00000065`,
     nestedCardShadow: `${nestedCardShadowGeometry} #00000038`,
-    capsuleShadow: "0px 5px 16px #00000080",
+    capsuleShadow: "0px 3px 12px #00000073",
     text: "#F7F7F8",
     accentPrimary: "#F1F1F2",
     secondaryText: "#D7DAE1",
@@ -180,7 +187,11 @@ export const membershipColors = {
     content: reference.white,
     border: "#20212424",
   },
-  dark: { fill: "#F1F1F2", content: reference.neutral900, border: "#FFFFFF2E" },
+  dark: {
+    fill: lightSelection,
+    content: reference.neutral900,
+    border: "#FFFFFF2E",
+  },
   pro: {
     light: {
       fill: "#E7D39B",
@@ -235,7 +246,7 @@ export const tokens = {
   layout: {
     header: 48,
     accessHeaderClearance: 69,
-    width: { compact: 320 },
+    width: { narrow: 256, compact: 320 },
     content: { start: spacing.sm, end: spacing.lg },
     form: { gap: spacing.lg, labelGap: spacing.tight },
     actions: {
@@ -250,7 +261,8 @@ export const tokens = {
     selection: {
       tabRadius: radius.control,
       tabInset: spacing.lg,
-      compactTabInset: spacing.sm,
+      compactTabInset: spacing.md,
+      tabVerticalInset: spacing.optical,
       capsuleRadius: radius.panelInset,
       layoutRadius: radius.control,
       gap: spacing.sm,

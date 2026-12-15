@@ -122,3 +122,17 @@ it.each([
     });
   },
 );
+it("keeps the selection flat when the reflection would change its readable foreground", () => {
+  // Given
+  const { selection } = appearanceColors.light.navigation;
+
+  // When
+  const nearWhiteInkLimit = selection("#707070");
+  const nearBlackInkLimit = selection("#777777");
+  const saturated = selection("#005699");
+
+  // Then
+  expect(nearWhiteInkLimit).toBeUndefined();
+  expect(nearBlackInkLimit).toBeUndefined();
+  expect(saturated).toHaveProperty("backgroundImage");
+});

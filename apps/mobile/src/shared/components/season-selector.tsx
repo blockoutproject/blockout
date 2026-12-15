@@ -1,8 +1,4 @@
-import {
-  compactTarget,
-  buttonFeedback,
-  secondarySurface,
-} from "./control-styles";
+import { compactTarget, buttonFeedback } from "./control-styles";
 import { ChevronDown } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
@@ -38,7 +34,7 @@ export function SeasonSelector({
         <View
           style={[
             styles.pill,
-            secondarySurface(colors),
+            colors.action.season,
             buttonFeedback(disabled, pressed),
           ]}
         >

@@ -56,8 +56,6 @@ export function Button({
   const width = fullWidth ? styles.container : styles.content;
   const { actions } = tokens.layout;
   const inset = compact ? actions.compactInset : actions.inset;
-  // Include the outline inside the same dimensions as the loading silhouette.
-  const border = variant === "secondary" ? tokens.border.thin : 0;
   const Icon = LeadingIcon ?? TrailingIcon;
   const icon =
     Icon &&
@@ -86,8 +84,8 @@ export function Button({
               minHeight: compact
                 ? tokens.size.control.compact
                 : tokens.size.control.default,
-              paddingHorizontal: inset - border,
-              paddingVertical: actions.verticalInset - border,
+              paddingHorizontal: inset,
+              paddingVertical: actions.verticalInset,
               justifyContent: contentAlignment,
             },
             surface,
