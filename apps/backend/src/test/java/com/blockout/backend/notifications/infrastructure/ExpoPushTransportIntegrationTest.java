@@ -1,7 +1,11 @@
 package com.blockout.backend.notifications.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.blockout.backend.notifications.application.PushProvider;
 import com.blockout.backend.notifications.application.PushProvider.Message;
 import com.blockout.backend.notifications.application.PushProvider.Status;
@@ -24,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mapstruct.factory.Mappers;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.http.client.HttpClientSettings;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -120,9 +125,11 @@ class ExpoPushTransportIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"send", "getReceipts"})
-  @DisplayName("Uses the actual SDK decoder for partial tickets and receipts")
+  @DisplayName("Preserves each SDK outcome and reports invalid credentials once per response")
   void mapsNativePartialEvidence(String operation) throws Exception {
     // Given
+    Logger logger = (Logger) LoggerFactory.getLogger(ExpoPushClient.class);
+    ListAppender<ILoggingEvent> events = new ListAppender<>();
     HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     AtomicInteger requests = new AtomicInteger();
     server.createContext(
@@ -132,8 +139,22 @@ class ExpoPushTransportIntegrationTest {
           requests.incrementAndGet();
           String response =
               operation.equals("send")
-                  ? "{\"data\":[{\"status\":\"ok\",\"id\":\"accepted\"},{\"status\":\"error\",\"details\":{\"error\":\"DeviceNotRegistered\"}}]}"
-                  : "{\"data\":{\"other\":{\"status\":\"error\",\"details\":{\"error\":\"MismatchSenderId\"}},\"invalid\":{\"status\":\"error\",\"details\":{\"error\":\"DeviceNotRegistered\"}}}}";
+                  ? """
+                    {"data":[
+                      {"status":"ok","id":"accepted"},
+                      {"status":"error","details":{"error":"DeviceNotRegistered"}},
+                      {"status":"error","details":{"error":"InvalidCredentials"}},
+                      {"status":"error","details":{"error":"InvalidCredentials"}}
+                    ]}
+                    """
+                  : """
+                    {"data":{
+                      "other":{"status":"error","details":{"error":"MismatchSenderId"}},
+                      "invalid":{"status":"error","details":{"error":"DeviceNotRegistered"}},
+                      "first":{"status":"error","details":{"error":"InvalidCredentials"}},
+                      "second":{"status":"error","details":{"error":"InvalidCredentials"}}
+                    }}
+                    """;
           byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().add("Content-Type", "application/json");
           exchange.sendResponseHeaders(200, bytes.length);
@@ -161,28 +182,48 @@ class ExpoPushTransportIntegrationTest {
               NOTIFICATION,
               MATCH,
               new NotificationMessage("Sport", "Faits actuels"));
+      events.start();
+      logger.addAppender(events);
 
       // When
       List<Status> outcomes;
       if (operation.equals("send")) {
         outcomes =
-            provider.send(List.of(message, message)).stream()
+            provider.send(List.of(message, message, message, message)).stream()
                 .map(PushProvider.Outcome::status)
                 .toList();
       } else {
-        Map<String, PushProvider.Outcome> receipts =
-            provider.receipts(List.of("other", "invalid", "missing"));
-        outcomes = List.of(receipts.get("other").status(), receipts.get("invalid").status());
+        List<String> ids = List.of("other", "invalid", "first", "second", "missing");
+        Map<String, PushProvider.Outcome> receipts = provider.receipts(ids);
+        outcomes = ids.stream().map(id -> receipts.get(id).status()).toList();
       }
 
       // Then
       assertThat(requests.get()).isEqualTo(1);
       if (operation.equals("send")) {
-        assertThat(outcomes).containsExactly(Status.ACCEPTED, Status.DEVICE_NOT_REGISTERED);
+        assertThat(outcomes)
+            .containsExactly(
+                Status.ACCEPTED, Status.DEVICE_NOT_REGISTERED, Status.REJECTED, Status.REJECTED);
       } else {
-        assertThat(outcomes).containsExactly(Status.REJECTED, Status.DEVICE_NOT_REGISTERED);
+        assertThat(outcomes)
+            .containsExactly(
+                Status.REJECTED,
+                Status.DEVICE_NOT_REGISTERED,
+                Status.REJECTED,
+                Status.REJECTED,
+                Status.UNKNOWN);
       }
+      assertThat(events.list).hasSize(1);
+      assertThat(events.list.getFirst().getKeyValuePairs())
+          .extracting(pair -> pair.key, pair -> pair.value)
+          .containsExactlyInAnyOrder(
+              tuple("operation", "sporting_push_configuration"),
+              tuple("provider", "expo"),
+              tuple("outcome", "invalid"),
+              tuple("reason", "credentials_or_project"));
     } finally {
+      logger.detachAppender(events);
+      events.stop();
       server.stop(0);
     }
   }

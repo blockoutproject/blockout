@@ -35,8 +35,9 @@ public class ExpoPushClient implements PushProvider {
     try {
       List<Ticket> tickets = client.sendPushNotifications(notifications);
       List<Outcome> outcomes = new ArrayList<>();
+      ConfigurationAlert alert = new ConfigurationAlert();
       for (int i = 0; i < messages.size(); i++) {
-        outcomes.add(ticket(tickets != null && i < tickets.size() ? tickets.get(i) : null));
+        outcomes.add(ticket(tickets != null && i < tickets.size() ? tickets.get(i) : null, alert));
       }
       return List.copyOf(outcomes);
     } catch (IOException failure) {
@@ -53,8 +54,9 @@ public class ExpoPushClient implements PushProvider {
     Map<String, Outcome> outcomes = new LinkedHashMap<>();
     try {
       Map<String, Receipt> receipts = client.getPushNotificationReceipts(ids);
+      ConfigurationAlert alert = new ConfigurationAlert();
       for (String id : ids) {
-        outcomes.put(id, receipt(receipts == null ? null : receipts.get(id)));
+        outcomes.put(id, receipt(receipts == null ? null : receipts.get(id), alert));
       }
     } catch (IOException failure) {
       // Even a confirmed refusal of the lookup says nothing about the earlier sends.
@@ -70,9 +72,10 @@ public class ExpoPushClient implements PushProvider {
    * Maps one SDK ticket without asserting phone receipt or retaining raw provider details.
    *
    * @param ticket SDK value, absent when the response is incomplete
+   * @param alert shared by tickets in this response only
    * @return accepted ID, exact invalidation signal, ordinary rejection or uncertainty
    */
-  private Outcome ticket(Ticket ticket) {
+  private Outcome ticket(Ticket ticket, ConfigurationAlert alert) {
     if (ticket == null) {
       return new Outcome(Status.UNKNOWN, null);
     }
@@ -84,7 +87,7 @@ public class ExpoPushClient implements PushProvider {
     if (ticket.getStatus() == com.niamedtech.expo.exposerversdk.response.Status.ERROR) {
       Ticket.Details details = ticket.getDetails();
       if (details != null && details.getError() == Ticket.Error.INVALID_CREDENTIALS) {
-        configurationAlert();
+        alert.report();
       }
       return new Outcome(
           details != null && details.getError() == Ticket.Error.DEVICE_NOT_REGISTERED
@@ -99,9 +102,10 @@ public class ExpoPushClient implements PushProvider {
    * Maps SDK receipt evidence; missing or undecodable evidence never causes a resend.
    *
    * @param receipt one SDK value, absent when Expo has no receipt
+   * @param alert shared by receipts in this response only
    * @return bounded evidence at the APNs/FCM boundary only
    */
-  private Outcome receipt(Receipt receipt) {
+  private Outcome receipt(Receipt receipt, ConfigurationAlert alert) {
     if (receipt == null) {
       return new Outcome(Status.UNKNOWN, null);
     }
@@ -111,7 +115,7 @@ public class ExpoPushClient implements PushProvider {
     if (receipt.getStatus() == com.niamedtech.expo.exposerversdk.response.Status.ERROR) {
       Receipt.Details details = receipt.getDetails();
       if (details != null && details.getError() == Receipt.Details.Error.INVALID_CREDENTIALS) {
-        configurationAlert();
+        alert.report();
       }
       return new Outcome(
           details != null && details.getError() == Receipt.Details.Error.DEVICE_NOT_REGISTERED
@@ -135,13 +139,21 @@ public class ExpoPushClient implements PushProvider {
         cause instanceof ErrorResponseException ? Status.REJECTED : Status.UNKNOWN, null);
   }
 
-  /** Reports a fixed category without raw SDK exceptions, bodies, addresses or ticket IDs. */
-  private void configurationAlert() {
-    log.atError()
-        .addKeyValue("operation", "sporting_push_configuration")
-        .addKeyValue("provider", "expo")
-        .addKeyValue("outcome", "invalid")
-        .addKeyValue("reason", "credentials_or_project")
-        .log("Push credentials or project configuration require authorized manual correction");
+  /** Expo may repeat the same project configuration failure for every item in one response. */
+  private static final class ConfigurationAlert {
+    private boolean reported;
+
+    void report() {
+      if (reported) {
+        return;
+      }
+      reported = true;
+      log.atError()
+          .addKeyValue("operation", "sporting_push_configuration")
+          .addKeyValue("provider", "expo")
+          .addKeyValue("outcome", "invalid")
+          .addKeyValue("reason", "credentials_or_project")
+          .log("Push credentials or project configuration require authorized manual correction");
+    }
   }
 }
