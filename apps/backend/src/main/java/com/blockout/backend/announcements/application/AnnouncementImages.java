@@ -10,9 +10,11 @@ import com.blockout.backend.shared.image.ImageObjects;
 import com.blockout.backend.shared.image.ImageObjects.Category;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -26,9 +28,36 @@ public class AnnouncementImages {
   private final OrderedImageRepository images;
   private final ImageObjects objects;
 
-  public record Selection(UUID retainedId, String title, String text, Upload upload) {}
+  public record Selection(UUID retainedId, String title, String text, Image upload) {}
 
-  public record Upload(byte[] bytes, String mediaType, int width, int height) {}
+  public record Image(byte[] bytes, String mediaType, int width, int height) {
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof Image image
+          && width == image.width
+          && height == image.height
+          && Objects.equals(mediaType, image.mediaType)
+          && Arrays.equals(bytes, image.bytes);
+    }
+
+    @Override
+    public int hashCode() {
+      return 31 * Objects.hash(mediaType, width, height) + Arrays.hashCode(bytes);
+    }
+
+    @Override
+    public String toString() {
+      return "Image[mediaType=" + mediaType + ", width=" + width + ", height=" + height + "]";
+    }
+  }
+
+  Image read(OrderedImageEntity image) {
+    return new Image(
+        objects.read(image.getObjectKey()),
+        image.getMediaType(),
+        image.getWidth(),
+        image.getHeight());
+  }
 
   public static List<Selection> prepare(
       List<AnnouncementImageRequest> entries, List<byte[]> files) {
@@ -46,7 +75,7 @@ public class AnnouncementImages {
     return ordered;
   }
 
-  private static Upload decode(byte[] bytes) {
+  private static Image decode(byte[] bytes) {
     try {
       var image =
           ImageDecoder.decode(
@@ -58,7 +87,7 @@ public class AnnouncementImages {
                 }
               });
       var pixels = image.pixels();
-      var upload = new Upload(bytes, image.mediaType(), pixels.getWidth(), pixels.getHeight());
+      var upload = new Image(bytes, image.mediaType(), pixels.getWidth(), pixels.getHeight());
       pixels.flush();
       return upload;
     } catch (ImageDecoder.UnsupportedFormatException unsupported) {
@@ -84,7 +113,7 @@ public class AnnouncementImages {
           throw new InvalidAnnouncement();
         }
       } else {
-        Upload file = entry.upload();
+        Image file = entry.upload();
         String key = objects.replace(Category.ANNOUNCEMENTS, null, file.bytes(), file.mediaType());
         image = new OrderedImageEntity(draft, key, file.mediaType(), file.width(), file.height());
       }
