@@ -5,8 +5,12 @@ import type {
   SourceCataloguePackResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useCurrentAccount } from "@/features/accounts/api/use-current-account";
+import {
+  useAccountSession,
+  useCurrentAccount,
+} from "@/features/accounts/current-account";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import {
   layoutNativeTabs,
   scrollNativeTabs,
@@ -103,6 +107,8 @@ const mockFetch = jest.fn<
 >();
 const environment = { ...process.env };
 let privateClient: QueryClient;
+const operatorId = "00000000-0000-4000-8000-000000000181";
+const replacementId = "00000000-0000-4000-8000-000000000186";
 const seasonId = "00000000-0000-4000-8000-000000000179";
 const season: CollectionSeasonResponse = {
   id: seasonId,
@@ -192,6 +198,7 @@ function RouteLocation() {
 /** The route retains the real gate; scenario-level one-failure evidence disables unrelated retry backoff. */
 function AccessRoute() {
   const client = useQueryClient();
+  const { accountId } = useAccountSession();
   useLayoutEffect(() => {
     privateClient = client;
   }, [client]);
@@ -202,7 +209,12 @@ function AccessRoute() {
     });
   });
   useCurrentAccount();
-  return <AccessGateScreen />;
+  return (
+    <>
+      <AccessGateScreen />
+      <Text>{accountId}</Text>
+    </>
+  );
 }
 
 /** Mounts real public/operational root guards; unrelated ordinary business destinations remain route probes. */
@@ -266,6 +278,20 @@ async function openRoute(path: string) {
   );
 }
 
+function operatorResponse(
+  accountId: string,
+  permissions: Record<string, boolean | undefined>,
+) {
+  return Response.json(
+    accountResponse({
+      accountId,
+      username: "Operator_179",
+      email: "operator@example.invalid",
+      permissions,
+    }),
+  );
+}
+
 /** Synthetic HTTP peer qualifies admission/navigation only, without a real Auth0 or backend permission operation. */
 function responses(
   permissions: Record<string, boolean | undefined>,
@@ -294,14 +320,7 @@ function responses(
       return Response.json(access);
     }
     if (path.endsWith("/accounts/me")) {
-      return Response.json(
-        accountResponse({
-          accountId: "00000000-0000-4000-8000-000000000181",
-          username: "Operator_179",
-          email: "operator@example.invalid",
-          permissions,
-        }),
-      );
+      return operatorResponse(operatorId, permissions);
     }
     if (path.endsWith("/source-bindings")) {
       return Response.json({ items: [source, ffvbSource] });
@@ -340,6 +359,99 @@ function responses(
   };
   return serve;
 }
+
+/** Waits for the session to render the current account behind the active collection route. */
+async function refreshOperator(accountId: string) {
+  await act(async () =>
+    privateClient.invalidateQueries({
+      queryKey: getGetMyAccountQueryKey(),
+      exact: true,
+    }),
+  );
+  await screen.findByText(accountId, { includeHiddenElements: true });
+}
+
+it.each([
+  { operator: "same", accountId: operatorId, requests: 1 },
+  { operator: "replacement", accountId: replacementId, requests: 0 },
+])(
+  "keeps the relaunch confirmation with the original operator after a $operator account read",
+  async ({ accountId, requests }) => {
+    // Given
+    const user = userEvent.setup();
+    const serve = responses({ manageCollection: true });
+    mockFetch.mockImplementation((url, options) =>
+      options?.method === "POST" ? Promise.resolve(refused(409)) : serve(url),
+    );
+    await openRoute("/access");
+    await screen.findByText(operatorId);
+    await act(async () => router.push(`/collection/${seasonId}/controls/lnv`));
+    await user.press(await screen.findByRole("button", { name: "Relancer" }));
+    const confirm = nativeAlertAction("Relancer");
+
+    // When
+    mockFetch.mockResolvedValueOnce(
+      operatorResponse(accountId, { manageCollection: true }),
+    );
+    await refreshOperator(accountId);
+    await act(async () => confirm());
+    await waitFor(() => expect(privateClient.isMutating()).toBe(0));
+
+    // Then
+    expect(
+      mockFetch.mock.calls.filter(([, options]) => options?.method === "POST"),
+    ).toHaveLength(requests);
+    expect(screen.queryAllByRole("alert")).toHaveLength(requests);
+    expect(
+      await screen.findByRole("button", { name: "Relancer" }),
+    ).toBeEnabled();
+  },
+);
+
+it("shows the updated club control without carrying a previous operator's pause notice", async () => {
+  // Given
+  const user = userEvent.setup();
+  const serve = responses({ manageCollection: true });
+  const selected = control({ family: "club-sheets", seasonId: undefined });
+  const response = Promise.withResolvers<Response>();
+  mockFetch.mockImplementation((url, options) => {
+    if (options?.method === "PUT") {
+      return response.promise;
+    }
+    if (new URL(String(url)).pathname.endsWith("/collection-controls")) {
+      return Promise.resolve(Response.json({ items: [selected] }));
+    }
+    return serve(url);
+  });
+  await openRoute("/access");
+  await screen.findByText(operatorId);
+  await act(async () => router.push("/collection/clubs/club-sheets"));
+  await user.press(
+    await screen.findByRole("button", { name: "Mettre en pause" }),
+  );
+  await waitFor(() =>
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ method: "PUT" }),
+    ),
+  );
+
+  // When
+  mockFetch.mockResolvedValueOnce(
+    operatorResponse(replacementId, { manageCollection: true }),
+  );
+  await refreshOperator(replacementId);
+  expect(screen.getByRole("button", { name: "Mettre en pause" })).toBeEnabled();
+  selected.enabled = false;
+  await act(async () => response.resolve(Response.json(selected)));
+  await waitFor(() => expect(privateClient.isMutating()).toBe(0));
+
+  // Then
+  expect(
+    await screen.findByRole("button", { name: "Reprendre" }),
+  ).toBeEnabled();
+  expect(screen.queryByText("Collecte mise en pause.")).not.toBeOnTheScreen();
+});
 
 it("opens collection from the administration entry during maintenance with collection permission alone", async () => {
   // Given
@@ -527,19 +639,9 @@ it("keeps the replacement account's editor open after a late activation under th
 
   // When
   mockFetch.mockResolvedValueOnce(
-    Response.json(
-      accountResponse({
-        accountId: "00000000-0000-4000-8000-000000000182",
-        permissions: { manageCollection: true },
-      }),
-    ),
+    operatorResponse(replacementId, { manageCollection: true }),
   );
-  await act(async () =>
-    privateClient.invalidateQueries({
-      queryKey: getGetMyAccountQueryKey(),
-      exact: true,
-    }),
-  );
+  await refreshOperator(replacementId);
   await waitFor(() =>
     expect(
       screen.getByLabelText("Saisissez 2026/2027 pour confirmer"),
