@@ -79,7 +79,7 @@ export function useCollectionSeasonCommand(
   }
 
   const submit = useMutation({
-    mutationKey: [...seasonKey, ...commandKey],
+    mutationKey: [...seasonKey, ...commandKey, authority.session.accountId],
     mutationFn: async (confirmation: string) => {
       const options = await authority.request();
       return activating

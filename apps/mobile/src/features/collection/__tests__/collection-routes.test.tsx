@@ -476,17 +476,15 @@ it("activates only the selected season after exact typed confirmation and acknow
   ).toBe(false);
 });
 
-it("keeps the current route when a season activation is acknowledged after leaving its editor", async () => {
-  // Given: the server holds the activation response while the original editor is mounted.
-  let currentSeason: CollectionSeasonResponse = {
+async function submitSeasonActivation() {
+  const currentSeason: CollectionSeasonResponse = {
     ...season,
     state: "preparing",
   };
   const acknowledgment = Promise.withResolvers<Response>();
+  const serve = responses({ manageCollection: true }, false, currentSeason);
   mockFetch.mockImplementation((url, options) =>
-    options?.method === "POST"
-      ? acknowledgment.promise
-      : responses({ manageCollection: true }, false, currentSeason)(url),
+    options?.method === "POST" ? acknowledgment.promise : serve(url),
   );
   const user = userEvent.setup();
   await openRoute("/access");
@@ -499,13 +497,19 @@ it("keeps the current route when a season activation is acknowledged after leavi
   );
   await user.press(screen.getByRole("button", { name: "Activer la saison" }));
   await screen.findByRole("button", { name: "Activer la saison", busy: true });
+  return { currentSeason, acknowledgment };
+}
+
+it("keeps the current route when a season activation is acknowledged after leaving its editor", async () => {
+  // Given: the server holds the activation response while the original editor is mounted.
+  const { currentSeason, acknowledgment } = await submitSeasonActivation();
 
   // When: another destination is opened before the server confirms the write.
   await act(async () => router.push("/collection"));
   expect(screen.getByLabelText("Route courante")).toHaveTextContent(
     /^\/collection$/,
   );
-  currentSeason = season;
+  currentSeason.state = "active";
   await act(async () => acknowledgment.resolve(Response.json(currentSeason)));
 
   // Then: the acknowledged effect remains in the collection reads and the current page stays in place.
@@ -514,6 +518,42 @@ it("keeps the current route when a season activation is acknowledged after leavi
   expect(screen.getByLabelText("Route courante")).toHaveTextContent(
     /^\/collection$/,
   );
+  expect(screen.queryByText("Saison activée.")).not.toBeOnTheScreen();
+});
+
+it("keeps the replacement account's editor open after a late activation under the same subject", async () => {
+  // Given
+  const { currentSeason, acknowledgment } = await submitSeasonActivation();
+
+  // When
+  mockFetch.mockResolvedValueOnce(
+    Response.json(
+      accountResponse({
+        accountId: "00000000-0000-4000-8000-000000000182",
+        permissions: { manageCollection: true },
+      }),
+    ),
+  );
+  await act(async () =>
+    privateClient.invalidateQueries({
+      queryKey: getGetMyAccountQueryKey(),
+      exact: true,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByLabelText("Saisissez 2026/2027 pour confirmer"),
+    ).toHaveDisplayValue(""),
+  );
+  currentSeason.state = "active";
+  await act(async () => acknowledgment.resolve(Response.json(currentSeason)));
+  await waitFor(() => expect(privateClient.isMutating()).toBe(0));
+
+  // Then
+  expect(screen.getByLabelText("Route courante")).toHaveTextContent(
+    `/collection/${seasonId}/activation`,
+  );
+  expect(await screen.findByText("Saison active")).toBeOnTheScreen();
   expect(screen.queryByText("Saison activée.")).not.toBeOnTheScreen();
 });
 
