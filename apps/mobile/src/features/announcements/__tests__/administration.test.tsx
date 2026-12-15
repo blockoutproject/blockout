@@ -8,6 +8,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
 import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
@@ -337,10 +338,11 @@ it("reads only the scheduled cover before selection and keeps the preview availa
   const reads = requests();
   expect(reads).toContainEqual(["GET", coverPath]);
   expect(reads).not.toContainEqual(["GET", `${overviewPath}/${next.id}`]);
-  await fireEvent.press(screen.getByRole("button", { name: /Stage/ }));
-  expect(
-    await screen.findByLabelText("Annuler la programmation"),
-  ).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: /^Stage,/ }));
+  expect(await screen.findByRole("header", { name: "Stage" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
+  const preview = within(screen.getByTestId("announcement-modal"));
+  expect(preview.queryByText("Annuler la programmation")).toBeNull();
 });
 
 function renderHistory() {

@@ -20,7 +20,6 @@ it("keeps the sponsor and disabled common action across slides even when the fir
     <ThemeProvider>
       <AnnouncementCard
         onClose={jest.fn()}
-        period="Le 13 juin · Paris"
         message={{
           wordingMode: "per-image",
           sponsorName: "Club exemple",
@@ -68,8 +67,7 @@ it("keeps the sponsor and disabled common action across slides even when the fir
   expect(screen.getByText("Les ateliers")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Image suivante" })).toBeDisabled();
   expect(screen.getByText("Sponsorisé par Club exemple")).toBeOnTheScreen();
-  expect(screen.getByText("Tout le monde")).toBeOnTheScreen();
-  expect(screen.getByText("Le 13 juin · Paris")).toBeOnTheScreen();
+  expect(screen.queryByText("Tout le monde")).toBeNull();
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
 });
 
@@ -87,7 +85,6 @@ it("keeps the selected page across rapid presses, swipes, resizing and a shorter
       <ThemeProvider>
         <AnnouncementCard
           onClose={jest.fn()}
-          period="Le 13 juin · Paris"
           message={{ wordingMode: "per-image", images: images.slice(0, count) }}
         />
       </ThemeProvider>
@@ -144,7 +141,6 @@ it("previews a title alone with an inert default dismissal", async () => {
     <ThemeProvider>
       <AnnouncementCard
         onClose={close}
-        period="Le 13 juin · Paris"
         message={{
           wordingMode: "shared",
           title: "Les résultats",

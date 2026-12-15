@@ -103,7 +103,7 @@ function useOperator() {
     };
   }
 
-  /** The editor or preview closes on acceptance. Only the overview needs an immediate reread. */
+  /** Only the overview needs an immediate reread after a successful change. */
   function refresh(id?: string) {
     const source = id
       ? getGetEditableAnnouncementQueryKey(id)

@@ -6,7 +6,7 @@ import {
   type LucideIcon,
   X,
 } from "lucide-react-native";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import {
   Modal,
   Pressable,
@@ -145,8 +145,6 @@ function CardControl({
 
 interface AnnouncementCardProps {
   message: AnnouncementMessageResponse;
-  period?: string;
-  actions?: ReactNode;
   reader?: {
     id: string;
     visible: boolean;
@@ -160,8 +158,6 @@ interface AnnouncementCardProps {
 /** Preview and public reading share the same slide, attribution and frame. */
 export function AnnouncementCard({
   message,
-  period,
-  actions,
   reader,
   onClose,
 }: Readonly<AnnouncementCardProps>) {
@@ -183,8 +179,6 @@ export function AnnouncementCard({
   const title = copy.title?.trim();
   const text = copy.text?.trim();
   const sponsor = message.sponsorName?.trim();
-  const url = message.url?.trim();
-  const secondary = [tokens.typography.body, { color: colors.secondaryText }];
   const paged = images.length > 1;
   const swipe = useAnnouncementSwipe(paged, reducedMotion, onClose);
 
@@ -276,47 +270,32 @@ export function AnnouncementCard({
                         onSelect={showImage}
                         title={title}
                       />
-                      <View style={[styles.inset, !text && styles.blockGap]}>
-                        {!!text && (
-                          <Text
-                            accessibilityLiveRegion="polite"
-                            style={[
-                              tokens.typography.body,
-                              { color: colors.text },
-                              !!title && !paged && styles.afterTitle,
-                            ]}
-                          >
-                            {text}
-                          </Text>
-                        )}
-                        <AnnouncementAction
-                          message={message}
-                          reader={reader}
-                          onClose={onClose}
-                        />
-                        {!reader && (
-                          <>
-                            <View
-                              style={[
-                                styles.details,
-                                { backgroundColor: colors.subtle },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  tokens.typography.strong,
-                                  { color: colors.text },
-                                ]}
-                              >
-                                Tout le monde
-                              </Text>
-                              <Text style={secondary}>{period}</Text>
-                              {!!url && <Text style={secondary}>{url}</Text>}
-                            </View>
-                            {actions}
-                          </>
-                        )}
-                      </View>
+                      {!!text && (
+                        <Text
+                          accessibilityLiveRegion="polite"
+                          style={[
+                            tokens.typography.body,
+                            styles.copy,
+                            { color: colors.text },
+                            !!title && !paged && styles.afterTitle,
+                          ]}
+                        >
+                          {text}
+                        </Text>
+                      )}
+                    </ScrollView>
+                    <ScrollView
+                      {...hiddenScrollIndicators}
+                      {...swipe.footer}
+                      alwaysBounceVertical={false}
+                      style={[styles.footer, { maxHeight: height / 3 }]}
+                      contentContainerStyle={styles.action}
+                    >
+                      <AnnouncementAction
+                        message={message}
+                        reader={reader}
+                        onClose={onClose}
+                      />
                     </ScrollView>
                   </Surface>
                 </Animated.View>
@@ -347,14 +326,14 @@ function AnnouncementAction({
       fullWidth
       label={message.actionLabel?.trim() || defaultActionLabel(!!url)}
       trailingIcon={url ? ArrowUpRight : undefined}
-      disabled={!reader}
+      preview={!reader}
       loading={pending}
       onPress={reader && (destination ? open : onClose)}
     />
   );
 }
 
-/** All pages occupy the first image's frame, including a failed first image. */
+/** Each page moves its own frame, sized from the first image even if it fails. */
 function Carousel({
   scroll,
   id,
@@ -378,7 +357,7 @@ function Carousel({
   const first = images[0];
   const aspectRatio = first && first.width / first.height;
   const maxHeight = Math.max(172, height - 370);
-  const pageStyle = { width, aspectRatio, borderRadius: 0 };
+  const frame = { aspectRatio, boxShadow: colors.nestedCardShadow };
   const count = images.length;
 
   function goTo(next: number) {
@@ -390,61 +369,53 @@ function Carousel({
   return (
     <>
       {!!first && (
-        <View style={styles.poster}>
-          <ScrollView
-            {...hiddenScrollIndicators}
-            {...scroll}
-            horizontal
-            pagingEnabled
-            directionalLockEnabled
-            bounces={false}
-            scrollEnabled={count > 1}
-            onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-            style={[
-              styles.frame,
-              {
-                aspectRatio,
-                backgroundColor: colors.mediaPlaceholder,
-                boxShadow: colors.nestedCardShadow,
-                maxHeight,
-                maxWidth: maxHeight * aspectRatio,
-              },
-            ]}
-            onContentSizeChange={() =>
-              pager.current?.scrollTo({ x: index * width, animated: false })
+        <ScrollView
+          {...hiddenScrollIndicators}
+          {...scroll}
+          horizontal
+          pagingEnabled
+          directionalLockEnabled
+          bounces={false}
+          scrollEnabled={count > 1}
+          onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+          style={[
+            styles.pager,
+            { maxWidth: maxHeight * aspectRatio + 2 * tokens.spacing.sm },
+          ]}
+          onContentSizeChange={() =>
+            pager.current?.scrollTo({ x: index * width, animated: false })
+          }
+          onScrollBeginDrag={() => {
+            movingByArrow.current = false;
+          }}
+          onMomentumScrollEnd={({ nativeEvent }) => {
+            // Interrupted arrow animations can still report an earlier page.
+            if (movingByArrow.current) {
+              return;
             }
-            onScrollBeginDrag={() => {
-              movingByArrow.current = false;
-            }}
-            onMomentumScrollEnd={({ nativeEvent }) => {
-              // Interrupted arrow animations can still report an earlier page.
-              if (movingByArrow.current) {
-                return;
+            const next = Math.round(
+              nativeEvent.contentOffset.x / nativeEvent.layoutMeasurement.width,
+            );
+            onSelect(next);
+          }}
+        >
+          {images.map((image, i) => (
+            <View
+              key={image.id}
+              style={[styles.page, { width }]}
+              accessibilityElementsHidden={i !== index}
+              importantForAccessibility={
+                i === index ? "auto" : "no-hide-descendants"
               }
-              const next = Math.round(
-                nativeEvent.contentOffset.x /
-                  nativeEvent.layoutMeasurement.width,
-              );
-              onSelect(next);
-            }}
-          >
-            {images.map((image, i) => (
-              <View
-                key={image.id}
-                accessibilityElementsHidden={i !== index}
-                importantForAccessibility={
-                  i === index ? "auto" : "no-hide-descendants"
-                }
-              >
-                {id ? (
-                  <ReaderMedia id={id} image={image} style={pageStyle} />
-                ) : (
-                  <AnnouncementMedia image={image} style={pageStyle} />
-                )}
-              </View>
-            ))}
-          </ScrollView>
-        </View>
+            >
+              {id ? (
+                <ReaderMedia id={id} image={image} style={frame} />
+              ) : (
+                <AnnouncementMedia image={image} style={frame} />
+              )}
+            </View>
+          ))}
+        </ScrollView>
       )}
       {(!!title || count > 1) && (
         <View style={[styles.headingRow, count === 1 && styles.blockGap]}>
@@ -547,10 +518,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   story: { flexGrow: 0, flexShrink: 1 },
-  inset: {
+  copy: { paddingHorizontal: inset },
+  footer: { flexGrow: 0, flexShrink: 0 },
+  action: {
     paddingHorizontal: inset,
     paddingBottom: inset,
-    gap: tokens.spacing.md,
+    paddingTop: tokens.spacing.md,
   },
   afterTitle: { marginTop: tokens.spacing.xs },
   blockGap: { paddingTop: tokens.spacing.md },
@@ -564,27 +537,16 @@ const styles = StyleSheet.create({
     columnGap: inset,
   },
   title: { flexGrow: 1, maxWidth: "100%" },
-  details: {
-    padding: tokens.spacing.md,
-    borderRadius: tokens.radius.control,
-    gap: tokens.spacing.xs,
-  },
   media: {
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     borderRadius: tokens.media.radius.profile,
   },
-  poster: {
-    marginHorizontal: tokens.spacing.sm,
-    marginVertical: tokens.spacing.optical,
-  },
-  frame: {
-    width: "100%",
-    alignSelf: "center",
-    flexGrow: 0,
-    borderRadius: tokens.media.radius.profile,
-    overflow: "hidden",
+  pager: { width: "100%", alignSelf: "center", flexGrow: 0 },
+  page: {
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
   },
   controls: {
     marginHorizontal: -tokens.spacing.sm,

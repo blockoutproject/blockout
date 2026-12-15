@@ -73,7 +73,7 @@ it("reserves horizontal drags only on a multi-image photo and keeps the initial 
   expect(activate).toHaveBeenCalledTimes(2);
 });
 
-it.each(["story", "byline"] as const)(
+it.each(["story", "byline", "footer"] as const)(
   "gives a vertical drag to the %s only while its content overflows",
   async (region) => {
     const { activate, fail } = observeDecision();

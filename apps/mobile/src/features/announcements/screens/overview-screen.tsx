@@ -3,10 +3,7 @@ import { History, Plus, SquarePen } from "lucide-react-native";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import type {
-  AnnouncementImageResponse,
-  EditableAnnouncementResponse,
-} from "../../../../.generated/schemas/index.zod";
+import type { AnnouncementImageResponse } from "../../../../.generated/schemas/index.zod";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
@@ -50,6 +47,7 @@ export function AnnouncementOverviewScreen() {
       : undefined;
   const upcoming = useEditableAnnouncement(scheduledId);
   const remove = useRemoveAnnouncement();
+  const confirm = useActionConfirmation();
   const feedback = useActionFeedback();
   const header = (
     <PageHeader
@@ -92,38 +90,10 @@ export function AnnouncementOverviewScreen() {
   const { active, hasDraft, scheduled } = query.data;
   const preview =
     active && active.id === previewId
-      ? { ...active, stage: "active" as const }
+      ? active
       : scheduledId && !hasReadError(upcoming)
         ? upcoming.data
         : undefined;
-
-  function removePublication({ id, stage }: EditableAnnouncementResponse) {
-    feedback.clear();
-    remove.mutate(
-      { id, stage },
-      {
-        onSettled: (_, error) => {
-          setPreviewId(undefined);
-          if (!navigation.isFocused()) {
-            return;
-          }
-          if (error) {
-            feedback.error(announcementFailure(error));
-          } else {
-            feedback.success(
-              stage === "active"
-                ? "Annonce retirée."
-                : "Programmation annulée.",
-            );
-          }
-        },
-      },
-    );
-  }
-
-  const title = [tokens.typography.headingSm, { color: colors.text }];
-  const label = active && announcementLabel(active.message);
-  const sponsor = active?.message.sponsorName?.trim();
 
   function row(
     id: string,
@@ -131,26 +101,89 @@ export function AnnouncementOverviewScreen() {
     details: string[],
     cover?: AnnouncementImageResponse,
   ) {
-    if (scheduledId === id && hasReadError(upcoming)) {
-      return (
-        <ReadFeedback
-          query={upcoming}
-          onRetry={upcoming.refetch}
-          loadingContent={null}
-        />
+    const failed = scheduledId === id && hasReadError(upcoming);
+    const live = active?.id === id;
+    const removeLabel = live
+      ? "Retirer maintenant"
+      : "Annuler la programmation";
+    const pending = remove.isPending && remove.variables.id === id;
+
+    async function removePublication() {
+      setPreviewId(undefined);
+      const confirmed = await confirm({
+        title: live ? "Retirer l’annonce ?" : "Annuler la programmation ?",
+        message: `« ${label} » ${
+          live
+            ? "ne sera plus proposée. Ses résultats resteront dans l’historique."
+            : "ne sera pas publiée. Ses dates seront libérées."
+        }`,
+        confirmLabel: removeLabel,
+        cancelLabel: live ? "Annuler" : "Conserver",
+        destructive: true,
+      });
+      if (!confirmed) {
+        return;
+      }
+      feedback.clear();
+      remove.mutate(
+        { id, stage: live ? "active" : "scheduled" },
+        {
+          onSettled: (_, error) => {
+            if (!navigation.isFocused()) {
+              return;
+            }
+            if (error) {
+              feedback.error(announcementFailure(error));
+            } else {
+              feedback.success(
+                live ? "Annonce retirée." : "Programmation annulée.",
+              );
+            }
+          },
+        },
       );
     }
+
     return (
-      <AnnouncementSummary
-        label={label}
-        details={details}
-        cover={cover}
-        disabled={remove.isPending}
-        loading={scheduledId === id && upcoming.isLoading}
-        onPress={() => setPreviewId(id)}
-      />
+      <EntryGroup>
+        <AnnouncementSummary
+          label={label}
+          details={details}
+          cover={cover}
+          disabled={remove.isPending || failed}
+          loading={scheduledId === id && upcoming.isLoading}
+          onPress={() => setPreviewId(id)}
+        />
+        {failed && <ReadFeedback query={upcoming} loadingContent={null} />}
+        {live && <AnnouncementResults totals={active.totals} />}
+        <ActionGroup adaptive>
+          <TextAction
+            label="Modifier"
+            accessibilityLabel={`Modifier - ${label}`}
+            disabled={remove.isPending}
+            onPress={() =>
+              router.push({
+                pathname: "/administration/announcements/editor",
+                params: { id },
+              })
+            }
+          />
+          <TextAction
+            tone="destructive"
+            label={removeLabel}
+            accessibilityLabel={`${removeLabel} - ${label}`}
+            disabled={remove.isPending}
+            loading={pending}
+            onPress={() => void removePublication()}
+          />
+        </ActionGroup>
+      </EntryGroup>
     );
   }
+
+  const title = [tokens.typography.headingSm, { color: colors.text }];
+  const label = active && announcementLabel(active.message);
+  const sponsor = active?.message.sponsorName?.trim();
 
   return (
     <Page header={header} edges={["top", "right", "left"]}>
@@ -173,19 +206,16 @@ export function AnnouncementOverviewScreen() {
                 <Text accessibilityRole="header" style={title}>
                   En ligne
                 </Text>
-                <EntryGroup>
-                  {row(
-                    active.id,
-                    label,
-                    [
-                      ...(sponsor ? [`Sponsorisé par ${sponsor}`] : []),
-                      "Tout le monde, invités compris",
-                      publicationPeriod(active),
-                    ],
-                    active.message.images[0],
-                  )}
-                  <AnnouncementResults totals={active.totals} />
-                </EntryGroup>
+                {row(
+                  active.id,
+                  label,
+                  [
+                    ...(sponsor ? [`Sponsorisé par ${sponsor}`] : []),
+                    "Tout le monde, invités compris",
+                    publicationPeriod(active),
+                  ],
+                  active.message.images[0],
+                )}
               </View>
             ) : (
               <EmptyState
@@ -209,11 +239,9 @@ export function AnnouncementOverviewScreen() {
           </View>
         }
         ItemSeparatorComponent={ListSeparator}
-        renderItem={({ item }) => (
-          <EntryGroup>
-            {row(item.id, item.label, [publicationPeriod(item)], item.cover)}
-          </EntryGroup>
-        )}
+        renderItem={({ item }) =>
+          row(item.id, item.label, [publicationPeriod(item)], item.cover)
+        }
       />
       <SafeAreaView edges={["bottom"]}>
         <PageContent>
@@ -226,80 +254,13 @@ export function AnnouncementOverviewScreen() {
         </PageContent>
       </SafeAreaView>
       {preview && (
-        <AnnouncementPreview
+        <AnnouncementCard
           key={preview.id}
-          publication={preview}
+          message={preview.message}
           onClose={() => setPreviewId(undefined)}
-          onRemove={removePublication}
-          removing={remove.isPending}
         />
       )}
     </Page>
-  );
-}
-
-function AnnouncementPreview({
-  publication,
-  onClose,
-  onRemove,
-  removing,
-}: Readonly<{
-  removing: boolean;
-  publication: EditableAnnouncementResponse;
-  onClose(): void;
-  onRemove(publication: EditableAnnouncementResponse): void;
-}>) {
-  const confirm = useActionConfirmation();
-  const router = useRouter();
-  const { id, stage, message } = publication;
-  const live = stage === "active";
-  const removeLabel = live ? "Retirer maintenant" : "Annuler la programmation";
-
-  async function remove() {
-    const confirmed = await confirm({
-      title: live ? "Retirer l’annonce ?" : "Annuler la programmation ?",
-      message: `« ${announcementLabel(message)} » ${
-        live
-          ? "ne sera plus proposée. Ses résultats resteront dans l’historique."
-          : "ne sera pas publiée. Ses dates seront libérées."
-      }`,
-      confirmLabel: removeLabel,
-      cancelLabel: live ? "Annuler" : "Conserver",
-      destructive: true,
-    });
-    if (confirmed) {
-      onRemove(publication);
-    }
-  }
-
-  return (
-    <AnnouncementCard
-      message={message}
-      period={publicationPeriod(publication)}
-      onClose={onClose}
-      actions={
-        <ActionGroup>
-          <Button
-            fullWidth
-            label="Modifier"
-            disabled={removing}
-            onPress={() => {
-              onClose();
-              router.push({
-                pathname: "/administration/announcements/editor",
-                params: { id },
-              });
-            }}
-          />
-          <TextAction
-            tone="destructive"
-            loading={removing}
-            label={removeLabel}
-            onPress={() => void remove()}
-          />
-        </ActionGroup>
-      }
-    />
   );
 }
 

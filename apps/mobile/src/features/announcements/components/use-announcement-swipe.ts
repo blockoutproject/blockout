@@ -27,17 +27,35 @@ function contains(frame: ReturnType<typeof measure>, point: TouchData) {
   );
 }
 
+function useScrollRegion() {
+  const ref = useAnimatedRef<ScrollViewInstance>();
+  const contentHeight = useSharedValue(0);
+  return {
+    ref,
+    onContentSizeChange: (_: number, height: number) =>
+      contentHeight.set(height),
+    canScroll(point: TouchData) {
+      "worklet";
+      const frame = measure(ref);
+      return (
+        frame &&
+        contains(frame, point) &&
+        contentHeight.get() > frame.height + 1
+      );
+    },
+  };
+}
+
 /** Give each drag to exactly one owner before the nested native scroll views start. */
 export function useAnnouncementSwipe(
   gallery: boolean,
   reducedMotion: boolean,
   onClose: () => void,
 ) {
-  const story = useAnimatedRef<ScrollViewInstance>();
-  const byline = useAnimatedRef<ScrollViewInstance>();
+  const { canScroll: scrollStory, ...story } = useScrollRegion();
+  const { canScroll: scrollByline, ...byline } = useScrollRegion();
+  const { canScroll: scrollFooter, ...footer } = useScrollRegion();
   const pager = useAnimatedRef<ScrollViewInstance>();
-  const storyHeight = useSharedValue(0);
-  const bylineHeight = useSharedValue(0);
   const size = useSharedValue({ width: 0, height: 0 });
   const pivot = useSharedValue(0);
   const start = useSharedValue<TouchData | null>(null);
@@ -69,20 +87,13 @@ export function useAnnouncementSwipe(
           GestureStateManager.fail(handlerTag);
           return;
         }
-      } else {
-        const body = measure(story);
-        const credit = measure(byline);
-        if (
-          (body &&
-            contains(body, from) &&
-            storyHeight.get() > body.height + 1) ||
-          (credit &&
-            contains(credit, from) &&
-            bylineHeight.get() > credit.height + 1)
-        ) {
-          GestureStateManager.fail(handlerTag);
-          return;
-        }
+      } else if (
+        scrollStory(from) ||
+        scrollByline(from) ||
+        scrollFooter(from)
+      ) {
+        GestureStateManager.fail(handlerTag);
+        return;
       }
       pivot.set(0.5 - from.y / Math.max(1, size.get().height));
       GestureStateManager.activate(handlerTag);
@@ -163,18 +174,9 @@ export function useAnnouncementSwipe(
     scrim,
     onLayout: ({ nativeEvent }: LayoutChangeEvent) =>
       size.set(nativeEvent.layout),
-    story: {
-      ref: story,
-      requireToFail: gesture,
-      onContentSizeChange: (_: number, height: number) =>
-        storyHeight.set(height),
-    },
-    byline: {
-      ref: byline,
-      requireToFail: gesture,
-      onContentSizeChange: (_: number, height: number) =>
-        bylineHeight.set(height),
-    },
+    story: { ...story, requireToFail: gesture },
+    byline: { ...byline, requireToFail: gesture },
+    footer: { ...footer, requireToFail: gesture },
     pager: { ref: pager, requireToFail: gesture },
   };
 }

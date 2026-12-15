@@ -160,7 +160,8 @@ it("returns from the preview to the same unsaved correction", async () => {
   await user.press(screen.getByLabelText("Aperçu"));
   expect(screen.getByText("Modifié")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Compris" })).toBeDisabled();
-  await user.press(screen.getByRole("button", { name: "Retour à l’éditeur" }));
+  expect(screen.queryByText("Retour à l’éditeur")).toBeNull();
+  await user.press(screen.getByLabelText("Fermer l’annonce"));
   expect(screen.queryByTestId("announcement-modal")).toBeNull();
   expect(screen.getByDisplayValue("Modifié")).toBeOnTheScreen();
   await fireEvent.changeText(
@@ -169,6 +170,7 @@ it("returns from the preview to the same unsaved correction", async () => {
   );
   await user.press(screen.getByLabelText("Aperçu"));
   expect(screen.getByRole("button", { name: "En savoir plus" })).toBeDisabled();
+  expect(screen.queryByText("https://club.example/actualites")).toBeNull();
   expect(mockChange).not.toHaveBeenCalled();
 });
 
@@ -402,31 +404,33 @@ it.each([
   ["En cours", "current", "active", "Retirer maintenant"],
   ["Stage", "next", "scheduled", "Annuler la programmation"],
 ])(
-  "confirms removal of %s from its private preview",
+  "confirms removal of %s from the overview",
   async (label, id, stage, action) => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const user = userEvent.setup();
     await render(<Editor overview />);
     const removal = Promise.withResolvers<void>();
     mockRemove.mockReturnValueOnce(removal.promise);
-    const row = screen.getByRole("button", { name: new RegExp(label) });
-    await user.press(row);
-    await user.press(screen.getByLabelText("Modifier"));
+    const edit = screen.getByLabelText(`Modifier - ${label}`);
+    const cancel = screen.getByLabelText(`${action} - ${label}`);
+    await user.press(edit);
     expect(mockPush).toHaveBeenCalledWith({
       pathname: "/administration/announcements/editor",
       params: { id },
     });
-    await user.press(row);
-    await user.press(screen.getByLabelText(action));
+    await user.press(cancel);
     expect(alert.mock.calls[0][1]).toContain(label);
     alert.mock.calls[0][2]?.[0].onPress?.();
     expect(mockRemove).not.toHaveBeenCalled();
-    await user.press(screen.getByLabelText(action));
+    await user.press(cancel);
     alert.mock.calls[1][2]?.[1].onPress?.();
     await waitFor(() => expect(mockRemove).toHaveBeenCalledTimes(1));
     expect(mockRemove.mock.calls[0][0]).toEqual({ id, stage });
-    await screen.findByRole("button", { name: action, busy: true });
-    expect(screen.getByLabelText("Modifier")).toBeDisabled();
+    await screen.findByRole("button", {
+      name: `${action} - ${label}`,
+      busy: true,
+    });
+    expect(edit).toBeDisabled();
     await act(async () => removal.resolve());
     expect(
       await screen.findByLabelText("Reprendre le brouillon"),
@@ -442,9 +446,8 @@ it.each([true, false])(
     mockRemove.mockReturnValueOnce(removal.promise);
     const user = userEvent.setup();
     await render(<Editor overview />);
-    const row = screen.getByRole("button", { name: /Stage/ });
-    await user.press(row);
-    await user.press(screen.getByLabelText("Annuler la programmation"));
+    const row = screen.getByRole("button", { name: /^Stage,/ });
+    await user.press(screen.getByLabelText("Annuler la programmation - Stage"));
     alert.mock.calls[0][2]?.[1].onPress?.();
     await waitFor(() => expect(row).toBeDisabled());
     mockFocused = focused;
@@ -452,6 +455,6 @@ it.each([true, false])(
     await waitFor(() => expect(row).toBeEnabled());
     expect(!!screen.queryByText(/La diffusion a changé/)).toBe(focused);
     expect(mockRemove).toHaveBeenCalledTimes(1);
-    expect(screen.queryByLabelText("Modifier")).toBeNull();
+    expect(screen.getByLabelText("Modifier - Stage")).toBeEnabled();
   },
 );

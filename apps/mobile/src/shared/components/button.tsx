@@ -13,6 +13,8 @@ import { LoadingIndicator } from "./loading-indicator";
 
 export interface ButtonProps extends LabeledActionProps {
   fullWidth?: boolean;
+  /** Render the public appearance in a preview without allowing activation. */
+  preview?: boolean;
   /** A full-width action may place its glyph opposite its leading label. */
   contentAlignment?: "center" | "space-between";
   /** Selected state is announced independently of the label, colour and busy state. */
@@ -33,6 +35,7 @@ export function Button({
   disabled = false,
   loading = false,
   fullWidth = false,
+  preview = false,
   contentAlignment = "center",
   size = "regular",
   selected,
@@ -65,7 +68,7 @@ export function Button({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      {...actionState(disabled, loading, { selected })}
+      {...actionState(disabled || preview, loading, { selected })}
       onPress={onPress}
       style={[
         fullWidth ? styles.container : styles.content,
