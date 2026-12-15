@@ -91,4 +91,24 @@ public final class PostgresTestDatabase {
                     sql.queryForObject(
                         "SELECT cardinality(pg_blocking_pids(?)) > 0", Boolean.class, pid)));
   }
+
+  /**
+   * Finds the connection waiting on a known blocker when the command owns its transaction and
+   * cannot expose its own PID to the test.
+   */
+  public static int awaitContender(JdbcTemplate sql, int blocker) {
+    return await()
+        .atMost(Duration.ofSeconds(10))
+        .until(
+            () ->
+                sql.queryForList(
+                    """
+                    SELECT pid FROM pg_locks
+                    WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid))
+                    """,
+                    Integer.class,
+                    blocker),
+            waiting -> !waiting.isEmpty())
+        .getFirst();
+  }
 }

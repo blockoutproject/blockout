@@ -1,6 +1,10 @@
 package com.blockout.backend.shared.image;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -13,6 +17,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronizationUtils;
+import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 @DisplayName("Application image replacement completion")
 class ImageObjectsTest {
@@ -30,16 +37,21 @@ class ImageObjectsTest {
     ListAppender<ILoggingEvent> events = new ListAppender<>();
     events.start();
     logger.addAppender(events);
-    TransactionSynchronizationManager.initSynchronization();
 
     String replacementKey;
-    try {
+    try (ImageObjects.Change change = images.change()) {
       // When
-      replacementKey = images.replace(Category.PROFILES, previousKey, replacement, "image/png");
-      TransactionSynchronizationUtils.triggerAfterCompletion(
-          TransactionSynchronization.STATUS_UNKNOWN);
+      replacementKey = change.upload(Category.PROFILES, replacement, "image/png");
+      TransactionSynchronizationManager.initSynchronization();
+      TransactionSynchronizationManager.setActualTransactionActive(true);
+      try {
+        change.replace(previousKey, replacementKey);
+        TransactionSynchronizationUtils.triggerAfterCompletion(
+            TransactionSynchronization.STATUS_UNKNOWN);
+      } finally {
+        TransactionSynchronizationManager.clear();
+      }
     } finally {
-      TransactionSynchronizationManager.clearSynchronization();
       logger.detachAppender(events);
       events.stop();
     }
@@ -57,5 +69,30 @@ class ImageObjectsTest {
                           assertThat(pair.key).isEqualTo("reason");
                           assertThat(pair.value).isEqualTo("transaction_outcome_unknown");
                         }));
+  }
+
+  @Test
+  @DisplayName("Continues batch cleanup after one unconfirmed deletion")
+  void continuesCleanupAfterDeletionFailure() {
+    // Given
+    InMemoryS3 s3 = spy(new InMemoryS3());
+    ImageObjects images =
+        new ImageObjects(s3, new ImageStorageProperties("blockout-test-images", "eu-west-3"));
+    doThrow(SdkClientException.create("Synthetic deletion failure"))
+        .doCallRealMethod()
+        .when(s3)
+        .deleteObject(any(DeleteObjectRequest.class));
+
+    // When
+    String first;
+    String second;
+    try (ImageObjects.Change change = images.change()) {
+      first = change.upload(Category.ANNOUNCEMENTS, new byte[] {1}, "image/png");
+      second = change.upload(Category.ANNOUNCEMENTS, new byte[] {2}, "image/png");
+    }
+
+    // Then
+    assertThat(images.read(first)).containsExactly(1);
+    assertThatThrownBy(() -> images.read(second)).hasRootCauseInstanceOf(NoSuchKeyException.class);
   }
 }

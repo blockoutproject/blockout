@@ -56,7 +56,9 @@ The simpler alternative of one surrounding transaction is rejected for calendar 
 
 ## Authoritative images
 
-Use the [AWS SDK](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/examples-s3.html) for private object storage. PostgreSQL determines the current association. [Spring transaction completion](https://docs.spring.io/spring-framework/docs/7.0.9/javadoc-api/org/springframework/transaction/support/TransactionSynchronization.html) determines when the owning flow can retire an object. Preserve both candidates when commit confirmation is lost and check the current association before cleanup. F05 owns original photo erasure.
+Use the [AWS SDK](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/examples-s3.html) for private object storage. PostgreSQL determines the current association. Holding a row lock during PUT blocks a second save for the duration of the transfer. Finish uploads before the accepting transaction and recheck the original target under the owner's locks.
+
+Use [Spring transaction synchronization](https://docs.spring.io/spring-framework/docs/7.0.9/javadoc-api/org/springframework/transaction/support/TransactionSynchronization.html) to record the decision. Run deletions after the transaction returns or throws because resources may still be bound during completion callbacks. [The JDBC acknowledgement test](../../apps/backend/src/test/java/com/blockout/backend/shared/image/ImageObjectsIntegrationTest.java) commits in PostgreSQL before raising a connection error. JPA can report a local rollback in that case. Once `beforeCommit` runs, preserve both candidates unless commit is confirmed. An earlier confirmed rollback releases new objects. An exception after a confirmed commit leaves the new reference intact. Check the current association before manual cleanup. F05 owns original photo erasure.
 
 ## Schema lifecycle
 
