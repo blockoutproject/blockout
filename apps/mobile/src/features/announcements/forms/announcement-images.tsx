@@ -180,7 +180,6 @@ export function AnnouncementImages({
   const individual = useWatch({ control, name: "wordingMode" }) === "per-image";
   const { fields } = images;
   const multiple = fields.length > 1;
-  const busy = disabled || images.pending;
   const Checkbox = individual ? SquareCheck : Square;
 
   function share({ title, text }: AnnouncementImage) {
@@ -237,12 +236,12 @@ export function AnnouncementImages({
               size={tokens.size.icon.md}
             />
           }
-          disabled={busy}
+          disabled={disabled}
           onPress={toggle}
           style={styles.mode}
         />
       )}
-      {!individual && <CopyFields form={form} disabled={busy} />}
+      {!individual && <CopyFields form={form} disabled={disabled} />}
       {multiple && (
         <Text
           accessibilityLiveRegion="polite"
@@ -270,14 +269,14 @@ export function AnnouncementImages({
                 <IconButton
                   label={`Monter l’image ${index + 1}`}
                   onPress={() => move(index, index - 1)}
-                  disabled={busy || index === 0}
+                  disabled={disabled || index === 0}
                 >
                   <ArrowUp size={tokens.size.icon.md} color={colors.icon} />
                 </IconButton>
                 <IconButton
                   label={`Descendre l’image ${index + 1}`}
                   onPress={() => move(index, index + 1)}
-                  disabled={busy || index === fields.length - 1}
+                  disabled={disabled || index === fields.length - 1}
                 >
                   <ArrowDown size={tokens.size.icon.md} color={colors.icon} />
                 </IconButton>
@@ -286,13 +285,13 @@ export function AnnouncementImages({
             <IconButton
               label={`Retirer l’image ${index + 1}`}
               onPress={() => remove(index)}
-              disabled={busy}
+              disabled={disabled}
             >
               <Trash2 size={tokens.size.icon.md} color={colors.error} />
             </IconButton>
           </View>
           {individual && (
-            <CopyFields form={form} index={index} disabled={busy} />
+            <CopyFields form={form} index={index} disabled={disabled} />
           )}
         </View>
       ))}

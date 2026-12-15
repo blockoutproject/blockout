@@ -661,6 +661,15 @@ public class JpaSportingStore implements SportingStore {
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
+  public MatchView reverseMatchSides(UUID matchId) {
+    MatchEntity match = matches.findById(matchId).orElseThrow();
+    match.reverseSides();
+    return mapper.toView(match);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
   public void lockPackSeason(UUID packId) {
     lockSeason(packs.findSeasonId(packId).orElseThrow(SportingResourceNotFoundException::new));
   }

@@ -64,7 +64,13 @@ async function edit() {
     const images = useAnnouncementImages(form, () => true);
     values = form.getValues;
     retainUntil = images.retainUntil;
-    return <AnnouncementImages form={form} images={images} disabled={false} />;
+    return (
+      <AnnouncementImages
+        form={form}
+        images={images}
+        disabled={images.pending}
+      />
+    );
   }
 
   await render(

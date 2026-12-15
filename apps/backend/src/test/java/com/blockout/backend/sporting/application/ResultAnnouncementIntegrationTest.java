@@ -1,6 +1,7 @@
 package com.blockout.backend.sporting.application;
 
 import static com.blockout.backend.sporting.support.SportingIngestionFixture.candidate;
+import static com.blockout.backend.sporting.support.SportingIngestionFixture.reversed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
@@ -142,6 +143,31 @@ class ResultAnnouncementIntegrationTest {
   }
 
   @Test
+  @DisplayName("Announces the first FFVB final once when the teams exchange sides twice")
+  void announcesFirstFinalOnReversal() {
+    scope = SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes);
+    CalendarObservation.Match scheduled =
+        scheduledMatch(CollectionProviderEnum.FFVB, "M1", LocalDate.of(2026, 10, 24));
+    UUID matchId =
+        calendars.accept(scope.pool(), calendar(1, scheduled)).outcomes().getFirst().resourceId();
+    followPool();
+
+    CalendarObservation.Match reversed = reversedWithFinal(scheduled, 3, 1);
+    var first = calendars.accept(scope.pool(), calendar(2, reversed)).outcomes().getFirst();
+    assertThat(first.outcome()).isEqualTo(ObservationOutcomeEnum.ACCEPTED);
+    assertThat(first.finalResultChanged()).isTrue();
+    assertThat(homeSets(matchId)).isEqualTo(3);
+    UUID announcement = singleNotificationId(matchId);
+
+    CalendarObservation.Match restored = reversedWithFinal(reversed, 1, 3);
+    var second = calendars.accept(scope.pool(), calendar(3, restored)).outcomes().getFirst();
+    assertThat(second.outcome()).isEqualTo(ObservationOutcomeEnum.ACCEPTED);
+    assertThat(second.finalResultChanged()).isFalse();
+    assertThat(homeSets(matchId)).isEqualTo(1);
+    assertThat(singleNotificationId(matchId)).isEqualTo(announcement);
+  }
+
+  @Test
   @DisplayName("Calendar points enrich the accepted FFVB result without a second announcement")
   void enrichesCalendarResultWithLatePoints(CapturedOutput output) {
     scope = SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes);
@@ -149,15 +175,7 @@ class ResultAnnouncementIntegrationTest {
         scheduledMatch(CollectionProviderEnum.FFVB, "M1", LocalDate.of(2026, 10, 24));
     UUID matchId =
         calendars.accept(scope.pool(), calendar(1, scheduled)).outcomes().getFirst().resourceId();
-    UUID follower = UUID.fromString("00000000-0000-4000-8000-000000000027");
-    sql.update(
-        "INSERT INTO account(id,issuer,subject,username,email) VALUES (?, 'https://identity.example.invalid/', 'calendar-points', 'CalendarPointsFollower', 'follower@example.invalid')",
-        follower);
-    sql.update(
-        "INSERT INTO pool_follow(id,account_id,pool_id) VALUES (?,?,?)",
-        UUID.randomUUID(),
-        follower,
-        scope.pool());
+    UUID follower = followPool();
     MatchResultInternalRequest first =
         new MatchResultInternalRequest(ResultStateEnum.FINAL).homeSets(2).awaySets(0);
     List<MatchSetScoreInternalRequest> points =
@@ -170,8 +188,7 @@ class ResultAnnouncementIntegrationTest {
     assertThat(official.outcomes().getFirst().finalResultChanged()).isTrue();
     assertThat(homeSets(matchId)).isEqualTo(2);
     assertThat(playedSets(matchId)).isZero();
-    UUID announcement =
-        sql.queryForObject("SELECT id FROM notification WHERE match_id=?", UUID.class, matchId);
+    UUID announcement = singleNotificationId(matchId);
 
     ObservationOutcome.Calendar enriched =
         calendars.accept(
@@ -187,9 +204,7 @@ class ResultAnnouncementIntegrationTest {
                 Integer.class,
                 matchId))
         .containsExactly(18, 21);
-    assertThat(
-            sql.queryForList("SELECT id FROM notification WHERE match_id=?", UUID.class, matchId))
-        .containsExactly(announcement);
+    assertThat(singleNotificationId(matchId)).isEqualTo(announcement);
 
     MatchResultInternalRequest correction =
         new MatchResultInternalRequest(ResultStateEnum.FINAL).homeSets(1).awaySets(0);
@@ -230,9 +245,7 @@ class ResultAnnouncementIntegrationTest {
     assertThat(output.getOut())
         .contains("\"official_score\":\"3/F\"")
         .doesNotContain(follower.toString(), "follower@example.invalid");
-    assertThat(
-            sql.queryForList("SELECT id FROM notification WHERE match_id=?", UUID.class, matchId))
-        .containsExactly(announcement);
+    assertThat(singleNotificationId(matchId)).isEqualTo(announcement);
   }
 
   @Test
@@ -385,8 +398,9 @@ class ResultAnnouncementIntegrationTest {
     scope = SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes, provider);
     LocalDate retainedDate = LocalDate.of(2026, 10, 24);
     CalendarObservation.Match existing = scheduledMatch(provider, "M1", retainedDate);
-    UUID matchId =
-        calendars.accept(scope.pool(), calendar(1, existing)).outcomes().getFirst().resourceId();
+    ObservationOutcome retained =
+        calendars.accept(scope.pool(), calendar(1, existing)).outcomes().getFirst();
+    UUID matchId = retained.resourceId();
     CalendarObservation.Match result =
         withFacts(
             existing,
@@ -395,6 +409,9 @@ class ResultAnnouncementIntegrationTest {
                 .result(
                     new MatchResultInternalRequest(ResultStateEnum.FINAL).homeSets(1).awaySets(0))
                 .sets(List.of(new MatchSetScoreInternalRequest(25, 18))));
+    if (provider == CollectionProviderEnum.FFVB) {
+      result = reversed(existing, result.facts());
+    }
     LocalDate siblingDate = LocalDate.of(2026, 10, 27);
     CalendarObservation.Match sibling = scheduledMatch(provider, "M2", siblingDate);
     contributionReadAvailable(false);
@@ -418,6 +435,11 @@ class ResultAnnouncementIntegrationTest {
                 LocalDate.class,
                 scope.pool()))
         .containsExactly(retainedDate, siblingDate);
+    assertThat(
+            sql.queryForMap(
+                "SELECT home_team_id, away_team_id FROM sporting_match WHERE id=?", matchId))
+        .containsEntry("home_team_id", retained.homeTeamId())
+        .containsEntry("away_team_id", retained.awayTeamId());
     assertThat(
             sql.queryForObject(
                 "SELECT COUNT(*) FROM sporting_match WHERE result_state IS NOT NULL", Long.class))
@@ -469,6 +491,23 @@ class ResultAnnouncementIntegrationTest {
     assertThat(sql.queryForObject("SELECT COUNT(*) FROM notification", Long.class)).isZero();
   }
 
+  private UUID followPool() {
+    UUID follower = UUID.fromString("00000000-0000-4000-8000-000000000027");
+    sql.update(
+        "INSERT INTO account(id,issuer,subject,username,email) VALUES (?, 'https://identity.example.invalid/', 'calendar-points', 'CalendarPointsFollower', 'follower@example.invalid') ON CONFLICT (id) DO NOTHING",
+        follower);
+    sql.update(
+        "INSERT INTO pool_follow(id,account_id,pool_id) VALUES (?,?,?)",
+        UUID.randomUUID(),
+        follower,
+        scope.pool());
+    return follower;
+  }
+
+  private UUID singleNotificationId(UUID matchId) {
+    return sql.queryForObject("SELECT id FROM notification WHERE match_id=?", UUID.class, matchId);
+  }
+
   private Integer homeSets(UUID matchId) {
     return sql.queryForObject(
         "SELECT home_sets FROM sporting_match WHERE id=?", Integer.class, matchId);
@@ -505,6 +544,13 @@ class ResultAnnouncementIntegrationTest {
               mapper.toFacts(new MatchFactsInternalRequest()._localDate(date)),
               null);
     };
+  }
+
+  private CalendarObservation.Match reversedWithFinal(
+      CalendarObservation.Match match, int homeSets, int awaySets) {
+    MatchResultInternalRequest score =
+        new MatchResultInternalRequest(ResultStateEnum.FINAL).homeSets(homeSets).awaySets(awaySets);
+    return reversed(match, mapper.toFacts(new MatchFactsInternalRequest().result(score)));
   }
 
   private CalendarObservation.Match withFacts(
