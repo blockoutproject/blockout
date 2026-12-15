@@ -48,12 +48,13 @@ class DatabaseConfigurationIntegrationTest {
   void startsAfterBaselineCreation() throws Exception {
     // Given
     createSchema("migrated");
-    migrateAndCheckAnnouncements("migrated");
+    applyMasterTwice("migrated");
     migrate("migrated", "db/changelog/database-fixture.xml");
 
     // When
     try (ConfigurableApplicationContext context = startApplication("migrated")) {
       // Then
+      assertAnnouncementMigration(context.getBean(JdbcTemplate.class));
       assertThat(((WebServerApplicationContext) context).getWebServer().getPort()).isPositive();
     }
   }
@@ -80,9 +81,10 @@ class DatabaseConfigurationIntegrationTest {
       sql.execute("SELECT nextval('collection_cycle_order')");
 
       // When
-      migrateAndCheckAnnouncements("upgrade", "maintenance.manage");
+      applyMasterTwice("upgrade");
 
       // Then
+      assertAnnouncementMigration(sql, "maintenance.manage");
       assertThat(
               sql.queryForObject(
                   "SELECT message FROM access_settings WHERE id='maintenance'", String.class))
@@ -92,8 +94,7 @@ class DatabaseConfigurationIntegrationTest {
     }
   }
 
-  private void migrateAndCheckAnnouncements(String schema, String... expectedPermissions)
-      throws Exception {
+  private void applyMasterTwice(String schema) throws Exception {
     migrate(schema, MASTER);
     try (Connection connection = migrationConnection(schema);
         Liquibase liquibase = openChangelog(connection, MASTER)) {
@@ -102,24 +103,24 @@ class DatabaseConfigurationIntegrationTest {
       assertThat(liquibase.listUnrunChangeSets(contexts, labels)).isEmpty();
       liquibase.update(contexts, labels);
     }
-    try (Connection connection = applicationConnection(schema)) {
-      JdbcTemplate sql = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
-      assertThat(
-              sql.queryForList(
-                  """
-                  SELECT id FROM announcement_draft
-                  WHERE wording_mode IS NULL AND start_date IS NULL AND end_date IS NULL
-                  """,
-                  Integer.class))
-          .containsExactly(1);
-      assertThat(sql.queryForList("SELECT permission FROM account_permission", String.class))
-          .containsExactly(expectedPermissions);
-      assertThat(
-              sql.queryForObject(
-                  "SELECT count(*) FROM databasechangelog WHERE id='announcements-initial'",
-                  Integer.class))
-          .isOne();
-    }
+  }
+
+  private void assertAnnouncementMigration(JdbcTemplate sql, String... expectedPermissions) {
+    assertThat(
+            sql.queryForList(
+                """
+                SELECT id FROM announcement_draft
+                WHERE wording_mode IS NULL AND start_date IS NULL AND end_date IS NULL
+                """,
+                Integer.class))
+        .containsExactly(1);
+    assertThat(sql.queryForList("SELECT permission FROM account_permission", String.class))
+        .containsExactly(expectedPermissions);
+    assertThat(
+            sql.queryForObject(
+                "SELECT count(*) FROM databasechangelog WHERE id='announcements-initial'",
+                Integer.class))
+        .isOne();
   }
 
   @Test

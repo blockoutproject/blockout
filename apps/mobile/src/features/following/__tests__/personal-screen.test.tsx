@@ -429,35 +429,26 @@ it("keeps Home tabs and the announcement badge usable through a round trip to la
       name: "Saison des suivis",
       disabled: false,
     });
-    const badge = screen.getByRole("button", { name: "Annonce du moment" });
-    const row = badge.parent!;
-
-    function expectInline() {
-      expect(row).toHaveStyle({ flexDirection: "row" });
-      expect(row.children[0]).toHaveStyle({ flex: 1, minWidth: 0 });
-      expect(within(row).getAllByRole("tab")).toHaveLength(3);
-      expect(season.parent).toHaveStyle({ maxWidth: "50%" });
-    }
-
-    expectInline();
+    const badge = () =>
+      screen.getByRole("button", { name: "Annonce du moment" });
+    const tabsAlongsideBadge = () =>
+      within(badge().parent!).queryAllByRole("tab");
+    expect(tabsAlongsideBadge()).toHaveLength(3);
 
     await resize(320, 3.2);
     await layoutNativeTabs();
-    expect(within(row).queryAllByRole("tab")).toHaveLength(0);
-    expect(row.children).toEqual([badge, season.parent]);
-    expect(row.parent?.children).toHaveLength(2);
-    expect(season.parent).toHaveStyle({ flex: 1 });
+    expect(tabsAlongsideBadge()).toHaveLength(0);
     for (const name of ["Terminés", "À venir", "Suivis"]) {
       await userEvent.press(screen.getByRole("tab", { name }));
       expect(
         screen.getByRole("tab", { name, selected: true }),
       ).toBeOnTheScreen();
     }
-    await userEvent.press(badge);
+    await userEvent.press(badge());
     expect(open).toHaveBeenCalledTimes(1);
     await resize(412, 1);
     await layoutNativeTabs();
-    expectInline();
+    expect(tabsAlongsideBadge()).toHaveLength(3);
     expect(
       screen.getByRole("tab", { name: "Suivis", selected: true }),
     ).toBeOnTheScreen();

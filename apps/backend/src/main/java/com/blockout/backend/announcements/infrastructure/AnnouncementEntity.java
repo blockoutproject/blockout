@@ -51,10 +51,6 @@ public class AnnouncementEntity implements PublicationPeriod.Overlap {
     endsAt = period.endsAt();
   }
 
-  public boolean isScheduledAt(Instant now) {
-    return startsAt.isAfter(now);
-  }
-
   public void endAt(Instant instant) {
     endsAt = instant;
   }

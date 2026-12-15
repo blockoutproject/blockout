@@ -93,6 +93,13 @@ function Providers({ children }: PropsWithChildren) {
   );
 }
 
+function requests() {
+  return mockFetch.mock.calls.map(([url, init]) => {
+    const { pathname, search } = new URL(url);
+    return [init.method, pathname + search];
+  });
+}
+
 function useEditor() {
   return {
     client: useQueryClient(),
@@ -204,17 +211,13 @@ it("permits another explicit save after a lost response and refreshes the schedu
   await act(async () => {
     await result.current.actions.save.mutateAsync(body);
   });
-  await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3));
-  expect(
-    mockFetch.mock.calls.map(([url, init]) => [
-      init.method,
-      new URL(url).pathname,
+  await waitFor(() =>
+    expect(requests()).toEqual([
+      ["PUT", overviewPath + "/draft"],
+      ["PUT", overviewPath + "/draft"],
+      ["GET", overviewPath],
     ]),
-  ).toEqual([
-    ["PUT", overviewPath + "/draft"],
-    ["PUT", overviewPath + "/draft"],
-    ["GET", overviewPath],
-  ]);
+  );
 });
 
 it("retries a correction only on demand and keeps a failed refresh separate from the accepted change", async () => {
@@ -255,12 +258,7 @@ it("retries a correction only on demand and keeps a failed refresh separate from
   await waitFor(() => expect(result.current.overview.isError).toBe(true));
   expect(result.current.actions.change.isSuccess).toBe(true);
   expect(result.current.draft.data?.draft).toEqual(draft);
-  expect(
-    mockFetch.mock.calls.map(([url, init]) => [
-      init.method,
-      new URL(url).pathname,
-    ]),
-  ).toEqual([
+  expect(requests()).toEqual([
     ["PUT", publicationPath],
     ["PUT", publicationPath],
     ["GET", overviewPath],
@@ -284,16 +282,11 @@ it.each(["scheduled", "active"] as const)(
     await act(async () => {
       await result.current.remove.mutateAsync({ id, stage });
     });
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
-    expect(mockFetch).toHaveBeenNthCalledWith(
-      1,
-      expect.stringContaining(`${publicationPath}?stage=${stage}`),
-      expect.objectContaining({ method: "DELETE" }),
-    );
-    expect(mockFetch).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining(overviewPath),
-      expect.objectContaining({ method: "GET" }),
+    await waitFor(() =>
+      expect(requests()).toEqual([
+        ["DELETE", `${publicationPath}?stage=${stage}`],
+        ["GET", overviewPath],
+      ]),
     );
   },
 );

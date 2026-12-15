@@ -296,7 +296,8 @@ class PublishingIntegrationTest extends PublishingScenario {
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:conflict"));
     overview()
         .andExpect(jsonPath("$.hasDraft").value(true))
-        .andExpect(jsonPath("$.active.message.title").value("Live"));
+        .andExpect(jsonPath("$.active.message.title").value("Live"))
+        .andExpect(jsonPath("$.scheduled.length()").value(1));
     mvc.perform(get(draftImage).with(actor(OPERATOR)))
         .andExpect(status().isOk())
         .andExpect(content().bytes(photo));

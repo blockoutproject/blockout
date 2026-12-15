@@ -116,6 +116,8 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     mvc.perform(get(CURRENT))
         .andExpect(jsonPath("$.announcement.id").value(id.toString()))
         .andExpect(jsonPath("$.announcement.message.title").value("Revised"))
+        .andExpect(jsonPath("$.announcement.message.url").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.announcement.message.actionLabel").value("Visit"))
         .andExpect(jsonPath("$.announcement.message.images.length()").value(1))
         .andExpect(
             jsonPath("$.announcement.message.images[0].id")
@@ -140,10 +142,6 @@ class AnnouncementReaderIntegrationTest extends PublishingScenario {
     report(id, "voluntary-opening");
     report(id, "link-click");
     correctWithoutLink(publication);
-    mvc.perform(get(CURRENT))
-        .andExpect(jsonPath("$.announcement.id").value(id.toString()))
-        .andExpect(jsonPath("$.announcement.message.url").doesNotHaveJsonPath())
-        .andExpect(jsonPath("$.announcement.message.actionLabel").value("Visit"));
     when(clock.instant()).thenReturn(next.getStartsAt().toInstant());
     report(id, "link-click");
     assertTotals(id, 1, 1, 2);

@@ -34,7 +34,7 @@ import {
 import type {
   AccountResponse,
   AnnouncementImageResponse,
-  AnnouncementStageEnum,
+  EditableAnnouncementResponse,
   PublishAnnouncementBody,
   SaveAnnouncementDraftBody,
 } from "../../../../.generated/schemas/index.zod";
@@ -236,10 +236,8 @@ export function useRemoveAnnouncement() {
     mutationFn: async ({
       id,
       stage,
-    }: {
-      id: string;
-      stage: AnnouncementStageEnum;
-    }) => removeAnnouncement(id, { stage }, await request()),
+    }: Pick<EditableAnnouncementResponse, "id" | "stage">) =>
+      removeAnnouncement(id, { stage }, await request()),
     gcTime: 0,
     onSuccess: (_, { id }) => refresh(id),
   });

@@ -1,16 +1,11 @@
-/**
- * Supplies Orval's supported FormData hook with a typed JSON part and repeated files.
- * Expo Fetch owns multipart encoding and its boundary; this function performs no I/O or validation.
- */
+import { metadataFormData } from "./image-form-data";
+
+/** Orval hook for zero or more images in request order. */
 export function repeatedImageFormData(body: {
   metadata: object;
   images?: Blob[];
 }): FormData {
-  const form = new FormData();
-  form.append(
-    "metadata",
-    new Blob([JSON.stringify(body.metadata)], { type: "application/json" }),
-  );
+  const form = metadataFormData(body.metadata);
   for (const image of body.images ?? []) {
     form.append("images", image);
   }
