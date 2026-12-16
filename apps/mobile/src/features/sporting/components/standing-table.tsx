@@ -224,7 +224,7 @@ function StandingRow({
     const content = (
       <>
         {podium && <RankTint color={rankFill} />}
-        {!podium && atmosphere}
+        {variant === "cards" && atmosphere}
         {list && highlighted && (
           <View
             pointerEvents="none"
@@ -324,18 +324,17 @@ function StandingRow({
   }
 
   const size = podium ? tokens.size.media.row : tokens.size.media.match;
+  // Keep the same versioned source in both layouts. Only renderRow decides whether to show the halo.
   return row.team ? (
     <SportingLogo
       identity={row.team}
       kind="team"
       size={size}
       nativeSize={nativeLogoSize}
-      atmosphere={
-        !list && {
-          treatment: podium ? "identity" : "standingsRow",
-          withdrawLogoOnError: true,
-        }
-      }
+      atmosphere={{
+        treatment: podium ? "identity" : "standingsRow",
+        withdrawLogoOnError: true,
+      }}
       renderWithAtmosphere={renderRow}
     />
   ) : (

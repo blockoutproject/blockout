@@ -12,6 +12,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { useSingleContentReveal } from "@/shared/components/content-reveal";
 import { ReloadButton } from "@/shared/components/reload-button";
@@ -76,15 +77,20 @@ export function PoolStandings({
   const listInk = useAnimatedStyle(() => ({ opacity: layoutProgress.get() }));
 
   function selectLayout(next: StandingLayout) {
-    if (next === layout) {
+    const target = next === "list" ? 1 : 0;
+    if (reducedMotion) {
+      layoutProgress.set(target);
+      setLayout(next);
       return;
     }
-    // Start the indicator on the UI thread before rendering the new table.
-    const target = next === "list" ? 1 : 0;
+    // Mounting the rows mid-slide stalls the indicator. Only commit the completed selection.
     layoutProgress.set(
-      reducedMotion ? target : withTiming(target, layoutTransition),
+      withTiming(target, layoutTransition, (finished) => {
+        if (finished) {
+          scheduleOnRN(setLayout, next);
+        }
+      }),
     );
-    setLayout(next);
   }
 
   /** Joins or starts this table's safe read; Query owns retries, suspension and its result. */
