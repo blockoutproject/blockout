@@ -109,6 +109,7 @@ function StandingCardSkeleton({
   return (
     <View
       style={[
+        onPodium && standingsLayout.podiumColumn,
         standingsLayout.card,
         onPodium ? standingsLayout.podiumCard : standingsLayout.rowCard,
         colors.card.raised,

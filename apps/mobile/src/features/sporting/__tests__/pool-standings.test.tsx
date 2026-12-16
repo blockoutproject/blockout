@@ -15,6 +15,7 @@ import {
 import { Dimensions } from "react-native";
 import type { PoolStandingsResponse } from "../../../../.generated/schemas/index.zod";
 import { getGetPoolStandingsQueryKey } from "../../../../.generated/mobile";
+import * as nativePreview from "@/shared/api/binary-image-preview";
 import {
   ConsultationProviders,
   consultationPublicClient,
@@ -113,6 +114,13 @@ beforeEach(() => {
     const parsed = new URL(url);
     if (parsed.pathname === "/application-access") {
       return Promise.resolve(Response.json(applicationAccessResponse()));
+    }
+    if (parsed.pathname === `/teams/${sportingId}/logo`) {
+      return Promise.resolve(
+        new Response("synthetic image", {
+          headers: { "Content-Type": "image/png" },
+        }),
+      );
     }
     if (parsed.pathname.endsWith("/standings")) {
       return failed
@@ -466,15 +474,18 @@ it("numbers Team cards without printed ranks, a standings refetch or team emphas
   expect(requestedPaths).not.toContain(`/pools/${pool.pool.id}/standings`);
 });
 
-it("keeps the displayed podium logo through cards and back to the list", async () => {
+it("keeps the displayed versioned podium logo through cards and back to the list", async () => {
   // Given
   const user = userEvent.setup();
+  jest
+    .spyOn(nativePreview, "binaryImagePreview")
+    .mockResolvedValue("data:image/png;base64,Zmlyc3Q=");
   table.rows[0] = {
     ...table.rows[0],
     team: {
       id: sportingId,
       name: "Effective Z",
-      logoUrl: `/teams/${sportingId}/logo`,
+      logoUrl: `/teams/${sportingId}/logo?v=${"a".repeat(64)}`,
     },
   };
   await open(panel());
@@ -483,6 +494,7 @@ it("keeps the displayed podium logo through cards and back to the list", async (
   const name = "Logo : Effective Z";
   const slot = await screen.findByRole("image", { name, busy: true });
   await fireEvent(within(slot).getByTestId("sporting-logo-image"), "display");
+  const reads = mockFetch.mock.calls.length;
 
   // When
   await user.press(screen.getByRole("radio", { name: "Afficher en cartes" }));
@@ -497,6 +509,7 @@ it("keeps the displayed podium logo through cards and back to the list", async (
   // Then
   expect(screen.getByRole("image", { name, busy: false })).toBeOnTheScreen();
   expect(screen.queryByTestId("sporting-logo-atmosphere")).toBeNull();
+  expect(mockFetch).toHaveBeenCalledTimes(reads);
 });
 
 it("loads a replacement logo without remounting its team link", async () => {
