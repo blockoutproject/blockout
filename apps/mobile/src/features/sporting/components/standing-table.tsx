@@ -201,6 +201,13 @@ function StandingRow({
     </View>
   );
   const nameStyle = [tokens.typography.strong, { color: colors.text }];
+  // Keep the shadow outside the clipping view. Changing both on the same host
+  // reparents its native children on iOS while the podium is reordered.
+  const { boxShadow, ...surface } = colors.card.raised;
+  const frame = !list && [
+    podium && standingsLayout.podiumColumn,
+    { borderRadius: tokens.radius.panel, boxShadow },
+  ];
   const style = list
     ? [
         standingsLayout.listRow,
@@ -212,7 +219,7 @@ function StandingRow({
     : [
         standingsLayout.card,
         podium ? standingsLayout.podiumCard : standingsLayout.rowCard,
-        colors.card.raised,
+        surface,
         podium && { borderColor: rankFill },
         {
           minHeight:
@@ -222,7 +229,7 @@ function StandingRow({
 
   function renderRow(logo: ReactNode, atmosphere?: ReactNode) {
     const content = (
-      <>
+      <View style={style}>
         {podium && <RankTint color={rankFill} />}
         {variant === "cards" && atmosphere}
         {list && highlighted && (
@@ -296,14 +303,14 @@ function StandingRow({
             {statisticItems}
           </View>
         )}
-      </>
+      </View>
     );
     if (!row.team) {
       return (
         <View
           accessible={!list}
           accessibilityLabel={list ? undefined : label}
-          style={style}
+          style={frame}
         >
           {content}
         </View>
@@ -316,7 +323,7 @@ function StandingRow({
         accessibilityLabel={label}
         accessibilityState={list ? { selected: highlighted } : undefined}
         onPress={() => sporting.navigate("team", teamId)}
-        style={style}
+        style={frame}
       >
         {content}
       </Pressable>
@@ -431,9 +438,8 @@ export const standingsLayout = StyleSheet.create({
     overflow: "hidden",
     justifyContent: "space-between",
   },
+  podiumColumn: { flex: 1, minWidth: 0 },
   podiumCard: {
-    flex: 1,
-    minWidth: 0,
     alignItems: "center",
     padding: tokens.spacing.sm,
     gap: tokens.spacing.tight,
