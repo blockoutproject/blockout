@@ -96,7 +96,7 @@ jest.mock("react-native-auth0", () => {
   return jest.requireActual("react-native-auth0");
 });
 
-const benefit = "Sans coupures publicitaires entre les fiches";
+const benefit = "Sans publicité";
 const offerName = `Blockout Pro, ${benefit}`;
 const entityId = "00000000-0000-4000-8000-000000000720";
 const environment = { ...process.env };
