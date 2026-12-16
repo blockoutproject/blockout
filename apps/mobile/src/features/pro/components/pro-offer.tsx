@@ -79,7 +79,11 @@ function EligibleProOffer() {
       style={[
         styles.offer,
         stacked && styles.stackedOffer,
-        colors.card.identity(premium.fill, premium.border),
+        colors.card.raised,
+        {
+          backgroundImage: colors.capsule.backgroundImage,
+          borderColor: premium.border,
+        },
       ]}
     >
       <Text

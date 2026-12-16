@@ -28,7 +28,7 @@ Use controlled gift states to verify activation, expiry and revocation without c
 
 ### Current-account appearance comparison
 
-Compare guest entry, free Pro entry, current Pro Profile and ordinary sporting appearance. Check the satin banner in both themes. At the default text size, “Sans publicité” and the localized price should fit without changing the banner height. With larger text, allow wrapping and keep the last content reachable. Use the [shared accessibility requirements](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity).
+Compare guest entry, free Pro entry, current Pro Profile and ordinary sporting appearance. Compare the banner with the tab bar in both themes. Check the same neutral tone and subtle gradient, a thin gold edge and no show-through from scrolling content. At the default text size, “Sans publicité” and the localized price should fit without changing the banner height. With larger text, allow wrapping and keep the last content reachable. Use the [shared accessibility requirements](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity).
 
 ## Evidence and release boundary
 
