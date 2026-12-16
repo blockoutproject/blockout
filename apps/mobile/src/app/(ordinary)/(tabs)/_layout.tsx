@@ -50,7 +50,6 @@ import {
 } from "react-native-safe-area-context";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { selectionPress } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { SelectionIndicator } from "@/shared/components/selection-indicator";
 import {
@@ -381,7 +380,7 @@ function TabButton({
             backgroundColor: initialFill,
             ...colors.navigation.selection(initialFill),
           },
-        state.pressed && selectionPress,
+        state.pressed && !isFocused && { opacity: tokens.opacity.pressed },
         hidden && styles.hidden,
       ]}
     >

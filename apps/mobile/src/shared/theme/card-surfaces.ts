@@ -11,11 +11,20 @@ export function cardSurfaces(dark: boolean) {
   const base = dark
     ? "#32353F, #202128 52%, #252833"
     : "#FFFFFF, #F4F7FC 38%, #FDFEFF 72%, #F1F5FB";
-  const identityTint = dark
-    ? { top: "21", body: "10" }
-    : { top: "1E", body: "10" };
-
-  const poolTint = dark ? { top: "3D", body: "21" } : { top: "2F", body: "1D" };
+  const identity = {
+    top: dark ? "21" : "1E",
+    body: "10",
+    reflection: dark
+      ? "#FFFFFF00 15%, #FFFFFF0A 45%, #FFFFFF04 59%, #FFFFFF00 80%"
+      : reflection,
+    base: dark ? undefined : base,
+  };
+  const pool = {
+    top: dark ? "3D" : "2F",
+    body: dark ? "21" : "1D",
+    reflection,
+    base,
+  };
 
   const raised = {
     backgroundColor: neutral,
@@ -24,7 +33,7 @@ export function cardSurfaces(dark: boolean) {
 
   function panel(
     tone: string,
-    tint: typeof identityTint,
+    finish: typeof identity,
     axis: number,
     borderColor?: string,
   ) {
@@ -37,12 +46,14 @@ export function cardSurfaces(dark: boolean) {
       ? "0px 4px 10px " + mixHex(tone, "#000000", 0.9) + "63"
       : "0px 3px 9px " + mixHex(tone, "#151C30", 0.76) + "24";
     return {
-      backgroundColor: dark ? "#202128" : neutralSurface.light,
+      backgroundColor: neutral,
       backgroundImage: [
-        `linear-gradient(${axis}deg, ${reflection})`,
-        `linear-gradient(180deg, ${tone}${tint.top}, ${tone}${tint.body} 59%)`,
-        `linear-gradient(${axis}deg, ${base})`,
-      ].join(", "),
+        `linear-gradient(${axis}deg, ${finish.reflection})`,
+        `linear-gradient(180deg, ${tone}${finish.top}, ${tone}${finish.body} 59%)`,
+        finish.base && `linear-gradient(${axis}deg, ${finish.base})`,
+      ]
+        .filter(Boolean)
+        .join(", "),
       boxShadow: `inset 0px 0px 0px 0.63px ${edge}, ${cast}`,
     };
   }
@@ -51,15 +62,13 @@ export function cardSurfaces(dark: boolean) {
     contextBorder(tone: string) {
       return tone + (dark ? "6B" : "4D");
     },
-    identity(tone = fallback, borderColor?: string) {
-      return panel(tone, identityTint, 137, borderColor);
+    identity(tone = dark ? neutral : fallback, borderColor?: string) {
+      return panel(tone, identity, 137, borderColor);
     },
     // Multiple virtual cells share a horizontal reflection. Only the first has a tinted heading.
     pool(tone = fallback, first: boolean, last: boolean) {
-      const tint = first
-        ? poolTint
-        : { top: poolTint.body, body: poolTint.body };
-      return panel(tone, tint, first && last ? 137 : 90);
+      const finish = first ? pool : { ...pool, top: pool.body };
+      return panel(tone, finish, first && last ? 137 : 90);
     },
     heading(tone?: string) {
       if (!tone) {

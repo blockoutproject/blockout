@@ -12,7 +12,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
-import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
+import {
+  getGetCurrentAnnouncementQueryKey,
+  getGetMyAccountQueryKey,
+} from "../../../../.generated/mobile";
 import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
@@ -469,6 +472,9 @@ it("retries a correction only on demand and keeps a failed refresh separate from
     { wrapper: Providers },
   );
   await waitFor(() => expect(result.current.target.data).toEqual(publication));
+  const current = [...getGetCurrentAnnouncementQueryKey(), undefined];
+  const cache = result.current.client;
+  cache.setQueryData(current, {});
   const change = {
     id,
     data: {
@@ -486,6 +492,7 @@ it("retries a correction only on demand and keeps a failed refresh separate from
     ).rejects.toMatchObject({ kind: "network" });
   });
   expect(mockFetch).toHaveBeenCalledTimes(1);
+  expect(cache.getQueryState(current)?.isInvalidated).toBe(false);
 
   mockFetch
     .mockResolvedValueOnce(
@@ -497,6 +504,7 @@ it("retries a correction only on demand and keeps a failed refresh separate from
   });
   await waitFor(() => expect(result.current.overview.isError).toBe(true));
   expect(result.current.actions.change.isSuccess).toBe(true);
+  expect(cache.getQueryState(current)?.isInvalidated).toBe(true);
   expect(result.current.draft.data?.draft).toEqual(draft);
   expect(requests()).toEqual([
     ["PUT", publicationPath],

@@ -24,7 +24,11 @@ import { useActionFeedback } from "@/shared/components/action-feedback";
 import { IconButton } from "@/shared/components/icon-button";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { useCurrentAnnouncement, type Announcement } from "./api/reader";
+import {
+  activeAnnouncement,
+  useCurrentAnnouncement,
+  type Announcement,
+} from "./api/reader";
 import { AnnouncementReader } from "./components/announcement-reader";
 
 const marker = "blockout:last-announcement";
@@ -106,7 +110,7 @@ interface ReaderContext {
   bypass: boolean;
   continueAsGuest(): void;
   skip(): void;
-  enter(show: (announcement: Announcement) => void): void;
+  enter(show: (announcement: Announcement) => void, foreground: boolean): void;
   refresh(): Promise<Announcement | undefined>;
   beginAnnouncement(automatic: boolean): boolean;
   markSeen(id: string): void;
@@ -116,12 +120,6 @@ const Reader = createContext<ReaderContext | null>(null);
 
 export function useGuestAnnouncement() {
   return useContext(Reader);
-}
-
-function active(announcement?: Announcement) {
-  return announcement && Date.parse(announcement.endsAt) > Date.now()
-    ? announcement
-    : undefined;
 }
 
 export function AnnouncementProvider({
@@ -173,13 +171,16 @@ export function AnnouncementProvider({
   ]);
 
   /** Read Query directly so a batched React notification cannot move the entry deadline. */
-  function enter(show: (announcement: Announcement) => void) {
+  function enter(
+    show: (announcement: Announcement) => void,
+    foreground: boolean,
+  ) {
     const { prepared, interrupted, seen, promptPossible } = launch.take();
     if (!prepared) {
-      void prefetch();
+      void prefetch(foreground);
       return;
     }
-    const announcement = active(ready()?.announcement);
+    const announcement = activeAnnouncement(ready()?.announcement);
     if (
       !interrupted &&
       seen !== undefined &&
@@ -197,7 +198,7 @@ export function AnnouncementProvider({
     <Reader
       value={{
         host: ordinary && discovery.complete ? host : undefined,
-        available: !!active(data?.announcement),
+        available: !!activeAnnouncement(data?.announcement),
         bypass,
         beginAnnouncement,
         skip: launch.skip,
@@ -209,7 +210,7 @@ export function AnnouncementProvider({
         },
         async refresh() {
           const result = await refetch({ throwOnError: true });
-          return active(result.data?.announcement);
+          return activeAnnouncement(result.data?.announcement);
         },
         markSeen: launch.markSeen,
       }}
@@ -224,7 +225,8 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
   const reader = useContext(Reader);
   const { colors } = useTheme();
   const feedback = useActionFeedback();
-  const enabled = focused && reader?.host === host;
+  const eligible = reader?.host === host;
+  const enabled = focused && eligible;
   const [opening, setOpening] = useState<{
     announcement: Announcement;
     automatic: boolean;
@@ -238,8 +240,8 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
     }
   }
 
-  const enter = useEffectEvent(() => {
-    reader?.enter((announcement) => present(announcement, true));
+  const enter = useEffectEvent((foreground = false) => {
+    reader?.enter((announcement) => present(announcement, true), foreground);
   });
   useLayoutEffect(() => {
     if (!enabled) {
@@ -260,7 +262,7 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
       request.current = null;
       setPending(false);
       if (state === "active") {
-        enter();
+        enter(true);
       }
     });
     return () => {
@@ -270,7 +272,7 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
   }, [enabled]);
 
   async function reopen() {
-    if (!reader || request.current || opening) {
+    if (!enabled || !reader || request.current || opening) {
       return;
     }
     Keyboard.dismiss();
@@ -296,7 +298,8 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
   }
 
   return {
-    badge: enabled && reader?.available && (
+    // Keep the header intact under a native push or interactive back gesture.
+    badge: eligible && reader.available && (
       <IconButton
         surface="announcement"
         label="Annonce du moment"

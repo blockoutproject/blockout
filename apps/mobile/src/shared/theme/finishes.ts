@@ -12,7 +12,7 @@ function commandSurface(
 ) {
   const season = kind === "season";
   const gradient = dark
-    ? "#454855, #373A44 40%, #282B34 86%, #30343D"
+    ? "#3F424F, #31343E 40%, #22252E 86%, #2A2E37"
     : "#FFFFFF 16%, #FCFDFF 57%, #F2F6FB 92%, #F8FAFE";
   const gloss = dark ? "#FFFFFF1C" : "#FFFFFFB5";
   const edge = dark ? "#D1DEFF31" : "#2538592C";
