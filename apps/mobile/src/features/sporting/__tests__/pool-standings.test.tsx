@@ -984,18 +984,11 @@ it.each(["list", "cards"] as const)(
     }
 
     // Then
-    expect(screen.getByText("Pts")).toBeOnTheScreen();
-    expect(screen.getByText("18")).toBeOnTheScreen();
-    for (const [value, label] of [
-      ["10", "J"],
-      ["7", "G"],
-      ["3", "P"],
-    ]) {
-      const pair = screen.getByText(label).parent!;
-      expect(pair).toBe(screen.getByText(value).parent);
-      expect(pair).toHaveStyle({ flexDirection: "row" });
-      expect(pair).not.toHaveStyle({ flexWrap: "wrap" });
-      expect(pair.parent).toHaveStyle({ flexWrap: "wrap" });
+    const row = screen.getByRole("link", {
+      name: "Official compact team. Rang 1. Points : 18, Matchs / Joués : 10, Matchs / Gagnés : 7, Matchs / Perdus : 3",
+    });
+    for (const text of ["18", "Pts", "10", "J", "7", "G", "3", "P"]) {
+      expect(within(row).getByText(text)).toBeOnTheScreen();
     }
     expect(screen.queryByText("999")).not.toBeOnTheScreen();
     expect(table.rows[0].statistics["Résultats / 3-0"]).toBe("999");

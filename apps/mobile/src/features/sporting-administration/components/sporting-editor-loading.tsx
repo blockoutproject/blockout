@@ -10,6 +10,7 @@ import { SingleImageFieldSkeleton } from "@/shared/components/single-image-field
 import { Surface } from "@/shared/components/surface";
 import { tokens } from "@/shared/theme/tokens";
 import type { PresentationTarget } from "../api/presentation";
+import { presentationLayout } from "./presentation-identity";
 import { clubContactKeys } from "../forms/club-contact-values";
 
 /** Keeps the pack and pool sheet's stacked field slots during the first required read. */
@@ -39,19 +40,23 @@ export function PresentationLoading({
   const division = kind === "division";
   return (
     <LoadingGroup label="Chargement de la présentation" style={styles.form}>
-      <Surface>
-        <View style={styles.row}>
-          <Skeleton
-            width={division ? 38 : 64}
-            height={division ? 38 : 64}
-            shape="rectangle"
-            radius={
-              division ? tokens.media.radius.tile : tokens.media.radius.preview
-            }
-          />
-          <View style={styles.column}>
-            <TextSkeleton width="70%" />
-          </View>
+      <Surface
+        style={[
+          presentationLayout.row,
+          division && presentationLayout.division,
+        ]}
+      >
+        <Skeleton
+          width={division ? 38 : 64}
+          height={division ? 38 : 64}
+          shape="rectangle"
+          radius={
+            division ? tokens.media.radius.tile : tokens.media.radius.preview
+          }
+        />
+        <View style={styles.column}>
+          <TextSkeleton width="70%" />
+          {division && <TextSkeleton role="metadata" width="40%" />}
         </View>
       </Surface>
       <Surface>
@@ -95,6 +100,5 @@ export function PresentationLoading({
 
 const styles = StyleSheet.create({
   form: { gap: tokens.layout.form.gap },
-  row: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.md },
-  column: { flex: 1, minWidth: 0 },
+  column: { flex: 1, minWidth: 0, gap: tokens.spacing.xs },
 });

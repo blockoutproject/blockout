@@ -123,6 +123,18 @@ export function PresentationIdentity({
   );
 }
 
+export const presentationLayout = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.md,
+  },
+  division: {
+    padding: tokens.spacing.compact,
+    borderRadius: tokens.radius.control,
+  },
+});
+
 const styles = StyleSheet.create({
   imagePlaceholder: { alignItems: "center", justifyContent: "center" },
   contextLogo: {

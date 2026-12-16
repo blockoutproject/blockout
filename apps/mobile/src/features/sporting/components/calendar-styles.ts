@@ -66,7 +66,22 @@ export const calendarStyles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.sm,
     minHeight: tokens.sporting.calendarMatch.teamMinHeight,
-    padding: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.sm,
+  },
+  teamIdentity: {
+    flex: 1,
+    minWidth: 0,
+    alignSelf: "stretch",
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: tokens.spacing.sm,
+    gap: tokens.spacing.sm,
+  },
+  scoreSlot: {
+    minWidth: tokens.touch.minimum,
+    paddingVertical: tokens.spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
   },
   matchTime: { padding: tokens.spacing.xs, justifyContent: "center" },
 });

@@ -137,7 +137,7 @@ function ResultSummarySkeleton() {
       <TextSkeleton role="metadata" width="36%" />
       <CollectionValues>
         {[0, 1, 2, 3].map((index) => (
-          <View key={index} style={styles.count}>
+          <View key={index} style={styles.countSkeleton}>
             <TextSkeleton role="title" width="20%" />
             <TextSkeleton role="metadata" width="52%" />
           </View>
@@ -208,18 +208,13 @@ function OutcomeCount({
 }: Readonly<{ count: number; label: string; color: string }>) {
   const { colors } = useTheme();
   return (
-    <View
-      accessible
+    <Text
       accessibilityLabel={`${count} ${label}`}
-      style={styles.count}
+      style={[tokens.typography.metadata, { color: colors.secondaryText }]}
     >
       <Text style={[tokens.typography.title, { color }]}>{count}</Text>
-      <Text
-        style={[tokens.typography.metadata, { color: colors.secondaryText }]}
-      >
-        {label}
-      </Text>
-    </View>
+      {`\u00a0${label}`}
+    </Text>
   );
 }
 
@@ -227,9 +222,8 @@ const styles = StyleSheet.create({
   sections: { gap: tokens.spacing.md },
   resultFeedback: { padding: 0 },
   summary: { gap: tokens.spacing.sm },
-  count: {
+  countSkeleton: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
     gap: tokens.spacing.sm,
   },

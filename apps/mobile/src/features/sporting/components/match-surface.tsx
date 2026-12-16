@@ -10,22 +10,13 @@ export const matchPanelContent = {
   gap: tokens.layout.surface.gap,
 };
 
-/** Consultation panels are raised. Embedded match summaries use the flat row surface. */
-export interface MatchSurfaceProps extends PropsWithChildren {
-  raised?: boolean;
-  revealBlock?: string;
-}
-
+/** Standalone match panels share a single edge, including read-only summaries. */
 export function MatchSurface({
-  raised = false,
   revealBlock,
   children,
-}: Readonly<MatchSurfaceProps>) {
+}: Readonly<PropsWithChildren<{ revealBlock?: string }>>) {
   const { colors } = useTheme();
-  const style = [
-    styles.surface,
-    raised ? colors.card.raised : colors.card.match,
-  ];
+  const style = [styles.surface, colors.card.raised];
   return revealBlock ? (
     <RevealSection sectionKey={revealBlock} style={style}>
       {children}

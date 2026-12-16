@@ -6,6 +6,7 @@ import { Button } from "@/shared/components/button";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { ButtonSkeleton } from "@/shared/components/button-skeleton";
 import { IconButton } from "@/shared/components/icon-button";
+import { Surface } from "@/shared/components/surface";
 import { Skeleton } from "@/shared/components/skeleton";
 import { SheetViewport } from "@/shared/components/sheet";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -22,10 +23,6 @@ interface SignInInvitationBodyProps extends PropsWithChildren {
   onSignIn(): void;
   label?: string;
   loading?: boolean;
-}
-
-interface SignInInvitationCardProps extends SignInInvitationBodyProps {
-  raised?: boolean;
 }
 
 /** Uses the native sheet as the invitation surface, keeping its close control outside the decorative artwork. */
@@ -65,26 +62,13 @@ export function SignInInvitationLoading() {
 }
 
 /** Renders the approved invitation without imposing a modal, navigation or session owner. */
-export function SignInInvitationCard({
-  raised = false,
-  ...bodyProps
-}: Readonly<SignInInvitationCardProps>) {
-  const { colors } = useTheme();
+export function SignInInvitationCard(
+  props: Readonly<SignInInvitationBodyProps>,
+) {
   return (
-    <View
-      style={[
-        styles.card,
-        raised
-          ? colors.card.raised
-          : {
-              borderColor: colors.border,
-              backgroundColor: colors.raised,
-              borderWidth: tokens.border.thin,
-            },
-      ]}
-    >
-      <SignInInvitationBody {...bodyProps} />
-    </View>
+    <Surface raised style={styles.card}>
+      <SignInInvitationBody {...props} />
+    </Surface>
   );
 }
 
@@ -143,8 +127,8 @@ export function SignInInvitationBody({
 const styles = StyleSheet.create({
   card: {
     alignSelf: "stretch",
-    borderRadius: tokens.radius.panel,
-    overflow: "hidden",
+    padding: 0,
+    gap: 0,
   },
   close: {
     position: "absolute",

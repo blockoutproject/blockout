@@ -1,4 +1,7 @@
-import { PresentationIdentity } from "../components/presentation-identity";
+import {
+  PresentationIdentity,
+  presentationLayout,
+} from "../components/presentation-identity";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import {
   useImageSelection,
@@ -372,24 +375,18 @@ export function PresentationForm({
   );
   return (
     <View style={styles.form}>
-      {isDivision ? (
-        <View
-          style={[
-            styles.context,
-            styles.divisionContext,
-            {
-              backgroundColor: `${previewColor}${colors.sportingSurfaceAlpha}`,
-              borderColor: colors.card.contextBorder(previewColor),
-            },
-          ]}
-        >
-          {identity}
-        </View>
-      ) : (
-        <Surface>
-          <View style={styles.context}>{identity}</View>
-        </Surface>
-      )}
+      <Surface
+        style={[
+          presentationLayout.row,
+          isDivision && presentationLayout.division,
+          isDivision && {
+            backgroundColor: `${previewColor}${colors.sportingSurfaceAlpha}`,
+            borderColor: colors.card.contextBorder(previewColor),
+          },
+        ]}
+      >
+        {identity}
+      </Surface>
       <Surface>
         <View style={styles.form}>
           {kind !== "pool" && (
@@ -529,14 +526,4 @@ function presentationContext(baseline?: Presentation) {
 
 const styles = StyleSheet.create({
   form: { gap: tokens.layout.form.gap },
-  context: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.md,
-  },
-  divisionContext: {
-    padding: tokens.spacing.compact,
-    borderRadius: tokens.radius.control,
-    borderWidth: tokens.border.thin,
-  },
 });

@@ -92,10 +92,7 @@ export function MatchSummary({
     </>
   );
   return (
-    <MatchSurface
-      raised={!contextual}
-      revealBlock={contextual ? undefined : "summary"}
-    >
+    <MatchSurface revealBlock={contextual ? undefined : "summary"}>
       {contextual ? (
         <View
           style={[styles.pool, styles.contextPool, { backgroundColor: accent }]}
@@ -241,7 +238,7 @@ export function MatchSummaryLoading() {
   );
   return (
     <LoadingGroup label="Chargement du match">
-      <MatchSurface raised>
+      <MatchSurface>
         <View style={styles.pool}>
           {media}
           <View style={styles.copy}>

@@ -1256,11 +1256,11 @@ it("keeps the last success, result count and Bilan available as text grows", asy
   peer.controls = [
     control({ lastAttemptAt: "2026-10-24T12:00:00Z", lastSuccessAt }),
   ];
-  peer.summary = { ...peer.summary, partial: 123 };
+  peer.summary = { ...peer.summary, partial: 1234 };
   await renderCollection(ffvbSuivi, client, (cache) => {
     privateClient = cache;
   });
-  await screen.findByLabelText("123 résultats partiels");
+  await screen.findByLabelText("1234 résultats partiels");
 
   try {
     // When
@@ -1272,7 +1272,7 @@ it("keeps the last success, result count and Bilan available as text grows", asy
     );
 
     // Then
-    expect(screen.getByLabelText("123 résultats partiels")).toBeVisible();
+    expect(screen.getByLabelText("1234 résultats partiels")).toBeVisible();
     expect(screen.getByText("Dernier succès complet")).toBeVisible();
     expect(
       screen.getByText(formatCollectionTimestamp(lastSuccessAt, "compact")),

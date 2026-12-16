@@ -11,7 +11,6 @@ import {
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
 const reference = { white: "#FFFFFF", neutral900: "#171717" };
 const overlayScrim = "#050508AD";
-const cardShadowBlurRadius = 12;
 const border = { thin: 1, subtle: 1.5 };
 const nestedCardShadowGeometry = "0px 2px 6px";
 
@@ -328,7 +327,6 @@ export const tokens = {
       },
     },
   },
-  elevation: { cardShadowBlurRadius },
   motion: {
     compact: { duration: 220, easing: [0.2, 0.7, 0.2, 1] as const },
     // Stagger the first visible content units.
@@ -353,6 +351,7 @@ export const tokens = {
     headerMinHeight: 72,
     teamMinHeight: 64,
     scoreSize: 40,
+    calendarShadowGutter: 12,
     calendarMatch: { teamMinHeight: 56, timeWidth: 56 },
     dateMinWidth: 120,
     statusDot: 4,

@@ -6,7 +6,7 @@ import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import {
   standingsLayout,
-  useCanShowStandingsPodium,
+  useStandingsLayout,
   type StandingLayout,
 } from "./standing-table";
 
@@ -29,7 +29,7 @@ export function StandingsSkeleton({
   layout = "list",
 }: Readonly<{ layout?: StandingLayout }>) {
   const { colors } = useTheme();
-  const canShowPodium = useCanShowStandingsPodium();
+  const { canShowPodium, rankWidth } = useStandingsLayout();
   if (layout === "cards") {
     return (
       <View style={standingsLayout.cards}>
@@ -39,6 +39,7 @@ export function StandingsSkeleton({
           {podiumOrder.map((place) => (
             <StandingCardSkeleton
               key={place}
+              rankWidth={rankWidth}
               compact={!canShowPodium}
               podiumHeight={
                 canShowPodium ? podium[`${place}MinHeight`] : undefined
@@ -46,7 +47,7 @@ export function StandingsSkeleton({
             />
           ))}
         </View>
-        <StandingCardSkeleton compact={!canShowPodium} />
+        <StandingCardSkeleton rankWidth={rankWidth} compact={!canShowPodium} />
       </View>
     );
   }
@@ -63,7 +64,7 @@ export function StandingsSkeleton({
             },
           ]}
         >
-          <StandingIdentitySkeleton />
+          <StandingIdentitySkeleton rankWidth={rankWidth} />
         </View>
       ))}
     </View>
@@ -71,13 +72,14 @@ export function StandingsSkeleton({
 }
 
 function StandingIdentitySkeleton({
+  rankWidth,
   card = false,
   compact = false,
-}: Readonly<{ card?: boolean; compact?: boolean }>) {
+}: Readonly<{ rankWidth: number; card?: boolean; compact?: boolean }>) {
   return (
     <View style={standingsLayout.rowIdentity}>
       <Skeleton
-        width={tokens.sporting.standingsRankWidth}
+        width={rankWidth}
         height={tokens.sporting.standingsRankHeight}
       />
       <Skeleton
@@ -98,9 +100,10 @@ function StandingIdentitySkeleton({
 
 /** Cards retain the ready surface, identity and footer anchors without placeholder statistics. */
 function StandingCardSkeleton({
+  rankWidth,
   compact,
   podiumHeight,
-}: Readonly<{ compact: boolean; podiumHeight?: number }>) {
+}: Readonly<{ rankWidth: number; compact: boolean; podiumHeight?: number }>) {
   const { colors } = useTheme();
   const onPodium = podiumHeight !== undefined;
   return (
@@ -139,7 +142,11 @@ function StandingCardSkeleton({
         </>
       ) : (
         <>
-          <StandingIdentitySkeleton card compact={compact} />
+          <StandingIdentitySkeleton
+            rankWidth={rankWidth}
+            card
+            compact={compact}
+          />
           {compact && <TextSkeleton width="85%" />}
         </>
       )}

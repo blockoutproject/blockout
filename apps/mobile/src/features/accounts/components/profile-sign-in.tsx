@@ -27,7 +27,6 @@ export function ProfileSignIn({
       message="Vos équipes, à vos côtés."
       onSignIn={onSignIn}
       loading={loading}
-      raised
     >
       <Text style={[tokens.typography.body, { color: colors.secondaryText }]}>
         Connectez-vous pour suivre vos équipes et vos poules, et retrouver leurs

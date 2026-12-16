@@ -23,7 +23,7 @@ export function MatchSetScores({ match, sets }: Readonly<MatchSetScoresProps>) {
     return null;
   }
   return (
-    <MatchSurface raised revealBlock="scores">
+    <MatchSurface revealBlock="scores">
       <View style={matchPanelContent}>
         <Text
           accessibilityRole="header"
@@ -72,7 +72,7 @@ export function MatchSetScores({ match, sets }: Readonly<MatchSetScoresProps>) {
                       { color: colors.secondaryText },
                     ]}
                   >
-                    SET {index + 1}
+                    {`SET\u00a0${index + 1}`}
                   </Text>
                   <Text
                     style={[

@@ -83,7 +83,7 @@ export function AnnouncementHistoryScreen() {
           }
           ItemSeparatorComponent={ListSeparator}
           renderItem={({ item }) => (
-            <EntryGroup>
+            <EntryGroup raised>
               <AnnouncementSummary
                 label={item.label}
                 details={[actualPeriod(item)]}
@@ -96,7 +96,11 @@ export function AnnouncementHistoryScreen() {
           onEndReachedThreshold={0.5}
           loadingFeedback={{
             active: query.isPending && query.isFetching,
-            content: <ListLoading label="Chargement de l’historique" />,
+            content: (
+              <EntryGroup raised>
+                <ListLoading label="Chargement de l’historique" />
+              </EntryGroup>
+            ),
           }}
           ListEmptyComponent={
             empty ? (
