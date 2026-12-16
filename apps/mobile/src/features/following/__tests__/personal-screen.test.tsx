@@ -420,7 +420,6 @@ it.each([true, false])(
     const open = jest.fn();
     jest.spyOn(announcements, "useAnnouncementEntry").mockReturnValue({
       badge: <IconButton label="Annonce du moment" onPress={open} />,
-      reader: false,
     });
     await mount();
     await screen.findByRole("button", {

@@ -14,12 +14,14 @@ import { createInterstitialLifecycle } from "./interstitial-lifecycle";
 
 interface AdvertisingContext extends SessionSnapshot {
   ordinary: boolean;
+  deferConsent?: boolean;
   isFree(): boolean;
 }
 
 type AdvertisingSnapshot = {
   privacyOptionsRequired: boolean;
   privacyOptionsPending: boolean;
+  presentingConsent: boolean;
 };
 
 /** UMP owns installation consent; only live admission and entitlements can use it for an ad. */
@@ -31,13 +33,12 @@ export function createAdvertisingPrivacy(configuration?: {
   let session = 0;
   let consent: AdsConsentInfo | null = null;
   let consentStep: "update" | "form" | "complete" = "update";
-  let consentFormStarted = false;
-  let announcementOpen = false;
   let sdk: "idle" | "initializing" | "ready" = "idle";
   let disposed = false;
   let snapshot: AdvertisingSnapshot = {
     privacyOptionsRequired: false,
     privacyOptionsPending: false,
+    presentingConsent: false,
   };
   const listeners = new Set<() => void>();
   const isFree = () => context?.ordinary === true && context.isFree();
@@ -49,7 +50,7 @@ export function createAdvertisingPrivacy(configuration?: {
     canLoad: () => sdk === "ready" && canRequestAds(),
   });
 
-  function publish(pending: boolean) {
+  function publish(pending: boolean, presentingConsent = false) {
     if (disposed) {
       return;
     }
@@ -58,6 +59,7 @@ export function createAdvertisingPrivacy(configuration?: {
         consent?.privacyOptionsRequirementStatus ===
         AdsConsentPrivacyOptionsRequirementStatus.REQUIRED,
       privacyOptionsPending: pending,
+      presentingConsent,
     };
     listeners.forEach((listener) => listener());
   }
@@ -123,11 +125,11 @@ export function createAdvertisingPrivacy(configuration?: {
           consentStep = "form";
         }
         if (adUnitId && isFree()) {
-          if (announcementOpen) {
+          if (context?.deferConsent) {
             return;
           }
           if (consent?.status === AdsConsentStatus.REQUIRED) {
-            consentFormStarted = true;
+            publish(true, true);
           }
           consent = await AdsConsent.loadAndShowConsentFormIfRequired();
           consentStep = "complete";
@@ -172,36 +174,18 @@ export function createAdvertisingPrivacy(configuration?: {
       }
     },
     synchronize,
-    beginAnnouncement(automatic: boolean) {
-      if (
-        disposed ||
-        announcementOpen ||
-        (consentFormStarted && (automatic || snapshot.privacyOptionsPending))
-      ) {
-        return false;
-      }
-      announcementOpen = true;
-      return true;
-    },
-    endAnnouncement() {
-      announcementOpen = false;
-      if (consentStep === "form") {
-        void synchronize();
-      }
-    },
     automaticAnnouncementDisplayed: interstitial.startInterval,
     async showPrivacyOptions() {
       if (
         disposed ||
-        announcementOpen ||
+        context?.deferConsent ||
         !context?.ordinary ||
         snapshot.privacyOptionsPending ||
         !snapshot.privacyOptionsRequired
       ) {
         return;
       }
-      consentFormStarted = true;
-      publish(true);
+      publish(true, true);
       interstitial.invalidate();
       try {
         consent = await AdsConsent.showPrivacyOptionsForm();

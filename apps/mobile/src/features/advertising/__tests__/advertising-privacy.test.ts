@@ -102,7 +102,7 @@ it("prepares one native consent flow and loads using SDK request permission", as
   expect(privacy.getSnapshot().privacyOptionsRequired).toBe(true);
 });
 
-it("skips automatic announcements for the launch once native consent begins", async () => {
+it("allows the announcement as soon as the native consent form closes", async () => {
   // Given
   const { privacy } = admittedUser("test-unit");
   const form = Promise.withResolvers<AdsConsentInfo>();
@@ -119,12 +119,10 @@ it("skips automatic announcements for the launch once native consent begins", as
   await Promise.resolve();
 
   // Then
-  expect(privacy.beginAnnouncement(true)).toBe(false);
-  expect(privacy.beginAnnouncement(false)).toBe(false);
+  expect(privacy.getSnapshot().presentingConsent).toBe(true);
   form.resolve(consent);
   await preparing;
-  expect(privacy.beginAnnouncement(true)).toBe(false);
-  expect(privacy.beginAnnouncement(false)).toBe(true);
+  expect(privacy.getSnapshot().presentingConsent).toBe(false);
 });
 
 it.each([true, false])(
@@ -133,7 +131,7 @@ it.each([true, false])(
     // Given
     const { privacy, context } = admittedUser("test-unit");
     const preparing = privacy.synchronize();
-    expect(privacy.beginAnnouncement(true)).toBe(true);
+    privacy.setContext({ ...context, deferConsent: true });
     await preparing;
     expect(AdsConsent.requestInfoUpdate).toHaveBeenCalledTimes(1);
     expect(AdsConsent.loadAndShowConsentFormIfRequired).not.toHaveBeenCalled();
@@ -141,7 +139,7 @@ it.each([true, false])(
 
     // When
     privacy.setContext({ ...context, isFree: () => free });
-    privacy.endAnnouncement();
+    await privacy.synchronize();
 
     // Then
     expect(AdsConsent.requestInfoUpdate).toHaveBeenCalledTimes(1);
@@ -155,13 +153,11 @@ it.each([
   { readyAfter: 0, navigation: 10 },
   { readyAfter: 10, navigation: 20 },
 ])(
-  "offers a ready ad on navigation $navigation after automatic display despite a voluntary revisit",
+  "offers a ready ad on navigation $navigation after automatic display",
   async ({ readyAfter, navigation }) => {
     // Given
     const { privacy, ad } = await prepareInterstitial();
-    expect(privacy.beginAnnouncement(true)).toBe(true);
     privacy.automaticAnnouncementDisplayed();
-    privacy.endAnnouncement();
     const open = jest.fn();
 
     // When
@@ -172,8 +168,6 @@ it.each([
       privacy.openSportingDestination(open, () => true);
     }
     expect(open).toHaveBeenCalledTimes(navigation - 1);
-    expect(privacy.beginAnnouncement(false)).toBe(true);
-    privacy.endAnnouncement();
     privacy.openSportingDestination(open, () => true);
 
     // Then
@@ -181,7 +175,7 @@ it.each([
   },
 );
 
-it("forgets the interval on restart and keeps the first opportunity after voluntary reading", async () => {
+it("forgets the interval on restart", async () => {
   // Given
   const { privacy } = admittedUser("test-unit");
   privacy.automaticAnnouncementDisplayed();
@@ -190,8 +184,6 @@ it("forgets the interval on restart and keeps the first opportunity after volunt
   // When
   const { privacy: restarted, ad } = await prepareInterstitial();
   ad.emit(AdEventType.LOADED);
-  expect(restarted.beginAnnouncement(false)).toBe(true);
-  restarted.endAnnouncement();
   restarted.openSportingDestination(jest.fn(), () => true);
 
   // Then

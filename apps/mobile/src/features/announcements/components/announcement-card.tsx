@@ -6,9 +6,17 @@ import {
   type LucideIcon,
   X,
 } from "lucide-react-native";
-import { useRef, useState } from "react";
 import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  AppState,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -154,20 +162,68 @@ interface AnnouncementCardProps {
   message: AnnouncementMessageResponse;
   reader?: {
     id: string;
-    visible: boolean;
     onShow(): void;
-    onDismiss(): void;
     onLink(): void;
   };
   onClose(): void;
 }
 
-/** Preview and public reading share the same slide, attribution and frame. */
-export function AnnouncementCard({
-  message,
+export const AnnouncementPreviewVisibility = createContext<
+  ((open: boolean) => void) | null
+>(null);
+
+/** A transparent preview and a public card share a single native presentation slot. */
+function useCardPresentation({
   reader,
   onClose,
 }: Readonly<AnnouncementCardProps>) {
+  const setPreview = useContext(AnnouncementPreviewVisibility);
+  const preview = !reader;
+  const shown = useRef(false);
+  const [visible, setVisible] = useState(true);
+
+  useLayoutEffect(() => {
+    if (preview) {
+      setPreview?.(true);
+      return () => setPreview?.(false);
+    }
+  }, [preview, setPreview]);
+
+  useLayoutEffect(() => {
+    if (preview || shown.current) {
+      return;
+    }
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (!shown.current && state !== "active") {
+        onClose();
+      }
+    });
+    return () => subscription.remove();
+  }, [preview, onClose]);
+
+  return {
+    visible,
+    onShow() {
+      if (!shown.current) {
+        shown.current = true;
+        reader?.onShow();
+      }
+    },
+    dismiss() {
+      // Only iOS reports the end of the fade via onDismiss.
+      if (Platform.OS === "ios" && shown.current) {
+        setVisible(false);
+      } else {
+        onClose();
+      }
+    },
+  };
+}
+
+/** Preview and public reading share the same slide, attribution and frame. */
+export function AnnouncementCard(props: Readonly<AnnouncementCardProps>) {
+  const { message, reader } = props;
+  const { visible, onShow, dismiss: onClose } = useCardPresentation(props);
   const { colors, reducedMotion, scheme } = useTheme();
   const { fontScale, height } = useWindowDimensions();
   const maxBylineHeight = Math.min(
@@ -204,9 +260,9 @@ export function AnnouncementCard({
   return (
     <Modal
       testID="announcement-modal"
-      visible={reader?.visible ?? true}
-      onShow={reader?.onShow}
-      onDismiss={reader?.onDismiss}
+      visible={visible}
+      onShow={onShow}
+      onDismiss={props.onClose}
       transparent
       animationType={reducedMotion ? "none" : "fade"}
       onRequestClose={onClose}

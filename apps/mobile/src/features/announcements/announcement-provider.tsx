@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Notifications from "expo-notifications";
-import { usePathname } from "expo-router";
+import { useSegments } from "expo-router";
 import { Megaphone } from "lucide-react-native";
 import {
   createContext,
@@ -10,15 +9,14 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type PropsWithChildren,
+  type ReactNode,
 } from "react";
 import { AppState, Keyboard } from "react-native";
 import { useAccessAdmission } from "@/features/access/admission";
 import { useAccountSession } from "@/features/accounts/current-account";
-import {
-  needsPushPermissionPrompt,
-  pushProjectId,
-} from "@/features/notifications/push-permission";
+import type { createInstallationAdvertisingPrivacy } from "@/features/advertising/advertising-privacy";
 import { useDiscovery } from "@/features/onboarding/discovery-provider";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { IconButton } from "@/shared/components/icon-button";
@@ -29,75 +27,24 @@ import {
   useCurrentAnnouncement,
   type Announcement,
 } from "./api/reader";
+import { AnnouncementPreviewVisibility } from "./components/announcement-card";
 import { AnnouncementReader } from "./components/announcement-reader";
 
-const marker = "blockout:last-announcement";
+// The former key also recorded voluntary visits, which do not prove an automatic display.
+const marker = "blockout:last-automatic-announcement";
 
-interface Launch {
-  phase: "initial" | "requested" | "done";
-  interrupted: boolean;
-  seen?: string | null;
-  promptPossible: boolean;
-}
-
-/** The installation read and the single decision outlive all account providers. */
-export function useAnnouncementLaunch() {
-  const launch = useRef<Launch>({
-    phase: "initial",
-    interrupted: false,
-    promptPossible: !!pushProjectId,
-  });
+/** Only native visibility commits the installation marker, independently of account changes. */
+function useAutomaticDisplay(enabled: boolean) {
+  const [last, setLast] = useState<string | null>();
   useEffect(() => {
-    const run = launch.current;
-    void AsyncStorage.getItem(marker)
-      .then((id) => {
-        run.seen ??= id;
-      })
-      .catch(() => undefined);
-    if (pushProjectId) {
-      void Notifications.getPermissionsAsync()
-        .then((permission) => {
-          run.promptPossible = needsPushPermissionPrompt(permission);
-        })
-        .catch(() => undefined);
+    if (enabled && last === undefined) {
+      void AsyncStorage.getItem(marker).then(setLast, () => setLast(null));
     }
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active") {
-        run.interrupted = true;
-      }
-    });
-    return () => subscription.remove();
-  }, []);
-
-  function skip() {
-    launch.current.phase = "done";
-  }
-
+  }, [enabled, last]);
   return {
-    skip,
-    onTouchStart() {
-      if (launch.current.phase === "requested") {
-        launch.current.interrupted = true;
-      }
-    },
-    request(read: () => Promise<unknown>) {
-      if (launch.current.phase === "initial") {
-        launch.current.phase = "requested";
-        void read();
-      }
-    },
-    take() {
-      const { phase, interrupted, seen, promptPossible } = launch.current;
-      skip();
-      return {
-        prepared: phase === "requested",
-        interrupted,
-        seen,
-        promptPossible,
-      };
-    },
+    last,
     markSeen(id: string) {
-      launch.current.seen = id;
+      setLast(id);
       void AsyncStorage.setItem(marker, id).catch(() => undefined);
     },
   };
@@ -107,183 +54,169 @@ type Host = "home" | "search";
 interface ReaderContext {
   host?: Host;
   available: boolean;
-  bypass: boolean;
-  continueAsGuest(): void;
-  skip(): void;
-  enter(show: (announcement: Announcement) => void, foreground: boolean): void;
+  priority: boolean;
+  reader: ReactNode;
+  check(): void;
   refresh(): Promise<Announcement | undefined>;
-  beginAnnouncement(automatic: boolean): boolean;
-  markSeen(id: string): void;
+  open(announcement: Announcement): void;
 }
 
 const Reader = createContext<ReaderContext | null>(null);
 
-export function useGuestAnnouncement() {
+export function useAnnouncementPresentation() {
   return useContext(Reader);
 }
 
+type Privacy = Pick<
+  ReturnType<typeof createInstallationAdvertisingPrivacy>,
+  "getSnapshot" | "subscribe"
+>;
+
+/** The current publication belongs to ordinary navigation. Only its shortcuts belong to pages. */
 export function AnnouncementProvider({
   children,
-  launch,
-  beginAnnouncement,
+  privacy,
 }: Readonly<
   PropsWithChildren<{
-    launch: ReturnType<typeof useAnnouncementLaunch>;
-    beginAnnouncement: ReaderContext["beginAnnouncement"];
+    privacy: Privacy;
   }>
 >) {
-  const { ordinary, gate } = useAccessAdmission();
+  const { ordinary } = useAccessAdmission();
   const { status } = useAccountSession();
   const discovery = useDiscovery();
-  const path = usePathname();
-  const { data, refetch, prefetch, ready, bypass } = useCurrentAnnouncement();
-  const host =
-    status === "guest"
-      ? "search"
-      : status === "authenticated"
-        ? "home"
-        : undefined;
+  const segments = useSegments();
+  const sheet =
+    segments.includes("(sheets)") || segments.includes("sign-in-invitation");
+  const enabled =
+    ordinary &&
+    discovery.complete &&
+    segments[0] === "(ordinary)" &&
+    (status === "guest" || status === "authenticated");
+  const [preview, setPreview] = useState(false);
+  const display = useAutomaticDisplay(enabled);
+  const { query, prefetch } = useCurrentAnnouncement(enabled);
+  const announcement = activeAnnouncement(query.data?.announcement);
+  const [opening, setOpening] = useState<{
+    announcement: Announcement;
+    automatic: boolean;
+  }>();
+  const { presentingConsent } = useSyncExternalStore(
+    privacy.subscribe,
+    privacy.getSnapshot,
+  );
+  const [active, setActive] = useState(AppState.currentState === "active");
+  // A manual refresh may discover a replacement. Only a separate automatic check can reopen it.
+  const [manualRead, setManualRead] = useState<number>();
 
-  useLayoutEffect(() => {
-    const blocked = !ordinary && gate !== "checking";
-    const discovering = !discovery.loading && !discovery.complete;
-    const initialRoute =
-      path === "/" ||
-      path === "/sign-in" ||
-      (host === "search" && path === "/search");
-    const interrupted =
-      !host && status !== "restoring" && status !== "signing-out";
-    if (blocked || discovering || !initialRoute || interrupted) {
-      launch.skip();
-    } else if (ordinary && host === "home" && path === "/") {
-      launch.request(prefetch);
+  const foreground = useEffectEvent(() => {
+    if (enabled) {
+      void prefetch(true);
     }
-  }, [
-    ordinary,
-    gate,
-    status,
-    host,
-    discovery.loading,
-    discovery.complete,
-    path,
-    launch,
-    prefetch,
-  ]);
+  });
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        foreground();
+      }
+      setActive(state === "active");
+    });
+    return () => subscription.remove();
+  }, []);
 
-  /** Read Query directly so a batched React notification cannot move the entry deadline. */
-  function enter(
-    show: (announcement: Announcement) => void,
-    foreground: boolean,
-  ) {
-    const { prepared, interrupted, seen, promptPossible } = launch.take();
-    if (!prepared) {
-      void prefetch(foreground);
-      return;
-    }
-    const announcement = activeAnnouncement(ready()?.announcement);
-    if (
-      !interrupted &&
-      seen !== undefined &&
-      announcement &&
-      announcement.id !== seen &&
-      AppState.currentState === "active" &&
-      !(host === "home" && promptPossible) &&
-      !Notifications.getLastNotificationResponse()
-    ) {
-      show(announcement);
-    }
+  const due =
+    enabled &&
+    active &&
+    query.isSuccess &&
+    !query.isFetching &&
+    display.last !== undefined &&
+    announcement?.id !== display.last &&
+    manualRead !== query.dataUpdatedAt
+      ? announcement
+      : undefined;
+  // Freeze each opening until dismissal, even if a newer publication arrives.
+  const occupied = opening || sheet || preview || presentingConsent;
+  if (!enabled && opening) {
+    setOpening(undefined);
+  } else if (due && !occupied) {
+    setOpening({ announcement: due, automatic: true });
   }
 
   return (
     <Reader
       value={{
-        host: ordinary && discovery.complete ? host : undefined,
-        available: !!activeAnnouncement(data?.announcement),
-        bypass,
-        beginAnnouncement,
-        skip: launch.skip,
-        enter,
-        continueAsGuest() {
-          if (host === "search") {
-            launch.request(prefetch);
-          }
+        host: enabled ? (status === "guest" ? "search" : "home") : undefined,
+        available: !!announcement,
+        priority:
+          enabled &&
+          (query.isPending ||
+            display.last === undefined ||
+            !!due ||
+            !!opening?.automatic),
+        reader: enabled && opening && (
+          <AnnouncementReader
+            key={opening.announcement.id}
+            {...opening}
+            markSeen={display.markSeen}
+            onClose={() => setOpening(undefined)}
+          />
+        ),
+        check() {
+          void prefetch();
         },
         async refresh() {
-          const result = await refetch({ throwOnError: true });
+          const result = await query.refetch({ throwOnError: true });
+          setManualRead(result.dataUpdatedAt);
           return activeAnnouncement(result.data?.announcement);
         },
-        markSeen: launch.markSeen,
+        open(value) {
+          if (AppState.currentState === "active") {
+            setOpening({ announcement: value, automatic: false });
+          }
+        },
       }}
     >
-      {children}
+      <AnnouncementPreviewVisibility value={setPreview}>
+        {children}
+      </AnnouncementPreviewVisibility>
     </Reader>
   );
 }
 
-/** Stay above the keyed personal calendar so resolving an account cannot remount the reader. */
 export function useAnnouncementEntry(host: Host, focused: boolean) {
   const reader = useContext(Reader);
   const { colors } = useTheme();
   const feedback = useActionFeedback();
   const eligible = reader?.host === host;
   const enabled = focused && eligible;
-  const [opening, setOpening] = useState<{
-    announcement: Announcement;
-    automatic: boolean;
-  }>();
-  const [pending, setPending] = useState(false);
   const request = useRef<Promise<Announcement | undefined> | null>(null);
-
-  function present(announcement: Announcement | undefined, automatic: boolean) {
-    if (announcement && reader?.beginAnnouncement(automatic)) {
-      setOpening({ announcement, automatic });
-    }
-  }
-
-  const enter = useEffectEvent((foreground = false) => {
-    reader?.enter((announcement) => present(announcement, true), foreground);
-  });
-  useLayoutEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    enter();
-    return () => {
-      request.current = null;
-      setPending(false);
-    };
-  }, [enabled, reader?.bypass]);
+  const check = useEffectEvent(() => reader?.check());
 
   useLayoutEffect(() => {
     if (!enabled) {
       return;
     }
-    const subscription = AppState.addEventListener("change", (state) => {
+    check();
+    const subscription = AppState.addEventListener("change", () => {
       request.current = null;
-      setPending(false);
-      if (state === "active") {
-        enter(true);
-      }
     });
     return () => {
+      request.current = null;
       subscription.remove();
-      setOpening(undefined);
     };
   }, [enabled]);
 
   async function reopen() {
-    if (!enabled || !reader || request.current || opening) {
+    if (!enabled || !reader || request.current || reader.reader) {
       return;
     }
     Keyboard.dismiss();
     feedback.clear();
-    setPending(true);
     const current = reader.refresh();
     request.current = current;
     try {
       const fresh = await current;
-      if (current === request.current && AppState.currentState === "active") {
-        present(fresh, false);
+      if (current === request.current && fresh) {
+        reader.open(fresh);
       }
     } catch {
       if (current === request.current) {
@@ -292,18 +225,15 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
     } finally {
       if (current === request.current) {
         request.current = null;
-        setPending(false);
       }
     }
   }
 
   return {
-    // Keep the header intact under a native push or interactive back gesture.
     badge: eligible && reader.available && (
       <IconButton
         surface="announcement"
         label="Annonce du moment"
-        loading={pending}
         onPress={() => void reopen()}
       >
         <Megaphone
@@ -312,13 +242,6 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
           size={tokens.size.icon.lg}
         />
       </IconButton>
-    ),
-    reader: enabled && opening && reader && (
-      <AnnouncementReader
-        {...opening}
-        markSeen={reader.markSeen}
-        onClose={() => setOpening(undefined)}
-      />
     ),
   };
 }

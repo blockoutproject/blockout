@@ -107,7 +107,9 @@ let session: AccountSession;
 let push = createPushRegistration();
 
 /** Real session, Query transport, inbox consumers; native events and navigation are boundary doubles. */
-function Capture() {
+function Capture({
+  deferRegistration,
+}: Readonly<{ deferRegistration?: boolean }>) {
   const current = useAccountSession();
   const access = useAccessAdmission();
   const cache = useQueryClient();
@@ -120,21 +122,27 @@ function Capture() {
   return (
     <AccountFeedbackProvider>
       <NotificationState>
-        <NotificationLifecycle registration={push} enabled={access.ordinary} />
+        <NotificationLifecycle
+          registration={push}
+          enabled={access.ordinary}
+          deferRegistration={deferRegistration}
+        />
       </NotificationState>
     </AccountFeedbackProvider>
   );
 }
 
 /** Mirrors the existing root theme/feedback/session ownership with controlled SDK/network boundaries. */
-function Root() {
+function Root({
+  deferRegistration,
+}: Readonly<{ deferRegistration?: boolean }>) {
   return (
     <ThemeProvider>
       <QueryClientProvider client={client}>
         <ApplicationAccessProvider>
           <AccountSessionProvider removePushRegistration={push.remove}>
             <AccessAdmissionProvider>
-              <Capture />
+              <Capture deferRegistration={deferRegistration} />
             </AccessAdmissionProvider>
           </AccountSessionProvider>
         </ApplicationAccessProvider>
@@ -233,6 +241,24 @@ beforeEach(() => {
       }
       throw new Error("Unexpected synthetic boundary");
     });
+});
+
+it("handles notification taps while an announcement defers permission requests", async () => {
+  // Given the app has ordinary access and a pending announcement.
+  await render(<Root deferRegistration />);
+  await waitFor(() => expect(session.accountId).toBe(ownerId));
+  expect(
+    Notifications.addNotificationResponseReceivedListener,
+  ).toHaveBeenCalled();
+  expect(Notifications.getPermissionsAsync).not.toHaveBeenCalled();
+
+  // When the announcement releases its place.
+  await screen.rerender(<Root />);
+
+  // Then registration can check permission once.
+  await waitFor(() =>
+    expect(Notifications.getPermissionsAsync).toHaveBeenCalledTimes(1),
+  );
 });
 
 it("uses a native token change only to reacquire the Expo address for the same connection", async () => {
