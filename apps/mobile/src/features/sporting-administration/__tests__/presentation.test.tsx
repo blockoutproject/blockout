@@ -1,10 +1,11 @@
+import { AdministrationProviders } from "@/features/access/test-support/administration-providers";
+import { json } from "@/shared/api/test-support/json-response";
 import { useLayoutEffect } from "react";
 import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import {
   nativeImageChoiceAction,
   nativeImageChoiceLabels,
 } from "@/shared/native/test-support/native-image-choices";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
 import { TECHNICAL_ERROR } from "@/shared/components/error-copy";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import type {
@@ -16,7 +17,6 @@ import type {
   SportingPresentationResponse,
 } from "../../../../.generated/schemas/index.zod";
 import {
-  QueryClientProvider,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -34,7 +34,7 @@ import { File } from "expo-file-system";
 import { ActionSheetIOS, Alert, Pressable, Text } from "react-native";
 import { Stack, router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
-import type { ComponentType, PropsWithChildren, ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { useDivisions, useSportingAuthority } from "../api/classification";
 import { createSportingAdministrationQueries } from "../api/sporting-administration-queries";
 import {
@@ -56,13 +56,8 @@ import { PresentationEntry } from "../entry";
 import { useCurrentAccount } from "@/features/accounts/current-account";
 import { AccessGateScreen } from "@/features/access/screens/access-gate-screen";
 import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { applicationAccessResponse as mockAccess } from "@/shared/api/test-support/application-access";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
-import {
-  AccountSessionProvider,
-  useAccountSession,
-} from "@/features/accounts/session/account-session-provider";
+import { useAccountSession } from "@/features/accounts/session/account-session-provider";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { completeDiscovery } from "@/features/onboarding/discovery-state";
 import {
@@ -268,15 +263,8 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-/** Selects the real private client with one-shot reads and no detached mutation GC timers in these scenarios. */
-function PrivateQueries({ children }: Readonly<PropsWithChildren>) {
-  const current = useQueryClient();
-  useLayoutEffect(() => {
-    client = current;
-    current.setQueryDefaults([], { retry: false });
-    current.setMutationDefaults([], { gcTime: Infinity });
-  }, [current]);
-  return children;
+function rememberClient(current: QueryClient) {
+  client = current;
 }
 
 /** Real form, Query, identity and access owners; only native credentials/images and HTTP are controlled. */
@@ -286,20 +274,13 @@ async function renderEditor(
 ) {
   await renderRouter({
     _layout: () => (
-      <QueryClientProvider client={publicClient}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <PrivateQueries>
-                <AccountFeedbackProvider>
-                  <Stack />
-                  <SessionAction />
-                </AccountFeedbackProvider>
-              </PrivateQueries>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>
+      <AdministrationProviders
+        publicClient={publicClient}
+        onClient={rememberClient}
+      >
+        <Stack />
+        <SessionAction />
+      </AdministrationProviders>
     ),
     index: () => (
       <>
@@ -334,17 +315,6 @@ function SessionAction() {
       </Pressable>
     </>
   );
-}
-
-/** Safe synthetic replies enter the actual generated transport validation. */
-function json(value: unknown, status = 200) {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: {
-      "Content-Type":
-        status >= 400 ? "application/problem+json" : "application/json",
-    },
-  });
 }
 
 it("initializes the team fields and logo when an additive response arrives after mount", async () => {
@@ -1368,7 +1338,7 @@ it("validates and saves division edits after cancelling logo selection", async (
   });
 });
 
-it.each(["network", "schema"])(
+it.each(["network", "schema", "unknown conflict"])(
   "allows an explicit save with retained input after a %s failure and a newer read",
   async (outcome) => {
     // Given
@@ -1388,10 +1358,17 @@ it.each(["network", "schema"])(
         if (outcome === "schema") {
           return json({});
         }
+        return json(
+          {
+            type: "urn:blockout:problem:conflict",
+            title: "Conflict",
+            status: 409,
+          },
+          409,
+        );
       }
       return json({
         ...initial,
-
         names: {
           ...names,
           manualName: "Other editor",
@@ -1414,6 +1391,10 @@ it.each(["network", "schema"])(
       screen.getByLabelText("Nom complet personnalisé"),
     ).toHaveDisplayValue("My draft");
 
+    expect(
+      mockFetch.mock.calls.filter(([, options]) => options?.method === "PATCH"),
+    ).toHaveLength(1);
+
     // When
     await user.press(screen.getByRole("button", { name: "Enregistrer" }));
 
@@ -1434,46 +1415,6 @@ it.each(["network", "schema"])(
     expect(screen.getByDisplayValue("My draft")).toBeOnTheScreen();
   },
 );
-
-it("keeps an unknown conflict as an ordinary failure with an editable draft", async () => {
-  // Given
-  const user = userEvent.setup();
-  await renderEditor();
-  await screen.findByDisplayValue("Current name");
-  await user.clear(screen.getByLabelText("Nom complet personnalisé"));
-  await user.type(
-    screen.getByLabelText("Nom complet personnalisé"),
-    "My draft",
-  );
-  mockFetch.mockImplementation(async (url, options) =>
-    options?.method === "PATCH"
-      ? json(
-          {
-            type: "urn:blockout:problem:conflict",
-            title: "Conflict",
-            status: 409,
-          },
-          409,
-        )
-      : respond(url, options),
-  );
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-
-  // Then
-  expect(await screen.findByText(TECHNICAL_ERROR)).toBeOnTheScreen();
-  expect(screen.getByDisplayValue("My draft")).toBeOnTheScreen();
-  expect(
-    screen.queryByRole("button", { name: "Relire la présentation" }),
-  ).not.toBeOnTheScreen();
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled(),
-  );
-  expect(
-    mockFetch.mock.calls.filter(([, options]) => options?.method === "PATCH"),
-  ).toHaveLength(1);
-});
 
 it.each(["pending", "failed"] as const)(
   "retains its draft through a %s settlement read and only resends after a visible explicit save",

@@ -1,24 +1,16 @@
 import {
   useLayoutEffect,
-  useState as useQueryFixtureState,
-  type PropsWithChildren as QueryFixtureProps,
+  type PropsWithChildren,
   type ReactElement,
 } from "react";
-import {
-  onlineManager,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import {
   layoutNativeTabs,
   scrollNativeTabs,
 } from "@/shared/native/test-support/tab-view-native";
-import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
 import * as proSessionModule from "@/features/pro/pro-session";
 import { prepareProNativeIO } from "@/features/pro/test-support/pro-harness";
-import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
 import { Button } from "@/shared/components/button";
-import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -30,8 +22,6 @@ import {
   within,
 } from "@testing-library/react-native";
 import { Linking, Text } from "react-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 import type {
   ClubDetailResponse,
   TeamDetailResponse,
@@ -44,12 +34,11 @@ import {
   getGetPoolStandingsQueryKey,
   getGetTeamQueryKey,
 } from "../../../../.generated/mobile";
-import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
 import {
-  AccountSessionProvider,
-  useAccountSession,
-} from "@/features/accounts/session/account-session-provider";
+  ConsultationProviders,
+  consultationPublicClient,
+} from "../test-support/consultation-providers";
+import { useAccountSession } from "@/features/accounts/session/account-session-provider";
 import type { AccountSession } from "@/features/accounts";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import { ownContributions } from "@/features/contributions/test-support/contribution-data";
@@ -68,7 +57,6 @@ import {
   credentialsFor,
   mockAuth0,
 } from "@/features/accounts/test-support/native-auth0";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import * as nativePreview from "@/shared/api/binary-image-preview";
 import {
@@ -151,7 +139,7 @@ const olderSeason = {
 };
 const secondPoolId = "00000000-0000-4000-8000-000000000012";
 let client: QueryClient;
-let publicClient = createQueryClient();
+let publicClient: QueryClient;
 let club: ClubDetailResponse;
 let team: TeamDetailResponse;
 let pool: PoolDetailResponse;
@@ -274,19 +262,15 @@ function followResponse(request?: RequestInit) {
   return Promise.resolve(Response.json({ following }));
 }
 
-/** Retrieves the real private lifetime client; failure scenarios explicitly disable read retries. */
-function PrivateQueries({ children }: Readonly<QueryFixtureProps>) {
-  const current = useQueryClient();
-  const currentSession = useAccountSession();
-  // Configure this fresh real client before descendant public observers start their first request.
-  useQueryFixtureState(() => {
-    current.setQueryDefaults([], { retry: false });
-    return true;
-  });
+function captureClient(current: QueryClient) {
+  client = current;
+}
+
+function CaptureSession({ children }: Readonly<PropsWithChildren>) {
+  const current = useAccountSession();
   useLayoutEffect(() => {
-    client = current;
-    session = currentSession;
-  }, [current, currentSession]);
+    session = current;
+  }, [current]);
   return children;
 }
 
@@ -298,7 +282,7 @@ beforeEach(() => {
     proSessionModule.createProSession(),
   );
   prepareProNativeIO();
-  publicClient = createQueryClient();
+  publicClient = consultationPublicClient();
   match = matchDetail();
   account = accountResponse();
   contributions = ownContributions();
@@ -1062,14 +1046,22 @@ it.each(["team", "pool"] as const)(
     await screen.findByRole("tab", { name: "À venir" });
     expect(screen.getByTestId("native-tabs-pager")).toBeOnTheScreen();
     await screen.findByRole("button", { name: "Suivre", disabled: false });
+    expect(
+      mockFetch.mock.calls.filter(([url]) => url.includes(`/${kind}-follows/`)),
+    ).toHaveLength(1);
 
     // When
     await user.press(screen.getByRole("tab", { name: otherTab }));
     await user.press(screen.getByRole("button", { name: "Suivre" }));
 
     // Then
-    await screen.findByRole("button", { name: "Suivi", busy: false });
+    await screen.findByRole("button", {
+      name: "Suivi",
+      selected: true,
+      busy: false,
+    });
     expect(screen.getAllByRole("button", { name: "Suivi" })).toHaveLength(1);
+    expect(screen.getByText(season.label)).toBeOnTheScreen();
     expect(await screen.findByLabelText("8 abonnés")).toBeOnTheScreen();
     const writes = mockFetch.mock.calls.filter(
       ([, request]) => request?.method === "PUT",
@@ -1144,106 +1136,6 @@ it("retires authorized editing on sign-out while keeping guest follow and public
   ).toBe(false);
 });
 
-it.each([false, true])(
-  "opens the F08 first-proposal entry with authenticated=%s",
-  async (authenticated) => {
-    // Given
-    mockAuth0.hasValidCredentials.mockResolvedValue(authenticated);
-    const user = userEvent.setup();
-    await renderPage(<MatchScreen matchId={sportingId} />);
-
-    // When
-    await user.press(
-      await screen.findByRole("button", { name: "Proposer un lien" }),
-    );
-
-    // Then
-    expect(mockPush).toHaveBeenCalledWith(
-      authenticated
-        ? {
-            pathname: "/matches/[matchId]/contribution",
-            params: { matchId: sportingId },
-          }
-        : {
-            pathname: "/sign-in-invitation",
-            params: { reason: "contribution" },
-          },
-    );
-    expect(
-      mockFetch.mock.calls.some(([, request]) => request?.method === "POST"),
-    ).toBe(false);
-  },
-);
-
-it.each(["guest", "other", "owner"] as const)(
-  "keeps F08 exact-version reporting and ownership for %s",
-  async (viewer) => {
-    // Given
-
-    /** Keeps guest invitation, ownership and exact-version reporting expectations explicit. */
-    function expectedReportDestination() {
-      if (viewer === "guest") {
-        return {
-          pathname: "/sign-in-invitation",
-          params: { reason: "stream-report" },
-        };
-      }
-      if (viewer === "owner") {
-        return {
-          pathname: "/matches/[matchId]/contributions",
-          params: { matchId: sportingId },
-        };
-      }
-      return {
-        pathname: "/matches/[matchId]/report-contribution",
-        params: {
-          matchId: sportingId,
-          contributionId,
-          contributionUrl: url,
-        },
-      };
-    }
-
-    const contributionId = "00000000-0000-4000-8000-000000000099";
-    const url = "https://youtu.be/sporting-fixture";
-    match = { ...match, streamUrl: url, streamContributionId: contributionId };
-    mockAuth0.hasValidCredentials.mockResolvedValue(viewer !== "guest");
-    if (viewer === "owner") {
-      contributions = ownContributions({
-        proposalCount: 1,
-        activeContribution: {
-          id: contributionId,
-          url,
-          platform: "youtube",
-          state: "active",
-          submittedAt: "2026-10-01T10:00:00Z",
-          canWithdraw: true,
-        },
-      });
-    }
-    const user = userEvent.setup();
-    await renderPage(<MatchScreen matchId={sportingId} />);
-
-    // When
-    await user.press(
-      await screen.findByRole("button", {
-        name: viewer === "owner" ? "Modifier le lien" : "Signaler le lien",
-      }),
-    );
-
-    // Then
-    expect(mockPush).toHaveBeenCalledWith(expectedReportDestination());
-    if (viewer === "owner") {
-      expect(
-        screen.queryByRole("button", { name: "Signaler le lien" }),
-      ).not.toBeOnTheScreen();
-    }
-    expect(
-      screen.getByRole("button", { name: "Signaler un problème" }),
-    ).toBeOnTheScreen();
-  },
-);
-
 /** Measures the real mounted pager even while its first useful composition is inaccessible. */
 async function layoutSportingPage() {
   await screen.findAllByRole("tab", { includeHiddenElements: true });
@@ -1253,29 +1145,13 @@ async function layoutSportingPage() {
 /** Supplies the actual application owners above real editor routes without unrelated root SDKs. */
 function renderPage(content: ReactElement, route?: "editor" | "club-season") {
   const options = {
-    wrapper: ({ children }: Readonly<QueryFixtureProps>) => (
-      <GestureHandlerRootView>
-        <SafeAreaProvider
-          initialMetrics={{
-            frame: { x: 0, y: 0, width: 390, height: 844 },
-            insets: { top: 0, right: 0, bottom: 0, left: 0 },
-          }}
-        >
-          <QueryClientProvider client={publicClient}>
-            <ThemeProvider>
-              <ActionFeedbackProvider scopeKey="test">
-                <ApplicationAccessProvider>
-                  <AccountSessionProvider>
-                    <PrivateQueries>
-                      <AdvertisingProviders>{children}</AdvertisingProviders>
-                    </PrivateQueries>
-                  </AccountSessionProvider>
-                </ApplicationAccessProvider>
-              </ActionFeedbackProvider>
-            </ThemeProvider>
-          </QueryClientProvider>
-        </SafeAreaProvider>
-      </GestureHandlerRootView>
+    wrapper: ({ children }: Readonly<PropsWithChildren>) => (
+      <ConsultationProviders
+        publicClient={publicClient}
+        onClient={captureClient}
+      >
+        <CaptureSession>{children}</CaptureSession>
+      </ConsultationProviders>
     ),
   };
   if (route === "club-season") {

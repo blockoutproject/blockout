@@ -61,9 +61,20 @@ const navigation = {
   onOpenFilters: jest.fn(),
   onViewSource: jest.fn(),
 };
+const screenProps = { ...navigation, header: <Text>Bilan</Text>, controlId };
 let peer: ReturnType<typeof collectionPeer>;
 let client: ReturnType<typeof createQueryClient>;
 let privateClient: ReturnType<typeof createQueryClient> | undefined;
+
+function renderBilan() {
+  return renderCollection(
+    <CollectionBilanScreen {...screenProps} criteria={{}} />,
+    client,
+    (cache) => {
+      privateClient = cache;
+    },
+  );
+}
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -130,18 +141,7 @@ it("presents the accepted outcomes and opens only established source context", a
       reasonType,
     }),
   ];
-  await renderCollection(
-    <CollectionBilanScreen
-      header={<Text>Bilan</Text>}
-      controlId={controlId}
-      criteria={{}}
-      {...navigation}
-    />,
-    client,
-    (cache) => {
-      privateClient = cache;
-    },
-  );
+  await renderBilan();
 
   // When
   await user.press(await screen.findByRole("link", { name: "Voir la source" }));
@@ -169,15 +169,7 @@ it("localizes the unsupported FFVB calendar reason from its code", async () => {
   const reason = "Unsupported FFVB calendar format";
   peer.results = [result({ outcome: "failed", reasonType, reason })];
 
-  await renderCollection(
-    <CollectionBilanScreen
-      header={<Text>Bilan</Text>}
-      controlId={controlId}
-      criteria={{}}
-      {...navigation}
-    />,
-    client,
-  );
+  await renderBilan();
 
   expect(
     await screen.findByText("Format FFVolley non pris en charge"),
@@ -293,12 +285,7 @@ it("keeps the admitted rows and only retries a failed continuation from its foot
       : failedContinuation.promise;
   });
   await renderCollection(
-    <CollectionBilanScreen
-      header={<Text>Bilan</Text>}
-      controlId={controlId}
-      criteria={criteria}
-      {...navigation}
-    />,
+    <CollectionBilanScreen {...screenProps} criteria={criteria} />,
     client,
     (cache) => {
       privateClient = cache;
@@ -417,15 +404,7 @@ it("keeps a failed continuation recoverable when the accepted page was empty", a
     }
     return searchParams.get("page") === "1" ? refused(503) : first.promise;
   });
-  await renderCollection(
-    <CollectionBilanScreen
-      header={<Text>Bilan</Text>}
-      controlId={controlId}
-      criteria={{}}
-      {...navigation}
-    />,
-    client,
-  );
+  await renderBilan();
   try {
     await screen.findByRole("progressbar", {
       name: "Chargement des résultats de collecte",
@@ -453,11 +432,7 @@ it("keeps a failed continuation recoverable when the accepted page was empty", a
 
 it("shows the committed search when the current Bilan receives new route criteria", async () => {
   // Given
-  const screenProps = { ...navigation, header: <Text>Bilan</Text>, controlId };
-  const view = await renderCollection(
-    <CollectionBilanScreen {...screenProps} criteria={{}} />,
-    client,
-  );
+  const view = await renderBilan();
   expect(
     await screen.findByLabelText("Rechercher dans le bilan"),
   ).toHaveDisplayValue("");
@@ -491,18 +466,7 @@ it("uses its initial skeleton and lets only the Empty card reload its result sco
       ? response.promise
       : peer.reads(url, options),
   );
-  await renderCollection(
-    <CollectionBilanScreen
-      header={<Text>Bilan</Text>}
-      controlId={controlId}
-      criteria={{}}
-      {...navigation}
-    />,
-    client,
-    (cache) => {
-      privateClient = cache;
-    },
-  );
+  await renderBilan();
 
   // When
   try {
@@ -553,18 +517,7 @@ it.each(["first", "full"])(
           : json({ items: [result()], page: 0, hasNext: false }))
       );
     });
-    await renderCollection(
-      <CollectionBilanScreen
-        header={<Text>Bilan</Text>}
-        controlId={controlId}
-        criteria={{}}
-        {...navigation}
-      />,
-      client,
-      (cache) => {
-        privateClient = cache;
-      },
-    );
+    await renderBilan();
 
     // When
     if (kind === "full") {
@@ -717,10 +670,8 @@ it("clears committed Bilan filters and an unsent search in one route change", as
   const user = userEvent.setup();
   await renderCollection(
     <CollectionBilanScreen
-      header={<Text>Bilan</Text>}
-      controlId={controlId}
+      {...screenProps}
       criteria={{ sourceId, stage: "calendar", status: "failed" }}
-      {...navigation}
     />,
     client,
   );
@@ -748,18 +699,7 @@ it("clears committed Bilan filters and an unsent search in one route change", as
 it("keeps an overlong search editable and submits only the corrected text", async () => {
   // Given
   const user = userEvent.setup();
-  await renderCollection(
-    <CollectionBilanScreen
-      header={<Text>Bilan</Text>}
-      controlId={controlId}
-      criteria={{}}
-      {...navigation}
-    />,
-    client,
-    (cache) => {
-      privateClient = cache;
-    },
-  );
+  await renderBilan();
   await screen.findByRole("header", { name: "Pas de résultat à afficher" });
 
   // When

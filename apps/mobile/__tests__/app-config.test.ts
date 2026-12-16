@@ -1,5 +1,10 @@
 const originalEnv = process.env;
 
+function loadConfig() {
+  return jest.requireActual<typeof import("../app.config")>("../app.config")
+    .default;
+}
+
 beforeEach(() => {
   process.env = { ...originalEnv };
   for (const name of [
@@ -29,8 +34,7 @@ afterEach(() => {
 it("uses 0.0.0 for unversioned local development", () => {
   delete process.env.BLOCKOUT_VERSION;
 
-  const { default: config } =
-    jest.requireActual<typeof import("../app.config")>("../app.config");
+  const config = loadConfig();
 
   expect(config.version).toBe("0.0.0");
 });
@@ -42,7 +46,7 @@ it.each(["production", "preview", "preview-test-store", "development"])(
     process.env.EXPO_PROJECT_SLUG = "synthetic-project";
     delete process.env.BLOCKOUT_VERSION;
 
-    expect(() => jest.requireActual("../app.config")).toThrow(
+    expect(loadConfig).toThrow(
       "EAS build profiles require a nonzero BLOCKOUT_VERSION.",
     );
   },
@@ -55,9 +59,7 @@ it.each(["", "0.0.0", "v2.3.4", "2.03.4", "2.3.4 ", "9007199254740992.0.0"])(
     process.env.EXPO_PROJECT_SLUG = "synthetic-project";
     process.env.BLOCKOUT_VERSION = version;
 
-    expect(() => jest.requireActual("../app.config")).toThrow(
-      "BLOCKOUT_VERSION",
-    );
+    expect(loadConfig).toThrow("BLOCKOUT_VERSION");
   },
 );
 
@@ -65,8 +67,7 @@ it("provides French photo-library purpose text without enabling camera or microp
   // Given: Blockout owns the permission explanation; the system owns its presentation.
 
   // When
-  const { default: config } =
-    jest.requireActual<typeof import("../app.config")>("../app.config");
+  const config = loadConfig();
 
   // Then
   expect(config.plugins).toContainEqual([
@@ -84,8 +85,7 @@ it("uses Google sample app IDs with delayed measurement and no configured V2 ad 
   // Given: no advertising inputs.
 
   // When
-  const { default: config } =
-    jest.requireActual<typeof import("../app.config")>("../app.config");
+  const config = loadConfig();
 
   // Then
   expect(config.plugins).toContainEqual([
@@ -114,8 +114,7 @@ it("selects explicit public app and V2 unit IDs independently for each platform"
     "ca-app-pub-0000000000000000/0000000004";
 
   // When
-  const { default: config } =
-    jest.requireActual<typeof import("../app.config")>("../app.config");
+  const config = loadConfig();
 
   // Then
   expect(config.plugins).toContainEqual([
@@ -154,8 +153,7 @@ it.each([
       "ca-app-pub-0000000000000000/0000000004";
 
     // When
-    const { default: config } =
-      jest.requireActual<typeof import("../app.config")>("../app.config");
+    const config = loadConfig();
 
     // Then
     expect(config.extra?.advertising).toStrictEqual({
@@ -169,8 +167,7 @@ it("uses the local native identity and leaves Pro unconfigured without provider 
   // Given: no RevenueCat inputs, as in the environment example.
 
   // When
-  const { default: config } =
-    jest.requireActual<typeof import("../app.config")>("../app.config");
+  const config = loadConfig();
 
   // Then
   expect(config.ios?.bundleIdentifier).toBe(
@@ -200,8 +197,7 @@ it.each([
   process.env.REVENUECAT_ANDROID_API_KEY = "goog_synthetic";
 
   // When
-  const { default: config } =
-    jest.requireActual<typeof import("../app.config")>("../app.config");
+  const config = loadConfig();
 
   // Then
   expect(config.extra?.revenueCat).toMatchObject({
@@ -218,8 +214,7 @@ it("uses the preproduction identity with purchases unconfigured until Test Store
   process.env.REVENUECAT_ANDROID_API_KEY = "goog_synthetic";
 
   // When
-  const { default: config } =
-    jest.requireActual<typeof import("../app.config")>("../app.config");
+  const config = loadConfig();
 
   // Then
   expect(config.ios?.bundleIdentifier).toBe(
@@ -240,10 +235,7 @@ it("rejects a platform key supplied as the preproduction Test Store key", () => 
   process.env.EXPO_PROJECT_SLUG = "synthetic-project";
   process.env.REVENUECAT_TEST_STORE_API_KEY = "appl_synthetic";
 
-  // When
-  const loadConfig = () => jest.requireActual("../app.config");
-
-  // Then
+  // When / Then
   expect(loadConfig).toThrow(
     "The preview Test Store client requires a RevenueCat Test Store key.",
   );
@@ -254,8 +246,7 @@ it("keeps a local slug separate from any EAS project", () => {
   process.env.EXPO_PROJECT_SLUG = "synthetic-project";
 
   // When
-  const { default: config } =
-    jest.requireActual<typeof import("../app.config")>("../app.config");
+  const config = loadConfig();
 
   // Then
   expect(config.slug).toBe("synthetic-project");
@@ -274,8 +265,7 @@ it.each(["preview", "production"])(
     process.env.REVENUECAT_OFFERING_ID = "default";
 
     // When
-    const { default: config } =
-      jest.requireActual<typeof import("../app.config")>("../app.config");
+    const config = loadConfig();
 
     // Then
     expect(config.extra?.revenueCat).toEqual({
@@ -301,10 +291,7 @@ it.each([
   process.env.EXPO_PROJECT_SLUG = "synthetic-project";
   process.env[input] = "test_synthetic";
 
-  // When
-  const loadConfig = () => jest.requireActual("../app.config");
-
-  // Then
+  // When / Then
   expect(loadConfig).toThrow(
     "RevenueCat Test Store keys require a Debug build.",
   );
@@ -317,8 +304,7 @@ it("configures isolated push inputs without a secret or background task", () => 
     "/private/synthetic/google-services.json";
 
   // When
-  const { default: config } =
-    jest.requireActual<typeof import("../app.config")>("../app.config");
+  const config = loadConfig();
 
   // Then
   expect(config.extra?.eas?.projectId).toBe(process.env.EXPO_PROJECT_ID);

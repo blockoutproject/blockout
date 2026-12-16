@@ -1,6 +1,7 @@
+import { AdministrationProviders } from "@/features/access/test-support/administration-providers";
+import { json } from "@/shared/api/test-support/json-response";
 import { useLayoutEffect } from "react";
 import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import type {
   AccountPermissionsResponse,
@@ -8,11 +9,7 @@ import type {
   ClassificationDetailResponse,
   DivisionResponse,
 } from "../../../../.generated/schemas/index.zod";
-import {
-  QueryClientProvider,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   getGetDivisionLogoQueryKey,
   getGetPoolClassificationQueryKey,
@@ -33,7 +30,7 @@ import { Stack, router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { NavigationLink } from "@/shared/components/navigation-link";
 import { sheetScreenOptions } from "@/shared/components/sheet";
-import type { ComponentType, PropsWithChildren } from "react";
+import type { ComponentType } from "react";
 import RootLayout from "@/app/_layout";
 import OnboardingRoute from "@/app/onboarding";
 import OperationsLayout from "@/app/(operations)/_layout";
@@ -49,11 +46,8 @@ import { useCurrentAccount } from "@/features/accounts/current-account";
 import { completeDiscovery } from "@/features/onboarding/discovery-state";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { applicationAccessResponse as mockAccess } from "@/shared/api/test-support/application-access";
 import { AccessAdmissionProvider } from "@/features/access/queries/use-access-admission";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
-import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
 import {
   credentialsFor,
   mockAuth0,
@@ -131,17 +125,6 @@ let client: QueryClient;
 let publicClient = createQueryClient();
 const environment = { ...process.env };
 
-/** Deterministic transport responses still pass through the real generated schema boundary. */
-function json(value: unknown, status = 200) {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: {
-      "Content-Type":
-        status >= 400 ? "application/problem+json" : "application/json",
-    },
-  });
-}
-
 /** Synthetic baseline HTTP peer; each scenario owns its changed network outcome. */
 async function respond(
   url: RequestInfo | URL,
@@ -209,15 +192,8 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-/** Selects the real private client with one-shot reads and no detached mutation GC timers in these scenarios. */
-function PrivateQueries({ children }: Readonly<PropsWithChildren>) {
-  const current = useQueryClient();
-  useLayoutEffect(() => {
-    client = current;
-    current.setQueryDefaults([], { retry: false });
-    current.setMutationDefaults([], { gcTime: Infinity });
-  }, [current]);
-  return children;
+function rememberClient(current: QueryClient) {
+  client = current;
 }
 
 /** Uses real session, access, Query and theme owners; only device credentials and HTTP are controlled. */
@@ -259,17 +235,12 @@ async function renderEditor(
     {
       initialUrl: kind === "divisions" ? "/administration/divisions" : "/",
       wrapper: ({ children }) => (
-        <QueryClientProvider client={publicClient}>
-          <ThemeProvider>
-            <ApplicationAccessProvider>
-              <AccountSessionProvider>
-                <PrivateQueries>
-                  <AccountFeedbackProvider>{children}</AccountFeedbackProvider>
-                </PrivateQueries>
-              </AccountSessionProvider>
-            </ApplicationAccessProvider>
-          </ThemeProvider>
-        </QueryClientProvider>
+        <AdministrationProviders
+          publicClient={publicClient}
+          onClient={rememberClient}
+        >
+          {children}
+        </AdministrationProviders>
       ),
     },
   );
@@ -780,27 +751,30 @@ it("retains the choice when cancelling discard and closes only after confirmatio
   ).toBe(false);
 });
 
-it.each(["lost-response", "unknown-conflict"])(
+it.each(["lost-response", "unknown-conflict", "forbidden"])(
   "preserves a %s draft without requiring recovery or replaying the request",
   async (failure) => {
     // Given
     stored.setting = classification;
-    mockFetch.mockImplementation((url, options) =>
-      options?.method === "PUT"
-        ? failure === "lost-response"
-          ? Promise.reject(new TypeError("Lost response"))
-          : Promise.resolve(
-              json(
-                {
-                  type: "urn:blockout:problem:conflict",
-                  title: "Conflict",
-                  status: 409,
-                },
-                409,
-              ),
-            )
-        : respond(url, options),
-    );
+    mockFetch.mockImplementation(async (url, options) => {
+      if (options?.method !== "PUT") {
+        return respond(url, options);
+      }
+      if (failure === "lost-response") {
+        throw new TypeError("Lost response");
+      }
+      if (failure === "forbidden") {
+        return json({ title: "Forbidden", status: 403 }, 403);
+      }
+      return json(
+        {
+          type: "urn:blockout:problem:conflict",
+          title: "Conflict",
+          status: 409,
+        },
+        409,
+      );
+    });
     const user = userEvent.setup();
     await renderEditor();
     await user.press(await screen.findByRole("button", { name: "Format" }));
@@ -1251,35 +1225,6 @@ it.each(["classification", "activity"])(
     ).toBe(false);
   },
 );
-
-it("retains dirty choices when the server refuses a direct save", async () => {
-  // Given
-  stored.setting = classification;
-  mockFetch.mockImplementation((url, options) =>
-    options?.method === "PUT"
-      ? Promise.resolve(json({ title: "Forbidden", status: 403 }, 403))
-      : respond(url, options),
-  );
-  const user = userEvent.setup();
-  await renderEditor();
-  await user.press(await screen.findByRole("button", { name: "Format" }));
-  await user.press(await screen.findByRole("radio", { name: "4 × 4" }));
-  await screen.findByRole("button", { name: "Format" });
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-
-  // Then
-  await screen.findByText(
-    "Une erreur est survenue. Veuillez réessayer plus tard.",
-  );
-  expect(
-    screen.getByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
-  expect(
-    mockFetch.mock.calls.filter(([, options]) => options?.method === "PUT"),
-  ).toHaveLength(1);
-});
 
 it("shows current activity on reentry for an operator with classification permission only", async () => {
   // Given

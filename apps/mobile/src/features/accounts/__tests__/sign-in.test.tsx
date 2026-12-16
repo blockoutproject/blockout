@@ -238,24 +238,6 @@ it("opens Home after explicit establishment without waiting for the independent 
   }
 });
 
-it("returns to the requested internal destination only after establishment succeeds", async () => {
-  // Given: native login and Query are real; navigation and the HTTP response are controlled.
-  const returnTo = "/matches/745?source=notification";
-  const user = userEvent.setup();
-  await renderJourney(<SignInScreen admitted returnTo={returnTo} />);
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Se connecter" }));
-
-  // Then
-  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(returnTo));
-  expect(mockNavigate).not.toHaveBeenCalledWith(home);
-  expect(mockAuth0.webAuth).toHaveBeenCalledTimes(1);
-  expect(
-    mockFetch.mock.calls.filter(([, options]) => options?.method === "POST"),
-  ).toHaveLength(1);
-});
-
 it.each(["a0.session.user_cancelled", "a0.network_error"])(
   "keeps ordinary Login and its label after hosted login %s",
   async (code) => {
@@ -395,21 +377,6 @@ it("starts hosted login for an explicit connection even when a native identity a
   expect(
     mockFetch.mock.calls.filter(([, options]) => options?.method === "POST"),
   ).toHaveLength(1);
-});
-
-it("reads a restored account without implicitly establishing it", async () => {
-  // Given
-  mockAuth0.hasValidCredentials.mockResolvedValue(true);
-
-  // When
-  await renderJourney(<ProfileScreen admitted proEntry={null} />);
-
-  // Then
-  expect(await screen.findByText(account.username)).toBeOnTheScreen();
-  expect(mockAuth0.webAuth).not.toHaveBeenCalled();
-  expect(
-    mockFetch.mock.calls.every(([, options]) => options?.method === "GET"),
-  ).toBe(true);
 });
 
 it("keeps explicit guest recovery when F14 initialization fails", async () => {

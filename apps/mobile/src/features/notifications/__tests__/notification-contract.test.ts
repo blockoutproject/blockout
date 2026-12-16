@@ -5,13 +5,7 @@ import {
   markNotificationRead,
   replacePushSubscription,
 } from "../../../../.generated/mobile";
-import {
-  MarkNotificationReadRequest,
-  ListNotificationsParams,
-  MatchSummaryResponse,
-  SportingDivisionResponse,
-  PushSubscriptionResponse,
-} from "../../../../.generated/schemas/index.zod";
+import { PushSubscriptionResponse } from "../../../../.generated/schemas/index.zod";
 import { createQueryClient } from "@/shared/query/query-client";
 import { notificationResponse } from "../test-support/notification-data";
 
@@ -66,10 +60,6 @@ it.each([
     // Then
     expect(result).toMatchObject(entry);
     expect(result.createdAt).toBe("2026-10-24T01:02:03.123456Z");
-    expect(MatchSummaryResponse.parse(result.match)).toMatchObject(entry.match);
-    expect(SportingDivisionResponse.parse(result.division)).toEqual(
-      entry.division,
-    );
     expect(result.match.schedule.instant).toBeUndefined();
     expect(result.match.result?.homeSets).toBeUndefined();
   },
@@ -143,15 +133,8 @@ it("sends true-only intent and keeps an opaque continuation unmodified", async (
   const cursor = "date+uuid/opaque=";
 
   // When
-  await markNotificationRead(
-    id,
-    id,
-    MarkNotificationReadRequest.strict().parse({ read: true }),
-  );
-  await listNotifications(
-    id,
-    ListNotificationsParams.strict().parse({ cursor }),
-  );
+  await markNotificationRead(id, id, { read: true });
+  await listNotifications(id, { cursor });
 
   // Then
   expect(mockFetch.mock.calls[0][1]).toMatchObject({

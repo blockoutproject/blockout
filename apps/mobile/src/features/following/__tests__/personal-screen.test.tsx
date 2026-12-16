@@ -2449,49 +2449,6 @@ it("retains a visited public category until its own ordinary refresh", async () 
   ).not.toBeOnTheScreen();
 });
 
-it("captures the current loading zone when selecting a new personal season", async () => {
-  // Given: native Intl owns the zone; retained same-season groups stay unchanged.
-  let deviceZone = "Europe/Paris";
-  // Install the zone double on native Intl before Router creates its fake-clock formatter wrapper.
-  jest.useRealTimers();
-  const resolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
-  jest
-    .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
-    .mockImplementation(function (this: Intl.DateTimeFormat) {
-      return { ...resolvedOptions.call(this), timeZone: deviceZone };
-    });
-  await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
-  await layoutNativeTabs();
-  await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
-  deviceZone = "America/New_York";
-
-  // When
-  await userEvent.press(
-    screen.getByRole("button", { name: "Saison des suivis" }),
-  );
-  await userEvent.press(screen.getByRole("radio", { name: newer.label }));
-  await layoutNativeTabs();
-  await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
-
-  // Then
-  const reads = mockFetch.mock.calls
-    .map(([url]) => new URL(url))
-    .filter((url) => url.pathname === `/accounts/${accountId}/matches`);
-  expect(
-    reads.map((url) => [
-      url.searchParams.get("seasonId"),
-      url.searchParams.get("timeZone"),
-    ]),
-  ).toEqual([
-    [older.id, "Europe/Paris"],
-    [newer.id, "America/New_York"],
-  ]);
-});
-
 it("captures each season category zone on first activation and retains it until refresh", async () => {
   // Given
   let deviceZone = "Europe/Paris";
@@ -2515,31 +2472,43 @@ it("captures each season category zone on first activation and retains it until 
   await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
   await layoutNativeTabs();
   await userEvent.press(screen.getByRole("tab", { name: "À venir" }));
+
+  // When the user changes seasons after travelling, the first active category uses the current zone.
+  deviceZone = "Europe/London";
   await userEvent.press(
     screen.getByRole("button", { name: "Saison des suivis" }),
   );
   await userEvent.press(screen.getByRole("radio", { name: newer.label }));
   await layoutNativeTabs();
   await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
-  deviceZone = "America/New_York";
+
+  // Then
+  const calendarReads = () =>
+    mockFetch.mock.calls
+      .map(([url]) => new URL(url))
+      .filter((url) => url.pathname === `/accounts/${accountId}/matches`)
+      .map(({ searchParams }) => [
+        searchParams.get("seasonId"),
+        searchParams.get("category"),
+        searchParams.get("timeZone"),
+      ]);
+  expect(calendarReads()).toEqual([
+    [older.id, "upcoming", "Europe/Paris"],
+    [older.id, "completed", "Europe/Paris"],
+    [newer.id, "upcoming", "Europe/London"],
+  ]);
   mockFetch.mockClear();
 
-  // When: the new season's deferred category makes its first active attempt after travel.
+  // When the deferred category opens after another trip, it uses its own zone.
+  deviceZone = "America/New_York";
   await layoutNativeTabs();
   await userEvent.press(screen.getByRole("tab", { name: "Terminés" }));
   await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
 
   // Then
-  const reads = mockFetch.mock.calls
-    .map(([url]) => new URL(url))
-    .filter((url) => url.pathname === `/accounts/${accountId}/matches`);
-  expect(
-    reads.map((url) => [
-      url.searchParams.get("seasonId"),
-      url.searchParams.get("category"),
-      url.searchParams.get("timeZone"),
-    ]),
-  ).toEqual([[newer.id, "completed", "America/New_York"]]);
+  expect(calendarReads()).toEqual([
+    [newer.id, "completed", "America/New_York"],
+  ]);
 
   // When: leaving and returning after another move preserves the first active attempt's zone.
   deviceZone = "Asia/Tokyo";
@@ -2548,27 +2517,20 @@ it("captures each season category zone on first activation and retains it until 
   await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
 
   // Then: returning starts no new traversal; only explicit refresh adopts the current zone.
-  expect(
-    mockFetch.mock.calls
-      .map(([url]) => new URL(url))
-      .filter(
-        (url) =>
-          url.pathname === `/accounts/${accountId}/matches` &&
-          url.searchParams.get("category") === "completed",
-      )
-      .map((url) => url.searchParams.get("timeZone")),
-  ).toEqual(["America/New_York"]);
+  expect(calendarReads()).toEqual([
+    [newer.id, "completed", "America/New_York"],
+  ]);
 
   // When
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
 
   // Then
   await waitFor(() =>
-    expect(
-      new URL(
-        mockFetch.mock.calls.at(-1)?.[0] ?? "https://example.invalid",
-      ).searchParams.get("timeZone"),
-    ).toBe("Asia/Tokyo"),
+    expect(calendarReads().at(-1)).toEqual([
+      newer.id,
+      "completed",
+      "Asia/Tokyo",
+    ]),
   );
 });
 

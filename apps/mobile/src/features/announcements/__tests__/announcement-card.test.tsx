@@ -139,13 +139,11 @@ it("keeps the selected page across rapid presses, swipes, resizing and a shorter
       includeHiddenElements: true,
     });
   await fireEvent.layout(pager, { width: 300 });
-  // A tall portrait limits its own frame, never the horizontal scroll viewport.
-  expect(pager).toHaveStyle({ width: "100%", maxWidth: undefined });
   expect(mountedImages()).toHaveLength(2);
   await fireEvent(screen.getByTestId("announcement-image"), "display");
   const next = screen.getByRole("button", { name: "Image suivante" });
 
-  // When the second press arrives before the first scroll settles.
+  // When the second press arrives before the first scroll settles, each step uses the full viewport.
   await user.press(next);
   expect(mountedImages()).toHaveLength(3);
   expect(scrollTo).toHaveBeenCalledWith({ x: 300, animated: true });

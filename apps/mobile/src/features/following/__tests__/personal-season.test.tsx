@@ -133,10 +133,7 @@ function optionReads() {
 beforeEach(() => {
   jest.useFakeTimers();
   client = createQueryClient();
-  client.setDefaultOptions({ queries: { retry: false } });
-  client.setDefaultOptions({
-    queries: { ...client.getDefaultOptions().queries, gcTime: Infinity },
-  });
+  client.setDefaultOptions({ queries: { retry: false, gcTime: Infinity } });
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
   mockFetch.mockReset().mockImplementation(async (url) => {
     if (url.includes("follow-options")) {
@@ -526,33 +523,7 @@ it.each([
   },
 );
 
-it("recalculates a new opening's default from fresh options even when Query retains an older successful read", async () => {
-  // Given
-  const first = await mount();
-  await screen.findByText("Loaded");
-  await first.unmount();
-  mockFetch.mockImplementation(async (url) => {
-    if (url.includes("follow-options")) {
-      return Response.json({
-        seasons: [newer, older],
-        defaultSeasonId: newer.id,
-      });
-    }
-    return Response.json({ items: [] });
-  });
-
-  // When
-  await mount();
-  await waitFor(() => expect(optionReads()).toBe(2));
-  // Then
-  await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Saison des suivis" }),
-    ).toHaveAccessibilityValue({ text: newer.label }),
-  );
-});
-
-it("waits for an admitted opening before establishing a cached proposed season", async () => {
+it("waits for admission and uses the fresh default over the previous visit’s cached proposal", async () => {
   // Given
   const first = await mount();
   await screen.findByText("Loaded");

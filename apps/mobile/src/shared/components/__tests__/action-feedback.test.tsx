@@ -255,15 +255,32 @@ it.each([
     boundary: "the interaction unmounts",
     showActions: false,
     scope: "original",
+    retainSuccessOnUnmount: false,
   },
-  { boundary: "the session changes", showActions: true, scope: "replacement" },
+  {
+    boundary: "the route leaves before success can be published",
+    showActions: false,
+    scope: "original",
+    retainSuccessOnUnmount: true,
+  },
+  {
+    boundary: "the session changes",
+    showActions: true,
+    scope: "replacement",
+    retainSuccessOnUnmount: false,
+  },
 ])(
   "ignores an acknowledgement after $boundary",
-  async ({ showActions, scope }) => {
+  async ({ showActions, scope, retainSuccessOnUnmount }) => {
     // Given
     const response = Promise.withResolvers<void>();
     const user = userEvent.setup();
-    const view = await render(<Surface response={response.promise} />);
+    const view = await render(
+      <Surface
+        retainSuccessOnUnmount={retainSuccessOnUnmount}
+        response={response.promise}
+      />,
+    );
     await user.press(screen.getByRole("button", { name: "Save" }));
     expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
 
@@ -271,6 +288,7 @@ it.each([
     await view.rerender(
       <Surface
         showActions={showActions}
+        retainSuccessOnUnmount={retainSuccessOnUnmount}
         scope={scope}
         response={response.promise}
       />,
@@ -353,23 +371,6 @@ it("clears a failure on route removal even when published success may survive", 
 
   // When
   await view.rerender(<Surface retainSuccessOnUnmount showActions={false} />);
-
-  // Then
-  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
-});
-
-it("ignores acknowledgement after the originating interaction unmounts", async () => {
-  // Given
-  const response = Promise.withResolvers<void>();
-  const user = userEvent.setup();
-  const view = await render(
-    <Surface retainSuccessOnUnmount response={response.promise} />,
-  );
-  await user.press(screen.getByRole("button", { name: "Save" }));
-
-  // When
-  await view.rerender(<Surface retainSuccessOnUnmount showActions={false} />);
-  await act(() => response.resolve());
 
   // Then
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();

@@ -1,3 +1,4 @@
+import { json } from "@/shared/api/test-support/json-response";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { focusManager, onlineManager } from "@tanstack/react-query";
@@ -564,19 +565,6 @@ it("keeps access closed when the installed native version is unreadable", async 
   expect(screen.getByRole("alert")).toBeOnTheScreen();
   expect(screen.queryByText("Ordinary home")).toBeNull();
 });
-
-/** Complete canonical Fetch response; errors remain real transport errors. */
-function json(value: unknown, status = 200) {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: {
-      "Content-Type":
-        status >= 200 && status < 300
-          ? "application/json"
-          : "application/problem+json",
-    },
-  });
-}
 
 const operator = accountResponse({
   accountId: "00000000-0000-4000-8000-000000000180",

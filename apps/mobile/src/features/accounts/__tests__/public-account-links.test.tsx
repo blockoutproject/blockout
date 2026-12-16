@@ -66,28 +66,6 @@ it.each([
   },
 );
 
-it("opens the existing support destination through its public link", async () => {
-  // Given
-  await renderRouter(
-    {
-      index: PublicAccountLinks,
-      support: () => <Text>Assistance</Text>,
-    },
-    {
-      initialUrl: "/",
-      wrapper: Owners,
-    },
-  );
-  const user = userEvent.setup();
-
-  // When
-  await user.press(screen.getByRole("link", { name: "Besoin d’aide ?" }));
-
-  // Then
-  expect(await screen.findByText("Assistance")).toBeOnTheScreen();
-  expect(screen).toHavePathname("/support");
-});
-
 it("passes only the safe failed-sign-in origin through the shared support link", async () => {
   // Given
   await renderRouter(
@@ -114,6 +92,7 @@ it("passes only the safe failed-sign-in origin through the shared support link",
   await user.press(screen.getByRole("link", { name: "Besoin d’aide ?" }));
 
   // Then
+  expect(screen).toHavePathname("/support");
   expect(
     await screen.findByText("sign-in / authentication / unavailable"),
   ).toBeOnTheScreen();

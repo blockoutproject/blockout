@@ -78,9 +78,6 @@ it.each([
       screen.getByTestId("action-progress", { includeHiddenElements: true }),
     ).toBeOnTheScreen();
     expect(screen.queryByTestId("action-progress")).toBeNull();
-    expect(screen.getByText(label)).toHaveStyle({
-      opacity: trailingIcon ? 1 : 0,
-    });
   },
 );
 

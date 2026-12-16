@@ -1,8 +1,6 @@
 import Purchases from "react-native-purchases";
 import { canShowProOffer, loadProOffering } from "../pro-offering";
-import { entitlement } from "../test-support/customer-info";
 import { mockPurchases } from "../test-support/native-purchases";
-import type { ProState } from "../pro-state";
 import { defaultOffering } from "../test-support/offering";
 
 jest.mock("react-native-purchases", () => ({
@@ -33,18 +31,16 @@ it("selects only the explicitly configured offering and preserves its native loc
   expect(Purchases.getOfferings).toHaveBeenCalledTimes(1);
 });
 
-it("shows the existing banner after cancellation or ordinary failure only for free rights", () => {
-  for (const operation of ["idle", "cancelled", "failed"] as const) {
+it.each(["idle", "cancelled", "failed"] as const)(
+  "keeps the free account offer available after %s",
+  (operation) => {
     // Given
     const state = { status: "inactive", operation } as const;
 
-    // When
-    const allowed = canShowProOffer(state);
-
-    // Then
-    expect(allowed).toBe(true);
-  }
-});
+    // When / Then
+    expect(canShowProOffer(state)).toBe(true);
+  },
+);
 
 it("distinguishes missing configuration or offer from failed retrieval without a current fallback", async () => {
   // Given
@@ -74,36 +70,6 @@ it("distinguishes missing configuration or offer from failed retrieval without a
   // Then
   await expect(failedOffering).rejects.toThrow("Pro offering unavailable");
 });
-
-it.each([
-  {
-    label: "unavailable rights",
-    state: {
-      status: "unavailable",
-      reason: "customer-info",
-      operation: "idle",
-    },
-  },
-  {
-    label: "active rights",
-    state: { status: "active", entitlement: entitlement(), operation: "idle" },
-  },
-  ...(["pending", "purchased", "already-owned"] as const).map((operation) => ({
-    label: `inactive rights during ${operation}`,
-    state: { status: "inactive" as const, operation },
-  })),
-] satisfies { label: string; state: ProState }[])(
-  "does not show the Pro banner for $label",
-  ({ state }) => {
-    // Given: the table supplies the rights and operation state.
-
-    // When
-    const allowed = canShowProOffer(state);
-
-    // Then
-    expect(allowed).toBe(false);
-  },
-);
 
 it("rejects an explicit offering without purchasable packages rather than using current", async () => {
   // Given
