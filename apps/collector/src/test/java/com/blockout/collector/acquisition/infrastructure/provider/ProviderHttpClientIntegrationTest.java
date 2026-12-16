@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -66,7 +67,7 @@ class ProviderHttpClientIntegrationTest {
   private URI origin;
   private ExecutorService peers;
 
-  /** Starts an isolated origin that can accept four simultaneous FFVB connections. */
+  /** Starts an isolated origin that can accept four simultaneous connections. */
   @BeforeEach
   void startPeer() throws Exception {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -81,6 +82,33 @@ class ProviderHttpClientIntegrationTest {
   void stopPeer() {
     server.stop(0);
     peers.shutdownNow();
+  }
+
+  @Test
+  @DisplayName("LNV pages use offset zero and read the provider even for cacheable responses")
+  void readsFreshLnvPages() throws Exception {
+    // Given
+    List<String> cookies = new CopyOnWriteArrayList<>();
+    server.createContext(
+        "/page",
+        exchange -> {
+          try (exchange) {
+            cookies.add(exchange.getRequestHeaders().getFirst("Cookie"));
+            exchange.getResponseHeaders().add("Cache-Control", "public, max-age=7200");
+            exchange.sendResponseHeaders(200, 2);
+            exchange.getResponseBody().write(new byte[] {1, 2});
+          }
+        });
+    AcquisitionProperties limits = providerLimits(Duration.ofSeconds(1), null, null, null);
+    try (ProviderHttpClient lnv =
+        new AcquisitionConfiguration(meters).lnvProviderClient(limits, lifecycle)) {
+      // When
+      lnv.page(origin.resolve("/page"));
+      lnv.page(origin.resolve("/page"));
+
+      // Then
+      assertThat(cookies).containsExactly("timezoneoffset=0", "timezoneoffset=0");
+    }
   }
 
   @Test
