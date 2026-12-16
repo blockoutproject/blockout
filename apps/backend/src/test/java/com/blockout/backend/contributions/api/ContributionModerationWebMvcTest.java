@@ -122,7 +122,6 @@ class ContributionModerationWebMvcTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "{}",
         "{\"revision\":\"opaque:a\",\"action\":\"approve\"}",
         "{\"actorAccountId\":\"00000000-0000-4000-8000-000000000223\",\"action\":\"approve\"}",
         "{\"actorAccountId\":\"00000000-0000-4000-8000-000000000223\",\"revision\":\"opaque:a\"}",

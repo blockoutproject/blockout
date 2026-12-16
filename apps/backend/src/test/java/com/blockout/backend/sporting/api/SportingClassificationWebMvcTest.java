@@ -324,7 +324,7 @@ class SportingClassificationWebMvcTest {
     ResultActions response =
         mvc.perform(
             put("/administration/pools/{id}/classification", ID)
-                .with(jwt().jwt(token -> token.claim("azp", "mobile-test")))
+                .with(mobileJwt())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
     // Then
@@ -346,13 +346,7 @@ class SportingClassificationWebMvcTest {
     ResultActions response =
         mvc.perform(
             put("/administration/pools/{id}/classification", ID)
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test")))
+                .with(mobileJwt())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"classification\":null}"));
     // Then
@@ -375,13 +369,7 @@ class SportingClassificationWebMvcTest {
     ResultActions response =
         mvc.perform(
             put("/administration/packs/{id}/classification", ID)
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test")))
+                .with(mobileJwt())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"classification\":null}"));
     // Then
@@ -401,15 +389,7 @@ class SportingClassificationWebMvcTest {
         .thenThrow(new AccessDeniedException("Private diagnostic"));
     // When
     ResultActions response =
-        mvc.perform(
-            get("/administration/pools/{id}/classification", ID)
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+        mvc.perform(get("/administration/pools/{id}/classification", ID).with(mobileJwt()));
     // Then
     response
         .andExpect(status().isForbidden())
@@ -426,7 +406,7 @@ class SportingClassificationWebMvcTest {
     ResultActions response =
         mvc.perform(
             put("/administration/pools/{id}/classification", ID)
-                .with(jwt().jwt(token -> token.claim("azp", "mobile-test")))
+                .with(mobileJwt())
                 .contentType(MediaType.TEXT_PLAIN)
                 .content("invalid"));
     // Then
@@ -451,14 +431,7 @@ class SportingClassificationWebMvcTest {
     // When
     ResultActions response =
         mvc.perform(
-            get("/administration/" + resource + "/" + ID + "/classification")
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+            get("/administration/" + resource + "/" + ID + "/classification").with(mobileJwt()));
     // Then
     response
         .andExpect(status().isOk())
@@ -480,13 +453,7 @@ class SportingClassificationWebMvcTest {
     ResultActions response =
         mvc.perform(
             put("/administration/pools/{id}/classification", ID)
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test")))
+                .with(mobileJwt())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"classification\":{\"divisionId\":\""

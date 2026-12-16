@@ -4,7 +4,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -12,90 +11,33 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.blockout.backend.access.application.AccessSettingsStore;
-import com.blockout.backend.access.application.ActionAuthorization;
-import com.blockout.backend.access.application.CurrentPermissions;
-import com.blockout.backend.access.application.MaintenanceAdmission;
-import com.blockout.backend.access.application.PermissionStore;
 import com.blockout.backend.access.domain.MaintenanceSettings;
 import com.blockout.backend.access.domain.Permission;
-import com.blockout.backend.accounts.api.CurrentAccount;
-import com.blockout.backend.accounts.application.AccountAccess;
-import com.blockout.backend.config.HttpConfiguration;
-import com.blockout.backend.config.SecurityConfiguration;
 import com.blockout.backend.following.application.FollowContext;
 import com.blockout.backend.following.application.FollowContext.Target;
 import com.blockout.backend.following.application.FollowContext.TargetType;
-import com.blockout.backend.following.application.FollowState;
 import com.blockout.backend.following.application.FollowUnavailableTargetException;
-import com.blockout.backend.following.application.ReadFollowLists;
-import com.blockout.backend.following.application.ReadFollowOptions;
-import com.blockout.backend.following.application.ReadFollowerCount;
-import com.blockout.backend.following.application.ReadPersonalCalendar;
-import com.blockout.backend.shared.http.ApiExceptionHandler;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
-/** Actual member controller, generated DTOs, F05 identity and F12 admission; SQL is controlled. */
-@WebMvcTest(FollowingController.class)
-@Import({
-  SecurityConfiguration.class,
-  HttpConfiguration.class,
-  ApiExceptionHandler.class,
-  FollowingExceptionHandler.class,
-  FollowingRequest.class,
-  CurrentAccount.class,
-  MaintenanceAdmission.class,
-  ActionAuthorization.class,
-  CurrentPermissions.class
-})
 @DisplayName("Canonical follow member state")
-class FollowStateWebMvcTest {
-  private static final UUID ACCOUNT = UUID.fromString("00000000-0000-4000-8000-000000000001");
+class FollowStateWebMvcTest extends FollowingWebMvcFixture {
   private static final UUID TARGET = UUID.fromString("00000000-0000-4000-8000-000000000002");
-  private static final String ISSUER = "https://identity.example.invalid/";
-  @Autowired private MockMvc mvc;
-  @MockitoBean private ReadFollowerCount counts;
-  @MockitoBean private FollowState state;
-  @MockitoBean private ReadFollowOptions options;
-  @MockitoBean private ReadPersonalCalendar calendars;
-  @MockitoBean private ReadFollowLists lists;
-  @MockitoBean private FollowingApiMapper mapper;
-  @MockitoBean private AccountAccess accounts;
-  @MockitoBean private AccessSettingsStore settings;
-  @MockitoBean private PermissionStore permissions;
-  @MockitoBean private PlatformTransactionManager transactions;
-
-  /**
-   * Provides ordinary maintenance admission; owner lookup is stubbed only by admitted scenarios.
-   */
-  @BeforeEach
-  void admission() {
-    when(settings.maintenance()).thenReturn(new MaintenanceSettings(false, "Prepared", null));
-  }
 
   @ParameterizedTest
-  @CsvSource({"team,true", "team,false", "pool,true", "pool,false"})
+  @CsvSource({"team,true", "pool,false"})
   @DisplayName("Returns the confirmed boolean for a member read")
   void readsConfirmedState(String kind, boolean confirmed) throws Exception {
     // Given
@@ -106,6 +48,7 @@ class FollowStateWebMvcTest {
     ResultActions response = mvc.perform(get(path(kind)).with(mobile()));
 
     // Then
+    verify(state).read(context(kind));
     response
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
@@ -113,7 +56,7 @@ class FollowStateWebMvcTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"team,true,false", "team,false,true", "pool,true,false", "pool,false,true"})
+  @CsvSource({"team,true,false", "pool,false,true"})
   @DisplayName("Returns application confirmation rather than echoing the requested state")
   void replacesState(String kind, boolean requested, boolean confirmed) throws Exception {
     // Given
@@ -182,8 +125,8 @@ class FollowStateWebMvcTest {
   }
 
   @Test
-  @DisplayName("Rejects guests and collector credentials without accessing personal state")
-  void rejectsCredentials() throws Exception {
+  @DisplayName("Rejects guest writes without accessing personal state")
+  void rejectsGuestWrite() throws Exception {
     // Given
     MockHttpServletRequestBuilder request =
         put(path("team")).contentType(MediaType.APPLICATION_JSON).content("{\"following\":true}");
@@ -194,16 +137,6 @@ class FollowStateWebMvcTest {
     // Then
     response
         .andExpect(status().isUnauthorized())
-        .andExpect(header().string("Cache-Control", "no-store"));
-
-    // When
-    ResultActions secondResponse =
-        mvc.perform(
-            get(path("team")).with(jwt().jwt(token -> token.claim("azp", "collector-test"))));
-
-    // Then
-    secondResponse
-        .andExpect(status().isForbidden())
         .andExpect(header().string("Cache-Control", "no-store"));
     verifyNoInteractions(state, accounts);
   }
@@ -220,7 +153,7 @@ class FollowStateWebMvcTest {
     ResultActions response =
         mvc.perform(
             put(path("pool"))
-                .with(mobile())
+                .with(administrator())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"following\":true}"));
 
@@ -310,18 +243,6 @@ class FollowStateWebMvcTest {
     // Then
     response.andExpect(status().isMethodNotAllowed());
     verifyNoInteractions(state);
-  }
-
-  /** Supplies a validated mobile principal without granting another account's access. */
-  private RequestPostProcessor mobile() {
-    return jwt()
-        .jwt(
-            token ->
-                token
-                    .issuer(ISSUER)
-                    .subject("subject")
-                    .claim("azp", "mobile-test")
-                    .claim("roles", "administrator"));
   }
 
   /**

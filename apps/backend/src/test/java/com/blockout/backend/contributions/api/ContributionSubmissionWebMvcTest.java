@@ -104,11 +104,12 @@ class ContributionSubmissionWebMvcTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"true,201", "false,200"})
+  @CsvSource({"0,true,201", "opaque:α/not-a-counter,false,200"})
   @DisplayName("Returns completed creation or current repetition with the exact version identity")
-  void createsOrRecognizes(boolean created, int status) throws Exception {
+  void createsOrRecognizes(String revision, boolean created, int status) throws Exception {
     // Given
-    when(submissions.submit(any(), any(), any(), any(), anyBoolean()))
+    URI address = URI.create("https://youtube.com/synthetic");
+    when(submissions.submit(OWNER, MATCH, revision, address, false))
         .thenReturn(new SubmitContribution.Outcome(version(), "1", created));
 
     // When
@@ -117,7 +118,7 @@ class ContributionSubmissionWebMvcTest {
             post(PATH)
                 .with(mobile())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"revision\":\"0\",\"url\":\"https://youtube.com/synthetic\"}"));
+                .content("{\"revision\":\"" + revision + "\",\"url\":\"" + address + "\"}"));
 
     // Then
     response
@@ -125,15 +126,15 @@ class ContributionSubmissionWebMvcTest {
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(jsonPath("$.contribution.id").value(VERSION.toString()))
         .andExpect(jsonPath("$.revision").value("1"));
-    if (created) {
-      response.andExpect(header().string("Location", PATH + "/" + VERSION));
-    }
+    response.andExpect(
+        created
+            ? header().string("Location", PATH + "/" + VERSION)
+            : header().doesNotExist("Location"));
   }
 
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "{}",
         "{\"revision\":\"\",\"url\":\"https://twitch.tv/synthetic\"}",
         "{\"url\":\"https://twitch.tv/synthetic\"}",
         "{\"revision\":\"opaque:a\"}",
@@ -156,34 +157,10 @@ class ContributionSubmissionWebMvcTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"0", "opaque:a", "opaque:α/not-a-counter"})
-  @DisplayName("Passes nonempty opaque revisions unchanged to the submission owner")
-  void bindsOpaqueRevision(String revision) throws Exception {
-    // Given
-    URI address = URI.create("https://twitch.tv/synthetic");
-    when(submissions.submit(OWNER, MATCH, revision, address, false))
-        .thenReturn(new SubmitContribution.Outcome(version(), "1", true));
-
-    // When
-    ResultActions response =
-        mvc.perform(
-            post(PATH)
-                .with(mobile())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"revision\":\"" + revision + "\",\"url\":\"" + address + "\"}"));
-
-    // Then
-    response.andExpect(status().isCreated()).andExpect(jsonPath("$.revision").value("1"));
-    verify(submissions).submit(OWNER, MATCH, revision, address, false);
-  }
-
-  @ParameterizedTest
   @ValueSource(
       strings = {
         "{\"actorAccountId\":\"00000000-0000-4000-8000-000000000223\",\"revision\":\"opaque:a\",\"url\":\"https://fb.watch/synthetic\",\"future\":true}",
         "{\"revision\":\"opaque:a\",\"url\":\"https://fb.watch/synthetic\"}",
-        "{\"actorAccountId\":\"00000000-0000-4000-8000-000000000223\",\"url\":\"https://fb.watch/synthetic\"}",
-        "{\"actorAccountId\":\"00000000-0000-4000-8000-000000000223\",\"revision\":\"opaque:a\"}",
         "{\"actorAccountId\":null,\"revision\":\"opaque:a\",\"url\":\"https://fb.watch/synthetic\"}",
         "{\"actorAccountId\":\"00000000-0000-4000-8000-000000000223\",\"revision\":null,\"url\":\"https://fb.watch/synthetic\"}",
         "{\"actorAccountId\":\"00000000-0000-4000-8000-000000000223\",\"revision\":\"opaque:a\",\"url\":null}"

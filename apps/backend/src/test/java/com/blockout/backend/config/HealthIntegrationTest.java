@@ -27,28 +27,14 @@ class HealthIntegrationTest {
   @LocalServerPort private int port;
 
   @Test
-  @DisplayName("Reports aggregate readiness from the actual application port")
-  void servesMainPortReadiness() throws Exception {
-    // Given
-    try (HttpClient client =
-        HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()) {
-      // When
-      HttpResponse<String> response = client.send(probe(), HttpResponse.BodyHandlers.ofString());
-
-      // Then
-      assertThat(response.statusCode()).isEqualTo(200);
-      assertThat(response.body()).isEqualTo("{\"status\":\"UP\"}");
-    }
-  }
-
-  @Test
   @DisplayName("Returns bounded aggregate-only failure when PostgreSQL stops responding")
   void boundsUnresponsiveDatabase() throws Exception {
     // Given
     try (HttpClient client =
         HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()) {
-      assertThat(client.send(probe(), HttpResponse.BodyHandlers.ofString()).statusCode())
-          .isEqualTo(200);
+      HttpResponse<String> healthy = client.send(probe(), HttpResponse.BodyHandlers.ofString());
+      assertThat(healthy.statusCode()).isEqualTo(200);
+      assertThat(healthy.body()).isEqualTo("{\"status\":\"UP\"}");
       database.getDockerClient().pauseContainerCmd(database.getContainerId()).exec();
       try {
         // When

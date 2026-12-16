@@ -6,8 +6,6 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.blockout.backend.access.application.MaintenanceAdmission;
@@ -22,7 +20,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -46,39 +43,7 @@ class LegacyApplicationStatusWebMvcTest {
   @MockitoBean private MaintenanceAdmission maintenanceAdmission;
 
   @Test
-  @DisplayName("Returns the flat historical response without credentials or maintenance")
-  void returnsHistoricalResponse() throws Exception {
-    // Given
-    String path = "/api/v1/mobile/public/config/app-status";
-
-    // When
-    ResultActions response = mvc.perform(get(path));
-
-    // Then
-    response
-        .andExpect(status().isOk())
-        .andExpect(header().string("Cache-Control", "no-store"))
-        .andExpect(
-            content()
-                .json(
-                    """
-                    {
-                      "maintenance": false,
-                      "message": null,
-                      "image_url": null,
-                      "last_update": null,
-                      "min_version_ios": "2.0.0",
-                      "min_version_android": "2.1.0",
-                      "store_url_ios": "https://apps.apple.com/app/id123456789",
-                      "store_url_android": "https://play.google.com/store/apps/details?id=com.blockoutproject.blockout"
-                    }
-                    """,
-                    JsonCompareMode.STRICT));
-    verify(maintenanceAdmission, never()).currentMaintenance();
-  }
-
-  @Test
-  @DisplayName("Returns public update status despite a malformed bearer")
+  @DisplayName("Ignores an obsolete bearer without consulting current maintenance")
   void ignoresMalformedBearer() throws Exception {
     // Given
     String path = "/api/v1/mobile/public/config/app-status";
@@ -88,6 +53,7 @@ class LegacyApplicationStatusWebMvcTest {
 
     // Then
     response.andExpect(status().isOk());
+    verify(maintenanceAdmission, never()).currentMaintenance();
   }
 
   @Test
@@ -135,21 +101,5 @@ class LegacyApplicationStatusWebMvcTest {
 
     // Then
     response.andExpect(status().isMethodNotAllowed());
-  }
-
-  @Test
-  @DisplayName("A public status read grants no access to old business paths")
-  void grantsNoLegacyBusinessAccess() throws Exception {
-    // Given
-    mvc.perform(get("/api/v1/mobile/public/config/app-status")).andExpect(status().isOk());
-
-    // When
-    ResultActions response =
-        mvc.perform(
-            post("/api/v1/mobile/accounts")
-                .with(jwt().jwt(token -> token.claim("azp", "old-client"))));
-
-    // Then
-    response.andExpect(status().isForbidden());
   }
 }

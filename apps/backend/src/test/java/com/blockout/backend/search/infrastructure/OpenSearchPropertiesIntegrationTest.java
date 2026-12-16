@@ -66,7 +66,7 @@ class OpenSearchPropertiesIntegrationTest {
   }
 
   @Test
-  @DisplayName("Binds safe native connection defaults")
+  @DisplayName("Binds the application connection defaults and local index namespace")
   void bindsNativeSettings() {
     // Given
     Map<String, Object> environment = validEnvironment();
@@ -81,6 +81,8 @@ class OpenSearchPropertiesIntegrationTest {
               assertThat(settings.connectTimeoutMillis()).isEqualTo(3000);
               assertThat(settings.requestTimeoutMillis()).isEqualTo(5000);
               assertThat(settings.sslBundle()).isEqualTo("opensearch");
+              assertThat(context.getBean(SearchIndexProperties.class).prefix())
+                  .isEqualTo("blockout-local-search");
             });
   }
 
@@ -114,22 +116,6 @@ class OpenSearchPropertiesIntegrationTest {
         context -> {
           // Then
           assertThat(context).hasFailed();
-        });
-  }
-
-  @Test
-  @DisplayName("Uses the local alias namespace from the actual application YAML")
-  void bindsIndexNamespace() {
-    // Given
-    ApplicationContextRunner application = application(validEnvironment());
-
-    // When
-    application.run(
-        context -> {
-          // Then
-          assertThat(context).hasNotFailed();
-          assertThat(context.getBean(SearchIndexProperties.class).prefix())
-              .isEqualTo("blockout-local-search");
         });
   }
 

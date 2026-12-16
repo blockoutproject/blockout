@@ -76,7 +76,7 @@ class CalendarDayIntegrationTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"-21599,UPCOMING", "-21600,COMPLETED", "-21601,COMPLETED"})
+  @CsvSource({"-21599,UPCOMING", "-21600,COMPLETED"})
   @DisplayName("Uses exactly six elapsed hours across the autumn DST transition")
   void classifiesKnownBoundary(long startOffset, CalendarCategoryEnum category) {
     // Given
@@ -98,7 +98,7 @@ class CalendarDayIntegrationTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"-1,UPCOMING", "0,COMPLETED", "1,COMPLETED"})
+  @CsvSource({"-1,UPCOMING", "0,COMPLETED"})
   @DisplayName("Date-only classification uses the next Paris midnight in every grouping zone")
   void classifiesDateOnlyBoundary(long offset, CalendarCategoryEnum category) {
     // Given

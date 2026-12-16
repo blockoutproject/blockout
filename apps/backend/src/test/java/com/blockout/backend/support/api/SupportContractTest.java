@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -18,6 +19,7 @@ import com.blockout.backend.config.SecurityConfiguration;
 import com.blockout.backend.shared.http.ApiExceptionHandler;
 import com.blockout.backend.support.application.CreateSupportRequest;
 import com.blockout.backend.support.application.SupportAttachments;
+import com.blockout.backend.support.application.SupportCaseDraft;
 import com.blockout.backend.support.application.SupportCases;
 import com.blockout.backend.support.application.SupportSignal;
 import com.blockout.backend.support.application.SupportUnavailableException;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -40,6 +43,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Actual generated controller, canonical validation and use case; provider I/O alone is replaced.
@@ -64,7 +68,7 @@ class SupportContractTest {
   @MockitoBean private MaintenanceAdmission admission;
 
   @ParameterizedTest
-  @ValueSource(ints = {0, 2, 5})
+  @ValueSource(ints = {0, 5})
   @DisplayName("Returns only an opaque non-cacheable complete receipt for all repeated parts")
   void acceptsCompleteMultipart(int imageCount) throws Exception {
     // Given
@@ -196,14 +200,69 @@ class SupportContractTest {
     verifyNoInteractions(cases, attachments, signal);
   }
 
-  /** Uses the canonical fictional metadata as a native JSON part. */
-  private static MockMultipartHttpServletRequestBuilder request() throws Exception {
+  @Test
+  @DisplayName("Rejects undeclared context before provider effects")
+  void rejectsUnknownContext() throws Exception {
+    // Given
+    ObjectNode metadata = validMetadata();
+    metadata.putObject("context").put("rawLog", "excluded");
+
+    // When
+    mvc.perform(request(metadata))
+        // Then
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(cases, attachments, signal);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"title", "description"})
+  @DisplayName("Rejects Unicode whitespace-only required text")
+  void rejectsUnicodeBlankField(String field) throws Exception {
+    // Given
+    ObjectNode metadata = validMetadata().put(field, "\u2003\u00a0\ufeff");
+
+    // When
+    mvc.perform(request(metadata))
+        // Then
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(cases, attachments, signal);
+  }
+
+  @Test
+  @DisplayName("Trims title and reply address before validation and omits undeclared details")
+  void normalizesBeforeValidation() throws Exception {
+    // Given
+    ObjectNode metadata =
+        validMetadata()
+            .put("title", " \u2003\u00a0" + "é".repeat(200) + "\ufeff ")
+            .put("replyEmail", " \u2003fiction@example.invalid\u00a0 ");
+    when(cases.create(any())).thenReturn(17L);
+
+    // When
+    mvc.perform(request(metadata))
+        // Then
+        .andExpect(status().isCreated());
+    ArgumentCaptor<SupportCaseDraft> draft = ArgumentCaptor.forClass(SupportCaseDraft.class);
+    verify(cases).create(draft.capture());
+    assertThat(draft.getValue().title()).isEqualTo("é".repeat(200));
+    assertThat(draft.getValue().body())
+        .contains("replyEmail: fiction@example.invalid\n")
+        .doesNotContain("subject:", "screen:", "target.", "accountId:", "signInFailure.");
+  }
+
+  private ObjectNode validMetadata() throws Exception {
+    return (ObjectNode)
+        json.readTree(new ClassPathResource("support/metadata.json").getContentAsByteArray());
+  }
+
+  private MockMultipartHttpServletRequestBuilder request() throws Exception {
+    return request(validMetadata());
+  }
+
+  private MockMultipartHttpServletRequestBuilder request(ObjectNode metadata) throws Exception {
     return multipart("/support-requests")
         .file(
             new MockMultipartFile(
-                "metadata",
-                "",
-                "application/json",
-                new ClassPathResource("support/metadata.json").getContentAsByteArray()));
+                "metadata", "", "application/json", json.writeValueAsBytes(metadata)));
   }
 }

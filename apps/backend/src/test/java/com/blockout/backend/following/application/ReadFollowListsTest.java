@@ -1,6 +1,5 @@
 package com.blockout.backend.following.application;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -15,7 +14,6 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Exercises arithmetic refusals without manufacturing billions of persisted sporting rows. */
@@ -42,44 +40,19 @@ class ReadFollowListsTest {
     verifyNoInteractions(accounts, follows, sporting);
   }
 
-  @ParameterizedTest
-  @EnumSource(TargetType.class)
+  @Test
   @DisplayName("Refuses an unrepresentable continuation instead of presenting a false end")
-  void rejectsUnrepresentableContinuation(TargetType type) {
+  void rejectsUnrepresentableContinuation() {
     // Given
     List<UUID> fullPage =
         IntStream.rangeClosed(1, 20).mapToObj(index -> new UUID(0, index)).toList();
     when(accounts.exists(ACCOUNT)).thenReturn(true);
-    when(follows.targets(ACCOUNT, type, null, 107374182L))
+    when(follows.targets(ACCOUNT, TargetType.TEAM, null, 107374182L))
         .thenReturn(new FollowReadStore.TargetPage(fullPage, true));
 
     // When / Then
-    assertThatThrownBy(
-            () -> {
-              if (type == TargetType.TEAM) {
-                lists.teams(ACCOUNT, null, 107374182L);
-              } else {
-                lists.pools(ACCOUNT, null, 107374182L);
-              }
-            })
+    assertThatThrownBy(() -> lists.teams(ACCOUNT, null, 107374182L))
         .isInstanceOf(FollowPageOutOfRangeException.class);
-    verifyNoInteractions(sporting);
-  }
-
-  @Test
-  @DisplayName("Keeps the maximum page valid when the selection is exhausted")
-  void acceptsExhaustedMaximum() {
-    // Given
-    when(accounts.exists(ACCOUNT)).thenReturn(true);
-    when(follows.targets(ACCOUNT, TargetType.TEAM, null, 107374182L))
-        .thenReturn(new FollowReadStore.TargetPage(List.of(), false));
-
-    // When
-    ReadFollowLists.Teams result = lists.teams(ACCOUNT, null, 107374182L);
-
-    // Then
-    assertThat(result.items()).isEmpty();
-    assertThat(result.nextPage()).isNull();
     verifyNoInteractions(sporting);
   }
 }

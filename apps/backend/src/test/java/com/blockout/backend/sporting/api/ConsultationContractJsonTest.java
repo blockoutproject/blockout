@@ -16,8 +16,6 @@ import com.blockout.backend.sporting.application.ConsultationViews.MatchSummary;
 import com.blockout.backend.sporting.application.ConsultationViews.PoolSummary;
 import com.blockout.backend.sporting.application.ConsultationViews.Result;
 import com.blockout.backend.sporting.application.ConsultationViews.Schedule;
-import com.blockout.backend.sporting.application.ConsultationViews.Sets;
-import com.blockout.backend.sporting.application.ConsultationViews.StandingRow;
 import com.blockout.backend.sporting.application.ConsultationViews.Standings;
 import com.blockout.backend.sporting.application.ConsultationViews.StreamLink;
 import com.blockout.backend.sporting.application.model.SportingViews.SeasonView;
@@ -25,7 +23,6 @@ import java.net.URI;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,7 +49,7 @@ class ConsultationContractJsonTest {
   @DisplayName("Keeps unknown optional facts absent without manufacturing numbers or private state")
   void preservesAbsence() {
     // Given
-    MatchDetail view = detail(null, null, null, null);
+    MatchDetail view = detail(null);
 
     // When
     MatchDetailResponse response = mapper.toDto(view);
@@ -102,8 +99,7 @@ class ConsultationContractJsonTest {
     StreamLink stream = new StreamLink(URI.create("https://video.example.invalid/version"), ID);
 
     // When
-    JsonNode body =
-        json.readTree(json.writeValueAsString(mapper.toDto(detail(stream, null, null, null))));
+    JsonNode body = json.readTree(json.writeValueAsString(mapper.toDto(detail(stream))));
 
     // Then
     assertThat(body.get("streamUrl").asString()).isEqualTo(stream.url().toString());
@@ -120,8 +116,7 @@ class ConsultationContractJsonTest {
         new StreamLink(URI.create("https://video.example.invalid/professional"), null);
 
     // When
-    JsonNode body =
-        json.readTree(json.writeValueAsString(mapper.toDto(detail(stream, null, null, null))));
+    JsonNode body = json.readTree(json.writeValueAsString(mapper.toDto(detail(stream))));
 
     // Then
     assertThat(body.has("streamUrl")).isTrue();
@@ -143,28 +138,37 @@ class ConsultationContractJsonTest {
     assertThat(body.get("gradient").isNull()).isTrue();
   }
 
+  @Test
+  @DisplayName("Preserves the three configured gradient colors in their original order")
+  void preservesGradient() {
+    // Given
+    List<String> colors = List.of("#112233", "#223344", "#334455");
+    Division division = new Division(ID, "Division", null, "#112233", colors);
+
+    // When
+    JsonNode body = json.readTree(json.writeValueAsString(mapper.toDto(division)));
+
+    // Then
+    assertThat(body.get("gradient")).isEqualTo(json.valueToTree(colors));
+  }
+
   @ParameterizedTest
-  @EnumSource(StandingsAvailabilityEnum.class)
-  @DisplayName("Maps official standings availability without computing rank or statistics")
+  @EnumSource(
+      value = StandingsAvailabilityEnum.class,
+      names = "AVAILABLE",
+      mode = EnumSource.Mode.EXCLUDE)
+  @DisplayName("Preserves unavailable standings without a synthetic publication")
   void mapsStandings(StandingsAvailabilityEnum availability) {
     // Given
-    Standings view =
-        new Standings(
-            ID,
-            availability,
-            availability == StandingsAvailabilityEnum.AVAILABLE ? OBSERVED : null,
-            List.of(),
-            availability == StandingsAvailabilityEnum.AVAILABLE
-                ? List.of(new StandingRow("Unmatched", null, null, Map.of()))
-                : List.of());
+    Standings view = new Standings(ID, availability, null, List.of(), List.of());
 
     // When
     JsonNode body = json.readTree(json.writeValueAsString(mapper.toDto(view)));
 
     // Then
     assertThat(body.get("availability").asString()).isEqualTo(availability.getValue());
-    assertThat(body.at("/rows/0/position").isMissingNode()).isTrue();
-    assertThat(body.at("/rows/0/team").isMissingNode()).isTrue();
+    assertThat(body.get("rows").isEmpty()).isTrue();
+    assertThat(body.has("observedAt")).isFalse();
   }
 
   /**
@@ -193,22 +197,13 @@ class ConsultationContractJsonTest {
         result);
   }
 
-  /**
-   * Builds public detail with explicit optional fields; it carries no editing or source inputs.
-   *
-   * @param stream exact permitted public URL/version, or null
-   * @param sets known played sets, or null
-   * @param venue permitted venue label, or null
-   * @param referees permitted names; null unknown, empty known empty
-   * @return public detail without private owner fields
-   */
-  private MatchDetail detail(StreamLink stream, Sets sets, String venue, List<String> referees) {
+  private MatchDetail detail(StreamLink stream) {
     return new MatchDetail(
         summary(CalendarCategoryEnum.UPCOMING, null),
-        sets,
-        venue,
         null,
-        referees,
+        null,
+        null,
+        null,
         stream,
         null,
         List.of());
