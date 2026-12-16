@@ -28,7 +28,7 @@ import { canShowProOffer } from "../pro-offering";
 import { usePro } from "../pro-provider";
 import { useOpenProEntry } from "../use-open-pro-entry";
 
-const benefit = "Sans coupures publicitaires entre les fiches";
+const benefit = "Sans publicité";
 const captionInterval = 3420;
 
 /**
@@ -79,8 +79,7 @@ function EligibleProOffer() {
       style={[
         styles.offer,
         stacked && styles.stackedOffer,
-        colors.card.raised,
-        { borderColor: premium.border },
+        colors.card.identity(premium.fill, premium.border),
       ]}
     >
       <Text
