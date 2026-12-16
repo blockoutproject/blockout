@@ -63,16 +63,18 @@ function ReaderMedia({
   image,
   style,
 }: Readonly<MediaProps & { id: string }>) {
-  const uri = useAnnouncementImage(id, image);
-  return <Media uri={uri} style={style} />;
+  const source = useAnnouncementImage(id, image);
+  return <Media {...source} style={style} />;
 }
 
 /** Preserve the frame through download and native decode failures. */
 function Media({
   uri,
+  cacheInMemory = false,
   style,
 }: Readonly<{
   uri: string | null | undefined;
+  cacheInMemory?: boolean;
   style: StyleProp<ViewStyle>;
 }>) {
   const { colors } = useTheme();
@@ -95,7 +97,7 @@ function Media({
         <Image
           key={nativeImage.attemptKey}
           source={{ uri }}
-          cachePolicy="none"
+          cachePolicy={cacheInMemory ? "memory" : "none"}
           contentFit="contain"
           accessible={false}
           testID="announcement-image"
@@ -185,8 +187,9 @@ export function AnnouncementCard({
   const text = copy.text?.trim();
   const sponsor = message.sponsorName?.trim();
   const paged = images.length > 1;
+  const gallery = useGalleryLayout(images[0], height);
   const swipe = useAnnouncementSwipe(
-    paged ? styles.page : undefined,
+    paged ? gallery.page : undefined,
     reducedMotion,
     onClose,
   );
@@ -274,6 +277,7 @@ export function AnnouncementCard({
                     >
                       <Carousel
                         scroll={swipe.pager}
+                        gallery={gallery}
                         id={reader?.id}
                         images={images}
                         index={index}
@@ -342,9 +346,29 @@ function AnnouncementAction({
   );
 }
 
+/** Only the photo owns the gesture. Its page travels all the way to the card edges. */
+function useGalleryLayout(
+  first: AnnouncementImageResponse | undefined,
+  height: number,
+) {
+  const [width, setWidth] = useState(0);
+  const aspectRatio = first ? first.width / first.height : 1;
+  const maxWidth = Math.max(172, height - 370) * aspectRatio;
+  return {
+    aspectRatio,
+    setWidth,
+    page: {
+      width,
+      paddingHorizontal: Math.max(inset, (width - maxWidth) / 2),
+      paddingVertical: tokens.spacing.xs,
+    },
+  };
+}
+
 /** Each page moves its own frame, sized from the first image even if it fails. */
 function Carousel({
   scroll,
+  gallery: { page, aspectRatio, setWidth },
   id,
   images,
   index,
@@ -352,6 +376,7 @@ function Carousel({
   title,
 }: Readonly<{
   scroll: ReturnType<typeof useAnnouncementSwipe>["pager"];
+  gallery: ReturnType<typeof useGalleryLayout>;
   id?: string;
   title?: string;
   images: AnnouncementImageResponse[];
@@ -361,16 +386,12 @@ function Carousel({
   const { colors, reducedMotion } = useTheme();
   const pager = scroll.ref;
   const movingByArrow = useRef(false);
-  const { height } = useWindowDimensions();
-  const [width, setWidth] = useState(0);
+  const { width } = page;
   // Keep visited pages mounted and start just one image ahead of the reader.
   const [furthest, setFurthest] = useState(0);
   if (index > furthest) {
     setFurthest(index);
   }
-  const first = images[0];
-  const aspectRatio = first && first.width / first.height;
-  const maxHeight = Math.max(172, height - 370);
   const frame = { aspectRatio, boxShadow: colors.nestedCardShadow };
   const count = images.length;
 
@@ -382,7 +403,7 @@ function Carousel({
 
   return (
     <>
-      {!!first && (
+      {count > 0 && (
         <ScrollView
           {...hiddenScrollIndicators}
           {...scroll}
@@ -392,10 +413,7 @@ function Carousel({
           bounces={false}
           scrollEnabled={count > 1}
           onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-          style={[
-            styles.pager,
-            { maxWidth: maxHeight * aspectRatio + 2 * inset },
-          ]}
+          style={styles.pager}
           onContentSizeChange={() =>
             pager.current?.scrollTo({ x: index * width, animated: false })
           }
@@ -416,7 +434,7 @@ function Carousel({
           {images.map((image, i) => (
             <View
               key={image.id}
-              style={[styles.page, { width }]}
+              style={page}
               accessibilityElementsHidden={i !== index}
               importantForAccessibility={
                 i === index ? "auto" : "no-hide-descendants"
@@ -538,11 +556,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: tokens.media.radius.profile,
   },
-  pager: { width: "100%", alignSelf: "center", flexGrow: 0 },
-  page: {
-    paddingHorizontal: inset,
-    paddingVertical: tokens.spacing.xs,
-  },
+  pager: { width: "100%", flexGrow: 0 },
   controls: {
     marginHorizontal: -tokens.spacing.sm,
     flexDirection: "row",

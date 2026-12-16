@@ -1,4 +1,5 @@
 import {
+  noop,
   queryOptions,
   useMutation,
   useQuery,
@@ -53,45 +54,20 @@ function useReader() {
   return { enabled, bypass, options };
 }
 
-/** The launch, return and tap handlers decide when to read, independently of Query focus. */
-export function useCurrentAnnouncement() {
-  const { bypass, options } = useReader();
-  const client = useQueryClient();
-  const current = queryOptions({
-    queryKey: [...getGetCurrentAnnouncementQueryKey(), bypass],
-    gcTime: 0,
-    retry: false,
-    networkMode: "always",
-    queryFn: async ({ signal }) =>
-      getCurrentAnnouncement(await options(signal)),
-  });
-  const { data, refetch } = useQuery({ ...current, enabled: false });
-  return {
-    data,
-    refetch,
-    bypass: !!bypass,
-    prefetch() {
-      // Query otherwise reuses an unfinished first read, even with cancelRefetch.
-      void client.cancelQueries({ queryKey: current.queryKey, exact: true });
-      return client.prefetchQuery(current);
-    },
-    ready: () => client.getQueryData(current.queryKey),
-  };
-}
-
-export function useAnnouncementImage(
+/** Image IDs identify immutable bytes. Never retain credentialed reads after dismissal. */
+function imageQuery(
+  { enabled, bypass, options }: ReturnType<typeof useReader>,
   id: string,
   image: AnnouncementImageResponse,
 ) {
-  const { enabled, bypass, options } = useReader();
-  const available =
-    enabled &&
-    resolveBackendUrl(image.url)?.pathname ===
-      getGetAnnouncementImageUrl(id, image.id);
-  const query = useQuery({
+  return queryOptions({
     queryKey: [...getGetAnnouncementImageQueryKey(id, image.id), bypass],
-    enabled: available,
-    gcTime: 0,
+    enabled:
+      enabled &&
+      resolveBackendUrl(image.url)?.pathname ===
+        getGetAnnouncementImageUrl(id, image.id),
+    staleTime: Infinity,
+    gcTime: bypass ? 0 : undefined,
     queryFn: async ({ signal }) => {
       const blob = await getAnnouncementImage(
         id,
@@ -101,10 +77,74 @@ export function useAnnouncementImage(
       return binaryImagePreview(blob, signal);
     },
   });
-  if (!available || query.isError) {
-    return undefined;
-  }
-  return query.isLoading ? null : query.data;
+}
+
+export function useAnnouncementImage(
+  id: string,
+  image: AnnouncementImageResponse,
+) {
+  const reader = useReader();
+  const request = imageQuery(reader, id, image);
+  const query = useQuery(request);
+  const available = request.enabled && !query.isError;
+  return {
+    uri: available ? (query.isLoading ? null : query.data) : undefined,
+    cacheInMemory: !reader.bypass,
+  };
+}
+
+export function activeAnnouncement(announcement?: Announcement) {
+  return announcement && Date.parse(announcement.endsAt) > Date.now()
+    ? announcement
+    : undefined;
+}
+
+const returnFreshness = 60_000;
+
+/** Navigation shares recent reads. Foreground return and voluntary opening require a fresh result. */
+export function useCurrentAnnouncement() {
+  const reader = useReader();
+  const client = useQueryClient();
+  const current = queryOptions({
+    queryKey: [...getGetCurrentAnnouncementQueryKey(), reader.bypass],
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
+    queryFn: async ({ signal }) => {
+      const result = await getCurrentAnnouncement(await reader.options(signal));
+      const announcement = activeAnnouncement(result.announcement);
+      const cover = announcement?.message.images[0];
+      if (!signal.aborted && !reader.bypass && announcement && cover) {
+        const image = imageQuery(reader, announcement.id, cover);
+        if (image.enabled) {
+          void client.query({ ...image, retry: false }).catch(noop);
+        }
+      }
+      return result;
+    },
+  });
+  const { data, refetch } = useQuery({ ...current, enabled: false });
+  const ready = () => client.getQueryData(current.queryKey);
+  return {
+    data,
+    refetch,
+    ready,
+    bypass: !!reader.bypass,
+    prefetch(foreground = false) {
+      if (foreground) {
+        // A read started before backgrounding cannot confirm availability on return.
+        void client.cancelQueries({ queryKey: current.queryKey, exact: true });
+      }
+      const previous = ready()?.announcement;
+      const expired = previous && !activeAnnouncement(previous);
+      return client
+        .query({
+          ...current,
+          staleTime: foreground || expired ? 0 : returnFreshness,
+        })
+        .catch(noop);
+    },
+  };
 }
 
 /** Best effort only. A lost count must never replay or block a reader action. */

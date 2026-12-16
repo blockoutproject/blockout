@@ -10,6 +10,7 @@ import {
 
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
 const reference = { white: "#FFFFFF", neutral900: "#171717" };
+const overlayScrim = "#050508AD";
 const cardShadowBlurRadius = 12;
 const cardShadowGeometry = `0px 4px ${cardShadowBlurRadius}px`;
 const nestedCardShadowGeometry = "0px 2px 6px";
@@ -83,7 +84,7 @@ export const appearanceColors = {
     error: "#B42340",
     ...actionColors,
     focus: "#555555",
-    overlayScrim: "#1010127A",
+    overlayScrim,
     onScrim: reference.white,
     successSubtle: "#287E6314",
     onSuccessSubtle: "#287E63",
@@ -148,7 +149,7 @@ export const appearanceColors = {
     error: "#FFB3C3",
     ...actionColors,
     focus: "#F7F7F8",
-    overlayScrim: "#1010127A",
+    overlayScrim,
     onScrim: reference.white,
     // The action remains the same green; subtle feedback follows the dark semantic mode.
     successSubtle: "#76BCA614",

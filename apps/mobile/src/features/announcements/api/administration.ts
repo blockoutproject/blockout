@@ -16,6 +16,7 @@ import {
   getEditableAnnouncement,
   getGetAnnouncementDraftQueryKey,
   getGetAnnouncementOverviewQueryKey,
+  getGetCurrentAnnouncementQueryKey,
   getGetEditableAnnouncementQueryKey,
   getGetMyAccountQueryKey,
   getGetOperatorAnnouncementImageQueryKey,
@@ -114,7 +115,15 @@ function useOperator() {
     void client.invalidateQueries({ queryKey: key, exact: true });
   }
 
-  return { enabled, key, request, refresh };
+  function refreshPublication(id?: string) {
+    const queryKey = getGetCurrentAnnouncementQueryKey();
+    // A check begun before the edit cannot restore the old shortcut on return.
+    void client.cancelQueries({ queryKey });
+    void client.invalidateQueries({ queryKey, refetchType: "none" });
+    refresh(id);
+  }
+
+  return { enabled, key, request, refresh, refreshPublication };
 }
 
 export function useAnnouncementOverview() {
@@ -195,7 +204,7 @@ export function useOperatorImage(image: AnnouncementImageResponse) {
 }
 
 export function useAnnouncementActions() {
-  const { request, refresh } = useOperator();
+  const { request, refresh, refreshPublication } = useOperator();
   const onSuccess = () => refresh();
 
   const save = useMutation({
@@ -216,20 +225,20 @@ export function useAnnouncementActions() {
     mutationFn: async (body: PublishAnnouncementBody) =>
       publishAnnouncement(body, await request()),
     gcTime: 0,
-    onSuccess,
+    onSuccess: () => refreshPublication(),
   });
   const change = useMutation({
     mutationKey: getChangeAnnouncementMutationKey(),
     mutationFn: async ({ id, data }: ChangeAnnouncementMutationVariables) =>
       changeAnnouncement(id, data, await request()),
     gcTime: 0,
-    onSuccess: (_, { id }) => refresh(id),
+    onSuccess: (_, { id }) => refreshPublication(id),
   });
   return { save, discard, publish, change };
 }
 
 export function useRemoveAnnouncement() {
-  const { request, refresh } = useOperator();
+  const { request, refreshPublication } = useOperator();
   return useMutation({
     mutationKey: getRemoveAnnouncementMutationKey(),
     mutationFn: async ({
@@ -238,6 +247,6 @@ export function useRemoveAnnouncement() {
     }: Pick<EditableAnnouncementResponse, "id" | "stage">) =>
       removeAnnouncement(id, { stage }, await request()),
     gcTime: 0,
-    onSuccess: (_, { id }) => refresh(id),
+    onSuccess: (_, { id }) => refreshPublication(id),
   });
 }

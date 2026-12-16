@@ -132,9 +132,19 @@ it("only loads the current publication's own image on the backend origin", async
 
   mockFetch.mockResolvedValueOnce(new Response("synthetic image"));
   await rerender(path);
-  await waitFor(() => expect(result.current.image).toMatch(/^data:image/));
+  await waitFor(() => expect(result.current.image.uri).toMatch(/^data:image/));
+  expect(result.current.image.cacheInMemory).toBe(true);
   expect(mockFetch.mock.calls[1][0]).toBe(
     process.env.EXPO_PUBLIC_API_URL + path,
   );
   expect(mockSession.getCredentials).not.toHaveBeenCalled();
+
+  // A warm cache must not admit a different origin or a different publication.
+  await rerender("https://other.invalid" + path);
+  expect(result.current.image.uri).toBeUndefined();
+  await rerender(path.replace(id, mockSession.accountId));
+  expect(result.current.image.uri).toBeUndefined();
+  await rerender(path);
+  expect(result.current.image.uri).toMatch(/^data:image/);
+  expect(mockFetch).toHaveBeenCalledTimes(2);
 });

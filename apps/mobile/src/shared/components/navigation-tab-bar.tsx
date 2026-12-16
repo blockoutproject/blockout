@@ -12,7 +12,6 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { SelectionIndicator } from "./selection-indicator";
-import { selectionPress } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { solidForeground } from "@/shared/theme/solid-foreground";
@@ -117,7 +116,8 @@ export function NavigationTabBar({
           style={({ pressed }) => [
             styles.tab,
             compact && { paddingHorizontal: compactInset },
-            pressed && selectionPress,
+            pressed &&
+              selected !== index && { opacity: tokens.opacity.pressed },
           ]}
         >
           {selected === index && !target && selectionIndicator}

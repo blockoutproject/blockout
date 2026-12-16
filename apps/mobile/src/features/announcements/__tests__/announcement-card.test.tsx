@@ -111,7 +111,7 @@ it("keeps the selected page across rapid presses, swipes, resizing and a shorter
   const images = ["Stage", "Ateliers", "Finale"].map((title) => ({
     id: title,
     url: "/" + title,
-    width: 400,
+    width: 125,
     height: 500,
     title,
   }));
@@ -139,6 +139,8 @@ it("keeps the selected page across rapid presses, swipes, resizing and a shorter
       includeHiddenElements: true,
     });
   await fireEvent.layout(pager, { width: 300 });
+  // A tall portrait limits its own frame, never the horizontal scroll viewport.
+  expect(pager).toHaveStyle({ width: "100%", maxWidth: undefined });
   expect(mountedImages()).toHaveLength(2);
   await fireEvent(screen.getByTestId("announcement-image"), "display");
   const next = screen.getByRole("button", { name: "Image suivante" });
