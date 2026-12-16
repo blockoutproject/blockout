@@ -1,6 +1,6 @@
 import { homeHref } from "@/shared/native/home-href";
 import {
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentPropsWithRef,
@@ -27,8 +27,10 @@ import Animated, {
   interpolateColor,
   useAnimatedStyle,
   useDerivedValue,
+  useSharedValue,
   withTiming,
   type DerivedValue,
+  type SharedValue,
 } from "react-native-reanimated";
 import {
   Tabs,
@@ -50,6 +52,7 @@ import {
 } from "react-native-safe-area-context";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { useTheme } from "@/shared/theme/theme-provider";
+import { accentGradient } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { SelectionIndicator } from "@/shared/components/selection-indicator";
 import {
@@ -59,11 +62,14 @@ import {
 import { BottomContentInsetContext } from "@/shared/components/bottom-content-inset";
 import { ProOffer } from "@/features/pro";
 
-interface SelectionInk {
+type SelectionLayout = SharedValue<LayoutRectangle | undefined>;
+
+interface TabSelection {
+  layout: SelectionLayout;
   light: string;
   dark: string;
   lightMix: DerivedValue<number>;
-  initialFill?: string;
+  initialFill: string;
 }
 
 /** Native presentations cover the retained capsule; its measured clearance keeps the presenting page stable. */
@@ -72,7 +78,9 @@ export default function TabsLayout() {
   const { colors, membership, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
-  const [selectionLayout, setSelectionLayout] = useState<LayoutRectangle>();
+  const selectionLayout = useSharedValue<LayoutRectangle | undefined>(
+    undefined,
+  );
   const { key: tabsRouteKey } = useRoute();
   const selectedTabRoute = useNavigationState((state) => {
     // A native presentation can own focus while this tab tree remains underneath.
@@ -119,11 +127,12 @@ export default function TabsLayout() {
           reduceMotion: ReduceMotion.Never,
         });
   });
-  const selectionInk = {
+  const selection = {
+    layout: selectionLayout,
     light: lightTarget ? content : "#FFFFFF",
     dark: lightTarget ? "#000000" : content,
     lightMix,
-    initialFill: selectionLayout ? undefined : fill,
+    initialFill: fill,
   };
   const [navigationHeight, setNavigationHeight] = useState(0);
   const target = useRef<ViewInstance>(null);
@@ -155,7 +164,7 @@ export default function TabsLayout() {
                 setNavigationHeight(nativeEvent.layout.height);
               }
             }}
-            layout={selectionLayout}
+            selectionLayout={selectionLayout}
             selectedFill={fill}
             animatedFill={animatedFill}
             style={{
@@ -169,39 +178,35 @@ export default function TabsLayout() {
             <TabTrigger name="index" href={homeHref} asChild>
               <TabButton
                 label="Accueil"
-                selectionInk={selectionInk}
+                selection={selection}
                 icon={House}
                 hidden={guest}
                 style={columns}
-                onFocusedLayout={setSelectionLayout}
               />
             </TabTrigger>
             <TabTrigger name="search" href="/search" asChild>
               <TabButton
                 label="Rechercher"
-                selectionInk={selectionInk}
+                selection={selection}
                 icon={Search}
                 style={columns}
-                onFocusedLayout={setSelectionLayout}
               />
             </TabTrigger>
             <TabTrigger name="notifications" href="/notifications" asChild>
               <TabButton
                 label="Notifications"
-                selectionInk={selectionInk}
+                selection={selection}
                 icon={Bell}
                 hidden={guest}
                 style={columns}
-                onFocusedLayout={setSelectionLayout}
               />
             </TabTrigger>
             <TabTrigger name="profile" href="/profile" asChild>
               <TabButton
                 label="Profil"
-                selectionInk={selectionInk}
+                selection={selection}
                 icon={UserRound}
                 style={columns}
-                onFocusedLayout={setSelectionLayout}
               />
             </TabTrigger>
           </NavigationCapsule>
@@ -214,7 +219,7 @@ export default function TabsLayout() {
 /** TabList's public slot retains direct trigger discovery while the full floating group owns measurement. */
 interface NavigationCapsuleProps extends ComponentPropsWithRef<typeof View> {
   target: RefObject<ViewInstance | null>;
-  layout?: LayoutRectangle;
+  selectionLayout: SelectionLayout;
   selectedFill: string;
   animatedFill: DerivedValue<string>;
 }
@@ -222,7 +227,7 @@ interface NavigationCapsuleProps extends ComponentPropsWithRef<typeof View> {
 /** Keeps the eligible Pro offer above the capsule inside one visibility, measurement and safe-area owner. */
 function NavigationCapsule({
   children,
-  layout,
+  selectionLayout,
   selectedFill,
   animatedFill,
   target,
@@ -231,8 +236,9 @@ function NavigationCapsule({
 }: Readonly<NavigationCapsuleProps>) {
   const { scheme, colors, membership, proAccent, reducedMotion } = useTheme();
   const indicatorFrame = useAnimatedStyle(() => {
+    const layout = selectionLayout.get();
     if (!layout) {
-      return {};
+      return { opacity: 0 };
     }
     const transition = {
       duration: reducedMotion ? 0 : tokens.motion.compact.duration,
@@ -240,8 +246,11 @@ function NavigationCapsule({
       reduceMotion: ReduceMotion.Never,
     };
     return {
-      left: withTiming(layout.x, transition),
-      top: withTiming(layout.y, transition),
+      opacity: 1,
+      transform: [
+        { translateX: withTiming(layout.x, transition) },
+        { translateY: withTiming(layout.y, transition) },
+      ],
       width: withTiming(layout.width, transition),
       height: withTiming(layout.height, transition),
     };
@@ -269,7 +278,7 @@ function NavigationCapsule({
           pointerEvents="none"
           style={[
             styles.capsuleSurface,
-            colors.navigation.capsule,
+            colors.capsule,
             proAccent && {
               boxShadow: `inset 0px 0px 0px ${tokens.border.thin}px ${membership.border}`,
             },
@@ -277,7 +286,7 @@ function NavigationCapsule({
         />
         <View style={styles.row}>
           <SelectionIndicator
-            style={layout ? indicatorFrame : undefined}
+            style={indicatorFrame}
             fill={selectedFill}
             animatedFill={animatedFill}
           />
@@ -295,8 +304,8 @@ interface TabButtonProps extends Omit<TabTriggerSlotProps, "ref"> {
   label: string;
   icon: LucideIcon;
   hidden?: boolean;
-  selectionInk: SelectionInk;
-  onFocusedLayout: (layout: LayoutRectangle | undefined) => void;
+  selection: TabSelection;
+  style: ComponentPropsWithRef<typeof View>["style"];
 }
 
 /** Reselecting reaches the exact root even after an unanchored warm link; other presses keep Router's tab switching. */
@@ -307,18 +316,18 @@ function TabButton({
   isFocused,
   style,
   onLayout,
-  selectionInk: { light, dark, lightMix, initialFill },
-  onFocusedLayout,
+  selection: { layout: selectionLayout, light, dark, lightMix, initialFill },
   ...props
 }: Readonly<TabButtonProps>) {
   const router = useRouter();
   const { colors, reducedMotion } = useTheme();
   const [layout, setLayout] = useState<LayoutRectangle>();
-  useEffect(() => {
+  // Expo owns focus. Publish its measured destination without rendering the tab tree again.
+  useLayoutEffect(() => {
     if (isFocused) {
-      onFocusedLayout(hidden ? undefined : layout);
+      selectionLayout.set(hidden ? undefined : layout);
     }
-  }, [isFocused, hidden, layout, onFocusedLayout]);
+  }, [isFocused, hidden, layout, selectionLayout]);
   const focus = useDerivedValue(() =>
     withTiming(isFocused ? 1 : 0, {
       duration: reducedMotion ? 0 : tokens.motion.compact.duration,
@@ -371,16 +380,15 @@ function TabButton({
             : next,
         );
       }}
-      style={(state) => [
-        typeof style === "function" ? style(state) : style,
+      style={[
+        style,
         // Router sizing survives; this composition owns vertical icon/label alignment.
         styles.button,
         isFocused &&
-          initialFill && {
+          !layout && {
             backgroundColor: initialFill,
-            ...colors.navigation.selection(initialFill),
+            backgroundImage: accentGradient(initialFill),
           },
-        state.pressed && !isFocused && { opacity: tokens.opacity.pressed },
         hidden && styles.hidden,
       ]}
     >

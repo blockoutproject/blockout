@@ -33,7 +33,7 @@ export function SportingMapMarker({
             styles.plate,
             {
               backgroundColor: colors.logoSurface,
-              boxShadow: colors.nestedCardShadow,
+              boxShadow: colors.card.nestedShadow,
             },
           ]}
         >

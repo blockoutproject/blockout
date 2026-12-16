@@ -13,7 +13,6 @@ import { LoadingIndicator } from "@/shared/components/loading-indicator";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { actionState } from "@/shared/components/action";
-import { controlOpacity } from "@/shared/components/control-styles";
 import { tokens } from "@/shared/theme/tokens";
 import {
   contributionStateLabels,
@@ -94,10 +93,7 @@ export function ContributionHistory({
                 accessibilityLabel={`Ouvrir ${version.url}`}
                 {...actionState(false, handoff.pending)}
                 onPress={handoff.open}
-                style={({ pressed }) => [
-                  styles.address,
-                  { opacity: controlOpacity(false, pressed, handoff.pending) },
-                ]}
+                style={styles.address}
               >
                 <Text
                   style={[

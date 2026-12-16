@@ -2,7 +2,7 @@ import { actionState, type LabeledActionProps } from "./action";
 import {
   buttonPaint,
   compactTarget,
-  buttonFeedback,
+  controlOpacity,
   type ButtonVariant,
 } from "./control-styles";
 import type { LucideIcon } from "lucide-react-native";
@@ -73,43 +73,41 @@ export function Button({
       onPress={onPress}
       style={[width, compact && compactTarget]}
     >
-      {({ pressed }) => (
-        <View
-          // Keep the label's native parent stable during opacity changes and screen removal.
-          collapsable={false}
+      <View
+        // Keep the label's native parent stable during opacity changes and screen removal.
+        collapsable={false}
+        style={[
+          styles.action,
+          width,
+          {
+            minHeight: compact
+              ? tokens.size.control.compact
+              : tokens.size.control.default,
+            paddingHorizontal: inset,
+            paddingVertical: actions.verticalInset,
+            justifyContent: contentAlignment,
+          },
+          surface,
+          { opacity: controlOpacity(disabled, loading) },
+        ]}
+      >
+        {LeadingIcon && icon}
+        <Text
           style={[
-            styles.action,
-            width,
-            {
-              minHeight: compact
-                ? tokens.size.control.compact
-                : tokens.size.control.default,
-              paddingHorizontal: inset,
-              paddingVertical: actions.verticalInset,
-              justifyContent: contentAlignment,
-            },
-            surface,
-            buttonFeedback(disabled, pressed, loading),
+            styles.label,
+            { color: foreground, opacity: loading && !Icon ? 0 : 1 },
           ]}
         >
-          {LeadingIcon && icon}
-          <Text
-            style={[
-              styles.label,
-              { color: foreground, opacity: loading && !Icon ? 0 : 1 },
-            ]}
-          >
-            {label}
-          </Text>
-          {!LeadingIcon && icon}
-          {loading && !Icon && (
-            <LoadingIndicator
-              color={foreground}
-              style={StyleSheet.absoluteFill}
-            />
-          )}
-        </View>
-      )}
+          {label}
+        </Text>
+        {!LeadingIcon && icon}
+        {loading && !Icon && (
+          <LoadingIndicator
+            color={foreground}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+      </View>
     </Pressable>
   );
 }

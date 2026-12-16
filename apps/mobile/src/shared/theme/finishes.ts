@@ -1,4 +1,4 @@
-import { mixHex, solidForeground } from "./solid-foreground";
+import { mixHex, readableGradient, solidForeground } from "./solid-foreground";
 
 /** The same neutral base supports surface-specific translucency. */
 export const neutralSurface = { light: "#FFFFFF", dark: "#181819" };
@@ -43,7 +43,6 @@ export const headerSurface = {
     header: commandSurface(true, "header"),
     announcement: commandSurface(true, "announcement"),
   },
-  pressedShadow: "inset 0px 1px 3px #11152224",
 };
 
 export const announcementRimWidth = 2.5;
@@ -109,7 +108,7 @@ export const announcementSurface = {
   },
 };
 
-/** A soft edge on neutral actions. Pressing changes the edge only. */
+/** A soft edge on neutral actions. */
 export const actionFinish = {
   light: {
     primary: {
@@ -137,61 +136,36 @@ export const actionFinish = {
       boxShadow: "inset 0px 0px 0px 0.67px #D1DEFF31",
     },
   },
-  pressed: {
-    boxShadow: "inset 0px 2px 4px #090E1B55, inset 0px -1px 1px #FFFFFF26",
-  },
-};
-
-/** Two fine strokes keep the pressed edge visible even on a mid-grey division. */
-export const selectionPress = {
-  boxShadow: "inset 0px 0px 0px 1px #FFFFFF99, inset 0px 0px 0px 2px #00000066",
 };
 
 /** White selection on the dark neutral rail. */
 export const lightSelection = "#F1F1F2";
 
-/** Preserve the foreground even at the strongest highlight or shade. Translucent choices stay flat. */
-function selection(fill: string) {
-  if (fill.length !== 7) {
+/** Both ends of the vertical fade must support the same ink as the original accent. */
+export function accentGradient(fill: string) {
+  if (fill.length !== 7 || /^#(000000|ffffff)$/i.test(fill)) {
     return undefined;
   }
-  if (fill === lightSelection) {
-    return {
-      backgroundImage:
-        "linear-gradient(145deg, #FFFFFFCD, #FFFFFF8A 46%, #FFFFFF57 85%, #FFFFFF63)",
-    };
-  }
-  const ink = solidForeground(fill);
-  const extreme =
-    ink === "#FFFFFF"
-      ? mixHex(fill, "#FFFFFF", 0x36 / 255)
-      : mixHex(fill, "#020C21", 0x1a / 255);
-  if (solidForeground(extreme) !== ink) {
-    return undefined;
-  }
-  return {
-    backgroundImage:
-      "linear-gradient(145deg, #FFFFFF36, #FFFFFF06 38%, #020C211A 75%, #FFFFFF08)",
-  };
+  const stops =
+    fill === lightSelection
+      ? ["#FFFFFF", fill]
+      : [mixHex(fill, "#FFFFFF", 0.08), mixHex(fill, "#000000", 0.04)];
+  return readableGradient(solidForeground(fill), stops)
+    ? `linear-gradient(180deg, ${stops.join(", ")})`
+    : undefined;
 }
 
 /** The frosted background sits over the native blur, underneath selection and labels. */
-export const navigationFinish = {
+export const capsuleFinish = {
   light: {
-    selection,
-    capsule: {
-      backgroundColor: neutralSurface.light + "C7",
-      backgroundImage:
-        "linear-gradient(151deg, #FFFFFF78, #FAFCFF33 52%, #FFFFFF22)",
-      boxShadow: "inset 0px 0px 0px 0.65px #23375529",
-    },
+    backgroundColor: neutralSurface.light + "C7",
+    backgroundImage:
+      "linear-gradient(151deg, #FFFFFF78, #FAFCFF33 52%, #FFFFFF22)",
+    boxShadow: "inset 0px 0px 0px 0.65px #23375529",
   },
   dark: {
-    selection,
-    capsule: {
-      backgroundColor: neutralSurface.dark + "C7",
-      backgroundImage: "linear-gradient(151deg, #FFFFFF0F, #FFFFFF00 62%)",
-      boxShadow: "inset 0px 0px 0px 0.65px #F0F5FF29",
-    },
+    backgroundColor: neutralSurface.dark + "C7",
+    backgroundImage: "linear-gradient(151deg, #FFFFFF0F, #FFFFFF00 62%)",
+    boxShadow: "inset 0px 0px 0px 0.65px #F0F5FF29",
   },
 };

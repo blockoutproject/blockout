@@ -392,7 +392,7 @@ function Carousel({
   if (index > furthest) {
     setFurthest(index);
   }
-  const frame = { aspectRatio, boxShadow: colors.nestedCardShadow };
+  const frame = { aspectRatio, boxShadow: colors.card.nestedShadow };
   const count = images.length;
 
   function goTo(next: number) {

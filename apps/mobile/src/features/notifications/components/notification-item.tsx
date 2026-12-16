@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
 import type { NotificationResponse } from "../../../../.generated/schemas/index.zod";
 import { actionState } from "@/shared/components/action";
-import { controlOpacity } from "@/shared/components/control-styles";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { SportingLink } from "@/features/sporting/link";
@@ -158,10 +157,7 @@ export function NotificationItem({
             accessibilityHint="Ouvrir la fiche du match"
             {...actionState(false, pending)}
             onPress={onPress}
-            style={({ pressed }) => [
-              layout.match,
-              { opacity: controlOpacity(false, pressed, pending) },
-            ]}
+            style={layout.match}
           >
             {score && (
               <View style={layout.scores}>

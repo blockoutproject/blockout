@@ -1,5 +1,5 @@
 import type { ViewStyle } from "react-native";
-import { actionFinish } from "@/shared/theme/finishes";
+import { accentGradient } from "@/shared/theme/finishes";
 import {
   actionColorStops,
   readableGradient,
@@ -17,7 +17,7 @@ export const compactTarget = {
 export type ButtonVariant =
   "primary" | "inverse" | "success" | "destructive" | "secondary";
 
-/** Only neutral actions get satin. Sporting and semantic fills retain their own contrast. */
+/** Neutral finishes, contextual accents and semantic fills keep their own foregrounds. */
 export function buttonPaint(
   variant: ButtonVariant,
   colors: Theme["colors"],
@@ -61,14 +61,17 @@ function divisionPaint(
   gradient?: readonly string[] | null,
 ) {
   const foreground = solidForeground(color);
-  const stops =
-    variant === "inverse"
-      ? actionColorStops(color, foreground === "#000000")
-      : (gradient ?? actionColorStops(color));
+  const surface = { backgroundColor: color };
+  if (variant === "inverse") {
+    return {
+      foreground,
+      surface: { ...surface, backgroundImage: accentGradient(color) },
+    };
+  }
+  const stops = gradient ?? actionColorStops(color);
   const uniform = stops.every(
     (stop) => stop.toLowerCase() === color.toLowerCase(),
   );
-  const surface = { backgroundColor: color };
   if (uniform || !readableGradient(foreground, stops)) {
     return { foreground, surface };
   }
@@ -81,30 +84,9 @@ function divisionPaint(
   };
 }
 
-/** Press the edge of a filled control without dimming its label or progress. */
-export function buttonFeedback(
-  disabled: boolean,
-  pressed: boolean,
-  loading = false,
-) {
-  return pressed && !disabled && !loading
-    ? actionFinish.pressed
-    : { opacity: controlOpacity(disabled, false, loading) };
-}
-
 /** Keep progress at full contrast while activation is locked. */
-export function controlOpacity(
-  disabled: boolean | undefined,
-  pressed: boolean,
-  loading = false,
-): number {
-  if (loading) {
-    return 1;
-  }
-  if (disabled) {
-    return tokens.opacity.disabled;
-  }
-  return pressed ? tokens.opacity.pressed : 1;
+export function controlOpacity(disabled: boolean | undefined, loading = false) {
+  return disabled && !loading ? tokens.opacity.disabled : 1;
 }
 
 /** Validation errors take precedence over the focused border on editable text controls. */

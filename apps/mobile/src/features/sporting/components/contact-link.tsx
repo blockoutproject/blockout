@@ -3,7 +3,6 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { ChevronRight, type LucideIcon } from "lucide-react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { actionState } from "@/shared/components/action";
-import { controlOpacity } from "@/shared/components/control-styles";
 import { tokens } from "@/shared/theme/tokens";
 import { LoadingIndicator } from "@/shared/components/loading-indicator";
 import { Skeleton } from "@/shared/components/skeleton";
@@ -117,10 +116,7 @@ export function InformationRow({
           accessibilityHint={accessibilityHint}
           onPress={onPress}
           {...actionState(false, pending)}
-          style={({ pressed }) => [
-            styles.informationRow,
-            { opacity: controlOpacity(false, pressed, pending) },
-          ]}
+          style={styles.informationRow}
         >
           {content}
         </Pressable>
@@ -229,10 +225,7 @@ function ContactHandoff({
       accessibilityLabel={`${label} : ${value}`}
       onPress={handoff.open}
       {...actionState(false, handoff.pending)}
-      style={({ pressed }) => [
-        styles.row,
-        { opacity: controlOpacity(false, pressed, handoff.pending) },
-      ]}
+      style={styles.row}
     >
       {content}
     </Pressable>

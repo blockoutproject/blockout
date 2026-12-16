@@ -1,5 +1,5 @@
 import { genderLabel, formatLabel } from "../classification-presentation";
-import { divisionTextColor, sportingCardStyle } from "../presentation";
+import { divisionTextColor } from "../presentation";
 import { SportingDivisionAtmosphere, SportingLogo } from "./sporting-identity";
 import { SportingMedia } from "./sporting-media";
 import type { ReactNode } from "react";
@@ -182,7 +182,7 @@ export function SportingEntityCard({
         accessibilityRole="link"
         accessibilityLabel={label}
         onPress={() => onOpen(kind, identity.id)}
-        style={sportingCardStyle(colors, style)}
+        style={style}
       >
         {atmosphere}
         {content}

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { divisionTextColor, sportingCardStyle } from "../presentation";
+import { divisionTextColor } from "../presentation";
 import { SportingLink } from "../link";
 import { formatSportingTime } from "../model/sporting-time";
 import { SportingLogo } from "./sporting-identity";
@@ -65,10 +65,7 @@ export function CalendarMatch({
       id={match.id}
       label={matchLabel}
       active={active}
-      style={sportingCardStyle(colors, [
-        calendarStyles.matchCard,
-        colors.card.match,
-      ])}
+      style={[calendarStyles.matchCard, colors.card.match]}
     >
       {status && (
         <View style={[styles.status, { backgroundColor: colors.inverse }]}>

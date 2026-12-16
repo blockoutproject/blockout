@@ -29,7 +29,7 @@ export function IconButton({
   targetSize = tokens.touch.minimum,
   surface,
 }: Readonly<IconButtonProps>) {
-  const { colors, reducedMotion, scheme } = useTheme();
+  const { colors, scheme } = useTheme();
   const size = Math.max(tokens.touch.minimum, targetSize);
   return (
     <Pressable
@@ -39,27 +39,19 @@ export function IconButton({
       onPress={onPress}
       style={[styles.action, { width: size, minHeight: size }]}
     >
-      {({ pressed }) => (
-        <View
-          style={[
-            styles.icon,
-            surface && styles.header,
-            surface && headerSurface[scheme][surface],
-            surface && pressed && !reducedMotion && styles.pressed,
-            { opacity: controlOpacity(disabled, pressed, loading) },
-          ]}
-          accessible={false}
-          importantForAccessibility="no-hide-descendants"
-        >
-          {surface === "announcement" && <AnnouncementRim />}
-          {surface && pressed && (
-            <View
-              style={[styles.pressTint, { backgroundColor: colors.subtle }]}
-            />
-          )}
-          {loading ? <LoadingIndicator color={colors.icon} /> : children}
-        </View>
-      )}
+      <View
+        style={[
+          styles.icon,
+          surface && styles.header,
+          surface && headerSurface[scheme][surface],
+          { opacity: controlOpacity(disabled, loading) },
+        ]}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+      >
+        {surface === "announcement" && <AnnouncementRim />}
+        {loading ? <LoadingIndicator color={colors.icon} /> : children}
+      </View>
     </Pressable>
   );
 }
@@ -117,11 +109,5 @@ const styles = StyleSheet.create({
     width: faceSize,
     height: faceSize,
     borderRadius: tokens.radius.control,
-  },
-  pressed: { transform: [{ scale: 0.955 }] },
-  pressTint: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: tokens.radius.control,
-    boxShadow: headerSurface.pressedShadow,
   },
 });

@@ -27,6 +27,7 @@ export function cardSurfaces(dark: boolean, borderWidth: number) {
   };
 
   const shadow = dark ? "0px 4px 10px" : "0px 3px 9px";
+  const nestedShadow = `0px 2px 6px ${dark ? "#00000038" : "#181C2E14"}`;
   const raised = {
     backgroundColor: neutral,
     borderWidth,
@@ -81,7 +82,9 @@ export function cardSurfaces(dark: boolean, borderWidth: number) {
         backgroundImage: `linear-gradient(122deg, ${tone}2D, ${tone}15)`,
       };
     },
+    nestedShadow,
     match: {
+      boxShadow: nestedShadow,
       backgroundColor: dark ? raisedDark : neutral,
       backgroundImage: dark
         ? undefined

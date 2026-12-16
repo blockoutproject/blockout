@@ -9,7 +9,7 @@ import Animated, {
   Easing,
   ReduceMotion,
   useAnimatedStyle,
-  useDerivedValue,
+  useSharedValue,
   withTiming,
 } from "react-native-reanimated";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
@@ -19,7 +19,6 @@ import { SelectionIndicator } from "@/shared/components/selection-indicator";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
 import { EmptyState } from "@/shared/components/state-card";
-import { selectionPress } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { useConsultationQueries } from "../api/use-consultation-queries";
@@ -67,17 +66,26 @@ export function PoolStandings({
   const selectedIcon = divisionColor
     ? divisionTextColor(divisionColor)
     : colors.icon;
-  const layoutTarget = layout === "list" ? 1 : 0;
-  const layoutProgress = useDerivedValue(() =>
-    reducedMotion ? layoutTarget : withTiming(layoutTarget, layoutTransition),
-  );
+  const layoutProgress = useSharedValue(1);
   const indicatorPosition = useAnimatedStyle(() => ({
-    left: layoutInset + layoutProgress.value * layoutStep,
+    transform: [{ translateX: layoutProgress.get() * layoutStep }],
   }));
   const cardsInk = useAnimatedStyle(() => ({
-    opacity: 1 - layoutProgress.value,
+    opacity: 1 - layoutProgress.get(),
   }));
-  const listInk = useAnimatedStyle(() => ({ opacity: layoutProgress.value }));
+  const listInk = useAnimatedStyle(() => ({ opacity: layoutProgress.get() }));
+
+  function selectLayout(next: StandingLayout) {
+    if (next === layout) {
+      return;
+    }
+    // Start the indicator on the UI thread before rendering the new table.
+    const target = next === "list" ? 1 : 0;
+    layoutProgress.set(
+      reducedMotion ? target : withTiming(target, layoutTransition),
+    );
+    setLayout(next);
+  }
 
   /** Joins or starts this table's safe read; Query owns retries, suspension and its result. */
   async function refresh() {
@@ -124,11 +132,8 @@ export function PoolStandings({
             accessibilityRole="radio"
             accessibilityLabel={label}
             accessibilityState={{ checked: layout === value }}
-            onPress={() => setLayout(value)}
-            style={({ pressed }) => [
-              styles.layoutAction,
-              pressed && selectionPress,
-            ]}
+            onPress={() => selectLayout(value)}
+            style={styles.layoutAction}
           >
             <Icon
               accessible={false}
@@ -254,7 +259,6 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.xs,
   },
   layoutAction: {
-    borderRadius: tokens.layout.selection.layoutRadius,
     width: tokens.touch.minimum,
     height: tokens.touch.minimum,
     alignItems: "center",
@@ -265,5 +269,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  layoutIndicator: { top: layoutInset, width: layoutSize, height: layoutSize },
+  layoutIndicator: {
+    left: layoutInset,
+    top: layoutInset,
+    width: layoutSize,
+    height: layoutSize,
+  },
 });

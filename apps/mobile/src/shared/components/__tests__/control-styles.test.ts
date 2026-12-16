@@ -1,6 +1,6 @@
+import { accentGradient } from "@/shared/theme/finishes";
 import { appearanceColors, tokens } from "@/shared/theme/tokens";
-import { actionFinish } from "@/shared/theme/finishes";
-import { buttonFeedback, buttonPaint, controlOpacity } from "../control-styles";
+import { buttonPaint, controlOpacity } from "../control-styles";
 
 it.each(["light", "dark"] as const)(
   "reserves satin for neutral actions and preserves semantic fills in %s appearance",
@@ -26,25 +26,33 @@ it.each(["light", "dark"] as const)(
   },
 );
 
-it("reserves the inset press for available buttons and keeps progress opaque", () => {
+it("keeps progress legible even when the owner also disables submission", () => {
   // When
-  const pressed = buttonFeedback(false, true);
-  const disabled = buttonFeedback(true, true);
-  const pending = buttonFeedback(true, true, true);
+  const pending = controlOpacity(true, true);
+  const disabled = controlOpacity(true);
 
   // Then
-  expect(pressed).toEqual(actionFinish.pressed);
-  expect(disabled).toEqual({
-    opacity: tokens.opacity.disabled,
-  });
-  expect(pending).toEqual(buttonFeedback(false, false));
+  expect(pending).toBe(controlOpacity(false));
+  expect(disabled).toBe(tokens.opacity.disabled);
 });
 
-it("keeps progress legible even when the owner also disables submission", () => {
-  expect(controlOpacity(true, true, true)).toBe(1);
-  expect(controlOpacity(true, true)).toBe(tokens.opacity.disabled);
-  expect(controlOpacity(false, true)).toBe(tokens.opacity.pressed);
-});
+it.each(["#00E687", "#9C1A7D", "#FAA000"])(
+  "shares one vertical fade between the follow action and all indicators on %s",
+  (accent) => {
+    // Given
+    const colors = appearanceColors.light;
+
+    // When
+    const { surface } = buttonPaint("inverse", colors, accent);
+    const gradient = accentGradient(accent);
+
+    // Then
+    expect(gradient).toMatch(
+      /^linear-gradient\(180deg, #[\da-f]{6}, #[\da-f]{6}\)$/i,
+    );
+    expect(surface).toHaveProperty("backgroundImage", gradient);
+  },
+);
 
 it("uses the division gradient only for the available follow action", () => {
   // Given
@@ -56,7 +64,7 @@ it("uses the division gradient only for the available follow action", () => {
     foreground: "#000000",
     surface: {
       backgroundColor: primary,
-      backgroundImage: "linear-gradient(120deg, #808080, #8a8a8a)",
+      backgroundImage: "linear-gradient(180deg, #8a8a8a, #7b7b7b)",
     },
   });
   expect(buttonPaint("secondary", colors, primary)).toEqual(
@@ -123,17 +131,13 @@ it.each([
   },
 );
 
-it("keeps the selection flat when the reflection would change its readable foreground", () => {
-  // Given
-  const { selection } = appearanceColors.light.navigation;
+it.each(["#707070", "#777777", "#2021240F"])(
+  "keeps a flat fill on translucent or contrast-sensitive accents like %s",
+  (accent) => {
+    // When
+    const gradient = accentGradient(accent);
 
-  // When
-  const nearWhiteInkLimit = selection("#707070");
-  const nearBlackInkLimit = selection("#777777");
-  const saturated = selection("#005699");
-
-  // Then
-  expect(nearWhiteInkLimit).toBeUndefined();
-  expect(nearBlackInkLimit).toBeUndefined();
-  expect(saturated).toHaveProperty("backgroundImage");
-});
+    // Then
+    expect(gradient).toBeUndefined();
+  },
+);

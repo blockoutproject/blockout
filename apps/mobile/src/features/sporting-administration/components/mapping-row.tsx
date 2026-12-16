@@ -1,7 +1,6 @@
 import { ChevronRight } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { controlOpacity } from "@/shared/components/control-styles";
 import { Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";
 import {
@@ -37,7 +36,6 @@ export function MappingRow({
         .filter(Boolean)
         .join(", ")}
       onPress={onPress}
-      style={({ pressed }) => ({ opacity: controlOpacity(false, pressed) })}
     >
       <MappingRowFrame
         badgePlacement={badgePlacement}

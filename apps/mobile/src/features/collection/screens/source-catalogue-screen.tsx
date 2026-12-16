@@ -10,7 +10,6 @@ import type {
   SourceCatalogueResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
-import { controlOpacity } from "@/shared/components/control-styles";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { IconButton } from "@/shared/components/icon-button";
 import { Page, pageContentStyle } from "@/shared/components/page";
@@ -380,10 +379,7 @@ function CatalogPack({
         accessibilityLabel={`${pack.label}, ${countLabel}`}
         accessibilityState={{ expanded }}
         onPress={onToggle}
-        style={({ pressed }) => [
-          styles.packLabel,
-          { opacity: controlOpacity(false, pressed) },
-        ]}
+        style={styles.packLabel}
       >
         <View style={styles.packIdentity}>
           <Text style={[tokens.typography.strong, { color: colors.text }]}>

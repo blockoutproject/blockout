@@ -38,8 +38,8 @@ Verify the labels for an available or missing division and season through the pa
 
 On iOS and Android in both appearances, use synthetic divisions with light, dark and mixed gradient stops, plus a case without a division.
 
-- Scroll a multi-match pool in Home and Team calendars. Check the continuous tint, single heading halo, quieter identity tint, even match spacing, a fine perimeter on the group only and neutral team separators. Hold a match, entity card, linked standings entry and Match summary row. Only the background should change during the press.
-- Switch Team and Pool standings between Cards and List with and without reduced motion. Check the selected radio state, heavier checked glyph even on white or black, the borderless division indicator with a subtle reflection where contrast permits and the thin outline when no division is available.
+- Scroll a multi-match pool in Home and Team calendars. Check the continuous tint, single heading halo, quieter identity tint, even match spacing, a fine perimeter on the group only and neutral team separators. Check that the softer shadow under each match remains continuous at cell joins and during loading. Hold a match, entity card, linked standings entry and Match summary row. Their appearance should stay unchanged.
+- Hold and cancel each layout option without an extra frame or a layout change. Switch Team and Pool standings between Cards and List with and without reduced motion. Check that the indicator starts moving on activation and settles immediately under reduced motion. Check the selected radio state, heavier checked glyph even on white or black, the borderless division indicator with a subtle vertical gradient where contrast permits and the thin outline when no division is available.
 - Compare the division sample with the contribution and moderation ribbons. Verify readable text with artwork present and absent. An unsafe gradient should yield the primary fill under text while the sample preserves all authored stops.
 
 ### Participant map checks

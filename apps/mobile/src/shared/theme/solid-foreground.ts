@@ -5,12 +5,9 @@ export function solidForeground(color: string): string {
   return contrastColor(color) === "black" ? "#000000" : "#FFFFFF";
 }
 
-/** A small shade change keeps readable ink on a contextual inverse action. */
-export function actionColorStops(
-  color: string,
-  lighter = false,
-): readonly [string, string] {
-  return [color, mixHex(color, lighter ? "#FFFFFF" : "#000000", 0.08)];
+/** Default sporting gradient when a division has no authored stops. */
+export function actionColorStops(color: string): readonly [string, string] {
+  return [color, mixHex(color, "#000000", 0.08)];
 }
 
 /** Mix six-digit sRGB tokens, preserving hex for native gradient stops with opacity. */
