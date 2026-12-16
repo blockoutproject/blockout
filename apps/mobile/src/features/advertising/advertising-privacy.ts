@@ -175,10 +175,10 @@ export function createAdvertisingPrivacy(configuration?: {
     },
     synchronize,
     automaticAnnouncementDisplayed: interstitial.startInterval,
+    // Only the automatic prompt waits for the announcement check.
     async showPrivacyOptions() {
       if (
         disposed ||
-        context?.deferConsent ||
         !context?.ordinary ||
         snapshot.privacyOptionsPending ||
         !snapshot.privacyOptionsRequired

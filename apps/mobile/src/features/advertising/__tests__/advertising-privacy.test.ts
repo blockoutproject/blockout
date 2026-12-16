@@ -190,6 +190,27 @@ it("forgets the interval on restart", async () => {
   expect(ad.show).toHaveBeenCalledTimes(1);
 });
 
+it("keeps explicit privacy choices available while an announcement is loading", async () => {
+  // Given the startup form is waiting for the publication check.
+  const { privacy, context } = admittedUser("test-unit");
+  privacy.setContext({ ...context, deferConsent: true });
+  await privacy.synchronize();
+
+  // When the reader opens privacy choices from Profile.
+  const form = Promise.withResolvers<AdsConsentInfo>();
+  jest
+    .mocked(AdsConsent.showPrivacyOptionsForm)
+    .mockReturnValueOnce(form.promise);
+  const opening = privacy.showPrivacyOptions();
+
+  // Then the explicit form owns presentation until it closes.
+  expect(privacy.getSnapshot().presentingConsent).toBe(true);
+  form.resolve(consent);
+  await opening;
+  expect(privacy.getSnapshot().presentingConsent).toBe(false);
+  expect(AdsConsent.loadAndShowConsentFormIfRequired).not.toHaveBeenCalled();
+});
+
 it("keeps advertising options available to Pro without prompting or initializing ads", async () => {
   // Given
   const { privacy, context } = admittedUser("test-unit");

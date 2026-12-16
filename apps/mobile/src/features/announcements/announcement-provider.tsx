@@ -57,8 +57,7 @@ interface ReaderContext {
   priority: boolean;
   reader: ReactNode;
   check(): void;
-  refresh(): Promise<Announcement | undefined>;
-  open(announcement: Announcement): void;
+  reopen(isCurrent: () => boolean): Promise<void>;
 }
 
 const Reader = createContext<ReaderContext | null>(null);
@@ -163,14 +162,12 @@ export function AnnouncementProvider({
         check() {
           void prefetch();
         },
-        async refresh() {
+        async reopen(isCurrent) {
           const result = await query.refetch({ throwOnError: true });
-          setManualRead(result.dataUpdatedAt);
-          return activeAnnouncement(result.data?.announcement);
-        },
-        open(value) {
-          if (AppState.currentState === "active") {
-            setOpening({ announcement: value, automatic: false });
+          const fresh = activeAnnouncement(result.data?.announcement);
+          if (fresh && isCurrent() && AppState.currentState === "active") {
+            setManualRead(result.dataUpdatedAt);
+            setOpening({ announcement: fresh, automatic: false });
           }
         },
       }}
@@ -183,13 +180,13 @@ export function AnnouncementProvider({
 }
 
 export function useAnnouncementEntry(host: Host, focused: boolean) {
-  const reader = useContext(Reader);
+  const presentation = useAnnouncementPresentation();
   const { colors } = useTheme();
   const feedback = useActionFeedback();
-  const eligible = reader?.host === host;
+  const eligible = presentation?.host === host;
   const enabled = focused && eligible;
-  const request = useRef<Promise<Announcement | undefined> | null>(null);
-  const check = useEffectEvent(() => reader?.check());
+  const request = useRef<symbol | null>(null);
+  const check = useEffectEvent(() => presentation?.check());
 
   useLayoutEffect(() => {
     if (!enabled) {
@@ -206,31 +203,29 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
   }, [enabled]);
 
   async function reopen() {
-    if (!enabled || !reader || request.current || reader.reader) {
+    if (!enabled || !presentation || request.current || presentation.reader) {
       return;
     }
     Keyboard.dismiss();
     feedback.clear();
-    const current = reader.refresh();
+    const current = Symbol();
     request.current = current;
+    const isCurrent = () => request.current === current;
     try {
-      const fresh = await current;
-      if (current === request.current && fresh) {
-        reader.open(fresh);
-      }
+      await presentation.reopen(isCurrent);
     } catch {
-      if (current === request.current) {
+      if (isCurrent()) {
         feedback.error();
       }
     } finally {
-      if (current === request.current) {
+      if (isCurrent()) {
         request.current = null;
       }
     }
   }
 
   return {
-    badge: eligible && reader.available && (
+    badge: eligible && presentation.available && (
       <IconButton
         surface="announcement"
         label="Annonce du moment"

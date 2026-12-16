@@ -364,6 +364,31 @@ it("checks a voluntary opening after a background refresh has already started", 
   expect(screen.queryByTestId(modal)).toBeNull();
 });
 
+it("shows a replacement automatically when navigation interrupts a voluntary check", async () => {
+  // Given the current announcement has already been displayed.
+  await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
+  await render(<App focused />);
+  const pending = Promise.withResolvers<Response>();
+  const replacement = { ...active, id: "00000000-0000-4000-8000-000000000033" };
+  mockRead.mockReturnValueOnce(pending.promise);
+
+  // When the reader leaves Home before the shortcut discovers a new publication.
+  await userEvent.press(await screen.findByRole("button", { name: badge }));
+  mockPath = "/profile";
+  await screen.rerender(<App />);
+  await act(async () =>
+    pending.resolve(Response.json({ announcement: replacement })),
+  );
+
+  // Then only the voluntary opening was abandoned.
+  await fireEvent(await screen.findByTestId(modal), "show");
+  await waitFor(() => expect(mockEvent).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(String(mockEvent.mock.calls[0][1].body))).toEqual({
+    kind: "automatic-display",
+  });
+  expect(mockRead).toHaveBeenCalledTimes(2);
+});
+
 it("checks an expired shortcut even on a short trip", async () => {
   await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
   const now = Date.now();

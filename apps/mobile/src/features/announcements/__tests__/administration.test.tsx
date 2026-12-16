@@ -40,6 +40,7 @@ import {
   useOperatorImage,
   useRemoveAnnouncement,
 } from "../api/administration";
+import { useCurrentAnnouncement } from "../api/reader";
 
 jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
   initializeV2Installation: jest.fn(),
@@ -463,6 +464,51 @@ it("retries each failed editor read before restoring the unsaved wording", async
   ]);
 });
 
+const change = {
+  id,
+  data: {
+    metadata: {
+      expectedStage: publication.stage,
+      message: { ...publication.message, title: "Correction" },
+      endDate: "2026-06-12",
+    },
+  },
+};
+
+it("replaces a pending first public read after a correction", async () => {
+  // Given the active reader has no cached publication yet.
+  jest.spyOn(Date, "now").mockReturnValue(Date.parse(overview.today));
+  const { result, rerender } = await renderHook(
+    (enabled: boolean) => ({
+      target: useEditableAnnouncement(id),
+      actions: useAnnouncementActions(),
+      reader: useCurrentAnnouncement(enabled).query,
+    }),
+    { wrapper: Providers, initialProps: false },
+  );
+  await waitFor(() => expect(result.current.target.data).toEqual(publication));
+  const pending = Promise.withResolvers<Response>();
+  mockFetch.mockClear().mockReturnValueOnce(pending.promise);
+  await rerender(true);
+  expect(requests()).toEqual([["GET", "/announcements/current"]]);
+
+  // When the correction is accepted before the original read completes.
+  const message = change.data.metadata.message;
+  const corrected = { id, message, endsAt: "2026-06-12T22:00:00Z" };
+  mockFetch
+    .mockResolvedValueOnce(Response.json({ ...publication, ...corrected }))
+    .mockResolvedValueOnce(Response.json({ announcement: corrected }));
+  await act(async () => {
+    await result.current.actions.change.mutateAsync(change);
+    pending.resolve(Response.json({}));
+  });
+
+  // Then the reader receives the correction without waiting for navigation.
+  await waitFor(() =>
+    expect(result.current.reader.data?.announcement).toEqual(corrected),
+  );
+});
+
 it("retries a correction only on demand and keeps a failed refresh separate from the accepted change", async () => {
   const { result } = await renderHook(
     () => ({
@@ -475,16 +521,6 @@ it("retries a correction only on demand and keeps a failed refresh separate from
   const current = [...getGetCurrentAnnouncementQueryKey(), undefined];
   const cache = result.current.client;
   cache.setQueryData(current, {});
-  const change = {
-    id,
-    data: {
-      metadata: {
-        expectedStage: publication.stage,
-        message: { ...publication.message, title: "Correction" },
-        endDate: "2026-06-12",
-      },
-    },
-  };
   mockFetch.mockClear().mockRejectedValueOnce(new Error("Lost response"));
   await act(async () => {
     await expect(

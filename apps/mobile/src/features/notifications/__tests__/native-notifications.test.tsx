@@ -247,9 +247,15 @@ it("handles notification taps while an announcement defers permission requests",
   // Given the app has ordinary access and a pending announcement.
   await render(<Root deferRegistration />);
   await waitFor(() => expect(session.accountId).toBe(ownerId));
-  expect(
-    Notifications.addNotificationResponseReceivedListener,
-  ).toHaveBeenCalled();
+
+  // When the user follows a notification before the prompt can open.
+  await act(tapOwnerNotification);
+
+  // Then navigation proceeds without requesting permission.
+  expect(mockOpen).toHaveBeenCalledWith({
+    pathname: "/matches/[matchId]",
+    params: { matchId: row.match.id },
+  });
   expect(Notifications.getPermissionsAsync).not.toHaveBeenCalled();
 
   // When the announcement releases its place.
@@ -259,6 +265,20 @@ it("handles notification taps while an announcement defers permission requests",
   await waitFor(() =>
     expect(Notifications.getPermissionsAsync).toHaveBeenCalledTimes(1),
   );
+});
+
+it("keeps the existing push registration through later announcements", async () => {
+  // Given
+  await startRegistration();
+  await waitFor(() => expect(registrationPuts()).toHaveLength(1));
+
+  // When a subsequent check presents an announcement.
+  await screen.rerender(<Root deferRegistration />);
+  await screen.rerender(<Root />);
+
+  // Then dismissal is not a new registration opportunity.
+  expect(Notifications.getPermissionsAsync).toHaveBeenCalledTimes(1);
+  expect(registrationPuts()).toHaveLength(1);
 });
 
 it("uses a native token change only to reacquire the Expo address for the same connection", async () => {
