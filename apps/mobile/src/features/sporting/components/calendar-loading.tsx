@@ -91,9 +91,7 @@ function PoolGroupSkeleton({
   return (
     <View
       style={[
-        calendarStyles.groupPart,
-        calendarStyles.groupStart,
-        calendarStyles.groupEnd,
+        styles.pool,
         stacked ? styles.fullWidth : styles.fillColumn,
         colors.card.raised,
       ]}
@@ -161,26 +159,31 @@ function TeamSkeleton({
         },
       ]}
     >
-      <Skeleton
-        width={tokens.size.media.match}
-        height={tokens.size.media.match}
-        radius={tokens.media.radius.list}
-      />
-      <View style={styles.teamCopy}>
-        <TextSkeleton width="90%" />
+      <View style={calendarStyles.teamIdentity}>
+        <Skeleton
+          width={tokens.size.media.match}
+          height={tokens.size.media.match}
+          radius={tokens.media.radius.list}
+        />
+        <View style={styles.teamCopy}>
+          <TextSkeleton width="90%" />
+        </View>
       </View>
       {scoreHeight !== undefined && (
-        <Skeleton
-          width={tokens.sporting.scoreSize}
-          height={scoreHeight}
-          radius={tokens.radius.sm}
-        />
+        <View style={calendarStyles.scoreSlot}>
+          <Skeleton
+            width={tokens.sporting.scoreSize}
+            height={scoreHeight}
+            radius={tokens.radius.sm}
+          />
+        </View>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  pool: { overflow: "hidden", borderRadius: tokens.radius.panel },
   group: {
     flexDirection: "row",
     alignItems: "flex-start",

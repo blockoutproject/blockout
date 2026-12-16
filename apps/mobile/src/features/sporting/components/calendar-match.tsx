@@ -92,14 +92,13 @@ export function CalendarMatch({
               key={team.id}
               style={[
                 calendarStyles.matchTeam,
-                styles.matchTeamRow,
                 index > 0 && {
                   borderTopWidth: tokens.border.thin,
                   borderColor: colors.border,
                 },
               ]}
             >
-              <View style={styles.teamIdentity}>
+              <View style={calendarStyles.teamIdentity}>
                 <SportingLogo
                   identity={team}
                   kind="team"
@@ -110,7 +109,7 @@ export function CalendarMatch({
                 </Text>
               </View>
               {hasScore && (
-                <View style={styles.scoreSlot}>
+                <View style={calendarStyles.scoreSlot}>
                   <View style={[styles.scoreCell, { backgroundColor: accent }]}>
                     <Text style={[styles.score, { color: foreground }]}>
                       {score}
@@ -147,22 +146,6 @@ export function CalendarMatch({
 }
 
 const styles = StyleSheet.create({
-  matchTeamRow: { paddingVertical: 0 },
-  teamIdentity: {
-    flex: 1,
-    minWidth: 0,
-    alignSelf: "stretch",
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: tokens.spacing.sm,
-    gap: tokens.spacing.sm,
-  },
-  scoreSlot: {
-    minWidth: tokens.touch.minimum,
-    paddingVertical: tokens.spacing.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   status: {
     flexDirection: "row",
     gap: tokens.spacing.tight,

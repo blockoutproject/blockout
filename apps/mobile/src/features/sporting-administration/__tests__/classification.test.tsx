@@ -514,7 +514,7 @@ it("saves its older classification draft after a newer read without rereading", 
   ).not.toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
   expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
   expect(
     mockFetch.mock.calls.every(([, options]) => options?.method === "GET"),
@@ -686,7 +686,7 @@ it("keeps a new sheet open when a previous visit's save is acknowledged", async 
   expect(
     await screen.findByRole("button", { name: "Format" }),
   ).toHaveAccessibilityValue({
-    text: "4 × 4",
+    text: "4\u00a0×\u00a04",
   });
   expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
   await act(() => router.back());
@@ -736,7 +736,7 @@ it("retains dirty choices and displays conflicting scopes without applying a sub
   ).toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "2 × 2" });
+  ).toHaveAccessibilityValue({ text: "2\u00a0×\u00a02" });
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled(),
   );
@@ -758,7 +758,7 @@ it("retains the choice when cancelling discard and closes only after confirmatio
 
   expect(
     await screen.findByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
   expect(Alert.alert).not.toHaveBeenCalled();
 
   await user.press(screen.getByRole("button", { name: "Fermer" }));
@@ -766,7 +766,7 @@ it("retains the choice when cancelling discard and closes only after confirmatio
 
   expect(
     screen.getByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
 
   await user.press(screen.getByRole("button", { name: "Fermer" }));
   await act(() => nativeAlertAction("Abandonner")());
@@ -816,7 +816,7 @@ it.each(["lost-response", "unknown-conflict"])(
     );
     expect(
       screen.getByRole("button", { name: "Format" }),
-    ).toHaveAccessibilityValue({ text: "4 × 4" });
+    ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled(),
     );
@@ -959,7 +959,7 @@ it("keeps dirty choices through a failed ordinary refresh without retrying the w
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
   expect(
     await screen.findByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
   expect(
     mockFetch.mock.calls.filter(([, options]) => options?.method === "PUT"),
   ).toHaveLength(1);
@@ -1043,7 +1043,7 @@ it("retries each failed dependency from the same card while preserving dirty cho
   );
   expect(
     screen.getByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(
     mockFetch.mock.calls.some(([, options]) => options?.method === "PUT"),
@@ -1165,7 +1165,7 @@ it("drops the local classification draft when its protected route is removed", a
   // Then
   expect(
     await screen.findByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "6 × 6" });
+  ).toHaveAccessibilityValue({ text: "6\u00a0×\u00a06" });
   expect(
     mockFetch.mock.calls.some(([, options]) => options?.method === "PUT"),
   ).toBe(false);
@@ -1275,7 +1275,7 @@ it("retains dirty choices when the server refuses a direct save", async () => {
   );
   expect(
     screen.getByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
   expect(
     mockFetch.mock.calls.filter(([, options]) => options?.method === "PUT"),
   ).toHaveLength(1);
@@ -1554,7 +1554,7 @@ it("hides every classification command after a current resource refusal", async 
   ).not.toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Format", includeHiddenElements: true }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
 });
 
 it("hides every choice in an open selector after its grant is withdrawn", async () => {
@@ -1615,7 +1615,7 @@ it("blocks an open selector after an account read fails and restores the same pa
   await user.press(screen.getByRole("button", { name: "Fermer" }));
   expect(
     await screen.findByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
   expect(
     mockFetch.mock.calls.every(([, options]) => options?.method === "GET"),
   ).toBe(true);
@@ -1654,7 +1654,7 @@ it("masks the entire editor after a division selector reload fails", async () =>
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
   expect(
     await screen.findByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
   expect(
     mockFetch.mock.calls.map(([url, options]) => [
       new URL(String(url)).pathname,
@@ -1822,7 +1822,7 @@ it("keeps the complete classification form hidden through active and repeated ca
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
   expect(
     await screen.findByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
   expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
   expect(
     mockFetch.mock.calls.some(([, options]) => options?.method === "PUT"),
@@ -1933,7 +1933,7 @@ it("keeps the acknowledged save when a later editor read fails and retries only 
 
   expect(
     await screen.findByRole("button", { name: "Format" }),
-  ).toHaveAccessibilityValue({ text: "4 × 4" });
+  ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
   expect(
     mockFetch.mock.calls.filter(([, options]) => options?.method === "PUT"),
   ).toHaveLength(1);

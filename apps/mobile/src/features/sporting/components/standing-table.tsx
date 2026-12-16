@@ -51,7 +51,7 @@ export function StandingTable({
     row,
     displayRank: index + 1,
   }));
-  const canShowPodium = useCanShowStandingsPodium();
+  const { canShowPodium, rankWidth } = useStandingsLayout();
   const hasPodium = rows.length >= 3;
   const cards = layout === "cards";
   const tableStyle = cards && standingsLayout.cards;
@@ -73,6 +73,7 @@ export function StandingTable({
         columns={columns}
         variant={variant}
         nativeLogoSize={nativeLogoSize}
+        rankWidth={rankWidth}
         compactCards={!canShowPodium}
         active={active}
         highlighted={row.team !== undefined && row.team.id === highlightTeamId}
@@ -102,6 +103,7 @@ interface StandingRowProps {
   columns: readonly string[];
   variant: StandingLayout | "podium";
   nativeLogoSize?: number;
+  rankWidth: number;
   compactCards: boolean;
   active: boolean;
   highlighted: boolean;
@@ -116,6 +118,7 @@ function StandingRow({
   columns,
   variant,
   nativeLogoSize,
+  rankWidth,
   compactCards,
   active,
   highlighted,
@@ -157,13 +160,7 @@ function StandingRow({
       {statistics.map((column) => (
         <View
           key={column}
-          style={
-            list
-              ? styles.listStatistic
-              : podium
-                ? styles.podiumStatistic
-                : styles.cardStatistic
-          }
+          style={podium ? styles.podiumStatistic : styles.inlineStatistic}
         >
           <Text
             style={[
@@ -216,11 +213,11 @@ function StandingRow({
     : [
         standingsLayout.card,
         podium ? standingsLayout.podiumCard : standingsLayout.rowCard,
+        colors.card.raised,
+        podium && { borderColor: rankFill },
         {
           minHeight:
             podium && medal ? card[`${medal}MinHeight`] : card.rowMinHeight,
-          ...colors.card.raised,
-          borderColor: podium ? rankFill : colors.border,
         },
       ];
 
@@ -247,8 +244,9 @@ function StandingRow({
           <View
             style={[
               styles.rank,
-              podium ? styles.podiumRank : styles.rowRank,
-              list && styles.listRankWidth,
+              podium
+                ? styles.podiumRank
+                : [styles.rowRank, { minWidth: rankWidth }],
               { backgroundColor: rankFill },
             ]}
           >
@@ -395,11 +393,11 @@ function RankTint({ color }: Readonly<{ color: string }>) {
 }
 
 /** Full-width cards preserve readable names and statistics when three identities cannot fit. */
-export function useCanShowStandingsPodium(): boolean {
+export function useStandingsLayout() {
   const { width, fontScale } = useWindowDimensions();
   const { left, right } = useSafeAreaInsets();
   const contentWidth = width - left - right - 2 * tokens.spacing.screen;
-  const rankWidth = Math.max(
+  const podiumRankWidth = Math.max(
     card.podiumRankWidth,
     tokens.typography.headingLg.fontSize * fontScale,
   );
@@ -407,11 +405,14 @@ export function useCanShowStandingsPodium(): boolean {
   const columnWidth =
     (contentWidth - (columns - 1) * tokens.spacing.sm) / columns;
   const minimumWidth =
-    rankWidth +
+    podiumRankWidth +
     tokens.size.media.row +
     tokens.spacing.sm +
     2 * (tokens.spacing.sm + tokens.border.thin);
-  return columnWidth >= minimumWidth;
+  return {
+    canShowPodium: columnWidth >= minimumWidth,
+    rankWidth: tokens.sporting.standingsRankWidth * Math.max(1, fontScale),
+  };
 }
 
 /** Structural styles shared by the ready table and its neutral first-read placeholder. */
@@ -428,7 +429,6 @@ export const standingsLayout = StyleSheet.create({
     minHeight: tokens.sporting.standingsRowMinHeight,
   },
   card: {
-    borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.panel,
     overflow: "hidden",
     justifyContent: "space-between",
@@ -493,10 +493,9 @@ const styles = StyleSheet.create({
     minHeight: card.podiumRankHeight,
   },
   rowRank: {
-    minWidth: tokens.sporting.standingsRankWidth,
     minHeight: tokens.sporting.standingsRankHeight,
+    paddingHorizontal: tokens.spacing.xs,
   },
-  listRankWidth: { width: tokens.sporting.standingsRankWidth },
   listRank: { paddingVertical: tokens.spacing.xs },
   centeredName: { width: "100%", textAlign: "center" },
   copy: { flex: 1, minWidth: 0 },
@@ -506,7 +505,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: tokens.spacing.compact,
   },
-  listStatistic: { flexDirection: "row", gap: tokens.spacing.xs },
   podiumStatistics: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -520,10 +518,9 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.sm,
   },
   podiumStatistic: { alignItems: "center", minWidth: "25%" },
-  cardStatistic: {
+  inlineStatistic: {
     flexDirection: "row",
     alignItems: "center",
-    flexWrap: "wrap",
     gap: tokens.spacing.xs,
   },
 });

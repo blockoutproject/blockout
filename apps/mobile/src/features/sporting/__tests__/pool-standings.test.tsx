@@ -963,8 +963,8 @@ it.each(["list", "cards"] as const)(
         team: { id: sportingId, name: "Effective team" },
         statistics: {
           Points: "18",
-          "Matchs / Joués": "9",
-          "Matchs / Gagnés": "6",
+          "Matchs / Joués": "10",
+          "Matchs / Gagnés": "7",
           "Matchs / Perdus": "3",
           "Résultats / 3-0": "999",
           "Ratio sets": "888",
@@ -984,12 +984,11 @@ it.each(["list", "cards"] as const)(
     }
 
     // Then
-    expect(screen.getByText("Pts")).toBeOnTheScreen();
-    for (const label of ["J", "G", "P"]) {
-      expect(screen.getByText(label)).toBeOnTheScreen();
-    }
-    for (const value of ["18", "9", "6", "3"]) {
-      expect(screen.getByText(value)).toBeOnTheScreen();
+    const row = screen.getByRole("link", {
+      name: "Official compact team. Rang 1. Points : 18, Matchs / Joués : 10, Matchs / Gagnés : 7, Matchs / Perdus : 3",
+    });
+    for (const text of ["18", "Pts", "10", "J", "7", "G", "3", "P"]) {
+      expect(within(row).getByText(text)).toBeOnTheScreen();
     }
     expect(screen.queryByText("999")).not.toBeOnTheScreen();
     expect(table.rows[0].statistics["Résultats / 3-0"]).toBe("999");

@@ -27,5 +27,5 @@ export function formatLabel(
 export function formatLabel(
   format: SportFormatEnum | undefined,
 ): string | undefined {
-  return format?.replace("x", " × ");
+  return format?.replace("x", "\u00a0×\u00a0");
 }

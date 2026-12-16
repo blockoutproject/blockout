@@ -79,12 +79,9 @@ function EligibleProOffer() {
       style={({ pressed }) => [
         styles.offer,
         stacked && styles.stackedOffer,
-        {
-          backgroundColor: colors.surface,
-          borderColor: premium.border,
-          boxShadow:
-            pressed && !pending ? colors.nestedCardShadow : colors.cardShadow,
-        },
+        colors.card.raised,
+        { borderColor: premium.border },
+        pressed && !pending && { boxShadow: colors.nestedCardShadow },
       ]}
     >
       <Text
@@ -247,7 +244,6 @@ const styles = StyleSheet.create({
     marginHorizontal: tokens.spacing.xs,
     paddingHorizontal: tokens.spacing.md,
     paddingVertical: tokens.spacing.sm,
-    borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.full,
     flexDirection: "row",
     alignItems: "center",

@@ -66,7 +66,7 @@ export function MatchLinks({
     );
   }
   return (
-    <MatchSurface raised revealBlock="links">
+    <MatchSurface revealBlock="links">
       <View style={matchPanelContent}>
         <View style={styles.header}>
           <Text

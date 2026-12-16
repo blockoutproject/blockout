@@ -25,12 +25,9 @@ export function NotificationCard({
     <View
       style={[
         notificationCardLayout.card,
-        {
-          backgroundColor: colors.surface,
-          borderColor: divisionColor
-            ? colors.card.contextBorder(divisionColor)
-            : colors.border,
-          boxShadow: colors.cardShadow,
+        colors.card.raised,
+        divisionColor && {
+          borderColor: colors.card.contextBorder(divisionColor),
         },
       ]}
     >
@@ -41,7 +38,6 @@ export function NotificationCard({
 
 export const notificationCardLayout = StyleSheet.create({
   card: {
-    borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.panelInset,
     overflow: "hidden",
     gap: tokens.spacing.optical,

@@ -82,7 +82,11 @@ export function AnnouncementOverviewScreen() {
           <ReadFeedback
             query={query}
             onRetry={query.refetch}
-            loadingContent={<ListLoading label="Chargement des annonces" />}
+            loadingContent={
+              <EntryGroup raised>
+                <ListLoading label="Chargement des annonces" />
+              </EntryGroup>
+            }
           />
         </PageReadState>
       </Page>
@@ -149,7 +153,7 @@ export function AnnouncementOverviewScreen() {
     }
 
     return (
-      <EntryGroup>
+      <EntryGroup raised>
         <AnnouncementSummary
           label={label}
           details={

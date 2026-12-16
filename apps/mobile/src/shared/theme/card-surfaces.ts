@@ -2,7 +2,7 @@ import { neutralSurface, raisedDark } from "./finishes";
 import { mixHex } from "./solid-foreground";
 
 /** Keep the artwork halo independent from the tint on the card behind it. */
-export function cardSurfaces(dark: boolean) {
+export function cardSurfaces(dark: boolean, borderWidth: number) {
   const neutral = dark ? neutralSurface.dark : neutralSurface.light;
   const fallback = dark ? "#91A8D4" : "#7891B3";
   const reflection = dark
@@ -26,9 +26,12 @@ export function cardSurfaces(dark: boolean) {
     base,
   };
 
+  const shadow = dark ? "0px 4px 10px" : "0px 3px 9px";
   const raised = {
     backgroundColor: neutral,
-    boxShadow: dark ? "0px 4px 10px #03030655" : "0px 3px 9px #1725441A",
+    borderWidth,
+    borderColor: dark ? "#FFFFFF20" : "#1725441A",
+    boxShadow: `${shadow} ${dark ? "#03030655" : "#1725441A"}`,
   };
 
   function panel(
@@ -42,9 +45,9 @@ export function cardSurfaces(dark: boolean) {
       (dark
         ? mixHex(tone, "#FFFFFF", 0.36) + "52"
         : mixHex(tone, "#000000", 0.19) + "45");
-    const cast = dark
-      ? "0px 4px 10px " + mixHex(tone, "#000000", 0.9) + "63"
-      : "0px 3px 9px " + mixHex(tone, "#151C30", 0.76) + "24";
+    const shadowColor = dark
+      ? mixHex(tone, "#000000", 0.9) + "63"
+      : mixHex(tone, "#151C30", 0.76) + "24";
     return {
       backgroundColor: neutral,
       backgroundImage: [
@@ -54,7 +57,7 @@ export function cardSurfaces(dark: boolean) {
       ]
         .filter(Boolean)
         .join(", "),
-      boxShadow: `inset 0px 0px 0px 0.63px ${edge}, ${cast}`,
+      boxShadow: `inset 0px 0px 0px 0.63px ${edge}, ${shadow} ${shadowColor}`,
     };
   }
 

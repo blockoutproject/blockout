@@ -567,7 +567,7 @@ const monthFormat = new Intl.DateTimeFormat("fr-FR", {
   month: "short",
 });
 
-const groupShadowGutter = tokens.elevation.cardShadowBlurRadius;
+const groupShadowGutter = tokens.sporting.calendarShadowGutter;
 const groupShadowOverlap = 2 * groupShadowGutter;
 
 const styles = StyleSheet.create({
