@@ -6,9 +6,11 @@ import {
   type LucideIcon,
   X,
 } from "lucide-react-native";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
+  AppState,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -38,6 +40,7 @@ import { LoadingIndicator } from "@/shared/components/loading-indicator";
 import { Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";
 import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
+import { useContentModalVisibility } from "@/shared/native/content-modal";
 import { safeWebsite } from "@/shared/native/safe-website";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
@@ -154,20 +157,58 @@ interface AnnouncementCardProps {
   message: AnnouncementMessageResponse;
   reader?: {
     id: string;
-    visible: boolean;
     onShow(): void;
-    onDismiss(): void;
     onLink(): void;
   };
   onClose(): void;
 }
 
-/** Preview and public reading share the same slide, attribution and frame. */
-export function AnnouncementCard({
-  message,
+/** A transparent preview and a public card share a single native presentation slot. */
+function useCardPresentation({
   reader,
   onClose,
 }: Readonly<AnnouncementCardProps>) {
+  const preview = !reader;
+  const shown = useRef(false);
+  const [visible, setVisible] = useState(true);
+
+  useContentModalVisibility(preview);
+
+  useLayoutEffect(() => {
+    if (preview || shown.current) {
+      return;
+    }
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (!shown.current && state !== "active") {
+        onClose();
+      }
+    });
+    return () => subscription.remove();
+  }, [preview, onClose]);
+
+  return {
+    visible,
+    onShow() {
+      if (!shown.current) {
+        shown.current = true;
+        reader?.onShow();
+      }
+    },
+    dismiss() {
+      // Only iOS reports the end of the fade via onDismiss.
+      if (Platform.OS === "ios" && shown.current) {
+        setVisible(false);
+      } else {
+        onClose();
+      }
+    },
+  };
+}
+
+/** Preview and public reading share the same slide, attribution and frame. */
+export function AnnouncementCard(props: Readonly<AnnouncementCardProps>) {
+  const { message, reader } = props;
+  const { visible, onShow, dismiss: onClose } = useCardPresentation(props);
   const { colors, reducedMotion, scheme } = useTheme();
   const { fontScale, height } = useWindowDimensions();
   const maxBylineHeight = Math.min(
@@ -204,9 +245,9 @@ export function AnnouncementCard({
   return (
     <Modal
       testID="announcement-modal"
-      visible={reader?.visible ?? true}
-      onShow={reader?.onShow}
-      onDismiss={reader?.onDismiss}
+      visible={visible}
+      onShow={onShow}
+      onDismiss={props.onClose}
       transparent
       animationType={reducedMotion ? "none" : "fade"}
       onRequestClose={onClose}

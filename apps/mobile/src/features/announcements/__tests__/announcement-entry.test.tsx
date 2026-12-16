@@ -9,13 +9,8 @@ import {
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import {
-  AppState,
-  Linking,
-  Text,
-  View,
-  type AppStateStatus,
-} from "react-native";
+import { AppState, Linking, Text, type AppStateStatus } from "react-native";
+import { AnnouncementCard } from "../components/announcement-card";
 import type { MaintenanceBypass } from "@/features/access/queries/use-application-access";
 import { useGuestNavigation } from "@/features/accounts/hooks/use-guest-navigation";
 import { createQueryClient } from "@/shared/query/query-client";
@@ -24,7 +19,7 @@ import { homeHref } from "@/shared/native/home-href";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import {
   AnnouncementProvider,
-  useAnnouncementLaunch,
+  useAnnouncementPresentation,
   useAnnouncementEntry,
 } from "../announcement-provider";
 
@@ -33,10 +28,8 @@ const mockImage = jest.fn<Promise<Response>, [string, RequestInit]>();
 const mockEvent = jest.fn<Promise<Response>, [string, RequestInit]>(
   async () => new Response(null, { status: 204 }),
 );
-const mockBegin = jest.fn(() => true);
 const mockAdvertising = {
   automaticAnnouncementDisplayed: jest.fn(),
-  endAnnouncement: jest.fn(),
 };
 const mockRouter = { replace: jest.fn() };
 const mockSession = {
@@ -52,8 +45,15 @@ const mockAccess = {
   bypass: undefined as MaintenanceBypass | undefined,
 };
 const mockDiscovery = { complete: true, loading: false };
-let mockPromptPossible = false;
-let mockNotificationPending = false;
+let consent = {
+  privacyOptionsRequired: false,
+  privacyOptionsPending: false,
+  presentingConsent: false,
+};
+const privacy = {
+  getSnapshot: () => consent,
+  subscribe: () => () => undefined,
+};
 let mockPath = "/";
 const id = "00000000-0000-4000-8000-000000000022";
 const imageId = "00000000-0000-4000-8000-000000000023";
@@ -72,19 +72,9 @@ const client = createQueryClient();
 
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
-  usePathname: () => mockPath,
+  useSegments: () =>
+    mockPath === "/sign-in" ? ["(recovery)"] : ["(ordinary)", mockPath],
   useRouter: () => mockRouter,
-}));
-jest.mock("@/features/notifications/native/push-registration", () => ({
-  ...jest.requireActual("@/features/notifications/native/push-registration"),
-  pushProjectId: "synthetic",
-}));
-jest.mock("expo-notifications", () => ({
-  getLastNotificationResponse: () => (mockNotificationPending ? {} : null),
-  getPermissionsAsync: async () => ({
-    granted: !mockPromptPossible,
-    canAskAgain: true,
-  }),
 }));
 jest.mock("@/shared/api/binary-image-preview", () => ({
   binaryImagePreview: async () => "data:image/png;base64,c3ludGhldGlj",
@@ -123,6 +113,7 @@ jest.mock("../api/administration", () => ({}));
 
 function Host({ focused }: Readonly<{ focused: boolean }>) {
   const guest = useGuestNavigation();
+  const presentation = useAnnouncementPresentation();
   const entry = useAnnouncementEntry(
     mockSession.status === "guest" ? "search" : "home",
     focused,
@@ -133,25 +124,32 @@ function Host({ focused }: Readonly<{ focused: boolean }>) {
         Continuer
       </Text>
       {entry.badge}
-      {entry.reader}
+      {presentation?.reader}
+      {!presentation?.priority && <Text>Autres demandes</Text>}
     </>
   );
 }
 
-function App({ focused = false }: Readonly<{ focused?: boolean }>) {
-  const launch = useAnnouncementLaunch();
+function App({
+  focused = false,
+  closePreview,
+}: Readonly<{ focused?: boolean; closePreview?: () => void }>) {
   return (
     <QueryClientProvider client={client}>
       <ThemeProvider>
         <ActionFeedbackProvider scopeKey="test">
-          <AnnouncementProvider
-            key={mockSession.subject}
-            launch={launch}
-            beginAnnouncement={mockBegin}
-          >
-            <View onTouchStart={launch.onTouchStart}>
-              <Host focused={focused} />
-            </View>
+          <AnnouncementProvider key={mockSession.subject} privacy={privacy}>
+            <Host focused={focused} />
+            {closePreview && (
+              <AnnouncementCard
+                message={{
+                  wordingMode: "shared",
+                  title: "Aperçu privé",
+                  images: [],
+                }}
+                onClose={closePreview}
+              />
+            )}
           </AnnouncementProvider>
         </ActionFeedbackProvider>
       </ThemeProvider>
@@ -170,8 +168,7 @@ beforeEach(async () => {
   mockAccess.ordinary = true;
   mockAccess.gate = "ordinary";
   mockAccess.bypass = undefined;
-  mockPromptPossible = false;
-  mockNotificationPending = false;
+  consent = { ...consent, presentingConsent: false };
   mockPath = "/";
   AppState.currentState = "active";
   mockRead
@@ -194,7 +191,6 @@ it("opens once across account changes and a restart with a live correction", asy
   await render(<App />);
   await screen.rerender(<App focused />);
   await fireEvent(screen.getByTestId(modal), "show");
-  expect(mockBegin.mock.calls).toEqual([[true]]);
   expect(mockRead).toHaveBeenCalledTimes(1);
   mockSession.subject = "other";
   await screen.rerender(<App focused />);
@@ -246,7 +242,6 @@ it("opens once across account changes and a restart with a live correction", asy
     process.env.EXPO_PUBLIC_API_URL + cover.url,
     expect.objectContaining({ method: "GET" }),
   );
-  expect(mockBegin.mock.calls).toEqual([[true], [false]]);
 
   // Reopen against a fresh publication check, reusing the completed cover read.
   await userEvent.press(
@@ -258,37 +253,61 @@ it("opens once across account changes and a restart with a live correction", asy
   expect(mockImage).toHaveBeenCalledTimes(1);
 });
 
-it.each([false, true])(
-  "reuses the guest continuation read after an intervening touch (%s)",
-  async (interrupted) => {
-    // Given
-    mockSession.status = "guest";
-    mockPath = "/sign-in";
+it.each(["guest", "authenticated"])(
+  "opens over the current screen even after leaving the first page as %s",
+  async (status) => {
+    // Given a check that has not completed when the initial page appears.
+    const response = Promise.withResolvers<Response>();
+    mockRead.mockReturnValueOnce(response.promise);
+    mockSession.status = status;
+    mockPath = status === "guest" ? "/sign-in" : "/";
     await render(<App />);
-    expect(mockRead).not.toHaveBeenCalled();
-    const proceed = screen.getByRole("button", { name: "Continuer" });
-
-    // When
-    await userEvent.press(proceed);
-    expect(mockRouter.replace).toHaveBeenCalledWith(homeHref);
-    if (interrupted) {
-      await fireEvent(proceed, "touchStart");
+    if (status === "guest") {
+      await userEvent.press(screen.getByRole("button", { name: "Continuer" }));
+      mockPath = "/search";
     }
-    mockPath = "/search";
     await screen.rerender(<App focused />);
+    expect(screen.queryByTestId(modal)).toBeNull();
+    expect(screen.queryByText("Autres demandes")).toBeNull();
 
-    // Then
-    if (interrupted) {
-      expect(await screen.findByRole("button", { name: badge })).toBeEnabled();
-      expect(screen.queryByTestId(modal)).toBeNull();
-    } else {
-      expect(
-        screen.getByRole("header", { name: active.message.title }),
-      ).toBeVisible();
-    }
+    // When the user navigates before the response arrives.
+    mockPath = "/profile";
+    await screen.rerender(<App />);
+    await act(async () =>
+      response.resolve(Response.json({ announcement: active })),
+    );
+
+    // Then the global reader opens once, without an extra check or an early count.
+    const card = await screen.findByTestId(modal);
     expect(mockRead).toHaveBeenCalledTimes(1);
+    expect(mockEvent).not.toHaveBeenCalled();
+    await fireEvent(card, "show");
+    await waitFor(() => expect(mockEvent).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(String(mockEvent.mock.calls[0][1].body))).toEqual({
+      kind: "automatic-display",
+    });
   },
 );
+
+it("starts the guest check only on entering ordinary navigation", async () => {
+  // Given
+  mockSession.status = "guest";
+  mockPath = "/sign-in";
+  await render(<App />);
+  expect(mockRead).not.toHaveBeenCalled();
+
+  // When
+  await userEvent.press(screen.getByRole("button", { name: "Continuer" }));
+  expect(mockRouter.replace).toHaveBeenCalledWith(homeHref);
+  mockPath = "/search";
+  await screen.rerender(<App focused />);
+
+  // Then
+  expect(
+    await screen.findByRole("header", { name: active.message.title }),
+  ).toBeVisible();
+  expect(mockRead).toHaveBeenCalledTimes(1);
+});
 
 function trackAppState() {
   const listeners = new Set<(state: AppStateStatus) => void>();
@@ -322,10 +341,11 @@ it("shares an unfinished read and keeps the shortcut through rapid screen transi
   await screen.rerender(<App focused />);
   expect(shortcut).toBeOnTheScreen();
   expect(mockRead).toHaveBeenCalledTimes(1);
-  expect(mockBegin).not.toHaveBeenCalled();
+  expect(screen.getAllByTestId(modal)).toHaveLength(1);
 });
 
 it("checks a voluntary opening after a background refresh has already started", async () => {
+  await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
   const change = trackAppState();
   await render(<App focused />);
   const shortcut = await screen.findByRole("button", { name: badge });
@@ -342,10 +362,35 @@ it("checks a voluntary opening after a background refresh has already started", 
   expect(mockRead).toHaveBeenCalledTimes(3);
   expect(screen.queryByLabelText(badge)).toBeNull();
   expect(screen.queryByTestId(modal)).toBeNull();
-  expect(mockBegin).not.toHaveBeenCalled();
+});
+
+it("shows a replacement automatically when navigation interrupts a voluntary check", async () => {
+  // Given the current announcement has already been displayed.
+  await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
+  await render(<App focused />);
+  const pending = Promise.withResolvers<Response>();
+  const replacement = { ...active, id: "00000000-0000-4000-8000-000000000033" };
+  mockRead.mockReturnValueOnce(pending.promise);
+
+  // When the reader leaves Home before the shortcut discovers a new publication.
+  await userEvent.press(await screen.findByRole("button", { name: badge }));
+  mockPath = "/profile";
+  await screen.rerender(<App />);
+  await act(async () =>
+    pending.resolve(Response.json({ announcement: replacement })),
+  );
+
+  // Then only the voluntary opening was abandoned.
+  await fireEvent(await screen.findByTestId(modal), "show");
+  await waitFor(() => expect(mockEvent).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(String(mockEvent.mock.calls[0][1].body))).toEqual({
+    kind: "automatic-display",
+  });
+  expect(mockRead).toHaveBeenCalledTimes(2);
 });
 
 it("checks an expired shortcut even on a short trip", async () => {
+  await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
   const now = Date.now();
   const clock = jest.spyOn(Date, "now").mockReturnValue(now);
   mockRead
@@ -376,7 +421,7 @@ it("replaces a pre-background read without accepting its late result", async () 
   await screen.findByLabelText(badge);
   await act(async () => initial.resolve(Response.json({})));
   expect(screen.getByLabelText(badge)).toBeOnTheScreen();
-  expect(mockBegin).not.toHaveBeenCalled();
+  expect(await screen.findByTestId(modal)).toBeOnTheScreen();
 });
 
 it.each([false, true])(
@@ -429,7 +474,6 @@ it.each([false, true])(
     } else {
       expect(screen.queryByTestId(modal)).toBeNull();
       expect(mockEvent).not.toHaveBeenCalled();
-      expect(mockAdvertising.endAnnouncement).toHaveBeenCalledTimes(1);
     }
   },
 );
@@ -447,12 +491,12 @@ it("starts the member read when access finishes checking before Home receives fo
   await screen.rerender(<App focused />);
 
   expect(screen.getByTestId(modal)).toBeOnTheScreen();
-  expect(mockBegin.mock.calls).toEqual([[true]]);
   expect(mockRead).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the voluntary reader open when maintenance ends and ordinary access continues", async () => {
   // Given a voluntary opening under personal maintenance bypass.
+  await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
   mockRead.mockResolvedValueOnce(
     Response.json({
       announcement: {
@@ -495,8 +539,6 @@ it("keeps the voluntary reader open when maintenance ends and ordinary access co
   expect(
     screen.queryByRole("header", { name: replacement.message.title }),
   ).toBeNull();
-  expect(mockBegin.mock.calls).toEqual([[false]]);
-  expect(mockAdvertising.endAnnouncement).not.toHaveBeenCalled();
 });
 
 it.each<[string, () => void]>([
@@ -507,97 +549,83 @@ it.each<[string, () => void]>([
     },
   ],
   [
-    "explicit sign-in",
+    "sign-in",
     () => {
       mockSession.status = "authenticating";
-    },
-  ],
-  [
-    "a direct match",
-    () => {
-      mockPath = "/matches/42";
-    },
-  ],
-  [
-    "a pending notification",
-    () => {
-      mockNotificationPending = true;
-    },
-  ],
-  [
-    "a possible notification permission prompt",
-    () => {
-      mockPromptPossible = true;
     },
   ],
   [
     "a restriction",
     () => {
       mockAccess.ordinary = false;
-      mockAccess.gate = "maintenance";
     },
   ],
   [
-    "an unknown marker",
+    "a sheet",
     () => {
-      jest.spyOn(AsyncStorage, "getItem").mockRejectedValueOnce(new Error());
+      mockPath = "(sheets)";
     },
   ],
   [
-    "an expired publication",
+    "an existing native consent form",
     () => {
-      mockRead.mockResolvedValueOnce(
-        Response.json({
-          announcement: { ...active, endsAt: "2020-06-01T00:00:00Z" },
-        }),
-      );
+      consent = { ...consent, presentingConsent: true };
     },
   ],
-  [
-    "a consent form",
-    () => {
-      mockBegin.mockReturnValueOnce(false);
-    },
-  ],
-])("skips automatic display for the run after %s", async (_, arrange) => {
+])("presents the announcement once after %s ends", async (_, arrange) => {
+  // Given
   arrange();
-  await render(<App />);
+  await render(<App focused />);
+  expect(screen.queryByTestId(modal)).toBeNull();
+
+  // When
   mockDiscovery.complete = true;
   mockSession.status = "authenticated";
   mockAccess.ordinary = true;
-  mockAccess.gate = "ordinary";
   mockPath = "/";
+  consent = { ...consent, presentingConsent: false };
   await screen.rerender(<App focused />);
-  expect(screen.queryByTestId(modal)).toBeNull();
-  mockNotificationPending = false;
-  await screen.rerender(<App />);
-  await screen.rerender(<App focused />);
-  expect(await screen.findByLabelText(badge)).toBeOnTheScreen();
-  expect(screen.queryByTestId(modal)).toBeNull();
+
+  // Then
+  expect(await screen.findByTestId(modal)).toBeOnTheScreen();
+  expect(screen.getAllByTestId(modal)).toHaveLength(1);
 });
 
-it("uses late data only for the badge, retries a failed tap and freezes the fresh publication", async () => {
-  // Given the launch read finished too late for automatic display.
-  const user = userEvent.setup();
-  const late = Promise.withResolvers<Response>();
-  mockRead.mockReturnValueOnce(late.promise);
-  await render(<App />);
-  await screen.rerender(<App focused />);
-  expect(screen.queryByLabelText(badge)).toBeNull();
-  await act(async () => late.resolve(Response.json({ announcement: active })));
-  const reopen = await screen.findByRole("button", { name: badge });
+it("keeps an expired result out of the reader and releases other prompts", async () => {
+  // Given
+  mockRead.mockResolvedValueOnce(
+    Response.json({
+      announcement: { ...active, endsAt: "2020-06-01T00:00:00Z" },
+    }),
+  );
+
+  // When
+  await render(<App focused />);
+
+  // Then
+  expect(await screen.findByText("Autres demandes")).toBeVisible();
   expect(screen.queryByTestId(modal)).toBeNull();
+  expect(screen.queryByLabelText(badge)).toBeNull();
+});
+
+it("keeps a manually discovered publication eligible on the next launch", async () => {
+  // Given a known announcement and an unsuccessful tap.
+  const user = userEvent.setup();
+  await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
+  await render(<App focused />);
+  const reopen = await screen.findByRole("button", { name: badge });
   mockRead.mockRejectedValueOnce(new Error("offline"));
   await user.press(reopen);
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(reopen).toBeEnabled();
   expect(screen.queryByTestId(modal)).toBeNull();
 
-  // When the reader retries after the title changes.
+  // When a retry discovers another publication.
+  const next = { ...active, id: "00000000-0000-4000-8000-000000000033" };
   mockRead.mockResolvedValueOnce(
     Response.json({
       announcement: {
-        ...active,
+        ...next,
         message: { ...active.message, title: "Correction" },
       },
     }),
@@ -609,7 +637,6 @@ it("uses late data only for the badge, retries a failed tap and freezes the fres
     await screen.findByRole("header", { name: "Correction" }),
   ).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(mockBegin.mock.calls).toEqual([[false]]);
   const card = screen.getByTestId(modal);
   await fireEvent(card, "show");
   // iOS reports dismissal after the modal has left the test tree.
@@ -617,19 +644,22 @@ it("uses late data only for the badge, retries a failed tap and freezes the fres
   await user.press(screen.getByRole("button", { name: "Compris" }));
   expect(screen.queryByTestId(modal)).toBeNull();
   await act(() => onDismiss());
+  expect(screen.queryByTestId(modal)).toBeNull();
+  mockRead.mockResolvedValueOnce(Response.json({ announcement: next }));
   await user.press(screen.getByRole("button", { name: badge }));
   expect(
     await screen.findByRole("header", { name: active.message.title }),
   ).toBeVisible();
-  expect(mockBegin.mock.calls).toEqual([[false], [false]]);
   await screen.unmount();
-  await render(<App />);
-  await screen.rerender(<App focused />);
-  expect(screen.queryByTestId(modal)).toBeNull();
+  client.clear();
+  mockRead.mockResolvedValueOnce(Response.json({ announcement: next }));
+  await render(<App focused />);
+  expect(await screen.findByTestId(modal)).toBeOnTheScreen();
 });
 
 it("handles empty reads, failed refreshes and departure during a voluntary read", async () => {
   // Given recent absence also survives short trips. A later refresh discovers a publication.
+  await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
   const now = Date.now();
   const clock = jest.spyOn(Date, "now").mockReturnValue(now);
   const change = trackAppState();
@@ -648,20 +678,136 @@ it("handles empty reads, failed refreshes and departure during a voluntary read"
   await change("active");
   expect(screen.queryByRole("alert")).toBeNull();
 
-  // When the reader leaves while the voluntary request is pending.
+  // When the reader taps twice and leaves while the voluntary request is pending.
   const late = Promise.withResolvers<Response>();
   mockRead.mockReturnValueOnce(late.promise);
   await userEvent.press(screen.getByRole("button", { name: badge }));
-  expect(
-    screen.getByRole("button", { name: badge, busy: true }),
-  ).toBeDisabled();
+  const shortcut = screen.getByRole("button", { name: badge, busy: false });
+  expect(shortcut).toBeEnabled();
+  await userEvent.press(shortcut);
+  expect(mockRead).toHaveBeenCalledTimes(4);
   await screen.rerender(<App />);
   await act(async () => late.resolve(Response.json({ announcement: active })));
 
   // Then
-  expect(mockBegin).not.toHaveBeenCalled();
   mockRead.mockResolvedValueOnce(Response.json({}));
   clock.mockReturnValue(now + 122_000);
   await screen.rerender(<App focused />);
   await waitFor(() => expect(screen.queryByLabelText(badge)).toBeNull());
+});
+
+it("waits for the local marker and ignores the former mixed viewing history", async () => {
+  // Given the network returns first and the former marker might represent a voluntary visit.
+  const stored = Promise.withResolvers<string | null>();
+  await AsyncStorage.setItem("blockout:last-announcement", id);
+  jest.spyOn(AsyncStorage, "getItem").mockReturnValueOnce(stored.promise);
+  await render(<App focused />);
+  await screen.findByLabelText(badge);
+  expect(screen.queryByTestId(modal)).toBeNull();
+
+  // When
+  expect(AsyncStorage.getItem).toHaveBeenCalledWith(
+    "blockout:last-automatic-announcement",
+  );
+  await act(async () => stored.resolve(null));
+  const card = await screen.findByTestId(modal);
+
+  // Then other prompts wait until native dismissal, not just receipt or first visibility.
+  expect(screen.queryByText("Autres demandes")).toBeNull();
+  await fireEvent(card, "show");
+  expect(screen.queryByText("Autres demandes")).toBeNull();
+  const { onDismiss } = card.props;
+  await userEvent.press(screen.getByRole("button", { name: "Compris" }));
+  await act(() => onDismiss());
+  expect(await screen.findByText("Autres demandes")).toBeVisible();
+  expect(screen.queryByTestId(modal)).toBeNull();
+  expect(mockRead).toHaveBeenCalledTimes(1);
+});
+
+it("shows a replacement received on foreground return after the current card closes", async () => {
+  // Given the first publication is visible on a match page.
+  const change = trackAppState();
+  mockPath = "/matches/42";
+  await render(<App />);
+  const first = await screen.findByTestId(modal);
+  await fireEvent(first, "show");
+
+  // When a new ID arrives before the first card is dismissed.
+  const replacement = {
+    ...active,
+    id: "00000000-0000-4000-8000-000000000033",
+    message: { ...active.message, title: "Annonce suivante" },
+  };
+  await change("background");
+  mockRead.mockResolvedValueOnce(Response.json({ announcement: replacement }));
+  await change("active");
+  await waitFor(() => expect(mockRead).toHaveBeenCalledTimes(2));
+  expect(screen.getByText(active.message.title)).toBeVisible();
+  const { onDismiss } = first.props;
+  await userEvent.press(screen.getByRole("button", { name: "Compris" }));
+  await act(() => onDismiss());
+
+  // Then each publication has exactly one automatic event on native visibility.
+  expect(await screen.findByText(replacement.message.title)).toBeVisible();
+  await fireEvent(screen.getByTestId(modal), "show");
+  await waitFor(() => expect(mockEvent).toHaveBeenCalledTimes(2));
+  expect(
+    mockEvent.mock.calls.map(([url, init]) => [
+      new URL(url).pathname,
+      JSON.parse(String(init.body)).kind,
+    ]),
+  ).toEqual([
+    [`/announcements/${id}/events`, "automatic-display"],
+    [`/announcements/${replacement.id}/events`, "automatic-display"],
+  ]);
+});
+
+it("retries on the next ordinary check after a failed startup without blocking any prompt", async () => {
+  // Given
+  const change = trackAppState();
+  mockRead.mockRejectedValueOnce(new Error("offline"));
+  await render(<App focused />);
+  expect(await screen.findByText("Autres demandes")).toBeVisible();
+  expect(screen.queryByTestId(modal)).toBeNull();
+
+  // When
+  await change("background");
+  await change("active");
+
+  // Then
+  expect(await screen.findByText(active.message.title)).toBeVisible();
+  expect(mockRead).toHaveBeenCalledTimes(2);
+});
+
+it("waits for native preview dismissal before showing the public announcement", async () => {
+  // Given a private preview is open before the ordinary check completes.
+  const close = jest.fn();
+  const response = Promise.withResolvers<Response>();
+  mockRead.mockReturnValueOnce(response.promise);
+  await render(<App closePreview={close} />);
+  const preview = screen.getByTestId(modal);
+  await fireEvent(preview, "show");
+  expect(screen.getByText("Aperçu privé")).toBeVisible();
+
+  // When the announcement arrives while the transparent preview occupies the native host.
+  await act(async () =>
+    response.resolve(Response.json({ announcement: active })),
+  );
+  await screen.findByLabelText(badge);
+  expect(screen.getAllByTestId(modal)).toHaveLength(1);
+  expect(mockEvent).not.toHaveBeenCalled();
+  const { onDismiss } = preview.props;
+  await userEvent.press(
+    screen.getByRole("button", { name: "Fermer l’annonce" }),
+  );
+  expect(close).not.toHaveBeenCalled();
+  expect(screen.queryByText(active.message.title)).toBeNull();
+
+  // Then the native dismissal releases the public card without another check.
+  await act(() => onDismiss());
+  expect(close).toHaveBeenCalledTimes(1);
+  await screen.rerender(<App />);
+  expect(await screen.findByText(active.message.title)).toBeVisible();
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  expect(mockEvent).not.toHaveBeenCalled();
 });

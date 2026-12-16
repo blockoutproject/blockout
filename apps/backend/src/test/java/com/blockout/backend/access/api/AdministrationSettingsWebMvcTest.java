@@ -140,8 +140,14 @@ class AdministrationSettingsWebMvcTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"{\"ios\":null}", "{\"ios\":{\"future\":true}}", "{\"future\":true}"})
-  @DisplayName("Rejects unknown and null platform request objects")
+  @ValueSource(
+      strings = {
+        "{\"ios\":null}",
+        "{\"ios\":{\"future\":true}}",
+        "{\"future\":true}",
+        "{\"message\":\"\"}"
+      })
+  @DisplayName("Rejects unknown fields, null platforms and empty version messages")
   void rejectsVersionShape(String body) throws Exception {
     // Given
     MockHttpServletRequestBuilder request =
@@ -153,7 +159,11 @@ class AdministrationSettingsWebMvcTest {
     // When
     mvc.perform(request)
         // Then
-        .andExpect(status().isBadRequest());
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.type").value("urn:blockout:problem:invalid-request"))
+        .andExpect(jsonPath("$.status").value(400))
+        .andExpect(header().string("Cache-Control", "no-store"));
     verifyNoInteractions(store);
   }
 
@@ -195,6 +205,33 @@ class AdministrationSettingsWebMvcTest {
         .andExpect(jsonPath("$.message").value("Stored"))
         .andExpect(jsonPath("$.active").value(true))
         .andExpect(jsonPath("$.imageUrl").isEmpty());
+  }
+
+  @Test
+  @DisplayName("An empty platform update keeps the stored version and clears only the null message")
+  void preservesOmittedVersionFields() throws Exception {
+    // Given
+    when(account.id()).thenReturn(ID);
+    String storeUrl = "https://apps.apple.com/app/id123";
+    when(store.versions())
+        .thenReturn(
+            new ApplicationVersionSettings(
+                new ApplicationVersionSettings.Platform("2.0.0", storeUrl),
+                new ApplicationVersionSettings.Platform(null, null),
+                "Stored"));
+    when(store.saveVersions(any())).thenAnswer(call -> call.getArgument(0));
+
+    // When
+    mvc.perform(
+            patch("/administration/application-versions")
+                .with(mobile())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"ios\":{},\"message\":null}"))
+        // Then
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.ios.minimumVersion").value("2.0.0"))
+        .andExpect(jsonPath("$.ios.storeUrl").value(storeUrl))
+        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.nullValue()));
   }
 
   @Test
@@ -326,7 +363,12 @@ class AdministrationSettingsWebMvcTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {"{}", "{\"active\":null}", "{\"active\":true,\"message\":\"Unwanted content\"}"})
+      strings = {
+        "{}",
+        "{\"active\":null}",
+        "{\"active\":\"true\"}",
+        "{\"active\":true,\"message\":\"Unwanted content\"}"
+      })
   @DisplayName("Activation requires a desired boolean and cannot accept content fields")
   void refusesInvalidActivation(String body) throws Exception {
     // Given

@@ -46,6 +46,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -91,16 +92,18 @@ class SearchOptionsWebMvcTest {
         .thenAnswer(invocation -> new SimpleTransactionStatus());
   }
 
-  @Test
-  @DisplayName("Returns public current options with no-store")
-  void returnsOptions() throws Exception {
+  @ParameterizedTest
+  @ValueSource(strings = {"team", "pool"})
+  @DisplayName("Returns public current options for the requested resource with no-store")
+  void returnsOptions(String type) throws Exception {
     // Given
+    SearchResourceTypeEnum resource = SearchResourceTypeEnum.fromValue(type);
     when(settings.maintenance()).thenReturn(new MaintenanceSettings(false, "Available", null));
 
-    when(options.read(SearchResourceTypeEnum.TEAM))
+    when(options.read(resource))
         .thenReturn(
             new SearchOptions(
-                SearchResourceTypeEnum.TEAM,
+                resource,
                 List.of(new SeasonView(ACCOUNT, 2040, "2040/2041")),
                 List.of(
                     new ConsultationViews.Division(ACCOUNT, "Nationale", null, "#112233", null)),
@@ -109,43 +112,19 @@ class SearchOptionsWebMvcTest {
 
     // When
     ResultActions response =
-        mvc.perform(get("/sporting-search-options").param("resourceType", "team"));
+        mvc.perform(get("/sporting-search-options").param("resourceType", type));
 
     // Then
     response
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
-        .andExpect(jsonPath("$.resourceType").value("team"))
+        .andExpect(jsonPath("$.resourceType").value(type))
         .andExpect(jsonPath("$.seasons[0].label").value("2040/2041"))
         .andExpect(jsonPath("$.divisions[0].name").value("Nationale"))
         .andExpect(jsonPath("$.divisions[0].color").value("#112233"))
         .andExpect(jsonPath("$.divisions[0].gradient").value(nullValue()))
         .andExpect(jsonPath("$.divisions[0].logoUrl").doesNotExist());
     verifyNoInteractions(accounts, permissions);
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"team", "pool"})
-  @DisplayName("Returns the exact requested sporting option kind")
-  void returnsRequestedType(String type) throws Exception {
-    // Given
-    SearchResourceTypeEnum resource = SearchResourceTypeEnum.fromValue(type);
-    when(options.read(resource))
-        .thenReturn(
-            new SearchOptions(
-                resource,
-                List.of(),
-                List.of(),
-                List.of(SportFormatEnum.values()),
-                List.of(SportGenderEnum.values())));
-    when(settings.maintenance()).thenReturn(new MaintenanceSettings(false, "Available", null));
-
-    // When
-    ResultActions response =
-        mvc.perform(get("/sporting-search-options").param("resourceType", type));
-
-    // Then
-    response.andExpect(status().isOk()).andExpect(jsonPath("$.resourceType").value(type));
   }
 
   @ParameterizedTest
@@ -252,33 +231,28 @@ class SearchOptionsWebMvcTest {
     when(permissions.findByAccountId(ACCOUNT))
         .thenReturn(Set.of(Permission.BYPASS_MAINTENANCE), Set.of());
 
+    RequestPostProcessor mobile =
+        jwt()
+            .jwt(
+                token ->
+                    token
+                        .issuer("https://identity.example.invalid/")
+                        .subject("subject")
+                        .claim("azp", "mobile-client"));
+
     // When
     ResultActions accepted =
         mvc.perform(
             get("/sporting-search-options")
                 .param("resourceType", "team")
                 .header("Blockout-Maintenance-Bypass", "true")
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .subject("subject")
-                                    .claim("azp", "mobile-client"))));
+                .with(mobile));
     ResultActions revoked =
         mvc.perform(
             get("/sporting-search-options")
                 .param("resourceType", "team")
                 .header("Blockout-Maintenance-Bypass", "true")
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .subject("subject")
-                                    .claim("azp", "mobile-client"))));
+                .with(mobile));
     ResultActions anonymous =
         mvc.perform(
             get("/sporting-search-options")

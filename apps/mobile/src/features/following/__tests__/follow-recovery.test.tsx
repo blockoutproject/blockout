@@ -33,6 +33,7 @@ import {
   followListKey,
 } from "../api/following-keys";
 
+jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
   initializeV2Installation: jest.fn(),
 }));
@@ -532,72 +533,6 @@ it.each(["team", "pool"] as const)(
     );
   },
 );
-
-it("shows the shared page card when the private opaque member read returns 404", async () => {
-  // Given
-  let memberRefused = false;
-  following = true;
-  mockFetch.mockImplementation((url, request) => {
-    if (url.endsWith(`/teams/${team.id}`)) {
-      return Promise.resolve(
-        Response.json({
-          team: {
-            team: { id: team.id, name: "Public team remains viewable" },
-            season,
-            classification: {},
-            professional: true,
-          },
-          participations: [],
-        }),
-      );
-    }
-    if (url.includes("/team-follows/") && memberRefused) {
-      return Promise.resolve(new Response(null, { status: 404 }));
-    }
-    return transport(url, request);
-  });
-
-  const user = userEvent.setup();
-  await fixture.render(<TeamRoute />);
-  await screen.findAllByRole("tab", { includeHiddenElements: true });
-  await layoutNativeTabs();
-  await screen.findByText("Public team remains viewable");
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Suivi" })).toBeEnabled(),
-  );
-
-  // When
-  memberRefused = true;
-  await act(() =>
-    fixture.client.refetchQueries({
-      queryKey: followStateKey(
-        { ...fixture.session, accountId: accountResponse().accountId },
-        team,
-      ),
-      exact: true,
-    }),
-  );
-
-  // Then
-  await screen.findByRole("button", { name: "Réessayer" });
-  expect(
-    screen.queryByText("Public team remains viewable"),
-  ).not.toBeOnTheScreen();
-  expect(screen.queryByRole("button", { name: "Suivi" })).not.toBeOnTheScreen();
-  memberRefused = false;
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Réessayer" }));
-
-  // Then
-  expect(
-    await screen.findByText("Public team remains viewable"),
-  ).toBeOnTheScreen();
-  expect(await screen.findByRole("button", { name: "Suivi" })).toBeEnabled();
-  expect(
-    mockFetch.mock.calls.filter(([, request]) => request?.method === "PUT"),
-  ).toHaveLength(0);
-});
 
 it("keeps a refused count withdrawn when its detail removes the control and the reopened count fails technically", async () => {
   // Given: the real detail owner unmounts its follow region after the dependent detail refusal.

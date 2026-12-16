@@ -27,7 +27,6 @@ import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
 import com.blockout.collector.acquisition.lnv.LnvAcquisitionException;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery;
-import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
@@ -352,26 +351,7 @@ class CollectPassageTest {
   @DisplayName("Only a periodic passage with a fast FFVB calendar keeps peak pace through closure")
   void keepsSelectedPaceThroughClosure(CollectionModeEnum mode, boolean fastWindow, boolean peak) {
     // Given
-    when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
-    when(backend.register(0, lifecycle.getIncarnationId()))
-        .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
-    lifecycle.start();
-    when(backend.admit(any()))
-        .thenAnswer(
-            call -> {
-              CollectionBackend.StartCycle start = call.getArgument(0);
-              return new CollectionBackend.Cycle(
-                  start.cycleId(),
-                  start.incarnationId(),
-                  start.controlId(),
-                  null,
-                  1,
-                  mode,
-                  CollectionCycleStateEnum.RUNNING,
-                  null);
-            });
-    CollectorLifecycle.AdmittedCycle admitted =
-        lifecycle.admit(CONTROL, null, 0, mode == CollectionModeEnum.PERIODIC ? null : POOL);
+    CollectorLifecycle.AdmittedCycle admitted = admitControl(mode);
     CollectionBackend.Target calendar =
         target(CollectionTargetKindEnum.CALENDAR).toBuilder().fastWindow(fastWindow).build();
     when(backend.targets(admitted.getCycle().id(), 0))
@@ -677,12 +657,20 @@ class CollectPassageTest {
   }
 
   private CollectorLifecycle.AdmittedCycle admitPeriodicControl() {
+    return admitControl(CollectionModeEnum.PERIODIC);
+  }
+
+  private CollectorLifecycle.AdmittedCycle admitControl(CollectionModeEnum mode) {
     when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
     when(backend.register(0, lifecycle.getIncarnationId()))
         .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
     lifecycle.start();
-    when(backend.admit(any())).thenAnswer(call -> runningControl(call.getArgument(0)));
-    return lifecycle.admit(CONTROL, null, 0, null);
+    when(backend.admit(any())).thenAnswer(call -> runningControl(call.getArgument(0), mode));
+    UUID request =
+        mode == CollectionModeEnum.PERIODIC
+            ? null
+            : UUID.fromString("00000000-0000-4000-8000-000000000179");
+    return lifecycle.admit(CONTROL, null, 0, request);
   }
 
   private CollectorLifecycle.AdmittedCycle admitFfvb(List<CollectionBackend.Target> calendars) {
@@ -1149,27 +1137,7 @@ class CollectPassageTest {
     @DisplayName("An initial pool retry integrates the calendar and standings from the same read")
     void retriesInitialPoolThroughOrdinaryStages() {
       // Given
-      when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
-      when(backend.register(0, lifecycle.getIncarnationId()))
-          .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
-      lifecycle.start();
-      when(backend.admit(any()))
-          .thenAnswer(
-              call -> {
-                CollectionBackend.StartCycle command = call.getArgument(0);
-                return new CollectionBackend.Cycle(
-                    command.cycleId(),
-                    command.incarnationId(),
-                    command.controlId(),
-                    null,
-                    1,
-                    CollectionModeEnum.INITIAL_IMPORT,
-                    CollectionCycleStateEnum.RUNNING,
-                    null);
-              });
-      CollectorLifecycle.AdmittedCycle admitted =
-          lifecycle.admit(
-              CONTROL, null, 0, UUID.fromString("00000000-0000-4000-8000-000000000179"));
+      CollectorLifecycle.AdmittedCycle admitted = admitControl(CollectionModeEnum.INITIAL_IMPORT);
       UUID home = UUID.fromString("00000000-0000-4000-8000-000000000173");
       UUID away = UUID.fromString("00000000-0000-4000-8000-000000000174");
       UUID match = UUID.fromString("00000000-0000-4000-8000-000000000175");

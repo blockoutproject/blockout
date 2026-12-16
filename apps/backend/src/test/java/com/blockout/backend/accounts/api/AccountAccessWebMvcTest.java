@@ -87,7 +87,10 @@ class AccountAccessWebMvcTest {
     when(establishment.establish(new AccountContext(ISSUER, "auth0|one", Optional.empty())))
         .thenReturn(
             new EstablishAccount.Outcome(
-                new ReadAccount.View(ACCOUNT, false, Set.of(Permission.MANAGE_MAINTENANCE)),
+                new ReadAccount.View(
+                    ACCOUNT,
+                    false,
+                    Set.of(Permission.MANAGE_MAINTENANCE, Permission.BYPASS_MAINTENANCE)),
                 created));
 
     // When
@@ -99,9 +102,11 @@ class AccountAccessWebMvcTest {
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(jsonPath("$.accountId").value(ID.toString()))
         .andExpect(jsonPath("$.username").value("Player_169"))
+        .andExpect(jsonPath("$.email").value(ACCOUNT.email()))
         .andExpect(jsonPath("$.principalCreatedAt").doesNotExist())
         .andExpect(jsonPath("$.hasPhoto").value(false))
         .andExpect(jsonPath("$.permissions.manageMaintenance").value(true))
+        .andExpect(jsonPath("$.permissions.bypassMaintenance").value(true))
         .andExpect(jsonPath("$.permissions.moderateStreamLinks").value(false));
     if (created) {
       response.andExpect(header().string("Location", "/accounts/" + ID));

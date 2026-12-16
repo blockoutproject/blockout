@@ -71,11 +71,13 @@ const mockFetch = jest.fn<
 const supportHttp = jest.fn<Promise<Response>, [RequestInit?]>();
 const environment = { ...process.env };
 let client = createQueryClient();
+let access = applicationAccessResponse();
 const acceptedId = "00000000-0000-4000-8000-000000000301";
 
 beforeEach(() => {
   jest.useFakeTimers();
   client = createQueryClient();
+  access = applicationAccessResponse();
   Object.assign(process.env, {
     EXPO_PUBLIC_AUTH0_DOMAIN: "identity.example.invalid",
     EXPO_PUBLIC_AUTH0_CLIENT_ID: "support-test",
@@ -97,7 +99,7 @@ beforeEach(() => {
     );
   mockFetch.mockReset().mockImplementation((url, options) => {
     if (String(url).endsWith("/application-access")) {
-      return Promise.resolve(Response.json(applicationAccessResponse()));
+      return Promise.resolve(Response.json(access));
     }
     if (String(url).endsWith("/accounts/me")) {
       return Promise.resolve(Response.json(accountResponse()));
@@ -194,17 +196,7 @@ async function metadataAt(index: number) {
 
 it("freezes nested metadata and every prepared file before asynchronous credentials", async () => {
   // Given: explicit F12 bypass is the only credential-bearing send.
-  const access = applicationAccessResponse();
   access.maintenance.active = true;
-  mockFetch.mockImplementation((url, options) => {
-    if (String(url).endsWith("/application-access")) {
-      return Promise.resolve(Response.json(access));
-    }
-    if (String(url).endsWith("/accounts/me")) {
-      return Promise.resolve(Response.json(accountResponse()));
-    }
-    return supportHttp(options);
-  });
   const { result } = await renderHook(
     () => ({
       submission: useSupportSubmission(),
@@ -217,13 +209,9 @@ it("freezes nested metadata and every prepared file before asynchronous credenti
   await act(() => {
     result.current.access.requestBypass(result.current.session, true);
   });
-  let release!: (value: ReturnType<typeof credentialsFor>) => void;
-  mockAuth0.getCredentials.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        release = resolve;
-      }),
-  );
+  const credentials =
+    Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+  mockAuth0.getCredentials.mockClear().mockReturnValueOnce(credentials.promise);
   const metadata = {
     ...supportMetadata,
     context: { target: { type: "match" as const, id: acceptedId } },
@@ -237,12 +225,14 @@ it("freezes nested metadata and every prepared file before asynchronous credenti
   await act(() => {
     attempt = result.current.submission.send(metadata, images);
   });
-  await waitFor(() => expect(release).toBeDefined());
+  await waitFor(() =>
+    expect(mockAuth0.getCredentials).toHaveBeenCalledTimes(1),
+  );
   metadata.title = "Changed after dispatch";
   metadata.context.target.id = "00000000-0000-4000-8000-000000000999";
   images.pop();
   await act(async () => {
-    release(credentialsFor("auth0|A"));
+    credentials.resolve(credentialsFor("auth0|A"));
     await attempt;
   });
 
@@ -261,50 +251,31 @@ it("freezes nested metadata and every prepared file before asynchronous credenti
   ).toBe("true");
 });
 
-it.each(["guest", "failed-restoration"])(
-  "sends ordinary support as %s without acquiring or renewing credentials",
-  async (identity) => {
-    // Given
-    if (identity === "guest") {
-      mockAuth0.hasValidCredentials.mockResolvedValue(false);
-    } else {
-      mockAuth0.getCredentials.mockRejectedValue(
-        new Error("Synthetic SDK failure"),
-      );
-    }
-    await render(<Journey />);
-    await screen.findByText("guest");
-    const user = await fillForm();
-    const calls = mockAuth0.getCredentials.mock.calls.length;
+it("sends ordinary support after failed restoration without renewing credentials", async () => {
+  // Given
+  mockAuth0.getCredentials.mockRejectedValue(
+    new Error("Synthetic SDK failure"),
+  );
+  await render(<Journey />);
+  await screen.findByText("guest");
+  const user = await fillForm();
+  const calls = mockAuth0.getCredentials.mock.calls.length;
 
-    // When
-    await user.press(
-      screen.getByRole("button", { name: "Envoyer la demande" }),
-    );
+  // When
+  await user.press(screen.getByRole("button", { name: "Envoyer la demande" }));
 
-    // Then
-    await screen.findByRole("header", { name: "Demande reçue" });
-    expect(mockAuth0.getCredentials).toHaveBeenCalledTimes(calls);
-    expect(
-      new Headers(supportHttp.mock.calls[0][0]?.headers).has("Authorization"),
-    ).toBe(false);
-    expect((await metadataAt(0)).context).not.toHaveProperty("accountId");
-  },
-);
+  // Then
+  await screen.findByRole("header", { name: "Demande reçue" });
+  expect(mockAuth0.getCredentials).toHaveBeenCalledTimes(calls);
+  expect(
+    new Headers(supportHttp.mock.calls[0][0]?.headers).has("Authorization"),
+  ).toBe(false);
+  expect((await metadataAt(0)).context).not.toHaveProperty("accountId");
+});
 
 it("does not start transport after the original visit leaves during bypass credential preparation", async () => {
   // Given
-  const access = applicationAccessResponse();
   access.maintenance.active = true;
-  mockFetch.mockImplementation((url, options) => {
-    if (String(url).endsWith("/application-access")) {
-      return Promise.resolve(Response.json(access));
-    }
-    if (String(url).endsWith("/accounts/me")) {
-      return Promise.resolve(Response.json(accountResponse()));
-    }
-    return supportHttp(options);
-  });
   const { result, unmount } = await renderHook(
     () => ({
       submission: useSupportSubmission(),
@@ -317,23 +288,21 @@ it("does not start transport after the original visit leaves during bypass crede
   await act(() => {
     result.current.access.requestBypass(result.current.session, true);
   });
-  let release!: (value: ReturnType<typeof credentialsFor>) => void;
-  mockAuth0.getCredentials.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        release = resolve;
-      }),
-  );
+  const credentials =
+    Promise.withResolvers<ReturnType<typeof credentialsFor>>();
+  mockAuth0.getCredentials.mockClear().mockReturnValueOnce(credentials.promise);
   let attempt!: Promise<void>;
   await act(() => {
     attempt = result.current.submission.send(supportMetadata);
   });
-  await waitFor(() => expect(release).toBeDefined());
+  await waitFor(() =>
+    expect(mockAuth0.getCredentials).toHaveBeenCalledTimes(1),
+  );
 
   // When
   await unmount();
   await act(async () => {
-    release(credentialsFor("auth0|A"));
+    credentials.resolve(credentialsFor("auth0|A"));
     await expect(attempt).rejects.toMatchObject({ kind: "cancelled" });
   });
 
@@ -343,13 +312,8 @@ it("does not start transport after the original visit leaves during bypass crede
 
 it("allows one concurrent tap, locks all fields and confirms only after complete receipt", async () => {
   // Given
-  let release!: (response: Response) => void;
-  supportHttp.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        release = resolve;
-      }),
-  );
+  const response = Promise.withResolvers<Response>();
+  supportHttp.mockReturnValueOnce(response.promise);
   await render(<Journey />);
   await screen.findByText("auth0|A");
   await screen.findByDisplayValue("owner@example.invalid");
@@ -392,7 +356,7 @@ it("allows one concurrent tap, locks all fields and confirms only after complete
 
   // When
   await act(async () =>
-    release(Response.json({ requestId: acceptedId }, { status: 201 })),
+    response.resolve(Response.json({ requestId: acceptedId }, { status: 201 })),
   );
 
   // Then
@@ -479,13 +443,8 @@ it.each([201, 503])(
   "ignores a late %i callback after unmount even when transport cancellation fails",
   async (status) => {
     // Given
-    let release!: (response: Response) => void;
-    supportHttp.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-    );
+    const response = Promise.withResolvers<Response>();
+    supportHttp.mockReturnValueOnce(response.promise);
     jest
       .spyOn(AbortController.prototype, "abort")
       .mockImplementation(() => undefined);
@@ -504,7 +463,7 @@ it.each([201, 503])(
     await screen.findByText("auth0|A");
     await screen.findByDisplayValue("owner@example.invalid");
     await act(async () =>
-      release(Response.json({ requestId: acceptedId }, { status })),
+      response.resolve(Response.json({ requestId: acceptedId }, { status })),
     );
 
     // Then
@@ -519,13 +478,8 @@ it.each(["guest", "B"])(
   "isolates A → %s → A from a late old result without relying on cancellation",
   async (intermediate) => {
     // Given
-    let release!: (response: Response) => void;
-    supportHttp.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-    );
+    const response = Promise.withResolvers<Response>();
+    supportHttp.mockReturnValueOnce(response.promise);
     jest
       .spyOn(AbortController.prototype, "abort")
       .mockImplementation(() => undefined);
@@ -557,7 +511,9 @@ it.each(["guest", "B"])(
     await screen.findByText("auth0|A");
     await screen.findByDisplayValue("owner@example.invalid");
     await act(async () =>
-      release(Response.json({ requestId: acceptedId }, { status: 201 })),
+      response.resolve(
+        Response.json({ requestId: acceptedId }, { status: 201 }),
+      ),
     );
 
     // Then

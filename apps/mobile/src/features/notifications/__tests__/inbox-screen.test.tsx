@@ -149,11 +149,6 @@ beforeEach(() => {
   mockFocused = true;
 });
 afterEach(async () => {
-  expect(
-    mockFetch.mock.calls.some(([url]) =>
-      String(url).endsWith("/notification-summary"),
-    ),
-  ).toBe(false);
   await cleanup();
   client.clear();
   privateClient?.clear();
@@ -182,7 +177,7 @@ async function showInbox(content = <NotificationsScreen />) {
   });
 }
 
-it("opens the inbox without repeating the current-account read", async () => {
+it("opens the unread inbox without repeating the account read, requesting a summary or marking entries", async () => {
   // Given: the ordinary layout's notification state already observes the current account.
   const view = await showInbox(<Text>Autre écran</Text>);
   await waitFor(() => expect(currentSession.accountId).toBe(row.id));
@@ -200,6 +195,13 @@ it("opens the inbox without repeating the current-account read", async () => {
     await screen.findByRole("link", { name: /non lue$/ }),
   ).toBeOnTheScreen();
   expect(accountReads()).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Retour" })).toBeNull();
+  expect(
+    mockFetch.mock.calls.some(([url]) => url.endsWith("notification-summary")),
+  ).toBe(false);
+  expect(mockFetch.mock.calls.some(([, init]) => init.method === "PATCH")).toBe(
+    false,
+  );
 });
 
 it.each([
@@ -238,30 +240,11 @@ it.each([
   },
 );
 
-it("displays one unread card without summary requests or marking on display", async () => {
-  // Given
-  await showInbox();
-
-  // When
-  const item = await screen.findByRole("link", { name: /non lue$/ });
-
-  // Then
-  expect(item).toBeOnTheScreen();
-  expect(screen.queryByRole("button", { name: "Retour" })).toBeNull();
-  expect(
-    mockFetch.mock.calls.some(([url]) => url.endsWith("notification-summary")),
-  ).toBe(false);
-  expect(mockFetch.mock.calls.some(([, init]) => init.method === "PATCH")).toBe(
-    false,
-  );
-});
-
 it("opens Match again without repeating a confirmed read", async () => {
   // Given
   await showInbox();
   const user = userEvent.setup();
   const unread = await screen.findByRole("link", { name: /non lue$/ });
-  const invalidate = jest.spyOn(privateClient, "invalidateQueries");
 
   // When
   await user.press(unread);
@@ -276,7 +259,6 @@ it("opens Match again without repeating a confirmed read", async () => {
   expect(
     mockFetch.mock.calls.filter(([, init]) => init.method === "PATCH"),
   ).toHaveLength(1);
-  expect(invalidate).toHaveBeenCalledTimes(1);
 });
 
 it("opens support from the notifications root without marking entries", async () => {

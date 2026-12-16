@@ -32,36 +32,9 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-it("clears native credentials before completing V2 initialization", async () => {
-  // Given
-  await AsyncStorage.setItem("blockout:onboarding-complete", "true");
-
-  // When
-  await initializeV2Installation(auth0);
-
-  // Then
-  expect(auth0.credentialsManager.clearCredentials).toHaveBeenCalledTimes(1);
-  expect(await AsyncStorage.getItem(marker)).toBe("true");
-  expect(await AsyncStorage.getItem("blockout:onboarding-complete")).toBe(
-    "true",
-  );
-});
-
-it("preserves normal credentials after completed V2 initialization", async () => {
-  // Given
-  await AsyncStorage.setItem(marker, "true");
-
-  // When
-  await initializeV2Installation(auth0);
-  await initializeV2Installation(auth0);
-
-  // Then
-  expect(auth0.credentialsManager.clearCredentials).not.toHaveBeenCalled();
-  expect(await AsyncStorage.getItem(marker)).toBe("true");
-});
-
 it("waits for clearing before persisting completion across repeated mount attempts", async () => {
   // Given
+  await AsyncStorage.setItem("blockout:onboarding-complete", "true");
   const clearing = Promise.withResolvers<void>();
   const started = Promise.withResolvers<void>();
   jest
@@ -82,6 +55,9 @@ it("waits for clearing before persisting completion across repeated mount attemp
   clearing.resolve();
   await Promise.all([firstMount, secondMount]);
   expect(await AsyncStorage.getItem(marker)).toBe("true");
+  expect(await AsyncStorage.getItem("blockout:onboarding-complete")).toBe(
+    "true",
+  );
 });
 
 it("propagates a failed marker read without clearing credentials", async () => {

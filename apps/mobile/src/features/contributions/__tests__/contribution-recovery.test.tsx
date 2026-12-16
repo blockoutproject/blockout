@@ -46,6 +46,7 @@ import { OwnContributionsScreen } from "../screens/own-contributions-screen";
 import { ReportContributionScreen } from "../screens/report-contribution-screen";
 import { ownContributions } from "../test-support/contribution-data";
 
+jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );
@@ -560,10 +561,8 @@ it.each(
   },
 );
 
-it("keeps confirmed report success when both dependent reads fail", async () => {
-  // Given
-  const user = userEvent.setup();
-  await render(
+function renderReport() {
+  return render(
     <ReportContributionScreen
       matchId={match.match.id}
       contributionId={version.id}
@@ -571,6 +570,12 @@ it("keeps confirmed report success when both dependent reads fail", async () => 
     />,
     { wrapper: Wrapper },
   );
+}
+
+it("keeps confirmed report success when both dependent reads fail", async () => {
+  // Given
+  const user = userEvent.setup();
+  await renderReport();
   await user.type(
     await screen.findByLabelText("Motif du signalement"),
     "Fictional private reason",
@@ -620,14 +625,7 @@ it("keeps confirmed report success when both dependent reads fail", async () => 
 it("restores the retained reason after required account recovery before an explicit report", async () => {
   // Given: generated HTTP, account, Query and RHF owners retain the exact report target.
   const user = userEvent.setup();
-  await render(
-    <ReportContributionScreen
-      matchId={match.match.id}
-      contributionId={version.id}
-      contributionUrl={version.url}
-    />,
-    { wrapper: Wrapper },
-  );
+  await renderReport();
   await user.type(
     await screen.findByLabelText("Motif du signalement"),
     "Fictional retained reason",
@@ -693,14 +691,7 @@ it("restores the retained reason after required account recovery before an expli
 it("retains the report draft after a lost response for a later explicit retry on the same version", async () => {
   // Given
   const user = userEvent.setup();
-  await render(
-    <ReportContributionScreen
-      matchId={match.match.id}
-      contributionId={version.id}
-      contributionUrl={version.url}
-    />,
-    { wrapper: Wrapper },
-  );
+  await renderReport();
   await user.type(
     await screen.findByLabelText("Motif du signalement"),
     "Fictional private reason",
@@ -1156,14 +1147,7 @@ it("does not restore refused owner data when submission refusal is followed by a
 it("uses current positive report state after lost acknowledgement without another POST", async () => {
   // Given
   const user = userEvent.setup();
-  await render(
-    <ReportContributionScreen
-      matchId={match.match.id}
-      contributionId={version.id}
-      contributionUrl={version.url}
-    />,
-    { wrapper: Wrapper },
-  );
+  await renderReport();
   await user.type(
     await screen.findByLabelText("Motif du signalement"),
     "Fictional private reason",
@@ -1210,14 +1194,7 @@ it("uses current positive report state after lost acknowledgement without anothe
 it("retains the reason after a negative read while a delayed report can still become visible", async () => {
   // Given
   const user = userEvent.setup();
-  await render(
-    <ReportContributionScreen
-      matchId={match.match.id}
-      contributionId={version.id}
-      contributionUrl={version.url}
-    />,
-    { wrapper: Wrapper },
-  );
+  await renderReport();
   await user.type(
     await screen.findByLabelText("Motif du signalement"),
     "Fictional private reason",
@@ -1366,14 +1343,7 @@ it("keeps the exact-version draft retryable when only the report member is unava
     return peer(url, init);
   });
   const user = userEvent.setup();
-  await render(
-    <ReportContributionScreen
-      matchId={match.match.id}
-      contributionId={version.id}
-      contributionUrl={version.url}
-    />,
-    { wrapper: Wrapper },
-  );
+  await renderReport();
   await user.type(
     await screen.findByLabelText("Motif du signalement"),
     "Fictional private reason",

@@ -15,6 +15,7 @@ import { ErrorState } from "@/shared/components/state-card";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { Skeleton } from "@/shared/components/skeleton";
 import { IconButton } from "@/shared/components/icon-button";
+import { useContentModalVisibility } from "@/shared/native/content-modal";
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -38,6 +39,7 @@ export function MatchDocumentReader({
   onClose,
 }: Readonly<MatchDocumentReaderProps>) {
   const admission = useOrdinaryRequest();
+  useContentModalVisibility(true);
   const [openingBypass] = useState(admission.bypass);
   const current = admission.admitted && openingBypass === admission.bypass;
   useLayoutEffect(() => {

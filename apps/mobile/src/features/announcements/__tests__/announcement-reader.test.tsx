@@ -4,7 +4,6 @@ import {
   render,
   screen,
   userEvent,
-  waitFor,
 } from "@testing-library/react-native";
 import { AccessibilityInfo, AppState, Linking } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
@@ -24,7 +23,6 @@ jest.mock("react-native-reanimated", () => {
 
 const mockRecord = jest.fn();
 const mockAutomatic = jest.fn();
-const mockEnd = jest.fn();
 jest.mock("../api/reader", () => ({
   useAnnouncementImage: () => undefined,
   useRecordAnnouncementEvent: () => mockRecord,
@@ -33,7 +31,6 @@ jest.mock("../api/administration", () => ({}));
 jest.mock("@/features/advertising/advertising-provider", () => ({
   useAdvertising: () => ({
     automaticAnnouncementDisplayed: mockAutomatic,
-    endAnnouncement: mockEnd,
   }),
 }));
 
@@ -163,7 +160,7 @@ it.each([
     expect(screen.queryByTestId("announcement-modal")).toBeNull();
     expect(open).not.toHaveBeenCalled();
     expect(mockRecord.mock.calls).toEqual([[id, "voluntary-opening"]]);
-    expect(seen).toHaveBeenCalledWith(id);
+    expect(seen).not.toHaveBeenCalled();
     expect(mockAutomatic).not.toHaveBeenCalled();
   },
 );
@@ -318,10 +315,9 @@ it.each(["expiry", "background"])(
   },
 );
 
-it("releases a presentation lost before native visibility without counting it", async () => {
+it("does not count a presentation lost before native visibility", async () => {
   await show(true);
   await screen.unmount();
-  await waitFor(() => expect(mockEnd).toHaveBeenCalledTimes(1));
   expect(mockRecord).not.toHaveBeenCalled();
   expect(mockAutomatic).not.toHaveBeenCalled();
   expect(seen).not.toHaveBeenCalled();

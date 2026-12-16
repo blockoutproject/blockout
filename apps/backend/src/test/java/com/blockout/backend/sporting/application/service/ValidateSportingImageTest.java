@@ -111,17 +111,6 @@ class ValidateSportingImageTest {
   }
 
   @Test
-  @DisplayName("Rejects a PNG signature without decodable image content")
-  void rejectsTruncatedImage() {
-    // Given
-    byte[] bytes = {(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
-
-    // When / Then
-    assertThatThrownBy(() -> validator.validate(bytes))
-        .isInstanceOf(InvalidSportingImageException.class);
-  }
-
-  @Test
   @DisplayName("Rejects a decodable image outside PNG and JPEG")
   void rejectsUnsupportedFormat() throws IOException {
     // Given

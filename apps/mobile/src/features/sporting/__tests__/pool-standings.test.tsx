@@ -1,16 +1,6 @@
-import {
-  useLayoutEffect,
-  useState as useQueryFixtureState,
-  type PropsWithChildren as QueryFixtureProps,
-} from "react";
-import {
-  onlineManager,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import type { PropsWithChildren } from "react";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { layoutNativeTabs } from "@/shared/native/test-support/tab-view-native";
-import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
-import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -23,19 +13,16 @@ import {
 } from "@testing-library/react-native";
 
 import { Dimensions } from "react-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { PoolStandingsResponse } from "../../../../.generated/schemas/index.zod";
 import { getGetPoolStandingsQueryKey } from "../../../../.generated/mobile";
-import { createQueryClient } from "@/shared/query/query-client";
 import * as nativePreview from "@/shared/api/binary-image-preview";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
+import {
+  ConsultationProviders,
+  consultationPublicClient,
+} from "../test-support/consultation-providers";
 import { PagedTabs } from "@/shared/components/paged-tabs";
-import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { mockAuth0 } from "@/features/accounts/test-support/native-auth0";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { matchDetail, sportingId } from "../test-support/consultation-data";
 import { PoolScreen } from "../screens/pool-screen";
@@ -85,26 +72,16 @@ const pool = matchDetail().match.pool;
 const divisionColor = pool.classification.division?.color;
 const otherTeam = "00000000-0000-4000-8000-000000002092";
 let client: QueryClient;
-let publicClient = createQueryClient();
+let publicClient: QueryClient;
 let table: PoolStandingsResponse;
 let failed = false;
 
-/** Retrieves the real private lifetime client; failure scenarios explicitly disable read retries. */
-function PrivateQueries({ children }: Readonly<QueryFixtureProps>) {
-  const current = useQueryClient();
-  // Configure this fresh real client before descendant public observers start their first request.
-  useQueryFixtureState(() => {
-    current.setQueryDefaults([], { retry: false });
-    return true;
-  });
-  useLayoutEffect(() => {
-    client = current;
-  }, [current]);
-  return children;
+function captureClient(current: QueryClient) {
+  client = current;
 }
 
 beforeEach(() => {
-  publicClient = createQueryClient();
+  publicClient = consultationPublicClient();
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
   process.env.EXPO_PUBLIC_AUTH0_DOMAIN = "identity.example.invalid";
   process.env.EXPO_PUBLIC_AUTH0_CLIENT_ID = "test-client";
@@ -201,29 +178,13 @@ function open(
   ),
 ) {
   return render(content, {
-    wrapper: ({ children }: Readonly<QueryFixtureProps>) => (
-      <GestureHandlerRootView>
-        <SafeAreaProvider
-          initialMetrics={{
-            frame: { x: 0, y: 0, width: 390, height: 844 },
-            insets: { top: 0, left: 0, right: 0, bottom: 0 },
-          }}
-        >
-          <QueryClientProvider client={publicClient}>
-            <ThemeProvider>
-              <ActionFeedbackProvider scopeKey="standings-test">
-                <ApplicationAccessProvider>
-                  <AccountSessionProvider>
-                    <PrivateQueries>
-                      <AdvertisingProviders>{children}</AdvertisingProviders>
-                    </PrivateQueries>
-                  </AccountSessionProvider>
-                </ApplicationAccessProvider>
-              </ActionFeedbackProvider>
-            </ThemeProvider>
-          </QueryClientProvider>
-        </SafeAreaProvider>
-      </GestureHandlerRootView>
+    wrapper: ({ children }: Readonly<PropsWithChildren>) => (
+      <ConsultationProviders
+        publicClient={publicClient}
+        onClient={captureClient}
+      >
+        {children}
+      </ConsultationProviders>
     ),
   });
 }

@@ -121,6 +121,8 @@ class CollectionOperationalEvidenceIntegrationTest {
     JsonNode log = evidence(output).getLast();
     assertThat(log.path("collection_actionable").asInt()).isEqualTo(1);
     assertThat(log.path("collection_control").asText()).isEqualTo(COMPETITIONS.toString());
+    assertThat(log.path("collection_season").asText()).isEqualTo(season.toString());
+    assertThat(log.path("provider").asText()).isEqualTo(CollectionProviderEnum.FFVB.getValue());
     assertThat(log.path("stage").asText()).isEqualTo("calendar");
     assertThat(log.path("phase").asText()).isEqualTo("acquisition");
     assertThat(log.path("last_success_at").isNull()).isTrue();
@@ -165,6 +167,7 @@ class CollectionOperationalEvidenceIntegrationTest {
     CollectionResult current = current(control, SCOPE, stage, CollectionPhaseEnum.ACQUISITION);
     assertThat(current.outcome()).isEqualTo(CollectionOutcomeEnum.FAILED);
     assertThat(evidence(output))
+        .hasSize(2)
         .allSatisfy(log -> assertThat(log.path("collection_actionable").asInt()).isEqualTo(1));
     assertThat(current.observedAt()).isEqualTo(FIRST.plusSeconds(60));
   }

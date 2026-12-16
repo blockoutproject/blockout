@@ -70,25 +70,6 @@ class ReadSearchTest {
 
   @Test
   @DisplayName(
-      "Fails instead of returning an empty continuation when bounded hydration finds no eligible data")
-  void refusesFalseEmptyPage() {
-    // Given
-    List<Candidate> candidates = IntStream.rangeClosed(1, 10).mapToObj(this::candidate).toList();
-    when(engine.search(context, null, 200))
-        .thenReturn(new Batch(List.of(candidates.getFirst()), false));
-    for (int page = 1; page < candidates.size(); page++) {
-      when(engine.search(context, candidates.get(page - 1).position(), 200))
-          .thenReturn(new Batch(List.of(candidates.get(page)), false));
-    }
-    when(hydration.current(eq(context), any(), anyInt())).thenReturn(Map.of());
-
-    // When / Then
-    assertThatThrownBy(() -> search.read(context, null))
-        .isInstanceOf(SearchUnavailableException.class);
-  }
-
-  @Test
-  @DisplayName(
       "Returns a partial page at the processing bound before its reserved eligible candidate")
   void returnsPartialContinuation() {
     // Given

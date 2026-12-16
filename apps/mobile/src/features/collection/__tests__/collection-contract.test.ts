@@ -2,9 +2,7 @@ import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import { createQueryClient } from "@/shared/query/query-client";
 import { createCollectionQueries } from "../api/collection-queries";
 import {
-  activateCollectionSeason,
   getCollectionControl,
-  getCollectionSource,
   listCollectionResults,
 } from "../../../../.generated/mobile";
 import type {
@@ -12,13 +10,11 @@ import type {
   CollectionResultResponse,
   CollectionSeasonResponse,
   SourceBindingResponse,
-  SourceCatalogueResponse,
 } from "../../../../.generated/schemas/index.zod";
 
 const control: CollectionControlResponse = {
   id: "00000000-0000-4000-8000-000000000001",
   family: "club-sheets",
-
   enabled: false,
   pendingRequestId: null,
   lastAttemptAt: null,
@@ -63,14 +59,7 @@ afterEach(() => {
 
 it("accepts explicit nullable evidence and additive fields through the generated client", async () => {
   // Given
-  mockFetch.mockResolvedValue(
-    new Response(JSON.stringify({ ...control, future: true }), {
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
-      },
-    }),
-  );
+  mockFetch.mockResolvedValue(Response.json({ ...control, future: true }));
 
   // When
   const result = await getCollectionControl(control.id);
@@ -165,45 +154,6 @@ it("cancels the results read when the last observer leaves during credential ret
   }
 });
 
-it("reads an empty source and a retained catalogue with pools grouped by pack", async () => {
-  // Given
-  const empty: SourceCatalogueResponse = {
-    ...ffvbBinding,
-    validatedAt: "2026-10-16T11:48:00Z",
-    packs: [],
-    phases: [],
-  };
-  const source: SourceCatalogueResponse = {
-    ...empty,
-    catalog: {
-      status: "unavailable",
-      observedAt: "2026-10-17T12:00:00Z",
-      lastCompleteAt: "2026-10-16T11:48:00Z",
-      reason: "The source responded with HTTP 503.",
-    },
-    packs: [
-      {
-        id: "00000000-0000-4000-8000-000000000007",
-        label: "Nationale 2",
-        pools: [
-          { id: "00000000-0000-4000-8000-000000000008", label: "Poule A" },
-        ],
-      },
-    ],
-  };
-  mockFetch
-    .mockResolvedValueOnce(Response.json(empty))
-    .mockResolvedValueOnce(Response.json(source));
-
-  // When
-  const emptyResponse = await getCollectionSource(empty.id);
-  const currentResponse = await getCollectionSource(source.id);
-
-  // Then
-  expect(emptyResponse).toEqual(empty);
-  expect(currentResponse).toEqual(source);
-});
-
 it("rejects a mixed-provider source list before admitting any rows to Query", async () => {
   // Given
   const client = new QueryClient({
@@ -243,29 +193,6 @@ it("rejects a mixed-provider source list before admitting any rows to Query", as
   } finally {
     client.clear();
   }
-});
-
-it("activates the confirmed season through a bodyless command", async () => {
-  // Given
-  const season: CollectionSeasonResponse = {
-    id: "00000000-0000-4000-8000-000000000006",
-    label: "2026/2027",
-    startYear: 2026,
-    state: "active",
-  };
-  mockFetch.mockResolvedValue(Response.json(season));
-
-  // When
-  const activated = await activateCollectionSeason(season.id);
-
-  // Then
-  expect(activated).toEqual(season);
-  const [url, options] = mockFetch.mock.calls[0];
-  expect(new URL(String(url)).pathname).toBe(
-    `/administration/collection-seasons/${season.id}/activation`,
-  );
-  expect(options?.method).toBe("POST");
-  expect(options?.body).toBeUndefined();
 });
 
 it.each([

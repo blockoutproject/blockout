@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.apache.hc.client5.http.HttpResponseException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -56,23 +57,37 @@ class CollectionOperationalEvidenceTest {
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final SportingBackend sporting = mock(SportingBackend.class);
   private final ClubGeocoder geocoder = mock(ClubGeocoder.class);
-  private final ClubSheets clubs = mock(ClubSheets.class);
+  private final ProviderHttpClient http = mock(ProviderHttpClient.class);
+  private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
   private final CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
   private final CollectPassage passage =
       new CollectPassage(
           backend,
           sporting,
-          mock(FfvbAcquisition.class),
+          new FfvbObservationReader(
+              http, new FfvbCalendarParser(), new FfvbStandingsParser(), clock),
           mock(LnvAcquisition.class),
-          clubs,
+          mock(ClubSheets.class),
           geocoder,
           mock(DiscoverSeasonSources.class),
           lifecycle,
-          Clock.fixed(NOW, ZoneOffset.UTC),
+          clock,
           new CollectionStageMapperImpl(),
           new SimpleMeterRegistry(),
           Tracer.NOOP,
           new FfvbPassageActivity());
+
+  private CollectorLifecycle.AdmittedCycle cycle;
+
+  @BeforeEach
+  void admitPeriodicControl() {
+    when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
+    when(backend.register(0, lifecycle.getIncarnationId()))
+        .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
+    lifecycle.start();
+    when(backend.admit(any())).thenAnswer(call -> runningControl(call.getArgument(0)));
+    cycle = lifecycle.admit(CONTROL, null, 0, null);
+  }
 
   @ParameterizedTest
   @MethodSource("acquisitionFailures")
@@ -80,12 +95,6 @@ class CollectionOperationalEvidenceTest {
   void categorizesAcquisitionFailure(
       RuntimeException failure, String category, String reason, CapturedOutput output) {
     // Given
-    when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
-    when(backend.register(0, lifecycle.getIncarnationId()))
-        .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
-    lifecycle.start();
-    when(backend.admit(any())).thenAnswer(call -> runningControl(call.getArgument(0)));
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
     CollectionBackend.Target target =
         CollectionBackend.Target.builder()
             .scopeId(CLUB)
@@ -123,12 +132,6 @@ class CollectionOperationalEvidenceTest {
   @DisplayName("Valid unresolved municipality acquisition stays successful when integration fails")
   void separatesNormalAcquisition(GeocodingOutcomeEnum outcome) {
     // Given
-    when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
-    when(backend.register(0, lifecycle.getIncarnationId()))
-        .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
-    lifecycle.start();
-    when(backend.admit(any())).thenAnswer(call -> runningControl(call.getArgument(0)));
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
     CollectionBackend.Target target =
         CollectionBackend.Target.builder()
             .scopeId(CLUB)
@@ -166,36 +169,8 @@ class CollectionOperationalEvidenceTest {
   @DisplayName("A wrapped FFVB HTTP failure remains a transport problem")
   void reportsWrappedTransportFailure(CapturedOutput output) {
     // Given
-    when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
-    when(backend.register(0, lifecycle.getIncarnationId()))
-        .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
-    lifecycle.start();
-    when(backend.admit(any())).thenAnswer(call -> runningControl(call.getArgument(0)));
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
     URI source =
         URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?calend=COMPLET");
-    ProviderHttpClient http = mock(ProviderHttpClient.class);
-    FfvbAcquisition reader =
-        new FfvbObservationReader(
-            http,
-            new FfvbCalendarParser(),
-            new FfvbStandingsParser(),
-            Clock.fixed(NOW, ZoneOffset.UTC));
-    CollectPassage actual =
-        new CollectPassage(
-            backend,
-            sporting,
-            reader,
-            mock(LnvAcquisition.class),
-            clubs,
-            geocoder,
-            mock(DiscoverSeasonSources.class),
-            lifecycle,
-            Clock.fixed(NOW, ZoneOffset.UTC),
-            new CollectionStageMapperImpl(),
-            new SimpleMeterRegistry(),
-            Tracer.NOOP,
-            new FfvbPassageActivity());
     CollectionBackend.Target target =
         CollectionBackend.Target.builder()
             .scopeId(CLUB)
@@ -206,14 +181,12 @@ class CollectionOperationalEvidenceTest {
             .build();
     when(backend.targets(cycle.getCycle().id(), 0))
         .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
-    doThrow(
-            new java.io.UncheckedIOException(
-                new HttpResponseException(503, "private-provider-body")))
+    doThrow(new UncheckedIOException(new HttpResponseException(503, "private-provider-body")))
         .when(http)
         .page(source);
 
     // When
-    actual.execute(cycle);
+    passage.execute(cycle);
 
     // Then
     ArgumentCaptor<CollectionBackend.Result> result =

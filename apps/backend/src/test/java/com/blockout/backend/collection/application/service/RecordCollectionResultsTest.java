@@ -57,39 +57,6 @@ class RecordCollectionResultsTest {
     service = new RecordCollectionResults(store, cycleAccess, events);
   }
 
-  @Test
-  @DisplayName("Requests committed diagnostics on the first competition failure")
-  void reportsFirstCompetitionFailure() {
-    // Given
-    CollectionState.Cycle admitted = cycle(2);
-    when(cycleAccess.lockControlPassage(CYCLE)).thenReturn(competitionPassage(admitted));
-    when(cycleAccess.resultTarget(admitted, SCOPE, CollectionStageEnum.CALENDAR))
-        .thenReturn(target(CollectionTargetKindEnum.CALENDAR));
-    RecordCollectionResult failure =
-        evidence(
-            CollectionStageEnum.CALENDAR,
-            CollectionPhaseEnum.ACQUISITION,
-            1,
-            FIRST,
-            CollectionOutcomeEnum.FAILED);
-
-    // When
-    service.record(CYCLE, failure);
-
-    // Then
-    ArgumentCaptor<CollectionOperationalDiagnostics.EvidenceChanged> diagnostic =
-        ArgumentCaptor.forClass(CollectionOperationalDiagnostics.EvidenceChanged.class);
-    verify(events).publishEvent(diagnostic.capture());
-    assertThat(diagnostic.getValue().controlId()).isEqualTo(CONTROL);
-    assertThat(diagnostic.getValue().seasonId()).isEqualTo(SEASON);
-    assertThat(diagnostic.getValue().family()).isEqualTo(CollectionFamilyEnum.FFVB);
-    assertThat(diagnostic.getValue().scopeId()).isEqualTo(SCOPE);
-    assertThat(diagnostic.getValue().stage()).isEqualTo(CollectionStageEnum.CALENDAR);
-    assertThat(diagnostic.getValue().phase()).isEqualTo(CollectionPhaseEnum.ACQUISITION);
-    assertThat(diagnostic.getValue().observedAt()).isEqualTo(FIRST);
-    assertThat(diagnostic.getValue().outcome()).isEqualTo(CollectionOutcomeEnum.FAILED);
-  }
-
   @ParameterizedTest
   @EnumSource(
       value = CollectionStageEnum.class,

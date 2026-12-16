@@ -19,7 +19,7 @@ const projectId: unknown =
 export const pushProjectId =
   typeof projectId === "string" ? projectId : undefined;
 
-export function needsPushPermissionPrompt(
+function needsPushPermissionPrompt(
   permission: Notifications.NotificationPermissionsStatus,
 ) {
   return !permission.granted && permission.canAskAgain;

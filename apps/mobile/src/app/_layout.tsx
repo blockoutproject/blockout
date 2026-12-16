@@ -3,7 +3,7 @@ import { createInstallationAdvertisingPrivacy } from "@/features/advertising/adv
 import { AdvertisingProvider } from "@/features/advertising/advertising-provider";
 import {
   AnnouncementProvider,
-  useAnnouncementLaunch,
+  useAnnouncementPresentation,
 } from "@/features/announcements/announcement-provider";
 import { QueryClientProvider } from "@tanstack/react-query";
 import * as Sentry from "@sentry/react-native";
@@ -52,7 +52,8 @@ void SplashScreen.preventAutoHideAsync();
 /** Binds private cache/push lifecycle and separates protected ordinary/operational navigation. */
 function Navigation({
   registration,
-}: Readonly<{ registration: PushRegistration }>) {
+  deferRegistration,
+}: Readonly<{ registration: PushRegistration; deferRegistration: boolean }>) {
   const splashPending = useNativeSplashPending();
   const screenOptions = useStackScreenOptions(splashPending);
   const { scheme } = useTheme();
@@ -69,6 +70,7 @@ function Navigation({
     <>
       <NotificationLifecycle
         registration={registration}
+        deferRegistration={deferRegistration}
         enabled={access.ordinary && discovery.complete}
       />
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
@@ -110,14 +112,20 @@ function ThemedNavigation({
   const session = useAccountSession();
   const discovery = useDiscovery();
   const [rootGroup] = useSegments();
+  const presentation = useAnnouncementPresentation();
   return (
     <ThemeProvider proAccent={state.status === "active"}>
       <ActionFeedbackProvider scopeKey={session.subject ?? "guest"}>
         <AdvertisingProvider
           enabled={discovery.complete && rootGroup === "(ordinary)"}
           privacy={privacy}
+          deferConsent={presentation?.priority || !!presentation?.reader}
         >
-          <Navigation registration={registration} />
+          <Navigation
+            registration={registration}
+            deferRegistration={!rootGroup || !!presentation?.priority}
+          />
+          {presentation?.reader}
         </AdvertisingProvider>
       </ActionFeedbackProvider>
     </ThemeProvider>
@@ -146,7 +154,6 @@ function RootLayout() {
   const [queryClient] = useState(createQueryClient);
   const [registration] = useState(createPushRegistration);
   const [privacy] = useState(createInstallationAdvertisingPrivacy);
-  const launch = useAnnouncementLaunch();
   useEffect(() => () => privacy.dispose(), [privacy]);
   // Child Query observers unsubscribe before their cache is cleared, avoiding orphaned GC timers.
   useEffect(
@@ -154,10 +161,7 @@ function RootLayout() {
     [queryClient],
   );
   return (
-    <GestureHandlerRootView
-      style={styles.root}
-      onTouchStart={launch.onTouchStart}
-    >
+    <GestureHandlerRootView style={styles.root}>
       <NativeSplashHandoff>
         <QueryClientProvider client={queryClient}>
           <ApplicationAccessProvider>
@@ -174,10 +178,7 @@ function RootLayout() {
                 }
               >
                 <AccessAdmissionProvider>
-                  <AnnouncementProvider
-                    launch={launch}
-                    beginAnnouncement={privacy.beginAnnouncement}
-                  >
+                  <AnnouncementProvider privacy={privacy}>
                     <ProNavigation
                       registration={registration}
                       privacy={privacy}

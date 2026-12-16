@@ -30,12 +30,14 @@ const routing = z.object({
 export interface NotificationLifecycleProps {
   registration: PushRegistration;
   enabled: boolean;
+  deferRegistration?: boolean;
 }
 
 /** Keeps registration and receipt with their session/Query owners, consuming taps only after root gate redirects settle. */
 export function NotificationLifecycle({
   registration,
   enabled,
+  deferRegistration,
 }: Readonly<NotificationLifecycleProps>) {
   const { session, owner, queries } = useInboxQueries();
   useEffect(() => {
@@ -49,13 +51,14 @@ export function NotificationLifecycle({
   const [rootGroup] = useSegments();
   const feedback = useActionFeedback();
   const handled = useRef<string | undefined>(undefined);
-  const available = enabled && !!queries;
   const ready =
     enabled &&
     !!navigation?.key &&
     // Protected-route redirects settle before a remembered tap is consumed; operations retain ordinary tap access.
     (rootGroup === "(ordinary)" || rootGroup === "(operations)") &&
     !["restoring", "authenticating", "signing-out"].includes(session.status);
+  const available = enabled && !!queries;
+  const registrationPending = useRef(false);
   useLayoutEffect(() => {
     registration.reset({ subject, accountId });
     return () => registration.reset({ subject: null, accountId: null });
@@ -64,6 +67,10 @@ export function NotificationLifecycle({
   const register = useEffectEvent(
     (devicePushToken?: Notifications.DevicePushToken) => {
       if (!enabled || !queries || !pushProjectId) {
+        return;
+      }
+      registrationPending.current = !!deferRegistration;
+      if (deferRegistration) {
         return;
       }
       void registration.register(
@@ -152,9 +159,16 @@ export function NotificationLifecycle({
     return () => {
       token.remove();
       foreground.remove();
+      registrationPending.current = false;
       registration.cancel();
     };
   }, [available, subject, accountId, registration]);
+  // Dismissing a card resumes a deferred request without restarting active subscriptions.
+  useEffect(() => {
+    if (!deferRegistration && registrationPending.current) {
+      register();
+    }
+  }, [deferRegistration]);
   useEffect(() => {
     if (!ready) {
       return;

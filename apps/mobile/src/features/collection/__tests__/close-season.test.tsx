@@ -52,8 +52,19 @@ const mockFetch = jest.fn<
 const mockBack = jest.fn();
 const environment = { ...process.env };
 let peer: ReturnType<typeof collectionPeer>;
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let privateClient: ReturnType<typeof createQueryClient>;
+
+function renderClosure() {
+  return renderCollection(
+    <SeasonConfirmationScreen command="closure" seasonId={seasonId} />,
+    client,
+    (cache) => {
+      privateClient = cache;
+    },
+  );
+}
+
 beforeEach(() => {
   jest.useFakeTimers();
   peer = collectionPeer();
@@ -93,13 +104,7 @@ it("requires the exact displayed label and targets the original season once", as
         )
       : peer.reads(url, options),
   );
-  await renderCollection(
-    <SeasonConfirmationScreen command="closure" seasonId={seasonId} />,
-    client,
-    (cache) => {
-      privateClient = cache;
-    },
-  );
+  await renderClosure();
   const user = userEvent.setup();
   const input = await screen.findByLabelText(
     "Saisissez 2026/2027 pour confirmer",
@@ -148,13 +153,7 @@ it.each([409, "lost"])(
       }
       return peer.reads(url, options);
     });
-    const view = await renderCollection(
-      <SeasonConfirmationScreen command="closure" seasonId={seasonId} />,
-      client,
-      (cache) => {
-        privateClient = cache;
-      },
-    );
+    const view = await renderClosure();
     await user.type(
       await screen.findByLabelText("Saisissez 2026/2027 pour confirmer"),
       "2026/2027",
@@ -191,13 +190,7 @@ it("observes an accepted closure on a later explicit read after a lost response"
     }
     return peer.reads(url, options);
   });
-  await renderCollection(
-    <SeasonConfirmationScreen command="closure" seasonId={seasonId} />,
-    client,
-    (cache) => {
-      privateClient = cache;
-    },
-  );
+  await renderClosure();
   await user.type(
     await screen.findByLabelText("Saisissez 2026/2027 pour confirmer"),
     "2026/2027",
@@ -232,13 +225,7 @@ it("observes an accepted closure on a later explicit read after a lost response"
 it("cancels through ordinary back without changing the season", async () => {
   // Given
   const user = userEvent.setup();
-  await renderCollection(
-    <SeasonConfirmationScreen command="closure" seasonId={seasonId} />,
-    client,
-    (cache) => {
-      privateClient = cache;
-    },
-  );
+  await renderClosure();
   await screen.findByLabelText("Saisissez 2026/2027 pour confirmer");
 
   // When
@@ -306,13 +293,7 @@ it("retains entered text while current collection permission is unavailable", as
 it("retains an incorrect draft through a background refetch and refuses to submit it", async () => {
   // Given
   const user = userEvent.setup();
-  await renderCollection(
-    <SeasonConfirmationScreen command="closure" seasonId={seasonId} />,
-    client,
-    (cache) => {
-      privateClient = cache;
-    },
-  );
+  await renderClosure();
   await user.type(
     await screen.findByLabelText("Saisissez 2026/2027 pour confirmer"),
     "2026/",
@@ -350,13 +331,7 @@ it.each([422, 409])(
           )
         : peer.reads(url, options),
     );
-    await renderCollection(
-      <SeasonConfirmationScreen command="closure" seasonId={seasonId} />,
-      client,
-      (cache) => {
-        privateClient = cache;
-      },
-    );
+    await renderClosure();
     await user.type(
       await screen.findByLabelText("Saisissez 2026/2027 pour confirmer"),
       "2026/2027",
@@ -425,13 +400,7 @@ it("allows another explicit closure after a lost response without a prerequisite
       ? Promise.reject(new TypeError("Connection lost"))
       : peer.reads(url, options),
   );
-  await renderCollection(
-    <SeasonConfirmationScreen command="closure" seasonId={seasonId} />,
-    client,
-    (cache) => {
-      privateClient = cache;
-    },
-  );
+  await renderClosure();
   await user.type(
     await screen.findByLabelText("Saisissez 2026/2027 pour confirmer"),
     "2026/2027",

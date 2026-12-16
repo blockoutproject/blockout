@@ -77,11 +77,7 @@ it.each([
 ])("preserves a division gradient with %s", async (_scenario, gradient) => {
   // Given
   const body = { ...division, gradient };
-  mockFetch.mockResolvedValue(
-    new Response(JSON.stringify(body), {
-      headers: { "Content-Type": "application/json" },
-    }),
-  );
+  mockFetch.mockResolvedValue(Response.json(body));
 
   // When
   const result = await getDivision(division.id);
@@ -100,11 +96,7 @@ it.each([
   ["invalid gradient color", { gradient: ["#112233", "blue", "#778899"] }],
 ])("rejects a division response with %s", async (_scenario, invalid) => {
   // Given
-  mockFetch.mockResolvedValue(
-    new Response(JSON.stringify({ ...division, ...invalid }), {
-      headers: { "Content-Type": "application/json" },
-    }),
-  );
+  mockFetch.mockResolvedValue(Response.json({ ...division, ...invalid }));
 
   // When
   const request = getDivision(division.id);
@@ -123,11 +115,7 @@ it.each([
     // Given
     const body = poolPresentation();
     const names = { ...body.names, ...shortName };
-    mockFetch.mockResolvedValue(
-      new Response(JSON.stringify({ ...body, names }), {
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
+    mockFetch.mockResolvedValue(Response.json({ ...body, names }));
 
     // When
     const result = await getPoolPresentation(poolId);
@@ -147,22 +135,15 @@ it.each([
   "retains %s in the generated replacement request",
   async (_scenario, names) => {
     // Given
-    const change = {
-      ...names,
-    };
-    mockFetch.mockResolvedValue(
-      new Response(JSON.stringify(poolPresentation()), {
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
+    mockFetch.mockResolvedValue(Response.json(poolPresentation()));
 
     // When
-    await setPoolPresentation(poolId, change);
+    await setPoolPresentation(poolId, names);
 
     // Then
     expect(mockFetch).toHaveBeenCalledWith(
       `https://api.example.invalid/administration/pools/${poolId}/presentation`,
-      expect.objectContaining({ method: "PUT", body: JSON.stringify(change) }),
+      expect.objectContaining({ method: "PUT", body: JSON.stringify(names) }),
     );
   },
 );
@@ -171,16 +152,13 @@ it("rejects an omitted required nullable name in a generated response", async ()
   // Given
   const body = poolPresentation();
   mockFetch.mockResolvedValue(
-    new Response(
-      JSON.stringify({
-        ...body,
-        names: {
-          sourceName: body.names.sourceName,
-          effectiveName: body.names.effectiveName,
-        },
-      }),
-      { headers: { "Content-Type": "application/json" } },
-    ),
+    Response.json({
+      ...body,
+      names: {
+        sourceName: body.names.sourceName,
+        effectiveName: body.names.effectiveName,
+      },
+    }),
   );
 
   // When
@@ -225,11 +203,7 @@ it("preserves the mapping aggregate and explicit unclassified pool on a generate
     page: 1,
     hasNext: false,
   };
-  mockFetch.mockResolvedValue(
-    new Response(JSON.stringify(body), {
-      headers: { "Content-Type": "application/json" },
-    }),
-  );
+  mockFetch.mockResolvedValue(Response.json(body));
 
   // When
   const result = await getMappingPack(mappingPack.id, { page: 1, size: 1 });

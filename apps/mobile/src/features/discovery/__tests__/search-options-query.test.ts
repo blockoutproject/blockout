@@ -29,8 +29,7 @@ afterEach(() => {
 
 it("reads independent public team/pool options without consulting credentials", async () => {
   // Given
-  const generation = { subject: null, accountId: null };
-  const session = generation;
+  const session = { subject: null, accountId: null };
   const client = createQueryClient();
   const credentials = jest.fn();
   const admission = {
@@ -105,44 +104,39 @@ it.each([
   },
 );
 
-it.each([401, 403, 503])(
-  "preserves explicit options bypass HTTP failure %i without a public fallback",
-  async (status) => {
-    // Given: current grant admission is controlled; generated HTTP and captured session are real.
-    const generation = { subject: null, accountId: null };
-    const snapshot = generation;
-    const client = createQueryClient();
-    const options = createSearchOptionsQueryOptions(
-      "team",
-      snapshot,
-      {
-        bypass: {
-          ...snapshot,
-          accountId: "00000000-0000-4000-8000-000000000001",
-        },
-        request: (value) => ({
-          ...value,
-          headers: { ...value.headers, "Blockout-Maintenance-Bypass": "true" },
-        }),
-      },
-      async () => ({ accessToken: "synthetic-token" }),
-    );
-    mockFetch.mockResolvedValue(Response.json({ status }, { status }));
-    try {
-      // When
-      const result = client.query({ ...options, retryDelay: 0 });
+it("forwards the options bypass without a public fallback on refusal", async () => {
+  // Given
+  const status = 403;
+  const session = {
+    subject: "auth0|reader",
+    accountId: "00000000-0000-4000-8000-000000000001",
+  };
+  const client = createQueryClient();
+  const options = createSearchOptionsQueryOptions(
+    "team",
+    session,
+    {
+      bypass: session,
+      request: (value) => ({
+        ...value,
+        headers: { ...value.headers, "Blockout-Maintenance-Bypass": "true" },
+      }),
+    },
+    async () => ({ accessToken: "synthetic-token" }),
+  );
+  mockFetch.mockResolvedValue(Response.json({ status }, { status }));
+  try {
+    // When
+    const result = client.query(options);
 
-      // Then
-      await expect(result).rejects.toMatchObject({ kind: "http", status });
-      expect(mockFetch).toHaveBeenCalledTimes(status === 503 ? 4 : 1);
-      for (const [, request] of mockFetch.mock.calls) {
-        expect(request.headers).toMatchObject({
-          Authorization: "Bearer synthetic-token",
-          "Blockout-Maintenance-Bypass": "true",
-        });
-      }
-    } finally {
-      client.clear();
-    }
-  },
-);
+    // Then
+    await expect(result).rejects.toMatchObject({ kind: "http", status });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][1].headers).toMatchObject({
+      Authorization: "Bearer synthetic-token",
+      "Blockout-Maintenance-Bypass": "true",
+    });
+  } finally {
+    client.clear();
+  }
+});

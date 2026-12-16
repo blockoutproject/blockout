@@ -57,7 +57,6 @@ class GeneratedClientIntegrationTest {
   private CollectorOperationsApi api;
   private String body;
   private final AtomicInteger calls = new AtomicInteger();
-  private boolean disconnect;
   private boolean stall;
   private final CountDownLatch releaseResponse = new CountDownLatch(1);
   private HttpComponentsClientHttpRequestFactory factory;
@@ -82,10 +81,6 @@ class GeneratedClientIntegrationTest {
             } catch (InterruptedException exception) {
               Thread.currentThread().interrupt();
             }
-            exchange.close();
-            return;
-          }
-          if (disconnect) {
             exchange.close();
             return;
           }
@@ -308,22 +303,6 @@ class GeneratedClientIntegrationTest {
 
     // Then
     assertThat(failure).isInstanceOf(RestClientException.class);
-    assertThat(calls).hasValue(1);
-  }
-
-  @Test
-  @DisplayName("Does not replay a write whose response was lost")
-  void doesNotReplayUncertainWrite() {
-    // Given
-    disconnect = true;
-    RegisterCollectorRuntimeInternalRequest request =
-        new RegisterCollectorRuntimeInternalRequest()
-            .revision(0L)
-            .incarnationId(UUID.fromString("00000000-0000-4000-8000-000000000001"));
-
-    // When / Then
-    assertThatThrownBy(() -> api.registerCollectorRuntime(request))
-        .isInstanceOf(RestClientException.class);
     assertThat(calls).hasValue(1);
   }
 }

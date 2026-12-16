@@ -2,31 +2,15 @@ package com.blockout.backend.following.api;
 
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.blockout.backend.access.application.AccessSettingsStore;
-import com.blockout.backend.access.application.ActionAuthorization;
-import com.blockout.backend.access.application.CurrentPermissions;
-import com.blockout.backend.access.application.MaintenanceAdmission;
-import com.blockout.backend.access.application.PermissionStore;
 import com.blockout.backend.access.domain.MaintenanceSettings;
-import com.blockout.backend.accounts.api.CurrentAccount;
-import com.blockout.backend.accounts.application.AccountAccess;
-import com.blockout.backend.config.HttpConfiguration;
-import com.blockout.backend.config.SecurityConfiguration;
-import com.blockout.backend.following.application.FollowState;
 import com.blockout.backend.following.application.FollowUnavailableTargetException;
-import com.blockout.backend.following.application.ReadFollowLists;
-import com.blockout.backend.following.application.ReadFollowOptions;
-import com.blockout.backend.following.application.ReadFollowerCount;
 import com.blockout.backend.following.application.ReadPersonalCalendar;
 import com.blockout.backend.generated.mobile.model.CalendarCategoryEnum;
-import com.blockout.backend.shared.http.ApiExceptionHandler;
-import com.blockout.backend.sporting.api.ConsultationApiMapperImpl;
 import com.blockout.backend.sporting.application.ConsultationRequest.CalendarWindow;
 import com.blockout.backend.sporting.application.ConsultationViews;
 import java.time.LocalDate;
@@ -35,66 +19,25 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
-import org.springframework.transaction.PlatformTransactionManager;
 
-/**
- * Production calendar route and original-owner/admission binding; application reads are controlled.
- */
-@WebMvcTest(FollowingController.class)
-@Import({
-  SecurityConfiguration.class,
-  HttpConfiguration.class,
-  ApiExceptionHandler.class,
-  FollowingExceptionHandler.class,
-  FollowingRequest.class,
-  CurrentAccount.class,
-  MaintenanceAdmission.class,
-  ActionAuthorization.class,
-  CurrentPermissions.class,
-  FollowingApiMapperImpl.class,
-  ConsultationApiMapperImpl.class
-})
 @DisplayName("Personal calendar HTTP boundary")
-class PersonalCalendarWebMvcTest {
-  private static final UUID ACCOUNT = UUID.fromString("00000000-0000-4000-8000-000000000001");
+class PersonalCalendarWebMvcTest extends FollowingWebMvcFixture {
   private static final UUID SEASON = UUID.fromString("00000000-0000-4000-8000-000000000002");
-  @Autowired private MockMvc mvc;
-  @MockitoBean private ReadFollowerCount counts;
-  @MockitoBean private FollowState state;
-  @MockitoBean private ReadFollowOptions options;
-  @MockitoBean private ReadPersonalCalendar calendars;
-  @MockitoBean private ReadFollowLists lists;
-  @MockitoBean private AccountAccess accounts;
-  @MockitoBean private AccessSettingsStore settings;
-  @MockitoBean private PermissionStore permissions;
-  @MockitoBean private PlatformTransactionManager transactions;
-
-  /** Supplies ordinary admission without implying that an account lookup succeeded. */
-  @BeforeEach
-  void admission() {
-    when(settings.maintenance()).thenReturn(new MaintenanceSettings(false, "Prepared", null));
-  }
+  private static final String PATH = "/accounts/" + ACCOUNT + "/matches";
 
   @Test
   @DisplayName(
       "Binds a season and exclusive day and maps the shared calendar envelope with no-store")
   void returnsCalendar() throws Exception {
     // Given
-    owner();
+    when(accounts.currentId(ISSUER, "subject")).thenReturn(Optional.of(ACCOUNT));
     CalendarWindow window =
         new CalendarWindow(
             CalendarCategoryEnum.COMPLETED,
@@ -114,7 +57,7 @@ class PersonalCalendarWebMvcTest {
     // When
     ResultActions response =
         mvc.perform(
-            get(path()
+            get(PATH
                     + "?category=completed&timeZone=America/New_York&seasonId="
                     + SEASON
                     + "&nextDay=2026-10-20")
@@ -138,7 +81,7 @@ class PersonalCalendarWebMvcTest {
       "Omitted season reads all seasons and preserves false without inventing a public fallback")
   void allSeasons() throws Exception {
     // Given
-    owner();
+    when(accounts.currentId(ISSUER, "subject")).thenReturn(Optional.of(ACCOUNT));
     when(calendars.read(
             ACCOUNT,
             null,
@@ -155,7 +98,7 @@ class PersonalCalendarWebMvcTest {
 
     // When
     ResultActions response =
-        mvc.perform(get(path() + "?category=upcoming&timeZone=Europe/Paris").with(mobile()));
+        mvc.perform(get(PATH + "?category=upcoming&timeZone=Europe/Paris").with(mobile()));
 
     // Then
     response
@@ -179,8 +122,8 @@ class PersonalCalendarWebMvcTest {
   @DisplayName("Rejects malformed required calendar inputs and invalid zones")
   void rejectsQuery(String query) throws Exception {
     // Given
-    owner();
-    MockHttpServletRequestBuilder request = get(path() + "?" + query).with(mobile());
+    when(accounts.currentId(ISSUER, "subject")).thenReturn(Optional.of(ACCOUNT));
+    MockHttpServletRequestBuilder request = get(PATH + "?" + query).with(mobile());
 
     // When
     ResultActions response = mvc.perform(request);
@@ -196,7 +139,7 @@ class PersonalCalendarWebMvcTest {
   @DisplayName("Hides an unavailable selected season without falling back")
   void unavailableSeason() throws Exception {
     // Given
-    owner();
+    when(accounts.currentId(ISSUER, "subject")).thenReturn(Optional.of(ACCOUNT));
     when(calendars.read(
             ACCOUNT,
             SEASON,
@@ -206,7 +149,7 @@ class PersonalCalendarWebMvcTest {
     // When
     ResultActions response =
         mvc.perform(
-            get(path() + "?category=upcoming&timeZone=Europe/Paris&seasonId=" + SEASON)
+            get(PATH + "?category=upcoming&timeZone=Europe/Paris&seasonId=" + SEASON)
                 .with(mobile()));
 
     // Then
@@ -219,12 +162,12 @@ class PersonalCalendarWebMvcTest {
   @DisplayName("Hides another original account even from an administrator")
   void hidesOtherOwner() throws Exception {
     // Given
-    when(accounts.currentId("https://identity.example.invalid/", "subject"))
+    when(accounts.currentId(ISSUER, "subject"))
         .thenReturn(Optional.of(UUID.fromString("00000000-0000-4000-8000-000000000231")));
 
     // When
     ResultActions response =
-        mvc.perform(get(path() + "?category=upcoming&timeZone=Europe/Paris").with(mobile()));
+        mvc.perform(get(PATH + "?category=upcoming&timeZone=Europe/Paris").with(administrator()));
 
     // Then
     response.andExpect(status().isNotFound());
@@ -232,25 +175,10 @@ class PersonalCalendarWebMvcTest {
   }
 
   @Test
-  @DisplayName("Rejects a guest without reading a private calendar")
-  void rejectsGuest() throws Exception {
-    // Given
-    MockHttpServletRequestBuilder request =
-        get(path() + "?category=upcoming&timeZone=Europe/Paris");
-
-    // When
-    ResultActions response = mvc.perform(request);
-
-    // Then
-    response.andExpect(status().isUnauthorized());
-    verifyNoInteractions(calendars);
-  }
-
-  @Test
   @DisplayName("Keeps storage failure distinct from a successful empty calendar")
   void unavailableStorage() throws Exception {
     // Given
-    owner();
+    when(accounts.currentId(ISSUER, "subject")).thenReturn(Optional.of(ACCOUNT));
     when(calendars.read(
             ACCOUNT,
             null,
@@ -259,7 +187,7 @@ class PersonalCalendarWebMvcTest {
 
     // When
     ResultActions response =
-        mvc.perform(get(path() + "?category=upcoming&timeZone=Europe/Paris").with(mobile()));
+        mvc.perform(get(PATH + "?category=upcoming&timeZone=Europe/Paris").with(mobile()));
 
     // Then
     response
@@ -277,35 +205,12 @@ class PersonalCalendarWebMvcTest {
 
     // When
     ResultActions response =
-        mvc.perform(get(path() + "?category=upcoming&timeZone=Europe/Paris").with(mobile()));
+        mvc.perform(get(PATH + "?category=upcoming&timeZone=Europe/Paris").with(mobile()));
 
     // Then
     response
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:maintenance"));
     verifyNoInteractions(calendars);
-  }
-
-  /** Captures a usable original account without controlling calendar behavior. */
-  private void owner() {
-    when(accounts.currentId("https://identity.example.invalid/", "subject"))
-        .thenReturn(Optional.of(ACCOUNT));
-  }
-
-  /** Supplies a validated mobile principal; role grants no foreign-account authority. */
-  private RequestPostProcessor mobile() {
-    return jwt()
-        .jwt(
-            token ->
-                token
-                    .issuer("https://identity.example.invalid/")
-                    .subject("subject")
-                    .claim("azp", "mobile-test")
-                    .claim("roles", "administrator"));
-  }
-
-  /** Returns the canonical original-account matches collection. */
-  private String path() {
-    return "/accounts/" + ACCOUNT + "/matches";
   }
 }

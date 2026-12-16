@@ -16,6 +16,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openapitools.jackson.nullable.JsonNullable;
 
@@ -327,44 +328,18 @@ class FfvbObservationsTest {
             });
   }
 
-  @Test
-  @DisplayName("Omits both documents when the scoresheet supplies contradictory POST data")
-  void omitsScoresheetWithPostData() throws IOException {
-    // Given
-    FfvbPage context =
-        calendarWithDocumentForm(
-            """
-            <form method=post action="../resu/ffvolley_fdme.php?saison=2026/2027&amp;codent=ABCCS&amp;codmatch=TST001">
-              <td><input type=hidden name=codmatch value=TST002></td>
-            </form>
-            """);
-
-    // When
-    SportingObservation.Calendar result = calendars.parse(bytes(fixture("calendar.csv")), context);
-
-    // Then
-    assertThat(result.complete()).isTrue();
-    assertThat(result.matches())
-        .singleElement()
-        .satisfies(
-            match -> {
-              assertThat(match.facts().scoresheetUrl()).isNull();
-              assertThat(match.facts().informationSheet()).isNull();
-            });
-  }
-
   @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "https://documents.example.invalid/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&amp;codent=ABCCS&amp;codmatch=TST001",
-        "../resu/ffvolley_fdme.php?saison=2026/2027&amp;codent=ABCCS&amp;codmatch=TST002",
-        "../resu/ffvolley_fdme.php?saison=2026/2027&amp;codent=ABCCS&amp;codmatch=TST001&amp;codmatch=TST002"
-      })
+  @CsvSource({
+    "../resu/ffvolley_fdme.php?saison=2026/2027&amp;codent=ABCCS&amp;codmatch=TST001, <input type=hidden name=codmatch value=TST002>",
+    "https://documents.example.invalid/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&amp;codent=ABCCS&amp;codmatch=TST001, ''",
+    "../resu/ffvolley_fdme.php?saison=2026/2027&amp;codent=ABCCS&amp;codmatch=TST002, ''",
+    "../resu/ffvolley_fdme.php?saison=2026/2027&amp;codent=ABCCS&amp;codmatch=TST001&amp;codmatch=TST002, ''"
+  })
   @DisplayName("Omits both documents for an unqualified scoresheet and keeps the published result")
-  void omitsUnqualifiedScoresheets(String action) throws IOException {
+  void omitsUnqualifiedScoresheets(String action, String fields) throws IOException {
     // Given
-    FfvbPage context =
-        calendarWithDocumentForm("<form method=post action=\"" + action + "\"><td></td></form>");
+    String form = "<form method=post action=\"%s\"><td>%s</td></form>".formatted(action, fields);
+    FfvbPage context = calendarWithDocumentForm(form);
 
     // When
     SportingObservation.Calendar result = calendars.parse(bytes(fixture("calendar.csv")), context);
@@ -382,12 +357,7 @@ class FfvbObservationsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "F", "P", "F/F", "F/P", "P/F", "P/P",
-        "F/1", "F/2", "F/3", "P/1", "P/2", "P/3",
-        "1/F", "2/F", "3/F", "1/P", "2/P", "3/P"
-      })
+  @ValueSource(strings = {"F", "P", "F/F", "F/P", "F/1", "P/3", "2/F", "3/F", "3/P"})
   @DisplayName("Accepts official F and P notations as exact final results")
   void preservesSpecialNotation(String notation) throws IOException {
     // Given
@@ -407,33 +377,20 @@ class FfvbObservationsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"X", "3/X", "X/2", "F/X", "FP", "3/FP", "4/P", "P/99", "01/F"})
-  @DisplayName("Refuses other letters and malformed administrative scores")
-  void refusesUnrecognizedResultNotation(String notation) throws IOException {
-    String csv = fixture("calendar.csv").replace("3/0;25-22,25-18,25-16;75-56", notation + ";;");
-
-    SportingObservation.Calendar observation =
-        calendars.parse(bytes(csv), page(fixture("calendar.html")));
-
-    assertThat(observation.acquisitionSuccessful()).isFalse();
-    assertThat(observation.matches().getFirst().facts().result()).isNull();
-    assertThat(observation.failures())
-        .extracting(SportingObservation.Failure::reasonType)
-        .containsExactly(URI.create("urn:blockout:acquisition:invalid-result"));
-  }
-
-  @ParameterizedTest
   @ValueSource(strings = {"X/X", "X", "3/X", "X/2", "F/X"})
   @DisplayName("Unknown score tokens remain diagnostic even after another failure")
   void keepsUnknownNotation(String token) throws IOException {
+    // Given
     String csv =
         fixture("calendar.csv")
             .replace("2026-10-01", "invalid")
             .replace("3/0;25-22,25-18,25-16;75-56", token + ";;");
 
+    // When
     SportingObservation.Calendar calendar =
         calendars.parse(bytes(csv), page(fixture("calendar.html")));
 
+    // Then
     assertThat(calendar.complete()).isFalse();
     assertThat(calendar.failures()).hasSize(2);
     assertThat(calendar.matches().getFirst().facts().result()).isNull();
@@ -443,22 +400,17 @@ class FfvbObservationsTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {
-        "X/X extra",
-        "private@example.invalid",
-        "AB/CD",
-        "X/X/X",
-        "4/P",
-        "3/FP",
-        "999999999999/0"
-      })
+      strings = {"private@example.invalid", "FP", "4/P", "3/FP", "P/99", "01/F", "999999999999/0"})
   @DisplayName("Malformed and overflowing scores remain blocking failures without a token")
   void omitsUnsafeNotation(String value) throws IOException {
+    // Given
     String csv = fixture("calendar.csv").replace("3/0;25-22,25-18,25-16;75-56", value + ";;");
 
+    // When
     SportingObservation.Calendar calendar =
         calendars.parse(bytes(csv), page(fixture("calendar.html")));
 
+    // Then
     assertThat(calendar.complete()).isFalse();
     assertThat(calendar.matches().getFirst().facts().result()).isNull();
     assertThat(calendar.failures())

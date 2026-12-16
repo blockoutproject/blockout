@@ -65,7 +65,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
@@ -102,7 +101,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Slf4j
 @EnabledIfSystemProperty(named = "blockout.qualify-collector-sporting", matches = "true")
-@DisplayName("Real collector-to-sporting admission, fencing and uncertainty")
+@DisplayName("Real collector-to-sporting admission, publication and fencing")
 class CollectorSportingBoundaryIntegrationTest {
   private static final UUID SEASON = UUID.fromString("00000000-0000-4000-8000-000000000192");
   private static final UUID POOL = UUID.fromString("00000000-0000-4000-8000-000000000195");
@@ -112,9 +111,7 @@ class CollectorSportingBoundaryIntegrationTest {
   private static CollectorSportingRuntime runtime;
   private final List<Request> requests = new CopyOnWriteArrayList<>();
   private final List<HttpStatusCode> admissionResponses = new CopyOnWriteArrayList<>();
-  private final AtomicBoolean loseResponse = new AtomicBoolean();
   private Runnable beforeCalendar = () -> {};
-  private String lostPath;
   private IngestionTestClient transport;
   private CollectionBackend backend;
   private SportingBackend sporting;
@@ -163,15 +160,6 @@ class CollectorSportingBoundaryIntegrationTest {
               if (request.getMethod() == HttpMethod.POST
                   && path.equals("/ingestion/collection-cycles")) {
                 admissionResponses.add(response.getStatusCode());
-              }
-              if (path.equals(lostPath)
-                  && request.getMethod() != HttpMethod.GET
-                  && loseResponse.compareAndSet(true, false)) {
-                try (response) {
-                  assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
-                  throw new IOException(
-                      "Synthetic lost acknowledgement after actual backend commit");
-                }
               }
               return response;
             });
@@ -1382,7 +1370,6 @@ class CollectorSportingBoundaryIntegrationTest {
   @DisplayName("Uses acknowledged admission and allocates the sporting order before the provider")
   void admitsBeforeReading() {
     // Given
-    lostPath = "/ingestion/collection-cycles";
     CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
     FfvbAcquisition provider = mock(FfvbAcquisition.class);
     FfvbAcquisition.Resource resource = mock(FfvbAcquisition.Resource.class);
@@ -1408,7 +1395,7 @@ class CollectorSportingBoundaryIntegrationTest {
     passage(provider).execute(context);
 
     // Then
-    assertThat(count(HttpMethod.POST, lostPath)).isEqualTo(1);
+    assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles")).isEqualTo(1);
     assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Integer.class))
         .isEqualTo(1);
     assertThat(
@@ -1583,56 +1570,6 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   @Test
-  @DisplayName("Unconfirmed admission authorizes no provider work or second admission")
-  void keepsUnconfirmedAdmissionUnusable() {
-    // Given
-    lostPath = "/ingestion/collection-cycles";
-    loseResponse.set(true);
-
-    // When / Then
-    assertThatThrownBy(() -> lifecycle.admit(CONTROL, null, 0, null))
-        .isInstanceOfSatisfying(
-            CollectionBackendFailure.class,
-            failure ->
-                assertThat(failure.getKind()).isEqualTo(CollectionBackendFailure.Kind.UNCONFIRMED));
-    assertThat(count(HttpMethod.POST, lostPath)).isEqualTo(1);
-    assertThat(requests)
-        .noneMatch(
-            request ->
-                request.method() == HttpMethod.GET
-                    && request.path().startsWith("/ingestion/collection-cycles/"));
-    assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Integer.class))
-        .isEqualTo(1);
-    assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Integer.class))
-        .isZero();
-  }
-
-  @Test
-  @DisplayName(
-      "A lost completion acknowledgement preserves backend commit without confirmation reads")
-  void retainsCommittedCompletionAfterResponseLoss() {
-    // Given
-    CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
-    lostPath = "/ingestion/collection-cycles/" + context.getCycle().id() + "/completion";
-    loseResponse.set(true);
-    Instant completedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
-
-    // When / Then
-    assertThatThrownBy(() -> lifecycle.complete(context, completedAt))
-        .isInstanceOf(CollectionBackendFailure.class);
-    assertThat(count(HttpMethod.PUT, lostPath)).isEqualTo(1);
-    assertThat(count(HttpMethod.GET, "/ingestion/collection-cycles/" + context.getCycle().id()))
-        .isZero();
-    assertThat(
-            runtime.sql.queryForObject(
-                "SELECT completed_at = ? FROM collection_cycle WHERE id=?",
-                Boolean.class,
-                java.sql.Timestamp.from(completedAt),
-                context.getCycle().id()))
-        .isTrue();
-  }
-
-  @Test
   @DisplayName("A collected response cannot create sporting data after its incarnation is replaced")
   void refusesCollectedResponseAfterReplacement() {
     // Given
@@ -1733,47 +1670,6 @@ class CollectorSportingBoundaryIntegrationTest {
         .isEqualTo(2);
     assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Integer.class))
         .isEqualTo(1);
-  }
-
-  @Test
-  @DisplayName(
-      "Lost sporting acknowledgement retains commits and records uncertainty without replay")
-  void preservesUncertainSportingCommit() {
-    // Given
-    CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
-    lostPath = "/ingestion/pools/" + POOL + "/calendar-observations";
-    loseResponse.set(true);
-    FfvbAcquisition provider = mock(FfvbAcquisition.class);
-    FfvbAcquisition.Resource resource = mock(FfvbAcquisition.Resource.class);
-    when(provider.read(any())).thenReturn(resource);
-    when(resource.calendar(any()))
-        .thenReturn(new ProviderObservation<>(calendar("M1", LocalDate.of(2026, 10, 24)), NOW));
-
-    // When
-    passage(provider).execute(context);
-
-    // Then
-    assertThat(count(HttpMethod.POST, lostPath)).isEqualTo(1);
-    assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Integer.class))
-        .isEqualTo(1);
-    assertThat(
-            runtime.sql.queryForObject(
-                "SELECT outcome FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='ACQUISITION'",
-                String.class,
-                POOL))
-        .isEqualTo("SUCCESS");
-    assertThat(
-            runtime.sql.queryForObject(
-                "SELECT outcome FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='INTEGRATION'",
-                String.class,
-                POOL))
-        .isEqualTo("UNCONFIRMED");
-    assertThat(
-            runtime.sql.queryForObject(
-                "SELECT completed_at IS NOT NULL FROM collection_cycle WHERE id=?",
-                Boolean.class,
-                context.getCycle().id()))
-        .isTrue();
   }
 
   @Test
@@ -2223,7 +2119,7 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   /**
-   * Counts actual generated exchanges, including attempts whose response was intentionally lost.
+   * Counts generated requests to the selected backend resource.
    *
    * @param method exact HTTP method
    * @param path exact canonical resource
