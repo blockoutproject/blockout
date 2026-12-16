@@ -42,12 +42,11 @@ export function SelectField({
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={onPress}
-        style={({ pressed }) => [
+        style={[
           styles.control,
           {
             backgroundColor: colors.raised,
             borderColor: fieldBorderColor(colors, error),
-            opacity: pressed ? tokens.opacity.pressed : 1,
           },
         ]}
       >

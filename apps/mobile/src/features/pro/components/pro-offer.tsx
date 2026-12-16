@@ -76,12 +76,11 @@ function EligibleProOffer() {
       accessibilityValue={monthlyPrice ? { text: monthlyPrice } : undefined}
       {...actionState(false, pending)}
       onPress={open}
-      style={({ pressed }) => [
+      style={[
         styles.offer,
         stacked && styles.stackedOffer,
         colors.card.raised,
         { borderColor: premium.border },
-        pressed && !pending && { boxShadow: colors.nestedCardShadow },
       ]}
     >
       <Text

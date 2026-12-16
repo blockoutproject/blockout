@@ -1,4 +1,4 @@
-import { compactTarget, buttonFeedback } from "./control-styles";
+import { compactTarget, controlOpacity } from "./control-styles";
 import { ChevronDown } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
@@ -30,29 +30,27 @@ export function SeasonSelector({
       onPress={onPress}
       style={[compactTarget, styles.target]}
     >
-      {({ pressed }) => (
-        <View
+      <View
+        style={[
+          styles.pill,
+          colors.action.season,
+          { opacity: controlOpacity(disabled) },
+        ]}
+      >
+        <Text
           style={[
-            styles.pill,
-            colors.action.season,
-            buttonFeedback(disabled, pressed),
+            tokens.typography.label,
+            { color: colors.text, flexShrink: 1 },
           ]}
         >
-          <Text
-            style={[
-              tokens.typography.label,
-              { color: colors.text, flexShrink: 1 },
-            ]}
-          >
-            {label}
-          </Text>
-          <ChevronDown
-            accessible={false}
-            size={tokens.size.icon.sm}
-            color={colors.icon}
-          />
-        </View>
-      )}
+          {label}
+        </Text>
+        <ChevronDown
+          accessible={false}
+          size={tokens.size.icon.sm}
+          color={colors.icon}
+        />
+      </View>
     </Pressable>
   );
 }

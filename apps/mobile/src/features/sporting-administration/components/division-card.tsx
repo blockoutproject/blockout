@@ -133,10 +133,7 @@ function DivisionCardFrame({
         importantForAccessibility={name ? "auto" : "no-hide-descendants"}
         disabled={!onPress}
         onPress={onPress}
-        style={({ pressed }) => [
-          styles.body,
-          { opacity: pressed ? tokens.opacity.pressed : 1 },
-        ]}
+        style={styles.body}
       >
         <View style={styles.artwork}>{artwork}</View>
         <View style={styles.copy}>

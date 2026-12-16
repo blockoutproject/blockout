@@ -96,9 +96,6 @@ export function ApplicationVersionsForm({
                 accessibilityValue={{ text: minimum }}
                 accessibilityState={{ expanded: open }}
                 onPress={() => setExpanded({ ...expanded, [platform]: !open })}
-                style={({ pressed }) => ({
-                  opacity: pressed ? tokens.opacity.pressed : 1,
-                })}
               >
                 <VersionPlatformSummary
                   chevron={<DisclosureChevron expanded={open} />}
@@ -218,10 +215,7 @@ export function ApplicationVersionsForm({
             accessibilityState={{ checked, disabled: busy }}
             disabled={busy}
             onPress={() => setAcknowledged(checked ? undefined : storeChoice)}
-            style={({ pressed }) => [
-              styles.acknowledgement,
-              { opacity: controlOpacity(busy, pressed) },
-            ]}
+            style={[styles.acknowledgement, { opacity: controlOpacity(busy) }]}
           >
             <View
               style={[

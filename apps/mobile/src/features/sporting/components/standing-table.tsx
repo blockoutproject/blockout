@@ -16,7 +16,6 @@ import {
   standingColumnLabel,
   standingPointsColumn,
 } from "../model/standing-columns";
-import { sportingCardStyle } from "../presentation";
 import { useSportingNavigation } from "../navigation";
 import { SportingLogo } from "./sporting-identity";
 import { SportingMedia } from "./sporting-media";
@@ -317,7 +316,7 @@ function StandingRow({
         accessibilityLabel={label}
         accessibilityState={list ? { selected: highlighted } : undefined}
         onPress={() => sporting.navigate("team", teamId)}
-        style={sportingCardStyle(colors, style)}
+        style={style}
       >
         {content}
       </Pressable>

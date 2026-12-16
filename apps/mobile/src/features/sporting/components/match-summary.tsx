@@ -1,4 +1,4 @@
-import { divisionTextColor, sportingCardStyle } from "../presentation";
+import { divisionTextColor } from "../presentation";
 import { SportingLink } from "../link";
 import { Fragment } from "react";
 import { ChevronRight } from "lucide-react-native";
@@ -104,10 +104,7 @@ export function MatchSummary({
           kind="pool"
           id={match.pool.pool.id}
           label={match.pool.pool.name}
-          style={sportingCardStyle(colors, [
-            styles.pool,
-            colors.card.heading(division?.color),
-          ])}
+          style={[styles.pool, colors.card.heading(division?.color)]}
         >
           {poolContent}
           <ChevronRight
@@ -202,7 +199,7 @@ export function MatchSummary({
                   key={team.id}
                   kind="team"
                   id={team.id}
-                  style={sportingCardStyle(colors, styles.team)}
+                  style={styles.team}
                   label={`${team.name} - Score ${side} : ${score ?? "indisponible"}`}
                 >
                   {content}

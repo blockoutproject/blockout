@@ -113,12 +113,7 @@ export function NavigationTabBar({
                 : { ...current, [id]: layout };
             });
           }}
-          style={({ pressed }) => [
-            styles.tab,
-            compact && { paddingHorizontal: compactInset },
-            pressed &&
-              selected !== index && { opacity: tokens.opacity.pressed },
-          ]}
+          style={[styles.tab, compact && { paddingHorizontal: compactInset }]}
         >
           {selected === index && !target && selectionIndicator}
           <NavigationTabLabel

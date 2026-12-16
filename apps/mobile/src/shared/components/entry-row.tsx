@@ -8,6 +8,7 @@ import {
   Text,
   View,
   type PressableProps,
+  type ViewProps,
 } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -16,6 +17,7 @@ import { DisclosureChevron } from "./disclosure-chevron";
 
 /** Basic native list row; the caller owns navigation or selection semantics and unavailable state. */
 export interface EntryRowProps extends PressableProps {
+  style?: ViewProps["style"];
   label: string;
   /** Optional visible text inside the row label. The string label remains its accessible name. */
   labelContent?: ReactNode;
@@ -63,12 +65,10 @@ export function EntryRow({
       accessibilityLabel={label}
       {...props}
       {...actionState(disabled, loading, props.accessibilityState)}
-      style={(state) => [
+      style={[
         styles.row,
-        {
-          opacity: controlOpacity(disabled, state.pressed, loading),
-        },
-        typeof style === "function" ? style(state) : style,
+        { opacity: controlOpacity(disabled, loading) },
+        style,
       ]}
     >
       {icon && (

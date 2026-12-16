@@ -22,7 +22,7 @@ it("opens its route through the full named native link", async () => {
   // When: the native press sequence reaches the action through its complete name.
   await user.press(screen.getByRole("link", { name: label }));
 
-  // Then: Router activation survives the component's native pressed-state boundary.
+  // Then: Router opens the requested destination.
   expect(
     await screen.findByText("Présentation de la compétition"),
   ).toBeOnTheScreen();

@@ -50,11 +50,11 @@ export function TextAction({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       {...actionState(disabled, loading)}
-      style={({ pressed }) => [
+      style={[
         styles.action,
         size === "compact" && styles.compact,
         style,
-        { opacity: controlOpacity(disabled, pressed, loading) },
+        { opacity: controlOpacity(disabled, loading) },
       ]}
     >
       <Text

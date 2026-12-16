@@ -440,8 +440,10 @@ On iPhone SE (iOS 17.0, 375 pt, Large and Accessibility Large) and Android 10 (3
 ### Native visual language (#122)
 
 - [x] T270 [US6] Consolidate header, announcement, identity, raised surface and spacing roles in `apps/mobile/src/shared/theme/` and their existing consumers. Give standalone cards a single outer edge and preserve group separators, controls, geometry and native targets covered by [FR-034](spec.md#functional-requirements).
-- [x] T271 [US6] Apply the frosted navigation background, inset tab selection, shared neutral finishes and full-contrast button feedback in `apps/mobile/src/shared/components/`. Keep field, text, navigation and provider roles distinct. Keep both tab bars free of press outlines and use the neutral dark base for identities. Check season and secondary behavior in both appearances.
+- [x] T271 [US6] Apply the frosted navigation background, inset tab selection, shared neutral finishes and full-contrast button progress in `apps/mobile/src/shared/components/`. Keep field, text, navigation and provider roles distinct. Keep both tab bars free of press outlines and use the neutral dark base for identities. Check season and secondary behavior in both appearances.
 - [x] T272 [US6] Compare representative iOS and Android controls with the [native checklist](quickstart.md#controls-appearance-and-accessibility). Local development clients showed the frosted bar, active tabs, season selector and neutral actions in both appearances on Home, Pool, Match and Profile with local data. The three Home labels remained visible beside the season. Earlier checks also covered Search, the Android filter sheet and iOS announcement management before the finish was revised. Full accessibility qualification and visual acceptance remain separate.
+- [x] T273 [US6] Apply FR-034 to controls and links in `apps/mobile/src/`. Remove transient touch styling, check vertical accent contrast and move the bottom indicator on Router focus. Test disabled and pending states.
+- [x] T274 [US6] Run representative [native checks](quickstart.md#controls-appearance-and-accessibility) on the iOS simulator and Android emulator. Checked both appearances, held controls, cancelled gestures, Follow and tab selection. Visual review remains open.
 
 ### Header actions (#39)
 

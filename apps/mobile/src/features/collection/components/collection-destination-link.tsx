@@ -24,9 +24,6 @@ export function CollectionDestinationLink({
       accessibilityRole="link"
       accessibilityLabel={detail ? `${label}, ${detail}` : label}
       onPress={onPress}
-      style={({ pressed }) => ({
-        opacity: pressed ? tokens.opacity.pressed : 1,
-      })}
     >
       <Surface raised style={styles.link}>
         <Icon

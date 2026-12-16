@@ -67,10 +67,7 @@ export function AnnouncementSummary({
       accessibilityLabel={[label, ...details].join(", ")}
       onPress={onPress}
       {...actionState(disabled, loading)}
-      style={({ pressed }) => [
-        styles.row,
-        { opacity: controlOpacity(disabled, pressed, loading) },
-      ]}
+      style={[styles.row, { opacity: controlOpacity(disabled, loading) }]}
     >
       {content}
       {loading ? (

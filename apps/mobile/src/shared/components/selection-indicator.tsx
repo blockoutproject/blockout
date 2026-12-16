@@ -5,12 +5,12 @@ import Animated, {
   processColor,
   useAnimatedStyle,
 } from "react-native-reanimated";
-import { useTheme } from "@/shared/theme/theme-provider";
+import { accentGradient } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 
 interface SelectionIndicatorProps {
   /** The control owns the geometry and supplies it once its bounds are available. */
-  style?: ComponentProps<typeof Animated.View>["style"];
+  style: ComponentProps<typeof Animated.View>["style"];
   fill: string;
   /** The capsule animates the fill. Its destination determines the sheen. */
   animatedFill?: DerivedValue<string>;
@@ -24,11 +24,7 @@ export function SelectionIndicator({
   animatedFill,
   radius = tokens.layout.selection.capsuleRadius,
 }: Readonly<SelectionIndicatorProps>) {
-  const { colors } = useTheme();
-  if (!style) {
-    return null;
-  }
-  const sheen = colors.navigation.selection(fill);
+  const backgroundImage = accentGradient(fill);
   return (
     <Animated.View
       accessible={false}
@@ -36,15 +32,15 @@ export function SelectionIndicator({
       style={[
         styles.indicator,
         { backgroundColor: animatedFill ?? fill, borderRadius: radius },
-        !animatedFill && sheen,
+        !animatedFill && { backgroundImage },
         style,
       ]}
     >
-      {animatedFill && sheen && (
+      {animatedFill && backgroundImage && (
         <CapsuleSheen
           current={animatedFill}
           fill={fill}
-          style={{ ...sheen, borderRadius: radius }}
+          style={{ backgroundImage, borderRadius: radius }}
         />
       )}
     </Animated.View>

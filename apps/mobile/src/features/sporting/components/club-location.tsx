@@ -7,7 +7,6 @@ import { LoadingIndicator } from "@/shared/components/loading-indicator";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { actionState } from "@/shared/components/action";
-import { controlOpacity } from "@/shared/components/control-styles";
 import { tokens } from "@/shared/theme/tokens";
 import { mapDestination } from "./contact-link";
 import { SportingMapMarker } from "./sporting-map-marker";
@@ -89,10 +88,7 @@ export function ClubLocation({
             accessibilityLabel="Ouvrir la commune sur la carte"
             onPress={handoff.open}
             {...actionState(false, handoff.pending)}
-            style={({ pressed }) => [
-              styles.action,
-              { opacity: controlOpacity(false, pressed, handoff.pending) },
-            ]}
+            style={styles.action}
           >
             <Text style={[tokens.typography.metadata, { color: colors.text }]}>
               Ouvrir la carte

@@ -115,10 +115,7 @@ export function ImageField({
           accessibilityHint={error ?? helper}
           {...actionState(unavailable, adding)}
           onPress={() => selection.select()}
-          style={({ pressed }) => [
-            bodyStyle,
-            { opacity: controlOpacity(unavailable, pressed, adding) },
-          ]}
+          style={[bodyStyle, { opacity: controlOpacity(unavailable, adding) }]}
         >
           <View
             style={[
