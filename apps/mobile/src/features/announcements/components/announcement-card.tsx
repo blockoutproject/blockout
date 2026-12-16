@@ -360,7 +360,7 @@ function useGalleryLayout(
     page: {
       width,
       paddingHorizontal: Math.max(inset, (width - maxWidth) / 2),
-      paddingVertical: tokens.spacing.xs,
+      paddingVertical: frameGutter,
     },
   };
 }
@@ -458,7 +458,7 @@ function Carousel({
         </ScrollView>
       )}
       {(!!title || count > 1) && (
-        <View style={[styles.headingRow, count === 1 && styles.blockGap]}>
+        <View style={[styles.headingRow, count > 0 && styles.belowMedia]}>
           {!!title && (
             <Text
               accessibilityRole="header"
@@ -501,7 +501,7 @@ function Carousel({
   );
 }
 
-const inset = tokens.spacing.md;
+const { inset, frameGutter, copyGap } = tokens.layout.announcement;
 // Center the bare close icon in the same space on both platforms.
 const closeInset =
   (tokens.layout.header + tokens.spacing.sm - tokens.touch.minimum) / 2;
@@ -521,7 +521,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingTop: closeInset,
     paddingRight: closeInset,
-    paddingBottom: closeInset - tokens.spacing.xs,
+    paddingBottom: closeInset - frameGutter,
     paddingLeft: inset,
   },
   control: {
@@ -538,15 +538,15 @@ const styles = StyleSheet.create({
   action: {
     padding: inset,
   },
-  afterTitle: { marginTop: tokens.spacing.xs },
-  blockGap: { paddingTop: tokens.spacing.md },
+  // Keep the frame gap outside the reversed wrapping row. Arrows already reserve a full touch target.
+  belowMedia: { marginTop: inset - frameGutter },
+  afterTitle: { marginTop: copyGap },
   headingRow: {
     flexDirection: "row",
     flexWrap: "wrap-reverse",
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: inset,
-    paddingTop: tokens.spacing.xs,
     columnGap: inset,
   },
   title: { flexGrow: 1, maxWidth: "100%" },

@@ -256,6 +256,11 @@ export const tokens = {
       verticalInset: spacing.sm,
       iconGap: spacing.sm,
     },
+    announcement: {
+      inset: spacing.md,
+      frameGutter: spacing.xs,
+      copyGap: spacing.xs,
+    },
     selection: {
       tabRadius: radius.control,
       tabInset: spacing.lg,
