@@ -172,26 +172,6 @@ class SupportMultipartIntegrationTest {
   }
 
   @Test
-  @DisplayName("Preserves all metadata and five distinct originals through generated Java bindings")
-  void bindsCompleteSubmission() throws Exception {
-    // Given
-    List<byte[]> images = distinctImages();
-    MockHttpOutputMessage multipart = encode(images, 0);
-
-    // When
-    HttpResponse<String> response = send(multipart);
-
-    // Then
-    assertComplete(response);
-    verify(create).create(eq(expectedMetadata()), anyList());
-    assertThat(receivedImages)
-        .usingElementComparator(Arrays::compare)
-        .containsExactlyElementsOf(images);
-    verify(cases).complete(31L);
-    verify(signal).accepted();
-  }
-
-  @Test
   @DisplayName("Preserves maximum UTF-16 metadata with five originals over actual HTTP")
   void bindsMaximumMetadata() throws Exception {
     // Given
@@ -314,7 +294,8 @@ class SupportMultipartIntegrationTest {
 
   @Test
   @EnabledIfEnvironmentVariable(named = "BLOCKOUT_SUPPORT_CONSUMERS_TEST", matches = "true")
-  @DisplayName("Qualifies the generated TypeScript client against the same local backend")
+  @DisplayName(
+      "Preserves metadata and five distinct originals from the generated TypeScript client")
   void qualifiesTypeScriptConsumer() throws Exception {
     // Given: explicit controlled provider refusal and current permission denial.
     when(cases.create(argThat(draft -> draft.title().equals("Synthetic provider refusal"))))

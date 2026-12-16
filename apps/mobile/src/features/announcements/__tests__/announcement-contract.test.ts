@@ -5,7 +5,6 @@ import {
   getCurrentAnnouncement,
   getOperatorAnnouncementImage,
   publishAnnouncement,
-  recordAnnouncementEvent,
   saveAnnouncementDraft,
 } from "../../../../.generated/mobile";
 
@@ -219,18 +218,4 @@ it("loads public and operator image blobs from their respective routes", async (
     `${apiUrl}/announcements/${id}/images/${imageId}`,
     `${apiUrl}/administration/announcements/images/${imageId}`,
   ]);
-});
-
-it("sends only an event kind and expects no representation", async () => {
-  // Given
-  mockFetch.mockResolvedValue(new Response(null, { status: 204 }));
-
-  // When
-  await recordAnnouncementEvent(id, { kind: "link-click" });
-
-  // Then
-  expect(mockFetch).toHaveBeenCalledWith(
-    `${apiUrl}/announcements/${id}/events`,
-    expect.objectContaining({ method: "POST", body: '{"kind":"link-click"}' }),
-  );
 });

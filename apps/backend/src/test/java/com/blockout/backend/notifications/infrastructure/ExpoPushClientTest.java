@@ -15,8 +15,6 @@ import com.blockout.backend.notifications.application.PushSubscriptionStore.Targ
 import com.blockout.backend.notifications.domain.NotificationMessage;
 import com.niamedtech.expo.exposerversdk.ExpoPushNotificationClient;
 import com.niamedtech.expo.exposerversdk.exception.ErrorResponseException;
-import com.niamedtech.expo.exposerversdk.request.PushNotification;
-import com.niamedtech.expo.exposerversdk.response.ReceiptResponse.Receipt;
 import com.niamedtech.expo.exposerversdk.response.TicketResponse.Ticket;
 import java.io.IOException;
 import java.util.Collections;
@@ -26,7 +24,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
-import org.mockito.ArgumentCaptor;
 
 /** Real generated SDK mapping with controlled SDK I/O; native HTTP is qualified separately. */
 @DisplayName("Expo Java SDK adapter")
@@ -49,70 +46,16 @@ class ExpoPushClientTest {
           new NotificationMessage("Sport", "Faits actuels"));
 
   @Test
-  @DisplayName("Maps only safe sporting and routing fields into the native SDK request")
-  void mapsNativeRequest() throws Exception {
-    // Given
-    Ticket ticket = new Ticket();
-    ticket.setStatus(com.niamedtech.expo.exposerversdk.response.Status.OK);
-    ticket.setId("ticket");
-    when(sdk.sendPushNotifications(any())).thenReturn(List.of(ticket));
-    ArgumentCaptor<List<PushNotification>> sent = ArgumentCaptor.captor();
-
-    // When
-    Outcome result = client.send(List.of(message)).getFirst();
-
-    // Then
-    assertThat(result).isEqualTo(new Outcome(Status.ACCEPTED, "ticket"));
-    verify(sdk).sendPushNotifications(sent.capture());
-    PushNotification request = sent.getValue().getFirst();
-    assertThat(request.getTo()).containsExactly(message.target().address());
-    assertThat(request.getTitle()).isEqualTo("Sport");
-    assertThat(request.getBody()).isEqualTo("Faits actuels");
-    assertThat(request.getData())
-        .containsExactlyInAnyOrderEntriesOf(
-            Map.of(
-                "ownerAccountId",
-                message.ownerAccountId().toString(),
-                "notificationId",
-                message.notificationId().toString(),
-                "matchId",
-                message.matchId().toString()));
-    assertThat(request.getBadge()).isNull();
-    assertThat(request.getTtl()).isNull();
-    assertThat(request.getExpiration()).isNull();
-  }
-
-  @Test
   @DisplayName("Refuses batch limits before invoking the SDK")
   void refusesOversizedBatch() {
     // Given
+    List<Message> messages = Collections.nCopies(101, message);
+    List<String> tickets = Collections.nCopies(1001, "ticket");
 
     // When / Then
-    assertThatThrownBy(() -> client.send(Collections.nCopies(101, message)))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> client.receipts(Collections.nCopies(1001, "ticket")))
-        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> client.send(messages)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> client.receipts(tickets)).isInstanceOf(IllegalArgumentException.class);
     verifyNoInteractions(sdk);
-  }
-
-  @Test
-  @DisplayName("Maps missing receipt evidence independently from an invalid destination")
-  void mapsReceipts() throws Exception {
-    // Given
-    Receipt invalid = new Receipt();
-    invalid.setStatus(com.niamedtech.expo.exposerversdk.response.Status.ERROR);
-    Receipt.Details details = new Receipt.Details();
-    details.setError(Receipt.Details.Error.DEVICE_NOT_REGISTERED);
-    invalid.setDetails(details);
-    when(sdk.getPushNotificationReceipts(List.of("invalid", "missing")))
-        .thenReturn(Map.of("invalid", invalid));
-
-    // When
-    Map<String, Outcome> outcomes = client.receipts(List.of("invalid", "missing"));
-
-    // Then
-    assertThat(outcomes.get("invalid").status()).isEqualTo(Status.DEVICE_NOT_REGISTERED);
-    assertThat(outcomes.get("missing").status()).isEqualTo(Status.UNKNOWN);
   }
 
   @Test
@@ -134,13 +77,16 @@ class ExpoPushClientTest {
   @Test
   @DisplayName("A typed refusal of the lookup leaves every delivery outcome unknown")
   void refusesReceiptLookup() throws Exception {
+    // Given
     List<String> ids = List.of("first", "second");
     when(sdk.getPushNotificationReceipts(ids))
         .thenThrow(
             new IOException(new ErrorResponseException(429, "controlled refusal", List.of())));
 
+    // When
     Map<String, Outcome> outcomes = client.receipts(ids);
 
+    // Then
     assertThat(outcomes).containsOnlyKeys(ids);
     assertThat(outcomes.values()).extracting(Outcome::status).containsOnly(Status.UNKNOWN);
     verify(sdk).getPushNotificationReceipts(ids);

@@ -9,14 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.blockout.backend.access.application.MaintenanceAdmission;
-import com.blockout.backend.config.HttpConfiguration;
-import com.blockout.backend.config.SecurityConfiguration;
 import com.blockout.backend.generated.mobile.model.MatchDocumentKindEnum;
-import com.blockout.backend.shared.http.ApiExceptionHandler;
-import com.blockout.backend.sporting.application.ReadMatchCalendar;
-import com.blockout.backend.sporting.application.ReadMatchDocument;
-import com.blockout.backend.sporting.application.ReadSportingResources;
 import com.blockout.backend.sporting.application.exception.MatchDocumentUnavailableException;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import java.nio.charset.StandardCharsets;
@@ -25,35 +18,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.server.ResponseStatusException;
 
-/**
- * Real generated routes, security and safe binary/error mappings; application/PDF results are
- * controlled.
- */
-@WebMvcTest(ConsultationController.class)
-@Import({
-  HttpConfiguration.class,
-  SecurityConfiguration.class,
-  ConsultationApiMapperImpl.class,
-  SportingExceptionHandler.class,
-  ApiExceptionHandler.class
-})
 @DisplayName("Match PDF HTTP boundary")
-class MatchDocumentsWebMvcTest {
+class MatchDocumentsWebMvcTest extends ConsultationWebMvcFixture {
   private static final UUID ID = UUID.fromString("00000000-0000-4000-8000-000000000259");
-  @Autowired private MockMvc mvc;
-  @MockitoBean private ReadSportingResources resources;
-  @MockitoBean private ReadMatchCalendar calendars;
-  @MockitoBean private ReadMatchDocument documents;
-  @MockitoBean private MaintenanceAdmission admission;
 
   @ParameterizedTest
   @EnumSource(MatchDocumentKindEnum.class)

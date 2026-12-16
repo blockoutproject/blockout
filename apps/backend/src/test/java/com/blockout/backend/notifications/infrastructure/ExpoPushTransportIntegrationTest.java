@@ -72,17 +72,7 @@ class ExpoPushTransportIntegrationTest {
                 HttpClientSettings.defaults()
                     .withConnectTimeout(Duration.ofSeconds(3))
                     .withReadTimeout(Duration.ofSeconds(5)))) {
-      ExpoPushNotificationClient sdk =
-          new PushDeliveryConfiguration()
-              .expoPushSdkBuilder(
-                  http,
-                  new PushProperties(
-                      true,
-                      UUID.fromString("00000000-0000-4000-8000-000000000001"),
-                      "synthetic-not-a-credential"))
-              .setBaseUri("http://127.0.0.1:" + server.getAddress().getPort())
-              .build();
-      PushProvider provider = new ExpoPushClient(sdk, Mappers.getMapper(ExpoPushMapper.class));
+      PushProvider provider = provider(http, server);
       Message message =
           new Message(
               new Target(SUBSCRIPTION, 1, "ExponentPushToken[synthetic]"),
@@ -106,6 +96,7 @@ class ExpoPushTransportIntegrationTest {
       if (operation.equals("send")) {
         JsonNode notification = payload.get(0);
         assertThat(notification.size()).isEqualTo(4);
+        assertThat(notification.path("to").size()).isEqualTo(1);
         assertThat(notification.path("to").get(0).asString()).isEqualTo(message.target().address());
         assertThat(notification.path("title").asString()).isEqualTo("Résultat et rediffusion");
         assertThat(notification.path("body").asString())
@@ -113,6 +104,9 @@ class ExpoPushTransportIntegrationTest {
         assertThat(notification.path("data").size()).isEqualTo(3);
         assertThat(notification.path("data").path("ownerAccountId").asString())
             .isEqualTo(message.ownerAccountId().toString());
+        assertThat(notification.at("/data/notificationId").asString())
+            .isEqualTo(NOTIFICATION.toString());
+        assertThat(notification.at("/data/matchId").asString()).isEqualTo(MATCH.toString());
         assertThat(notification.has("badge")).isFalse();
         assertThat(notification.has("ttl")).isFalse();
         assertThat(notification.has("expiration")).isFalse();
@@ -165,17 +159,7 @@ class ExpoPushTransportIntegrationTest {
     server.start();
     try (CloseableHttpClient http =
         new PushDeliveryConfiguration().pushHttpClient(HttpClientSettings.defaults())) {
-      ExpoPushNotificationClient sdk =
-          new PushDeliveryConfiguration()
-              .expoPushSdkBuilder(
-                  http,
-                  new PushProperties(
-                      true,
-                      UUID.fromString("00000000-0000-4000-8000-000000000001"),
-                      "synthetic-not-a-credential"))
-              .setBaseUri("http://127.0.0.1:" + server.getAddress().getPort())
-              .build();
-      PushProvider provider = new ExpoPushClient(sdk, Mappers.getMapper(ExpoPushMapper.class));
+      PushProvider provider = provider(http, server);
       Message message =
           new Message(
               new Target(SUBSCRIPTION, 1, "ExponentPushToken[synthetic]"),
@@ -187,26 +171,27 @@ class ExpoPushTransportIntegrationTest {
       logger.addAppender(events);
 
       // When
-      List<Status> outcomes;
+      List<PushProvider.Outcome> outcomes;
       if (operation.equals("send")) {
-        outcomes =
-            provider.send(List.of(message, message, message, message)).stream()
-                .map(PushProvider.Outcome::status)
-                .toList();
+        outcomes = provider.send(List.of(message, message, message, message));
       } else {
         List<String> ids = List.of("other", "invalid", "first", "second", "missing");
         Map<String, PushProvider.Outcome> receipts = provider.receipts(ids);
-        outcomes = ids.stream().map(id -> receipts.get(id).status()).toList();
+        outcomes = ids.stream().map(receipts::get).toList();
       }
 
       // Then
       assertThat(requests.get()).isEqualTo(1);
       if (operation.equals("send")) {
+        assertThat(outcomes.getFirst())
+            .isEqualTo(new PushProvider.Outcome(Status.ACCEPTED, "accepted"));
         assertThat(outcomes)
+            .extracting(PushProvider.Outcome::status)
             .containsExactly(
                 Status.ACCEPTED, Status.DEVICE_NOT_REGISTERED, Status.REJECTED, Status.REJECTED);
       } else {
         assertThat(outcomes)
+            .extracting(PushProvider.Outcome::status)
             .containsExactly(
                 Status.REJECTED,
                 Status.DEVICE_NOT_REGISTERED,
@@ -236,5 +221,19 @@ class ExpoPushTransportIntegrationTest {
       events.stop();
       server.stop(0);
     }
+  }
+
+  private static PushProvider provider(CloseableHttpClient http, HttpServer server) {
+    ExpoPushNotificationClient sdk =
+        new PushDeliveryConfiguration()
+            .expoPushSdkBuilder(
+                http,
+                new PushProperties(
+                    true,
+                    UUID.fromString("00000000-0000-4000-8000-000000000001"),
+                    "synthetic-not-a-credential"))
+            .setBaseUri("http://127.0.0.1:" + server.getAddress().getPort())
+            .build();
+    return new ExpoPushClient(sdk, Mappers.getMapper(ExpoPushMapper.class));
   }
 }

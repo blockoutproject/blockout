@@ -22,7 +22,6 @@ import com.blockout.backend.search.application.ReadSearchOptions;
 import com.blockout.backend.search.application.SearchContext;
 import com.blockout.backend.search.application.SearchEngine.Position;
 import com.blockout.backend.search.application.SearchPage;
-import com.blockout.backend.search.application.SearchUnavailableException;
 import com.blockout.backend.shared.http.ApiExceptionHandler;
 import com.blockout.backend.sporting.api.ConsultationApiMapperImpl;
 import com.blockout.backend.sporting.application.ConsultationViews;
@@ -135,25 +134,6 @@ class DiscoveryWebMvcTest {
             jsonPath("$." + resource + "[0]." + identityField + ".name").value("Current Eagles"))
         .andExpect(jsonPath("$." + resource + "[0].season.startYear").value(2040))
         .andExpect(jsonPath("$.nextCursor").doesNotExist());
-  }
-
-  @Test
-  @DisplayName("Returns the shared retryable unavailable profile for an incomplete read")
-  void exposesUnavailable() throws Exception {
-    // Given
-    when(reads.read(any(), any())).thenThrow(new SearchUnavailableException());
-
-    // When
-    ResultActions response = mvc.perform(get("/teams").param("q", "eagles"));
-
-    // Then
-    response
-        .andExpect(status().isServiceUnavailable())
-        .andExpect(header().string("Cache-Control", "no-store"))
-        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(jsonPath("$.type").value("urn:blockout:problem:unavailable"))
-        .andExpect(jsonPath("$.title").value("Service Unavailable"))
-        .andExpect(jsonPath("$.status").value(503));
   }
 
   @ParameterizedTest

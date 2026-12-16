@@ -11,15 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.blockout.backend.access.application.MaintenanceAdmission;
-import com.blockout.backend.config.HttpConfiguration;
-import com.blockout.backend.config.SecurityConfiguration;
 import com.blockout.backend.generated.mobile.model.StandingsAvailabilityEnum;
-import com.blockout.backend.shared.http.ApiExceptionHandler;
 import com.blockout.backend.sporting.application.ConsultationViews;
-import com.blockout.backend.sporting.application.ReadMatchCalendar;
-import com.blockout.backend.sporting.application.ReadMatchDocument;
-import com.blockout.backend.sporting.application.ReadSportingResources;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -29,34 +22,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.server.ResponseStatusException;
 
-/**
- * Generated MVC, security and real MapStruct mapping; application reads/admission are controlled.
- */
-@WebMvcTest(ConsultationController.class)
-@Import({
-  HttpConfiguration.class,
-  SecurityConfiguration.class,
-  ConsultationApiMapperImpl.class,
-  SportingExceptionHandler.class,
-  ApiExceptionHandler.class
-})
 @DisplayName("Independent pool HTTP reads")
-class PoolConsultationWebMvcTest {
+class PoolConsultationWebMvcTest extends ConsultationWebMvcFixture {
   private static final UUID ID = UUID.fromString("00000000-0000-4000-8000-000000000209");
-  @Autowired private MockMvc mvc;
-  @MockitoBean private ReadSportingResources resources;
-  @MockitoBean private ReadMatchCalendar calendars;
-  @MockitoBean private ReadMatchDocument documents;
-  @MockitoBean private MaintenanceAdmission admission;
 
   @Test
   @DisplayName("Serializes retained official values without inventing missing rank or statistics")

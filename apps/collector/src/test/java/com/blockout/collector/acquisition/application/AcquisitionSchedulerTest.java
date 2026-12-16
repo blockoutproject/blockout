@@ -279,6 +279,7 @@ class AcquisitionSchedulerTest {
     // When
     availableWorkers = 6;
     tick.run();
+    assertThat(admissions).hasSize(6);
     for (int minute : List.of(60, 120)) {
       when(timer.getClock()).thenReturn(atMinute(minute));
       availableWorkers = 1;

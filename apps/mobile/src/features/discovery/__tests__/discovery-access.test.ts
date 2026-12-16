@@ -22,33 +22,6 @@ afterEach(() => {
   }
 });
 
-it("starts public discovery without credentials or account/entitlement lookup", async () => {
-  // Given
-  const credentials = jest.fn();
-  const client = createQueryClient();
-  const options = createDiscoveryQueryOptions(
-    "club",
-    { q: "Volley" },
-    { subject: null, accountId: null },
-    { bypass: undefined, request: (value) => value },
-    credentials,
-  );
-  mockFetch.mockResolvedValue(Response.json({ clubs: [] }));
-  try {
-    // When
-    await client.infiniteQuery(options);
-
-    // Then
-    expect(credentials).not.toHaveBeenCalled();
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(
-      new Headers(mockFetch.mock.calls[0][1].headers).has("Authorization"),
-    ).toBe(false);
-  } finally {
-    client.clear();
-  }
-});
-
 it.each([401, 403, 503])(
   "preserves server bypass HTTP failure %i without attempting a public fallback",
   async (status) => {

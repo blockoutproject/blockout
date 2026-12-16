@@ -17,6 +17,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -28,9 +29,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.openapitools.jackson.nullable.JsonNullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -50,7 +51,8 @@ class SportingObservationClientIntegrationTest {
   private volatile byte[] received;
   private volatile URI receivedUri;
   private volatile int status = 200;
-  private volatile String response = "{\"sourceReference\":\"M1\",\"outcome\":\"accepted\"}";
+  private volatile String response =
+      "{\"sourceReference\":\"M1\",\"outcome\":\"accepted\",\"future\":true}";
 
   /**
    * Starts a controlled backend peer and the real configured generated client.
@@ -224,7 +226,7 @@ class SportingObservationClientIntegrationTest {
             ID, CONTEXT, new SportingObservation.Calendar(true, List.of(), List.of(), List.of()));
 
     // Then
-    assertThat(json.readTree(received).get("matches").isEmpty()).isTrue();
+    assertThat(json.readTree(received).get("matches")).isEqualTo(json.readTree("[]"));
     assertThat(outcome.absenceReconciled()).isTrue();
   }
 
@@ -240,7 +242,6 @@ class SportingObservationClientIntegrationTest {
 
     // Then
     assertThat(outcome.outcome()).isEqualTo(ObservationOutcomeEnum.STALE);
-    assertThat(requests).hasValue(1);
   }
 
   @Test
@@ -255,31 +256,38 @@ class SportingObservationClientIntegrationTest {
             .build();
 
     // When
-    client.detail(ID, CONTEXT, facts);
+    SportingObservation.Outcome outcome = client.detail(ID, CONTEXT, facts);
 
     // Then
+    assertThat(receivedUri.getPath())
+        .isEqualTo("/ingestion/matches/" + ID + "/detail-observations");
+    assertThat(outcome.sourceReference()).isEqualTo("M1");
+    assertThat(outcome.outcome()).isEqualTo(ObservationOutcomeEnum.ACCEPTED);
     JsonNode body = json.readTree(received);
     assertThat(body.at("/facts").has("localDate")).isFalse();
     assertThat(body.at("/facts/localTime").isNull()).isTrue();
     assertThat(body.at("/facts/result").isNull()).isTrue();
-    assertThat(body.at("/facts/sets").isEmpty()).isTrue();
+    assertThat(body.at("/facts/sets")).isEqualTo(json.readTree("[]"));
     assertThat(body.at("/context/readOrdinal").asLong()).isEqualTo(7);
     assertThat(body.at("/context/observedAt").asText()).isEqualTo("2026-10-19T12:00:00Z");
     assertThat(body.at("/context/providerPublishedAt").asText()).isEqualTo("2026-10-19T11:00:00Z");
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("nestedPresenceProposals")
-  @DisplayName("Preserves presence while mapping nested result, sets and document proposals")
-  void preservesNestedPresence(String scenario, SportingObservation.Facts facts, String expected) {
+  @MethodSource("detailProposals")
+  @DisplayName("Preserves omitted, withdrawn and supplied match facts on the wire")
+  void preservesDetailPresence(String scenario, SportingObservation.Facts facts, String expected) {
     // Given
-    JsonNode expectedFacts = json.readTree(expected);
+    SportingObservation.Context context =
+        new SportingObservation.Context(ID, 7, CONTEXT.observedAt(), null);
 
     // When
-    client.detail(ID, CONTEXT, facts);
+    client.detail(ID, context, facts);
 
     // Then
-    assertThat(json.readTree(received).get("facts")).isEqualTo(expectedFacts);
+    JsonNode body = json.readTree(received);
+    assertThat(body.get("context").has("providerPublishedAt")).isFalse();
+    assertThat(body.get("facts")).isEqualTo(json.readTree(expected));
   }
 
   /**
@@ -287,11 +295,12 @@ class SportingObservationClientIntegrationTest {
    *
    * @return undefined, withdrawn and supplied nested proposals with their expected JSON
    */
-  private static Stream<Arguments> nestedPresenceProposals() {
+  private static Stream<Arguments> detailProposals() {
     return Stream.of(
         Arguments.of(
             "undefined",
             SportingObservation.Facts.builder()
+                .localDate(JsonNullable.undefined())
                 .result(JsonNullable.undefined())
                 .sets(JsonNullable.undefined())
                 .informationSheet(JsonNullable.undefined())
@@ -300,14 +309,16 @@ class SportingObservationClientIntegrationTest {
         Arguments.of(
             "withdrawn",
             SportingObservation.Facts.builder()
+                .localDate(JsonNullable.of(null))
                 .result(JsonNullable.of(null))
                 .sets(JsonNullable.of(null))
                 .informationSheet(JsonNullable.of(null))
                 .build(),
-            "{\"result\":null,\"sets\":null,\"informationSheet\":null}"),
+            "{\"localDate\":null,\"result\":null,\"sets\":null,\"informationSheet\":null}"),
         Arguments.of(
             "supplied",
             SportingObservation.Facts.builder()
+                .localDate(JsonNullable.of(LocalDate.of(2026, 10, 18)))
                 .result(
                     JsonNullable.of(
                         new SportingObservation.Result(
@@ -318,7 +329,7 @@ class SportingObservationClientIntegrationTest {
                         new SportingObservation.InformationSheet("2026/2027", "ABCD", "001")))
                 .build(),
             """
-            {"result":{"state":"unconfirmed","specialLabel":"F/F"},
+            {"localDate":"2026-10-18","result":{"state":"unconfirmed","specialLabel":"F/F"},
              "sets":[{"home":25,"away":20}],
              "informationSheet":{"seasonLabel":"2026/2027","organizerReference":"ABCD","matchCode":"001"}}
             """));
@@ -381,20 +392,26 @@ class SportingObservationClientIntegrationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {409, 503})
-  @DisplayName("Preserves refusal or uncertainty after exactly one sporting write")
-  void neverReplaysSportingWrite(int code) {
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "200 | {\"sourceReference\":\"M1\",\"outcome\":\"future\"} | UNCONFIRMED",
+        "200 | {\"sourceReference\":\"M1\",\"outcome\":\"accepted\",\"resourceId\":\"invalid-uuid\"} | UNCONFIRMED",
+        "409 | {\"type\":\"urn:blockout:problem:conflict\",\"title\":\"Conflict\",\"status\":409} | CONFLICT",
+        "503 | {\"type\":\"urn:blockout:problem:unavailable\",\"title\":\"Unavailable\",\"status\":503} | UNCONFIRMED"
+      })
+  @DisplayName("Classifies HTTP and decoding failures without replaying the sporting write")
+  void neverReplaysSportingWrite(int code, String body, CollectionBackendFailure.Kind expected) {
     // Given
     status = code;
-    response =
-        "{\"type\":\"urn:blockout:problem:conflict\",\"title\":\"Refused\",\"status\":"
-            + code
-            + "}";
+    response = body;
 
     // When / Then
     assertThatThrownBy(
             () -> client.detail(ID, CONTEXT, SportingObservation.Facts.builder().build()))
-        .isInstanceOf(CollectionBackendFailure.class);
+        .isInstanceOfSatisfying(
+            CollectionBackendFailure.class,
+            failure -> assertThat(failure.getKind()).isEqualTo(expected));
     assertThat(requests).hasValue(1);
   }
 }

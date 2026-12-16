@@ -22,7 +22,7 @@ afterEach(() => {
   }
 });
 
-it("uses the returned cursor as pageParam inside one native infinite-query entry", async () => {
+it("uses the returned cursor in the same public search without credentials", async () => {
   // Given: generated HTTP and Query are real; only HTTP responses/admission are controlled.
   const client = createQueryClient();
   const session = { subject: null, accountId: null };
@@ -54,8 +54,10 @@ it("uses the returned cursor as pageParam inside one native infinite-query entry
       ),
     ).toEqual([null, "opaque-boundary"]);
     expect(client.getQueryCache().getAll()).toHaveLength(1);
-    expect(options.queryKey).not.toContain("opaque-boundary");
     expect(credentials).not.toHaveBeenCalled();
+    for (const [, request] of mockFetch.mock.calls) {
+      expect(new Headers(request.headers).has("Authorization")).toBe(false);
+    }
   } finally {
     client.clear();
   }

@@ -39,6 +39,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -212,33 +213,28 @@ class DiscoveryAccessWebMvcTest {
         .thenReturn(Set.of(Permission.BYPASS_MAINTENANCE), Set.of());
     when(reads.read(any(), any())).thenReturn(new SearchPage(List.of(), null));
 
+    RequestPostProcessor mobile =
+        jwt()
+            .jwt(
+                token ->
+                    token
+                        .issuer("https://identity.example.invalid/")
+                        .subject("subject")
+                        .claim("azp", "mobile-client"));
+
     // When
     ResultActions admitted =
         mvc.perform(
             get("/clubs")
                 .param("q", "eagles")
                 .header("Blockout-Maintenance-Bypass", "true")
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .subject("subject")
-                                    .claim("azp", "mobile-client"))));
+                .with(mobile));
     ResultActions revoked =
         mvc.perform(
             get("/clubs")
                 .param("q", "eagles")
                 .header("Blockout-Maintenance-Bypass", "true")
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .subject("subject")
-                                    .claim("azp", "mobile-client"))));
+                .with(mobile));
 
     // Then
     admitted.andExpect(status().isOk());

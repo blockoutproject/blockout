@@ -2,97 +2,36 @@ package com.blockout.backend.following.api;
 
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.blockout.backend.access.application.AccessSettingsStore;
-import com.blockout.backend.access.application.ActionAuthorization;
-import com.blockout.backend.access.application.CurrentPermissions;
-import com.blockout.backend.access.application.MaintenanceAdmission;
-import com.blockout.backend.access.application.PermissionStore;
-import com.blockout.backend.access.domain.MaintenanceSettings;
-import com.blockout.backend.accounts.api.CurrentAccount;
-import com.blockout.backend.accounts.application.AccountAccess;
-import com.blockout.backend.config.HttpConfiguration;
-import com.blockout.backend.config.SecurityConfiguration;
-import com.blockout.backend.following.application.FollowState;
-import com.blockout.backend.following.application.ReadFollowLists;
-import com.blockout.backend.following.application.ReadFollowOptions;
 import com.blockout.backend.following.application.ReadFollowOptions.Options;
-import com.blockout.backend.following.application.ReadFollowerCount;
-import com.blockout.backend.following.application.ReadPersonalCalendar;
-import com.blockout.backend.shared.http.ApiExceptionHandler;
-import com.blockout.backend.sporting.api.ConsultationApiMapperImpl;
 import com.blockout.backend.sporting.application.model.SportingViews.SeasonView;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
-import org.springframework.transaction.PlatformTransactionManager;
 
-/**
- * Production options route and original-owner/admission binding; application reads are controlled.
- */
-@WebMvcTest(FollowingController.class)
-@Import({
-  SecurityConfiguration.class,
-  HttpConfiguration.class,
-  ApiExceptionHandler.class,
-  FollowingExceptionHandler.class,
-  FollowingRequest.class,
-  CurrentAccount.class,
-  MaintenanceAdmission.class,
-  ActionAuthorization.class,
-  CurrentPermissions.class,
-  FollowingApiMapperImpl.class,
-  ConsultationApiMapperImpl.class
-})
 @DisplayName("Personal season options HTTP boundary")
-class FollowOptionsWebMvcTest {
-  private static final UUID ACCOUNT = UUID.fromString("00000000-0000-4000-8000-000000000001");
+class FollowOptionsWebMvcTest extends FollowingWebMvcFixture {
   private static final UUID SEASON = UUID.fromString("00000000-0000-4000-8000-000000000002");
-  @Autowired private MockMvc mvc;
-  @MockitoBean private ReadFollowerCount counts;
-  @MockitoBean private FollowState state;
-  @MockitoBean private ReadFollowOptions options;
-  @MockitoBean private ReadPersonalCalendar calendars;
-  @MockitoBean private ReadFollowLists lists;
-  @MockitoBean private AccountAccess accounts;
-  @MockitoBean private AccessSettingsStore settings;
-  @MockitoBean private PermissionStore permissions;
-  @MockitoBean private PlatformTransactionManager transactions;
-
-  /** Supplies ordinary admission without implying that an account lookup succeeded. */
-  @BeforeEach
-  void admission() {
-    when(settings.maintenance()).thenReturn(new MaintenanceSettings(false, "Prepared", null));
-  }
+  private static final String PATH = "/accounts/" + ACCOUNT + "/follow-options";
 
   @Test
   @DisplayName("Maps current seasons and the proposed UUID with no-store")
   void returnsOptions() throws Exception {
     // Given
-    when(accounts.currentId("https://identity.example.invalid/", "subject"))
-        .thenReturn(Optional.of(ACCOUNT));
+    when(accounts.currentId(ISSUER, "subject")).thenReturn(Optional.of(ACCOUNT));
     when(options.read(ACCOUNT))
         .thenReturn(new Options(List.of(new SeasonView(SEASON, 2026, "2026/2027")), SEASON));
 
     // When
-    ResultActions response = mvc.perform(get(path()).with(mobile()));
+    ResultActions response = mvc.perform(get(PATH).with(mobile()));
 
     // Then
     response
@@ -108,12 +47,11 @@ class FollowOptionsWebMvcTest {
   @DisplayName("Omits the default when no eligible season exists")
   void emptyHasNoDefault() throws Exception {
     // Given
-    when(accounts.currentId("https://identity.example.invalid/", "subject"))
-        .thenReturn(Optional.of(ACCOUNT));
+    when(accounts.currentId(ISSUER, "subject")).thenReturn(Optional.of(ACCOUNT));
     when(options.read(ACCOUNT)).thenReturn(new Options(List.of(), null));
 
     // When
-    ResultActions response = mvc.perform(get(path()).with(mobile()));
+    ResultActions response = mvc.perform(get(PATH).with(mobile()));
 
     // Then
     response
@@ -126,11 +64,11 @@ class FollowOptionsWebMvcTest {
   @DisplayName("Hides another original account even from an administrator")
   void hidesOtherOwner() throws Exception {
     // Given
-    when(accounts.currentId("https://identity.example.invalid/", "subject"))
+    when(accounts.currentId(ISSUER, "subject"))
         .thenReturn(Optional.of(UUID.fromString("00000000-0000-4000-8000-000000000227")));
 
     // When
-    ResultActions response = mvc.perform(get(path()).with(mobile()));
+    ResultActions response = mvc.perform(get(PATH).with(administrator()));
 
     // Then
     response.andExpect(status().isNotFound());
@@ -138,30 +76,15 @@ class FollowOptionsWebMvcTest {
   }
 
   @Test
-  @DisplayName("Rejects a guest without reading private options")
-  void rejectsGuest() throws Exception {
-    // Given
-    MockHttpServletRequestBuilder request = get(path());
-
-    // When
-    ResultActions response = mvc.perform(request);
-
-    // Then
-    response.andExpect(status().isUnauthorized());
-    verifyNoInteractions(options);
-  }
-
-  @Test
   @DisplayName("Returns an opaque unavailable response instead of an empty catalogue")
   void reportsUnavailableOptions() throws Exception {
     // Given
-    when(accounts.currentId("https://identity.example.invalid/", "subject"))
-        .thenReturn(Optional.of(ACCOUNT));
+    when(accounts.currentId(ISSUER, "subject")).thenReturn(Optional.of(ACCOUNT));
     when(options.read(ACCOUNT))
         .thenThrow(new DataAccessResourceFailureException("private diagnostic"));
 
     // When
-    ResultActions response = mvc.perform(get(path()).with(mobile()));
+    ResultActions response = mvc.perform(get(PATH).with(mobile()));
 
     // Then
     response
@@ -169,45 +92,5 @@ class FollowOptionsWebMvcTest {
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(jsonPath("$.detail").doesNotExist())
         .andExpect(jsonPath("$.seasons").doesNotExist());
-  }
-
-  @Test
-  @DisplayName("Rejects another client audience before reading private options")
-  void rejectsWrongClient() throws Exception {
-    // Given
-    MockHttpServletRequestBuilder request =
-        get(path())
-            .with(
-                jwt()
-                    .jwt(
-                        token ->
-                            token
-                                .issuer("https://identity.example.invalid/")
-                                .subject("subject")
-                                .claim("azp", "ingestion-test")));
-
-    // When
-    ResultActions response = mvc.perform(request);
-
-    // Then
-    response.andExpect(status().isForbidden());
-    verifyNoInteractions(options);
-  }
-
-  /** Provides a validated mobile principal; role grants no foreign-account authority. */
-  private RequestPostProcessor mobile() {
-    return jwt()
-        .jwt(
-            token ->
-                token
-                    .issuer("https://identity.example.invalid/")
-                    .subject("subject")
-                    .claim("azp", "mobile-test")
-                    .claim("roles", "administrator"));
-  }
-
-  /** Returns the sole current-owner options route. */
-  private String path() {
-    return "/accounts/" + ACCOUNT + "/follow-options";
   }
 }

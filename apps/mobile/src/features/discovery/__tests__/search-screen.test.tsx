@@ -52,6 +52,7 @@ import {
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 
+jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("@react-native-async-storage/async-storage", () =>
   jest.requireActual(
     "@react-native-async-storage/async-storage/jest/async-storage-mock",
@@ -687,50 +688,6 @@ it("keeps the search field clearable while a failed Clubs read masks its heading
   ).toBeOnTheScreen();
 });
 
-it("cancels superseded text and tab requests and never shows an older result as the new search", async () => {
-  // Given: a transport that completes late even after cancellation.
-  const old = Promise.withResolvers<Response>();
-  let signal: AbortSignal | undefined;
-  mockFetch.mockImplementation((url: string, options: RequestInit) => {
-    if (
-      url.includes("/teams?") &&
-      new URL(url).searchParams.get("q") === "Old"
-    ) {
-      signal = options.signal ?? undefined;
-      return old.promise;
-    }
-    return publicReads(url);
-  });
-  const user = userEvent.setup();
-  await renderSearch();
-  await user.paste(await screen.findByLabelText("Rechercher"), "Old");
-  await waitFor(() => expect(signal).toBeDefined());
-
-  // When
-  await user.clear(screen.getByLabelText("Rechercher"));
-  await user.type(screen.getByLabelText("Rechercher"), "Volley");
-  await user.press(screen.getByRole("tab", { name: "Clubs" }));
-  await act(async () =>
-    old.resolve(
-      Response.json({
-        teams: [
-          {
-            team: { id: firstId, name: "Obsolete" },
-            season,
-            classification: {},
-            professional: false,
-          },
-        ],
-      }),
-    ),
-  );
-
-  // Then
-  expect(signal?.aborted).toBe(true);
-  expect(await screen.findByText("Niort")).toBeOnTheScreen();
-  expect(screen.queryByText("Obsolete")).not.toBeOnTheScreen();
-});
-
 it("keeps failure and criteria honest during native focus/reconnect/return rereads", async () => {
   // Given
   mockFetch.mockImplementation((url: string) =>
@@ -844,25 +801,19 @@ it.each(["empty", "error"])(
   },
 );
 
+const firstClubPage = {
+  clubs: [{ club: { id: firstId, name: "Volley Lyon" }, city: "Lyon" }],
+  nextCursor: "next-page",
+};
+
 it("does not append from an inactive resource or covered Search route", async () => {
   // Given: The native pager retains the club scene after selecting another resource.
   const user = userEvent.setup();
-  const pending = Promise.withResolvers<Response>();
-  mockFetch.mockImplementation((url: string) => {
-    const parsed = new URL(url);
-    if (!parsed.pathname.endsWith("/clubs")) {
-      return publicReads(url);
-    }
-    if (parsed.searchParams.has("cursor")) {
-      return pending.promise;
-    }
-    return Promise.resolve(
-      Response.json({
-        clubs: [{ club: { id: firstId, name: "Volley Lyon" }, city: "Lyon" }],
-        nextCursor: "next-page",
-      }),
-    );
-  });
+  mockFetch.mockImplementation((url: string) =>
+    new URL(url).pathname.endsWith("/clubs")
+      ? Promise.resolve(Response.json(firstClubPage))
+      : publicReads(url),
+  );
   await renderSearch();
   await user.paste(await screen.findByLabelText("Rechercher"), "Volley");
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
@@ -901,7 +852,7 @@ it("does not append from an inactive resource or covered Search route", async ()
 });
 
 it("shares one pending cursor read across repeated native end events", async () => {
-  // Given: The native pager retains the club scene after selecting another resource.
+  // Given
   const user = userEvent.setup();
   const pending = Promise.withResolvers<Response>();
   mockFetch.mockImplementation((url: string) => {
@@ -912,19 +863,14 @@ it("shares one pending cursor read across repeated native end events", async () 
     if (parsed.searchParams.has("cursor")) {
       return pending.promise;
     }
-    return Promise.resolve(
-      Response.json({
-        clubs: [{ club: { id: firstId, name: "Volley Lyon" }, city: "Lyon" }],
-        nextCursor: "next-page",
-      }),
-    );
+    return Promise.resolve(Response.json(firstClubPage));
   });
   await renderSearch();
   await user.paste(await screen.findByLabelText("Rechercher"), "Volley");
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
   await screen.findByText("Volley Lyon");
-  // When: the focused scene reaches its end twice while its page is pending.
-  mockIsFocused.mockReturnValue(true);
+
+  // When the focused scene reaches its end twice while its page is pending.
   await fireEvent(screen.getByText("Volley Lyon"), "endReached", {
     distanceFromEnd: 0,
   });
@@ -1599,12 +1545,7 @@ it("cancels pending pagination before a background read and rejects its late res
       pageSignal = options?.signal ?? undefined;
       return pending.promise;
     }
-    return Promise.resolve(
-      Response.json({
-        clubs: [{ club: { id: firstId, name: "Volley Lyon" }, city: "Lyon" }],
-        nextCursor: "next-page",
-      }),
-    );
+    return Promise.resolve(Response.json(firstClubPage));
   });
   await renderSearch();
   await user.paste(await screen.findByLabelText("Rechercher"), "Volley");

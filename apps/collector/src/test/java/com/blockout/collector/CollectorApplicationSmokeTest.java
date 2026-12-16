@@ -1,14 +1,16 @@
 package com.blockout.collector;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.blockout.collector.acquisition.infrastructure.CollectorStartup;
 import com.blockout.collector.config.AcquisitionProperties;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.task.TaskRejectedException;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
@@ -21,16 +23,22 @@ class CollectorApplicationSmokeTest {
   @MockitoBean private CollectorStartup startup;
 
   @Test
-  @DisplayName("Starts collector wiring without running registration")
-  void startsCollector(@Autowired ConfigurableApplicationContext context) {
+  @DisplayName("Starts with bounded passage workers and no queue for missed work")
+  void startsWithBoundedPassageWorkers(
+      @Autowired AcquisitionProperties properties,
+      @Autowired ThreadPoolTaskExecutor acquisitionExecutor) {
     // Given
-    // The registration runner is controlled; no backend or provider is contacted.
+    CompletableFuture<Void> release = new CompletableFuture<>();
+    try {
+      for (int i = 0; i < 3 * properties.ordinaryConcurrency(); i++) {
+        acquisitionExecutor.execute(release::join);
+      }
 
-    // When
-    boolean active = context.isActive();
-
-    // Then
-    assertThat(active).isTrue();
-    assertThat(context.getBeansOfType(AcquisitionProperties.class)).hasSize(1);
+      // When / Then
+      assertThatThrownBy(() -> acquisitionExecutor.execute(() -> {}))
+          .isInstanceOf(TaskRejectedException.class);
+    } finally {
+      release.complete(null);
+    }
   }
 }

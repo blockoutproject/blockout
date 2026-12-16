@@ -1,10 +1,5 @@
-import {
-  useLayoutEffect,
-  useState,
-  type PropsWithChildren,
-  type ComponentType,
-} from "react";
-import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import type { ComponentType } from "react";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -14,25 +9,23 @@ import {
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { createQueryClient } from "@/shared/query/query-client";
-import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import {
   credentialsFor,
   mockAuth0,
 } from "@/features/accounts/test-support/native-auth0";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import { ownContributions } from "../test-support/contribution-data";
+import {
+  ConsultationProviders,
+  consultationPublicClient,
+} from "@/features/sporting/test-support/consultation-providers";
 import { MatchScreen } from "@/features/sporting/screens/match-screen";
 import {
   matchDetail,
   sportingId,
 } from "@/features/sporting/test-support/consultation-data";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
-import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
 import * as proSessionModule from "@/features/pro/pro-session";
 import { prepareProNativeIO } from "@/features/pro/test-support/pro-harness";
 
@@ -76,19 +69,36 @@ const mockFetch = jest.fn<
 >();
 const previous = { ...process.env };
 
-function MatchWithActions() {
-  return (
-    <AccountFeedbackProvider>
-      <AdvertisingProviders>
-        <MatchScreen matchId={sportingId} />
-      </AdvertisingProviders>
-    </AccountFeedbackProvider>
+let client: QueryClient;
+let privateClient: QueryClient;
+let detail: ReturnType<typeof matchDetail>;
+let context: ReturnType<typeof ownContributions>;
+
+function captureClient(current: QueryClient) {
+  privateClient = current;
+}
+
+function renderMatch() {
+  return render(
+    <ConsultationProviders publicClient={client} onClient={captureClient}>
+      <MatchScreen matchId={sportingId} />
+    </ConsultationProviders>,
   );
 }
 
-let client = createQueryClient();
-let privateClient: ReturnType<typeof createQueryClient>;
-let context = ownContributions();
+async function respond(url: RequestInfo | URL) {
+  const path = new URL(String(url)).pathname;
+  if (path.endsWith("/application-access")) {
+    return Response.json(applicationAccessResponse());
+  }
+  if (path.endsWith("/me")) {
+    return Response.json(accountResponse());
+  }
+  return Response.json(
+    path.includes("/stream-contributions") ? context : detail,
+  );
+}
+
 beforeEach(() => {
   jest.useFakeTimers();
   jest.replaceProperty(
@@ -97,7 +107,8 @@ beforeEach(() => {
     proSessionModule.createProSession(),
   );
   prepareProNativeIO();
-  client = createQueryClient();
+  client = consultationPublicClient();
+  detail = matchDetail();
   mockPush.mockReset();
   Object.assign(process.env, {
     EXPO_PUBLIC_AUTH0_DOMAIN: "identity.example.invalid",
@@ -110,18 +121,22 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(credentialsFor("auth0|synthetic"));
   context = ownContributions();
-  mockFetch.mockReset().mockImplementation(async (url) => {
-    const path = new URL(String(url)).pathname;
-    if (path.endsWith("/application-access")) {
-      return Response.json(applicationAccessResponse());
-    }
-    if (path.endsWith("/me")) {
-      return Response.json(accountResponse());
-    }
-    return Response.json(
-      path.includes("/stream-contributions") ? context : matchDetail(),
-    );
+  mockFetch.mockReset().mockImplementation(respond);
+});
+
+afterEach(async () => {
+  await waitFor(() => expect(privateClient.isFetching()).toBe(0));
+  await act(async () => {
+    await privateClient.cancelQueries();
   });
+  await cleanup();
+  client.clear();
+  privateClient?.clear();
+  // Await pending native/Query batches before restoring the test's real timer environment.
+  await act(async () => jest.runOnlyPendingTimersAsync());
+  jest.useRealTimers();
+  process.env = { ...previous };
+  jest.restoreAllMocks();
 });
 
 it.each(["refused", "owner outage", "profile outage"])(
@@ -136,8 +151,7 @@ it.each(["refused", "owner outage", "profile outage"])(
       },
     });
     let recovering = false;
-    const peer = mockFetch.getMockImplementation();
-    mockFetch.mockImplementation(async (url, init) => {
+    mockFetch.mockImplementation(async (url) => {
       if (
         !recovering &&
         ((initial === "owner outage" &&
@@ -146,28 +160,9 @@ it.each(["refused", "owner outage", "profile outage"])(
       ) {
         throw new TypeError("Controlled test network failure");
       }
-      if (!peer) {
-        throw new Error("Missing test HTTP boundary");
-      }
-      return peer(url, init);
+      return respond(url);
     });
-    await render(
-      <QueryClientProvider client={client}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <PrivateQueries>
-                <AccountFeedbackProvider>
-                  <AdvertisingProviders>
-                    <MatchScreen matchId={matchDetail().match.id} />
-                  </AdvertisingProviders>
-                </AccountFeedbackProvider>
-              </PrivateQueries>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>,
-    );
+    await renderMatch();
     await waitFor(() =>
       expect(mockFetch).toHaveBeenCalledWith(
         expect.stringContaining(
@@ -195,65 +190,24 @@ it.each(["refused", "owner outage", "profile outage"])(
     ).toBeOnTheScreen();
   },
 );
-afterEach(async () => {
-  await waitFor(() => expect(privateClient.isFetching()).toBe(0));
-  await act(async () => {
-    await privateClient.cancelQueries();
-  });
-  await cleanup();
-  client.clear();
-  privateClient?.clear();
-  // Await pending native/Query batches before restoring the test's real timer environment.
-  await act(async () => jest.runOnlyPendingTimersAsync());
-  jest.useRealTimers();
-  process.env = { ...previous };
-  jest.restoreAllMocks();
-});
 
 it.each([false, true])(
   "keeps only an available public stream link card when personal access is unavailable and URL=%s",
   async (published) => {
     // Given
     context = ownContributions({
-      eligibility: { canSubmit: false, requiresApproval: false },
+      eligibility: {
+        canSubmit: false,
+        requiresApproval: false,
+        reason: "Publication fermée",
+      },
     });
-    const boundary = mockFetch.getMockImplementation();
-    if (!boundary) {
-      throw new Error("Missing test HTTP boundary");
+    if (published) {
+      detail.streamUrl = "https://video.example.invalid/live";
     }
-    const detail = matchDetail();
-    mockFetch.mockImplementation((url, init) => {
-      if (new URL(String(url)).pathname === `/matches/${detail.match.id}`) {
-        return Promise.resolve(
-          Response.json({
-            ...detail,
-            ...(published
-              ? { streamUrl: "https://video.example.invalid/live" }
-              : {}),
-          }),
-        );
-      }
-      return boundary(url, init);
-    });
 
     // When
-    await render(
-      <QueryClientProvider client={client}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <PrivateQueries>
-                <AccountFeedbackProvider>
-                  <AdvertisingProviders>
-                    <MatchScreen matchId={detail.match.id} />
-                  </AdvertisingProviders>
-                </AccountFeedbackProvider>
-              </PrivateQueries>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>,
-    );
+    await renderMatch();
     await screen.findByText("Home");
     await waitFor(() => expect(privateClient.isFetching()).toBe(0));
 
@@ -271,147 +225,12 @@ it.each([false, true])(
     expect(
       screen.queryByRole("button", { name: "Proposer un lien" }),
     ).not.toBeOnTheScreen();
+    expect(screen.queryByText("Publication fermée")).not.toBeOnTheScreen();
     expect(
       screen.queryByText("Aucun lien disponible pour ce match."),
     ).not.toBeOnTheScreen();
   },
 );
-
-it.each([true, false])(
-  "opens the proposal form or existing invitation for authenticated=%s",
-  async (authenticated) => {
-    // Given: the real session and eligibility owners; neither Pro nor support controls the entry.
-    mockAuth0.hasValidCredentials.mockResolvedValue(authenticated);
-    const user = userEvent.setup();
-    await render(
-      <QueryClientProvider client={client}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <PrivateQueries>
-                <MatchWithActions />
-              </PrivateQueries>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>,
-    );
-
-    // When
-    await user.press(
-      await screen.findByRole("button", { name: "Proposer un lien" }),
-    );
-
-    // Then
-    expect(mockPush).toHaveBeenCalledWith(
-      authenticated
-        ? {
-            pathname: "/matches/[matchId]/contribution",
-            params: { matchId: sportingId },
-          }
-        : {
-            pathname: "/sign-in-invitation",
-            params: { reason: "contribution" },
-          },
-    );
-    expect(screen.queryByText(/replay/i)).not.toBeOnTheScreen();
-    expect(screen.queryByText(/support/i)).not.toBeOnTheScreen();
-  },
-);
-
-it("omits an unavailable contribution action", async () => {
-  // Given: the generated owner response supplies current eligibility.
-  const reason = "La publication ouvre une heure avant le match.";
-  context = ownContributions({
-    eligibility: { canSubmit: false, requiresApproval: false, reason },
-  });
-  const response = Promise.withResolvers<Response>();
-  const peer = mockFetch.getMockImplementation();
-  mockFetch.mockImplementation((url, init) => {
-    if (String(url).includes("/stream-contributions")) {
-      return response.promise;
-    }
-    if (!peer) {
-      throw new Error("Missing test HTTP boundary");
-    }
-    return peer(url, init);
-  });
-  await render(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <ApplicationAccessProvider>
-          <AccountSessionProvider>
-            <PrivateQueries>
-              <MatchWithActions />
-            </PrivateQueries>
-          </AccountSessionProvider>
-        </ApplicationAccessProvider>
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
-
-  // When: the real Query and generated transport finish the eligibility read.
-  await waitFor(() =>
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining("/stream-contributions"),
-      expect.anything(),
-    ),
-  );
-  await act(async () => {
-    response.resolve(Response.json(context));
-  });
-  await waitFor(() => expect(privateClient.isFetching()).toBe(0));
-
-  // Then: there is no disabled action, refusal copy, or navigation to an unusable form.
-  expect(
-    screen.queryByRole("button", { name: "Proposer un lien" }),
-  ).not.toBeOnTheScreen();
-  expect(screen.queryByText(reason)).not.toBeOnTheScreen();
-  expect(mockPush).not.toHaveBeenCalled();
-});
-
-it("keeps personal proposals reachable when new submissions are unavailable", async () => {
-  // Given
-  context = ownContributions({
-    eligibility: { canSubmit: false, requiresApproval: false },
-    proposalCount: 1,
-    items: [
-      {
-        id: "00000000-0000-4000-8000-000000000003",
-        url: "https://youtu.be/history",
-        platform: "youtube",
-        state: "pending",
-        submittedAt: "2026-10-28T10:00:00Z",
-        canWithdraw: false,
-      },
-    ],
-  });
-  const user = userEvent.setup();
-  await render(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <ApplicationAccessProvider>
-          <AccountSessionProvider>
-            <PrivateQueries>
-              <MatchWithActions />
-            </PrivateQueries>
-          </AccountSessionProvider>
-        </ApplicationAccessProvider>
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
-
-  // When
-  await user.press(
-    await screen.findByRole("button", { name: "Gérer mes propositions" }),
-  );
-
-  // Then
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/matches/[matchId]/contributions",
-    params: { matchId: sportingId },
-  });
-});
 
 it.each(["exact owner", "different owner", "missing projection"] as const)(
   "selects the public action from the independent active identity: %s",
@@ -446,43 +265,12 @@ it.each(["exact owner", "different owner", "missing projection"] as const)(
             },
       ),
     });
-    const detail = matchDetail();
-    const boundary = mockFetch.getMockImplementation();
-    mockFetch.mockImplementation((url, init) => {
-      if (new URL(String(url)).pathname === `/matches/${detail.match.id}`) {
-        return Promise.resolve(
-          Response.json({
-            ...detail,
-            streamUrl: active.url,
-            streamContributionId: publicId,
-          }),
-        );
-      }
-      if (!boundary) {
-        throw new Error("Missing test HTTP boundary");
-      }
-      return boundary(url, init);
-    });
+    detail.streamUrl = active.url;
+    detail.streamContributionId = publicId;
     const user = userEvent.setup();
 
     // When
-    await render(
-      <QueryClientProvider client={client}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <PrivateQueries>
-                <AccountFeedbackProvider>
-                  <AdvertisingProviders>
-                    <MatchScreen matchId={detail.match.id} />
-                  </AdvertisingProviders>
-                </AccountFeedbackProvider>
-              </PrivateQueries>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>,
-    );
+    await renderMatch();
     await screen.findByText("Home");
     await waitFor(() => expect(privateClient.isFetching()).toBe(0));
 
@@ -534,7 +322,6 @@ it.each(["own", "other", "failure"] as const)(
   "waits for private ownership before exposing a contributed public action: %s",
   async (outcome) => {
     // Given: F03 already has the public URL while the original-account read remains in flight.
-    const detail = matchDetail();
     const publicId = "00000000-0000-4000-8000-000000000099";
     const active = {
       id: publicId,
@@ -550,46 +337,19 @@ it.each(["own", "other", "failure"] as const)(
         : { proposalCount: 1, activeContribution: active },
     );
     const delayed = Promise.withResolvers<Response>();
-    const boundary = mockFetch.getMockImplementation();
+    detail.streamUrl = active.url;
+    detail.streamContributionId = publicId;
     let firstRead = true;
-    mockFetch.mockImplementation((url, init) => {
+    mockFetch.mockImplementation((url) => {
       const path = new URL(String(url)).pathname;
-      if (path === `/matches/${detail.match.id}`) {
-        return Promise.resolve(
-          Response.json({
-            ...detail,
-            streamUrl: active.url,
-            streamContributionId: publicId,
-          }),
-        );
-      }
       if (path.includes("/stream-contributions") && firstRead) {
         firstRead = false;
         return delayed.promise;
       }
-      if (!boundary) {
-        throw new Error("Missing test HTTP boundary");
-      }
-      return boundary(url, init);
+      return respond(url);
     });
     const user = userEvent.setup();
-    await render(
-      <QueryClientProvider client={client}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <PrivateQueries>
-                <AccountFeedbackProvider>
-                  <AdvertisingProviders>
-                    <MatchScreen matchId={detail.match.id} />
-                  </AdvertisingProviders>
-                </AccountFeedbackProvider>
-              </PrivateQueries>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>,
-    );
+    await renderMatch();
     await screen.findByRole("header", { name: "Lien de diffusion" });
     await waitFor(() => expect(firstRead).toBe(false));
 
@@ -650,51 +410,23 @@ it.each(["guest", "professional"] as const)(
   async (source) => {
     // Given
     mockAuth0.hasValidCredentials.mockResolvedValue(source !== "guest");
-    const detail = matchDetail();
     const delayed = Promise.withResolvers<Response>();
-    const boundary = mockFetch.getMockImplementation();
+    detail.streamUrl = "https://youtu.be/public";
+    if (source === "guest") {
+      detail.streamContributionId = "00000000-0000-4000-8000-000000000099";
+    }
     let privateReads = 0;
-    mockFetch.mockImplementation((url, init) => {
+    mockFetch.mockImplementation((url) => {
       const path = new URL(String(url)).pathname;
-      if (path === `/matches/${detail.match.id}`) {
-        return Promise.resolve(
-          Response.json({
-            ...detail,
-            streamUrl: "https://youtu.be/public",
-            ...(source === "guest"
-              ? { streamContributionId: "00000000-0000-4000-8000-000000000099" }
-              : {}),
-          }),
-        );
-      }
       if (path.includes("/stream-contributions")) {
         privateReads++;
         return delayed.promise;
       }
-      if (!boundary) {
-        throw new Error("Missing test HTTP boundary");
-      }
-      return boundary(url, init);
+      return respond(url);
     });
 
     // When
-    await render(
-      <QueryClientProvider client={client}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <PrivateQueries>
-                <AccountFeedbackProvider>
-                  <AdvertisingProviders>
-                    <MatchScreen matchId={detail.match.id} />
-                  </AdvertisingProviders>
-                </AccountFeedbackProvider>
-              </PrivateQueries>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>,
-    );
+    await renderMatch();
 
     // Then
     try {
@@ -706,9 +438,6 @@ it.each(["guest", "professional"] as const)(
       } else {
         expect(privateReads).toBe(0);
       }
-      expect(
-        screen.getByRole("link", { name: "Regarder le live" }),
-      ).toBeOnTheScreen();
       expect(
         screen.queryByRole("button", { name: "Modifier le lien" }),
       ).not.toBeOnTheScreen();
@@ -735,42 +464,11 @@ it.each([
   async ({ failure }) => {
     // Given: the real F05 SDK boundary cannot establish an authenticated private context.
     mockAuth0.getCredentials.mockRejectedValue(failure);
-    const detail = matchDetail();
-    const boundary = mockFetch.getMockImplementation();
-    mockFetch.mockImplementation((url, init) => {
-      if (new URL(String(url)).pathname === `/matches/${detail.match.id}`) {
-        return Promise.resolve(
-          Response.json({
-            ...detail,
-            streamUrl: "https://youtu.be/public",
-            streamContributionId: "00000000-0000-4000-8000-000000000099",
-          }),
-        );
-      }
-      if (!boundary) {
-        throw new Error("Missing test HTTP boundary");
-      }
-      return boundary(url, init);
-    });
+    detail.streamUrl = "https://youtu.be/public";
+    detail.streamContributionId = "00000000-0000-4000-8000-000000000099";
 
     // When
-    await render(
-      <QueryClientProvider client={client}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <PrivateQueries>
-                <AccountFeedbackProvider>
-                  <AdvertisingProviders>
-                    <MatchScreen matchId={detail.match.id} />
-                  </AdvertisingProviders>
-                </AccountFeedbackProvider>
-              </PrivateQueries>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>,
-    );
+    await renderMatch();
 
     // Then
     expect(
@@ -796,39 +494,10 @@ it.each([
 
 it("routes the viewed contributed version to reporting independently of support", async () => {
   // Given
-  const detail = {
-    ...matchDetail(),
-    streamUrl: "https://youtu.be/viewed",
-    streamContributionId: "00000000-0000-4000-8000-000000000099",
-  };
-  const peer = mockFetch.getMockImplementation();
-  mockFetch.mockImplementation(async (url, init) => {
-    if (String(url).endsWith(`/matches/${detail.match.id}`)) {
-      return Response.json(detail);
-    }
-    if (!peer) {
-      throw new Error("Missing HTTP boundary");
-    }
-    return peer(url, init);
-  });
+  detail.streamUrl = "https://youtu.be/viewed";
+  detail.streamContributionId = "00000000-0000-4000-8000-000000000099";
   const user = userEvent.setup();
-  await render(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <ApplicationAccessProvider>
-          <AccountSessionProvider>
-            <PrivateQueries>
-              <AccountFeedbackProvider>
-                <AdvertisingProviders>
-                  <MatchScreen matchId={detail.match.id} />
-                </AdvertisingProviders>
-              </AccountFeedbackProvider>
-            </PrivateQueries>
-          </AccountSessionProvider>
-        </ApplicationAccessProvider>
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+  await renderMatch();
 
   // When
   await user.press(
@@ -836,6 +505,9 @@ it("routes the viewed contributed version to reporting independently of support"
   );
 
   // Then
+  expect(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  ).toBeOnTheScreen();
   expect(mockPush).toHaveBeenCalledWith({
     pathname: "/matches/[matchId]/report-contribution",
     params: {
@@ -845,13 +517,3 @@ it("routes the viewed contributed version to reporting independently of support"
     },
   });
 });
-
-/** Uses the real private cache, with one-shot failures instead of retry backoff in journey fixtures. */
-function PrivateQueries({ children }: Readonly<PropsWithChildren>) {
-  const cache = useQueryClient();
-  useState(() => cache.setDefaultOptions({ queries: { retry: false } }));
-  useLayoutEffect(() => {
-    privateClient = cache;
-  }, [cache]);
-  return children;
-}

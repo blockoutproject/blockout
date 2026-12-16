@@ -89,8 +89,13 @@ const ffvbSuivi = (
 );
 const environment = { ...process.env };
 let peer: ReturnType<typeof collectionPeer>;
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let privateClient: ReturnType<typeof createQueryClient>;
+
+function captureClient(cache: typeof privateClient) {
+  privateClient = cache;
+}
+
 beforeEach(() => {
   jest.useFakeTimers();
   mockIsFocused.mockReset().mockReturnValue(true);
@@ -125,9 +130,11 @@ afterEach(async () => {
 
 it("does not invent an Error, Empty or active loading before a suspended first collection read runs", async () => {
   // Given: identity is already usable before the ordinary list is opened offline.
-  const view = await renderCollection(<AccountActions />, client, (cache) => {
-    privateClient = cache;
-  });
+  const view = await renderCollection(
+    <AccountActions />,
+    client,
+    captureClient,
+  );
   await screen.findByText("Session : authenticated");
   await waitFor(() =>
     expect(privateClient.getQueryData(getGetMyAccountQueryKey())).toBeDefined(),
@@ -180,9 +187,7 @@ it("keeps the initial account card mounted for background reading and explicit R
       ? Promise.resolve(refused(503))
       : peer.reads(url, options),
   );
-  await renderCollection(<CollectionDashboardScreen />, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(<CollectionDashboardScreen />, client, captureClient);
   const card = await screen.findByRole("alert", {
     name: "Oups, une erreur est survenue",
   });
@@ -271,9 +276,7 @@ it("reloads empty seasons from their card and recovers a failed read without los
     }
     return peer.reads(url, options);
   });
-  await renderCollection(<CollectionDashboardScreen />, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(<CollectionDashboardScreen />, client, captureClient);
   await screen.findByText("Pas encore de saison découverte");
 
   // When
@@ -331,9 +334,7 @@ it("retries only the seasonless summary while its control stays usable", async (
   await renderCollection(
     <CollectionControlScreen family="club-sheets" />,
     client,
-    (cache) => {
-      privateClient = cache;
-    },
+    captureClient,
   );
   const retry = await screen.findByRole("button", { name: "Réessayer" });
   expect(screen.getByRole("button", { name: "Mettre en pause" })).toBeEnabled();
@@ -372,9 +373,7 @@ it.each([
           : Promise.resolve(refused(503))
         : peer.reads(url, options),
     );
-    await renderCollection(ffvbSuivi, client, (cache) => {
-      privateClient = cache;
-    });
+    await renderCollection(ffvbSuivi, client, captureClient);
     await screen.findByRole("button", { name: "Réessayer" });
 
     try {
@@ -420,9 +419,7 @@ it("separates competition seasons from the two seasonless controls", async () =>
       seasonId: undefined,
     }),
   ];
-  await renderCollection(<CollectionDashboardScreen />, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(<CollectionDashboardScreen />, client, captureClient);
 
   // When
   await user.press(await screen.findByRole("link", { name: "Fiches clubs" }));
@@ -453,9 +450,7 @@ it("announces the pending results section without inventing observed evidence", 
   );
 
   // When
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
 
   // Then
   expect(
@@ -495,9 +490,7 @@ it("replaces the landing menu with its read card until an explicit seasons Retry
       ? Promise.resolve(refused(503))
       : peer.reads(url, options),
   );
-  await renderCollection(<CollectionDashboardScreen />, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(<CollectionDashboardScreen />, client, captureClient);
   await screen.findByRole("link", { name: /2026\/2027/ });
 
   // When
@@ -576,9 +569,7 @@ it("refreshes only reads and retains unconfirmed results while paused", async ()
   // Given
   peer.controls = [control({ enabled: false })];
   peer.summary = { ...peer.summary, unconfirmed: 1 };
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
   expect(await screen.findByLabelText("1 non confirmé")).toBeOnTheScreen();
 
   // When
@@ -605,9 +596,7 @@ it("allows pausing catalogue refresh before activation while a sporting rerun is
   peer.controls = [control({ enabled: true })];
 
   // When
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
 
   // Then
   expect(
@@ -621,9 +610,7 @@ it("leaves native pull progress quiet while dashboard reads are paused and only 
   // Given: a loaded dashboard and a separate account read held at the HTTP boundary.
   const selected = control();
   peer.controls = [selected];
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
   await screen.findByRole("header", { name: "Résultats actuels" });
   const accountKey = getGetMyAccountQueryKey();
   const account = Promise.withResolvers<void>();
@@ -690,9 +677,7 @@ it.each([202, 200])(
       }
       return peer.reads(url, options);
     });
-    await renderCollection(ffvbSuivi, client, (cache) => {
-      privateClient = cache;
-    });
+    await renderCollection(ffvbSuivi, client, captureClient);
 
     // When
     await user.press(await screen.findByRole("button", { name: "Relancer" }));
@@ -761,6 +746,7 @@ it.each(["ffvb", "lnv"] as const)(
         filters={{}}
       />,
       client,
+      captureClient,
     );
 
     try {
@@ -819,9 +805,7 @@ it("disables relaunch while the selected control is paused and allows resuming",
     }
     return peer.reads(url, options);
   });
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
 
   const pause = await screen.findByRole("button", { name: "Mettre en pause" });
   expect(screen.getByRole("button", { name: "Relancer" })).toBeEnabled();
@@ -879,9 +863,7 @@ it("keeps the activity target after response loss and waits for a later explicit
     }
     return peer.reads(url, options);
   });
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
   await screen.findByRole("button", { name: "Mettre en pause" });
   await waitFor(() => expect(privateClient.isFetching()).toBe(0));
   mockFetch.mockClear();
@@ -934,9 +916,7 @@ it.each([409, "lost"])(
       }
       return peer.reads(url, options);
     });
-    const view = await renderCollection(ffvbSuivi, client, (cache) => {
-      privateClient = cache;
-    });
+    const view = await renderCollection(ffvbSuivi, client, captureClient);
     // When
     await user.press(await screen.findByRole("button", { name: "Relancer" }));
     await act(async () => nativeAlertAction("Relancer")());
@@ -970,9 +950,7 @@ it("refuses a held confirmation after current permission withdrawal", async () =
       <AccountActions />
     </>,
     client,
-    (cache) => {
-      privateClient = cache;
-    },
+    captureClient,
   );
   await user.press(await screen.findByRole("button", { name: "Relancer" }));
 
@@ -999,9 +977,7 @@ it.each(["control", "season"] as const)(
     const credentials =
       Promise.withResolvers<ReturnType<typeof credentialsFor>>();
     const credentialRequested = Promise.withResolvers<void>();
-    const mounted = await renderCollection(ffvbSuivi, client, (cache) => {
-      privateClient = cache;
-    });
+    const mounted = await renderCollection(ffvbSuivi, client, captureClient);
     await user.press(await screen.findByRole("button", { name: "Relancer" }));
     const refusedPath =
       scope === "control"
@@ -1064,9 +1040,7 @@ it("ignores an old-session command response without presenting a new success", a
       <AccountActions />
     </>,
     client,
-    (cache) => {
-      privateClient = cache;
-    },
+    captureClient,
   );
   await user.press(await screen.findByRole("button", { name: "Relancer" }));
   await act(async () => nativeAlertAction("Relancer")());
@@ -1117,6 +1091,7 @@ it.each(["ffvb", "lnv"] as const)(
         filters={{}}
       />,
       client,
+      captureClient,
     );
 
     // When
@@ -1175,7 +1150,7 @@ it.each([
       }
       return peer.reads(url, options);
     });
-    const view = await renderCollection(ffvbSuivi, client);
+    const view = await renderCollection(ffvbSuivi, client, captureClient);
     await layoutNativeTabs();
     await user.press(
       await screen.findByRole("button", { name: "Mettre en pause" }),
@@ -1223,9 +1198,7 @@ it("opens the selected provider from a closed season without offering season act
   await renderCollection(
     <CollectionSeasonScreen seasonId={seasonId} />,
     client,
-    (cache) => {
-      privateClient = cache;
-    },
+    captureClient,
   );
 
   expect(await screen.findByText("Clôturée")).toBeVisible();
@@ -1257,9 +1230,7 @@ it("keeps the last success, result count and Bilan available as text grows", asy
     control({ lastAttemptAt: "2026-10-24T12:00:00Z", lastSuccessAt }),
   ];
   peer.summary = { ...peer.summary, partial: 1234 };
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
   await screen.findByLabelText("1234 résultats partiels");
 
   try {
@@ -1294,9 +1265,7 @@ it("keeps a closed season navigable with no collection command", async () => {
   // Given
   peer.season = { ...peer.season, state: "closed" };
   peer.summary = { ...peer.summary, success: 1 };
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
 
   await screen.findByText("Saison clôturée - historique conservé");
   expect(await screen.findByLabelText("1 réussite")).toBeOnTheScreen();
@@ -1345,9 +1314,7 @@ it.each([
     await renderCollection(
       <CollectionControlScreen family={family} />,
       client,
-      (cache) => {
-        privateClient = cache;
-      },
+      captureClient,
     );
 
     // When
@@ -1425,9 +1392,7 @@ it("retains running evidence while pause cancels an unstarted request", async ()
     }
     return peer.reads(url, options);
   });
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
   expect(await screen.findByText("En attente de démarrage")).toBeOnTheScreen();
 
   // When
@@ -1462,9 +1427,7 @@ it.each([
         ? Promise.resolve(refused(status))
         : peer.reads(url, options),
     );
-    await renderCollection(ffvbSuivi, client, (cache) => {
-      privateClient = cache;
-    });
+    await renderCollection(ffvbSuivi, client, captureClient);
     await screen.findByRole("header", { name: "Résultats actuels" });
 
     // When
@@ -1524,9 +1487,7 @@ it("keeps Pause usable during result failure and never treats read Retry as a co
     }
     return peer.reads(url, options);
   });
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
   await screen.findByRole("button", { name: "Réessayer" });
 
   // When
@@ -1579,9 +1540,7 @@ it("retains an accepted activity ACK when its ordinary control reread fails", as
     }
     return peer.reads(url, options);
   });
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
 
   // When
   await user.press(
@@ -1641,9 +1600,7 @@ it.each([403, 503])(
       }
       return peer.reads(url, options);
     });
-    await renderCollection(ffvbSuivi, client, (cache) => {
-      privateClient = cache;
-    });
+    await renderCollection(ffvbSuivi, client, captureClient);
     await user.press(
       await screen.findByRole("button", { name: "Mettre en pause" }),
     );
@@ -1709,9 +1666,7 @@ it("rejects a malformed acknowledgement without inventing success and shows a fa
     }
     return peer.reads(url, options);
   });
-  await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  await renderCollection(ffvbSuivi, client, captureClient);
 
   // When
   await user.press(await screen.findByRole("button", { name: "Relancer" }));
@@ -1738,9 +1693,7 @@ it("rejects a malformed acknowledgement without inventing success and shows a fa
 it("invalidates a held native confirmation when its screen is removed", async () => {
   // Given
   const user = userEvent.setup();
-  const view = await renderCollection(ffvbSuivi, client, (cache) => {
-    privateClient = cache;
-  });
+  const view = await renderCollection(ffvbSuivi, client, captureClient);
   await user.press(await screen.findByRole("button", { name: "Relancer" }));
 
   // When
@@ -1768,9 +1721,7 @@ it.each(["settled", "in-flight"])(
       }
       return peer.reads(url, options);
     });
-    const view = await renderCollection(ffvbSuivi, client, (cache) => {
-      privateClient = cache;
-    });
+    const view = await renderCollection(ffvbSuivi, client, captureClient);
     await user.press(await screen.findByRole("button", { name: "Relancer" }));
     await act(async () => nativeAlertAction("Relancer")());
     // When
@@ -1804,9 +1755,7 @@ it("holds seasonless refresh during a rerun and acknowledges only the accepted r
   await renderCollection(
     <CollectionControlScreen family="club-sheets" />,
     client,
-    (cache) => {
-      privateClient = cache;
-    },
+    captureClient,
   );
   await screen.findByRole("link", { name: "Voir le bilan" });
 

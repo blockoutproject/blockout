@@ -87,6 +87,7 @@ class LegacyApplicationStatusIntegrationTest {
     // Given
     mvc.perform(get(LEGACY_PATH))
         .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(content().json(LEGACY_RESPONSE, JsonCompareMode.STRICT));
 
     // When

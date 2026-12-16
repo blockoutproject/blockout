@@ -1,20 +1,9 @@
-import {
-  useLayoutEffect,
-  useState as useQueryFixtureState,
-  type PropsWithChildren as QueryFixtureProps,
-  type PropsWithChildren,
-} from "react";
-import {
-  onlineManager,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import type { PropsWithChildren } from "react";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import {
   layoutNativeTabs,
   scrollNativeTabs,
 } from "@/shared/native/test-support/tab-view-native";
-import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
-import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -26,19 +15,16 @@ import {
 } from "@testing-library/react-native";
 import { AppState, Dimensions, Text, View } from "react-native";
 import { PagedTabs } from "@/shared/components/paged-tabs";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 import type {
   MatchCalendarResponse,
   MatchSummaryResponse,
 } from "../../../../.generated/schemas/index.zod";
-import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
-import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
+import {
+  ConsultationProviders,
+  consultationPublicClient,
+} from "../test-support/consultation-providers";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { mockAuth0 } from "@/features/accounts/test-support/native-auth0";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import {
   clubDetail,
@@ -87,26 +73,16 @@ const mockPush = jest.fn();
 let mockFocused = true;
 const environment = { ...process.env };
 let client: QueryClient;
-let publicClient = createQueryClient();
+let publicClient: QueryClient;
 let calendar: MatchCalendarResponse;
 
-/** Retrieves the real private lifetime client; failure scenarios explicitly disable read retries. */
-function PrivateQueries({ children }: Readonly<QueryFixtureProps>) {
-  const current = useQueryClient();
-  // Configure this fresh real client before descendant public observers start their first request.
-  useQueryFixtureState(() => {
-    current.setQueryDefaults([], { retry: false });
-    return true;
-  });
-  useLayoutEffect(() => {
-    client = current;
-  }, [current]);
-  return children;
+function captureClient(current: QueryClient) {
+  client = current;
 }
 
 beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ["Date"] });
-  publicClient = createQueryClient();
+  publicClient = consultationPublicClient();
   mockFetch.mockReset();
   mockPush.mockReset();
   mockFocused = true;
@@ -150,28 +126,9 @@ afterEach(async () => {
 /** Actual theme, access, session and cache; only native identity and HTTP are controlled. */
 function Providers({ children }: Readonly<PropsWithChildren>) {
   return (
-    <GestureHandlerRootView>
-      <SafeAreaProvider
-        initialMetrics={{
-          frame: { x: 0, y: 0, width: 390, height: 844 },
-          insets: { top: 0, right: 0, bottom: 0, left: 0 },
-        }}
-      >
-        <QueryClientProvider client={publicClient}>
-          <ThemeProvider>
-            <ActionFeedbackProvider scopeKey="test">
-              <ApplicationAccessProvider>
-                <AccountSessionProvider>
-                  <PrivateQueries>
-                    <AdvertisingProviders>{children}</AdvertisingProviders>
-                  </PrivateQueries>
-                </AccountSessionProvider>
-              </ApplicationAccessProvider>
-            </ActionFeedbackProvider>
-          </ThemeProvider>
-        </QueryClientProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <ConsultationProviders publicClient={publicClient} onClient={captureClient}>
+      {children}
+    </ConsultationProviders>
   );
 }
 

@@ -1,3 +1,4 @@
+import { json } from "@/shared/api/test-support/json-response";
 import { useLayoutEffect, type PropsWithChildren } from "react";
 import {
   useQueryClient,
@@ -221,17 +222,6 @@ function SessionActions() {
       </Pressable>
     </>
   );
-}
-
-/** Synthetic JSON response at the actual Fetch boundary. */
-function json(value: unknown, status = 200) {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: {
-      "Content-Type":
-        status >= 400 ? "application/problem+json" : "application/json",
-    },
-  });
 }
 
 it("keeps saving disabled until the form carries an explicit profile change", async () => {
@@ -624,7 +614,7 @@ it("admits the authorized editor before its optional photo and preserves that ph
 
   // When
   await user.clear(screen.getByLabelText("Pseudo"));
-  await user.type(screen.getByLabelText("Pseudo"), "Photo_draft");
+  await user.type(screen.getByLabelText("Pseudo"), "  Photo_draft  ");
   await act(() => photoRead.resolve(new Response(null, { status: 503 })));
 
   // Then
@@ -637,7 +627,7 @@ it("admits the authorized editor before its optional photo and preserves that ph
   expect(
     screen.queryByRole("button", { name: "Réessayer" }),
   ).not.toBeOnTheScreen();
-  expect(screen.getByDisplayValue("Photo_draft")).toBeOnTheScreen();
+  expect(screen.getByDisplayValue("  Photo_draft  ")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
 
   // When
@@ -646,7 +636,9 @@ it("admits the authorized editor before its optional photo and preserves that ph
   // Then
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(Array.from(writes[0].keys())).toEqual(["metadata"]);
-  expect(JSON.parse(await (writes[0].get("metadata") as Blob).text())).toEqual({
+  const metadata = writes[0].get("metadata") as Blob;
+  expect(metadata.type).toBe("application/json");
+  expect(JSON.parse(await metadata.text())).toEqual({
     username: "Photo_draft",
   });
   expect(mockNavigate).toHaveBeenCalledTimes(1);
@@ -748,7 +740,7 @@ it("keeps optional photo failure at its fallback after explicit refresh without 
   ).toBe(true);
 });
 
-it("preserves the active save and suspends refresh and cancellation", async () => {
+it("blocks refresh and cancellation until the accepted profile replaces the draft", async () => {
   // Given
   const user = userEvent.setup();
   await mountProfile();
@@ -761,7 +753,7 @@ it("preserves the active save and suspends refresh and cancellation", async () =
     .mockImplementation(async (_url, request) =>
       request?.method === "PATCH"
         ? save.promise
-        : json({ ...account, username: "Chosen" }),
+        : json({ ...account, username: "Accepted" }),
     );
   await user.press(screen.getByRole("button", { name: "Enregistrer" }));
   await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
@@ -780,35 +772,16 @@ it("preserves the active save and suspends refresh and cancellation", async () =
   expect(mockAuth0.clearCredentials).not.toHaveBeenCalled();
 
   // When
-  await act(() => save.resolve(json({ ...account, username: "Chosen" })));
+  await act(() => save.resolve(json({ ...account, username: "Accepted" })));
 
   // Then
   await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
-  expect(screen.getByDisplayValue("Chosen")).toBeOnTheScreen();
+  expect(await screen.findByDisplayValue("Accepted")).toBeOnTheScreen();
+  expect(screen.queryByDisplayValue("Chosen")).toBeNull();
+  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
   await waitFor(() =>
     expect(screen.getByLabelText("Actualiser les données")).toBeEnabled(),
   );
-});
-
-it("uses the accepted profile result before returning from the editor", async () => {
-  // Given
-  const user = userEvent.setup();
-  await mountProfile();
-  await screen.findByDisplayValue("Original");
-  await user.clear(screen.getByLabelText("Pseudo"));
-  await user.type(screen.getByLabelText("Pseudo"), "Entered");
-  mockFetch.mockImplementation(async () =>
-    json({ ...account, username: "Accepted" }),
-  );
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-
-  // Then
-  expect(await screen.findByDisplayValue("Accepted")).toBeOnTheScreen();
-  expect(screen.queryByDisplayValue("Entered")).not.toBeOnTheScreen();
-  expect(mockNavigate).toHaveBeenCalledTimes(1);
-  expect(mockAuth0.clearCredentials).not.toHaveBeenCalled();
 });
 
 it("keeps confirmed profile fields and newer permissions when the following account read fails", async () => {
@@ -1096,44 +1069,6 @@ it("removes a refused remote photo until a successful photo read without treatin
       delete (globalThis as { FileReader?: unknown }).FileReader;
     }
   }
-});
-
-it("sends one atomic multipart save with JSON metadata and no omitted photo", async () => {
-  // Given
-  const user = userEvent.setup();
-  await mountProfile();
-  await screen.findByDisplayValue("Original");
-  mockFetch.mockImplementation(async (_url, request) =>
-    json(
-      request?.method === "PATCH"
-        ? { ...account, username: "Chosen" }
-        : account,
-    ),
-  );
-  await user.clear(screen.getByLabelText("Pseudo"));
-  await user.type(screen.getByLabelText("Pseudo"), "  Chosen  ");
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-
-  // Then
-  await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Enregistrer", busy: false }),
-    ).toBeDisabled(),
-  );
-  const writes = mockFetch.mock.calls.filter(
-    ([, request]) => request?.method === "PATCH",
-  );
-  expect(writes).toHaveLength(1);
-  const body = writes[0][1]?.body;
-  expect(body).toBeInstanceOf(FormData);
-  const entries = [...(body as FormData).entries()];
-  expect(entries).toHaveLength(1);
-  expect(entries[0][0]).toBe("metadata");
-  expect(entries[0][1]).toBeInstanceOf(Blob);
-  expect((entries[0][1] as Blob).type).toBe("application/json");
-  expect(await (entries[0][1] as Blob).text()).toBe('{"username":"Chosen"}');
 });
 
 it.each([

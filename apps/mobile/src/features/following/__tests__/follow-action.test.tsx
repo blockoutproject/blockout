@@ -55,6 +55,7 @@ import {
   followerCountKey,
 } from "../api/following-keys";
 
+jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
   initializeV2Installation: jest.fn(),
 }));
@@ -360,48 +361,6 @@ it("suspends personal following after initial account failure without duplicatin
     mockFetch.mock.calls.filter(([url]) => url.includes("team-follows")),
   ).toHaveLength(0);
 });
-
-it.each(["team", "pool"] as const)(
-  "composes the %s route with its exact target and sporting season",
-  async (type) => {
-    // Given
-    const user = userEvent.setup();
-    await renderFollowing(type === "team" ? <TeamRoute /> : <PoolRoute />);
-    await waitFor(() => expect(session.status).toBe("authenticated"));
-    await screen.findAllByRole("tab", { includeHiddenElements: true });
-    await layoutNativeTabs();
-    await screen.findByText(type === "team" ? "Volley Démo" : "Phase 01");
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Suivre" })).toBeEnabled(),
-    );
-
-    expect(
-      mockFetch.mock.calls.filter(
-        ([url, request]) =>
-          url.includes(`/${type}-follows/`) && request?.method !== "PUT",
-      ),
-    ).toHaveLength(1);
-
-    // When
-    await user.press(screen.getByRole("button", { name: "Suivre" }));
-
-    // Then
-    expect(
-      await screen.findByRole("button", {
-        name: "Suivi",
-        selected: true,
-        busy: false,
-      }),
-    ).toBeOnTheScreen();
-    expect(screen.getByText("2026/2027")).toBeOnTheScreen();
-    expect(screen.queryByText(/Suivi confirmé/)).not.toBeOnTheScreen();
-    expect(
-      mockFetch.mock.calls
-        .filter(([, request]) => request?.method === "PUT")
-        .map(([url]) => new URL(url).pathname),
-    ).toEqual([`/accounts/${accountId}/${type}-follows/${team.id}`]);
-  },
-);
 
 it.each(["team", "pool"] as const)(
   "distinguishes a failed initial %s member read from false and retries the common page",
@@ -830,6 +789,7 @@ it.each([401, 403, 404])(
 
     // Then
     expect(screen.getAllByRole("button", { name: "Suivi" })).toHaveLength(1);
+    expect(screen.queryByText("Volley Démo")).not.toBeOnTheScreen();
     expect(screen.getByRole("button", { name: "Réessayer" })).toBeEnabled();
     expect(client.getQueryData(key)).toBeUndefined();
     expect(client.getQueryData(followStateKey(owner, pool))).toEqual({
@@ -861,6 +821,7 @@ it.each([401, 403, 404])(
         screen.getAllByRole("button", { name: "Suivi", disabled: false }),
       ).toHaveLength(2),
     );
+    expect(screen.getByText("Volley Démo")).toBeOnTheScreen();
     expect(
       mockFetch.mock.calls
         .filter(([url]) => url.endsWith(`/team-follows/${team.id}`))

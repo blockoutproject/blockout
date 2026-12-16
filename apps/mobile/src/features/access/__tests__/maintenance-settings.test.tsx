@@ -1,18 +1,11 @@
+import { AdministrationProviders } from "../test-support/administration-providers";
+import { json } from "@/shared/api/test-support/json-response";
 import { fetch as expoFetch } from "expo/fetch";
-import { useLayoutEffect } from "react";
-import type { PropsWithChildren } from "react";
 import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
 import { applicationAccessResponse as mockApplicationAccessResponse } from "@/shared/api/test-support/application-access";
-import { ApplicationAccessProvider } from "../queries/use-application-access";
 import { Alert, Platform } from "react-native";
-import {
-  QueryClientProvider,
-  onlineManager,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import {
   cleanup,
   act,
@@ -24,8 +17,6 @@ import {
   within,
 } from "@testing-library/react-native";
 import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import {
   credentialsFor,
@@ -61,7 +52,7 @@ jest.mock("expo-router", () => ({
 jest.mock("expo/fetch", () => ({
   fetch: jest.fn((url: RequestInfo | URL, options?: RequestInit) =>
     String(url).endsWith("/application-access")
-      ? Promise.resolve(Response.json(mockAccessResponse))
+      ? Promise.resolve(Response.json(mockApplicationAccessResponse()))
       : mockFetch(url, options),
   ),
 }));
@@ -69,7 +60,6 @@ const mockFetch = jest.fn<
   Promise<Response>,
   [RequestInfo | URL, RequestInit?]
 >();
-let mockAccessResponse = mockApplicationAccessResponse();
 let client: QueryClient;
 let publicClient = createQueryClient();
 const environment = { ...process.env };
@@ -89,7 +79,6 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
   publicClient = createQueryClient();
-  mockAccessResponse = mockApplicationAccessResponse();
   stored = { ...initial };
   Object.assign(process.env, {
     EXPO_PUBLIC_AUTH0_DOMAIN: "identity.example.invalid",
@@ -119,44 +108,21 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-/** Selects the real private client, disables read retries and avoids detached mutation GC timers in these scenarios. */
-function PrivateQueries({ children }: Readonly<PropsWithChildren>) {
-  const current = useQueryClient();
-  useLayoutEffect(() => {
-    client = current;
-    current.setQueryDefaults([], { retry: false });
-    current.setMutationDefaults([], { gcTime: Infinity });
-  }, [current]);
-  return children;
+function rememberClient(current: QueryClient) {
+  client = current;
 }
 
 /** Supplies real Query/session/theme owners; only native credentials and HTTP are controlled. */
 async function renderSettings(content = <MaintenanceSettingsScreen />) {
   return render(content, {
     wrapper: ({ children }) => (
-      <QueryClientProvider client={publicClient}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <PrivateQueries>
-                <AccountFeedbackProvider>{children}</AccountFeedbackProvider>
-              </PrivateQueries>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>
+      <AdministrationProviders
+        publicClient={publicClient}
+        onClient={rememberClient}
+      >
+        {children}
+      </AdministrationProviders>
     ),
-  });
-}
-
-/** Returns a real Fetch representation consumed by the canonical generated schema. */
-function json(value: unknown, status = 200) {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: {
-      "Content-Type":
-        status === 200 ? "application/json" : "application/problem+json",
-    },
   });
 }
 
@@ -320,64 +286,83 @@ it("keeps the Android draft mounted through failed rereads and same-card retry",
     });
   }
 });
-it("keeps a failed save editable during its normal settings refresh", async () => {
-  // Given: the form and private Query owner are real; only HTTP is controlled.
-  const user = userEvent.setup();
-  await renderSettings();
-  await screen.findByDisplayValue(initial.message);
-  await user.clear(screen.getByLabelText("Message de maintenance"));
-  await user.type(
-    screen.getByLabelText("Message de maintenance"),
-    "Brouillon conservé",
-  );
-  const refresh = Promise.withResolvers<Response>();
-  mockFetch.mockImplementation(async (url, options) => {
-    if (String(url).endsWith("/accounts/me")) {
-      return json(account);
-    }
-    if (options?.method === "PATCH") {
-      throw new TypeError("Lost response");
-    }
-    return refresh.promise;
-  });
-
-  // When
-  try {
-    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-
-    // Then: a pending refresh neither locks the draft nor repeats the command.
-    expect(
-      await screen.findByText(
-        "Une erreur est survenue. Veuillez réessayer plus tard.",
-      ),
-    ).toBeOnTheScreen();
-    expect(
-      client.getQueryState(getGetMaintenanceSettingsQueryKey())?.fetchStatus,
-    ).toBe("fetching");
-    expect(screen.getByLabelText("Message de maintenance")).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
-    expect(
-      mockFetch.mock.calls.filter(([, options]) => options?.method === "PATCH"),
-    ).toHaveLength(1);
-
-    // When
-    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-
-    // Then
-    expect(screen.getByLabelText("Message de maintenance")).toHaveDisplayValue(
+it.each(["forbidden", "lost"])(
+  "keeps the draft editable for manual retry during refresh after a %s response",
+  async (failure) => {
+    // Given: the form and private Query owner are real; only HTTP is controlled.
+    const user = userEvent.setup();
+    await renderSettings();
+    await screen.findByDisplayValue(initial.message);
+    await user.clear(screen.getByLabelText("Message de maintenance"));
+    await user.type(
+      screen.getByLabelText("Message de maintenance"),
       "Brouillon conservé",
     );
-    expect(
-      mockFetch.mock.calls.filter(([, options]) => options?.method === "PATCH"),
-    ).toHaveLength(2);
-  } finally {
-    await act(async () => refresh.resolve(json(initial)));
-    await waitFor(() => {
-      expect(client.isFetching()).toBe(0);
-      expect(publicClient.isFetching()).toBe(0);
+    const refresh = Promise.withResolvers<Response>();
+    mockFetch.mockImplementation(async (url, options) => {
+      if (String(url).endsWith("/accounts/me")) {
+        return json(account);
+      }
+      if (options?.method === "PATCH") {
+        if (failure === "forbidden") {
+          return json(
+            {
+              type: "urn:blockout:problem:forbidden",
+              title: "Refused",
+              status: 403,
+            },
+            403,
+          );
+        }
+        throw new TypeError("Lost response");
+      }
+      return refresh.promise;
     });
-  }
-});
+
+    // When
+    try {
+      await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+
+      // Then: a pending refresh neither locks the draft nor repeats the command.
+      expect(
+        await screen.findByText(
+          "Une erreur est survenue. Veuillez réessayer plus tard.",
+        ),
+      ).toBeOnTheScreen();
+      expect(
+        client.getQueryState(getGetMaintenanceSettingsQueryKey())?.fetchStatus,
+      ).toBe("fetching");
+      expect(screen.getByLabelText("Message de maintenance")).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+      expect(
+        mockFetch.mock.calls.filter(
+          ([, options]) => options?.method === "PATCH",
+        ),
+      ).toHaveLength(1);
+
+      // When
+      await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+
+      // Then
+      expect(
+        screen.getByLabelText("Message de maintenance"),
+      ).toHaveDisplayValue("Brouillon conservé");
+      const writes = mockFetch.mock.calls.filter(
+        ([, options]) => options?.method === "PATCH",
+      );
+      expect(writes).toHaveLength(2);
+      expect(JSON.parse(String(writes[1][1]?.body))).toEqual({
+        message: "Brouillon conservé",
+      });
+    } finally {
+      await act(async () => refresh.resolve(json(initial)));
+      await waitFor(() => {
+        expect(client.isFetching()).toBe(0);
+        expect(publicClient.isFetching()).toBe(0);
+      });
+    }
+  },
+);
 
 it("separates content preparation from explicit activation", async () => {
   // Given
@@ -1108,68 +1093,6 @@ it("starts a fresh draft image preview when a previously failed URL returns", as
   ).toBeOnTheScreen();
   expect(screen.getByDisplayValue(initial.message)).toBeOnTheScreen();
 });
-
-it.each([403] as const)(
-  "retains the draft after a %s refusal",
-  async (refusal) => {
-    // Given
-    const user = userEvent.setup();
-    await renderSettings();
-    await screen.findByDisplayValue(initial.message);
-    await user.clear(screen.getByLabelText("Message de maintenance"));
-    await user.type(
-      screen.getByLabelText("Message de maintenance"),
-      "Mon brouillon",
-    );
-    const status = refusal;
-    mockFetch.mockImplementation(async (url, options) => {
-      if (String(url).endsWith("/accounts/me")) {
-        return json(account);
-      }
-      if (options?.method !== "PATCH") {
-        return json(stored);
-      }
-      return json(
-        {
-          type: "urn:blockout:problem:forbidden",
-          title: "Refused",
-          status,
-        },
-        status,
-      );
-    });
-
-    // When
-    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-
-    // Then
-    expect(
-      await screen.findByText(
-        "Une erreur est survenue. Veuillez réessayer plus tard.",
-      ),
-    ).toBeOnTheScreen();
-    expect(screen.getByDisplayValue("Mon brouillon")).toBeOnTheScreen();
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled(),
-    );
-    expect(stored).toEqual(initial);
-    expect(
-      mockFetch.mock.calls.filter(([, options]) => options?.method === "PATCH"),
-    ).toHaveLength(1);
-
-    // When
-    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-
-    // Then
-    const writes = mockFetch.mock.calls.filter(
-      ([, options]) => options?.method === "PATCH",
-    );
-    expect(writes).toHaveLength(2);
-    expect(JSON.parse(String(writes[1][1]?.body))).toMatchObject({
-      message: "Mon brouillon",
-    });
-  },
-);
 
 it("keeps the production route closed until native admission is composed", async () => {
   // Given

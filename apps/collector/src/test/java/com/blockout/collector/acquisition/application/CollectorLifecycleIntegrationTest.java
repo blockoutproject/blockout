@@ -6,11 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import com.blockout.collector.acquisition.infrastructure.CollectorStartup;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
-import com.blockout.collector.generated.ingestion.ApiClient;
-import com.blockout.collector.generated.ingestion.api.CollectionApi;
-import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
+import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -18,13 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.DefaultApplicationArguments;
-import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -32,10 +26,9 @@ import tools.jackson.databind.json.JsonMapper;
 @DisplayName("Collector startup and uncertain admission through the generated client")
 class CollectorLifecycleIntegrationTest {
   private HttpServer server;
-  private HttpComponentsClientHttpRequestFactory requests;
+  private IngestionTestClient transport;
   private final List<String> calls = new ArrayList<>();
   private UUID registered;
-  private UUID admitted;
   private String cycle;
   private boolean loseAdmission;
   private boolean loseRegistration;
@@ -43,7 +36,7 @@ class CollectorLifecycleIntegrationTest {
   private boolean contradictoryPurpose;
   private boolean omitCandidate;
   private CollectorLifecycle lifecycle;
-  private CollectionBackendClient backend;
+  private CollectionBackend backend;
 
   /** Starts a native local HTTP peer and a generated client with automatic retries disabled. */
   @BeforeEach
@@ -56,7 +49,6 @@ class CollectorLifecycleIntegrationTest {
           String method = exchange.getRequestMethod();
           String path = exchange.getRequestURI().getPath();
           calls.add(method + " " + path);
-          int status = 200;
           String body;
           if (path.endsWith("collection-work")) {
             body =
@@ -83,7 +75,7 @@ class CollectorLifecycleIntegrationTest {
                     + "}";
           } else if (method.equals("POST")) {
             JsonNode command = json.readTree(exchange.getRequestBody());
-            admitted = UUID.fromString(command.get("cycleId").asText());
+            UUID admitted = UUID.fromString(command.get("cycleId").asText());
             String purpose;
             if (command.get("sourceBindingId") != null) {
               String source = command.get("sourceBindingId").asText();
@@ -139,22 +131,13 @@ class CollectorLifecycleIntegrationTest {
           }
           byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().add("Content-Type", "application/json");
-          exchange.sendResponseHeaders(status, bytes.length);
+          exchange.sendResponseHeaders(200, bytes.length);
           exchange.getResponseBody().write(bytes);
           exchange.close();
         });
     server.start();
-    requests =
-        new HttpComponentsClientHttpRequestFactory(
-            HttpClients.custom().disableAutomaticRetries().disableRedirectHandling().build());
-    ApiClient api =
-        new ApiClient(ApiClient.buildRestClientBuilder().requestFactory(requests).build());
-    api.setBasePath("http://127.0.0.1:" + server.getAddress().getPort());
-    backend =
-        new CollectionBackendClient(
-            new CollectorOperationsApi(api),
-            new CollectionApi(api),
-            new CollectionBackendMapperImpl());
+    transport = IngestionTestClient.connect("http://127.0.0.1:" + server.getAddress().getPort());
+    backend = transport.collectionBackend();
     lifecycle = new CollectorLifecycle(backend);
   }
 
@@ -162,7 +145,7 @@ class CollectorLifecycleIntegrationTest {
   @AfterEach
   void closePeer() throws Exception {
     server.stop(0);
-    requests.destroy();
+    transport.close();
   }
 
   @Test
@@ -206,12 +189,14 @@ class CollectorLifecycleIntegrationTest {
   @DisplayName("Reads then registers the startup UUID once before accepting work")
   void registersOneStartup() throws Exception {
 
-    // When
+    // Given
     AcquisitionScheduler scheduler = mock(AcquisitionScheduler.class);
+
+    // When
     new CollectorStartup(lifecycle, scheduler).run(new DefaultApplicationArguments());
-    verify(scheduler).start();
 
     // Then
+    verify(scheduler).start();
     assertThat(calls)
         .containsExactly("GET /ingestion/collector-runtime", "PUT /ingestion/collector-runtime");
     assertThat(registered).isEqualTo(lifecycle.getIncarnationId());

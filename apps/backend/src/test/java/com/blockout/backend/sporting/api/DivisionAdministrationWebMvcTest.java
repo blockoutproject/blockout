@@ -47,6 +47,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Qualifies actual multipart metadata binding and atomic image validation before effects. */
 @WebMvcTest(controllers = DivisionAdministrationController.class)
@@ -82,16 +83,7 @@ class DivisionAdministrationWebMvcTest {
 
     // When
     ResultActions response =
-        mvc.perform(
-            multipart("/administration/divisions")
-                .file(metadata("keep"))
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+        mvc.perform(multipart("/administration/divisions").file(metadata("keep")).with(operator()));
 
     // Then
     response
@@ -121,16 +113,7 @@ class DivisionAdministrationWebMvcTest {
     // When
     ResultActions response =
         mvc.perform(
-            multipart("/administration/divisions")
-                .file(metadata)
-                .file(oversized)
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+            multipart("/administration/divisions").file(metadata).file(oversized).with(operator()));
 
     // Then
     response
@@ -153,13 +136,7 @@ class DivisionAdministrationWebMvcTest {
             multipart("/administration/divisions")
                 .file(metadata("replace"))
                 .file(image)
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+                .with(operator()));
 
     // Then
     response.andExpect(status().isUnprocessableEntity());
@@ -183,13 +160,7 @@ class DivisionAdministrationWebMvcTest {
             multipart("/administration/divisions")
                 .file(metadata("replace"))
                 .file(image)
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+                .with(operator()));
 
     // Then
     response.andExpect(status().isForbidden());
@@ -218,13 +189,7 @@ class DivisionAdministrationWebMvcTest {
                 .file(metadata("replace"))
                 .file(
                     new MockMultipartFile("image", "wrong.bin", "application/octet-stream", bytes))
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+                .with(operator()));
 
     // Then
     response
@@ -255,13 +220,7 @@ class DivisionAdministrationWebMvcTest {
             multipart("/administration/divisions")
                 .file(metadata(action))
                 .file(image)
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+                .with(operator()));
 
     // Then
     response.andExpect(status().isUnprocessableEntity());
@@ -278,15 +237,7 @@ class DivisionAdministrationWebMvcTest {
     // When
     ResultActions response =
         mvc.perform(
-            multipart("/administration/divisions")
-                .file(metadata("replace"))
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+            multipart("/administration/divisions").file(metadata("replace")).with(operator()));
 
     // Then
     response.andExpect(status().isUnprocessableEntity());
@@ -313,25 +264,9 @@ class DivisionAdministrationWebMvcTest {
     // When
     ResultActions list =
         mvc.perform(
-            get("/administration/divisions")
-                .param("includeInactive", "true")
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+            get("/administration/divisions").param("includeInactive", "true").with(operator()));
     ResultActions member =
-        mvc.perform(
-            get("/administration/divisions/{id}", DIVISION)
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+        mvc.perform(get("/administration/divisions/{id}", DIVISION).with(operator()));
 
     // Then
     list.andExpect(status().isOk())
@@ -357,13 +292,7 @@ class DivisionAdministrationWebMvcTest {
             put("/administration/divisions/{id}/activity", DIVISION)
                 .contentType("application/json")
                 .content("{\"active\":false}")
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+                .with(operator()));
 
     // Then
     response
@@ -385,13 +314,7 @@ class DivisionAdministrationWebMvcTest {
             post("/administration/divisions")
                 .contentType("application/json")
                 .content("{}")
-                .with(
-                    jwt()
-                        .jwt(
-                            token ->
-                                token
-                                    .issuer("https://identity.example.invalid/")
-                                    .claim("azp", "mobile-test"))));
+                .with(operator()));
 
     // Then
     response.andExpect(status().isUnsupportedMediaType());
@@ -413,5 +336,11 @@ class DivisionAdministrationWebMvcTest {
                 + action
                 + "\"}")
             .getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static RequestPostProcessor operator() {
+    return jwt()
+        .jwt(
+            token -> token.issuer("https://identity.example.invalid/").claim("azp", "mobile-test"));
   }
 }

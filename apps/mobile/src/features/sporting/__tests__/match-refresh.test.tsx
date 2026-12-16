@@ -92,6 +92,23 @@ function renderPage(content: ReactElement) {
   });
 }
 
+function captureAppStateListeners() {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  jest
+    .spyOn(AppState, "addEventListener")
+    .mockImplementation((event, listener) => {
+      if (event === "change") {
+        listeners.add(listener);
+      }
+      return {
+        remove: () => {
+          listeners.delete(listener);
+        },
+      };
+    });
+  return listeners;
+}
+
 beforeEach(() => {
   jest.useFakeTimers();
   publicClient = consultationPublicClient();
@@ -209,22 +226,7 @@ it("shows pull progress only for the native gesture while a focus reread keeps t
 
 it("rereads on foreground only while focused, then applies result withdrawal on manual refresh", async () => {
   // Given
-  const listeners: ((state: AppStateStatus) => void)[] = [];
-  jest
-    .spyOn(AppState, "addEventListener")
-    .mockImplementation((event, listener) => {
-      if (event === "change") {
-        listeners.push(listener);
-      }
-      return {
-        remove: () => {
-          const index = listeners.indexOf(listener);
-          if (index >= 0) {
-            listeners.splice(index, 1);
-          }
-        },
-      };
-    });
+  const listeners = captureAppStateListeners();
   const opened = await renderPage(<MatchScreen matchId={sportingId} focused />);
   await screen.findByText("Home");
   mockFetch.mockClear();
@@ -276,22 +278,7 @@ it("rereads on foreground only while focused, then applies result withdrawal on 
 
 it("withdraws refused match facts at foreground and keeps them absent if the next explicit read fails", async () => {
   // Given
-  const listeners: ((state: AppStateStatus) => void)[] = [];
-  jest
-    .spyOn(AppState, "addEventListener")
-    .mockImplementation((event, listener) => {
-      if (event === "change") {
-        listeners.push(listener);
-      }
-      return {
-        remove: () => {
-          const index = listeners.indexOf(listener);
-          if (index >= 0) {
-            listeners.splice(index, 1);
-          }
-        },
-      };
-    });
+  const listeners = captureAppStateListeners();
   detail.venueName = "Salle des Rives";
   await renderPage(<MatchScreen matchId={sportingId} />);
   await screen.findByLabelText("Lieu : Salle des Rives");
@@ -403,22 +390,7 @@ it("reveals Match information in the third slot when a covered read withdraws th
 
 it("retains an already loaded calendar across match focus/foreground reads without reclassification", async () => {
   // Given: both retained owners are mounted; no calendar key is shared with match detail.
-  const listeners: ((state: AppStateStatus) => void)[] = [];
-  jest
-    .spyOn(AppState, "addEventListener")
-    .mockImplementation((event, listener) => {
-      if (event === "change") {
-        listeners.push(listener);
-      }
-      return {
-        remove: () => {
-          const index = listeners.indexOf(listener);
-          if (index >= 0) {
-            listeners.splice(index, 1);
-          }
-        },
-      };
-    });
+  const listeners = captureAppStateListeners();
   const calendarMatch = matchDetail().match;
   mockFetch.mockImplementation((url: string) =>
     new URL(url).pathname === "/matches"
@@ -596,7 +568,9 @@ it("retains permitted Match facts in Query through failed refresh and reconnect 
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
 
   // Then
-  await screen.findByRole("alert");
+  await screen.findByRole("alert", { name: "Oups, une erreur est survenue" });
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
   expect(
     screen.queryByLabelText("Lieu : Salle conservée"),
   ).not.toBeOnTheScreen();
@@ -630,6 +604,7 @@ it("retains permitted Match facts in Query through failed refresh and reconnect 
 
   // Then
   await screen.findByLabelText("Lieu : Salle corrigée");
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(
     screen.queryByLabelText("Lieu : Salle conservée"),
   ).not.toBeOnTheScreen();

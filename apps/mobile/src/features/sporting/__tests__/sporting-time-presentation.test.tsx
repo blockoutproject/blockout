@@ -1,21 +1,13 @@
-import {
-  useLayoutEffect,
-  useState as useQueryFixtureState,
-  type PropsWithChildren as QueryFixtureProps,
-  type PropsWithChildren,
-} from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
-import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
-import { QueryClientProvider } from "@tanstack/react-query";
+import type { PropsWithChildren } from "react";
+import type { QueryClient } from "@tanstack/react-query";
 import { cleanup, act, render, screen } from "@testing-library/react-native";
 import { AppState } from "react-native";
-import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
+import {
+  ConsultationProviders,
+  consultationPublicClient,
+} from "../test-support/consultation-providers";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { mockAuth0 } from "@/features/accounts/test-support/native-auth0";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { matchDetail, sportingId } from "../test-support/consultation-data";
 import { MatchSummary } from "../components/match-summary";
@@ -54,24 +46,14 @@ const environment = { ...process.env };
 const NativeDateTimeFormat = Intl.DateTimeFormat;
 let deviceZone: string;
 let client: QueryClient;
-let publicClient = createQueryClient();
+let publicClient: QueryClient;
 
-/** Retrieves the real private lifetime client; failure scenarios explicitly disable read retries. */
-function PrivateQueries({ children }: Readonly<QueryFixtureProps>) {
-  const current = useQueryClient();
-  // Configure this fresh real client before descendant public observers start their first request.
-  useQueryFixtureState(() => {
-    current.setQueryDefaults([], { retry: false });
-    return true;
-  });
-  useLayoutEffect(() => {
-    client = current;
-  }, [current]);
-  return children;
+function captureClient(current: QueryClient) {
+  client = current;
 }
 
 beforeEach(() => {
-  publicClient = createQueryClient();
+  publicClient = consultationPublicClient();
   deviceZone = "Europe/Paris";
   jest.useFakeTimers();
   jest.setSystemTime(new Date("2026-09-10T12:00:00Z"));
@@ -102,19 +84,9 @@ afterEach(async () => {
 /** Real feature providers; HTTP, native identity and the device's default zone are controlled. */
 function Providers({ children }: Readonly<PropsWithChildren>) {
   return (
-    <QueryClientProvider client={publicClient}>
-      <ThemeProvider>
-        <ActionFeedbackProvider scopeKey="test">
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <PrivateQueries>
-                <AdvertisingProviders>{children}</AdvertisingProviders>
-              </PrivateQueries>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ActionFeedbackProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
+    <ConsultationProviders publicClient={publicClient} onClient={captureClient}>
+      {children}
+    </ConsultationProviders>
   );
 }
 

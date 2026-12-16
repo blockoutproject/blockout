@@ -298,6 +298,7 @@ it.each([
       expect(
         await screen.findByLabelText("Adresse du lien"),
       ).toHaveDisplayValue("");
+      expect(screen).toHavePathname(`/matches/${match.match.id}/contribution`);
       expect(
         screen.queryByRole("header", { name: "Mes propositions (0)" }),
       ).not.toBeOnTheScreen();

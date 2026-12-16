@@ -12,7 +12,6 @@ import com.blockout.collector.acquisition.infrastructure.backend.CollectionBacke
 import com.blockout.collector.generated.ingestion.ApiClient;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
-import com.blockout.collector.generated.ingestion.model.RegisterCollectorRuntimeInternalRequest;
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.observation.ObservationRegistry;
 import java.net.InetSocketAddress;
@@ -46,6 +45,7 @@ import org.springframework.web.client.ResourceAccessException;
 /** Exercises the actual generated client and native OAuth cache against controlled HTTP peers. */
 @DisplayName("Collector client credentials and bounded recovery")
 class IngestionAuthenticationIntegrationTest {
+  private static final UUID INCARNATION = UUID.fromString("00000000-0000-4000-8000-000000000001");
   private HttpServer server;
   private final AtomicInteger tokens = new AtomicInteger();
   private final AtomicInteger writes = new AtomicInteger();
@@ -57,7 +57,6 @@ class IngestionAuthenticationIntegrationTest {
   private volatile boolean stallToken;
   private volatile boolean disconnectWrite;
   private final CountDownLatch release = new CountDownLatch(1);
-  private ApiClient client;
   private CollectionBackend backend;
   private ClientCredentialsOAuth2AuthorizedClientProvider provider;
   private AnnotationConfigApplicationContext context;
@@ -156,7 +155,7 @@ class IngestionAuthenticationIntegrationTest {
         IngestionAuthenticationConfiguration.class,
         OAuth2ClientAutoConfiguration.class);
     context.refresh();
-    client = context.getBean(ApiClient.class);
+    ApiClient client = context.getBean(ApiClient.class);
     provider = context.getBean(ClientCredentialsOAuth2AuthorizedClientProvider.class);
     backend =
         new CollectionBackendClient(
@@ -186,16 +185,9 @@ class IngestionAuthenticationIntegrationTest {
   @Test
   @DisplayName("Requests the selected audience and scope then reuses the provider's 24-hour token")
   void reusesToken() {
-    // Given
-    CollectorOperationsApi api = new CollectorOperationsApi(client);
-    RegisterCollectorRuntimeInternalRequest request =
-        new RegisterCollectorRuntimeInternalRequest()
-            .revision(0L)
-            .incarnationId(UUID.fromString("00000000-0000-4000-8000-000000000001"));
-
     // When
-    api.registerCollectorRuntime(request);
-    api.registerCollectorRuntime(request);
+    backend.register(0, INCARNATION);
+    backend.register(0, INCARNATION);
 
     // Then
     assertThat(tokens).hasValue(1);
@@ -215,16 +207,11 @@ class IngestionAuthenticationIntegrationTest {
   void renewsExpiredToken() {
     // Given
     lifetime = 3600;
-    CollectorOperationsApi api = new CollectorOperationsApi(client);
-    RegisterCollectorRuntimeInternalRequest request =
-        new RegisterCollectorRuntimeInternalRequest()
-            .revision(0L)
-            .incarnationId(UUID.fromString("00000000-0000-4000-8000-000000000001"));
-    api.registerCollectorRuntime(request);
+    backend.register(0, INCARNATION);
     provider.setClock(Clock.fixed(Instant.now().plusSeconds(7200), ZoneOffset.UTC));
 
     // When
-    api.registerCollectorRuntime(request);
+    backend.register(0, INCARNATION);
 
     // Then
     assertThat(tokens).hasValue(2);
@@ -237,57 +224,32 @@ class IngestionAuthenticationIntegrationTest {
   void refusesFailedRenewal() {
     // Given
     lifetime = 3600;
-    CollectorOperationsApi api = new CollectorOperationsApi(client);
-    RegisterCollectorRuntimeInternalRequest request =
-        new RegisterCollectorRuntimeInternalRequest()
-            .revision(0L)
-            .incarnationId(UUID.fromString("00000000-0000-4000-8000-000000000001"));
-    api.registerCollectorRuntime(request);
+    backend.register(0, INCARNATION);
     provider.setClock(Clock.fixed(Instant.now().plusSeconds(7200), ZoneOffset.UTC));
     refuseToken = true;
 
     // When / Then
-    assertThatThrownBy(() -> api.registerCollectorRuntime(request))
-        .isInstanceOf(OAuth2AuthorizationException.class);
+    assertThatThrownBy(() -> backend.register(0, INCARNATION))
+        .hasCauseInstanceOf(OAuth2AuthorizationException.class);
     assertThat(tokens).hasValue(2);
     assertThat(writes).hasValue(1);
   }
 
-  @Test
-  @DisplayName("Bounds a token response wait without sending a business write")
-  void boundsTokenFailure() {
-    // Given
-    stallToken = true;
-    CollectorOperationsApi api = new CollectorOperationsApi(client);
-    RegisterCollectorRuntimeInternalRequest request =
-        new RegisterCollectorRuntimeInternalRequest()
-            .revision(0L)
-            .incarnationId(UUID.fromString("00000000-0000-4000-8000-000000000001"));
-
-    // When
-    Throwable failure =
-        assertTimeout(
-            Duration.ofSeconds(2),
-            () -> catchThrowable(() -> api.registerCollectorRuntime(request)));
-
-    // Then
-    assertThat(failure).isInstanceOf(OAuth2AuthorizationException.class);
-    assertThat(tokens).hasValue(1);
-    assertThat(writes).hasValue(0);
-  }
-
-  @ParameterizedTest
+  @ParameterizedTest(name = "Token timeout: {0}")
   @ValueSource(booleans = {false, true})
-  @DisplayName(
-      "Classifies failed credentials before a backend write without replaying either request")
+  @DisplayName("Bounds token failures and rejects the unsent write without retrying")
   void classifiesUnsentBackendWrite(boolean timeout) {
     // Given
     refuseToken = !timeout;
     stallToken = timeout;
-    UUID incarnation = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
-    // When / Then
-    assertThatThrownBy(() -> backend.register(0, incarnation))
+    // When
+    Throwable failure =
+        assertTimeout(
+            Duration.ofSeconds(2), () -> catchThrowable(() -> backend.register(0, INCARNATION)));
+
+    // Then
+    assertThat(failure)
         .isInstanceOfSatisfying(
             CollectionBackendFailure.class,
             classified -> {
@@ -299,20 +261,14 @@ class IngestionAuthenticationIntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "Does not replay an unauthorized write; a later explicit call obtains fresh credentials")
+  @DisplayName("Obtains fresh credentials only on the next explicit call after a refused write")
   void doesNotReplayUnauthorizedWrite() {
     // Given
     refuseWrite = true;
-    CollectorOperationsApi api = new CollectorOperationsApi(client);
-    RegisterCollectorRuntimeInternalRequest request =
-        new RegisterCollectorRuntimeInternalRequest()
-            .revision(0L)
-            .incarnationId(UUID.fromString("00000000-0000-4000-8000-000000000001"));
 
     // When / Then
-    assertThatThrownBy(() -> api.registerCollectorRuntime(request))
-        .isInstanceOf(HttpClientErrorException.Unauthorized.class);
+    assertThatThrownBy(() -> backend.register(0, INCARNATION))
+        .hasCauseInstanceOf(HttpClientErrorException.Unauthorized.class);
     assertThat(tokens).hasValue(1);
     assertThat(writes).hasValue(1);
 
@@ -320,7 +276,7 @@ class IngestionAuthenticationIntegrationTest {
     refuseWrite = false;
 
     // When
-    api.registerCollectorRuntime(request);
+    backend.register(0, INCARNATION);
 
     // Then
     assertThat(tokens).hasValue(2);
@@ -333,15 +289,10 @@ class IngestionAuthenticationIntegrationTest {
   void preservesUncertainWrite() {
     // Given
     disconnectWrite = true;
-    CollectorOperationsApi api = new CollectorOperationsApi(client);
-    RegisterCollectorRuntimeInternalRequest request =
-        new RegisterCollectorRuntimeInternalRequest()
-            .revision(0L)
-            .incarnationId(UUID.fromString("00000000-0000-4000-8000-000000000001"));
 
     // When / Then
-    assertThatThrownBy(() -> api.registerCollectorRuntime(request))
-        .isInstanceOf(ResourceAccessException.class);
+    assertThatThrownBy(() -> backend.register(0, INCARNATION))
+        .hasCauseInstanceOf(ResourceAccessException.class);
     assertThat(tokens).hasValue(1);
     assertThat(writes).hasValue(1);
   }

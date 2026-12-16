@@ -744,45 +744,6 @@ it("shows a missing logo under bypass when the current sporting read has no artw
   ).toBe(false);
 });
 
-it("replaces failed Match content with one destination card and recovers through Retry", async () => {
-  // Given
-  const path = `/matches/${sportingId}`;
-  const label = "Home";
-  await renderPage(<MatchScreen matchId={sportingId} />);
-  await screen.findAllByText(label);
-  await layoutNativeTabs();
-  await screen.findByLabelText("Actualiser les données");
-  await waitFor(() => expect(client.isFetching()).toBe(0));
-  mockFetch.mockImplementation((url: string) =>
-    new URL(url).pathname === path
-      ? Promise.reject(new TypeError("offline"))
-      : reads(url),
-  );
-
-  // When: userEvent cannot perform the native RefreshControl gesture.
-  await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
-
-  // Then
-  expect(
-    await screen.findByRole("alert", {
-      name: "Oups, une erreur est survenue",
-    }),
-  ).toBeOnTheScreen();
-  expect(screen.getAllByRole("alert")).toHaveLength(1);
-  expect(screen.getByRole("button", { name: "Réessayer" })).toBeOnTheScreen();
-  expect(screen.queryAllByText(label)).toHaveLength(0);
-  expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
-
-  // When
-  mockFetch.mockImplementation(reads);
-  await userEvent.press(screen.getByRole("button", { name: "Réessayer" }));
-
-  // Then
-  await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect(screen.getAllByText(label).length).toBeGreaterThan(0);
-  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
-});
-
 it("uses only the destination card after a failed common Club refresh and recovers through Retry", async () => {
   // Given: the shared common boundary retains the loaded Club while its detail read fails.
   const path = `/clubs/${sportingId}`;

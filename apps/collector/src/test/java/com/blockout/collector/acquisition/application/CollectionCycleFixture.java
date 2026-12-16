@@ -27,13 +27,19 @@ final class CollectionCycleFixture {
    * @return running control response with cycle order 1 without a candidate or completion time
    */
   static CollectionBackend.Cycle runningControl(CollectionBackend.StartCycle command) {
+    return runningControl(command, CollectionModeEnum.PERIODIC);
+  }
+
+  /** Preserves the control request identity with the mode admitted by the backend. */
+  static CollectionBackend.Cycle runningControl(
+      CollectionBackend.StartCycle command, CollectionModeEnum mode) {
     return new CollectionBackend.Cycle(
         command.cycleId(),
         command.incarnationId(),
         command.controlId(),
         command.sourceBindingId(),
         1,
-        CollectionModeEnum.PERIODIC,
+        mode,
         CollectionCycleStateEnum.RUNNING,
         null);
   }
