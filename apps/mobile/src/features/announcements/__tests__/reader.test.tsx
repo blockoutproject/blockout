@@ -64,7 +64,7 @@ afterEach(async () => {
 it("only adds credentials for personal bypass and keeps its result separate", async () => {
   const { result } = await renderHook(
     () => {
-      const { refetch, data } = useCurrentAnnouncement();
+      const { refetch, data } = useCurrentAnnouncement(false).query;
       return {
         access: useApplicationAccess(),
         refetch,

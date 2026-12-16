@@ -12,7 +12,7 @@ The modular backend serves the Expo app. This document records interface decisio
 
 Use the [ordinary request policy](../../../apps/mobile/src/features/access/ordinary-request.ts). Allow anonymous requests only for these operations and methods. Explicit maintenance bypass uses the same session credentials and header as other ordinary routes. Isolate that query from anonymous data. No installation, account, destination URL or navigation history in event bodies.
 
-At presentation, discard a candidate if the reader has left the screen, a newer result has superseded it or its exclusive end has passed. A voluntary opening requires a fresh read. Changes after the server response take effect on the next consultation. An open card retains its snapshot. Only a deliberate link press sends `link-click`, even if opening fails. Dismissal and preview send no events.
+At presentation, discard a candidate if a newer result has superseded it or its exclusive end has passed. Automatic display follows the [current destination](../spec.md#functional-requirements). A voluntary opening requires a fresh read and the requesting screen to remain active. Changes after the server response take effect on the next consultation. An open card retains its snapshot. Only a deliberate link press sends `link-click`, even if opening fails. Dismissal and preview send no events.
 
 ## Operator operations
 

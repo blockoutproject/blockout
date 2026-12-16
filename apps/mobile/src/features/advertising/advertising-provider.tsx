@@ -19,17 +19,18 @@ const Advertising = createContext<Pick<
   | "getSnapshot"
   | "showPrivacyOptions"
   | "openSportingDestination"
-  | "endAnnouncement"
   | "automaticAnnouncementDisplayed"
 > | null>(null);
 
 export function AdvertisingProvider({
   children,
   enabled,
+  deferConsent,
   privacy,
 }: Readonly<
   PropsWithChildren<{
     enabled: boolean;
+    deferConsent?: boolean;
     privacy: AdvertisingOwner;
   }>
 >) {
@@ -40,6 +41,7 @@ export function AdvertisingProvider({
   useLayoutEffect(() => {
     privacy.setContext({
       ordinary,
+      deferConsent,
       subject,
       accountId,
       isFree() {
@@ -51,7 +53,7 @@ export function AdvertisingProvider({
   useLayoutEffect(() => () => privacy.setContext(null), [privacy]);
   useEffect(() => {
     void privacy.synchronize();
-  }, [privacy, ordinary, subject, accountId, pro.state.status]);
+  }, [privacy, ordinary, subject, accountId, pro.state.status, deferConsent]);
   return <Advertising value={privacy}>{children}</Advertising>;
 }
 

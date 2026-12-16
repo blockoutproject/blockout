@@ -274,7 +274,6 @@ export function SearchScreen() {
           </>
         )}
       />
-      {announcement.reader}
     </Page>
   );
 }

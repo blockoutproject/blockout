@@ -103,7 +103,7 @@ function useOperator() {
     };
   }
 
-  /** Only the overview needs an immediate reread after a successful change. */
+  /** Refresh the overview without replacing local edits in open forms. */
   function refresh(id?: string) {
     const source = id
       ? getGetEditableAnnouncementQueryKey(id)
@@ -117,9 +117,9 @@ function useOperator() {
 
   function refreshPublication(id?: string) {
     const queryKey = getGetCurrentAnnouncementQueryKey();
-    // A check begun before the edit cannot restore the old shortcut on return.
+    // Cancel even a first, uncached read before refreshing the active reader.
     void client.cancelQueries({ queryKey });
-    void client.invalidateQueries({ queryKey, refetchType: "none" });
+    void client.invalidateQueries({ queryKey });
     refresh(id);
   }
 

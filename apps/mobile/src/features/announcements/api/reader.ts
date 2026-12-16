@@ -102,7 +102,7 @@ export function activeAnnouncement(announcement?: Announcement) {
 const returnFreshness = 60_000;
 
 /** Navigation shares recent reads. Foreground return and voluntary opening require a fresh result. */
-export function useCurrentAnnouncement() {
+export function useCurrentAnnouncement(enabled: boolean) {
   const reader = useReader();
   const client = useQueryClient();
   const current = queryOptions({
@@ -123,19 +123,19 @@ export function useCurrentAnnouncement() {
       return result;
     },
   });
-  const { data, refetch } = useQuery({ ...current, enabled: false });
-  const ready = () => client.getQueryData(current.queryKey);
+  const query = useQuery({
+    ...current,
+    enabled: enabled && reader.enabled,
+    staleTime: returnFreshness,
+  });
   return {
-    data,
-    refetch,
-    ready,
-    bypass: !!reader.bypass,
+    query,
     prefetch(foreground = false) {
       if (foreground) {
         // A read started before backgrounding cannot confirm availability on return.
         void client.cancelQueries({ queryKey: current.queryKey, exact: true });
       }
-      const previous = ready()?.announcement;
+      const previous = client.getQueryData(current.queryKey)?.announcement;
       const expired = previous && !activeAnnouncement(previous);
       return client
         .query({
