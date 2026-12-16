@@ -13,13 +13,14 @@ import {
   type PropsWithChildren,
   type ReactNode,
 } from "react";
-import { AppState, Keyboard } from "react-native";
+import { AppState } from "react-native";
 import { useAccessAdmission } from "@/features/access/admission";
 import { useAccountSession } from "@/features/accounts/current-account";
 import type { createInstallationAdvertisingPrivacy } from "@/features/advertising/advertising-privacy";
 import { useDiscovery } from "@/features/onboarding/discovery-provider";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { IconButton } from "@/shared/components/icon-button";
+import { ContentModalVisibility } from "@/shared/native/content-modal";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import {
@@ -27,7 +28,6 @@ import {
   useCurrentAnnouncement,
   type Announcement,
 } from "./api/reader";
-import { AnnouncementPreviewVisibility } from "./components/announcement-card";
 import { AnnouncementReader } from "./components/announcement-reader";
 
 // The former key also recorded voluntary visits, which do not prove an automatic display.
@@ -91,7 +91,7 @@ export function AnnouncementProvider({
     discovery.complete &&
     segments[0] === "(ordinary)" &&
     (status === "guest" || status === "authenticated");
-  const [preview, setPreview] = useState(false);
+  const [contentModal, setContentModal] = useState(false);
   const display = useAutomaticDisplay(enabled);
   const { query, prefetch } = useCurrentAnnouncement(enabled);
   const announcement = activeAnnouncement(query.data?.announcement);
@@ -133,7 +133,7 @@ export function AnnouncementProvider({
       ? announcement
       : undefined;
   // Freeze each opening until dismissal, even if a newer publication arrives.
-  const occupied = opening || sheet || preview || presentingConsent;
+  const occupied = opening || sheet || contentModal || presentingConsent;
   if (!enabled && opening) {
     setOpening(undefined);
   } else if (due && !occupied) {
@@ -172,9 +172,9 @@ export function AnnouncementProvider({
         },
       }}
     >
-      <AnnouncementPreviewVisibility value={setPreview}>
+      <ContentModalVisibility value={setContentModal}>
         {children}
-      </AnnouncementPreviewVisibility>
+      </ContentModalVisibility>
     </Reader>
   );
 }
@@ -206,7 +206,6 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
     if (!enabled || !presentation || request.current || presentation.reader) {
       return;
     }
-    Keyboard.dismiss();
     feedback.clear();
     const current = Symbol();
     request.current = current;

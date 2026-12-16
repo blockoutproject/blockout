@@ -6,13 +6,7 @@ import {
   type LucideIcon,
   X,
 } from "lucide-react-native";
-import {
-  createContext,
-  useContext,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   AppState,
   Modal,
@@ -46,6 +40,7 @@ import { LoadingIndicator } from "@/shared/components/loading-indicator";
 import { Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";
 import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
+import { useContentModalVisibility } from "@/shared/native/content-modal";
 import { safeWebsite } from "@/shared/native/safe-website";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
@@ -168,26 +163,16 @@ interface AnnouncementCardProps {
   onClose(): void;
 }
 
-export const AnnouncementPreviewVisibility = createContext<
-  ((open: boolean) => void) | null
->(null);
-
 /** A transparent preview and a public card share a single native presentation slot. */
 function useCardPresentation({
   reader,
   onClose,
 }: Readonly<AnnouncementCardProps>) {
-  const setPreview = useContext(AnnouncementPreviewVisibility);
   const preview = !reader;
   const shown = useRef(false);
   const [visible, setVisible] = useState(true);
 
-  useLayoutEffect(() => {
-    if (preview) {
-      setPreview?.(true);
-      return () => setPreview?.(false);
-    }
-  }, [preview, setPreview]);
+  useContentModalVisibility(preview);
 
   useLayoutEffect(() => {
     if (preview || shown.current) {

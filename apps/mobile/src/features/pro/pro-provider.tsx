@@ -17,6 +17,7 @@ import RevenueCatUI from "react-native-purchases-ui";
 import Purchases from "react-native-purchases";
 import type { CustomerInfo, PurchasesOffering } from "react-native-purchases";
 import { useAccountSession } from "@/features/accounts/current-account";
+import { useContentModalVisibility } from "@/shared/native/content-modal";
 import { getProState, type ProOperation, type ProState } from "./pro-state";
 import { proSession } from "./pro-session";
 import { loadProBannerPrice, loadProOffering } from "./pro-offering";
@@ -154,6 +155,8 @@ export function ProProvider({
     host.session === session
       ? host
       : null;
+
+  useContentModalVisibility(!!currentHost);
 
   // Retire a host in its owner’s render so later admission cannot reopen a disposed presentation.
   if (host && !currentHost) {
