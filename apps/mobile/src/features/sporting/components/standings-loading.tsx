@@ -108,11 +108,8 @@ function StandingCardSkeleton({
       style={[
         standingsLayout.card,
         onPodium ? standingsLayout.podiumCard : standingsLayout.rowCard,
-        {
-          minHeight: podiumHeight ?? podium.rowMinHeight,
-          borderColor: colors.border,
-          ...colors.card.raised,
-        },
+        colors.card.raised,
+        { minHeight: podiumHeight ?? podium.rowMinHeight },
       ]}
     >
       {onPodium ? (

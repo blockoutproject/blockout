@@ -74,8 +74,13 @@ export function SignInInvitationCard({
     <View
       style={[
         styles.card,
-        { borderColor: colors.border, backgroundColor: colors.raised },
-        raised && { boxShadow: colors.cardShadow },
+        raised
+          ? colors.card.raised
+          : {
+              borderColor: colors.border,
+              backgroundColor: colors.raised,
+              borderWidth: tokens.border.thin,
+            },
       ]}
     >
       <SignInInvitationBody {...bodyProps} />
@@ -138,7 +143,6 @@ export function SignInInvitationBody({
 const styles = StyleSheet.create({
   card: {
     alignSelf: "stretch",
-    borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.panel,
     overflow: "hidden",
   },

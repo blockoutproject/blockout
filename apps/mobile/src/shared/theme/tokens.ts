@@ -12,7 +12,7 @@ import {
 const reference = { white: "#FFFFFF", neutral900: "#171717" };
 const overlayScrim = "#050508AD";
 const cardShadowBlurRadius = 12;
-const cardShadowGeometry = `0px 4px ${cardShadowBlurRadius}px`;
+const border = { thin: 1, subtle: 1.5 };
 const nestedCardShadowGeometry = "0px 2px 6px";
 
 /** Sporting owners supply both approved appearances; the theme never derives division colors. */
@@ -34,7 +34,7 @@ export const appearanceColors = {
   light: {
     action: actionFinish.light,
     navigation: navigationFinish.light,
-    card: cardSurfaces(false),
+    card: cardSurfaces(false, border.thin),
     canvas: "#FCFCFD",
     canvasHighlight: "#7E8FB2",
     canvasHighlightStart: 0.025,
@@ -74,7 +74,6 @@ export const appearanceColors = {
     sportingSurfaceAlpha: "0C",
     border: "#20212424",
     fieldBorder: "#83868D",
-    cardShadow: `${cardShadowGeometry} #181C2E20`,
     nestedCardShadow: `${nestedCardShadowGeometry} #181C2E14`,
     capsuleShadow: "0px 3px 12px #1424412B",
     text: "#1C1C1E",
@@ -105,7 +104,7 @@ export const appearanceColors = {
   dark: {
     action: actionFinish.dark,
     navigation: navigationFinish.dark,
-    card: cardSurfaces(true),
+    card: cardSurfaces(true, border.thin),
     canvas: "#0D0D0E",
     canvasHighlight: "#7885A5",
     canvasHighlightStart: 0.05,
@@ -139,7 +138,6 @@ export const appearanceColors = {
     sportingSurfaceAlpha: "1C",
     border: "#FFFFFF2E",
     fieldBorder: "#74777F",
-    cardShadow: `${cardShadowGeometry} #00000065`,
     nestedCardShadow: `${nestedCardShadowGeometry} #00000038`,
     capsuleShadow: "0px 3px 12px #00000073",
     text: "#F7F7F8",
@@ -305,7 +303,7 @@ export const tokens = {
     media: { row: 40, entity: 48, match: 32, profile: 64, mapMarker: 52 },
   },
   touch,
-  border: { thin: 1, subtle: 1.5 },
+  border,
   opacity: { disabled: 0.45, pressed: 0.9 },
   // Native presets own their tint. The header fallback projects overlay/header-scroll from the UI Library.
   blur: {

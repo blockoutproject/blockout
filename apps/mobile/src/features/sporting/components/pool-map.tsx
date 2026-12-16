@@ -463,10 +463,7 @@ function ParticipantMap({
         </View>
         {(selected || choosing) && (
           <View
-            style={[
-              styles.selection,
-              { backgroundColor: colors.surface, boxShadow: colors.cardShadow },
-            ]}
+            style={[styles.selection, colors.card.raised]}
             testID="pool-map-selection"
           >
             <ScrollView

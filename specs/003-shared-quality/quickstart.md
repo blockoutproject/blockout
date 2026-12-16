@@ -52,7 +52,7 @@ Compare the changed flow with the [approved design scope](spec.md#evidence-scope
 
 ### Controls, appearance and accessibility
 
-For #123 compare the Profile identity with its neutral grouped rows in both appearances. Check the quiet identity tint, unchanged artwork bounds, Pro accent where eligible and the single rim around the announcement shortcut.
+For #123 compare the Profile identity with its neutral grouped rows in both appearances. Compare the outer edge of Profile groups, Match panels, collection destinations and mapping cards. Check that internal rows keep only their separators. Check the quiet identity tint, unchanged artwork bounds, Pro accent where eligible and the single rim around the announcement shortcut.
 
 For #39 check single and grouped actions on both sides in light and dark appearances at compact widths. Include Back, Close, filters, an administration screen, a sheet and a document viewer. Check pressed and pending states, functional indicators, the centered Match score and touch targets (44 pt on iOS, 48 dp on Android, retaining larger controls). Check that passive artwork and content actions are unchanged.
 

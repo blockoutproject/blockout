@@ -1,4 +1,4 @@
-import { appearanceColors } from "@/shared/theme/tokens";
+import { appearanceColors, tokens } from "@/shared/theme/tokens";
 import { divisionGradient, divisionTextColor } from "../presentation";
 import { poolLabel } from "../model/resource-sections";
 import { matchDetail } from "../test-support/consultation-data";
@@ -94,5 +94,16 @@ it.each(["light", "dark"] as const)(
       card.match.backgroundImage,
     );
     expect(card.heading(undefined)).toBeUndefined();
+  },
+);
+it.each(["light", "dark"] as const)(
+  "frames the outer card and leaves embedded matches flat in %s mode",
+  (scheme) => {
+    const { card } = appearanceColors[scheme];
+
+    expect(card.raised.borderWidth).toBe(tokens.border.thin);
+    expect(card.raised.borderColor).not.toBe("transparent");
+    expect(card.match).not.toHaveProperty("borderWidth");
+    expect(card.match).not.toHaveProperty("boxShadow");
   },
 );

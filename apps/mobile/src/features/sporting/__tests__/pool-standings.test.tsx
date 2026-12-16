@@ -963,8 +963,8 @@ it.each(["list", "cards"] as const)(
         team: { id: sportingId, name: "Effective team" },
         statistics: {
           Points: "18",
-          "Matchs / Joués": "9",
-          "Matchs / Gagnés": "6",
+          "Matchs / Joués": "10",
+          "Matchs / Gagnés": "7",
           "Matchs / Perdus": "3",
           "Résultats / 3-0": "999",
           "Ratio sets": "888",
@@ -985,11 +985,17 @@ it.each(["list", "cards"] as const)(
 
     // Then
     expect(screen.getByText("Pts")).toBeOnTheScreen();
-    for (const label of ["J", "G", "P"]) {
-      expect(screen.getByText(label)).toBeOnTheScreen();
-    }
-    for (const value of ["18", "9", "6", "3"]) {
-      expect(screen.getByText(value)).toBeOnTheScreen();
+    expect(screen.getByText("18")).toBeOnTheScreen();
+    for (const [value, label] of [
+      ["10", "J"],
+      ["7", "G"],
+      ["3", "P"],
+    ]) {
+      const pair = screen.getByText(label).parent!;
+      expect(pair).toBe(screen.getByText(value).parent);
+      expect(pair).toHaveStyle({ flexDirection: "row" });
+      expect(pair).not.toHaveStyle({ flexWrap: "wrap" });
+      expect(pair.parent).toHaveStyle({ flexWrap: "wrap" });
     }
     expect(screen.queryByText("999")).not.toBeOnTheScreen();
     expect(table.rows[0].statistics["Résultats / 3-0"]).toBe("999");

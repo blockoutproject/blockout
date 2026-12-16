@@ -91,9 +91,7 @@ function PoolGroupSkeleton({
   return (
     <View
       style={[
-        calendarStyles.groupPart,
-        calendarStyles.groupStart,
-        calendarStyles.groupEnd,
+        styles.pool,
         stacked ? styles.fullWidth : styles.fillColumn,
         colors.card.raised,
       ]}
@@ -181,6 +179,7 @@ function TeamSkeleton({
 }
 
 const styles = StyleSheet.create({
+  pool: { overflow: "hidden", borderRadius: tokens.radius.panel },
   group: {
     flexDirection: "row",
     alignItems: "flex-start",

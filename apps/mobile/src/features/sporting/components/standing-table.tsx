@@ -157,13 +157,7 @@ function StandingRow({
       {statistics.map((column) => (
         <View
           key={column}
-          style={
-            list
-              ? styles.listStatistic
-              : podium
-                ? styles.podiumStatistic
-                : styles.cardStatistic
-          }
+          style={podium ? styles.podiumStatistic : styles.inlineStatistic}
         >
           <Text
             style={[
@@ -216,11 +210,11 @@ function StandingRow({
     : [
         standingsLayout.card,
         podium ? standingsLayout.podiumCard : standingsLayout.rowCard,
+        colors.card.raised,
+        podium && { borderColor: rankFill },
         {
           minHeight:
             podium && medal ? card[`${medal}MinHeight`] : card.rowMinHeight,
-          ...colors.card.raised,
-          borderColor: podium ? rankFill : colors.border,
         },
       ];
 
@@ -428,7 +422,6 @@ export const standingsLayout = StyleSheet.create({
     minHeight: tokens.sporting.standingsRowMinHeight,
   },
   card: {
-    borderWidth: tokens.border.thin,
     borderRadius: tokens.radius.panel,
     overflow: "hidden",
     justifyContent: "space-between",
@@ -506,7 +499,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: tokens.spacing.compact,
   },
-  listStatistic: { flexDirection: "row", gap: tokens.spacing.xs },
   podiumStatistics: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -520,10 +512,9 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.sm,
   },
   podiumStatistic: { alignItems: "center", minWidth: "25%" },
-  cardStatistic: {
+  inlineStatistic: {
     flexDirection: "row",
     alignItems: "center",
-    flexWrap: "wrap",
     gap: tokens.spacing.xs,
   },
 });

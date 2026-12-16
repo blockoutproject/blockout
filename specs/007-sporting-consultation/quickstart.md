@@ -28,7 +28,7 @@ Use gaps and more than one page of dates. Verify complete days, stable order and
 
 ### Official standings and participant reads
 
-Compare a published row, an unmatched row and a known team without an official row. Keep published statistics and separate participant reads.
+Compare a published row, an unmatched row and a known team without an official row. Keep published statistics and separate participant reads. At default and enlarged text sizes, compare 10 J, 7 G and 3 P in the list and below the podium. Each value stays beside its label, including when a pair moves to the next line. Check the vertical podium statistics separately.
 
 ### Participation titles
 
