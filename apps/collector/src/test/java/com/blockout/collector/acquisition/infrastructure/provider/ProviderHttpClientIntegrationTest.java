@@ -57,6 +57,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ProviderHttpClientIntegrationTest {
   private static final String FETCH_DURATION = "collection.provider.fetch.duration";
   private static final String EXCHANGE = "collection.provider.exchange";
+  private static final String CONNECTION_FAILURES = "collection.provider.connection.failures";
 
   private final CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
   private final FfvbPassageActivity activity = new FfvbPassageActivity();
@@ -455,6 +456,21 @@ class ProviderHttpClientIntegrationTest {
             .isInstanceOf(UncheckedIOException.class)
             .hasCauseInstanceOf(ConnectionRequestTimeoutException.class);
         assertThat(requests).hasValue(4);
+        assertThat(
+                meters
+                    .get(CONNECTION_FAILURES)
+                    .tags(
+                        "provider",
+                        "ffvb",
+                        "route",
+                        "direct",
+                        "reason",
+                        "pool_timeout",
+                        "status",
+                        "no_response")
+                    .counter()
+                    .count())
+            .isEqualTo(1);
       } finally {
         release.countDown();
       }
@@ -513,6 +529,7 @@ class ProviderHttpClientIntegrationTest {
               })
           .hasRootCauseInstanceOf(IOException.class);
       assertThat(requests).hasValue(attempts);
+      assertThat(meters.find(CONNECTION_FAILURES).counters()).isEmpty();
       assertThat(meters.get(FETCH_DURATION).tag("outcome", "io_error").timer().count())
           .isEqualTo(1);
     }
@@ -720,7 +737,9 @@ class ProviderHttpClientIntegrationTest {
         ffvb,
         lnv,
         ign,
-        List.of());
+        List.of(),
+        null,
+        null);
   }
 
   /**
@@ -752,7 +771,9 @@ class ProviderHttpClientIntegrationTest {
             null,
             null,
             null,
-            List.of());
+            List.of(),
+            null,
+            null);
     return new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity, lifecycle);
   }
 

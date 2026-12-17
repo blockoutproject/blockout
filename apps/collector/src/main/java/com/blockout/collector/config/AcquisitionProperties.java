@@ -2,12 +2,15 @@ package com.blockout.collector.config;
 
 import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.List;
 import org.hibernate.validator.constraints.URL;
@@ -35,6 +38,8 @@ import org.springframework.validation.annotation.Validated;
  * @param lnvBudget optional interval and permit wait for LNV
  * @param ignBudget optional interval and permit wait for IGN
  * @param documentTeamAssociations verified auxiliary document labels; empty leaves them unavailable
+ * @param ffvbProxy optional fixed forward proxy for all FFVB reads
+ * @param lnvProxy optional fixed forward proxy for all LNV reads
  */
 @Validated
 @ConfigurationProperties("blockout.acquisition")
@@ -53,7 +58,39 @@ public record AcquisitionProperties(
     @Valid PermitSettings ffvbBudget,
     @Valid PermitSettings lnvBudget,
     @Valid PermitSettings ignBudget,
-    @NotNull List<@Valid DocumentTeamAssociation> documentTeamAssociations) {
+    @NotNull List<@Valid DocumentTeamAssociation> documentTeamAssociations,
+    String ffvbProxy,
+    String lnvProxy) {
+
+  // Validate a derived boolean so a binding failure never echoes an invalid proxy address.
+  @AssertTrue(message = "FFVB proxy must be an HTTP host with an explicit port")
+  public boolean isFfvbProxyValid() {
+    return validProxy(ffvbProxy);
+  }
+
+  @AssertTrue(message = "LNV proxy must be an HTTP host with an explicit port")
+  public boolean isLnvProxyValid() {
+    return validProxy(lnvProxy);
+  }
+
+  private static boolean validProxy(String proxy) {
+    if (proxy == null || proxy.isEmpty()) {
+      return true;
+    }
+    try {
+      URI endpoint = new URI(proxy);
+      return "http".equalsIgnoreCase(endpoint.getScheme())
+          && endpoint.getHost() != null
+          && endpoint.getPort() > 0
+          && endpoint.getPort() <= 65535
+          && endpoint.getRawUserInfo() == null
+          && endpoint.getRawPath().isEmpty()
+          && endpoint.getRawQuery() == null
+          && endpoint.getRawFragment() == null;
+    } catch (URISyntaxException invalid) {
+      return false;
+    }
+  }
 
   public int ordinaryConcurrency() {
     return concurrencyPerProvider == null ? 2 : concurrencyPerProvider;

@@ -172,7 +172,9 @@ class LnvSeasonEvidenceTest {
                 null,
                 null,
                 null,
-                List.of()),
+                List.of(),
+                null,
+                null),
             CLOCK);
     CollectPassage passage =
         new CollectPassage(

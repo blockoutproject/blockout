@@ -3,6 +3,7 @@ package com.blockout.collector.config;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.acquisition.infrastructure.provider.SportsConnection;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.blockout.collector.generated.ingestion.ApiClient;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
@@ -13,6 +14,7 @@ import io.github.resilience4j.ratelimiter.RateLimiterConfig;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
 import java.util.List;
@@ -28,14 +30,21 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.http.ClassicHttpRequest;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpResponse;
+import org.apache.hc.core5.http.HttpStatus;
+import org.apache.hc.core5.http.Method;
+import org.apache.hc.core5.http.impl.io.HttpRequestExecutor;
+import org.apache.hc.core5.http.io.HttpClientConnection;
+import org.apache.hc.core5.http.io.HttpResponseInformationCallback;
 import org.apache.hc.core5.http.message.BasicHeader;
 import org.apache.hc.core5.http.protocol.HttpContext;
+import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.context.annotation.Bean;
@@ -47,6 +56,9 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 @Configuration(proxyBeanMethods = false)
 @RequiredArgsConstructor
 public class AcquisitionConfiguration {
+  private static final List<Header> UTC_PAGE_HEADERS =
+      List.of(new BasicHeader("Cookie", "timezoneoffset=0"));
+
   private final MeterRegistry meters;
 
   /**
@@ -141,10 +153,11 @@ public class AcquisitionConfiguration {
     Gauge.builder("collection.ffvb.peak.active", activity, value -> value.isFast() ? 1 : 0)
         .description("Whether the shared FFVB peak budget is active")
         .register(meters);
+    String provider = "ffvb";
     PermitSettings ordinary = properties.resolvePermitSettings(properties.ffvbBudget());
     RateLimiter quiet = limiter("ffvb-quiet", properties, ordinary);
     HttpClientBuilder builder =
-        HttpClients.custom()
+        sportsClientBuilder(provider, properties.ffvbProxy())
             .addExecInterceptorBefore(
                 ChainElement.CONNECT.name(),
                 "ffvb-quiet-budget",
@@ -156,14 +169,14 @@ public class AcquisitionConfiguration {
                   return chain.proceed(request, scope);
                 });
     return client(
-        "ffvb",
+        provider,
         lifecycle,
         properties.ffvbOrigins(),
         properties,
         new PermitSettings(properties.ffvbPeakRefreshPeriod(), ordinary.permitTimeout()),
         properties.ffvbConnectionLimit(),
         builder,
-        List.of(new BasicHeader("Cookie", "timezoneoffset=0")));
+        UTC_PAGE_HEADERS);
   }
 
   /**
@@ -175,15 +188,51 @@ public class AcquisitionConfiguration {
   @Bean
   public ProviderHttpClient lnvProviderClient(
       AcquisitionProperties properties, CollectorLifecycle lifecycle) {
+    String provider = "lnv";
     return client(
-        "lnv",
+        provider,
         lifecycle,
         properties.lnvOrigins(),
         properties,
         properties.resolvePermitSettings(properties.lnvBudget()),
         properties.ordinaryConcurrency(),
-        HttpClients.custom(),
-        List.of(new BasicHeader("Cookie", "timezoneoffset=0")));
+        sportsClientBuilder(provider, properties.lnvProxy()),
+        UTC_PAGE_HEADERS);
+  }
+
+  private HttpClientBuilder sportsClientBuilder(String provider, String proxy) {
+    HttpClientBuilder builder =
+        HttpClients.custom()
+            .addExecInterceptorBefore(
+                ChainElement.CONNECT.name(),
+                "sports-connection",
+                new SportsConnection(provider, meters));
+    if (proxy != null && !proxy.isEmpty()) {
+      builder
+          .setProxy(HttpHost.create(URI.create(proxy)))
+          .setRequestExecutor(new ProxyRequestExecutor());
+    }
+    return builder;
+  }
+
+  /** Stops Apache from draining a refused tunnel's body before SportsConnection sees its status. */
+  private static final class ProxyRequestExecutor extends HttpRequestExecutor {
+    @Override
+    public ClassicHttpResponse execute(
+        ClassicHttpRequest request,
+        HttpClientConnection connection,
+        HttpResponseInformationCallback information,
+        HttpContext context)
+        throws IOException, HttpException {
+      ClassicHttpResponse response = super.execute(request, connection, information, context);
+      if (Method.CONNECT.isSame(request.getMethod())
+          && response.getCode() != HttpStatus.SC_OK
+          && response.getEntity() != null) {
+        connection.close(CloseMode.IMMEDIATE);
+        response.setEntity(null);
+      }
+      return response;
+    }
   }
 
   /**
@@ -273,6 +322,7 @@ public class AcquisitionConfiguration {
                 "provider-exchange",
                 (request, scope, chain) -> {
                   awaitPermit(limiter, lifecycle);
+                  SportsConnection.transportStarted(scope);
                   // This runs once per permitted transport exchange, including retries and
                   // redirects, before the logical response reaches the caller.
                   String operation =
@@ -283,22 +333,23 @@ public class AcquisitionConfiguration {
                   String status = "no_response";
                   try {
                     ClassicHttpResponse response = chain.proceed(request, scope);
-                    int code = response.getCode();
-                    status = code >= 100 && code < 600 ? Integer.toString(code) : "invalid_status";
+                    status = SportsConnection.status(response);
                     return response;
                   } finally {
-                    meters
-                        .counter(
-                            "collection.provider.exchange",
-                            "provider",
-                            name,
-                            "operation",
-                            operation,
-                            "method",
-                            request.getMethod(),
-                            "status",
-                            status)
-                        .increment();
+                    if (!SportsConnection.proxyChallenge(scope, status)) {
+                      meters
+                          .counter(
+                              "collection.provider.exchange",
+                              "provider",
+                              name,
+                              "operation",
+                              operation,
+                              "method",
+                              request.getMethod(),
+                              "status",
+                              status)
+                          .increment();
+                    }
                   }
                 })
             .build();

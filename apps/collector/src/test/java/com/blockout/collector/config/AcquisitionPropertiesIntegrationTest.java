@@ -6,10 +6,12 @@ import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.assertj.core.util.Throwables;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -40,6 +42,8 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.lnvOrigins())
               .containsExactly("https://www.lnv.fr", "https://lnv-web.dataproject.com");
           assertThat(properties.ignOrigins()).containsExactly("https://data.geopf.fr");
+          assertThat(properties.ffvbProxy()).isNullOrEmpty();
+          assertThat(properties.lnvProxy()).isNullOrEmpty();
           assertThat(properties.timeout()).isEqualTo(Duration.ofSeconds(15));
           assertThat(properties.maxResponseBytes()).isEqualTo(8 * 1024 * 1024);
           assertThat(properties.maxRedirects()).isEqualTo(3);
@@ -72,6 +76,8 @@ class AcquisitionPropertiesIntegrationTest {
                 "BLOCKOUT_ACQUISITION_FFVB_ORDINARY_REFRESH_PERIOD", "800ms",
                 "BLOCKOUT_ACQUISITION_FFVB_REFRESH_PERIOD", "500ms",
                 "BLOCKOUT_ACQUISITION_FFVB_PERMIT_TIMEOUT", "10s",
+                "BLOCKOUT_ACQUISITION_FFVB_PROXY", "http://ffvb.example.invalid:3128",
+                "BLOCKOUT_ACQUISITION_LNV_PROXY", "http://127.0.0.1:8080",
                 "BLOCKOUT_ACQUISITION_FFVB_ORIGINS", "https://source.example.invalid"));
 
     // When
@@ -89,6 +95,8 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.resolvePermitSettings(properties.ffvbBudget()))
               .isEqualTo(new PermitSettings(Duration.ofMillis(800), Duration.ofSeconds(10)));
           assertThat(properties.ffvbOrigins()).containsExactly("https://source.example.invalid");
+          assertThat(properties.ffvbProxy()).isEqualTo("http://ffvb.example.invalid:3128");
+          assertThat(properties.lnvProxy()).isEqualTo("http://127.0.0.1:8080");
         });
   }
 
@@ -143,6 +151,7 @@ class AcquisitionPropertiesIntegrationTest {
     "permit-timeout=-1s, permitTimeout",
     "ffvb-origins=, ffvbOrigins",
     "ffvb-origins=ftp://source.example.invalid, ffvbOrigins",
+    "lnv-proxy=http://proxy.invalid:9090/path, lnvProxyValid",
     "lnv-origins=https://source.example.invalid/path, lnvOrigins",
     "ign-origins=https://user@source.example.invalid, ignOrigins"
   })
@@ -266,6 +275,38 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(context.getStartupFailure())
               .hasRootCauseInstanceOf(BindValidationException.class)
               .hasStackTraceContaining("championshipReference");
+        });
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://proxy.invalid:443",
+        "http://proxy.invalid",
+        "http://proxy.invalid:0",
+        "http://proxy.invalid:65536",
+        "http://proxy.invalid:80?query",
+        "http://proxy.invalid:80#fragment",
+        "http://:80",
+        "http://user:example@proxy.invalid:80",
+        "http://user:example@invalid host:80"
+      })
+  @DisplayName("Rejects invalid proxy configuration without echoing the endpoint")
+  void rejectsInvalidProxy(String endpoint) {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_FFVB_PROXY", endpoint));
+
+    // When
+    configured.run(
+        context -> {
+          // Then
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .hasRootCauseInstanceOf(BindValidationException.class)
+              .hasStackTraceContaining("ffvbProxyValid");
+          assertThat(Throwables.getStackTrace(context.getStartupFailure()))
+              .doesNotContain(endpoint);
         });
   }
 
