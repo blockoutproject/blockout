@@ -31,6 +31,8 @@
 
 ## Notes
 
+- A59 and SC-010 cover independent provider selection in qualification, pending commands and resumption. FR-057 leaves the ordinary enabled cadences and season controls intact.
+
 - Automatic read-only catalog discovery, season activation, the effective pool rules and controlled historical reconstruction have separate acceptance scenarios. The [plan](../plan.md#design-acceptance) records the scoped design compositions. Provider samples and documentation do not establish exhaustive coverage or runtime qualification.
 
 - FR-037 retains bounded provider work, the accepted retry limit and honest failure outcomes; A45 covers these obligations. Transport mechanisms remain technical-planning choices. Historical corpus review is not a new planning gate.

@@ -8,6 +8,10 @@ Follow the [local development setup](../../README.md#local-development). Use syn
 
 Run `npx nx run collector:test` from the repository root. Use the [disposable integration suite](../002-sporting-data/quickstart.md#collector-to-sporting-boundary) for the collector, generated HTTP client, backend and PostgreSQL boundary.
 
+### Provider selection for qualification
+
+For A59, use the controlled scheduler and work fixtures in the collector suite. With `BLOCKOUT_ACQUISITION_DISABLED_PROVIDERS=ffvb`, check discovery, periodic and fast opportunities, club sheets, pending manual and import requests, and candidate validations. Expect no new FFVB work. Confirm independent LNV and geocoding work plus reconciliation of unfinished cycles. Repeat for LNV, both providers and the empty default. Reject an unknown provider at startup. With acquisition restored, use fresh work containing only the still-current requests. Verify no catch-up or implicit change to operator intent.
+
 ## Discovery and professional adapter checks
 
 Use fixtures with a valid seasonal root, an unrelated round and contradictory context. A qualified root can supply a catalog while the invalid contexts are refused.

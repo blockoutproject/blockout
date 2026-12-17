@@ -15,6 +15,7 @@ import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
+import com.blockout.collector.config.AcquisitionScheduleProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
@@ -36,6 +37,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -739,7 +741,8 @@ class CollectorUncertaintyIntegrationTest {
             lifecycle,
             mock(DiscoverSeasonSources.class),
             passages,
-            qualification)
+            qualification,
+            new AcquisitionScheduleProperties(Set.of()))
         .start();
     return new Ticks(poll(timer, "0 */5 * * * *"), poll(timer, "0 * * * * *"));
   }

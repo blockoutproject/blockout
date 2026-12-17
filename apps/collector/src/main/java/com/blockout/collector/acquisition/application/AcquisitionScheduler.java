@@ -1,7 +1,9 @@
 package com.blockout.collector.acquisition.application;
 
+import com.blockout.collector.config.AcquisitionScheduleProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -60,6 +62,7 @@ public class AcquisitionScheduler {
   private final DiscoverSeasonSources discovery;
   private final CollectPassage passages;
   private final QualifySource qualification;
+  private final Set<CollectionProviderEnum> disabledProviders;
   // Only the minute trigger reconciles, and it schedules its next firing after it returns.
   private final Map<UUID, Instant> unconfirmedInterruptions = new HashMap<>();
 
@@ -72,6 +75,7 @@ public class AcquisitionScheduler {
    * @param discovery current entry discovery independent of seasons
    * @param passages existing admitted passage implementation
    * @param qualification exact admitted candidate qualification
+   * @param schedule providers excluded before discovery and cycle admission for this startup
    */
   public AcquisitionScheduler(
       TaskScheduler timer,
@@ -79,13 +83,15 @@ public class AcquisitionScheduler {
       CollectorLifecycle lifecycle,
       DiscoverSeasonSources discovery,
       CollectPassage passages,
-      QualifySource qualification) {
+      QualifySource qualification,
+      AcquisitionScheduleProperties schedule) {
     this.timer = timer;
     this.executor = executor;
     this.lifecycle = lifecycle;
     this.discovery = discovery;
     this.passages = passages;
     this.qualification = qualification;
+    this.disabledProviders = Set.copyOf(schedule.disabledProviders());
   }
 
   /**
@@ -93,8 +99,19 @@ public class AcquisitionScheduler {
    */
   public void start() {
     CronTrigger currentEntries = CronTrigger.forLenientExecution("0 */30 * * * *");
-    timer.schedule(() -> safely(discovery::currentFfvbEntries), currentEntries);
-    timer.schedule(() -> safely(discovery::currentLnvEntries), currentEntries);
+    for (CollectionProviderEnum provider : disabledProviders) {
+      log.atInfo()
+          .addKeyValue("operation", "collection_schedule")
+          .addKeyValue("outcome", "disabled")
+          .addKeyValue("provider", provider.getValue())
+          .log("Live acquisition disabled for this collector startup");
+    }
+    if (!disabledProviders.contains(CollectionProviderEnum.FFVB)) {
+      timer.schedule(() -> safely(discovery::currentFfvbEntries), currentEntries);
+    }
+    if (!disabledProviders.contains(CollectionProviderEnum.LNV)) {
+      timer.schedule(() -> safely(discovery::currentLnvEntries), currentEntries);
+    }
     timer.schedule(
         () -> safely(() -> poll(false)), CronTrigger.forLenientExecution("0 */5 * * * *"));
     timer.schedule(() -> safely(() -> poll(true)), CronTrigger.forLenientExecution("0 * * * * *"));
@@ -116,10 +133,14 @@ public class AcquisitionScheduler {
                 COMPETITION_SLOTS);
     List<Opportunity> opportunities = new ArrayList<>();
     if (requests) {
-      work.validations().forEach(candidate -> opportunities.add(new Opportunity(candidate)));
+      for (CollectionBackend.ValidationWork candidate : work.validations()) {
+        if (!disabledProviders.contains(candidate.provider())) {
+          opportunities.add(new Opportunity(candidate));
+        }
+      }
     }
     for (CollectionBackend.ControlWork control : work.controls()) {
-      if (eligible(control, requests)) {
+      if (scheduled(control.family()) && eligible(control, requests)) {
         opportunities.add(new Opportunity(control));
       }
     }
@@ -127,6 +148,14 @@ public class AcquisitionScheduler {
     if (requests) {
       reconcile(work);
     }
+  }
+
+  private boolean scheduled(CollectionFamilyEnum family) {
+    return switch (family) {
+      case FFVB, CLUB_SHEETS -> !disabledProviders.contains(CollectionProviderEnum.FFVB);
+      case LNV -> !disabledProviders.contains(CollectionProviderEnum.LNV);
+      case GEOCODING -> true;
+    };
   }
 
   private boolean eligible(CollectionBackend.ControlWork control, boolean requests) {

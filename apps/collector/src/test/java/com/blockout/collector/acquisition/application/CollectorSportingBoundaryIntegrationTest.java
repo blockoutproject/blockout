@@ -29,6 +29,7 @@ import com.blockout.collector.acquisition.lnv.LnvStandingsParser;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.DocumentTeamAssociation;
+import com.blockout.collector.config.AcquisitionScheduleProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
@@ -58,6 +59,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -704,7 +706,8 @@ class CollectorSportingBoundaryIntegrationTest {
             lifecycle,
             mock(DiscoverSeasonSources.class),
             passage,
-            mock(QualifySource.class))
+            mock(QualifySource.class),
+            new AcquisitionScheduleProperties(Set.of()))
         .start();
     Runnable competitionTick = poll(timer, "0 */5 * * * *");
 
@@ -1113,7 +1116,13 @@ class CollectorSportingBoundaryIntegrationTest {
       TaskScheduler timer = mock(TaskScheduler.class);
       when(timer.getClock()).thenReturn(Clock.systemUTC());
       new AcquisitionScheduler(
-              timer, passages::execute, lifecycle, discovery, passage, mock(QualifySource.class))
+              timer,
+              passages::execute,
+              lifecycle,
+              discovery,
+              passage,
+              mock(QualifySource.class),
+              new AcquisitionScheduleProperties(Set.of()))
           .start();
       Runnable competitionTick = poll(timer, "0 */5 * * * *");
 

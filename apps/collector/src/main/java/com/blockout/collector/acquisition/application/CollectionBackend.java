@@ -59,7 +59,7 @@ public interface CollectionBackend {
       UUID runningFastCycleId) {}
 
   /** One current candidate awaiting admission; admission freezes its provider configuration. */
-  record ValidationWork(UUID sourceBindingId, long revision) {}
+  record ValidationWork(UUID sourceBindingId, long revision, CollectionProviderEnum provider) {}
 
   /**
    * Reads current intent for this startup; a refused read authorizes no provider call.

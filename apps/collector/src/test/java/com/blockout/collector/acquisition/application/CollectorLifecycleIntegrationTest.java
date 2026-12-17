@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import com.blockout.collector.acquisition.infrastructure.CollectorStartup;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -175,6 +176,7 @@ class CollectorLifecycleIntegrationTest {
         .satisfies(
             candidate -> {
               assertThat(candidate.revision()).isEqualTo(3);
+              assertThat(candidate.provider()).isEqualTo(CollectionProviderEnum.FFVB);
               assertThat(candidate.sourceBindingId())
                   .isEqualTo(UUID.fromString("00000000-0000-4000-8000-000000000186"));
             });

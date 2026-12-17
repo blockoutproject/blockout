@@ -44,6 +44,8 @@ blockout:
       refresh-period: ${BLOCKOUT_ACQUISITION_IGN_REFRESH_PERIOD:}
       permit-timeout: ${BLOCKOUT_ACQUISITION_IGN_PERMIT_TIMEOUT:}
     document-team-associations: []
+    schedule:
+      disabled-providers: ${BLOCKOUT_ACQUISITION_DISABLED_PROVIDERS:}
   ingestion:
     base-url: ${BLOCKOUT_INGESTION_BASE_URL:http://localhost:8080}
     # Empty fallback lets Bean Validation reject an absent audience instead of placeholder text.

@@ -28,6 +28,8 @@ Use public IGN Géoplateforme for the permitted effective address and a municipa
 
 Current authority and inputs determine admission, interruption and exact-scope retry. Keep an unconfirmed response distinct from a failed or committed operation. The collector's normal lifecycle and the qualified scope determine recovery. Use the existing owner and result views for useful, non-sensitive evidence.
 
+For [qualification sessions](https://github.com/blockoutproject/blockout/issues/144), select enabled providers before the collector schedules discovery or submits work. The current work response already identifies the provider for each pending candidate. Filtering the complete poll result would also hide cycles requiring interruption. Pausing an individual season would leave independent discovery and club sheets running.
+
 ## Admission persistence
 
 Use the existing application transaction and PostgreSQL ordering for admitted targets and observation evidence. Preserve identity, scope, current eligibility and the retained successful attempt.

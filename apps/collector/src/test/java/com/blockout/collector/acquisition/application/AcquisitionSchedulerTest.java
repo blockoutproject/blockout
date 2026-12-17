@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.config.AcquisitionScheduleProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
@@ -25,6 +26,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
@@ -214,19 +216,9 @@ class AcquisitionSchedulerTest {
         .thenReturn(
             new CollectionBackend.Work(
                 List.of(
-                    manualControl(CONTROL, 2),
-                    new CollectionBackend.ControlWork(
-                        clubs,
-                        CollectionFamilyEnum.CLUB_SHEETS,
-                        null,
-                        0,
-                        true,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null)),
-                List.of(new CollectionBackend.ValidationWork(source, 7))));
+                    manualControl(CONTROL, 2), seasonless(clubs, CollectionFamilyEnum.CLUB_SHEETS)),
+                List.of(
+                    new CollectionBackend.ValidationWork(source, 7, CollectionProviderEnum.LNV))));
     // When
     tick.run();
     // Then
@@ -240,6 +232,152 @@ class AcquisitionSchedulerTest {
     verify(backend)
         .admit(
             org.mockito.ArgumentMatchers.argThat(command -> REQUEST.equals(command.requestId())));
+  }
+
+  @Test
+  @DisplayName("Disabling FFVB preserves LNV discovery, competitions, validation and geocoding")
+  void withholdsFfvbBeforeAdmission() {
+    // Given
+    TaskScheduler restricted = mock(TaskScheduler.class);
+    schedule(restricted, lifecycle, CollectionProviderEnum.FFVB);
+    UUID lnvCandidate = new UUID(0, 6);
+    UUID geocoding = new UUID(0, 7);
+    CollectionBackend.ControlWork lnv = competition(8, CollectionFamilyEnum.LNV);
+    when(backend.work(lifecycle.getIncarnationId()))
+        .thenReturn(
+            new CollectionBackend.Work(
+                List.of(
+                    competition(1),
+                    manualControl(new UUID(0, 2), 3),
+                    new CollectionBackend.ControlWork(
+                        new UUID(0, 3),
+                        CollectionFamilyEnum.FFVB,
+                        SEASON,
+                        1,
+                        false,
+                        CollectionSeasonStateEnum.PREPARING,
+                        REQUEST,
+                        CollectionModeEnum.INITIAL_IMPORT,
+                        null,
+                        null),
+                    seasonless(new UUID(0, 4), CollectionFamilyEnum.CLUB_SHEETS),
+                    seasonless(geocoding, CollectionFamilyEnum.GEOCODING),
+                    lnv),
+                List.of(
+                    new CollectionBackend.ValidationWork(
+                        new UUID(0, 5), 1, CollectionProviderEnum.FFVB),
+                    new CollectionBackend.ValidationWork(
+                        lnvCandidate, 2, CollectionProviderEnum.LNV))));
+
+    // When
+    poll(restricted, "0 */30 * * * *").run();
+    poll(restricted, "0 */5 * * * *").run();
+    poll(restricted, "0 * * * * *").run();
+
+    // Then
+    verify(discovery).currentLnvEntries();
+    verify(discovery, never()).currentFfvbEntries();
+    assertThat(admissions)
+        .extracting(CollectionBackend.StartCycle::controlId)
+        .containsExactly(lnv.id(), null, geocoding);
+    assertThat(admissions)
+        .extracting(CollectionBackend.StartCycle::sourceBindingId)
+        .containsExactly(null, lnvCandidate, null);
+  }
+
+  @Test
+  @DisplayName("Disabling LNV preserves FFVB discovery, competitions and club sheets")
+  void withholdsLnvBeforeAdmission() {
+    // Given
+    TaskScheduler restricted = mock(TaskScheduler.class);
+    schedule(restricted, lifecycle, CollectionProviderEnum.LNV);
+    CollectionBackend.ControlWork ffvb = competition(1);
+    UUID clubs = new UUID(0, 3);
+    when(backend.work(lifecycle.getIncarnationId()))
+        .thenReturn(
+            new CollectionBackend.Work(
+                List.of(
+                    ffvb,
+                    competition(2, CollectionFamilyEnum.LNV),
+                    seasonless(clubs, CollectionFamilyEnum.CLUB_SHEETS)),
+                List.of(
+                    new CollectionBackend.ValidationWork(
+                        new UUID(0, 4), 1, CollectionProviderEnum.LNV))));
+
+    // When
+    poll(restricted, "0 */30 * * * *").run();
+    poll(restricted, "0 */5 * * * *").run();
+    poll(restricted, "0 * * * * *").run();
+
+    // Then
+    verify(discovery).currentFfvbEntries();
+    verify(discovery, never()).currentLnvEntries();
+    assertThat(admissions)
+        .extracting(CollectionBackend.StartCycle::controlId)
+        .containsExactly(ffvb.id(), clubs);
+    verifyNoInteractions(qualification);
+  }
+
+  @Test
+  @DisplayName(
+      "A dormant scheduler reconciles unfinished work and leaves pending intent to the backend")
+  void rechecksCurrentIntentAfterReactivation() {
+    // Given
+    TaskScheduler restricted = mock(TaskScheduler.class);
+    schedule(restricted, lifecycle, CollectionProviderEnum.FFVB, CollectionProviderEnum.LNV);
+    UUID previous = lifecycle.getIncarnationId();
+    UUID cancelled = new UUID(0, 1);
+    UUID validation = new UUID(0, 2);
+    UUID passage = new UUID(0, 3);
+    UUID retained = new UUID(0, 4);
+    when(backend.runningCycleStartedAt(validation, previous))
+        .thenReturn(Optional.of(Instant.EPOCH));
+    when(backend.runningCycleStartedAt(passage, previous)).thenReturn(Optional.of(Instant.EPOCH));
+    when(backend.work(previous))
+        .thenReturn(
+            new CollectionBackend.Work(
+                List.of(
+                    manualControl(retained, 4),
+                    manualControl(cancelled, 5),
+                    periodicControl(1, CollectionSeasonStateEnum.ACTIVE, passage, null)),
+                List.of(),
+                List.of(validation)));
+
+    // When
+    poll(restricted, "0 * * * * *").run();
+
+    // Then
+    verify(restricted, times(2)).schedule(any(Runnable.class), any(Trigger.class));
+    verify(backend).interrupt(validation, previous, Instant.EPOCH);
+    verify(backend).interrupt(passage, previous, Instant.EPOCH);
+    verify(backend, never()).admit(any());
+    verifyNoInteractions(discovery, qualification, passages);
+
+    // When acquisition is re-enabled after one pending request was cancelled
+    TaskScheduler enabled = mock(TaskScheduler.class);
+    CollectorLifecycle restarted = new CollectorLifecycle(backend);
+    when(backend.current()).thenReturn(new CollectionBackend.Runtime(1, previous));
+    when(backend.register(1, restarted.getIncarnationId()))
+        .thenReturn(new CollectionBackend.Runtime(2, restarted.getIncarnationId()));
+    restarted.start();
+    when(backend.work(restarted.getIncarnationId()))
+        .thenReturn(
+            new CollectionBackend.Work(List.of(manualControl(retained, 6)), List.of()),
+            new CollectionBackend.Work(List.of(), List.of()));
+    schedule(enabled, restarted);
+    Runnable minute = poll(enabled, "0 * * * * *");
+    minute.run();
+    minute.run();
+
+    // Then
+    assertThat(admissions)
+        .singleElement()
+        .satisfies(
+            command -> {
+              assertThat(command.controlId()).isEqualTo(retained);
+              assertThat(command.requestId()).isEqualTo(REQUEST);
+              assertThat(command.revision()).isEqualTo(6);
+            });
   }
 
   @Test
@@ -350,11 +488,11 @@ class AcquisitionSchedulerTest {
     CollectionBackend.Work original =
         new CollectionBackend.Work(
             List.of(manualControl(shared, 1)),
-            List.of(new CollectionBackend.ValidationWork(removed, 2)));
+            List.of(new CollectionBackend.ValidationWork(removed, 2, CollectionProviderEnum.LNV)));
     CollectionBackend.Work updated =
         new CollectionBackend.Work(
             List.of(manualControl(shared, 3), manualControl(lower, 1)),
-            List.of(new CollectionBackend.ValidationWork(shared, 4)));
+            List.of(new CollectionBackend.ValidationWork(shared, 4, CollectionProviderEnum.LNV)));
     when(backend.work(lifecycle.getIncarnationId())).thenReturn(original, updated, updated);
     Runnable tick = poll(timer, "0 * * * * *");
 
@@ -394,7 +532,8 @@ class AcquisitionSchedulerTest {
         .thenReturn(
             new CollectionBackend.Work(
                 List.of(periodicControl(4, CollectionSeasonStateEnum.ACTIVE, REQUEST, fast)),
-                List.of(new CollectionBackend.ValidationWork(CONTROL, 1))));
+                List.of(
+                    new CollectionBackend.ValidationWork(CONTROL, 1, CollectionProviderEnum.LNV))));
 
     // When
     poll(timer, "0 * * * * *").run();
@@ -437,10 +576,19 @@ class AcquisitionSchedulerTest {
             Instant.parse("2026-10-24T10:41:00Z"));
   }
 
+  private CollectionBackend.ControlWork seasonless(UUID id, CollectionFamilyEnum family) {
+    return new CollectionBackend.ControlWork(
+        id, family, null, 0, true, null, null, null, null, null);
+  }
+
   private CollectionBackend.ControlWork competition(long id) {
+    return competition(id, CollectionFamilyEnum.FFVB);
+  }
+
+  private CollectionBackend.ControlWork competition(long id, CollectionFamilyEnum family) {
     return new CollectionBackend.ControlWork(
         new UUID(0, id),
-        CollectionFamilyEnum.FFVB,
+        family,
         new UUID(1, id),
         0,
         true,
@@ -458,7 +606,8 @@ class AcquisitionSchedulerTest {
   private CollectionBackend.Work pendingWork(boolean validation) {
     if (validation) {
       return new CollectionBackend.Work(
-          List.of(), List.of(new CollectionBackend.ValidationWork(CONTROL, 0)));
+          List.of(),
+          List.of(new CollectionBackend.ValidationWork(CONTROL, 0, CollectionProviderEnum.LNV)));
     }
     return new CollectionBackend.Work(List.of(manualControl(CONTROL, 0)), List.of());
   }
@@ -507,11 +656,12 @@ class AcquisitionSchedulerTest {
                   ? runningControl(command)
                   : runningCandidate(command, CANDIDATE);
             });
-    when(timer.getClock()).thenReturn(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     schedule(timer, lifecycle);
   }
 
-  private void schedule(TaskScheduler timer, CollectorLifecycle collector) {
+  private void schedule(
+      TaskScheduler timer, CollectorLifecycle collector, CollectionProviderEnum... disabled) {
+    when(timer.getClock()).thenReturn(atMinute(0));
     new AcquisitionScheduler(
             timer,
             task -> {
@@ -524,7 +674,8 @@ class AcquisitionSchedulerTest {
             collector,
             discovery,
             passages,
-            qualification)
+            qualification,
+            new AcquisitionScheduleProperties(Set.of(disabled)))
         .start();
   }
 }

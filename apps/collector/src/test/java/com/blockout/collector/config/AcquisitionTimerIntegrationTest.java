@@ -24,6 +24,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
@@ -87,7 +88,8 @@ class AcquisitionTimerIntegrationTest {
               lifecycle,
               discovery,
               mock(CollectPassage.class),
-              mock(QualifySource.class))
+              mock(QualifySource.class),
+              new AcquisitionScheduleProperties(Set.of()))
           .start();
 
       // Then

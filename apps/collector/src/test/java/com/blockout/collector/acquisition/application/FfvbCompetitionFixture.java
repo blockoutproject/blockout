@@ -12,6 +12,7 @@ import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpCl
 import com.blockout.collector.acquisition.lnv.LnvDiscovery;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
+import com.blockout.collector.config.AcquisitionScheduleProperties;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpExchange;
 import io.micrometer.core.instrument.Counter;
@@ -27,6 +28,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.core.io.ClassPathResource;
@@ -98,7 +100,13 @@ final class FfvbCompetitionFixture implements AutoCloseable {
             Tracer.NOOP,
             activity);
     new AcquisitionScheduler(
-            timer, passages, lifecycle, discovery, collect, mock(QualifySource.class))
+            timer,
+            passages,
+            lifecycle,
+            discovery,
+            collect,
+            mock(QualifySource.class),
+            new AcquisitionScheduleProperties(Set.of()))
         .start();
     return poll(timer, "0 */5 * * * *");
   }

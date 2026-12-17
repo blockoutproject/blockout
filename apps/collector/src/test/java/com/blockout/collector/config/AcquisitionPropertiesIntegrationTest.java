@@ -3,6 +3,7 @@ package com.blockout.collector.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +57,37 @@ class AcquisitionPropertiesIntegrationTest {
                       properties.resolvePermitSettings(properties.ignBudget())))
               .containsOnly(new PermitSettings(Duration.ofSeconds(1), Duration.ofSeconds(5)));
           assertThat(properties.documentTeamAssociations()).isEmpty();
+          assertThat(context.getBean(AcquisitionScheduleProperties.class).disabledProviders())
+              .isEmpty();
         });
+  }
+
+  @Test
+  @DisplayName("Binds the deployed list of disabled sports providers")
+  void configuresDisabledProviders() {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_DISABLED_PROVIDERS", "ffvb,lnv"));
+
+    // When
+    configured.run(
+        context -> {
+          // Then
+          assertThat(context).hasNotFailed();
+          assertThat(context.getBean(AcquisitionScheduleProperties.class).disabledProviders())
+              .containsExactlyInAnyOrder(CollectionProviderEnum.FFVB, CollectionProviderEnum.LNV);
+        });
+  }
+
+  @Test
+  @DisplayName("Rejects an unknown disabled provider at startup")
+  void rejectsUnknownProvider() {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_DISABLED_PROVIDERS", "ffvb,other"));
+
+    // When / Then
+    configured.run(context -> assertThat(context).hasFailed());
   }
 
   @Test
@@ -67,6 +98,7 @@ class AcquisitionPropertiesIntegrationTest {
         application(
             Map.of(
                 "BLOCKOUT_ACQUISITION_TIMEOUT", "250ms",
+                "BLOCKOUT_ACQUISITION_DISABLED_PROVIDERS", "ffvb",
                 "BLOCKOUT_ACQUISITION_CONCURRENCY", "1",
                 "BLOCKOUT_ACQUISITION_REFRESH_PERIOD", "1500ms",
                 "BLOCKOUT_ACQUISITION_FFVB_ORDINARY_REFRESH_PERIOD", "800ms",
@@ -81,6 +113,8 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(context).hasNotFailed();
           AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
           assertThat(properties.timeout()).isEqualTo(Duration.ofMillis(250));
+          assertThat(context.getBean(AcquisitionScheduleProperties.class).disabledProviders())
+              .containsExactly(CollectionProviderEnum.FFVB);
           assertThat(properties.ordinaryConcurrency()).isEqualTo(1);
           assertThat(properties.ffvbConnectionLimit()).isEqualTo(1);
           assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofMillis(1500));
@@ -299,6 +333,6 @@ class AcquisitionPropertiesIntegrationTest {
 
   /** Enables only native binding and validation for the acquisition settings. */
   @Configuration(proxyBeanMethods = false)
-  @EnableConfigurationProperties(AcquisitionProperties.class)
+  @EnableConfigurationProperties({AcquisitionProperties.class, AcquisitionScheduleProperties.class})
   static class BindingConfiguration {}
 }

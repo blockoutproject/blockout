@@ -227,6 +227,9 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T289 [US5] Batch competition target selection across organizers in `FreezeCollectionTargets.java` and `PoolRepository.java`.
 - [x] T290 [US5] Align statuses, values and loading in `apps/mobile/src/features/collection/`. Check Sources and Bilan resets with the existing route tests, including a seasonless control.
 
+- [x] T293 [US5] Exercise A59 with scheduled and requested work, independent geocoding, fresh eligibility and reconciliation in `apps/collector/src/test/java/com/blockout/collector/acquisition/application/AcquisitionSchedulerTest.java` (FR-057, SC-010).
+- [x] T294 [US5] Bind the disabled provider selection in `apps/collector/src/main/java/com/blockout/collector/config/AcquisitionScheduleProperties.java`, preserve the pending validation provider and filter new work in `apps/collector/src/main/java/com/blockout/collector/acquisition/application/AcquisitionScheduler.java` (FR-057).
+
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 
 ---
