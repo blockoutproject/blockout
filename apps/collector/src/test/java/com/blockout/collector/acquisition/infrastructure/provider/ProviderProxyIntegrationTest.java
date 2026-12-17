@@ -130,9 +130,14 @@ class ProviderProxyIntegrationTest {
     }
   }
 
-  @Test
-  @DisplayName("A plain HTTP proxy challenge aborts without draining an open response body")
-  void abortsProxyChallenge() throws IOException {
+  @ParameterizedTest
+  @CsvSource({
+    "http,407,proxy_auth_required",
+    "https,403,tunnel_refused",
+    "https,407,tunnel_refused"
+  })
+  @DisplayName("A proxy refusal aborts without draining an open response body")
+  void abortsProxyRefusal(String scheme, int status, String reason) throws IOException {
     // Given
     CountDownLatch release = new CountDownLatch(1);
     EntityTemplate openBody =
@@ -152,10 +157,10 @@ class ProviderProxyIntegrationTest {
             peer(
                 "proxy",
                 response -> {
-                  response.setCode(407);
+                  response.setCode(status);
                   response.setEntity(openBody);
                 })) {
-      URI base = URI.create(url(origin));
+      URI base = URI.create(scheme + "://127.0.0.1:" + origin.getLocalPort());
       AcquisitionProperties settings = settings(base, null, url(proxy));
       try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle)) {
         // When / Then
@@ -165,8 +170,12 @@ class ProviderProxyIntegrationTest {
               assertThatThrownBy(() -> lnv.page(base.resolve("/calendar")))
                   .isInstanceOf(UncheckedIOException.class);
             });
-        assertThat(requests).containsExactly("proxy GET /calendar");
-        assertConnectionFailure("lnv", "proxy", "proxy_auth_required", "407");
+        assertThat(requests)
+            .containsExactly(
+                scheme.equals("https")
+                    ? "proxy CONNECT " + base.getAuthority()
+                    : "proxy GET /calendar");
+        assertConnectionFailure("lnv", "proxy", reason, Integer.toString(status));
       } finally {
         release.countDown();
       }

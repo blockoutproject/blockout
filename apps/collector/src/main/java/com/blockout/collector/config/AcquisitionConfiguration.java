@@ -14,6 +14,7 @@ import io.github.resilience4j.ratelimiter.RateLimiterConfig;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
 import java.util.List;
@@ -29,14 +30,21 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.http.ClassicHttpRequest;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.HttpResponse;
+import org.apache.hc.core5.http.HttpStatus;
+import org.apache.hc.core5.http.Method;
+import org.apache.hc.core5.http.impl.io.HttpRequestExecutor;
+import org.apache.hc.core5.http.io.HttpClientConnection;
+import org.apache.hc.core5.http.io.HttpResponseInformationCallback;
 import org.apache.hc.core5.http.message.BasicHeader;
 import org.apache.hc.core5.http.protocol.HttpContext;
+import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.context.annotation.Bean;
@@ -200,9 +208,31 @@ public class AcquisitionConfiguration {
                 "sports-connection",
                 new SportsConnection(provider, meters));
     if (proxy != null && !proxy.isEmpty()) {
-      builder.setProxy(HttpHost.create(URI.create(proxy)));
+      builder
+          .setProxy(HttpHost.create(URI.create(proxy)))
+          .setRequestExecutor(new ProxyRequestExecutor());
     }
     return builder;
+  }
+
+  /** Stops Apache from draining a refused tunnel's body before SportsConnection sees its status. */
+  private static final class ProxyRequestExecutor extends HttpRequestExecutor {
+    @Override
+    public ClassicHttpResponse execute(
+        ClassicHttpRequest request,
+        HttpClientConnection connection,
+        HttpResponseInformationCallback information,
+        HttpContext context)
+        throws IOException, HttpException {
+      ClassicHttpResponse response = super.execute(request, connection, information, context);
+      if (Method.CONNECT.isSame(request.getMethod())
+          && response.getCode() != HttpStatus.SC_OK
+          && response.getEntity() != null) {
+        connection.close(CloseMode.IMMEDIATE);
+        response.setEntity(null);
+      }
+      return response;
+    }
   }
 
   /**
