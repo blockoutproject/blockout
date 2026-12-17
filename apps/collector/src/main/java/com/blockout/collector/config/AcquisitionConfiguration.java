@@ -48,6 +48,9 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 @Configuration(proxyBeanMethods = false)
 @RequiredArgsConstructor
 public class AcquisitionConfiguration {
+  private static final List<Header> UTC_PAGE_HEADERS =
+      List.of(new BasicHeader("Cookie", "timezoneoffset=0"));
+
   private final MeterRegistry meters;
 
   /**
@@ -142,10 +145,11 @@ public class AcquisitionConfiguration {
     Gauge.builder("collection.ffvb.peak.active", activity, value -> value.isFast() ? 1 : 0)
         .description("Whether the shared FFVB peak budget is active")
         .register(meters);
+    String provider = "ffvb";
     PermitSettings ordinary = properties.resolvePermitSettings(properties.ffvbBudget());
     RateLimiter quiet = limiter("ffvb-quiet", properties, ordinary);
     HttpClientBuilder builder =
-        sportingClient("ffvb", properties.ffvbProxy())
+        sportsClientBuilder(provider, properties.ffvbProxy())
             .addExecInterceptorBefore(
                 ChainElement.CONNECT.name(),
                 "ffvb-quiet-budget",
@@ -157,14 +161,14 @@ public class AcquisitionConfiguration {
                   return chain.proceed(request, scope);
                 });
     return client(
-        "ffvb",
+        provider,
         lifecycle,
         properties.ffvbOrigins(),
         properties,
         new PermitSettings(properties.ffvbPeakRefreshPeriod(), ordinary.permitTimeout()),
         properties.ffvbConnectionLimit(),
         builder,
-        List.of(new BasicHeader("Cookie", "timezoneoffset=0")));
+        UTC_PAGE_HEADERS);
   }
 
   /**
@@ -176,18 +180,19 @@ public class AcquisitionConfiguration {
   @Bean
   public ProviderHttpClient lnvProviderClient(
       AcquisitionProperties properties, CollectorLifecycle lifecycle) {
+    String provider = "lnv";
     return client(
-        "lnv",
+        provider,
         lifecycle,
         properties.lnvOrigins(),
         properties,
         properties.resolvePermitSettings(properties.lnvBudget()),
         properties.ordinaryConcurrency(),
-        sportingClient("lnv", properties.lnvProxy()),
-        List.of(new BasicHeader("Cookie", "timezoneoffset=0")));
+        sportsClientBuilder(provider, properties.lnvProxy()),
+        UTC_PAGE_HEADERS);
   }
 
-  private HttpClientBuilder sportingClient(String provider, String proxy) {
+  private HttpClientBuilder sportsClientBuilder(String provider, String proxy) {
     HttpClientBuilder builder =
         HttpClients.custom()
             .addExecInterceptorBefore(

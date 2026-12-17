@@ -107,20 +107,25 @@ class ProviderProxyIntegrationTest {
 
   @ParameterizedTest
   @ValueSource(ints = {403, 407})
-  @DisplayName("A refused HTTPS tunnel produces no supplier exchange")
+  @DisplayName("A shared proxy refusal fails both sports clients without a supplier exchange")
   void recordsTunnelRefusal(int status) throws IOException {
     // Given
     try (HttpServer proxy = peer("proxy", status);
         HttpServer target = peer("direct", 200)) {
       URI origin = URI.create("https://127.0.0.1:" + target.getLocalPort());
-      AcquisitionProperties settings = settings(origin, url(proxy), null);
+      AcquisitionProperties settings = settings(origin, url(proxy), url(proxy));
       try (ProviderHttpClient ffvb =
-          configuration.ffvbProviderClient(settings, new FfvbPassageActivity(), lifecycle)) {
+              configuration.ffvbProviderClient(settings, new FfvbPassageActivity(), lifecycle);
+          ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle)) {
         // When / Then
         assertThatThrownBy(() -> ffvb.page(origin.resolve("/calendar")))
             .isInstanceOf(UncheckedIOException.class);
-        assertThat(requests).containsExactly("proxy CONNECT " + origin.getAuthority());
+        assertThatThrownBy(() -> lnv.page(origin.resolve("/standings")))
+            .isInstanceOf(UncheckedIOException.class);
+        String tunnel = "proxy CONNECT " + origin.getAuthority();
+        assertThat(requests).containsExactly(tunnel, tunnel);
         assertConnectionFailure("ffvb", "proxy", "tunnel_refused", Integer.toString(status));
+        assertConnectionFailure("lnv", "proxy", "tunnel_refused", Integer.toString(status));
       }
     }
   }
@@ -212,7 +217,7 @@ class ProviderProxyIntegrationTest {
   private void assertConnectionFailure(
       String provider, String route, String reason, String status) {
     assertThat(meters.find(EXCHANGE).counters()).isEmpty();
-    Counter failure = meters.get(CONNECTION_FAILURES).counter();
+    Counter failure = meters.get(CONNECTION_FAILURES).tag("provider", provider).counter();
     assertThat(failure.count()).isEqualTo(1);
     assertThat(failure.getId().getTags())
         .containsExactlyInAnyOrder(

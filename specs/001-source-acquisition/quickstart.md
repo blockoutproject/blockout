@@ -90,7 +90,7 @@ Review synthetic diagnostic states through the app or test suite. Keep hosted re
 
 ### Sports provider routes
 
-Use the collector suite with synthetic origins and a loopback proxy. Check direct defaults, each sport routed independently and both sports using one proxy. Verify GET and form POST, forbidden redirects, an unreachable proxy and a refused HTTPS tunnel. Confirm that a configured route cannot silently fall back to a direct read. Compare an origin refusal with a tunnel refusal and a connection failure. Only the origin refusal supplies an origin HTTP status. Keep all diagnostics independent of the endpoint names.
+Use the collector suite with synthetic origins and a loopback proxy. Check direct defaults, then give FFVB and LNV the same endpoint. Verify each client reports its own failure if the shared proxy refuses both tunnels. Change only one endpoint and check that each proxy receives the intended requests. Geocoding stays direct. Verify GET and form POST, forbidden redirects, an unreachable proxy and a refused HTTPS tunnel. Confirm that a configured route cannot silently fall back to a direct read. Compare an origin refusal with a tunnel refusal and a connection failure. Only the origin refusal supplies an origin HTTP status. Keep all diagnostics independent of the endpoint names.
 
 ### Admission timing
 
