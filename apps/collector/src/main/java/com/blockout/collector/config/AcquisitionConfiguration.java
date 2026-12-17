@@ -3,6 +3,7 @@ package com.blockout.collector.config;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.acquisition.infrastructure.provider.SportsConnection;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.blockout.collector.generated.ingestion.ApiClient;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
@@ -144,7 +145,7 @@ public class AcquisitionConfiguration {
     PermitSettings ordinary = properties.resolvePermitSettings(properties.ffvbBudget());
     RateLimiter quiet = limiter("ffvb-quiet", properties, ordinary);
     HttpClientBuilder builder =
-        HttpClients.custom()
+        sportingClient("ffvb", properties.ffvbProxy())
             .addExecInterceptorBefore(
                 ChainElement.CONNECT.name(),
                 "ffvb-quiet-budget",
@@ -182,8 +183,21 @@ public class AcquisitionConfiguration {
         properties,
         properties.resolvePermitSettings(properties.lnvBudget()),
         properties.ordinaryConcurrency(),
-        HttpClients.custom(),
+        sportingClient("lnv", properties.lnvProxy()),
         List.of(new BasicHeader("Cookie", "timezoneoffset=0")));
+  }
+
+  private HttpClientBuilder sportingClient(String provider, String proxy) {
+    HttpClientBuilder builder =
+        HttpClients.custom()
+            .addExecInterceptorBefore(
+                ChainElement.CONNECT.name(),
+                "sports-connection",
+                new SportsConnection(provider, meters));
+    if (proxy != null && !proxy.isEmpty()) {
+      builder.setProxy(HttpHost.create(URI.create(proxy)));
+    }
+    return builder;
   }
 
   /**
@@ -273,6 +287,7 @@ public class AcquisitionConfiguration {
                 "provider-exchange",
                 (request, scope, chain) -> {
                   awaitPermit(limiter, lifecycle);
+                  SportsConnection.transportStarted(scope);
                   // This runs once per permitted transport exchange, including retries and
                   // redirects, before the logical response reaches the caller.
                   String operation =
@@ -283,22 +298,23 @@ public class AcquisitionConfiguration {
                   String status = "no_response";
                   try {
                     ClassicHttpResponse response = chain.proceed(request, scope);
-                    int code = response.getCode();
-                    status = code >= 100 && code < 600 ? Integer.toString(code) : "invalid_status";
+                    status = SportsConnection.status(response);
                     return response;
                   } finally {
-                    meters
-                        .counter(
-                            "collection.provider.exchange",
-                            "provider",
-                            name,
-                            "operation",
-                            operation,
-                            "method",
-                            request.getMethod(),
-                            "status",
-                            status)
-                        .increment();
+                    if (!SportsConnection.proxyChallenge(scope, status)) {
+                      meters
+                          .counter(
+                              "collection.provider.exchange",
+                              "provider",
+                              name,
+                              "operation",
+                              operation,
+                              "method",
+                              request.getMethod(),
+                              "status",
+                              status)
+                          .increment();
+                    }
                   }
                 })
             .build();

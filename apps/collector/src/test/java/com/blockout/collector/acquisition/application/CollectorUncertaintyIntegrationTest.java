@@ -527,7 +527,9 @@ class CollectorUncertaintyIntegrationTest {
             null,
             null,
             null,
-            List.of());
+            List.of(),
+            null,
+            null);
     try (ProviderHttpClient http =
         new AcquisitionConfiguration(new SimpleMeterRegistry())
             .ffvbProviderClient(properties, new FfvbPassageActivity(), lifecycle)) {

@@ -120,7 +120,9 @@ class FfvbUrgentOverlapIntegrationTest {
               null,
               null,
               null,
-              List.of());
+              List.of(),
+              null,
+              null);
       try (CollectorSportingRuntime runtime = new CollectorSportingRuntime();
           HttpClient publicHttp = HttpClient.newHttpClient();
           IngestionTestClient transport =

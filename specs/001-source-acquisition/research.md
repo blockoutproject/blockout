@@ -8,6 +8,8 @@
 
 Use Spring scheduling for ordinary and explicitly admitted collection and Apache HttpClient for bounded transport. Use jsoup for complete HTML documents and Commons CSV for supported exports. An incomplete or oversized response is a failed observation. Native HTTP retry and connection-pool support keep transport behavior in its owning library.
 
+The existing Apache builders can each select a fixed HTTP proxy. Process-wide settings would couple sports sources to geocoding and internal clients. A failed HTTPS tunnel can return an HTTP status before the origin exchange begins. Use the connection and transport stages to distinguish these failures while keeping the logical read outcome.
+
 ## FFVB source patterns
 
 Seasonal context and qualified published groups identify calendar scopes. A shared response may cover more than one eligible pool without granting authority to apply ineligible rows. Interpret ranks and special results only when the qualified source supplies them. A provider observation covers only the fixture or sample inspected.

@@ -88,6 +88,10 @@ Interrupt a synthetic run and verify that completed facts survive while further 
 
 Review synthetic diagnostic states through the app or test suite. Keep hosted records in private operating documentation.
 
+### Sports provider routes
+
+Use the collector suite with synthetic origins and a loopback proxy. Check direct defaults, each sport routed independently and both sports using one proxy. Verify GET and form POST, forbidden redirects, an unreachable proxy and a refused HTTPS tunnel. Confirm that a configured route cannot silently fall back to a direct read. Compare an origin refusal with a tunnel refusal and a connection failure. Only the origin refusal supplies an origin HTTP status. Keep all diagnostics independent of the endpoint names.
+
 ### Admission timing
 
 Check controlled first and subsequent opportunities, including a refused admission. Compare [target selection and transaction completion](plan.md#admission-timing) on disposable PostgreSQL with the same numbers of organizers, pools, matches and due targets.

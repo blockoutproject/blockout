@@ -1084,7 +1084,9 @@ class CollectorSportingBoundaryIntegrationTest {
             null,
             null,
             null,
-            List.of());
+            List.of(),
+            null,
+            null);
     SimpleMeterRegistry meters = new SimpleMeterRegistry();
     try (ExecutorService peers = Executors.newVirtualThreadPerTaskExecutor();
         ExecutorService passages = Executors.newVirtualThreadPerTaskExecutor();
@@ -1281,7 +1283,9 @@ class CollectorSportingBoundaryIntegrationTest {
             null,
             List.of(
                 new DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
-                new DocumentTeamAssociation(2026, "901", "002", "AWAY XML")));
+                new DocumentTeamAssociation(2026, "901", "002", "AWAY XML")),
+            null,
+            null);
     return new LnvObservationReader(
         http,
         new LnvStandingsParser(),

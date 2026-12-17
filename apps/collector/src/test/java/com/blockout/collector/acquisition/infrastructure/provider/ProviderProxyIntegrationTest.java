@@ -1,0 +1,270 @@
+package com.blockout.collector.acquisition.infrastructure.provider;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
+import static org.mockito.Mockito.mock;
+
+import com.blockout.collector.acquisition.application.CollectorLifecycle;
+import com.blockout.collector.acquisition.application.FfvbPassageActivity;
+import com.blockout.collector.config.AcquisitionConfiguration;
+import com.blockout.collector.config.AcquisitionProperties;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.impl.bootstrap.HttpServer;
+import org.apache.hc.core5.http.impl.bootstrap.ServerBootstrap;
+import org.apache.hc.core5.http.io.HttpRequestHandler;
+import org.apache.hc.core5.http.io.entity.EntityTemplate;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+@DisplayName("Sporting provider proxy routes")
+class ProviderProxyIntegrationTest {
+  private static final String CONNECTION_FAILURES = "collection.provider.connection.failures";
+  private static final String EXCHANGE = "collection.provider.exchange";
+
+  private final List<String> requests = new CopyOnWriteArrayList<>();
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final AcquisitionConfiguration configuration = new AcquisitionConfiguration(meters);
+  private final CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
+
+  @ParameterizedTest
+  @CsvSource({"first,second", "first,first", "first,direct", "direct,second", "direct,direct"})
+  @DisplayName("Routes FFVB and LNV independently while geocoding stays direct")
+  void routesSportingReads(String ffvbRoute, String lnvRoute) throws IOException {
+    // Given
+    try (HttpServer origin = peer("direct", 200);
+        HttpServer first = peer("first", 200);
+        HttpServer second = peer("second", 200)) {
+      Map<String, String> proxies = Map.of("first", url(first), "second", url(second));
+      URI base = URI.create(url(origin));
+      AcquisitionProperties settings =
+          settings(base, proxies.get(ffvbRoute), proxies.get(lnvRoute));
+      try (ProviderHttpClient ffvb =
+              configuration.ffvbProviderClient(settings, new FfvbPassageActivity(), lifecycle);
+          ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle);
+          ProviderHttpClient ign = configuration.ignProviderClient(settings, lifecycle)) {
+        // When
+        ffvb.currentEntryPage(base.resolve("/menu"));
+        ffvb.post(base.resolve("/export"), List.of(), StandardCharsets.UTF_8);
+        lnv.page(base.resolve("/calendar"));
+        ign.page(base.resolve("/city"));
+
+        // Then
+        assertThat(requests)
+            .containsExactly(
+                ffvbRoute + " GET /menu",
+                ffvbRoute + " POST /export",
+                lnvRoute + " GET /calendar",
+                "direct GET /city");
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("A proxied redirect cannot send a second request outside the provider origins")
+  void rejectsForeignRedirect() throws IOException {
+    // Given
+    try (HttpServer origin = peer("direct", 200);
+        HttpServer foreign = peer("foreign", 200);
+        HttpServer proxy =
+            peer(
+                "proxy",
+                response -> {
+                  response.setCode(302);
+                  response.setHeader("Location", url(foreign) + "/outside");
+                })) {
+      URI base = URI.create(url(origin));
+      AcquisitionProperties settings = settings(base, url(proxy), null);
+      try (ProviderHttpClient ffvb =
+          configuration.ffvbProviderClient(settings, new FfvbPassageActivity(), lifecycle)) {
+        // When / Then
+        assertThatThrownBy(() -> ffvb.page(base.resolve("/calendar")))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Unsupported provider origin");
+        assertThat(requests).containsExactly("proxy GET /calendar");
+      }
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {403, 407})
+  @DisplayName("A refused HTTPS tunnel produces no supplier exchange")
+  void recordsTunnelRefusal(int status) throws IOException {
+    // Given
+    try (HttpServer proxy = peer("proxy", status);
+        HttpServer target = peer("direct", 200)) {
+      URI origin = URI.create("https://127.0.0.1:" + target.getLocalPort());
+      AcquisitionProperties settings = settings(origin, url(proxy), null);
+      try (ProviderHttpClient ffvb =
+          configuration.ffvbProviderClient(settings, new FfvbPassageActivity(), lifecycle)) {
+        // When / Then
+        assertThatThrownBy(() -> ffvb.page(origin.resolve("/calendar")))
+            .isInstanceOf(UncheckedIOException.class);
+        assertThat(requests).containsExactly("proxy CONNECT " + origin.getAuthority());
+        assertConnectionFailure("ffvb", "proxy", "tunnel_refused", Integer.toString(status));
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("A plain HTTP proxy challenge aborts without draining an open response body")
+  void abortsProxyChallenge() throws IOException {
+    // Given
+    CountDownLatch release = new CountDownLatch(1);
+    EntityTemplate openBody =
+        new EntityTemplate(
+            ContentType.TEXT_PLAIN,
+            output -> {
+              output.write('x');
+              output.flush();
+              try {
+                release.await(5, TimeUnit.SECONDS);
+              } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+              }
+            });
+    try (HttpServer origin = peer("direct", 200);
+        HttpServer proxy =
+            peer(
+                "proxy",
+                response -> {
+                  response.setCode(407);
+                  response.setEntity(openBody);
+                })) {
+      URI base = URI.create(url(origin));
+      AcquisitionProperties settings = settings(base, null, url(proxy));
+      try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle)) {
+        // When / Then
+        assertTimeout(
+            Duration.ofSeconds(2),
+            () -> {
+              assertThatThrownBy(() -> lnv.page(base.resolve("/calendar")))
+                  .isInstanceOf(UncheckedIOException.class);
+            });
+        assertThat(requests).containsExactly("proxy GET /calendar");
+        assertConnectionFailure("lnv", "proxy", "proxy_auth_required", "407");
+      } finally {
+        release.countDown();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("An origin refusal remains a supplier exchange")
+  void recordsOriginRefusal() throws IOException {
+    // Given
+    try (HttpServer origin = peer("direct", 403)) {
+      URI base = URI.create(url(origin));
+      AcquisitionProperties settings = settings(base, null, null);
+      try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle)) {
+        // When / Then
+        assertThatThrownBy(() -> lnv.page(base.resolve("/calendar")))
+            .isInstanceOf(UncheckedIOException.class);
+        assertThat(meters.find(CONNECTION_FAILURES).counters()).isEmpty();
+        assertThat(meters.get(EXCHANGE).tags("provider", "lnv", "status", "403").counter().count())
+            .isEqualTo(1);
+      }
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"proxy", "direct"})
+  @DisplayName("TCP refusal is attributed to the selected route without fallback")
+  void recordsConnectionRefusal(String route) throws IOException {
+    // Given
+    try (HttpServer origin = peer("direct", 200)) {
+      String endpoint;
+      try (HttpServer unavailable = peer("unavailable", 200)) {
+        endpoint = url(unavailable);
+      }
+      boolean proxied = route.equals("proxy");
+      URI base = URI.create(proxied ? url(origin) : endpoint);
+      AcquisitionProperties settings = settings(base, null, proxied ? endpoint : null);
+      try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle)) {
+        // When / Then
+        assertThatThrownBy(() -> lnv.page(base.resolve("/calendar")))
+            .isInstanceOf(UncheckedIOException.class);
+        assertThat(requests).isEmpty();
+        assertConnectionFailure("lnv", route, "connect", "no_response");
+      }
+    }
+  }
+
+  private void assertConnectionFailure(
+      String provider, String route, String reason, String status) {
+    assertThat(meters.find(EXCHANGE).counters()).isEmpty();
+    Counter failure = meters.get(CONNECTION_FAILURES).counter();
+    assertThat(failure.count()).isEqualTo(1);
+    assertThat(failure.getId().getTags())
+        .containsExactlyInAnyOrder(
+            Tag.of("provider", provider),
+            Tag.of("route", route),
+            Tag.of("reason", reason),
+            Tag.of("status", status));
+  }
+
+  /** Local peers answer requests themselves, including CONNECT, without forwarding traffic. */
+  private HttpServer peer(String name, int status) throws IOException {
+    return peer(name, response -> response.setCode(status));
+  }
+
+  private HttpServer peer(String name, Consumer<ClassicHttpResponse> reply) throws IOException {
+    HttpRequestHandler handler =
+        (request, response, context) -> {
+          requests.add(name + " " + request.getMethod() + " " + request.getRequestUri());
+          reply.accept(response);
+        };
+    HttpServer server =
+        ServerBootstrap.bootstrap()
+            .setLocalAddress(InetAddress.getByName("127.0.0.1"))
+            .setRequestRouter((request, context) -> handler)
+            .create();
+    server.start();
+    return server;
+  }
+
+  private String url(HttpServer peer) {
+    return "http://127.0.0.1:" + peer.getLocalPort();
+  }
+
+  private AcquisitionProperties settings(URI origin, String ffvbProxy, String lnvProxy) {
+    List<String> origins = List.of(origin.toString());
+    return new AcquisitionProperties(
+        origins,
+        origins,
+        origins,
+        Duration.ofSeconds(3),
+        32,
+        1,
+        null,
+        10,
+        null,
+        null,
+        Duration.ZERO,
+        null,
+        null,
+        null,
+        List.of(),
+        ffvbProxy,
+        lnvProxy);
+  }
+}
