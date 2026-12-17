@@ -15,6 +15,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
+import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -205,11 +206,10 @@ class ProviderProxyIntegrationTest {
   @DisplayName("TCP refusal is attributed to the selected route without fallback")
   void recordsConnectionRefusal(String route) throws IOException {
     // Given
-    try (HttpServer origin = peer("direct", 200)) {
-      String endpoint;
-      try (HttpServer unavailable = peer("unavailable", 200)) {
-        endpoint = url(unavailable);
-      }
+    try (HttpServer origin = peer("direct", 200);
+        Socket reservation = new Socket("127.0.0.1", origin.getLocalPort())) {
+      // The outgoing connection reserves its local port without listening for new connections.
+      String endpoint = "http://127.0.0.1:" + reservation.getLocalPort();
       boolean proxied = route.equals("proxy");
       URI base = URI.create(proxied ? url(origin) : endpoint);
       AcquisitionProperties settings = settings(base, null, proxied ? endpoint : null);
