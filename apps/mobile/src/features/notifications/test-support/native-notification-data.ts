@@ -17,6 +17,7 @@ export function nativeNotificationResponse(
           title: null,
           subtitle: null,
           body: null,
+          image: null,
           categoryIdentifier: null,
           sound: null,
           launchImageName: null,
