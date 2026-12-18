@@ -160,6 +160,12 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Independent Test**: A controllable clock proves cadence without catch-up; pending requests differ from RUNNING, pause cancels only unstarted intent and drains admitted work, and current grants/typed closure prevent unauthorized effects. Refresh remains read-only.
 
+### FFVB weekly programme qualification
+
+- [x] T320 [US5] Exercise missing observations, late results, corrections, week changes, read order and shared costs with synthetic samples in `apps/collector/qualification/ffvb-weekly.test.mjs`.
+- [x] T321 [US5] Compare anonymised observations offline in `apps/collector/qualification/ffvb-weekly.mjs` and run the tests through `apps/collector/project.json`. Keep publication and notification paths independent.
+- [ ] T322 [US5] Follow the [bounded comparison](quickstart.md#ffvb-weekly-programme-comparison) on authorised live observations. Review coverage, timing uncertainty and costs before considering weekly detection.
+
 ### Explicit cycle interruption
 
 - [x] T246 [US5] Define the additive terminal interruption operation in `contracts/http/ingestion/collection/paths.yaml` and `contracts/http/ingestion/collection/schemas.yaml`. Compile the generated server and collector interfaces and verify validation, authentication and response shape through `apps/backend/src/test/java/com/blockout/backend/collection/api/` (FR-056).

@@ -49,6 +49,42 @@ Complete distinct and overlapping scopes. Verify that partial work cannot be pre
 
 Verify reuse in a single passage and a fresh read on a later passage. Cover a failed shared read with retained facts.
 
+### FFVB weekly programme comparison
+
+Run `node --test apps/collector/qualification/ffvb-weekly.test.mjs` with synthetic observations. For a private comparison, run `node apps/collector/qualification/ffvb-weekly.mjs < "$PRIVATE_SAMPLE"`. The tool reads JSON from standard input without making requests, publishing results or triggering notifications.
+
+1. Before an authorised observation, fix a time window, cadence, one request budget for the entire sample and a group of known matches from the same full calendar. Use the existing shared FFVB allowance. The sample budget measures observation cost and grants no additional capacity.
+2. Read the weekly programme and full calendar in consecutive pairs. Alternate which goes first. Count every physical request once, including preparation, redirects, failures and retries. Charge a shared read once across all matches. Stop at the window or budget limit or on provider refusal. Skip missed rounds without catching up.
+3. Match locally using verified identities and orientation. Keep one slot per known match in the same order across both sources and all rounds. Exclude new rows. Keep identities, payloads and private observations outside Git.
+
+This synthetic sample shows two rounds for one match.
+
+```json
+{
+  "budget": 6,
+  "rounds": [
+    {
+      "week": "2026-W51",
+      "weekly": { "at": 0, "requests": 1, "scores": ["pending"] },
+      "calendar": { "at": 2, "requests": 2, "scores": ["pending"] }
+    },
+    {
+      "week": "2026-W51",
+      "weekly": { "at": 63, "requests": 1, "scores": ["3/1"] },
+      "calendar": { "at": 60, "requests": 2, "scores": ["3/1"] }
+    }
+  ]
+}
+```
+
+Use elapsed seconds on one monotonic clock for `at` when each result read completes. Keep distinct times in chronological, non-overlapping pairs. Use the programme week for `week`. A week change resets timing while calendar changes across weeks remain unpaired. Record the exact normalised result (e.g. `3/1` or `F/P`), `pending` for a present match without a result, `absent` for a missing match on a successful read or `unknown` for a failed or ambiguous observation. For a skipped second read use the stop time, zero requests and all `unknown`.
+
+Compare both read orders separately. Each has `matches × rounds` expected observations. Check `bothPresent` and `sameResult` against expected observations and `calendarResults` respectively. A weekly result while the calendar is pending counts as `weeklyAhead`. Inspect disagreements, absences and unknowns alongside the largest pair gap and total cost. Exit code 1 indicates invalid input. Exit code 2 preserves the report for repeated read order or budget overrun.
+
+The calendar anchors appearances (pending to result), corrections (changed result) and withdrawals (result to pending). Time a change only between two agreements with exactly one transition per source. Missing reads widen the interval. Each transition falls between the last different and first changed observation. Subtract the calendar interval from the weekly interval. Negative lag means earlier, positive means later and overlap leaves the order uncertain. Bounds span all paired changes of each kind. Review unpaired changes too, including those unresolved at the end of the window.
+
+Share only aggregates. Existing results alone give no timing evidence. Review both read orders and qualify live score changes before considering detection. The bounds describe observed changes. They cannot establish publication times or rule out changes between reads.
+
 ### Source preparation and seasons
 
 Exercise valid qualification, a refused source and a closed season. Verify that closing admission retains accepted sporting reads.

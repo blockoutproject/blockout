@@ -23,9 +23,13 @@
         }
       ]
     },
+    "test-weekly-programme": {
+      "command": "node --test apps/collector/qualification/ffvb-weekly.test.mjs"
+    },
     "test": {
       "command": "./mvnw -B -ntp -pl apps/collector verify",
       "dependsOn": [
+        "test-weekly-programme",
         {
           "target": "bundle",
           "projects": ["http-contracts"]
@@ -50,6 +54,7 @@
     "verify": {
       "command": "./mvnw -B -ntp -pl apps/collector verify",
       "dependsOn": [
+        "test-weekly-programme",
         {
           "target": "bundle",
           "projects": ["http-contracts"]
