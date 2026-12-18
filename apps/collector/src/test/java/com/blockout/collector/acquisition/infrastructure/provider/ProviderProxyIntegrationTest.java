@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
@@ -44,7 +45,7 @@ class ProviderProxyIntegrationTest {
 
   private final List<String> requests = new CopyOnWriteArrayList<>();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-  private final AcquisitionConfiguration configuration = new AcquisitionConfiguration(meters);
+  private final AcquisitionConfiguration configuration = acquisitionConfiguration(meters);
   private final CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
 
   @ParameterizedTest

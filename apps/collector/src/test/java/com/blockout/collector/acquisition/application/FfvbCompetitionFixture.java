@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.application;
 
 import static com.blockout.collector.acquisition.application.CollectionCycleFixture.poll;
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
@@ -10,7 +11,6 @@ import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
 import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery;
-import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpExchange;
@@ -54,7 +54,7 @@ final class FfvbCompetitionFixture implements AutoCloseable {
     backend = transport.collectionBackend();
     sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
-    http = new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity, lifecycle);
+    http = acquisitionConfiguration(meters).ffvbProviderClient(limits, activity, lifecycle);
     this.meters = meters;
   }
 

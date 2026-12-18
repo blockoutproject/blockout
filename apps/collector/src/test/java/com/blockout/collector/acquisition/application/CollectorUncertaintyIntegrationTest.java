@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.application;
 
 import static com.blockout.collector.acquisition.application.CollectionCycleFixture.poll;
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -13,7 +14,6 @@ import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
 import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
 import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
@@ -531,7 +531,7 @@ class CollectorUncertaintyIntegrationTest {
             null,
             null);
     try (ProviderHttpClient http =
-        new AcquisitionConfiguration(new SimpleMeterRegistry())
+        acquisitionConfiguration(new SimpleMeterRegistry())
             .ffvbProviderClient(properties, new FfvbPassageActivity(), lifecycle)) {
       runtime.sql.update(
           "UPDATE sporting_pool SET calendar_url=? WHERE id=?",

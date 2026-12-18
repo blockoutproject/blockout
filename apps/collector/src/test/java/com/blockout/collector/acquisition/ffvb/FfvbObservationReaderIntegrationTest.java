@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.ffvb;
 
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -14,7 +15,6 @@ import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.sun.net.httpserver.HttpServer;
@@ -108,7 +108,7 @@ class FfvbObservationReaderIntegrationTest {
             null,
             null);
     http =
-        new AcquisitionConfiguration(new SimpleMeterRegistry())
+        acquisitionConfiguration(new SimpleMeterRegistry())
             .ffvbProviderClient(
                 properties, new FfvbPassageActivity(), mock(CollectorLifecycle.class));
     reader =

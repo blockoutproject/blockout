@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.application;
 
 import static com.blockout.collector.acquisition.application.CollectionCycleFixture.poll;
 import static com.blockout.collector.acquisition.application.SportingObservationFixture.ffvbMatch;
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -26,7 +27,6 @@ import com.blockout.collector.acquisition.lnv.LnvDiscovery;
 import com.blockout.collector.acquisition.lnv.LnvDocumentReferences;
 import com.blockout.collector.acquisition.lnv.LnvObservationReader;
 import com.blockout.collector.acquisition.lnv.LnvStandingsParser;
-import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.DocumentTeamAssociation;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
@@ -1091,7 +1091,7 @@ class CollectorSportingBoundaryIntegrationTest {
     try (ExecutorService peers = Executors.newVirtualThreadPerTaskExecutor();
         ExecutorService passages = Executors.newVirtualThreadPerTaskExecutor();
         ProviderHttpClient http =
-            new AcquisitionConfiguration(meters).lnvProviderClient(limits, lifecycle)) {
+            acquisitionConfiguration(meters).lnvProviderClient(limits, lifecycle)) {
       server.setExecutor(peers);
       server.start();
       DiscoverSeasonSources discovery =

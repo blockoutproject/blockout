@@ -1,5 +1,6 @@
 package com.blockout.collector.config;
 
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -40,7 +41,7 @@ class AcquisitionTimerIntegrationTest {
     // Given all four production cron triggers fire one nanosecond after registration.
     Clock clock = Clock.fixed(Instant.parse("2026-10-24T09:59:59.999999999Z"), ZoneOffset.UTC);
     ThreadPoolTaskScheduler timer =
-        new AcquisitionConfiguration(mock(MeterRegistry.class)).acquisitionTimer(clock);
+        acquisitionConfiguration(mock(MeterRegistry.class)).acquisitionTimer(clock);
     CountDownLatch entered = new CountDownLatch(4);
     CountDownLatch release = new CountDownLatch(1);
     CountDownLatch completed = new CountDownLatch(4);

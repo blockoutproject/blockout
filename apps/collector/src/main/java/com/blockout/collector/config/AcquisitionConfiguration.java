@@ -47,6 +47,7 @@ import org.apache.hc.core5.http.protocol.HttpContext;
 import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -54,12 +55,14 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /** Native, independent FFVB/LNV/IGN budgets shared across seasons and acquisition families. */
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties({AcquisitionProperties.class, SportsUserAgentProperties.class})
 @RequiredArgsConstructor
 public class AcquisitionConfiguration {
   private static final List<Header> UTC_PAGE_HEADERS =
       List.of(new BasicHeader("Cookie", "timezoneoffset=0"));
 
   private final MeterRegistry meters;
+  private final SportsUserAgentProperties userAgents;
 
   /**
    * Schedules both provider entries, competition and current work independently with native
@@ -157,7 +160,7 @@ public class AcquisitionConfiguration {
     PermitSettings ordinary = properties.resolvePermitSettings(properties.ffvbBudget());
     RateLimiter quiet = limiter("ffvb-quiet", properties, ordinary);
     HttpClientBuilder builder =
-        sportsClientBuilder(provider, properties.ffvbProxy())
+        sportsClientBuilder(provider, properties.ffvbProxy(), userAgents.ffvb())
             .addExecInterceptorBefore(
                 ChainElement.CONNECT.name(),
                 "ffvb-quiet-budget",
@@ -196,17 +199,20 @@ public class AcquisitionConfiguration {
         properties,
         properties.resolvePermitSettings(properties.lnvBudget()),
         properties.ordinaryConcurrency(),
-        sportsClientBuilder(provider, properties.lnvProxy()),
+        sportsClientBuilder(provider, properties.lnvProxy(), userAgents.lnv()),
         UTC_PAGE_HEADERS);
   }
 
-  private HttpClientBuilder sportsClientBuilder(String provider, String proxy) {
+  private HttpClientBuilder sportsClientBuilder(String provider, String proxy, String userAgent) {
     HttpClientBuilder builder =
         HttpClients.custom()
             .addExecInterceptorBefore(
                 ChainElement.CONNECT.name(),
                 "sports-connection",
                 new SportsConnection(provider, meters));
+    if (userAgent != null && !userAgent.isEmpty()) {
+      builder.setUserAgent(userAgent);
+    }
     if (proxy != null && !proxy.isEmpty()) {
       builder
           .setProxy(HttpHost.create(URI.create(proxy)))

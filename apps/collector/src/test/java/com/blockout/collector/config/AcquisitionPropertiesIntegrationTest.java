@@ -44,6 +44,8 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.ignOrigins()).containsExactly("https://data.geopf.fr");
           assertThat(properties.ffvbProxy()).isNullOrEmpty();
           assertThat(properties.lnvProxy()).isNullOrEmpty();
+          assertThat(context.getBean(SportsUserAgentProperties.class))
+              .isEqualTo(new SportsUserAgentProperties("blockout", ""));
           assertThat(properties.timeout()).isEqualTo(Duration.ofSeconds(15));
           assertThat(properties.maxResponseBytes()).isEqualTo(8 * 1024 * 1024);
           assertThat(properties.maxRedirects()).isEqualTo(3);
@@ -279,6 +281,70 @@ class AcquisitionPropertiesIntegrationTest {
   }
 
   @ParameterizedTest
+  @CsvSource({
+    "FFVB, ffvb-test/1.0 (collector), ffvb-test/1.0 (collector), ''",
+    "LNV, lnv-test/2.0, blockout, lnv-test/2.0"
+  })
+  @DisplayName("An environment override only changes its sports client's identity")
+  void bindsSportsUserAgent(String provider, String identity, String ffvb, String lnv) {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_" + provider + "_USER_AGENT", identity));
+
+    // When / Then
+    configured.run(
+        context ->
+            assertThat(context.getBean(SportsUserAgentProperties.class))
+                .isEqualTo(new SportsUserAgentProperties(ffvb, lnv)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "",
+        " ",
+        " collector",
+        "collector ",
+        "test\tvalue",
+        "test\u007f",
+        "test\r\nInjected: value",
+        "é"
+      })
+  @DisplayName("Rejects empty or invalid FFVB identification at startup")
+  void rejectsInvalidFfvbUserAgent(String value) {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_FFVB_USER_AGENT", value));
+
+    // When / Then
+    configured.run(
+        context ->
+            assertThat(context.getStartupFailure())
+                .hasRootCauseInstanceOf(BindValidationException.class)
+                .hasStackTraceContaining("ffvbValid"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"collector-test ", "collector-test\nInjected: value"})
+  @DisplayName("Rejects invalid LNV identification without echoing the header")
+  void rejectsInvalidLnvUserAgent(String value) {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_LNV_USER_AGENT", value));
+
+    // When
+    configured.run(
+        context -> {
+          // Then
+          assertThat(context.getStartupFailure())
+              .hasRootCauseInstanceOf(BindValidationException.class)
+              .hasStackTraceContaining("lnvValid");
+          assertThat(Throwables.getStackTrace(context.getStartupFailure()))
+              .doesNotContain("collector-test");
+        });
+  }
+
+  @ParameterizedTest
   @ValueSource(
       strings = {
         "https://proxy.invalid:443",
@@ -340,6 +406,6 @@ class AcquisitionPropertiesIntegrationTest {
 
   /** Enables only native binding and validation for the acquisition settings. */
   @Configuration(proxyBeanMethods = false)
-  @EnableConfigurationProperties(AcquisitionProperties.class)
+  @EnableConfigurationProperties({AcquisitionProperties.class, SportsUserAgentProperties.class})
   static class BindingConfiguration {}
 }

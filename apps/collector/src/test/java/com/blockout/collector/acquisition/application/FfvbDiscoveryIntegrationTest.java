@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.application;
 
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -11,7 +12,6 @@ import static org.mockito.Mockito.when;
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery;
-import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
@@ -264,8 +264,7 @@ class FfvbDiscoveryIntegrationTest {
             List.of(),
             null,
             null);
-    client =
-        new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity, lifecycle);
+    client = acquisitionConfiguration(meters).ffvbProviderClient(properties, activity, lifecycle);
   }
 
   private DiscoverSeasonSources discovery() {

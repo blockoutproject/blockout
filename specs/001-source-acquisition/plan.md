@@ -127,6 +127,8 @@ Count permitted physical exchanges at the transport boundary with bounded provid
 
 Each sports client may use a fixed HTTP forward proxy from its own [collector settings](../../apps/collector/.env.example). Equal endpoints share a proxy while each client retains its own connection pool, origins, request limits and metrics. Changing one endpoint at startup separates the routes. Leave the route direct by default and reject unsupported endpoints at startup. A configured proxy is the only route for that client. Keep origin validation on the requested and redirected resources, including HTTPS through CONNECT. Geocoding, ingestion, authorization and telemetry keep their own clients.
 
+Bind the two sports `User-Agent` values together with Spring Boot and validate them at startup. Set each value on its Apache client builder so it covers discovery, page reads and form submissions, including FFVB exports that omit page headers. Leave the LNV builder's native default in place when its setting is empty.
+
 Distinguish failed connection setup and proxy refusals from origin responses using bounded failure categories. Retain the logical read timer even when a failed tunnel prevents an origin exchange. Never use endpoint names, exception text or response content as metric values.
 
 Expose the active shared FFVB pace through the existing metric registry. Record skipped competition opportunities at the scheduler and the frozen fast-window flag on FFVB calendar reads. Correlate changed final results logged after their F02 commit with the original acquisition timestamp. This interval runs from the received observation to the backend commit. Official publication time and mobile refresh need separate evidence.
