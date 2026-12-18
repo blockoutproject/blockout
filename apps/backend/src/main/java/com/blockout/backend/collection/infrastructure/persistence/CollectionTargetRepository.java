@@ -22,7 +22,8 @@ interface CollectionTargetRepository
 
   /**
    * Finds unreleased roles under the primary's season lock. Later evidence proves prior release
-   * even when a follow-up overwrote only one phase before it ended.
+   * even when a follow-up overwrote only one phase before it ended. An FFVB conditional table
+   * shares the calendar's release, even if discovery has since changed the pool's URL.
    *
    * @param cycleId primary competition cycle
    * @param controlId its immutable control
@@ -31,11 +32,18 @@ interface CollectionTargetRepository
    */
   @Query(
       """
-      SELECT t.scopeId AS scopeId, CAST(t.kind AS String) AS kind, t.url AS url
+      SELECT t.scopeId AS scopeId,
+        CASE WHEN t.kind = STANDINGS_AFTER_FINAL_SCORE THEN 'STANDINGS'
+             ELSE CAST(t.kind AS String) END AS kind,
+        t.url AS url
       FROM CollectionTargetEntity t
-      WHERE t.cycleId = :cycleId AND t.kind IN (DISCOVERY, CALENDAR, STANDINGS)
+      WHERE t.cycleId = :cycleId
+        AND (t.kind IN (DISCOVERY, CALENDAR, STANDINGS)
+          OR (t.provider = FFVB AND t.kind = STANDINGS_AFTER_FINAL_SCORE))
         AND NOT EXISTS (SELECT 1 FROM CollectionResultEntity r
-          WHERE r.controlId = :controlId AND r.scopeId = t.scopeId AND r.stage = t.kind
+          WHERE r.controlId = :controlId AND r.scopeId = t.scopeId
+            AND (r.stage = t.kind
+              OR (t.kind = STANDINGS_AFTER_FINAL_SCORE AND r.stage = CollectionStageEnum.CALENDAR))
             AND (r.cycleOrder > :cycleOrder
               OR (r.cycleOrder = :cycleOrder
                 AND (r.phase = CollectionPhaseEnum.INTEGRATION

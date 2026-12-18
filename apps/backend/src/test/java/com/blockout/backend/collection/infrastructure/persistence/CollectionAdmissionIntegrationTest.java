@@ -1842,6 +1842,76 @@ class CollectionAdmissionIntegrationTest {
         .isEqualTo(2);
   }
 
+  @Test
+  @DisplayName(
+      "An unfinished FFVB calendar keeps its conditional table across a catalogue URL change")
+  void reservesConditionalStandingsUntilCalendarCompletion() {
+    // Given
+    UUID pool = classifiedPool();
+    sql.update("UPDATE sporting_pool SET standings_url = calendar_url WHERE id = ?", pool);
+    reliableStart(pool, NOW);
+    previousAttempt(pool, CollectionStageEnum.STANDINGS);
+    admitFfvb(CYCLE);
+    URI replacement = URI.create("https://www.ffvb.org/synthetic/replacement");
+    CatalogObservation.Pool changed =
+        new CatalogObservation.Pool(
+            "PACK", "N2", "P1", null, null, replacement, replacement, "Synthetic pool");
+    Instant observedAt = NOW.plusSeconds(1);
+    assertThat(
+            ingestion
+                .catalog(
+                    SOURCE,
+                    new CatalogObservation(
+                        new MatchObservation.Context(CYCLE, 1, observedAt, null),
+                        true,
+                        List.of(changed)))
+                .absenceReconciled())
+        .isTrue();
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, observedAt);
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+
+    // When / Then
+    assertThatThrownBy(() -> admitFfvb(FOLLOW_UP)).isInstanceOf(CollectionConflictException.class);
+    recordObserved(CYCLE, pool, CollectionStageEnum.CALENDAR, 2, observedAt);
+    assertThat(admitFfvb(FOLLOW_UP).created()).isTrue();
+    assertThat(targets(FOLLOW_UP))
+        .extracting(CollectionState.Target::kind)
+        .containsExactlyInAnyOrder(
+            CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
+  }
+
+  @Test
+  @DisplayName("Only the selected FFVB calendar's own publication grants off-cadence standings")
+  void confinesConditionalStandingsToTheFfvbPublication() {
+    // Given
+    createSyntheticDivision();
+    String page = "https://www.ffvb.org/synthetic/shared";
+    UUID selected = classifiedPool("A", page + "?calend=RECENT");
+    UUID sibling = classifiedPool("B", page);
+    UUID separate = classifiedPool("C", "https://www.ffvb.org/synthetic/other");
+    for (UUID pool : List.of(selected, sibling, separate)) {
+      sql.update("UPDATE sporting_pool SET standings_url = ? WHERE id = ?", page, pool);
+      previousAttempt(pool, CollectionStageEnum.STANDINGS);
+    }
+    previousAttempt(sibling, CollectionStageEnum.CALENDAR);
+
+    // When
+    admitFfvb(CYCLE);
+    CollectionState.TargetPage targets = collectionWork.targets(CYCLE, 0, 50);
+
+    // Then
+    assertThat(targets.items())
+        .extracting(item -> item.target().scopeId())
+        .containsExactlyInAnyOrder(SOURCE, selected, separate);
+    assertThat(targets.afterFinalScoreStandings())
+        .singleElement()
+        .satisfies(
+            item -> {
+              assertThat(item.target().poolId()).isEqualTo(selected);
+              assertThat(item.target().url()).isEqualTo(page + "?calend=COMPLET");
+            });
+  }
+
   @ParameterizedTest(name = "calendar due {0}, detail due {1}, standings {2}")
   @CsvSource({"true,false,1", "false,true,1", "false,false,0"})
   @DisplayName("Off-cadence LNV standings are available only for pools with an admitted score read")
