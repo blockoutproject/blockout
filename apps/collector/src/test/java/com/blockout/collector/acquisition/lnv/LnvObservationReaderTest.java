@@ -674,6 +674,7 @@ class LnvObservationReaderTest {
             null,
             associations,
             null,
+            null,
             null);
     return new LnvObservationReader(
         http,

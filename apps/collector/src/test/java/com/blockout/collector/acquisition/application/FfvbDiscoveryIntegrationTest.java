@@ -265,6 +265,7 @@ class FfvbDiscoveryIntegrationTest {
             null,
             List.of(),
             null,
+            null,
             null);
     client = acquisitionConfiguration(meters).ffvbProviderClient(properties, activity, lifecycle);
   }

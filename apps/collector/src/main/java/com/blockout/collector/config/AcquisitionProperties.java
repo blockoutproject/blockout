@@ -40,6 +40,7 @@ import org.springframework.validation.annotation.Validated;
  * @param documentTeamAssociations verified auxiliary document labels; empty leaves them unavailable
  * @param ffvbProxy optional fixed forward proxy for all FFVB reads
  * @param lnvProxy optional fixed forward proxy for all LNV reads
+ * @param ffvbStartsPerMinute optional rolling FFVB cap with gradual refill
  */
 @Validated
 @ConfigurationProperties("blockout.acquisition")
@@ -60,7 +61,8 @@ public record AcquisitionProperties(
     @Valid PermitSettings ignBudget,
     @NotNull List<@Valid DocumentTeamAssociation> documentTeamAssociations,
     String ffvbProxy,
-    String lnvProxy) {
+    String lnvProxy,
+    @Positive Integer ffvbStartsPerMinute) {
 
   // Validate a derived boolean so a binding failure never echoes an invalid proxy address.
   @AssertTrue(message = "FFVB proxy must be an HTTP host with an explicit port")
@@ -98,7 +100,10 @@ public record AcquisitionProperties(
 
   /** Applies a configured connection ceiling up to the FFVB passage's maximum read width. */
   public int ffvbConnectionLimit() {
-    int maximum = FfvbPassageActivity.MAX_CONCURRENT_READS;
+    int maximum =
+        ffvbStartsPerMinute == null
+            ? FfvbPassageActivity.MAX_CONCURRENT_READS
+            : FfvbPassageActivity.BURST_READS;
     return concurrencyPerProvider == null ? maximum : Math.min(concurrencyPerProvider, maximum);
   }
 

@@ -427,3 +427,14 @@ Serialize edits to `collection.xml`, `CollectionStore.java`, `AdmitCollectionCyc
 3. **Operational increments**: Deliver US5 native scheduling/commands, then US4 club/geocoding and US6 observability. Reuse F13 UI/native mechanisms; retain manual recovery and supplier limitations without a new framework.
 4. **Controlled reconstruction**: Complete US7 with real F07/F14 boundaries, current coverage and terminal closure. Qualification prepares the release decision; it does not execute or approve a production reset/cutover.
 5. **Close only supported evidence**: Run polish, preserve unresolved qualifications and report precise obtained/rejected/unavailable scope. No fabricated freshness, coverage, recovery or native approval follows from documentation checks.
+
+## US5 - Shared FFVB request budget (#166)
+
+**Independent check** - A58 and FR-037. Compare the same synthetic coverage at the physical transport boundary with overlapping readers. No live traffic or hosted changes.
+
+- [x] T310 [US5] Reproduce overlapping FFVB starts and a 429 while LNV progresses in `apps/collector/src/test/java/com/blockout/collector/acquisition/infrastructure/provider/ProviderHttpClientIntegrationTest.java`. Check retries, independent waits and recovery.
+- [x] T311 [US5] Exercise score priority, ordinary progress, interruption and finite waits in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/FfvbRequestBudgetTest.java` including the selected publication path.
+- [x] T312 [US5] After T310-T311, replace FFVB permit reservations in `apps/collector/src/main/java/com/blockout/collector/config/AcquisitionConfiguration.java` with `acquisition/ffvb/FfvbRequestBudget.java` and mark active supplier reads in `FfvbPublications.java`. Keep LNV and IGN independent.
+- [x] T313 [US5] After T312, verify the collector and document qualification settings, equal-coverage comparison and rollback in `specs/001-source-acquisition/quickstart.md`.
+- [x] T314 [US5] Check three initial starts, gradual refill, failed setup, a rolling minute and paced recovery in `FfvbRequestBudgetTest.java` and `ProviderHttpClientIntegrationTest.java`.
+- [x] T315 [US5] Apply the optional FFVB minute limit at dispatch and transport. Verify binding and provider isolation in `AcquisitionPropertiesIntegrationTest.java`.
