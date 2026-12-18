@@ -162,9 +162,9 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 ### FFVB weekly programme qualification
 
-- [x] T320 [US5] Exercise missing observations, late results, corrections, week changes, read order and shared costs with synthetic samples in `apps/collector/qualification/ffvb-weekly.test.mjs`.
-- [x] T321 [US5] Compare anonymised observations offline in `apps/collector/qualification/ffvb-weekly.mjs` and run the tests through `apps/collector/project.json`. Keep publication and notification paths independent.
-- [ ] T322 [US5] Follow the [bounded comparison](quickstart.md#ffvb-weekly-programme-comparison) on authorised live observations. Review coverage, timing uncertainty and costs before considering weekly detection.
+- [x] T320 [US5] Exercise missing observations, late results, corrections, week changes, read order and shared costs including retries with synthetic samples in `apps/collector/qualification/ffvb-weekly.test.mjs`.
+- [x] T321 [US5] Compare anonymised observations offline in `apps/collector/qualification/ffvb-weekly.mjs` and run the tests through `apps/collector/project.json`. Keep publication and notification paths independent. Document the separate projection for changed publications in `quickstart.md`.
+- [ ] T322 [US5] Follow the [bounded comparison](quickstart.md#ffvb-weekly-programme-comparison) on authorised live observations. Review coverage and timing uncertainty, then compare actual paired costs and projected peak demand at both candidate rates before considering weekly detection.
 
 ### Explicit cycle interruption
 

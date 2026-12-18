@@ -85,6 +85,16 @@ The calendar anchors appearances (pending to result), corrections (changed resul
 
 Share only aggregates. Existing results alone give no timing evidence. Review both read orders and qualify live score changes before considering detection. The bounds describe observed changes. They cannot establish publication times or rule out changes between reads.
 
+#### Project the cost of detecting changes
+
+The report sums actual requests across the sampled pairs, even when no score changes. Separately replay a peak window at national, regional and departmental levels. For each proposed three-minute interval, estimate starts as `active organisers + 2 × distinct publications to confirm + extra requests`.
+
+- Count one weekly page per active organiser. Charge additional pages, redirects and retries separately.
+- Count one HTML page and one CSV per verified division or individual publication requiring confirmation. Group changes already known for the same publication, including corrections, into one confirmation. Count a later recheck separately. Include individual reads for ungroupable pools and direct checks for missing or late signals. Count each periodic reconciliation once.
+- With 20% reserved for other work, 18 starts per minute leave at most 43 starts in three minutes, and 15 leave 36. For example, 12 organisers, 11 grouped publications, two individual publications and one retry require 39 starts. This fits only the first estimate. Check actual ordinary demand, rolling limits, pauses and completion times. Parallel downloads share the same allowance.
+
+These are qualification scenarios. Keep existing schedules and official calendar confirmation. Before enabling detection, measure missing and late changes at peak. Separately time first observed official visibility, ingestion, public availability and [eligible push submission](../011-notifications-delivery/spec.md). The proposed target is 95% of eligible first results submitted to Expo within five minutes of first observed visibility. A paired sample alone cannot measure this. Track Expo acceptance separately from device delivery. Corrections must never trigger another push.
+
 ### Source preparation and seasons
 
 Exercise valid qualification, a refused source and a closed season. Verify that closing admission retains accepted sporting reads.

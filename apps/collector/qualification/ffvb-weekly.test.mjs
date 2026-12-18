@@ -123,6 +123,29 @@ test("returning to the original score cannot pair a correction the programme mis
   assert.equal(report.appearances.earlier, 0);
 });
 
+test("charges each shared calendar once for simultaneous scores and counts a retried correction", () => {
+  const correction = pair(2, ["3/1", "3/2"], ["3/1", "3/2"]);
+  correction.calendar.requests = 3;
+  const report = compare(
+    [
+      pair(0, ["pending", "pending"], ["pending", "pending"]),
+      pair(1, ["3/1", "3/0"], ["3/1", "3/0"]),
+      correction,
+    ],
+    10,
+  );
+
+  assert.equal(report.appearances.changes, 2);
+  assert.equal(report.corrections.changes, 1);
+  assert.deepEqual(report.cost, {
+    budget: 10,
+    weekly: 3,
+    calendar: 7,
+    total: 10,
+    overBudget: false,
+  });
+});
+
 test("counts all requests once even on a refusal that prevents the second read", () => {
   const failed = pair(1, ["unknown", "unknown"], ["unknown", "unknown"]);
   failed.calendar.requests = 3;
