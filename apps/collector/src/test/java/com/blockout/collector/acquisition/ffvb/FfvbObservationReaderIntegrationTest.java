@@ -3,12 +3,18 @@ package com.blockout.collector.acquisition.ffvb;
 import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.AcquisitionFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
+import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
@@ -31,6 +37,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.ClassPathResource;
 
 /** Actual bounded HTTP reads and parsers against an isolated synthetic FFVB peer. */
@@ -245,6 +254,209 @@ class FfvbObservationReaderIntegrationTest {
         .containsExactly("Group B team");
     assertThat(firstStandings.observedAt()).isEqualTo(HTML_TIME);
     assertThat(secondStandings.observedAt()).isEqualTo(HTML_TIME);
+  }
+
+  @Test
+  @DisplayName("Four selected division pools share one export and preserve their own tables")
+  void readsDivisionOnceForSelectedPools() {
+    // Given
+    division();
+    List<CollectionBackend.Target> selected =
+        List.of("A", "B", "C", "D").stream().map(code -> target(code, null, null)).toList();
+    when(clock.instant()).thenReturn(HTML_TIME, EXPORT_TIME);
+
+    // When
+    FfvbAcquisition.Resource resource = reader.read(url);
+    resource.prepareExport(selected);
+
+    // Then
+    for (CollectionBackend.Target pool : selected) {
+      ProviderObservation<SportingObservation.Calendar> calendar = resource.calendar(pool);
+      assertThat(calendar.observedAt()).isEqualTo(EXPORT_TIME);
+      assertThat(calendar.observation().complete()).isTrue();
+      assertThat(calendar.observation().matches())
+          .extracting(SportingObservation.Match::nativeMatchReference)
+          .containsExactly("M" + pool.poolReference());
+      assertThat(resource.standings(pool).observation().rows())
+          .extracting(SportingObservation.Standing::sourceName)
+          .containsExactly("Team " + pool.poolReference());
+    }
+    assertThat(htmlReads).hasValue(1);
+    assertThat(exportReads).hasValue(1);
+    assertThat(submittedExport.get()).contains("cal_codpoule=&cal_coddiv=DIVISION&cal_codtour=&");
+  }
+
+  @Test
+  @DisplayName("Two passages submit only the granted calendars and apply a later score correction")
+  void refreshesAdmittedDivisionPools() {
+    // Given
+    division();
+    List<CollectionBackend.Target> selected =
+        List.of("A", "B", "C", "D").stream().map(code -> target(code, null, null)).toList();
+    when(clock.instant())
+        .thenReturn(HTML_TIME, EXPORT_TIME, HTML_TIME.plusSeconds(60), EXPORT_TIME.plusSeconds(60));
+    // When
+    List<SportingObservation.Calendar> before = collectCalendars(selected, EXPORT_TIME);
+    csv = csv.replaceFirst("25-22,25-18,25-16", "25-21,25-18,25-16");
+    List<SportingObservation.Calendar> after =
+        collectCalendars(selected, EXPORT_TIME.plusSeconds(60));
+    // Then
+    SportingObservation.Match original = before.getFirst().matches().getFirst();
+    SportingObservation.Match corrected = after.getFirst().matches().getFirst();
+    assertThat(original.nativeMatchReference()).isEqualTo("MA");
+    assertThat(corrected.nativeMatchReference()).isEqualTo(original.nativeMatchReference());
+    assertThat(original.facts().sets().get().getFirst().away()).isEqualTo(22);
+    assertThat(corrected.facts().sets().get().getFirst().away()).isEqualTo(21);
+    assertThat(after.subList(1, 4)).isEqualTo(before.subList(1, 4));
+    assertThat(htmlReads).hasValue(2);
+    assertThat(exportReads).hasValue(2);
+  }
+
+  private List<SportingObservation.Calendar> collectCalendars(
+      List<CollectionBackend.Target> selected, Instant observedAt) {
+    PassageObservations submissions = mock(PassageObservations.class);
+    FfvbPublications publications =
+        new FfvbPublications(reader, submissions, () -> {}, () -> 1L, new FfvbPassageActivity());
+    selected.forEach(publications::add);
+    publications.collect(true, target -> true);
+    ArgumentCaptor<CollectionBackend.Target> targets =
+        ArgumentCaptor.forClass(CollectionBackend.Target.class);
+    ArgumentCaptor<SportingObservation.Calendar> calendars =
+        ArgumentCaptor.forClass(SportingObservation.Calendar.class);
+    verify(submissions, times(selected.size()))
+        .submitCalendar(
+            targets.capture(), eq(1L), calendars.capture(), eq(observedAt), eq(false), any());
+    verifyNoMoreInteractions(submissions);
+    assertThat(targets.getAllValues()).containsExactlyElementsOf(selected);
+    return calendars.getAllValues();
+  }
+
+  @Test
+  @DisplayName("A missing group, an ambiguous match and a truncated export cannot imply absence")
+  void isolatesDivisionCoverage() {
+    // Given
+    division();
+    html = html.replace(">MB<", ">MA<");
+    csv =
+        csv.lines()
+            .filter(line -> !line.contains(";MB;") && !line.contains(";MC;"))
+            .collect(java.util.stream.Collectors.joining("\n"));
+    CollectionBackend.Target first = target("A", null, null);
+    CollectionBackend.Target missing = target("MISSING", null, null);
+    CollectionBackend.Target partial = target("C", null, null);
+    CollectionBackend.Target usable = target("D", null, null);
+    when(clock.instant()).thenReturn(HTML_TIME, EXPORT_TIME);
+
+    // When
+    FfvbAcquisition.Resource resource = reader.read(url);
+    resource.prepareExport(List.of(first, missing, partial, usable));
+
+    // Then
+    assertThatThrownBy(() -> resource.calendar(missing))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    assertThatThrownBy(() -> resource.standings(missing))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    for (CollectionBackend.Target pool : List.of(first, partial)) {
+      SportingObservation.Calendar read = resource.calendar(pool).observation();
+      assertThat(read.matches()).isEmpty();
+      assertThat(read.complete()).isFalse();
+      assertThat(resource.standings(pool).observation().rows()).hasSize(1);
+    }
+    assertThat(resource.calendar(usable).observation().complete()).isTrue();
+    assertThat(exportReads).hasValue(1);
+  }
+
+  @Test
+  @DisplayName("An ambiguous division table leaves the independently identified calendar usable")
+  void isolatesDivisionStandingsFailure() {
+    // Given
+    division();
+    html =
+        html.replace(
+            "<input name=poule value=B>",
+            "Points</td><td>Jou.</td></tr></table><table><tr><td><input name=poule value=B>");
+    CollectionBackend.Target first = target("A", null, null);
+    when(clock.instant()).thenReturn(HTML_TIME, EXPORT_TIME);
+    // When
+    FfvbAcquisition.Resource resource = read(first);
+    // Then
+    assertThatThrownBy(() -> resource.standings(first))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    assertThat(resource.calendar(first).observation().matches())
+        .extracting(SportingObservation.Match::nativeMatchReference)
+        .containsExactly("MA");
+  }
+
+  @Test
+  @DisplayName("A missing separator cannot attribute the following pool to its neighbor")
+  void refusesAmbiguousDivisionBoundary() {
+    // Given
+    division();
+    html = html.replace("<input name=poule value=B>", "");
+    CollectionBackend.Target first = target("A", null, null);
+    CollectionBackend.Target second = target("B", null, null);
+    CollectionBackend.Target third = target("C", null, null);
+    when(clock.instant()).thenReturn(HTML_TIME, EXPORT_TIME);
+    // When
+    FfvbAcquisition.Resource resource = reader.read(url);
+    resource.prepareExport(List.of(first, second, third));
+    // Then
+    for (CollectionBackend.Target ambiguous : List.of(first, second)) {
+      assertThatThrownBy(() -> resource.calendar(ambiguous))
+          .isInstanceOf(FfvbAcquisitionException.class);
+      assertThatThrownBy(() -> resource.standings(ambiguous))
+          .isInstanceOf(FfvbAcquisitionException.class);
+    }
+    assertThat(resource.calendar(third).observation().matches())
+        .extracting(SportingObservation.Match::nativeMatchReference)
+        .containsExactly("MC");
+    assertThat(exportReads).hasValue(1);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"DIVISION,OTHER", "2026/2027,2025/2026", "ABCCS,OTHER"})
+  @DisplayName("The division, season and organizer must match the granted route before an export")
+  void refusesUnqualifiedDivision(String expected, String wrong) {
+    // Given
+    division();
+    html = html.replace(expected, wrong);
+    CollectionBackend.Target first = target("A", null, null);
+
+    // When
+    FfvbAcquisition.Resource resource = read(first);
+
+    // Then
+    assertThatThrownBy(() -> resource.calendar(first)).isInstanceOf(FfvbAcquisitionException.class);
+    assertThatThrownBy(() -> resource.standings(first))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    assertThat(exportReads).hasValue(0);
+  }
+
+  private void division() {
+    url =
+        url.resolve(
+            "/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS&division=DIVISION&calend=COMPLET");
+    String form =
+        html.substring(0, html.indexOf("<table>"))
+            .replace("name=\"cal_codpoule\" value=\"TST\"", "name=\"cal_codpoule\" value=\"\"")
+            .replace("name=\"cal_coddiv\" value=\"\"", "name=\"cal_coddiv\" value=\"DIVISION\"");
+    StringBuilder body = new StringBuilder(form);
+    StringBuilder rows = new StringBuilder(csv.lines().findFirst().orElseThrow()).append("\n");
+    String row = csv.lines().skip(1).findFirst().orElseThrow();
+    for (String code : List.of("A", "B", "C", "D", "UNSELECTED")) {
+      body.append(
+          """
+          <table><tr><td><input name=poule value=%1$s></td></tr></table>
+          <table><tr><td></td><td></td><td>Points</td><td>Jou.</td></tr>
+          <tr><td>1.</td><td>Team %1$s</td><td>9</td><td>3</td></tr></table>
+          <table><tr><td>Journée 01</td></tr>
+          <tr><td>M%1$s</td><td></td><td></td><td>A</td><td></td><td>B</td></tr></table>
+          """
+              .formatted(code));
+      rows.append(row.replace("TST001", "M" + code)).append("\n");
+    }
+    html = body.append("</body></html>").toString();
+    csv = rows.toString();
   }
 
   @Test

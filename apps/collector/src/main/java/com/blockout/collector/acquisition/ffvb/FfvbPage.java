@@ -36,6 +36,7 @@ public final class FfvbPage {
   private final List<StandingsTable> standings;
   private final Map<String, DocumentReferences> matches;
   private final Set<String> allReferences;
+  private final Set<String> ambiguousReferences;
   private final boolean calendarPresent;
   private final boolean qualifiedEmpty;
   private final boolean unsupportedCalendarFormat;
@@ -58,10 +59,10 @@ public final class FfvbPage {
    * @param scope backend-qualified expected context
    */
   public FfvbPage(byte[] body, URI url, FfvbScope scope) {
-    this(new Publication(url, document(body, url)), scope);
+    this(new Publication(url, document(body, url)), scope, url);
   }
 
-  FfvbPage(Publication publication, FfvbScope scope) {
+  FfvbPage(Publication publication, FfvbScope scope, URI admittedUrl) {
     this.scope = scope;
     export = publication.export;
     Map<String, String> fields = export.fields();
@@ -75,19 +76,27 @@ public final class FfvbPage {
     String selected =
         scope.groupReference() == null ? scope.poolReference() : scope.groupReference();
     boolean grouped = fields.get("cal_codpoule").isEmpty();
-    if ((!grouped && !scope.poolReference().equals(fields.get("cal_codpoule")))
-        || (grouped
-            && (scope.tourReference() == null
-                || !fields.get("cal_coddiv").equals(scope.competitionReference())))) {
+    if (grouped && scope.tourReference() == null) {
+      // The physical division is independent of the catalogue's original competition key.
+      if (!publication.division
+          || !publication.url.equals(admittedUrl)
+          || scope.groupReference() != null
+          || !publication.groups.containsKey(selected)) {
+        throw new FfvbAcquisitionException("Unqualified FFVB division pool");
+      }
+    } else if (grouped
+        ? !fields.get("cal_coddiv").equals(scope.competitionReference())
+        : !scope.poolReference().equals(fields.get("cal_codpoule"))) {
       throw new FfvbAcquisitionException("Unqualified FFVB pool context");
     }
     Group group = publication.group(selected, grouped);
-    if (publication.contradictoryGroup) {
+    if (publication.contradictoryGroup || group.ambiguousBoundary) {
       throw new FfvbAcquisitionException("Contradictory FFVB group context");
     }
     standings = group.standings;
     matches = Collections.unmodifiableMap(group.matches);
     allReferences = Collections.unmodifiableSet(publication.allReferences);
+    ambiguousReferences = Collections.unmodifiableSet(publication.ambiguousReferences);
     // Positive empty-pool context uses the named published scope and its native empty container.
     // An unknown pool, shared round without its group or header-only export supplies no such proof.
     unsupportedCalendarFormat = group.unsupportedCalendarFormat;
@@ -105,6 +114,9 @@ public final class FfvbPage {
     private final ExportForm export;
     private final Map<String, Group> groups = new LinkedHashMap<>();
     private final Set<String> allReferences = new LinkedHashSet<>();
+    private final Set<String> ambiguousReferences = new LinkedHashSet<>();
+    private final URI url;
+    private final boolean division;
     private final boolean emptyPoolContainer;
     private boolean contradictoryGroup;
 
@@ -131,8 +143,22 @@ public final class FfvbPage {
                   "rech_equipe"))) {
         throw new FfvbAcquisitionException("Incomplete FFVB export form");
       }
-      indexTables(page);
+      this.url = url;
       String pool = export.fields().get("cal_codpoule");
+      division =
+          query.containsKey("division")
+              && !query.containsKey("tour")
+              && !query.containsKey("poule");
+      if (division
+          && (!pool.isEmpty()
+              || !export.fields().get("cal_codtour").isEmpty()
+              || export.fields().get("cal_coddiv").isBlank()
+              || !export.fields().get("cal_coddiv").equals(query.get("division"))
+              || !export.fields().get("cal_saison").equals(query.get("saison"))
+              || !export.fields().get("cal_codent").equals(query.get("codent")))) {
+        throw new FfvbAcquisitionException("Contradictory FFVB division context");
+      }
+      indexTables(page);
       Group initial = groups.get(null);
       emptyPoolContainer =
           !pool.isEmpty()
@@ -177,19 +203,28 @@ public final class FfvbPage {
         if (heading.contains("Points") && heading.contains("Jou.")) {
           group.standings.add(new StandingsTable(rows.stream().map(FfvbPage::cells).toList()));
         }
-        if (!publishedPool.isEmpty()
-            && (currentGroup == null || publishedPool.equals(currentGroup))
+        if ((division
+                || !publishedPool.isEmpty()
+                    && (currentGroup == null || publishedPool.equals(currentGroup)))
             && hasUnsupportedCalendarSection(rows)) {
           group.unsupportedCalendarFormat = true;
           continue;
         }
         if (heading.stream().anyMatch(Publication::isSupportedCalendarHeading)) {
+          // A second table followed by more fixtures can indicate a missing pool separator.
+          if (division && group.calendarPresent && group.standings.size() > 1) {
+            group.ambiguousBoundary = true;
+          }
           group.calendarPresent = true;
           for (Element row : rows) {
             List<String> cells = cells(row);
             if (cells.size() >= 6 && !cells.getFirst().isBlank()) {
               String reference = cells.getFirst();
-              allReferences.add(reference);
+              if (!allReferences.add(reference)
+                  && publishedPool.isEmpty()
+                  && !group.matches.containsKey(reference)) {
+                ambiguousReferences.add(reference);
+              }
               group.matches.merge(
                   reference, documents(row, export.fields(), reference), DocumentReferences::merge);
             }
@@ -247,6 +282,7 @@ public final class FfvbPage {
     private final List<StandingsTable> standings = new ArrayList<>();
     private final Map<String, DocumentReferences> matches = new LinkedHashMap<>();
     private boolean calendarPresent;
+    private boolean ambiguousBoundary;
     private boolean unsupportedCalendarFormat;
   }
 
@@ -385,6 +421,11 @@ public final class FfvbPage {
    */
   Set<String> allReferences() {
     return allReferences;
+  }
+
+  /** A shared export cannot attribute one native reference to two published groups. */
+  Set<String> ambiguousReferences() {
+    return ambiguousReferences;
   }
 
   /**

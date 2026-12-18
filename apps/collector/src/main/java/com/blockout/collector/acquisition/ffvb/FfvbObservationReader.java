@@ -107,12 +107,12 @@ public class FfvbObservationReader implements FfvbAcquisition {
     @Override
     public ProviderObservation<SportingObservation.Standings> standings(
         CollectionBackend.Target target) {
-      FfvbPage page = new FfvbPage(html.value(), scope(target));
+      FfvbPage page = new FfvbPage(html.value(), scope(target), target.url());
       return new ProviderObservation<>(standings.parse(page), htmlObservedAt);
     }
 
     private FfvbPage calendarPage(CollectionBackend.Target target) {
-      FfvbPage page = new FfvbPage(html.value(), scope(target));
+      FfvbPage page = new FfvbPage(html.value(), scope(target), target.url());
       page.requireSupportedCalendarFormat();
       return page;
     }
