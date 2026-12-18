@@ -3,6 +3,7 @@ package com.blockout.collector.config;
 import jakarta.validation.constraints.AssertTrue;
 import java.util.regex.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 
 /**
@@ -24,6 +25,6 @@ public record SportsUserAgentProperties(String ffvb, String lnv) {
 
   @AssertTrue(message = "LNV user agent must be empty or printable ASCII without outer spaces")
   public boolean isLnvValid() {
-    return lnv == null || lnv.isEmpty() || HEADER.matcher(lnv).matches();
+    return !StringUtils.hasLength(lnv) || HEADER.matcher(lnv).matches();
   }
 }

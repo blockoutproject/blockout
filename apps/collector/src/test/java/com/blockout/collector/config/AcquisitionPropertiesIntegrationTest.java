@@ -280,7 +280,7 @@ class AcquisitionPropertiesIntegrationTest {
         });
   }
 
-  @ParameterizedTest
+  @ParameterizedTest(name = "{0}")
   @CsvSource({
     "FFVB, ffvb-test/1.0 (collector), ffvb-test/1.0 (collector), ''",
     "LNV, lnv-test/2.0, blockout, lnv-test/2.0"
@@ -298,48 +298,33 @@ class AcquisitionPropertiesIntegrationTest {
                 .isEqualTo(new SportsUserAgentProperties(ffvb, lnv)));
   }
 
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "",
-        " ",
-        " collector",
-        "collector ",
-        "test\tvalue",
-        "test\u007f",
-        "test\r\nInjected: value",
-        "é"
-      })
-  @DisplayName("Rejects empty or invalid FFVB identification at startup")
-  void rejectsInvalidFfvbUserAgent(String value) {
+  @ParameterizedTest(name = "{index} - {0}")
+  @CsvSource({
+    "FFVB, ''",
+    "FFVB, ' '",
+    "FFVB, ' collector-test'",
+    "FFVB, 'collector-test '",
+    "FFVB, 'collector-test\tvalue'",
+    "FFVB, 'collector-test\u007f'",
+    "FFVB, 'collector-test\r\nInjected: value'",
+    "FFVB, 'collector-testé'",
+    "LNV, 'collector-test '",
+    "LNV, 'collector-test\nInjected: value'"
+  })
+  @DisplayName("Rejects invalid sports user agents at startup without echoing the header")
+  void rejectsInvalidUserAgent(String provider, String value) {
     // Given
     ApplicationContextRunner configured =
-        application(Map.of("BLOCKOUT_ACQUISITION_FFVB_USER_AGENT", value));
-
-    // When / Then
-    configured.run(
-        context ->
-            assertThat(context.getStartupFailure())
-                .hasRootCauseInstanceOf(BindValidationException.class)
-                .hasStackTraceContaining("ffvbValid"));
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"collector-test ", "collector-test\nInjected: value"})
-  @DisplayName("Rejects invalid LNV identification without echoing the header")
-  void rejectsInvalidLnvUserAgent(String value) {
-    // Given
-    ApplicationContextRunner configured =
-        application(Map.of("BLOCKOUT_ACQUISITION_LNV_USER_AGENT", value));
+        application(Map.of("BLOCKOUT_ACQUISITION_" + provider + "_USER_AGENT", value));
 
     // When
     configured.run(
         context -> {
           // Then
-          assertThat(context.getStartupFailure())
-              .hasRootCauseInstanceOf(BindValidationException.class)
-              .hasStackTraceContaining("lnvValid");
-          assertThat(Throwables.getStackTrace(context.getStartupFailure()))
+          Throwable failure = context.getStartupFailure();
+          assertThat(failure).hasRootCauseInstanceOf(BindValidationException.class);
+          assertThat(Throwables.getStackTrace(failure))
+              .contains(provider)
               .doesNotContain("collector-test");
         });
   }

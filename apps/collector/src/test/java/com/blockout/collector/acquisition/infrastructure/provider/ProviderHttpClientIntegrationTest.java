@@ -12,6 +12,7 @@ import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.blockout.collector.config.SportsUserAgentProperties;
+import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
@@ -117,7 +118,7 @@ class ProviderHttpClientIntegrationTest {
     }
   }
 
-  @ParameterizedTest
+  @ParameterizedTest(name = "{index}")
   @CsvSource({"blockout, ''", "ffvb-test/1.0 (collector), lnv-test/2.0"})
   @DisplayName("Scopes sports identities to each client's GET and POST requests")
   void scopesUserAgents(String ffvbAgent, String lnvAgent) throws Exception {
@@ -127,17 +128,9 @@ class ProviderHttpClientIntegrationTest {
         "/",
         exchange -> {
           try (exchange) {
-            String path = exchange.getRequestURI().getPath();
-            requests.put(exchange.getRequestMethod() + " " + path, exchange.getRequestHeaders());
-            if (path.equals("/ingestion/collector-runtime")) {
-              byte[] body =
-                  "{\"revision\":0,\"incarnationId\":null}".getBytes(StandardCharsets.UTF_8);
-              exchange.getResponseHeaders().set("Content-Type", "application/json");
-              exchange.sendResponseHeaders(200, body.length);
-              exchange.getResponseBody().write(body);
-            } else {
-              exchange.sendResponseHeaders(200, -1);
-            }
+            String request = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
+            requests.put(request, exchange.getRequestHeaders());
+            exchange.sendResponseHeaders(200, -1);
           }
         });
     AcquisitionProperties limits = providerLimits(Duration.ofNanos(1), null, null, null);
@@ -155,7 +148,9 @@ class ProviderHttpClientIntegrationTest {
       lnv.page(origin.resolve("/match"));
       lnv.postPage(origin.resolve("/match"), List.of(), StandardCharsets.UTF_8);
       ign.readStatus(origin.resolve("/city"), List.of(), Set.of(200));
-      ingestion.collectionBackend().current();
+      new CollectorOperationsApi(ingestion.api())
+          .getCollectorRuntimeWithResponseSpec()
+          .toBodilessEntity();
 
       // Then
       assertThat(requests.get("GET /menu").get("User-Agent")).containsExactly(ffvbAgent);

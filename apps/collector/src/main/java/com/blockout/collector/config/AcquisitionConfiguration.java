@@ -52,6 +52,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.util.StringUtils;
 
 /** Native, independent FFVB/LNV/IGN budgets shared across seasons and acquisition families. */
 @Configuration(proxyBeanMethods = false)
@@ -210,10 +211,10 @@ public class AcquisitionConfiguration {
                 ChainElement.CONNECT.name(),
                 "sports-connection",
                 new SportsConnection(provider, meters));
-    if (userAgent != null && !userAgent.isEmpty()) {
+    if (StringUtils.hasLength(userAgent)) {
       builder.setUserAgent(userAgent);
     }
-    if (proxy != null && !proxy.isEmpty()) {
+    if (StringUtils.hasLength(proxy)) {
       builder
           .setProxy(HttpHost.create(URI.create(proxy)))
           .setRequestExecutor(new ProxyRequestExecutor());
