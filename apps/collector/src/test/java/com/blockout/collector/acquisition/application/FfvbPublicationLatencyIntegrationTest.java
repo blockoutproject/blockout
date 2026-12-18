@@ -472,6 +472,9 @@ class FfvbPublicationLatencyIntegrationTest {
 
           // Then
           assertThat(saturation.list)
+              .filteredOn(
+                  event ->
+                      !event.getKeyValuePairs().contains(new KeyValuePair("outcome", "observed")))
               .singleElement()
               .satisfies(
                   event ->

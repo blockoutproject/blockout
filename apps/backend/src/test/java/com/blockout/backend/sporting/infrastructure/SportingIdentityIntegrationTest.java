@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 
-import com.blockout.backend.collection.application.service.CollectionCadence;
+import com.blockout.backend.collection.application.service.CompetitionScheduleProperties;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
@@ -34,6 +34,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
@@ -74,7 +75,7 @@ class SportingIdentityIntegrationTest {
   @Autowired private EstablishMatchIdentity identityParticipant;
   @Autowired private ReadSportingData reads;
   @Autowired private ReadSportingAcquisition acquisitionReads;
-  @Autowired private CollectionCadence schedules;
+  @Autowired private CompetitionScheduleProperties schedules;
   @Autowired private JdbcTemplate sql;
   @Autowired private PlatformTransactionManager transactions;
   @MockitoSpyBean private JpaSportingStore store;
@@ -168,14 +169,7 @@ class SportingIdentityIntegrationTest {
     }
 
     // When
-    List<AcquisitionReference> references =
-        acquisitionReads.acquisitionPools(
-            season.id(),
-            CollectionProviderEnum.FFVB,
-            "LIG",
-            false,
-            schedules.window(CollectionProviderEnum.FFVB, now),
-            null);
+    List<AcquisitionReference> references = ffvbReferences(season.id(), now);
 
     // Then
     assertThat(references)
@@ -226,14 +220,7 @@ class SportingIdentityIntegrationTest {
         match.id());
 
     // When
-    List<AcquisitionReference> references =
-        acquisitionReads.acquisitionPools(
-            season.id(),
-            CollectionProviderEnum.FFVB,
-            "LIG",
-            false,
-            schedules.window(CollectionProviderEnum.FFVB, now),
-            null);
+    List<AcquisitionReference> references = ffvbReferences(season.id(), now);
 
     // Then
     assertThat(references)
@@ -245,6 +232,18 @@ class SportingIdentityIntegrationTest {
               assertThat(reference.quietWindowEligible()).isEqualTo(quiet);
               assertThat(reference.fastWindowEndsAt()).isNull();
             });
+  }
+
+  private List<AcquisitionReference> ffvbReferences(UUID season, Instant now) {
+    return acquisitionReads.acquisitionPools(
+        season,
+        CollectionProviderEnum.FFVB,
+        Set.of("LIG"),
+        false,
+        schedules.ffvb().window(now),
+        null,
+        null,
+        null);
   }
 
   @Test

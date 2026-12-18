@@ -106,14 +106,10 @@ public class ReadSportingAcquisition {
    * @param window provider-specific time bounds at admission
    * @param afterPoolId pool identity of the last visited match, or null to start
    * @param afterMatchId last visited match identity within that pool, or null to start
+   * @param missingPointsAfter exclusive lower bound for a points-only pass, or null
+   * @param missingPointsThrough inclusive upper bound for a points-only pass, or null
    * @return qualified LNV detail references
    */
-  public List<AcquisitionReference> acquisitionDetails(
-      Set<UUID> poolIds, AcquisitionWindow window, UUID afterPoolId, UUID afterMatchId) {
-    return store.acquisitionDetails(poolIds, window, afterPoolId, afterMatchId, null, null);
-  }
-
-  /** Limits a points-only pass to present matches with recent missing set points. */
   public List<AcquisitionReference> acquisitionDetails(
       Set<UUID> poolIds,
       AcquisitionWindow window,
@@ -126,29 +122,7 @@ public class ReadSportingAcquisition {
   }
 
   /**
-   * Reads eligible pool references in bounded owner pages.
-   *
-   * @param seasonId canonical season held by the admission transaction
-   * @param provider designated provider
-   * @param initialImport permits qualified historical references absent from the current catalog
-   * @param organizerReference qualified source binding
-   * @param window provider-specific time bounds at admission
-   * @param afterId exclusive last visited pool identity, or null for the first batch
-   * @return eligible current acquisition references, not published classification fallbacks
-   */
-  public List<AcquisitionReference> acquisitionPools(
-      UUID seasonId,
-      CollectionProviderEnum provider,
-      String organizerReference,
-      boolean initialImport,
-      AcquisitionWindow window,
-      UUID afterId) {
-    return acquisitionPools(
-        seasonId, provider, Set.of(organizerReference), initialImport, window, afterId, null, null);
-  }
-
-  /**
-   * Includes the latest eligible missing-points observation per qualified FFVB calendar.
+   * Reads a bounded pool page with optional missing-points evidence for FFVB calendars.
    *
    * @param seasonId canonical season held by the admission transaction
    * @param provider designated provider

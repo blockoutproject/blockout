@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.application;
 
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -119,15 +120,39 @@ public class AcquisitionScheduler {
     if (requests) {
       work.validations().forEach(candidate -> opportunities.add(new Opportunity(candidate)));
     }
+    int ffvb = 0;
+    int lnv = 0;
     for (CollectionBackend.ControlWork control : work.controls()) {
+      if (!requests
+          && control.enabled()
+          && control.seasonState() == CollectionSeasonStateEnum.ACTIVE) {
+        if (control.family() == CollectionFamilyEnum.FFVB) {
+          ffvb++;
+        } else if (control.family() == CollectionFamilyEnum.LNV) {
+          lnv++;
+        }
+      }
       if (eligible(control, requests)) {
         opportunities.add(new Opportunity(control));
       }
+    }
+    if (!requests) {
+      reportActiveControls(CollectionProviderEnum.FFVB, ffvb);
+      reportActiveControls(CollectionProviderEnum.LNV, lnv);
     }
     submit(opportunities, slot);
     if (requests) {
       reconcile(work);
     }
+  }
+
+  private void reportActiveControls(CollectionProviderEnum provider, int count) {
+    log.atInfo()
+        .addKeyValue("operation", "collection_schedule")
+        .addKeyValue("outcome", "observed")
+        .addKeyValue("provider", provider.getValue())
+        .addKeyValue("affected_count", count)
+        .log("Enabled competition controls in active seasons");
   }
 
   private boolean eligible(CollectionBackend.ControlWork control, boolean requests) {

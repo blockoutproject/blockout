@@ -1,6 +1,8 @@
 package com.blockout.collector.config;
 
+import static com.blockout.collector.acquisition.application.CollectionCycleFixture.poll;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -8,8 +10,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.application.AcquisitionScheduler;
 import com.blockout.collector.acquisition.application.CollectPassage;
 import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
+import com.blockout.collector.acquisition.application.CollectionBackend.Work;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectionStageMapperImpl;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
@@ -17,10 +22,13 @@ import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
 import com.blockout.collector.acquisition.application.FfvbAcquisition;
 import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.application.LnvAcquisition;
+import com.blockout.collector.acquisition.application.QualifySource;
 import com.blockout.collector.acquisition.application.SportingBackend;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.tracing.Tracer;
@@ -51,6 +59,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.scheduling.TaskScheduler;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -78,6 +88,74 @@ class LoggingIntegrationTest {
                         "--spring.main.log-startup-info=false",
                         "--spring.main.keep-alive=false",
                         "--logging.file.name=" + logFile));
+  }
+
+  @Test
+  @DisplayName("Only successful competition polls report active controls, including zero")
+  void reportsActiveControls(CapturedOutput output) throws IOException {
+    // Given
+    TaskScheduler timer = mock(TaskScheduler.class);
+    when(timer.getClock()).thenReturn(Clock.systemUTC());
+    CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
+    when(lifecycle.isActive()).thenReturn(true);
+    CollectionSeasonStateEnum active = CollectionSeasonStateEnum.ACTIVE;
+    ControlWork busy = control(CollectionFamilyEnum.FFVB, active, true, null, UUID.randomUUID());
+    ControlWork manual = control(CollectionFamilyEnum.FFVB, active, true, UUID.randomUUID(), null);
+    ControlWork paused = control(CollectionFamilyEnum.LNV, active, false, null, null);
+    ControlWork preparing =
+        control(CollectionFamilyEnum.LNV, CollectionSeasonStateEnum.PREPARING, true, null, null);
+    ControlWork enabled = control(CollectionFamilyEnum.LNV, active, true, null, null);
+    when(lifecycle.work())
+        .thenReturn(
+            new Work(List.of(), List.of()),
+            new Work(List.of(busy, manual, paused, preparing), List.of()),
+            new Work(List.of(enabled), List.of()))
+        .thenThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null));
+    new AcquisitionScheduler(
+            timer,
+            mock(TaskExecutor.class),
+            lifecycle,
+            mock(DiscoverSeasonSources.class),
+            mock(CollectPassage.class),
+            mock(QualifySource.class))
+        .start();
+    Runnable competition = poll(timer, "0 */5 * * * *");
+
+    // When
+    poll(timer, "0 * * * * *").run();
+    competition.run();
+    competition.run();
+    competition.run();
+
+    // Then
+    List<String> lines = output.getOut().lines().toList();
+    assertThat(Files.readAllLines(logFile)).isEqualTo(lines);
+    JsonMapper json = JsonMapper.builder().build();
+    assertThat(lines.stream().map(json::readTree))
+        .filteredOn(event -> event.path("outcome").asText().equals("observed"))
+        .allSatisfy(
+            event -> {
+              assertThat(event.path("operation").asText()).isEqualTo("collection_schedule");
+              assertThat(event.propertyNames())
+                  .doesNotContain("scope", "cycleId", "collection_control", "collection_season");
+            })
+        .extracting(
+            event -> event.path("provider").asText(),
+            event -> event.path("affected_count").asInt(-1))
+        .containsExactlyInAnyOrder(
+            tuple("ffvb", 2), tuple("lnv", 0), tuple("ffvb", 0), tuple("lnv", 1));
+  }
+
+  private ControlWork control(
+      CollectionFamilyEnum family,
+      CollectionSeasonStateEnum state,
+      boolean enabled,
+      UUID manual,
+      UUID running) {
+    UUID id = UUID.randomUUID();
+    UUID season = UUID.randomUUID();
+    CollectionModeEnum mode = manual == null ? null : CollectionModeEnum.MANUAL;
+    return new ControlWork(id, family, season, 0, enabled, state, manual, mode, running, null);
   }
 
   @ParameterizedTest(name = "{0} evidence write")

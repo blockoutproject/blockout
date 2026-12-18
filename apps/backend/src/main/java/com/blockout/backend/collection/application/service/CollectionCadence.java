@@ -20,14 +20,16 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 @EnableConfigurationProperties(CompetitionScheduleProperties.class)
-public class CollectionCadence {
-  private final CompetitionScheduleProperties schedules;
+class CollectionCadence {
+  private static final Opportunity DISCOVERY = new Opportunity(Duration.ofMinutes(30), 0);
   private static final Duration SET_POINTS_WAIT = Duration.ofMinutes(5);
   private static final Duration SET_POINTS_WINDOW = Duration.ofMinutes(15);
   private static final Duration SET_POINTS_OVERRUN_CAP = Duration.ofMinutes(30);
 
+  private final CompetitionScheduleProperties schedules;
+
   /** Apply the same provider window to the phase and every individual match on this admission. */
-  public AcquisitionWindow window(CollectionProviderEnum provider, Instant now) {
+  AcquisitionWindow window(CollectionProviderEnum provider, Instant now) {
     return schedules.forProvider(provider).window(now);
   }
 
@@ -105,7 +107,7 @@ public class CollectionCadence {
     return switch (target.kind()) {
       case CLUB_SHEET -> !now.isBefore(target.lastAttemptAt().plus(Duration.ofDays(1)));
       case GEOCODING -> !now.isBefore(target.lastAttemptAt().plus(Duration.ofHours(1)));
-      case DISCOVERY -> scheduled(target, now, new Opportunity(Duration.ofMinutes(30), 0));
+      case DISCOVERY -> scheduled(target, now, DISCOVERY);
       case CALENDAR, STANDINGS, DETAILS ->
           scheduled(
               target,
@@ -115,7 +117,7 @@ public class CollectionCadence {
   }
 
   private boolean scheduled(Target target, Instant now, Opportunity schedule) {
-    long opportunities = schedule.interval().dividedBy(TICK);
+    long opportunities = schedule.interval().toSeconds() / TICK.toSeconds();
     long phase = Math.floorMod(schedule.distributionKey(), opportunities);
     long opportunity = competitionOpportunity(now);
     long lastAttempt = competitionOpportunity(target.lastAttemptAt());

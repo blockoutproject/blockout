@@ -1778,6 +1778,31 @@ class CollectionAdmissionIntegrationTest {
   }
 
   @Test
+  @DisplayName("A free calendar keeps its active interval while new standings are reserved")
+  void includesReservedRoleInStability() {
+    // Given
+    UUID pool = classifiedPool();
+    UUID first = admitFfvbAt(0);
+    recordObserved(first, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    recordObserved(first, pool, CollectionStageEnum.CALENDAR, 2, NOW);
+    results.complete(first, NOW);
+    sql.update(
+        "UPDATE sporting_pool SET standings_url = 'https://www.ffvb.org/table' WHERE id = ?", pool);
+    UUID primary = admitFfvbAt(5);
+    assertThat(targets(primary))
+        .extracting(CollectionState.Target::kind)
+        .containsExactly(CollectionTargetKindEnum.STANDINGS);
+
+    // When the calendar is due only at the active interval.
+    UUID overlapping = admitFfvbAt(15);
+
+    // Then
+    assertThat(targets(overlapping))
+        .extracting(CollectionState.Target::kind)
+        .containsExactly(CollectionTargetKindEnum.CALENDAR);
+  }
+
+  @Test
   @DisplayName("An older integration cannot complete a later calendar read with the same ordinal")
   void keepsHalfHourlyReadsAcrossCycles() {
     // Given a pool with just one calendar, due at :45 when stable.

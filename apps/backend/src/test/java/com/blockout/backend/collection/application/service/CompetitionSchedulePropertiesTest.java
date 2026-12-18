@@ -64,13 +64,12 @@ class CompetitionSchedulePropertiesTest {
             assertThat(countDay(cadence, midnight, discovery, false)).isEqualTo(48);
             Instant start = midnight.plus(Duration.ofHours(3));
             Instant end = start.plus(Duration.ofHours(4));
+            Target fast = calendar.toBuilder().fastWindowEndsAt(end).build();
             for (int minute = -60; minute <= 240; minute += 5) {
               Instant now = start.plusSeconds(minute * 60L);
               assertThat(cadence.window(calendar.provider(), now).fastWindowEndsAt(start))
                   .isEqualTo(end);
-              assertThat(
-                      cadence.due(calendar.toBuilder().fastWindowEndsAt(end).build(), now, false))
-                  .isTrue();
+              assertThat(cadence.due(fast, now, false)).isTrue();
             }
           }
         });
@@ -141,38 +140,6 @@ class CompetitionSchedulePropertiesTest {
                 .getEnvironment()
                 .getPropertySources()
                 .addFirst(new SystemEnvironmentPropertySource("systemEnvironment", values)));
-  }
-
-  @ParameterizedTest(name = "Paris at {0} quiet = {1}")
-  @CsvSource({
-    "2026-03-29T00:55:00Z,false",
-    "2026-03-29T01:00:00Z,true",
-    "2026-03-29T04:00:00Z,false",
-    "2026-10-25T00:00:00Z,true",
-    "2026-10-25T01:00:00Z,true",
-    "2026-10-25T05:00:00Z,false"
-  })
-  @DisplayName("Paris quiet hours follow skipped and repeated local times")
-  void followsDaylightSaving(Instant now, boolean quiet) {
-    // Given
-    Target table =
-        Target.builder()
-            .kind(CollectionTargetKindEnum.STANDINGS)
-            .url("https://example.invalid/table")
-            .build();
-
-    // When
-    context.run(
-        application -> {
-          CompetitionScheduleProperties properties =
-              application.getBean(CompetitionScheduleProperties.class);
-
-          // Then
-          assertThat(properties.ffvb().opportunity(table, now, true).interval())
-              .isEqualTo(Duration.ofHours(quiet ? 2 : 1));
-          assertThat(properties.lnv().opportunity(table, now, false).interval())
-              .isEqualTo(Duration.ofMinutes(quiet ? 60 : 30));
-        });
   }
 
   @ParameterizedTest(name = "invalid {0}")

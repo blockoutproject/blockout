@@ -17,7 +17,7 @@ import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
-import com.blockout.backend.collection.application.service.CollectionCadence;
+import com.blockout.backend.collection.application.service.CompetitionScheduleProperties;
 import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
@@ -100,7 +100,7 @@ class CollectionControlIntegrationTest {
 
   @Autowired private ReadSportingData sporting;
   @Autowired private ReadSportingAcquisition acquisitionReads;
-  @Autowired private CollectionCadence cadence;
+  @Autowired private CompetitionScheduleProperties schedules;
   @Autowired private CloseCollectionSeason closure;
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private EntityManagerFactory entityManagerFactory;
@@ -674,16 +674,12 @@ class CollectionControlIntegrationTest {
     // Given
     UUID pool = prepareProfessionalMatch();
     Instant start = Instant.parse("2026-10-24T12:00:00Z");
-    AcquisitionWindow window =
-        cadence.window(CollectionProviderEnum.LNV, start.plusSeconds(offset));
+    AcquisitionWindow window = schedules.lnv().window(start.plusSeconds(offset));
     sql.update("UPDATE sporting_match SET present=? WHERE pool_id=?", present, pool);
 
     // When
-    List<AcquisitionReference> details =
-        acquisitionReads.acquisitionDetails(Set.of(pool), window, null, null);
-    List<AcquisitionReference> pools =
-        acquisitionReads.acquisitionPools(
-            season, CollectionProviderEnum.LNV, "LNV", false, window, null);
+    List<AcquisitionReference> details = lnvDetails(pool, window);
+    List<AcquisitionReference> pools = lnvPools(window, null);
 
     // Then
     assertThat(details).hasSize(1);
@@ -741,15 +737,11 @@ class CollectionControlIntegrationTest {
         """,
         sibling,
         first);
-    AcquisitionWindow window =
-        cadence.window(CollectionProviderEnum.LNV, Instant.parse("2026-10-24T12:00:00Z"));
+    AcquisitionWindow window = schedules.lnv().window(Instant.parse("2026-10-24T12:00:00Z"));
 
     // When
-    List<AcquisitionReference> page =
-        acquisitionReads.acquisitionPools(
-            season, CollectionProviderEnum.LNV, "LNV", false, window, first);
-    List<AcquisitionReference> details =
-        acquisitionReads.acquisitionDetails(Set.of(sibling), window, null, null);
+    List<AcquisitionReference> page = lnvPools(window, first);
+    List<AcquisitionReference> details = lnvDetails(sibling, window);
 
     // Then
     Instant end = fast ? Instant.parse("2026-10-24T16:00:00Z") : null;
@@ -774,26 +766,31 @@ class CollectionControlIntegrationTest {
     // Given
     UUID pool = prepareProfessionalMatch();
     Instant now = Instant.parse("2026-10-24T12:00:00Z");
-    AcquisitionWindow window = cadence.window(CollectionProviderEnum.LNV, now);
+    AcquisitionWindow window = schedules.lnv().window(now);
     sql.update("UPDATE sporting_match SET reliable_start=NULL WHERE pool_id=?", pool);
 
     // When
-    List<AcquisitionReference> unknownDetails =
-        acquisitionReads.acquisitionDetails(Set.of(pool), window, null, null);
+    List<AcquisitionReference> unknownDetails = lnvDetails(pool, window);
     sql.update(
         "UPDATE sporting_match SET reliable_start=? WHERE pool_id=?",
         Timestamp.from(now.plusSeconds(7200)),
         pool);
-    List<AcquisitionReference> correctedDetails =
-        acquisitionReads.acquisitionDetails(Set.of(pool), window, null, null);
-    List<AcquisitionReference> correctedPools =
-        acquisitionReads.acquisitionPools(
-            season, CollectionProviderEnum.LNV, "LNV", false, window, null);
+    List<AcquisitionReference> correctedDetails = lnvDetails(pool, window);
+    List<AcquisitionReference> correctedPools = lnvPools(window, null);
 
     // Then
     assertThat(unknownDetails.getFirst().fastWindowEndsAt()).isNull();
     assertThat(correctedDetails.getFirst().fastWindowEndsAt()).isNull();
     assertThat(correctedPools.getFirst().fastWindowEndsAt()).isNull();
+  }
+
+  private List<AcquisitionReference> lnvPools(AcquisitionWindow window, UUID afterPool) {
+    return acquisitionReads.acquisitionPools(
+        season, CollectionProviderEnum.LNV, Set.of("LNV"), false, window, afterPool, null, null);
+  }
+
+  private List<AcquisitionReference> lnvDetails(UUID pool, AcquisitionWindow window) {
+    return acquisitionReads.acquisitionDetails(Set.of(pool), window, null, null, null, null);
   }
 
   /**

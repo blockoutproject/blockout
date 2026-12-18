@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
-import com.blockout.backend.collection.application.service.CollectionCadence;
+import com.blockout.backend.collection.application.service.CompetitionScheduleProperties;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
@@ -51,6 +51,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -88,7 +89,7 @@ class MatchDetailsAndStandingsIntegrationTest {
   @Autowired private RegisterCollectorRuntime runtimes;
   @Autowired private ReadCollectionWork collectionWork;
   @Autowired private ReadSportingAcquisition acquisitionReads;
-  @Autowired private CollectionCadence schedules;
+  @Autowired private CompetitionScheduleProperties schedules;
   @Autowired private AcceptCalendar calendars;
   @Autowired private SportingIngestion ingestion;
   @Autowired private SportingStore store;
@@ -966,9 +967,11 @@ class MatchDetailsAndStandingsIntegrationTest {
     return acquisitionReads.acquisitionPools(
         scope.season(),
         CollectionProviderEnum.FFVB,
-        "SYNTHETIC",
+        Set.of("SYNTHETIC"),
         false,
-        schedules.window(CollectionProviderEnum.FFVB, now),
+        schedules.ffvb().window(now),
+        null,
+        null,
         null);
   }
 
