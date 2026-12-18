@@ -135,6 +135,7 @@ The quoted data-model constraints below remain literal. Concrete Java classes gr
 
 - [x] T258 [US3] Verify retained pool migration in `apps/backend/src/test/java/com/blockout/backend/config/DatabaseConfigurationIntegrationTest.java` and test changed and repeated FFVB observations and present match windows under `apps/backend/src/test/java/com/blockout/backend/sporting/`.
 - [x] T259 [US3] Record accepted FFVB changes in `apps/backend/src/main/java/com/blockout/backend/sporting/`, append the nullable pool column under `apps/backend/src/main/resources/db/changelog/` and return bounded scheduling evidence in `JpaSportingStore.java` (FR-022).
+- [x] T260 [US3] Isolate identity, catalogue, calendar reads, result notation and document associations in `apps/backend/src/main/java/com/blockout/backend/sporting/application/source/`. Verify both sources through sporting and collection tests, including reversals, partial observations, retained data and result announcements ([#158](https://github.com/blockoutproject/blockout/issues/158)).
 
 **Checkpoint**: Useful partial success and stale-work protection have database evidence. F01 integration and US5 absence effects remain explicit dependencies of the full acceptance, not permission to install permissive production doubles.
 

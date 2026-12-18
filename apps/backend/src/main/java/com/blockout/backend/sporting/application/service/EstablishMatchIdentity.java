@@ -1,16 +1,17 @@
 package com.blockout.backend.sporting.application.service;
 
-import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException;
 import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException.Reason;
-import com.blockout.backend.sporting.application.model.SportingViews.ClubView;
 import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
 import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.application.model.SportingViews.TeamView;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.port.SportingStore;
+import com.blockout.backend.sporting.application.source.SportingSource;
+import com.blockout.backend.sporting.application.source.SportingSource.TeamLookup;
 import com.blockout.backend.sporting.domain.TeamName;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -51,10 +52,11 @@ public class EstablishMatchIdentity {
       throw new UnresolvedSportingIdentityException(Reason.UNCLASSIFIED_POOL);
     }
     boolean discovery = existing == null;
-    TeamView homeTeam = resolveTeam(pool, home, discovery);
-    TeamView awayTeam = resolveTeam(pool, away, discovery);
-    boolean reversed =
-        requiresReversal(pool.key().provider(), existing, homeTeam.id(), awayTeam.id());
+    SportingSource source = SportingSource.of(pool.key().provider());
+    TeamView homeTeam = resolveTeam(source, pool, home, discovery);
+    TeamView awayTeam = resolveTeam(source, pool, away, discovery);
+    UnaryOperator<String> reversal =
+        requiresReversal(existing, homeTeam.id(), awayTeam.id()) ? source.verdictReversal() : null;
 
     boolean homeNameChanged = store.updateTeamSourceName(homeTeam.id(), home.sourceName());
     boolean awayNameChanged = store.updateTeamSourceName(awayTeam.id(), away.sourceName());
@@ -63,23 +65,21 @@ public class EstablishMatchIdentity {
     MatchView match = existing;
     if (discovery) {
       match = store.createMatch(poolId, reference, homeTeam.id(), awayTeam.id());
-    } else if (reversed) {
-      match = store.reverseMatchSides(existing.id());
+    } else if (reversal != null) {
+      match = store.reverseMatchSides(existing.id(), reversal);
     }
-    return new IdentifiedMatch(match, discovery || reversed || homeNameChanged || awayNameChanged);
+    return new IdentifiedMatch(
+        match, discovery || reversal != null || homeNameChanged || awayNameChanged);
   }
 
   /** The current sides and any change from discovery, role correction or source labels. */
   public record IdentifiedMatch(MatchView match, boolean changed) {}
 
   /** Resolves a provider key in the pool. Only a new encounter can introduce a club or team. */
-  private TeamView resolveTeam(PoolView pool, TeamCandidate candidate, boolean discovery) {
+  private TeamView resolveTeam(
+      SportingSource source, PoolView pool, TeamCandidate candidate, boolean discovery) {
     String comparisonName = new TeamName(candidate.sourceName()).comparisonKey();
-    TeamLookup lookup =
-        switch (pool.key().provider()) {
-          case FFVB -> lookupFfvbTeam(pool, candidate, comparisonName, discovery);
-          case LNV -> lookupLnvTeam(pool, candidate);
-        };
+    TeamLookup lookup = source.lookupTeam(store, pool, candidate, comparisonName, discovery);
     if (lookup.team() == null) {
       if (!discovery) {
         throw new UnresolvedSportingIdentityException(Reason.UNRECOGNIZED_PARTICIPANT);
@@ -92,45 +92,8 @@ public class EstablishMatchIdentity {
     return lookup.team();
   }
 
-  /** Carries the attributable club even if discovery still needs to create its team. */
-  private record TeamLookup(UUID clubId, TeamView team) {}
-
-  /** Uses the club, season, classification and comparison name secured by {@code uk_team_ffvb}. */
-  private TeamLookup lookupFfvbTeam(
-      PoolView pool, TeamCandidate candidate, String comparisonName, boolean discovery) {
-    String clubReference = candidate.clubReference();
-    if (clubReference == null || clubReference.isBlank()) {
-      throw new UnresolvedSportingIdentityException(Reason.MISSING_FFVB_CLUB);
-    }
-    ClubView club = store.club(CollectionProviderEnum.FFVB, clubReference).orElse(null);
-    if (club == null) {
-      if (!discovery) {
-        throw new UnresolvedSportingIdentityException(Reason.UNRECOGNIZED_FFVB_CLUB);
-      }
-      club =
-          store.createClub(CollectionProviderEnum.FFVB, clubReference, candidate.clubSourceName());
-    }
-    UUID clubId = club.id();
-    TeamView team =
-        store
-            .ffvbTeam(pool.key().seasonId(), clubId, pool.classification(), comparisonName)
-            .or(() -> store.teamAlias(pool, clubId, comparisonName))
-            .orElse(null);
-    return new TeamLookup(clubId, team);
-  }
-
-  /** Uses the season, organizer, competition and native TeamID secured by {@code uk_team_lnv}. */
-  private TeamLookup lookupLnvTeam(PoolView pool, TeamCandidate candidate) {
-    String nativeReference = candidate.nativeReference();
-    if (nativeReference == null || nativeReference.isBlank()) {
-      throw new UnresolvedSportingIdentityException(Reason.MISSING_LNV_TEAM_REFERENCE);
-    }
-    return new TeamLookup(null, store.lnvTeam(pool, nativeReference).orElse(null));
-  }
-
   /** Compares both qualified identities before any retained label or match can change. */
-  private static boolean requiresReversal(
-      CollectionProviderEnum provider, MatchView existing, UUID home, UUID away) {
+  private static boolean requiresReversal(MatchView existing, UUID home, UUID away) {
     if (home.equals(away)) {
       throw new UnresolvedSportingIdentityException(Reason.SAME_TEAM);
     }
@@ -140,9 +103,6 @@ public class EstablishMatchIdentity {
     }
     if (!home.equals(existing.awayTeamId()) || !away.equals(existing.homeTeamId())) {
       throw new UnresolvedSportingIdentityException(Reason.DIFFERENT_KNOWN_PARTICIPANT);
-    }
-    if (provider != CollectionProviderEnum.FFVB) {
-      throw new UnresolvedSportingIdentityException(Reason.REVERSED_PARTICIPANTS);
     }
     return true;
   }

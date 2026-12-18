@@ -2,6 +2,7 @@ package com.blockout.backend.sporting.application.model;
 
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
+import com.blockout.backend.sporting.application.source.SportingSource;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -117,7 +118,7 @@ public final class SportingViews {
      * @return whether this team has the designated professional sporting identity
      */
     public boolean professional() {
-      return provider == CollectionProviderEnum.LNV;
+      return SportingSource.of(provider).professional();
     }
   }
 

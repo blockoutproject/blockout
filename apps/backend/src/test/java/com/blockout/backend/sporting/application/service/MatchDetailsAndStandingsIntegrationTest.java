@@ -465,6 +465,25 @@ class MatchDetailsAndStandingsIntegrationTest {
   }
 
   @Test
+  @DisplayName("An explicit withdrawal releases an established professional document code")
+  void withdrawsEstablishedCode() {
+    // Given
+    ingestion.detail(
+        detail(
+            2,
+            new MatchFactsInternalRequest()
+                .informationSheet(
+                    new InformationSheetInternalRequest("2026/2027", "AALNV", "ORIGINAL"))));
+
+    // When
+    ingestion.detail(detail(3, new MatchFactsInternalRequest().informationSheet(null)));
+
+    // Then
+    assertThat(details().informationSheet()).isNull();
+    assertThat(details().documentsObservedAt()).isEqualTo(context(3).observedAt());
+  }
+
+  @Test
   @DisplayName("Details cannot create an unknown match or restore withdrawn participation")
   void neverRestoresPresence() {
     // Given

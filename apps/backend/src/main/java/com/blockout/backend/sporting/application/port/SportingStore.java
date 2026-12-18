@@ -26,6 +26,8 @@ import com.blockout.backend.sporting.application.model.SportingMapping.MappingPa
 import com.blockout.backend.sporting.application.model.SportingMapping.PackMappingDetail;
 import com.blockout.backend.sporting.application.model.SportingPresentation;
 import com.blockout.backend.sporting.application.model.SportingViews;
+import com.blockout.backend.sporting.application.model.SportingViews.CataloguePack;
+import com.blockout.backend.sporting.application.model.SportingViews.CataloguePhase;
 import com.blockout.backend.sporting.application.model.SportingViews.ClubView;
 import com.blockout.backend.sporting.application.model.SportingViews.DivisionDetail;
 import com.blockout.backend.sporting.application.model.SportingViews.DivisionView;
@@ -35,7 +37,6 @@ import com.blockout.backend.sporting.application.model.SportingViews.Participati
 import com.blockout.backend.sporting.application.model.SportingViews.PoolClassificationView;
 import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.application.model.SportingViews.SeasonView;
-import com.blockout.backend.sporting.application.model.SportingViews.SourceCatalogueEntries;
 import com.blockout.backend.sporting.application.model.SportingViews.TeamView;
 import com.blockout.backend.sporting.application.model.StandingsView;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
@@ -45,6 +46,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /** Application-owned identity operations; managed entities never cross this port. */
 public interface SportingStore {
@@ -58,14 +60,11 @@ public interface SportingStore {
   OffsetPage<MappingFilterOption> mappingFilterOptions(
       MappingFilterDimensionEnum dimension, long page, int size);
 
-  /**
-   * Reads the accepted entries in the binding's season, provider and organizer. The same binding
-   * owns the accepted LNV phase labels.
-   *
-   * @param source selected source binding
-   * @return current FFVB packs and pools or LNV phases, independently of classification
-   */
-  SourceCatalogueEntries sourceCatalogueEntries(Source source);
+  /** Current pools by pack within the binding, independently of classification. */
+  List<CataloguePack> cataloguePacks(Source source);
+
+  /** Distinct phases with the labels accepted for this binding. */
+  List<CataloguePhase> cataloguePhases(Source source);
 
   /**
    * Reads eligible pool references in bounded owner pages.
@@ -271,17 +270,8 @@ public interface SportingStore {
    */
   ClubView createClub(CollectionProviderEnum provider, String reference, String sourceName);
 
-  /**
-   * Finds the existing FFVB club/classification/name identity.
-   *
-   * @param seasonId seasonal context
-   * @param clubId established club
-   * @param classification complete sporting context
-   * @param name comparison key
-   * @return matching FFVB team
-   */
-  Optional<TeamView> ffvbTeam(
-      UUID seasonId, UUID clubId, SportingClassification classification, String name);
+  /** Matches the seasonal club and comparison name within the pool's classification. */
+  Optional<TeamView> teamByClubAndName(PoolView pool, UUID clubId, String name);
 
   /**
    * Resolves only the explicitly qualified current alias.
@@ -300,7 +290,7 @@ public interface SportingStore {
    * @param reference native TeamID
    * @return matching professional team
    */
-  Optional<TeamView> lnvTeam(PoolView pool, String reference);
+  Optional<TeamView> teamByNativeReference(PoolView pool, String reference);
 
   /**
    * Reads the established seasonal team.
@@ -378,9 +368,10 @@ public interface SportingStore {
    * Exchanges the two established sides and their retained scores under the match lock.
    *
    * @param matchId existing encounter with a verified reversal
+   * @param reverseVerdict source interpretation of the retained special label, possibly null
    * @return the same encounter in the corrected order
    */
-  MatchView reverseMatchSides(UUID matchId);
+  MatchView reverseMatchSides(UUID matchId, UnaryOperator<String> reverseVerdict);
 
   /**
    * Locks the pack's canonical season before reading mutable classification.
