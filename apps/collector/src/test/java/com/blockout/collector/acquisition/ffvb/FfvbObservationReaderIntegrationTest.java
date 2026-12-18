@@ -453,14 +453,18 @@ class FfvbObservationReaderIntegrationTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"true, lienquestion_pt", "false, lienquestion_pt", "true, ''", "false, ''"})
+  @CsvSource({
+    "true, lienquestion_pt, 5", "false, lienquestion_pt, 5",
+    "true, '', 5", "false, '', 5",
+    "true, '', 1", "false, '', 1"
+  })
   @DisplayName("A truncated match row cannot grant a reference to its pool or a sibling")
-  void blocksTruncatedDivisionRows(boolean collision, String cellClass) {
+  void blocksTruncatedDivisionRows(boolean collision, String cellClass, int cellCount) {
     // Given
     division();
     Document page = FfvbPage.document(html.getBytes(FfvbPage.CHARSET), url);
     page.select("tr:has(td:containsOwn(MB))")
-        .html("<td>" + (collision ? "MA" : "MB") + "</td><td></td><td></td><td>A</td><td></td>")
+        .html("<td>" + (collision ? "MA" : "MB") + "</td>" + "<td></td>".repeat(cellCount - 1))
         .select("td:first-child")
         .attr("class", cellClass);
     html = page.outerHtml();

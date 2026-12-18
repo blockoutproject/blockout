@@ -244,16 +244,16 @@ public final class FfvbPage {
         }
         String reference = cells.getFirst();
         // A restarted calendar can be the only trace of a missing pool marker and table.
-        if (division
-            && cells.size() == 1
-            && isSupportedCalendarHeading(reference)
-            && !group.matchdays.add(reference)) {
-          group.ambiguousBoundary = true;
+        if (division && cells.size() == 1 && isSupportedCalendarHeading(reference)) {
+          if (!group.matchdays.add(reference)) {
+            group.ambiguousBoundary = true;
+          }
+          continue;
         }
         boolean readable = supported && cells.size() >= 6;
         // In a recognized calendar the first data column identifies even a shortened row.
         // Section headings and merged notes do not supply a match reference.
-        boolean dataRow = supported && cells.size() > 1 && row.child(0).is("td:not([colspan])");
+        boolean dataRow = supported && row.child(0).is("td:not([colspan])");
         if (readable || division && (dataRow || hasMatchReference(row))) {
           indexReference(reference, group, row, readable);
         }
