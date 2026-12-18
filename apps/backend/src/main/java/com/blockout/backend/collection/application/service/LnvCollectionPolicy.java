@@ -23,6 +23,8 @@ import java.util.stream.Collectors;
 
 /** LNV phase pages and individual match details can independently supply a score change. */
 final class LnvCollectionPolicy extends CompetitionPolicy {
+  static final LnvCollectionPolicy INSTANCE = new LnvCollectionPolicy();
+
   @Override
   CompetitionSchedule schedule(CompetitionScheduleProperties schedules) {
     return schedules.lnv();
@@ -68,12 +70,13 @@ final class LnvCollectionPolicy extends CompetitionPolicy {
         references.stream()
             .map(AcquisitionReference::poolId)
             .collect(Collectors.toCollection(HashSet::new));
-    List<Target> pools = passage.candidates(references).stream().map(Candidate::target).toList();
+    List<Candidate> pools = passage.candidates(references);
     Set<UUID> blocked = new HashSet<>();
     Set<UUID> dueCalendars = new HashSet<>();
     List<Target> due = new ArrayList<>();
-    for (Target target : pools) {
-      if (!passage.free(target)) {
+    for (Candidate pool : pools) {
+      Target target = pool.target();
+      if (!pool.free()) {
         blocked.add(target.poolId());
         // A shared calendar does not block an independent detail, but a reserved table does.
         if (target.kind() == CollectionTargetKindEnum.STANDINGS) {
@@ -105,6 +108,7 @@ final class LnvCollectionPolicy extends CompetitionPolicy {
       }
       passage.retain(
           pools.stream()
+              .map(Candidate::target)
               .filter(
                   target ->
                       target.kind() == CollectionTargetKindEnum.STANDINGS
@@ -118,7 +122,7 @@ final class LnvCollectionPolicy extends CompetitionPolicy {
     List<Target> selected = new ArrayList<>();
     for (Candidate detail : details) {
       Target target = detail.target();
-      if (!passage.free(target)) {
+      if (!detail.free()) {
         continue;
       }
       boolean points =
