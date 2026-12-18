@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -10,6 +11,9 @@ import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
+import com.blockout.collector.config.SportsUserAgentProperties;
+import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
+import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
@@ -30,7 +34,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -64,6 +70,7 @@ class ProviderHttpClientIntegrationTest {
   private final MockClock meterClock = new MockClock();
   private final SimpleMeterRegistry meters =
       new SimpleMeterRegistry(SimpleConfig.DEFAULT, meterClock);
+  private final AcquisitionConfiguration configuration = acquisitionConfiguration(meters);
   private HttpServer server;
   private URI origin;
   private ExecutorService peers;
@@ -101,8 +108,7 @@ class ProviderHttpClientIntegrationTest {
           }
         });
     AcquisitionProperties limits = providerLimits(Duration.ofSeconds(1), null, null, null);
-    try (ProviderHttpClient lnv =
-        new AcquisitionConfiguration(meters).lnvProviderClient(limits, lifecycle)) {
+    try (ProviderHttpClient lnv = configuration.lnvProviderClient(limits, lifecycle)) {
       // When
       lnv.page(origin.resolve("/page"));
       lnv.page(origin.resolve("/page"));
@@ -112,28 +118,62 @@ class ProviderHttpClientIntegrationTest {
     }
   }
 
-  @Test
-  @DisplayName("Keeps FFVB page headers off the form export")
-  void scopesFfvbPageHeaders() throws Exception {
+  @ParameterizedTest(name = "{index}")
+  @CsvSource({"blockout, ''", "ffvb-test/1.0 (collector), lnv-test/2.0"})
+  @DisplayName("Scopes sports identities to each client's GET and POST requests")
+  void scopesUserAgents(String ffvbAgent, String lnvAgent) throws Exception {
     // Given
-    AtomicReference<Headers> request = new AtomicReference<>();
+    Map<String, Headers> requests = new ConcurrentHashMap<>();
     server.createContext(
-        "/source",
+        "/",
         exchange -> {
           try (exchange) {
-            request.set(exchange.getRequestHeaders());
+            String request = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
+            requests.put(request, exchange.getRequestHeaders());
             exchange.sendResponseHeaders(200, -1);
           }
         });
-    try (ProviderHttpClient client = client(32, Duration.ofSeconds(3), 10)) {
-      URI url = origin.resolve("/source");
+    AcquisitionProperties limits = providerLimits(Duration.ofNanos(1), null, null, null);
+    AcquisitionConfiguration configuredClients =
+        new AcquisitionConfiguration(meters, new SportsUserAgentProperties(ffvbAgent, lnvAgent));
+    try (ProviderHttpClient ffvb =
+            configuredClients.ffvbProviderClient(limits, activity, lifecycle);
+        ProviderHttpClient lnv = configuredClients.lnvProviderClient(limits, lifecycle);
+        ProviderHttpClient ign = configuredClients.ignProviderClient(limits, lifecycle);
+        IngestionTestClient ingestion = IngestionTestClient.connect(origin.toString())) {
+      // When
+      ffvb.currentEntryPage(origin.resolve("/menu"));
+      ffvb.page(origin.resolve("/calendar"));
+      ffvb.post(origin.resolve("/export"), List.of(), StandardCharsets.UTF_8);
+      lnv.page(origin.resolve("/match"));
+      lnv.postPage(origin.resolve("/match"), List.of(), StandardCharsets.UTF_8);
+      ign.readStatus(origin.resolve("/city"), List.of(), Set.of(200));
+      new CollectorOperationsApi(ingestion.api())
+          .getCollectorRuntimeWithResponseSpec()
+          .toBodilessEntity();
 
-      // When / Then
-      client.page(url);
-      assertThat(request.get().getFirst("Cookie")).isEqualTo("timezoneoffset=0");
-      assertThat(request.get().getFirst("Cache-Control")).isEqualTo("no-store");
-      client.post(url, List.of(), StandardCharsets.UTF_8);
-      assertThat(request.get()).doesNotContainKeys("Cookie", "Cache-Control");
+      // Then
+      assertThat(requests.get("GET /menu").get("User-Agent")).containsExactly(ffvbAgent);
+      Headers calendar = requests.get("GET /calendar");
+      assertThat(calendar.get("User-Agent")).containsExactly(ffvbAgent);
+      assertThat(calendar.getFirst("Cookie")).isEqualTo("timezoneoffset=0");
+      assertThat(calendar.getFirst("Cache-Control")).isEqualTo("no-store");
+      Headers export = requests.get("POST /export");
+      assertThat(export.get("User-Agent")).containsExactly(ffvbAgent);
+      assertThat(export).doesNotContainKeys("Cookie", "Cache-Control");
+
+      for (String request : List.of("GET /city", "GET /ingestion/collector-runtime")) {
+        Headers headers = requests.get(request);
+        assertThat(headers).as(request).doesNotContainKey("Cookie");
+        assertThat(headers.get("User-Agent"))
+            .as(request)
+            .singleElement()
+            .satisfies(agent -> assertThat(agent).isNotBlank().isNotIn(ffvbAgent, lnvAgent));
+      }
+      List<String> expectedLnv =
+          lnvAgent.isEmpty() ? requests.get("GET /city").get("User-Agent") : List.of(lnvAgent);
+      assertThat(requests.get("GET /match").get("User-Agent")).isEqualTo(expectedLnv);
+      assertThat(requests.get("POST /match").get("User-Agent")).isEqualTo(expectedLnv);
     }
   }
 
@@ -343,7 +383,6 @@ class ProviderHttpClientIntegrationTest {
     URI page = origin.resolve("/source");
     PermitSettings limited = new PermitSettings(Duration.ofDays(1), Duration.ZERO);
     AcquisitionProperties limits = providerLimits(Duration.ofNanos(1), limited, null, null);
-    AcquisitionConfiguration configuration = new AcquisitionConfiguration(meters);
 
     try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity, lifecycle);
         ProviderHttpClient lnv = configuration.lnvProviderClient(limits, lifecycle);
@@ -371,8 +410,7 @@ class ProviderHttpClientIntegrationTest {
     PermitSettings limited = new PermitSettings(period, Duration.ZERO);
     AcquisitionProperties limits = providerLimits(period, limited, null, null);
 
-    try (ProviderHttpClient ffvb =
-        new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity, lifecycle)) {
+    try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity, lifecycle)) {
       // When / Then
       activity.run(
           peak,
@@ -397,7 +435,6 @@ class ProviderHttpClientIntegrationTest {
     AcquisitionProperties limits =
         providerLimits(
             Duration.ofNanos(1), null, limitLnv ? limited : null, limitLnv ? null : limited);
-    AcquisitionConfiguration configuration = new AcquisitionConfiguration(meters);
 
     try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity, lifecycle);
         ProviderHttpClient lnv = configuration.lnvProviderClient(limits, lifecycle);
@@ -774,7 +811,7 @@ class ProviderHttpClientIntegrationTest {
             List.of(),
             null,
             null);
-    return new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity, lifecycle);
+    return configuration.ffvbProviderClient(properties, activity, lifecycle);
   }
 
   /**

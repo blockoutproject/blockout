@@ -44,6 +44,8 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.ignOrigins()).containsExactly("https://data.geopf.fr");
           assertThat(properties.ffvbProxy()).isNullOrEmpty();
           assertThat(properties.lnvProxy()).isNullOrEmpty();
+          assertThat(context.getBean(SportsUserAgentProperties.class))
+              .isEqualTo(new SportsUserAgentProperties("blockout", ""));
           assertThat(properties.timeout()).isEqualTo(Duration.ofSeconds(15));
           assertThat(properties.maxResponseBytes()).isEqualTo(8 * 1024 * 1024);
           assertThat(properties.maxRedirects()).isEqualTo(3);
@@ -278,6 +280,55 @@ class AcquisitionPropertiesIntegrationTest {
         });
   }
 
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "FFVB, ffvb-test/1.0 (collector), ffvb-test/1.0 (collector), ''",
+    "LNV, lnv-test/2.0, blockout, lnv-test/2.0"
+  })
+  @DisplayName("An environment override only changes its sports client's identity")
+  void bindsSportsUserAgent(String provider, String identity, String ffvb, String lnv) {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_" + provider + "_USER_AGENT", identity));
+
+    // When / Then
+    configured.run(
+        context ->
+            assertThat(context.getBean(SportsUserAgentProperties.class))
+                .isEqualTo(new SportsUserAgentProperties(ffvb, lnv)));
+  }
+
+  @ParameterizedTest(name = "{index} - {0}")
+  @CsvSource({
+    "FFVB, ''",
+    "FFVB, ' '",
+    "FFVB, ' collector-test'",
+    "FFVB, 'collector-test '",
+    "FFVB, 'collector-test\tvalue'",
+    "FFVB, 'collector-test\u007f'",
+    "FFVB, 'collector-test\r\nInjected: value'",
+    "FFVB, 'collector-testé'",
+    "LNV, 'collector-test '",
+    "LNV, 'collector-test\nInjected: value'"
+  })
+  @DisplayName("Rejects invalid sports user agents at startup without echoing the header")
+  void rejectsInvalidUserAgent(String provider, String value) {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_" + provider + "_USER_AGENT", value));
+
+    // When
+    configured.run(
+        context -> {
+          // Then
+          Throwable failure = context.getStartupFailure();
+          assertThat(failure).hasRootCauseInstanceOf(BindValidationException.class);
+          assertThat(Throwables.getStackTrace(failure))
+              .contains(provider)
+              .doesNotContain("collector-test");
+        });
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -340,6 +391,6 @@ class AcquisitionPropertiesIntegrationTest {
 
   /** Enables only native binding and validation for the acquisition settings. */
   @Configuration(proxyBeanMethods = false)
-  @EnableConfigurationProperties(AcquisitionProperties.class)
+  @EnableConfigurationProperties({AcquisitionProperties.class, SportsUserAgentProperties.class})
   static class BindingConfiguration {}
 }
