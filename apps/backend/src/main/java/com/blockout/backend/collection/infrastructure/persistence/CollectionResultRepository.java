@@ -20,14 +20,24 @@ import org.springframework.data.jpa.repository.Query;
 interface CollectionResultRepository
     extends JpaRepository<CollectionResultEntity, CollectionResultEntity.Key> {
   /**
-   * Reads actual acquisition evidence independently from integration outcomes.
+   * Reads acquisition attempts with the integration outcome for that exact logical read, if any.
    *
    * @param controlId independent family
    * @param scopeIds bounded batch of candidate identities
    * @return current actual acquisition attempts, outcomes, logical tokens and usable observations
    */
   @Query(
-      "SELECT NEW com.blockout.backend.collection.application.model.CollectionAttempt(r.scopeId, r.stage, r.lastAttemptAt, r.lastSuccessAt, r.outcome, r.cycleOrder, r.readOrdinal, r.lastSportingDetailAttemptAt) FROM CollectionResultEntity r WHERE r.controlId = :controlId AND r.scopeId IN :scopeIds AND r.phase = com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum.ACQUISITION")
+      """
+      SELECT NEW com.blockout.backend.collection.application.model.CollectionAttempt(
+          r.scopeId, r.stage, r.lastAttemptAt, r.lastSuccessAt, r.outcome, i.outcome,
+          r.cycleOrder, r.readOrdinal, r.lastSportingDetailAttemptAt)
+      FROM CollectionResultEntity r
+      LEFT JOIN CollectionResultEntity i ON i.controlId = r.controlId AND i.scopeId = r.scopeId
+          AND i.stage = r.stage AND i.cycleOrder = r.cycleOrder AND i.readOrdinal = r.readOrdinal
+          AND i.phase = com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum.INTEGRATION
+      WHERE r.controlId = :controlId AND r.scopeId IN :scopeIds
+          AND r.phase = com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum.ACQUISITION
+      """)
   List<CollectionAttempt> attempts(UUID controlId, List<UUID> scopeIds);
 
   @Query(

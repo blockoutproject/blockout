@@ -3,6 +3,7 @@ package com.blockout.backend.sporting.application.service;
 import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
+import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import com.blockout.backend.sporting.application.model.CatalogObservation;
 import com.blockout.backend.sporting.application.model.ClubAcquisitionReference;
 import com.blockout.backend.sporting.application.model.ClubLocalityView;
@@ -102,58 +103,32 @@ public class ReadSportingAcquisition {
    * Reads qualified detail references in bounded owner pages.
    *
    * @param poolIds bounded set of eligible admitted pools
-   * @param now admission instant
+   * @param window provider-specific time bounds at admission
    * @param afterPoolId pool identity of the last visited match, or null to start
    * @param afterMatchId last visited match identity within that pool, or null to start
+   * @param missingPointsAfter exclusive lower bound for a points-only pass, or null
+   * @param missingPointsThrough inclusive upper bound for a points-only pass, or null
    * @return qualified LNV detail references
    */
   public List<AcquisitionReference> acquisitionDetails(
-      Set<UUID> poolIds, Instant now, UUID afterPoolId, UUID afterMatchId) {
-    return store.acquisitionDetails(poolIds, now, afterPoolId, afterMatchId, null, null);
-  }
-
-  /** Limits a points-only pass to present matches with recent missing set points. */
-  public List<AcquisitionReference> acquisitionDetails(
       Set<UUID> poolIds,
-      Instant now,
+      AcquisitionWindow window,
       UUID afterPoolId,
       UUID afterMatchId,
       Instant missingPointsAfter,
       Instant missingPointsThrough) {
     return store.acquisitionDetails(
-        poolIds, now, afterPoolId, afterMatchId, missingPointsAfter, missingPointsThrough);
+        poolIds, window, afterPoolId, afterMatchId, missingPointsAfter, missingPointsThrough);
   }
 
   /**
-   * Reads eligible pool references in bounded owner pages.
-   *
-   * @param seasonId canonical season held by the admission transaction
-   * @param provider designated provider
-   * @param initialImport permits qualified historical references absent from the current catalog
-   * @param organizerReference qualified source binding
-   * @param now admission instant
-   * @param afterId exclusive last visited pool identity, or null for the first batch
-   * @return eligible current acquisition references, not published classification fallbacks
-   */
-  public List<AcquisitionReference> acquisitionPools(
-      UUID seasonId,
-      CollectionProviderEnum provider,
-      String organizerReference,
-      boolean initialImport,
-      Instant now,
-      UUID afterId) {
-    return acquisitionPools(
-        seasonId, provider, Set.of(organizerReference), initialImport, now, afterId, null, null);
-  }
-
-  /**
-   * Includes the latest eligible missing-points observation per qualified FFVB calendar.
+   * Reads a bounded pool page with optional missing-points evidence for FFVB calendars.
    *
    * @param seasonId canonical season held by the admission transaction
    * @param provider designated provider
    * @param organizerReferences selected source bindings
    * @param initialImport permits qualified historical references absent from the current catalog
-   * @param now admission instant
+   * @param window provider-specific time bounds at admission
    * @param afterId exclusive last visited pool identity, or null for the first batch
    * @param missingSetPointsAfter exclusive lower bound, or null to omit this evidence
    * @param missingSetPointsThrough inclusive upper bound, or null to omit this evidence
@@ -164,7 +139,7 @@ public class ReadSportingAcquisition {
       CollectionProviderEnum provider,
       Set<String> organizerReferences,
       boolean initialImport,
-      Instant now,
+      AcquisitionWindow window,
       UUID afterId,
       Instant missingSetPointsAfter,
       Instant missingSetPointsThrough) {
@@ -173,7 +148,7 @@ public class ReadSportingAcquisition {
         provider,
         organizerReferences,
         initialImport,
-        now,
+        window,
         afterId,
         missingSetPointsAfter,
         missingSetPointsThrough);

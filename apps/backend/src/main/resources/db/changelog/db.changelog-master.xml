@@ -12,4 +12,5 @@
   <include file="following.xml" relativeToChangelogFile="true"/>
   <include file="notifications.xml" relativeToChangelogFile="true"/>
   <include file="announcements.xml" relativeToChangelogFile="true"/>
+  <include file="sporting-pool-freshness.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

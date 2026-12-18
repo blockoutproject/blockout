@@ -17,6 +17,7 @@ import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
+import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import com.blockout.backend.sporting.application.model.SportingViews.CollectionSeasonView;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
 import java.time.Instant;
@@ -45,6 +46,7 @@ public class FreezeCollectionTargets {
   private final ReadSportingAcquisition acquisitionReads;
   private final ReadClubAcquisition clubs;
   private final CollectionStageMapper stages;
+  private final CollectionCadence cadence;
 
   /**
    * Persists the due or explicitly requested scope inside the admission transaction. Mutable club
@@ -195,6 +197,9 @@ public class FreezeCollectionTargets {
         missingPointsAfter == null
             ? null
             : CollectionCadence.missingPointsThrough(cycle.startedAt());
+    AcquisitionWindow window = cadence.window(provider, cycle.startedAt());
+    boolean periodicFfvb =
+        provider == CollectionProviderEnum.FFVB && cycle.mode() == CollectionModeEnum.PERIODIC;
     int selected = 0;
     UUID afterPool = null;
     while (true) {
@@ -204,18 +209,24 @@ public class FreezeCollectionTargets {
               provider,
               bindings.keySet(),
               initialImport,
-              cycle.startedAt(),
+              window,
               afterPool,
               missingPointsAfter,
               missingPointsThrough);
       if (references.isEmpty()) {
         break;
       }
+      afterPool = references.getLast().poolId();
       List<Target> pools = references.stream().map(toTarget).toList();
       if (provider == CollectionProviderEnum.FFVB && followUp != null) {
         pools = pools.stream().filter(followUp.free()).toList();
+        if (pools.isEmpty()) {
+          continue;
+        }
       }
-      pools = withAttempts(control, pools);
+      Map<AttemptKey, CollectionAttempt> attempts = readAttempts(control, pools);
+      Map<UUID, Boolean> stability = periodicFfvb ? poolStability(references, attempts) : Map.of();
+      pools = withAttempts(control, pools, attempts);
       boolean lnvFollowUp = provider == CollectionProviderEnum.LNV && followUp != null;
       List<Target> poolWork = pools;
       if (lnvFollowUp) {
@@ -223,7 +234,7 @@ public class FreezeCollectionTargets {
         Set<UUID> dueCalendars =
             freeCalendarsAndTables.stream()
                 .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
-                .filter(target -> CollectionCadence.due(target, cycle.startedAt()))
+                .filter(target -> cadence.due(target, cycle.startedAt(), false))
                 .map(Target::poolId)
                 .collect(Collectors.toSet());
         poolWork =
@@ -233,7 +244,12 @@ public class FreezeCollectionTargets {
       }
       List<Target> scheduled =
           retainScheduled(
-              cycle, poolWork, missingPointsSince(references), missingPointsAfter, false);
+              cycle,
+              poolWork,
+              missingPointsSince(references),
+              missingPointsAfter,
+              false,
+              stability);
       selected += scheduled.size();
       Map<UUID, Target> scoreSources = new HashMap<>();
       Set<UUID> scheduledStandings = new HashSet<>();
@@ -264,7 +280,7 @@ public class FreezeCollectionTargets {
           List<AcquisitionReference> details =
               acquisitionReads.acquisitionDetails(
                   poolIds,
-                  cycle.startedAt(),
+                  window,
                   afterDetailPool,
                   afterMatch,
                   lnvFollowUp ? missingPointsAfter : null,
@@ -285,7 +301,8 @@ public class FreezeCollectionTargets {
                   detailTargets,
                   missingPointsSince(details),
                   missingPointsAfter,
-                  lnvFollowUp);
+                  lnvFollowUp,
+                  Map.of());
           selected += scheduledDetails.size();
           scheduledDetails.forEach(target -> scoreSources.put(target.poolId(), target));
           AcquisitionReference lastMatch = details.getLast();
@@ -296,21 +313,42 @@ public class FreezeCollectionTargets {
       if (cycle.mode() == CollectionModeEnum.PERIODIC && !scoreSources.isEmpty()) {
         retainConditionalStandings(cycle, pools, scheduledStandings, scoreSources);
       }
-      afterPool = references.getLast().poolId();
     }
     return selected;
   }
 
-  /** Applies the control's exact selection and attaches evidence used for scheduling. */
+  /** The scope lookup includes both roles even if the primary passage reserved one of them. */
+  private Map<UUID, Boolean> poolStability(
+      List<AcquisitionReference> references, Map<AttemptKey, CollectionAttempt> attempts) {
+    Map<UUID, Boolean> stability = new HashMap<>();
+    for (AcquisitionReference reference : references) {
+      if (reference.quietWindowEligible()) {
+        CollectionAttempt attempt =
+            attempts.get(new AttemptKey(reference.scopeId(), stages.toStage(reference.kind())));
+        stability.merge(
+            reference.poolId(), attempt != null && attempt.complete(), Boolean::logicalAnd);
+      }
+    }
+    return stability;
+  }
+
+  private Map<AttemptKey, CollectionAttempt> readAttempts(Control control, List<Target> targets) {
+    return store
+        .attempts(control.id(), targets.stream().map(Target::scopeId).distinct().toList())
+        .stream()
+        .collect(
+            Collectors.toMap(
+                attempt -> new AttemptKey(attempt.scopeId(), attempt.stage()),
+                Function.identity()));
+  }
+
   private List<Target> withAttempts(Control control, List<Target> targets) {
-    Map<AttemptKey, CollectionAttempt> attempts =
-        store
-            .attempts(control.id(), targets.stream().map(Target::scopeId).distinct().toList())
-            .stream()
-            .collect(
-                Collectors.toMap(
-                    attempt -> new AttemptKey(attempt.scopeId(), attempt.stage()),
-                    Function.identity()));
+    return withAttempts(control, targets, readAttempts(control, targets));
+  }
+
+  /** Applies the control's exact selection and attaches evidence used for scheduling. */
+  private List<Target> withAttempts(
+      Control control, List<Target> targets, Map<AttemptKey, CollectionAttempt> attempts) {
     return targets.stream()
         .filter(
             target -> control.scopeIds().isEmpty() || control.scopeIds().contains(target.scopeId()))
@@ -338,7 +376,7 @@ public class FreezeCollectionTargets {
   }
 
   private List<Target> retainScheduled(Cycle cycle, List<Target> targets) {
-    return retainScheduled(cycle, targets, Map.of(), null, false);
+    return retainScheduled(cycle, targets, Map.of(), null, false, Map.of());
   }
 
   /** Persists the selected work and its initial-import coverage. */
@@ -347,7 +385,8 @@ public class FreezeCollectionTargets {
       List<Target> targets,
       Map<UUID, Instant> missingPointsSince,
       Instant missingPointsAfter,
-      boolean pointsRequired) {
+      boolean pointsRequired,
+      Map<UUID, Boolean> stability) {
     List<Target> selected = new ArrayList<>();
     for (Target target : targets) {
       boolean needsPoints =
@@ -360,7 +399,8 @@ public class FreezeCollectionTargets {
         continue;
       }
       if (cycle.mode() != CollectionModeEnum.PERIODIC
-          || CollectionCadence.due(target, cycle.startedAt())) {
+          || cadence.due(
+              target, cycle.startedAt(), stability.getOrDefault(target.scopeId(), false))) {
         selected.add(target);
       } else if (needsPoints) {
         selected.add(target.toBuilder().pointsFollowUp(true).build());

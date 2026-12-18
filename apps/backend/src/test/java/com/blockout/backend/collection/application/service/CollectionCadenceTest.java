@@ -1,27 +1,59 @@
 package com.blockout.backend.collection.application.service;
 
-import static com.blockout.backend.collection.application.service.CollectionCadence.due;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 /** Competition reads follow scheduled periods; seasonless reads retain exact attempt delays. */
 @DisplayName("Acquisition attempt cadence")
+@SpringJUnitConfig(classes = CollectionCadence.class, initializers = ScheduleTestInitializer.class)
 class CollectionCadenceTest {
+  @Autowired private CollectionCadence cadence;
+
+  private boolean due(Target target, Instant now) {
+    return cadence.due(target, now, false);
+  }
+
   private static final String FFVB_CALENDAR =
       "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027"
           + "&codent=ABCD&poule=001&calend=COMPLET";
 
   private static final UUID LNV_MATCH_AT_HOUR =
       UUID.fromString("00000000-0000-4000-8000-000000000004");
+
+  @ParameterizedTest(name = "Paris at {0} quiet = {1}")
+  @CsvSource({
+    "2026-03-29T00:55:00Z,false",
+    "2026-03-29T01:00:00Z,true",
+    "2026-03-29T04:00:00Z,false",
+    "2026-10-25T00:00:00Z,true",
+    "2026-10-25T01:00:00Z,true",
+    "2026-10-25T05:00:00Z,false"
+  })
+  @DisplayName("Paris quiet hours follow skipped and repeated local times")
+  void followsDaylightSaving(
+      Instant now, boolean quiet, @Autowired CompetitionScheduleProperties schedules) {
+    // Given
+    Target table =
+        Target.builder().kind(CollectionTargetKindEnum.STANDINGS).url(FFVB_CALENDAR).build();
+
+    // When / Then
+    assertThat(schedules.ffvb().opportunity(table, now, true).interval())
+        .isEqualTo(Duration.ofHours(quiet ? 2 : 1));
+    assertThat(schedules.lnv().opportunity(table, now, false).interval())
+        .isEqualTo(Duration.ofMinutes(quiet ? 60 : 30));
+  }
 
   @Test
   @DisplayName(
@@ -145,6 +177,8 @@ class CollectionCadenceTest {
     Target target =
         Target.builder()
             .kind(CollectionTargetKindEnum.CALENDAR)
+            .provider(CollectionProviderEnum.FFVB)
+            .url(FFVB_CALENDAR)
             .lastAttemptAt(Instant.parse("2026-10-24T09:11:00Z"))
             .fastWindowEndsAt(Instant.parse("2026-10-24T13:00:00Z"))
             .build();

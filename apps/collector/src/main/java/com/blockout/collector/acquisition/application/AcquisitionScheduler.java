@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.application;
 
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -26,8 +27,9 @@ import org.springframework.stereotype.Component;
 @Component
 @Slf4j
 public class AcquisitionScheduler {
-  // Every hourly competition slot has its own cursor. The minute trigger uses the last position.
-  private static final int COMPETITION_SLOTS = 12;
+  // An intervening hourly poll must not consume the next two-hour turn.
+  private static final int SLOTS_PER_HOUR = 12;
+  private static final int COMPETITION_SLOTS = 2 * SLOTS_PER_HOUR;
   private static final Comparator<Scope> SCOPE_ORDER =
       Comparator.comparing(Scope::id).thenComparing(scope -> scope.sourceBindingId() != null);
 
@@ -118,15 +120,39 @@ public class AcquisitionScheduler {
     if (requests) {
       work.validations().forEach(candidate -> opportunities.add(new Opportunity(candidate)));
     }
+    int ffvb = 0;
+    int lnv = 0;
     for (CollectionBackend.ControlWork control : work.controls()) {
+      if (!requests
+          && control.enabled()
+          && control.seasonState() == CollectionSeasonStateEnum.ACTIVE) {
+        if (control.family() == CollectionFamilyEnum.FFVB) {
+          ffvb++;
+        } else if (control.family() == CollectionFamilyEnum.LNV) {
+          lnv++;
+        }
+      }
       if (eligible(control, requests)) {
         opportunities.add(new Opportunity(control));
       }
+    }
+    if (!requests) {
+      reportActiveControls(CollectionProviderEnum.FFVB, ffvb);
+      reportActiveControls(CollectionProviderEnum.LNV, lnv);
     }
     submit(opportunities, slot);
     if (requests) {
       reconcile(work);
     }
+  }
+
+  private void reportActiveControls(CollectionProviderEnum provider, int count) {
+    log.atInfo()
+        .addKeyValue("operation", "collection_schedule")
+        .addKeyValue("outcome", "observed")
+        .addKeyValue("provider", provider.getValue())
+        .addKeyValue("affected_count", count)
+        .log("Enabled competition controls in active seasons");
   }
 
   private boolean eligible(CollectionBackend.ControlWork control, boolean requests) {
@@ -162,9 +188,13 @@ public class AcquisitionScheduler {
    */
   private void submit(List<Opportunity> opportunities, int slot) {
     opportunities.sort(Comparator.comparing(Opportunity::scope, SCOPE_ORDER));
+    boolean minute = slot == COMPETITION_SLOTS;
     Scope cursor = lastSubmitted[slot];
-    if (cursor == null && slot != COMPETITION_SLOTS) {
-      cursor = lastSubmitted[Math.floorMod(slot - 1, COMPETITION_SLOTS)];
+    if (cursor == null && !minute) {
+      cursor = lastSubmitted[Math.floorMod(slot - SLOTS_PER_HOUR, COMPETITION_SLOTS)];
+      if (cursor == null) {
+        cursor = lastSubmitted[Math.floorMod(slot - 1, COMPETITION_SLOTS)];
+      }
     }
     int start = 0;
     while (cursor != null
@@ -181,8 +211,8 @@ public class AcquisitionScheduler {
         log.atWarn()
             .addKeyValue("operation", "collection_schedule")
             .addKeyValue("outcome", "saturated")
-            .addKeyValue("collection_tick", slot == COMPETITION_SLOTS ? "minute" : "competition")
-            .addKeyValue("collection_slot", slot)
+            .addKeyValue("collection_tick", minute ? "minute" : "competition")
+            .addKeyValue("collection_slot", minute ? SLOTS_PER_HOUR : slot % SLOTS_PER_HOUR)
             .addKeyValue("collection_deferred_count", opportunities.size() - i)
             .addKeyValue("scope", opportunity.scope().id())
             .addKeyValue("collection_control", opportunity.scope().controlId())
@@ -190,8 +220,12 @@ public class AcquisitionScheduler {
             .addKeyValue(
                 "provider", opportunity.family() == null ? null : opportunity.family().getValue())
             .log("Acquisition capacity is full; remaining opportunities were skipped");
-        break;
+        return;
       }
+    }
+    // A fully served slot has no deferred turn and can follow the next adjacent saturated poll.
+    if (!minute && !opportunities.isEmpty()) {
+      lastSubmitted[slot] = null;
     }
   }
 

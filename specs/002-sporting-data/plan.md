@@ -83,6 +83,8 @@ Separate locking a retained match's season, current division when classified and
 
 Current manual classification changes cannot be overwritten by the cycle's starting snapshot. Reject incompatible stale classification proposals from a collector cycle snapshot; removing acquisition settings retains accepted published classification. Division deactivation and source withdrawal remain independent visibility restrictions even when already-running work records otherwise valid facts.
 
+For FFVB, record an accepted sporting change under the existing collection control lock with pool version checks in the transaction that accepts it. Retain the latest observation time across matches, withdrawals and standings. Apply F01's provider time bounds in the same bounded pool read. Flag FFVB pools without nearby matches, date-only matches today in the provider zone or recent changes. For LNV, join selected groups to eligible groups in the same season’s championship pack and phase. Return the latest qualifying start per selected group while keeping details specific to each present match.
+
 ### Catalog authority
 
 F01 admits the source binding and qualifies completeness for its canonical season, provider and native organizer. The organizer denotes the FFVB organizer or LNV championship. `AcceptCatalog` verifies compound pool identities and LNV phase-label attribution before qualifying reconciliation. LNV pack and competition references must equal the admitted championship, and supplied phase labels must refer to phases in the observation.
