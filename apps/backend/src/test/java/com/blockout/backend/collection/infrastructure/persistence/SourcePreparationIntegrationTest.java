@@ -771,8 +771,17 @@ class SourcePreparationIntegrationTest {
         discovery
             .observe(
                 new ObserveCollectionSource.Proposal(
-                    STARTUP, 2026, CollectionProviderEnum.LNV, "135", url, url, NOW, null, null))
+                    STARTUP,
+                    2026,
+                    CollectionProviderEnum.LNV,
+                    "135",
+                    url,
+                    url,
+                    NOW,
+                    null,
+                    CollectionSourceScopeEnum.REGIONAL))
             .sourceBindingId();
+    assertThat(store.source(lnv).orElseThrow().scope()).isNull();
     Cycle cycle = admitOrdinary(CollectionFamilyEnum.LNV, CYCLE);
     CatalogObservation.Pool regular =
         new CatalogObservation.Pool("135", "135", "193", null, "310", url, null, "Groupe A");

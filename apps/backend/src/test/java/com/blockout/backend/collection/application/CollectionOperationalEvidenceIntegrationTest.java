@@ -37,6 +37,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -173,13 +174,22 @@ class CollectionOperationalEvidenceIntegrationTest {
   }
 
   @ParameterizedTest
-  @EnumSource(
-      value = CollectionStageEnum.class,
-      names = {"CLUB_SHEET", "GEOCODING"})
-  @DisplayName("Structural seasonless failure is immediately actionable")
-  void reportsStructureImmediately(CollectionStageEnum stage, CapturedOutput output) {
+  @CsvSource({
+    "CLUB_SHEET,structure,ffvb",
+    "GEOCODING,structure,ign",
+    "CALENDAR,ffvb-unsupported-calendar-format,ffvb"
+  })
+  @DisplayName(
+      "Structural failures report the control's authority and remain immediately actionable")
+  void reportsStructureImmediately(
+      CollectionStageEnum stage, String reason, String provider, CapturedOutput output) {
     // Given
-    UUID control = stage == CollectionStageEnum.CLUB_SHEET ? CLUBS : GEO;
+    UUID control =
+        switch (stage) {
+          case CLUB_SHEET -> CLUBS;
+          case GEOCODING -> GEO;
+          default -> COMPETITIONS;
+        };
     UUID cycle = running(control, SCOPE, stage);
 
     // When
@@ -192,9 +202,10 @@ class CollectionOperationalEvidenceIntegrationTest {
             1,
             FIRST,
             CollectionOutcomeEnum.FAILED,
-            URI.create("urn:blockout:acquisition:structure")));
+            URI.create("urn:blockout:acquisition:" + reason)));
 
     // Then
+    assertThat(evidence(output).getLast().path("provider").asText()).isEqualTo(provider);
     assertThat(evidence(output).getLast().path("collection_actionable").asInt()).isEqualTo(1);
     assertThat(evidence(output).getLast().path("reason").asText())
         .isEqualTo("structure-or-context");

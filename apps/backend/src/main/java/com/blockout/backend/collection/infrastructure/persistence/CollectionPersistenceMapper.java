@@ -5,6 +5,8 @@ import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.config.MappingConfiguration;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.shared.mapping.UriMapping;
 import java.util.Objects;
@@ -21,6 +23,8 @@ import org.mapstruct.ValueMapping;
 /** Mechanical persistence projections, including explicit and runtime-derived interruption. */
 @Mapper(config = MappingConfiguration.class, uses = UriMapping.class)
 interface CollectionPersistenceMapper {
+  CollectionFamilyEnum competitionFamily(CollectionProviderEnum provider);
+
   /**
    * Detaches one current result.
    *
@@ -106,7 +110,6 @@ interface CollectionPersistenceMapper {
    * @param source snapshot row without personal locality
    * @return frozen identity/configuration
    */
-  @Mapping(target = "lastSportingDetailAttemptAt", ignore = true)
   CollectionState.Target toView(CollectionTargetEntity source);
 
   /**

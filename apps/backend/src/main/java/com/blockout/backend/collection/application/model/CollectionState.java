@@ -90,6 +90,15 @@ public final class CollectionState {
 
   /** Immutable control fields used for season locking and diagnostics. */
   public record ControlScope(UUID seasonId, CollectionFamilyEnum family) {
+    /** Club sheets and localities have their own authority outside competition controls. */
+    public String evidenceProvider() {
+      return switch (family) {
+        case CLUB_SHEETS -> CollectionProviderEnum.FFVB.getValue();
+        case GEOCODING -> "ign";
+        default -> competitionProvider().getValue();
+      };
+    }
+
     /** Seasonless families have no competition provider. */
     public CollectionProviderEnum competitionProvider() {
       return CollectionState.competitionProvider(family);
@@ -98,9 +107,8 @@ public final class CollectionState {
 
   private static CollectionProviderEnum competitionProvider(CollectionFamilyEnum family) {
     return switch (family) {
-      case FFVB -> CollectionProviderEnum.FFVB;
-      case LNV -> CollectionProviderEnum.LNV;
       case CLUB_SHEETS, GEOCODING -> null;
+      default -> CollectionProviderEnum.fromValue(family.getValue());
     };
   }
 
@@ -282,8 +290,8 @@ public final class CollectionState {
   public record UnfinishedPublicationTarget(
       UUID scopeId, CollectionTargetKindEnum kind, String url) {}
 
-  /** The owning pool and supplier URL of a retained LNV work item. */
-  public record LnvReservation(UUID poolId, String url) {}
+  /** The owning pool and supplier URL of a retained work item. */
+  public record PoolReservation(UUID poolId, String url) {}
 
   /** Scheduling context hides obsolete running cycles without updating their persisted history. */
   public record ControlWork(
@@ -326,8 +334,7 @@ public final class CollectionState {
       String organizerReference,
       String nativeMatchReference,
       boolean afterFinalScoreOnly,
-      boolean pointsFollowUp,
-      Instant lastSportingDetailAttemptAt) {}
+      boolean pointsFollowUp) {}
 
   /**
    * One served target enriches its frozen identity with current permitted locality, when

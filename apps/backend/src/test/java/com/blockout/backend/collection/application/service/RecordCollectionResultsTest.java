@@ -1,6 +1,7 @@
 package com.blockout.backend.collection.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -8,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.model.CollectionState.ControlScope;
@@ -55,6 +57,40 @@ class RecordCollectionResultsTest {
   @BeforeEach
   void createService() {
     service = new RecordCollectionResults(store, cycleAccess, events);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"FFVB,DETAILS,ACQUISITION", "LNV,CALENDAR,ACQUISITION", "LNV,DETAILS,INTEGRATION"})
+  @DisplayName("Only an admitted LNV detail acquisition can report a separate sporting attempt")
+  void refusesMisattributedSportingAttempt(
+      CollectionProviderEnum provider, CollectionStageEnum stage, CollectionPhaseEnum phase) {
+    // Given
+    CollectionState.Cycle admitted = cycle(3);
+    ControlScope control =
+        new ControlScope(SEASON, CollectionFamilyEnum.fromValue(provider.getValue()));
+    when(cycleAccess.lockControlPassage(CYCLE)).thenReturn(new AdmittedScope<>(admitted, control));
+    when(cycleAccess.resultTarget(admitted, SCOPE, stage))
+        .thenReturn(
+            target(CollectionTargetKindEnum.CALENDAR).toBuilder().provider(provider).build());
+    RecordCollectionResult command =
+        new RecordCollectionResult(
+            SCOPE,
+            stage,
+            phase,
+            1,
+            FIRST,
+            CollectionOutcomeEnum.SUCCESS,
+            null,
+            null,
+            null,
+            null,
+            FIRST);
+
+    // When / Then
+    assertThatThrownBy(() -> service.record(CYCLE, command))
+        .isInstanceOf(CollectionConflictException.class);
+    verify(store, never()).saveResult(any(), any());
+    verifyNoInteractions(events);
   }
 
   @ParameterizedTest
