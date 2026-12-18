@@ -16,6 +16,10 @@ Use fixtures with a valid seasonal root, an unrelated round and contradictory co
 
 Check admission before provider reads and preserve observation order across repeated reads of a shared resource. Verify that each applicable scope gets its own outcome.
 
+Use `FfvbPublicationLatencyIntegrationTest` and `CollectorSportingBoundaryIntegrationTest` in the [disposable integration suite](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). Count one FFVB page and export for a changed result with a qualified table outside its ordinary schedule. Check the public result, points and standings. For LNV, verify that match-specific attempts precede the final standings refresh and optional documents.
+
+The previous collector rejects pages with FFVB conditional standings. Release the backend and collector together. Stop the old collector before the new backend admits work, following the [coordinated rollout procedure](../../MAINTAINING.md#verify-the-rollout). The [deployment workflow](../../.github/workflows/deploy.yml) updates the backend first and does not stop the old collector beforehand.
+
 ### Fast FFVB check during routine collection
 
 Use a controlled publication change to check that eligible fast work advances alongside routine collection.

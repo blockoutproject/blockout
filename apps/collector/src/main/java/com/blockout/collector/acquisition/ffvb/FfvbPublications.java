@@ -195,7 +195,18 @@ public final class FfvbPublications implements CompetitionPassage {
       observations.acquisitionFailed(target, ordinal, failure);
       return;
     }
-    observations.submitCalendar(target, ordinal, read.observation(), read.observedAt());
+    observations.submitCalendar(
+        target,
+        ordinal,
+        read.observation(),
+        read.observedAt(),
+        () -> {
+          Target table = observations.conditionalStandings(target.poolId());
+          if (table != null) {
+            requireActive.run();
+            observations.collectStandings(table, ordinal, resource::standings);
+          }
+        });
   }
 
   private static boolean supplemental(List<Target> scopes) {

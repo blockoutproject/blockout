@@ -321,6 +321,28 @@ class FfvbObservationReaderIntegrationTest {
   }
 
   @Test
+  @DisplayName("Ambiguous standings leave the qualified calendar export usable")
+  void isolatesAmbiguousStandings() {
+    // Given
+    html = html.replace("</body>", "<table><tr><td>Points</td><td>Jou.</td></tr></table></body>");
+    CollectionBackend.Target target = target("TST", null, null);
+    when(clock.instant()).thenReturn(HTML_TIME, EXPORT_TIME);
+
+    // When
+    FfvbAcquisition.Resource resource = read(target);
+
+    // Then
+    assertThat(resource.calendar(target).observation().matches())
+        .extracting(SportingObservation.Match::nativeMatchReference)
+        .containsExactly("TST001");
+    assertThatThrownBy(() -> resource.standings(target))
+        .isInstanceOf(FfvbAcquisitionException.class)
+        .hasMessage("Ambiguous FFVB standings context");
+    assertThat(htmlReads).hasValue(1);
+    assertThat(exportReads).hasValue(1);
+  }
+
+  @Test
   @DisplayName("Keeps standings usable after one refused export without disclosing its body")
   void preservesStandingsAfterExportFailure() {
     // Given

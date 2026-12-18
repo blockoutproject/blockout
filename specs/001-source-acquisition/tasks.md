@@ -222,6 +222,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 - [x] T280 [US5] Separate cadence and publication reservations from snapshot persistence. Use the existing season-scoped work projection to propose follow-ups and check eligibility under the admission locks. Skip sporting pages for bindings whose discovery is in progress. Reuse the cadence, admission, interruption and FFVB/LNV overlap checks (FR-030, FR-034, FR-035, FR-055, SC-004, SC-005).
 
+- [x] T294 [US5] Synchronize accepted final changes with the qualified table in `FreezeCollectionTargets.java`, `FfvbPublications.java` and `LnvPassage.java`. Verify shared requests, role reservations, unchanged scores, corrections, delayed points and independent failures through the [controlled passage checks](quickstart.md#passage-order-and-publisher-selection) (A47, A51, A53–A55, FR-030, FR-035, FR-039).
+
 - [x] T281 [US5] Isolate FFVB/LNV passage order, resource grouping and discovery in the provider adapters. Use the existing seasonless ports and a shared evidence writer. Verify separate bounded discovery callbacks, A51 and A53–A55, original read attribution and preservation of sporting and locality facts when an optional read fails (FR-002, FR-030, FR-037).
 
 - [x] T282 [US5] Rotate current competition submissions by recurring cadence slot and interleave minute validations with current controls. Preserve worker capacity, upstream limits, reconciliation and admission authority. Qualify A57 and the [equal-budget load comparison](quickstart.md#scheduling-fairness-and-load) (FR-023, FR-034, FR-035, FR-037, SC-005).

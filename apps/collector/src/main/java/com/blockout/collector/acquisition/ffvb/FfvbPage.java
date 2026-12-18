@@ -34,7 +34,7 @@ public final class FfvbPage {
   private static final String SCORESHEET_PATH = "/ffvbapp/resu/ffvolley_fdme.php";
   private final FfvbScope scope;
   private final ExportForm export;
-  private final StandingsTable standings;
+  private final List<StandingsTable> standings;
   private final Map<String, DocumentReferences> matches;
   private final Set<String> allReferences;
   private final boolean calendarPresent;
@@ -83,15 +83,10 @@ public final class FfvbPage {
       throw new FfvbAcquisitionException("Unqualified FFVB pool context");
     }
     Group group = publication.group(selected, grouped);
-    // The index stops at the first contradictory marker. An earlier table ambiguity keeps its
-    // refusal.
-    if (group.standings.size() > 1) {
-      throw new FfvbAcquisitionException("Ambiguous FFVB standings context");
-    }
     if (publication.contradictoryGroup) {
       throw new FfvbAcquisitionException("Contradictory FFVB group context");
     }
-    standings = group.standings.isEmpty() ? null : group.standings.getFirst();
+    standings = group.standings;
     matches = Collections.unmodifiableMap(group.matches);
     allReferences = Collections.unmodifiableSet(publication.allReferences);
     // Positive empty-pool context uses the named published scope and its native empty container.
@@ -101,7 +96,7 @@ public final class FfvbPage {
         !grouped
             && !unsupportedCalendarFormat
             && !group.calendarPresent
-            && standings == null
+            && standings.isEmpty()
             && publication.emptyPoolContainer;
     calendarPresent = !unsupportedCalendarFormat && (group.calendarPresent || qualifiedEmpty);
   }
@@ -409,9 +404,13 @@ public final class FfvbPage {
    * Exposes only the official table attributed to this scope.
    *
    * @return the qualified official table, or null when publication was not established
+   * @throws FfvbAcquisitionException if several tables compete for the same scope
    */
   List<List<String>> standings() {
-    return standings == null ? null : standings.rows();
+    if (standings.size() > 1) {
+      throw new FfvbAcquisitionException("Ambiguous FFVB standings context");
+    }
+    return standings.isEmpty() ? null : standings.getFirst().rows();
   }
 
   private record StandingsTable(List<List<String>> rows) {}

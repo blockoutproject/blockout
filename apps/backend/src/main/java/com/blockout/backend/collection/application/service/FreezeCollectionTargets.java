@@ -21,6 +21,7 @@ import com.blockout.backend.sporting.application.model.SportingViews.CollectionS
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -113,6 +114,29 @@ public class FreezeCollectionTargets {
         == 0) {
       throw invalid();
     }
+  }
+
+  /** FFVB can only reuse the selected export's own page. LNV has a separate table read. */
+  private void retainConditionalStandings(
+      Cycle cycle,
+      List<Target> pools,
+      Set<UUID> scheduledStandings,
+      Map<UUID, Target> scoreSources) {
+    List<Target> conditional = new ArrayList<>();
+    for (Target table : pools) {
+      if (table.kind() != CollectionTargetKindEnum.STANDINGS
+          || scheduledStandings.contains(table.poolId())) {
+        continue;
+      }
+      Target source = scoreSources.get(table.poolId());
+      if (source != null
+          && (table.provider() == CollectionProviderEnum.LNV
+              || SourceReference.ffvbPublication(table.url())
+                  .equals(SourceReference.ffvbPublication(source.url())))) {
+        conditional.add(table.toBuilder().afterFinalScoreOnly(true).build());
+      }
+    }
+    store.addTargets(cycle.id(), conditional);
   }
 
   private int freezeCompetition(
@@ -211,12 +235,16 @@ public class FreezeCollectionTargets {
           retainScheduled(
               cycle, poolWork, missingPointsSince(references), missingPointsAfter, false);
       selected += scheduled.size();
+      Map<UUID, Target> scoreSources = new HashMap<>();
+      Set<UUID> scheduledStandings = new HashSet<>();
+      for (Target role : scheduled) {
+        if (role.kind() == CollectionTargetKindEnum.CALENDAR) {
+          scoreSources.put(role.poolId(), role);
+        } else {
+          scheduledStandings.add(role.poolId());
+        }
+      }
       if (provider == CollectionProviderEnum.LNV) {
-        Set<UUID> scorePools = new HashSet<>();
-        scheduled.stream()
-            .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
-            .map(Target::poolId)
-            .forEach(scorePools::add);
         Set<UUID> reservedStandingsPools =
             lnvFollowUp
                 ? pools.stream()
@@ -259,23 +287,14 @@ public class FreezeCollectionTargets {
                   missingPointsAfter,
                   lnvFollowUp);
           selected += scheduledDetails.size();
-          scheduledDetails.stream().map(Target::poolId).forEach(scorePools::add);
+          scheduledDetails.forEach(target -> scoreSources.put(target.poolId(), target));
           AcquisitionReference lastMatch = details.getLast();
           afterDetailPool = lastMatch.poolId();
           afterMatch = lastMatch.matchId();
         }
-        if (cycle.mode() == CollectionModeEnum.PERIODIC) {
-          Set<Target> scheduledRoles = new HashSet<>(scheduled);
-          store.addTargets(
-              cycle.id(),
-              pools.stream()
-                  .filter(target -> target.kind() == CollectionTargetKindEnum.STANDINGS)
-                  .filter(
-                      target ->
-                          scorePools.contains(target.poolId()) && !scheduledRoles.contains(target))
-                  .map(target -> target.toBuilder().afterFinalScoreOnly(true).build())
-                  .toList());
-        }
+      }
+      if (cycle.mode() == CollectionModeEnum.PERIODIC && !scoreSources.isEmpty()) {
+        retainConditionalStandings(cycle, pools, scheduledStandings, scoreSources);
       }
       afterPool = references.getLast().poolId();
     }

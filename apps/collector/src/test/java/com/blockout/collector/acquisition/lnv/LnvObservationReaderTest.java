@@ -542,7 +542,7 @@ class LnvObservationReaderTest {
               null,
               null,
               null);
-      when(observations.submitCalendar(eq(target), eq(1L), any(), eq(Instant.EPOCH)))
+      when(observations.submitCalendar(eq(target), eq(1L), any(), eq(Instant.EPOCH), any()))
           .thenReturn(
               new SportingObservation.CalendarOutcome(
                   List.of(match), 0, resolved ? 1 : 0, 0, resolved ? 0 : 1, resolved));
