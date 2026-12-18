@@ -188,8 +188,7 @@ public class AcquisitionConfiguration {
             properties.permitsPerPeriod(),
             properties.ffvbPeakRefreshPeriod(),
             ordinary,
-            properties.ffvbStartsPerMinute(),
-            System::nanoTime);
+            properties.ffvbStartsPerMinute());
     return client(
         provider,
         lifecycle,
@@ -198,6 +197,7 @@ public class AcquisitionConfiguration {
         budget::start,
         properties.ffvbConnectionLimit(),
         sportsClientBuilder(provider, properties.ffvbProxy(), userAgents.ffvb())
+            .addResponseInterceptorFirst(budget)
             .setRetryStrategy(budget)
             .addExecInterceptorBefore(
                 ChainElement.CONNECT.name(),

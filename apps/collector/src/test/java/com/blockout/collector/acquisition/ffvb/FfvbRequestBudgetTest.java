@@ -88,10 +88,10 @@ class FfvbRequestBudgetTest {
     Duration interval = Duration.ofMillis(120);
     FfvbRequestBudget budget =
         new FfvbRequestBudget(
-            activity, 1, interval, new PermitSettings(interval, Duration.ofSeconds(4)));
+            activity, 1, interval, new PermitSettings(interval, Duration.ofSeconds(4)), null);
     BasicHttpResponse limited = new BasicHttpResponse(429);
     limited.setHeader("Retry-After", "1");
-    budget.retryRequest(limited, 1, null);
+    budget.process(limited, null, null);
     List<Boolean> starts = new CopyOnWriteArrayList<>();
     List<Thread> readers = new ArrayList<>();
 
@@ -134,14 +134,16 @@ class FfvbRequestBudgetTest {
     Duration period = Duration.ofSeconds(1);
     FfvbRequestBudget shortWait =
         new FfvbRequestBudget(
-            activity, 1, period, new PermitSettings(period, Duration.ofSeconds(45)));
+            activity, 1, period, new PermitSettings(period, Duration.ofSeconds(45)), null);
     FfvbRequestBudget longWait =
         new FfvbRequestBudget(
-            activity, 1, period, new PermitSettings(period, Duration.ofSeconds(60)));
+            activity, 1, period, new PermitSettings(period, Duration.ofSeconds(60)), null);
     BasicHttpResponse limited = new BasicHttpResponse(429);
     limited.setHeader("Retry-After", header);
 
     // When / Then
+    shortWait.process(limited, null, null);
+    longWait.process(limited, null, null);
     assertThat(shortWait.retryRequest(limited, 1, null)).isFalse();
     assertThatThrownBy(shortWait::awaitConnection).isInstanceOf(FfvbAcquisitionException.class);
     assertThat(longWait.retryRequest(limited, 1, null)).isTrue();
@@ -179,6 +181,72 @@ class FfvbRequestBudgetTest {
   }
 
   @Test
+  @DisplayName("Leaving a fast passage does not restore spent credits")
+  void keepsSpentStartsWhenTheRateChanges() {
+    // Given
+    AtomicLong time = new AtomicLong();
+    Duration ordinary = Duration.ofSeconds(6);
+    FfvbRequestBudget budget =
+        new FfvbRequestBudget(
+            activity,
+            1,
+            Duration.ofMillis(3350),
+            new PermitSettings(ordinary, Duration.ZERO),
+            18,
+            time::get);
+    activity.beginFastPassage();
+    for (int i = 0; i < 3; i++) {
+      budget.awaitConnection();
+      budget.start();
+    }
+
+    // When
+    activity.endFastPassage();
+
+    // Then
+    assertThatThrownBy(budget::awaitConnection).isInstanceOf(FfvbAcquisitionException.class);
+    time.set(ordinary.toNanos());
+    budget.awaitConnection();
+    budget.start();
+    assertThatThrownBy(budget::awaitConnection).isInstanceOf(FfvbAcquisitionException.class);
+  }
+
+  @Test
+  @DisplayName("The first fast passage wakes a reader waiting at the ordinary pace")
+  void wakesForAChangedCadence() throws Exception {
+    // Given
+    FfvbRequestBudget budget =
+        new FfvbRequestBudget(
+            activity,
+            1,
+            Duration.ofNanos(1),
+            new PermitSettings(Duration.ofSeconds(5), Duration.ofSeconds(2)),
+            null);
+    budget.awaitConnection();
+    budget.start();
+    AtomicBoolean started = new AtomicBoolean();
+    Thread reader =
+        Thread.ofVirtual()
+            .start(
+                () -> {
+                  budget.awaitConnection();
+                  budget.start();
+                  started.set(true);
+                });
+    await()
+        .atMost(Duration.ofSeconds(1))
+        .until(() -> reader.getState() == Thread.State.TIMED_WAITING);
+
+    // When
+    activity.beginFastPassage();
+
+    // Then
+    assertThat(reader.join(Duration.ofSeconds(1))).isTrue();
+    assertThat(started).isTrue();
+    activity.endFastPassage();
+  }
+
+  @Test
   @DisplayName("A failed connection releases its reservation without spending a start")
   void releasesAConnectionThatNeverReachedTransport() {
     // Given
@@ -210,7 +278,7 @@ class FfvbRequestBudgetTest {
     budget.start();
 
     // When
-    budget.retryRequest(new BasicHttpResponse(429), 1, null);
+    budget.process(new BasicHttpResponse(429), null, null);
     time.set(Duration.ofMinutes(1).toNanos());
     budget.awaitConnection();
     budget.start();
@@ -232,7 +300,8 @@ class FfvbRequestBudgetTest {
             activity,
             1,
             Duration.ofMillis(1),
-            new PermitSettings(Duration.ofMillis(1), Duration.ofSeconds(90)));
+            new PermitSettings(Duration.ofMillis(1), Duration.ofSeconds(90)),
+            null);
     BasicHttpResponse longer = new BasicHttpResponse(429);
     longer.setHeader(
         "Retry-After",
@@ -242,7 +311,9 @@ class FfvbRequestBudgetTest {
     shorter.setHeader("Retry-After", "1");
 
     // When / Then
+    budget.process(longer, null, null);
     assertThat(budget.retryRequest(longer, 3, null)).isFalse();
+    budget.process(shorter, null, null);
     assertThat(budget.retryRequest(shorter, 1, null)).isFalse();
     assertThatThrownBy(budget::awaitConnection).isInstanceOf(FfvbAcquisitionException.class);
   }
@@ -254,7 +325,7 @@ class FfvbRequestBudgetTest {
     Duration period = Duration.ofSeconds(1);
     FfvbRequestBudget budget =
         new FfvbRequestBudget(
-            activity, 1, period, new PermitSettings(period, Duration.ofSeconds(2)));
+            activity, 1, period, new PermitSettings(period, Duration.ofSeconds(2)), null);
     budget.awaitConnection();
     budget.start();
     AtomicBoolean interrupted = new AtomicBoolean();

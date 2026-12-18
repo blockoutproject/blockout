@@ -623,6 +623,35 @@ class ProviderHttpClientIntegrationTest {
   }
 
   @Test
+  @DisplayName("A refused response pauses the provider before Apache decodes its body")
+  void defersOnRefusalHeaders() throws Exception {
+    // Given
+    AtomicInteger starts = new AtomicInteger();
+    server.createContext(
+        "/source",
+        exchange -> {
+          try (exchange) {
+            starts.incrementAndGet();
+            exchange.getResponseHeaders().add("Retry-After", "30");
+            exchange.getResponseHeaders().add("Content-Encoding", "unsupported");
+            exchange.sendResponseHeaders(429, 1);
+            exchange.getResponseBody().write('x');
+          }
+        });
+    Duration interval = Duration.ofMillis(3350);
+    AcquisitionProperties limits =
+        providerLimits(interval, new PermitSettings(interval, Duration.ZERO), null, null, 18);
+    URI page = origin.resolve("/source");
+    try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity, lifecycle)) {
+      // When / Then
+      assertThatThrownBy(() -> ffvb.page(page)).isInstanceOf(UncheckedIOException.class);
+      assertThatThrownBy(() -> ffvb.currentEntryPage(page))
+          .isInstanceOf(FfvbAcquisitionException.class);
+      assertThat(starts).hasValue(1);
+    }
+  }
+
+  @Test
   @DisplayName("A delayed export retry and a waiting FFVB entry resume together on one budget")
   void sharesRetryAfterWithConcurrentReaders() throws Exception {
     // Given
