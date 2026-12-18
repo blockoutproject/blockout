@@ -45,7 +45,7 @@ public class ObserveCollectionSource {
       CollectionSourceScopeEnum scope) {
     public Proposal {
       displayName = displayName == null || displayName.isBlank() ? null : displayName.strip();
-      scope = provider == CollectionProviderEnum.FFVB ? scope : null;
+      scope = CompetitionPolicy.forProvider(provider).sourceScope(scope);
     }
 
     private boolean enriches(String currentName, CollectionSourceScopeEnum currentScope) {

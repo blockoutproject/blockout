@@ -7,7 +7,6 @@ import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.service.CompetitionSchedule.Opportunity;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
-import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,7 +29,7 @@ class CollectionCadence {
 
   /** Apply the same provider window to the phase and every individual match on this admission. */
   AcquisitionWindow window(CollectionProviderEnum provider, Instant now) {
-    return schedules.forProvider(provider).window(now);
+    return CompetitionPolicy.forProvider(provider).schedule(schedules).window(now);
   }
 
   /** Exclusive lower bound on the result timestamp for an ordinary points follow-up. */
@@ -71,19 +70,13 @@ class CollectionCadence {
 
   /** A recorded sporting attempt after the wait consumes this result's one extra opportunity. */
   static boolean dueForMissingPoints(
-      Target target, Instant missingSince, Instant missingPointsAfter, Instant now) {
+      Instant lastAttempt, Instant missingSince, Instant missingPointsAfter, Instant now) {
     if (missingSince == null
         || missingPointsAfter == null
-        || !missingSince.isAfter(missingPointsAfter)
-        || (target.kind() != CollectionTargetKindEnum.CALENDAR
-            && target.kind() != CollectionTargetKindEnum.DETAILS)) {
+        || !missingSince.isAfter(missingPointsAfter)) {
       return false;
     }
     Instant eligibleAt = missingSince.plus(SET_POINTS_WAIT);
-    Instant lastAttempt =
-        target.kind() == CollectionTargetKindEnum.DETAILS
-            ? target.lastSportingDetailAttemptAt()
-            : target.lastAttemptAt();
     return !now.isBefore(eligibleAt)
         && (lastAttempt == null
             || (lastAttempt.isBefore(eligibleAt)
@@ -97,7 +90,7 @@ class CollectionCadence {
    *
    * @param target qualified target with actual prior attempt
    * @param now current admission instant
-   * @param stablePool FFVB pool with complete success and no nearby match or recent change
+   * @param stablePool provider assessment for a reduced cadence
    * @return whether its current cadence is due; a never-attempted target is immediately eligible
    */
   boolean due(Target target, Instant now, boolean stablePool) {
@@ -112,7 +105,9 @@ class CollectionCadence {
           scheduled(
               target,
               now,
-              schedules.forProvider(target.provider()).opportunity(target, now, stablePool));
+              CompetitionPolicy.forProvider(target.provider())
+                  .schedule(schedules)
+                  .opportunity(target, now, stablePool));
     };
   }
 

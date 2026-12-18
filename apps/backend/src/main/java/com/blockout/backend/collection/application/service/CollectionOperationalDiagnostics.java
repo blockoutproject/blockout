@@ -1,5 +1,6 @@
 package com.blockout.backend.collection.application.service;
 
+import com.blockout.backend.collection.application.model.CollectionState.ControlScope;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
@@ -25,8 +26,7 @@ public class CollectionOperationalDiagnostics {
   public record EvidenceChanged(
       UUID cycleId,
       UUID controlId,
-      UUID seasonId,
-      CollectionFamilyEnum family,
+      ControlScope control,
       UUID scopeId,
       CollectionStageEnum stage,
       CollectionPhaseEnum phase,
@@ -77,8 +77,8 @@ public class CollectionOperationalDiagnostics {
               .addKeyValue("scope", event.scopeId())
               .addKeyValue("stage", event.stage().getValue())
               .addKeyValue("phase", event.phase().getValue())
-              .addKeyValue("provider", provider(event.family()))
-              .addKeyValue("collection_season", event.seasonId())
+              .addKeyValue("provider", event.control().evidenceProvider())
+              .addKeyValue("collection_season", event.control().seasonId())
               .addKeyValue("outcome", event.outcome().getValue())
               .addKeyValue(
                   "reason",
@@ -188,20 +188,6 @@ public class CollectionOperationalDiagnostics {
           .addKeyValue("outcome", "unavailable")
           .log("Committed collection diagnostics are unavailable; inspect current state");
     }
-  }
-
-  /**
-   * Maps only the finite control families to their actual source authority.
-   *
-   * @param family accepted observation control family
-   * @return fixed provider, never a caller-supplied URL or identifier
-   */
-  private String provider(CollectionFamilyEnum family) {
-    return switch (family) {
-      case FFVB, CLUB_SHEETS -> CollectionProviderEnum.FFVB.getValue();
-      case LNV -> CollectionProviderEnum.LNV.getValue();
-      case GEOCODING -> "ign";
-    };
   }
 
   /**

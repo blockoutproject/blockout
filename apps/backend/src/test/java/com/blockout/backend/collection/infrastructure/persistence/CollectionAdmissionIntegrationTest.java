@@ -25,6 +25,7 @@ import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.ChangeCollectionControls;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess;
+import com.blockout.backend.collection.application.service.CollectionCycleAccess.AdmittedScope;
 import com.blockout.backend.collection.application.service.CollectorRuntimeAccess;
 import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
@@ -2274,6 +2275,81 @@ class CollectionAdmissionIntegrationTest {
     UUID completed = admitLnvAt(REPLACEMENT, afterCompletion);
     assertThat(lnvDetailTargets(completed)).isEmpty();
     results.complete(completed, afterCompletion);
+  }
+
+  @Test
+  @DisplayName(
+      "An LNV detail grant keeps its admitted match and URL while a calendar uses the accepted reference")
+  void confinesSportingFollowUpToAdmittedScope() {
+    // Given
+    prepareLnvSource();
+    UUID pool = qualifiedLnvPool("A");
+    UUID match = LNV_MATCH_AT_FIVE;
+    lnvMatch(pool, "M1", match);
+    UUID cycle = admitLnvAt(STARTUP, NOW);
+    URI acceptedUrl = URI.create("https://lnv.example.invalid/match/accepted");
+
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> {
+              // When
+              AdmittedScope<CollectionState.Target> calendar =
+                  cycleAccess.requireTarget(cycle, pool, CollectionTargetKindEnum.CALENDAR);
+              AdmittedScope<CollectionState.Target> detail =
+                  cycleAccess.requireDetail(cycle, match, pool);
+
+              // Then
+              assertThat(cycleAccess.admitSportingFollowUp(calendar, match, pool, acceptedUrl))
+                  .isEqualTo(acceptedUrl);
+              assertThat(cycleAccess.admitSportingFollowUp(detail, match, pool, acceptedUrl))
+                  .isEqualTo(URI.create("https://lnv.example.invalid/match/M1"));
+              assertThat(
+                      cycleAccess.admitSportingFollowUp(
+                          calendar, match, new UUID(0, 900), acceptedUrl))
+                  .isNull();
+              assertThat(
+                      cycleAccess.admitSportingFollowUp(
+                          detail, new UUID(0, 901), pool, acceptedUrl))
+                  .isNull();
+            });
+  }
+
+  @Test
+  @DisplayName(
+      "Later document evidence preserves the sporting attempt and its consumed points opportunity")
+  void retainsSportingAttemptAcrossDocumentEvidence() {
+    // Given
+    prepareLnvSource();
+    UUID pool = qualifiedLnvPool("A");
+    UUID match = LNV_MATCH_AT_FIVE;
+    lnvMatch(pool, "M1", match);
+    UUID cycle = admitLnvAt(STARTUP, NOW);
+    MatchObservation.Result score = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 1, null);
+    observeLnvDetail(cycle, match, 1, NOW, score, null);
+    Instant attemptedAt = NOW.plusSeconds(300);
+    observeLnvDetail(cycle, match, 2, attemptedAt, score, null);
+
+    // When
+    recordPhase(
+        cycle,
+        match,
+        CollectionStageEnum.DETAILS,
+        CollectionPhaseEnum.ACQUISITION,
+        3,
+        attemptedAt.plusSeconds(1));
+    results.complete(cycle, attemptedAt.plusSeconds(2));
+    UUID next = admitLnvAt(STARTUP, NOW.plusSeconds(600));
+
+    // Then
+    assertThat(
+            store.result(
+                CONTROL, match, CollectionStageEnum.DETAILS, CollectionPhaseEnum.ACQUISITION))
+        .hasValueSatisfying(
+            result -> {
+              assertThat(result.readOrdinal()).isEqualTo(3);
+              assertThat(result.lastSportingDetailAttemptAt()).isEqualTo(attemptedAt);
+            });
+    assertThat(lnvDetailTargets(next)).isEmpty();
   }
 
   @Test

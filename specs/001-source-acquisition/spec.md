@@ -199,6 +199,8 @@ As an operator preparing V2, I want one controlled initial reconstruction faithf
 
   For FFVB, accept a first or corrected final from a complete publication when its calendar alone is due. Verify the points and the pool's official table from one page and one export. Several changed matches in the pool produce one table update. A replay, points alone and changes in a sibling pool leave the off-cadence table untouched. A failed table leaves the accepted score available.
 
+  Check each grant against the source, pool and role admitted for that passage. A change to a catalogue URL cannot release an unfinished FFVB role. An LNV detail grant stays with the admitted match and page. Later optional document evidence keeps the time of the sporting attempt that consumed the extra opportunity.
+
   For either provider, lose the report of a failed conditional standings read. Independent work finishes and the previous complete success is preserved. No supplier read or sporting write is replayed.
 
 - **A52 / US5, FR-030** — Admit a periodic passage for an eligible pool with one present match in its reliable fast window. An incomplete calendar that omits it preserves the fast cadence. After a qualified withdrawal, the next passage uses ordinary cadence unless another present match still qualifies, including one with a final result. An unknown start supplies no window. Attributable reappearance can restore the fast cadence. A historical initial import still admits its explicitly requested qualified scope.

@@ -69,7 +69,6 @@ public interface CollectionWorkMapper {
   @Mapping(target = "clubReference", ignore = true)
   @Mapping(target = "afterFinalScoreOnly", ignore = true)
   @Mapping(target = "pointsFollowUp", ignore = true)
-  @Mapping(target = "lastSportingDetailAttemptAt", ignore = true)
   @Mapping(target = "lastAttemptAt", ignore = true)
   @Mapping(target = "lastSuccessAt", ignore = true)
   Target toTarget(AcquisitionReference reference, Source source, CollectionSeasonView season);
@@ -98,7 +97,6 @@ public interface CollectionWorkMapper {
   @Mapping(target = "gender", ignore = true)
   @Mapping(target = "afterFinalScoreOnly", ignore = true)
   @Mapping(target = "pointsFollowUp", ignore = true)
-  @Mapping(target = "lastSportingDetailAttemptAt", ignore = true)
   @Mapping(target = "lastAttemptAt", source = "attempt.lastAttemptAt")
   @Mapping(target = "lastSuccessAt", source = "attempt.lastSuccessAt")
   @Mapping(target = "fastWindowEndsAt", ignore = true)
@@ -133,7 +131,6 @@ public interface CollectionWorkMapper {
   @Mapping(target = "gender", ignore = true)
   @Mapping(target = "afterFinalScoreOnly", ignore = true)
   @Mapping(target = "pointsFollowUp", ignore = true)
-  @Mapping(target = "lastSportingDetailAttemptAt", ignore = true)
   @Mapping(target = "lastAttemptAt", ignore = true)
   @Mapping(target = "lastSuccessAt", ignore = true)
   @Mapping(target = "fastWindowEndsAt", ignore = true)

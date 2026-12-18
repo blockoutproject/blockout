@@ -11,7 +11,6 @@ import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
-import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
@@ -83,21 +82,18 @@ public class CollectionCycleAccess {
    * @param matchId accepted match identity
    * @param poolId accepted match's owning pool
    * @param qualifiedUrl accepted match detail reference
-   * @return the admitted reference, or null outside applicable LNV collection
+   * @return the admitted reference, or null when the admitted work grants no follow-up
    */
-  public URI admitLnvSportingFollowUp(
+  public URI admitSportingFollowUp(
       AdmittedScope<Target> admission, UUID matchId, UUID poolId, URI qualifiedUrl) {
     Target scope = admission.scope();
     if (admission.cycle().mode() == CollectionModeEnum.INITIAL_IMPORT
-        || scope.provider() != CollectionProviderEnum.LNV
+        || scope.provider() == null
         || !poolId.equals(scope.poolId())) {
       return null;
     }
-    return switch (scope.kind()) {
-      case CALENDAR -> qualifiedUrl;
-      case DETAILS -> matchId.equals(scope.matchId()) ? URI.create(scope.url()) : null;
-      default -> null;
-    };
+    return CompetitionPolicy.forProvider(scope.provider())
+        .sportingFollowUp(scope, matchId, qualifiedUrl);
   }
 
   /**

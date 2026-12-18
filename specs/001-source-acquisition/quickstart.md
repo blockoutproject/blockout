@@ -8,6 +8,19 @@ Follow the [local development setup](../../README.md#local-development). Use syn
 
 Run `npx nx run collector:test` from the repository root. Use the [disposable integration suite](../002-sporting-data/quickstart.md#collector-to-sporting-boundary) for the collector, generated HTTP client, backend and PostgreSQL boundary.
 
+### Backend admission
+
+With Docker running, check F01 on disposable PostgreSQL from the repository root.
+
+```sh
+npm run bundle:contracts
+./mvnw -B -ntp -pl apps/backend verify \
+  '-Dtest=com.blockout.backend.collection.**.*Test,!**/*IntegrationTest' \
+  '-Dit.test=com.blockout.backend.collection.**.*IntegrationTest'
+```
+
+In `CollectionAdmissionIntegrationTest`, check the shared FFVB publication before and after a URL change, incomplete role evidence and a reserved sibling. For LNV, check that a free match can supply points during another phase's passage, that a reserved table blocks that read and that a grant cannot cross pools or matches. Compare statement counts within a page and check the detail cursor across pages. In the result tests, verify rejection of misplaced sporting timestamps, retention of the latest ordinal and independent completion of overlapping cycles.
+
 ## Discovery and professional adapter checks
 
 Use fixtures with a valid seasonal root, an unrelated round and contradictory context. A qualified root can supply a catalog while the invalid contexts are refused.

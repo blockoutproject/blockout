@@ -1,7 +1,6 @@
 package com.blockout.backend.collection.application.service;
 
 import com.blockout.backend.collection.application.model.CollectionState.Target;
-import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import jakarta.validation.Valid;
@@ -22,13 +21,6 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties(prefix = "blockout.collection.schedules", ignoreUnknownFields = false)
 public record CompetitionScheduleProperties(@Valid @NotNull Ffvb ffvb, @Valid @NotNull Lnv lnv) {
   static final Duration TICK = Duration.ofMinutes(5);
-
-  CompetitionSchedule forProvider(CollectionProviderEnum provider) {
-    return switch (provider) {
-      case FFVB -> ffvb;
-      case LNV -> lnv;
-    };
-  }
 
   /** Intervals must fit the collector's recurring two-hour rotation without moving phases. */
   private static boolean aligned(Duration... intervals) {
