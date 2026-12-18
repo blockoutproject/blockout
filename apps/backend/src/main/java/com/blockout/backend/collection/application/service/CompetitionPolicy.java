@@ -15,13 +15,10 @@ import java.util.UUID;
 
 /** Source decisions for qualified competition work. Only the admission service freezes targets. */
 abstract class CompetitionPolicy {
-  private static final CompetitionPolicy FFVB = new FfvbCollectionPolicy();
-  private static final CompetitionPolicy LNV = new LnvCollectionPolicy();
-
   static CompetitionPolicy forProvider(CollectionProviderEnum provider) {
     return switch (provider) {
-      case FFVB -> FFVB;
-      case LNV -> LNV;
+      case FFVB -> FfvbCollectionPolicy.INSTANCE;
+      case LNV -> LnvCollectionPolicy.INSTANCE;
     };
   }
 

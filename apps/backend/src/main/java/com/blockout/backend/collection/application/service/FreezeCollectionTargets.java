@@ -22,6 +22,7 @@ import com.blockout.backend.sporting.application.service.ReadSportingAcquisition
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -239,18 +240,24 @@ public class FreezeCollectionTargets {
           lastAttempt, missingSince, points.after(), cycle.startedAt());
     }
 
-    /** Fetch all role evidence together, including a sibling reserved by the primary. */
+    /** A free role needs evidence for the entire scope, including a reserved sibling. */
     List<Candidate> candidates(List<AcquisitionReference> references) {
-      List<UUID> scopes =
-          references.stream().map(AcquisitionReference::scopeId).distinct().toList();
-      Map<AttemptKey, CollectionAttempt> attempts = readAttempts(control, scopes);
       List<Candidate> candidates = new ArrayList<>();
+      Set<UUID> scopes = new LinkedHashSet<>();
       for (AcquisitionReference reference : references) {
         Target target = toTarget.apply(reference);
         if (requested(control, target)) {
-          CollectionAttempt attempt = attempt(target, attempts);
-          candidates.add(new Candidate(withAttempt(target, attempt), reference, attempt));
+          boolean free = free(target);
+          candidates.add(new Candidate(target, reference, free, null));
+          if (free) {
+            scopes.add(target.scopeId());
+          }
         }
+      }
+      if (!scopes.isEmpty()) {
+        Map<AttemptKey, CollectionAttempt> attempts = readAttempts(control, List.copyOf(scopes));
+        candidates.replaceAll(
+            candidate -> candidate.withAttempt(attempt(candidate.target(), attempts)));
       }
       return candidates;
     }
@@ -282,7 +289,15 @@ public class FreezeCollectionTargets {
     static final PointsWindow ALL = new PointsWindow(null, null);
   }
 
-  record Candidate(Target target, AcquisitionReference reference, CollectionAttempt attempt) {}
+  record Candidate(
+      Target target, AcquisitionReference reference, boolean free, CollectionAttempt attempt) {
+    Candidate withAttempt(CollectionAttempt evidence) {
+      return evidence == null
+          ? this
+          : new Candidate(
+              FreezeCollectionTargets.withAttempt(target, evidence), reference, free, evidence);
+    }
+  }
 
   private Map<AttemptKey, CollectionAttempt> readAttempts(Control control, List<UUID> scopeIds) {
     return store.attempts(control.id(), scopeIds).stream()
@@ -300,7 +315,7 @@ public class FreezeCollectionTargets {
     return attempts.get(new AttemptKey(target.scopeId(), stages.toStage(target.kind())));
   }
 
-  private Target withAttempt(Target target, CollectionAttempt attempt) {
+  private static Target withAttempt(Target target, CollectionAttempt attempt) {
     return attempt == null
         ? target
         : target.toBuilder()

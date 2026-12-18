@@ -23,6 +23,7 @@ import org.apache.hc.core5.net.URIBuilder;
 
 /** A complete FFVB publication can serve several roles and groups from one page and export. */
 final class FfvbCollectionPolicy extends CompetitionPolicy {
+  static final FfvbCollectionPolicy INSTANCE = new FfvbCollectionPolicy();
   static final URI UNSUPPORTED_CALENDAR_FORMAT =
       URI.create("urn:blockout:acquisition:ffvb-unsupported-calendar-format");
 
@@ -102,7 +103,7 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
     List<Target> pendingTables = new ArrayList<>();
     for (Candidate candidate : pools) {
       Target target = candidate.target();
-      if (!passage.free(target)) {
+      if (!candidate.free()) {
         continue;
       }
       if (!passage.due(target, stable.getOrDefault(target.poolId(), false))) {

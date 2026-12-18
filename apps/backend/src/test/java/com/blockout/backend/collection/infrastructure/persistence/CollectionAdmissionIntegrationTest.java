@@ -2004,11 +2004,15 @@ class CollectionAdmissionIntegrationTest {
     assertThat(ingestion.catalog(SOURCE, catalog).absenceReconciled()).isTrue();
     recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, observedAt);
     Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+    CollectionStore persistence = AopTestUtils.getUltimateTargetObject(store);
+    Mockito.clearInvocations(persistence);
 
     // When / Then
     assertThatThrownBy(() -> admitFfvb(FOLLOW_UP)).isInstanceOf(CollectionConflictException.class);
+    Mockito.verify(persistence, Mockito.never()).attempts(Mockito.any(), Mockito.anyList());
     recordObserved(CYCLE, pool, CollectionStageEnum.CALENDAR, 2, observedAt);
     assertThat(admitFfvb(FOLLOW_UP).created()).isTrue();
+    Mockito.verify(persistence).attempts(CONTROL, List.of(pool));
     assertThat(targets(FOLLOW_UP))
         .extracting(CollectionState.Target::kind)
         .containsExactlyInAnyOrder(
