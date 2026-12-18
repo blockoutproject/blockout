@@ -109,6 +109,11 @@ it("requires the exact displayed label and targets the original season once", as
   const input = await screen.findByLabelText(
     "Saisissez 2026/2027 pour confirmer",
   );
+  expect(
+    screen.getByText(
+      /^Les collectes FFVB et LNV de la saison 2026\/2027 seront arrêtées définitivement\./,
+    ),
+  ).toBeOnTheScreen();
   expect(screen.queryByRole("button", { name: "Relire l’état" })).toBeNull();
 
   // When

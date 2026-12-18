@@ -1,5 +1,5 @@
 import type { PoolStandingsResponse } from "../../../../.generated/schemas/index.zod";
-import { standingPointsColumn } from "./standing-columns";
+import { standingMatchColumns, standingPointsColumn } from "./standing-columns";
 
 /** Exact published display values; only a complete coherent numeric record supplies bar weights. */
 export interface PublishedMapRecord {
@@ -42,18 +42,11 @@ export function publishedMapRecord(
     rank: rowIndex + 1,
     points: publishedValue(standingPointsColumn(table.columns)),
   };
-  const families = [
-    ["Jou.", "Gag.", "Per."],
-    ["Matchs / Joués", "Matchs / Gagnés", "Matchs / Perdus"],
-  ].filter((columns) =>
-    columns.some((column) => table.columns.includes(column)),
-  );
-  if (families.length !== 1) {
+  const matchColumns = standingMatchColumns(table.columns);
+  if (!matchColumns) {
     return standing;
   }
-  const values = families[0].map((column) =>
-    table.columns.includes(column) ? publishedValue(column) : undefined,
-  );
+  const values = matchColumns.map(publishedValue);
   const [played, won, lost] = values;
   const [matches, wins, losses] = values.map((value) =>
     /^\d+$/.test(value ?? "") ? Number(value) : Number.NaN,
