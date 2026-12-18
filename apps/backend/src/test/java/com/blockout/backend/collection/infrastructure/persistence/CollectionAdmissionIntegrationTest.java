@@ -1711,6 +1711,121 @@ class CollectionAdmissionIntegrationTest {
                     .authorities(new SimpleGrantedAuthority("SCOPE_sporting:ingest"))));
   }
 
+  @ParameterizedTest(name = "standings acquisition {0}, integration {1}, ordinal {2}")
+  @CsvSource({
+    "SUCCESS,SUCCESS,1,false",
+    "SUCCESS,,1,true",
+    "SUCCESS,SUCCESS,2,true",
+    "SUCCESS,FAILED,1,true",
+    "SUCCESS,PARTIAL,1,true",
+    "PARTIAL,SUCCESS,1,true",
+    "FAILED,,1,true"
+  })
+  @DisplayName("Both FFVB roles require complete evidence of the same read before slowing down")
+  void schedulesQuietPoolAfterCompleteReads(
+      CollectionOutcomeEnum acquisition,
+      CollectionOutcomeEnum integration,
+      long ordinal,
+      boolean dueAfterQuarterHour) {
+    // Given the shared publication is due at :15 and :45, or only at :45 when stable.
+    UUID pool = classifiedPool();
+    sql.update("UPDATE sporting_pool SET standings_url = calendar_url WHERE id = ?", pool);
+    UUID seed = admitFfvbAt(0);
+    recordObserved(seed, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    recordPhase(
+        seed,
+        pool,
+        CollectionStageEnum.STANDINGS,
+        CollectionPhaseEnum.ACQUISITION,
+        1,
+        NOW,
+        acquisition);
+    if (integration != null) {
+      recordPhase(
+          seed,
+          pool,
+          CollectionStageEnum.STANDINGS,
+          CollectionPhaseEnum.INTEGRATION,
+          ordinal,
+          NOW,
+          integration);
+    }
+    results.complete(seed, NOW);
+
+    // When
+    UUID ordinary = admitFfvbAt(15);
+    List<CollectionTargetKindEnum> selected =
+        targets(ordinary).stream()
+            .filter(target -> pool.equals(target.poolId()))
+            .map(CollectionState.Target::kind)
+            .toList();
+    results.complete(ordinary, clock.instant());
+    UUID hourly = admitFfvbAt(45);
+
+    // Then
+    if (dueAfterQuarterHour) {
+      assertThat(selected)
+          .containsExactlyInAnyOrder(
+              CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
+    } else {
+      assertThat(selected).isEmpty();
+    }
+    assertThat(targets(hourly))
+        .filteredOn(target -> pool.equals(target.poolId()))
+        .extracting(CollectionState.Target::kind)
+        .containsExactlyInAnyOrder(
+            CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
+  }
+
+  @Test
+  @DisplayName("An older integration cannot complete a later calendar read with the same ordinal")
+  void keepsHalfHourlyReadsAcrossCycles() {
+    // Given a pool with just one calendar, due at :45 when stable.
+    UUID pool = classifiedPool();
+    UUID first = admitFfvbAt(0);
+    recordObserved(first, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    results.complete(first, NOW);
+    UUID stable = admitFfvbAt(15);
+    assertThat(calendarWindows(stable, pool)).isEmpty();
+    results.complete(stable, clock.instant());
+    UUID next = admitFfvbAt(45);
+    recordPhase(
+        next,
+        pool,
+        CollectionStageEnum.CALENDAR,
+        CollectionPhaseEnum.ACQUISITION,
+        1,
+        clock.instant());
+    results.complete(next, clock.instant());
+
+    // When
+    UUID resumed = admitFfvbAt(75);
+
+    // Then
+    assertThat(calendarWindows(resumed, pool)).containsExactly((Instant) null);
+  }
+
+  @Test
+  @DisplayName("An authorized manual request can reread a stable calendar in the same slot")
+  void manualRequestBypassesCadence() {
+    // Given
+    UUID pool = classifiedPool();
+    UUID first = admitFfvbAt(0);
+    recordObserved(first, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    results.complete(first, NOW);
+    CollectionState.Control pending =
+        controlChanges.request(collectionOperator(), CONTROL).view().control();
+
+    // When
+    Admission manual =
+        cycles.admit(
+            new StartCycle(CYCLE, STARTUP, CONTROL, null, pending.revision(), pending.requestId()));
+
+    // Then
+    assertThat(manual.cycle().mode()).isEqualTo(CollectionModeEnum.MANUAL);
+    assertThat(calendarWindows(CYCLE, pool)).containsExactly((Instant) null);
+  }
+
   @Test
   @DisplayName("Only present matches with reliable starts accelerate a pool calendar")
   void schedulesPoolForPresentMatchStarts() {

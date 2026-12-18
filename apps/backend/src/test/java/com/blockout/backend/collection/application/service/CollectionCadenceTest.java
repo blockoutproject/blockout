@@ -1,6 +1,5 @@
 package com.blockout.backend.collection.application.service;
 
-import static com.blockout.backend.collection.application.service.CollectionCadence.due;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.blockout.backend.collection.application.model.CollectionState.Target;
@@ -12,10 +11,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 /** Competition reads follow scheduled periods; seasonless reads retain exact attempt delays. */
 @DisplayName("Acquisition attempt cadence")
+@SpringJUnitConfig(
+    classes = CollectionCadence.class,
+    initializers = ConfigDataApplicationContextInitializer.class)
 class CollectionCadenceTest {
+  @Autowired private CollectionCadence cadence;
+
+  private boolean due(Target target, Instant now) {
+    return cadence.due(target, now, false);
+  }
+
   private static final String FFVB_CALENDAR =
       "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027"
           + "&codent=ABCD&poule=001&calend=COMPLET";
@@ -145,6 +156,8 @@ class CollectionCadenceTest {
     Target target =
         Target.builder()
             .kind(CollectionTargetKindEnum.CALENDAR)
+            .provider(CollectionProviderEnum.FFVB)
+            .url(FFVB_CALENDAR)
             .lastAttemptAt(Instant.parse("2026-10-24T09:11:00Z"))
             .fastWindowEndsAt(Instant.parse("2026-10-24T13:00:00Z"))
             .build();

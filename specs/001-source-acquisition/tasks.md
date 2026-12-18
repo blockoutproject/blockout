@@ -230,6 +230,11 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T289 [US5] Batch competition target selection across organizers in `FreezeCollectionTargets.java` and `PoolRepository.java`.
 - [x] T290 [US5] Align statuses, values and loading in `apps/mobile/src/features/collection/`. Check Sources and Bilan resets with the existing route tests, including a seasonless control.
 
+- [x] T295 [US5] Verify FR-030 schedules, typed overrides, paired outcomes and query bounds in `apps/backend/src/test/java/com/blockout/backend/collection/`.
+- [x] T296 [US5] Apply independent provider schedules in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/FreezeCollectionTargets.java` using F02 T258-T259. Document defaults and overrides in `apps/backend/.env.example`.
+- [x] T297 [P] [US5] Verify and preserve turns at recurring opportunities under saturation in `apps/collector/src/main/java/com/blockout/collector/acquisition/application/AcquisitionScheduler.java` and its scheduler tests.
+- [x] T298 [US5] Compare synthetic opportunities, requests and freshness and document rollback and preproduction checks in `specs/001-source-acquisition/quickstart.md`.
+
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 
 ---

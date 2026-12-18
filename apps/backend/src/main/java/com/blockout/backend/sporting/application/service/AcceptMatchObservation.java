@@ -188,7 +188,8 @@ public class AcceptMatchObservation {
     if (expected.equals(state.completed())) {
       return false;
     }
-    Set<UUID> hiddenTeams = store.completeCalendar(poolId, expected, presentReferences, empty);
+    Set<UUID> hiddenTeams =
+        store.completeCalendar(poolId, expected, context.observedAt(), presentReferences, empty);
     if (!hiddenTeams.isEmpty()) {
       events.publishEvent(
           new TeamsHiddenByCalendar(poolId, context, expected, Set.copyOf(hiddenTeams)));
@@ -498,6 +499,9 @@ public class AcceptMatchObservation {
       next.documentsObservedAt(observed).documentsPublishedAt(published);
     }
     store.saveMatchDetails(next.build());
+    if (changed) {
+      store.recordSportingChange(match.poolId(), observed);
+    }
     boolean previousFinal = Result.isFinal(previous.result());
     // An earlier final still needs F07 processing when it is withdrawn or replaced.
     if (previousFinal || Result.isFinal(result)) {

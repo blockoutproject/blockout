@@ -94,6 +94,31 @@ Use the collector suite with synthetic origins and a loopback proxy. Check direc
 
 Compare an origin refusal with a tunnel refusal and a connection failure. Only the origin refusal supplies an origin HTTP status. Have the proxy refuse CONNECT with a 403 or 407 and leave its response body open. Confirm that the client reports the refusal status and releases the connection without waiting for the body. Keep all diagnostics independent of the endpoint names.
 
+### Provider schedules and rollback
+
+Apply the [pool migration](../002-sporting-data/data-model.md) before upgrading the backend. The backend owns [schedule defaults](../../apps/backend/src/main/resources/application.yaml) and [environment overrides](../../apps/backend/.env.example). Restart it after changing settings. Use an IANA zone per provider and distinct local quiet times, start inclusive and end exclusive. A 22:30 to 03:30 range crosses midnight. The zone also selects the date for untimed FFVB matches. It does not reinterpret reliable source instants.
+
+Polling stays on a five-minute UTC grid. Use positive durations with explicit units. Each interval below must be a multiple of the preceding one, starting with five minutes. The last must divide the collector's two-hour rotation. Equal values are valid.
+
+- FFVB uses `fast`, `active`, `stable`, `quiet`.
+- LNV uses `fast`, `day`, `quiet` for a phase and `fast`, `details` for individual matches.
+
+To restore the previous intervals, start with the supplied defaults and set these three backend variables. Keep the nullable column on application rollback. Removing the overrides restores adaptive schedules.
+
+```sh
+BLOCKOUT_COLLECTION_SCHEDULES_FFVB_STABLE=30m
+BLOCKOUT_COLLECTION_SCHEDULES_FFVB_QUIET=30m
+BLOCKOUT_COLLECTION_SCHEDULES_LNV_QUIET=30m
+```
+
+### Compare coverage, requests and freshness
+
+Run `CompetitionSchedulePropertiesTest` with the backend suite. Compare the same 288 ticks on a 24-hour Paris day with and without the overrides. Count opportunities per already attempted role. Stable FFVB goes from 48 to 22 and ordinary LNV from 48 to 44. Active FFVB and discovery stay at 48. A grid-aligned reliable start gives 61 fast ticks including both boundaries. Verify the spring gap, repeated autumn hour, a second provider zone, incomplete outcomes, an explicit request and repeated worker saturation separately.
+
+Replay each due publication against the same loopback fixtures, limits and publication times. Count actual GETs and POSTs at the peer, including retries, redirects and shared responses. Separate catalogue traffic. Compare expected eligible groups, completed acquisition and integration, rejected or missing rows and skipped opportunities before interpreting fewer requests. Use the [paired rehearsal](#paired-collector-and-backend-rehearsal) for end-to-end checks with `FfvbPublicationLatencyIntegrationTest` and `FfvbUrgentOverlapIntegrationTest`. Measure from known publication to first observation, acceptance and first public score and compatible points separately. Include a late correction just after a quiet read. A stable pool can wait close to two hours for that correction.
+
+Before promotion, maintainers should compare equivalent preproduction periods by provider, local time, match activity and eligible population, with unchanged routes and budgets. Record coverage, actual requests and bytes, admission statement counts and latency, database and process CPU and memory, permit waits, failures, saturation, skipped work and score and points delays. Compare late corrections against independently timed publications where available. Mark unknown publication times as unknown. Investigate lost coverage or slower corrections before promotion and restore the previous intervals if the trade-off is unacceptable. Keep operational evidence private.
+
 ### Admission timing
 
 Check controlled first and subsequent opportunities, including a refused admission. Compare [target selection and transaction completion](plan.md#admission-timing) on disposable PostgreSQL with the same numbers of organizers, pools, matches and due targets.

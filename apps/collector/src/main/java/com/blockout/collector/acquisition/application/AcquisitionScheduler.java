@@ -26,8 +26,9 @@ import org.springframework.stereotype.Component;
 @Component
 @Slf4j
 public class AcquisitionScheduler {
-  // Every hourly competition slot has its own cursor. The minute trigger uses the last position.
-  private static final int COMPETITION_SLOTS = 12;
+  // An intervening hourly poll must not consume the next two-hour turn.
+  private static final int SLOTS_PER_HOUR = 12;
+  private static final int COMPETITION_SLOTS = 2 * SLOTS_PER_HOUR;
   private static final Comparator<Scope> SCOPE_ORDER =
       Comparator.comparing(Scope::id).thenComparing(scope -> scope.sourceBindingId() != null);
 
@@ -162,9 +163,13 @@ public class AcquisitionScheduler {
    */
   private void submit(List<Opportunity> opportunities, int slot) {
     opportunities.sort(Comparator.comparing(Opportunity::scope, SCOPE_ORDER));
+    boolean minute = slot == COMPETITION_SLOTS;
     Scope cursor = lastSubmitted[slot];
-    if (cursor == null && slot != COMPETITION_SLOTS) {
-      cursor = lastSubmitted[Math.floorMod(slot - 1, COMPETITION_SLOTS)];
+    if (cursor == null && !minute) {
+      cursor = lastSubmitted[Math.floorMod(slot - SLOTS_PER_HOUR, COMPETITION_SLOTS)];
+      if (cursor == null) {
+        cursor = lastSubmitted[Math.floorMod(slot - 1, COMPETITION_SLOTS)];
+      }
     }
     int start = 0;
     while (cursor != null
@@ -181,8 +186,8 @@ public class AcquisitionScheduler {
         log.atWarn()
             .addKeyValue("operation", "collection_schedule")
             .addKeyValue("outcome", "saturated")
-            .addKeyValue("collection_tick", slot == COMPETITION_SLOTS ? "minute" : "competition")
-            .addKeyValue("collection_slot", slot)
+            .addKeyValue("collection_tick", minute ? "minute" : "competition")
+            .addKeyValue("collection_slot", minute ? SLOTS_PER_HOUR : slot % SLOTS_PER_HOUR)
             .addKeyValue("collection_deferred_count", opportunities.size() - i)
             .addKeyValue("scope", opportunity.scope().id())
             .addKeyValue("collection_control", opportunity.scope().controlId())
@@ -190,8 +195,12 @@ public class AcquisitionScheduler {
             .addKeyValue(
                 "provider", opportunity.family() == null ? null : opportunity.family().getValue())
             .log("Acquisition capacity is full; remaining opportunities were skipped");
-        break;
+        return;
       }
+    }
+    // A fully served slot has no deferred turn and can follow the next adjacent saturated poll.
+    if (!minute && !opportunities.isEmpty()) {
+      lastSubmitted[slot] = null;
     }
   }
 

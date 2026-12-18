@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 
+import com.blockout.backend.collection.application.service.CollectionCadence;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
@@ -73,6 +74,7 @@ class SportingIdentityIntegrationTest {
   @Autowired private EstablishMatchIdentity identityParticipant;
   @Autowired private ReadSportingData reads;
   @Autowired private ReadSportingAcquisition acquisitionReads;
+  @Autowired private CollectionCadence schedules;
   @Autowired private JdbcTemplate sql;
   @Autowired private PlatformTransactionManager transactions;
   @MockitoSpyBean private JpaSportingStore store;
@@ -168,7 +170,12 @@ class SportingIdentityIntegrationTest {
     // When
     List<AcquisitionReference> references =
         acquisitionReads.acquisitionPools(
-            season.id(), CollectionProviderEnum.FFVB, "LIG", false, now, null);
+            season.id(),
+            CollectionProviderEnum.FFVB,
+            "LIG",
+            false,
+            schedules.window(CollectionProviderEnum.FFVB, now),
+            null);
 
     // Then
     assertThat(references)
@@ -177,8 +184,66 @@ class SportingIdentityIntegrationTest {
             reference -> {
               assertThat(reference.poolId()).isEqualTo(pool.id());
               assertThat(reference.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR);
+              assertThat(reference.quietWindowEligible()).isFalse();
               assertThat(reference.fastWindowEndsAt())
                   .isEqualTo(Instant.parse("2026-10-19T14:30:00Z"));
+            });
+  }
+
+  @ParameterizedTest(name = "start offset {0}s, date {1}, present {2}, quiet {3}")
+  @CsvSource({
+    "-86401,,true,true",
+    "-86400,,true,false",
+    "86400,,true,false",
+    "86401,,true,true",
+    "0,,false,true",
+    ",2026-10-24,true,true",
+    ",2026-10-25,true,false",
+    ",2026-10-26,true,true",
+    ",2026-10-25,false,true"
+  })
+  @DisplayName("Only nearby present FFVB matches or a Paris date today protect both pool reads")
+  void checksPoolProximity(Long offset, LocalDate date, boolean present, boolean quiet) {
+    // Given Paris has already crossed midnight on the day the clocks change.
+    Instant now = Instant.parse("2026-10-24T22:30:00Z");
+    SeasonView season = seasons.getOrCreate(2026L);
+    PoolView pool = pool(season, "A", null, CollectionProviderEnum.FFVB);
+    sql.update(
+        """
+        UPDATE sporting_pool SET setting_division_id = ?, setting_format = '_6X6',
+          setting_gender = 'MIXED', calendar_url = 'https://www.ffvb.org/calendar',
+          standings_url = 'https://www.ffvb.org/standings' WHERE id = ?
+        """,
+        DIVISION,
+        pool.id());
+    MatchView match =
+        identities.identifyMatch(pool.id(), "M1", ffvb("Home", "0001"), ffvb("Away", "0002"));
+    sql.update(
+        "UPDATE sporting_match SET reliable_start = ?, local_date = ?, present = ? WHERE id = ?",
+        offset == null ? null : Timestamp.from(now.plusSeconds(offset)),
+        date,
+        present,
+        match.id());
+
+    // When
+    List<AcquisitionReference> references =
+        acquisitionReads.acquisitionPools(
+            season.id(),
+            CollectionProviderEnum.FFVB,
+            "LIG",
+            false,
+            schedules.window(CollectionProviderEnum.FFVB, now),
+            null);
+
+    // Then
+    assertThat(references)
+        .extracting(AcquisitionReference::kind)
+        .containsExactly(CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
+    assertThat(references)
+        .allSatisfy(
+            reference -> {
+              assertThat(reference.quietWindowEligible()).isEqualTo(quiet);
+              assertThat(reference.fastWindowEndsAt()).isNull();
             });
   }
 

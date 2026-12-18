@@ -16,6 +16,7 @@ import com.blockout.backend.sporting.application.exception.SportingResourceNotFo
 import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException;
 import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException.Reason;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
+import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import com.blockout.backend.sporting.application.model.CalendarState;
 import com.blockout.backend.sporting.application.model.CatalogObservation;
 import com.blockout.backend.sporting.application.model.ClubAcquisitionReference;
@@ -52,7 +53,6 @@ import com.blockout.backend.sporting.application.model.StandingsView;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import jakarta.persistence.EntityManager;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -200,7 +200,7 @@ public class JpaSportingStore implements SportingStore {
       CollectionProviderEnum provider,
       Set<String> organizerReferences,
       boolean initialImport,
-      Instant now,
+      AcquisitionWindow window,
       UUID afterId,
       Instant missingSetPointsAfter,
       Instant missingSetPointsThrough) {
@@ -216,15 +216,20 @@ public class JpaSportingStore implements SportingStore {
       return List.of();
     }
     List<UUID> poolIds = selected.stream().map(PoolEntity::getId).toList();
-    Map<UUID, Instant> windows =
-        matches
-            .findLatestMatchStartsInWindow(
-                poolIds, now.minus(Duration.ofHours(4)), now.plus(Duration.ofHours(1)))
-            .stream()
-            .collect(
-                Collectors.toMap(
-                    PoolMatchStart::getPoolId,
-                    value -> value.getLatestStart().plus(Duration.ofHours(4))));
+    List<PoolMatchStart> starts =
+        switch (provider) {
+          case FFVB ->
+              matches.findPoolMatchWindows(
+                  poolIds,
+                  window.earliestStart(),
+                  window.latestStart(),
+                  window.protectedDate(),
+                  window.fastFrom(),
+                  window.fastThrough());
+          case LNV -> matches.findLnvPhaseStarts(poolIds, window.fastFrom(), window.fastThrough());
+        };
+    Map<UUID, PoolMatchStart> nearby =
+        starts.stream().collect(Collectors.toMap(PoolMatchStart::getPoolId, match -> match));
     Map<UUID, Instant> missingSetPoints = Map.of();
     if (provider == CollectionProviderEnum.FFVB
         && !initialImport
@@ -241,6 +246,9 @@ public class JpaSportingStore implements SportingStore {
     }
     List<AcquisitionReference> references = new ArrayList<>();
     for (PoolEntity pool : selected) {
+      PoolMatchStart match = nearby.get(pool.getId());
+      Instant fastEnd = window.fastWindowEndsAt(match == null ? null : match.getLatestStart());
+      boolean quiet = window.quietWindowEligible(match != null, pool.getLastSportingChangeAt());
       if (pool.getCalendarUrl() != null) {
         references.add(
             acquisitionReference(
@@ -250,8 +258,9 @@ public class JpaSportingStore implements SportingStore {
                 null,
                 null,
                 pool.getCalendarUrl(),
-                windows.get(pool.getId()),
-                missingSetPoints.get(pool.getId())));
+                fastEnd,
+                missingSetPoints.get(pool.getId()),
+                quiet));
       }
       if (pool.getStandingsUrl() != null) {
         references.add(
@@ -262,8 +271,9 @@ public class JpaSportingStore implements SportingStore {
                 null,
                 null,
                 pool.getStandingsUrl(),
-                windows.get(pool.getId()),
-                null));
+                fastEnd,
+                null,
+                quiet));
       }
     }
     return references;
@@ -273,7 +283,7 @@ public class JpaSportingStore implements SportingStore {
   @Override
   public List<AcquisitionReference> acquisitionDetails(
       Set<UUID> poolIds,
-      Instant now,
+      AcquisitionWindow window,
       UUID afterPoolId,
       UUID afterMatchId,
       Instant missingPointsAfter,
@@ -289,24 +299,17 @@ public class JpaSportingStore implements SportingStore {
             PageRequest.of(0, 200))
         .stream()
         .map(
-            match -> {
-              Instant start = match.getReliableStart();
-              Instant end =
-                  start == null
-                          || now.isBefore(start.minus(Duration.ofHours(1)))
-                          || now.isAfter(start.plus(Duration.ofHours(4)))
-                      ? null
-                      : start.plus(Duration.ofHours(4));
-              return acquisitionReference(
-                  match.getPool(),
-                  CollectionTargetKindEnum.DETAILS,
-                  match.getId(),
-                  match.getId(),
-                  match.getReference(),
-                  match.getDetailUrl(),
-                  end,
-                  match.isPresent() ? match.getMissingSetPointsSince() : null);
-            })
+            match ->
+                acquisitionReference(
+                    match.getPool(),
+                    CollectionTargetKindEnum.DETAILS,
+                    match.getId(),
+                    match.getId(),
+                    match.getReference(),
+                    match.getDetailUrl(),
+                    match.isPresent() ? window.fastWindowEndsAt(match.getReliableStart()) : null,
+                    match.isPresent() ? match.getMissingSetPointsSince() : null,
+                    false))
         .toList();
   }
 
@@ -337,6 +340,7 @@ public class JpaSportingStore implements SportingStore {
    * @param url current qualified read URL
    * @param windowEnd current reliable fast window end, otherwise absent
    * @param missingSetPointsSince eligible observation of a changed final missing set points
+   * @param quietWindowEligible whether FFVB sporting facts allow less frequent routine reads
    * @return detached nonpersonal acquisition context
    */
   private AcquisitionReference acquisitionReference(
@@ -347,7 +351,8 @@ public class JpaSportingStore implements SportingStore {
       String reference,
       String url,
       Instant windowEnd,
-      Instant missingSetPointsSince) {
+      Instant missingSetPointsSince,
+      boolean quietWindowEligible) {
     SportingClassification setting =
         SportingClassification.effective(
             mapper.toClassification(pool.getSetting()),
@@ -364,7 +369,8 @@ public class JpaSportingStore implements SportingStore {
         windowEnd,
         pool.getProvider(),
         reference,
-        missingSetPointsSince);
+        missingSetPointsSince,
+        quietWindowEligible);
   }
 
   /** {@inheritDoc} */
@@ -820,8 +826,19 @@ public class JpaSportingStore implements SportingStore {
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
+  public void recordSportingChange(UUID poolId, Instant observedAt) {
+    pools.findById(poolId).orElseThrow().recordSportingChange(observedAt);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
   public Set<UUID> completeCalendar(
-      UUID poolId, ObservationOrder order, Set<String> presentReferences, boolean empty) {
+      UUID poolId,
+      ObservationOrder order,
+      Instant observedAt,
+      Set<String> presentReferences,
+      boolean empty) {
     PoolEntity pool = pools.findById(poolId).orElseThrow();
     boolean changed = pool.isCalendarEmpty() != empty;
     Set<UUID> presentTeams = new HashSet<>();
@@ -845,6 +862,7 @@ public class JpaSportingStore implements SportingStore {
     pool.setCompletedCycleOrder(order.cycleOrder());
     pool.setCompletedReadOrdinal(order.readOrdinal());
     if (changed) {
+      pool.recordSportingChange(observedAt);
       changes.submit(Kind.POOL, poolId);
     }
     return hiddenTeams;

@@ -2,6 +2,7 @@ package com.blockout.backend.sporting.infrastructure;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -55,23 +56,53 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
       Pageable page);
 
   /**
-   * Aggregates reliable fast windows from present matches for a bounded pool selection.
+   * Finds nearby present matches and their latest fast kickoff in one bounded pool query.
    *
    * @param poolIds bounded selected pool identities
-   * @param earliest earliest reliable start still in H+4
-   * @param latest latest start already in H-1
-   * @return one aggregate per currently fast pool, without per-pool queries
+   * @param earliest inclusive lower bound covering proximity and fast kickoffs
+   * @param latest inclusive upper bound covering proximity and fast kickoffs
+   * @param today provider-local date for untimed FFVB matches
+   * @param fastFrom earliest reliable kickoff still in its fast window
+   * @param fastThrough latest kickoff already in its fast window
+   * @return one row per nearby pool, with a null start outside its fast window
    */
   @Query(
       """
-      SELECT m.pool.id AS poolId, MAX(m.reliableStart) AS latestStart
+      SELECT m.pool.id AS poolId,
+        MAX(CASE WHEN m.reliableStart BETWEEN :fastFrom AND :fastThrough
+          THEN m.reliableStart END) AS latestStart
       FROM MatchEntity m
       WHERE m.pool.id IN :poolIds AND m.present = TRUE
-        AND m.reliableStart BETWEEN :earliest AND :latest
+        AND (m.reliableStart BETWEEN :earliest AND :latest
+          OR (m.reliableStart IS NULL AND m.localDate = :today))
       GROUP BY m.pool.id
       """)
-  List<PoolMatchStart> findLatestMatchStartsInWindow(
-      List<UUID> poolIds, Instant earliest, Instant latest);
+  List<PoolMatchStart> findPoolMatchWindows(
+      List<UUID> poolIds,
+      Instant earliest,
+      Instant latest,
+      LocalDate today,
+      Instant fastFrom,
+      Instant fastThrough);
+
+  /**
+   * Projects at most one fast start per selected LNV group. A phase shares its calendar and
+   * standings across current groups even when their identities fall on different pages. The LNV
+   * pack identifies the championship in its season.
+   */
+  @Query(
+      """
+      SELECT target.id AS poolId, MAX(m.reliableStart) AS latestStart
+      FROM MatchEntity m JOIN m.pool p JOIN p.pack pack
+      JOIN PoolEntity target ON target.pack = pack AND target.reference = p.reference
+      JOIN DivisionEntity d ON d.id = COALESCE(p.setting.settingDivisionId, pack.setting.settingDivisionId)
+      WHERE target.id IN :poolIds AND p.catalogEligible = TRUE AND d.active = TRUE
+        AND (p.calendarUrl IS NOT NULL OR p.standingsUrl IS NOT NULL) AND m.present = TRUE
+        AND m.reliableStart BETWEEN :fastFrom AND :fastThrough
+      GROUP BY target.id
+      """)
+  List<PoolMatchStart> findLnvPhaseStarts(
+      List<UUID> poolIds, Instant fastFrom, Instant fastThrough);
 
   /** Returns recent missing-points evidence where the qualified FFVB export supplies points. */
   @Query(
