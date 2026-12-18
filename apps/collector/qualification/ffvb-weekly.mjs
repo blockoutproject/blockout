@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const score = /^(?:\d+\/\d+|[FP](?:\/[1-3FP])?|[1-3]\/[FP])$/;
+const score =
+  /^(?:(?:0|[1-9]\d*)\/(?:0|[1-9]\d*)|[FP](?:\/[1-3FP])?|[1-3]\/[FP])$/;
 
 function checkRead({ at, requests, scores }, matches) {
   assert(Number.isFinite(at) && at >= 0);
@@ -28,7 +29,7 @@ function coverage() {
     sameResult: 0,
     differentResult: 0,
     weeklyPending: 0,
-    weeklyAhead: 0,
+    calendarPending: 0,
   };
 }
 
@@ -79,7 +80,7 @@ function countCoverage(counts, weekly, calendar, bothPresent) {
   if (weekly === calendar) {
     if (weekly !== "pending") counts.sameResult++;
   } else if (weekly === "pending") counts.weeklyPending++;
-  else if (calendar === "pending") counts.weeklyAhead++;
+  else if (calendar === "pending") counts.calendarPending++;
   else counts.differentResult++;
 }
 
@@ -133,7 +134,7 @@ function compare({ budget, rounds }) {
   const report = {
     matches,
     weekChanges: 0,
-    maxPairGapSeconds: 0,
+    maxPairGapSeconds: null,
     repeatedOrder: 0,
     weeklyFirst: coverage(),
     calendarFirst: coverage(),
@@ -173,10 +174,14 @@ function compare({ budget, rounds }) {
     if (order === previousOrder) report.repeatedOrder++;
     previousOrder = order;
     order.rounds++;
-    report.maxPairGapSeconds = Math.max(
-      report.maxPairGapSeconds,
-      Math.abs(weekly.at - calendar.at),
-    );
+    if (weekly.requests && calendar.requests) {
+      report.maxPairGapSeconds = Math.max(
+        report.maxPairGapSeconds ?? 0,
+        Math.abs(weekly.at - calendar.at),
+      );
+    } else {
+      assert(round === rounds.at(-1));
+    }
     roster.forEach((match, index) =>
       compareMatch(report, order, match, round, index),
     );

@@ -77,7 +77,7 @@ test("separates weekly leads from unresolved results and counts every known slot
   assert.equal(report.calendarFirst.weeklyAbsent, 1);
   assert.equal(report.calendarFirst.calendarResults, 3);
   assert.equal(report.calendarFirst.weeklyPending, 1);
-  assert.equal(report.calendarFirst.weeklyAhead, 1);
+  assert.equal(report.calendarFirst.calendarPending, 1);
   assert.equal(report.calendarFirst.bothPresent, 3);
   assert.equal(report.weeklyFirst.calendarUnknown, 1);
   assert.equal(report.weeklyFirst.weeklyUnknown, 1);
@@ -112,19 +112,22 @@ test("returning to the original score cannot pair a correction the programme mis
     pair(0, ["3/1"], ["3/1"]),
     pair(1, ["3/1"], ["3/2"]),
     pair(2, ["3/1"], ["3/1"]),
-    pair(3, ["pending"], ["pending"]),
+    pair(3, ["3/1"], ["pending"]),
   ]);
 
   assert.equal(report.corrections.changes, 2);
   assert.equal(report.corrections.unpaired, 2);
   assert.equal(report.corrections.maxLagSeconds, null);
   assert.equal(report.calendarWithdrawals, 1);
+  assert.equal(report.calendarFirst.calendarPending, 1);
+  assert.equal(report.appearances.earlier, 0);
 });
 
 test("counts all requests once even on a refusal that prevents the second read", () => {
   const failed = pair(1, ["unknown", "unknown"], ["unknown", "unknown"]);
   failed.calendar.requests = 3;
   failed.weekly.requests = 0;
+  failed.weekly.at = 100;
   const baseline = pair(0, ["pending", "pending"], ["pending", "pending"]);
   const report = compare([baseline, failed], 5, 2);
   assert.deepEqual(report.cost, {
@@ -135,6 +138,8 @@ test("counts all requests once even on a refusal that prevents the second read",
     overBudget: true,
   });
   assert.equal(report.repeatedOrder, 0);
+  assert.equal(report.maxPairGapSeconds, 1);
+  assert.equal(compare([failed]).maxPairGapSeconds, null);
 });
 
 test("reports repeated order independently of cost", () => {
@@ -152,6 +157,12 @@ test("rejects malformed, unordered or misaligned samples without echoing input",
   for (const rounds of [
     [],
     [valid, valid],
+    [pair(0, ["03/01"], ["3/1"])],
+    [pair(0, ["3/1"], ["3/01"])],
+    [
+      { ...valid, calendar: { at: 1, requests: 0, scores: ["unknown"] } },
+      pair(1, ["3/1"], ["3/1"]),
+    ],
     [pair(0, ["absent"], ["pending", "pending"])],
     [pair(0, ["sensitive-example"], ["pending"])],
     [{ ...valid, weekly: { ...valid.weekly, requests: 0 } }],
