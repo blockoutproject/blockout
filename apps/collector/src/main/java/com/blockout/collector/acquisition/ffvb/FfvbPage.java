@@ -239,23 +239,37 @@ public final class FfvbPage {
     private void indexFixtures(List<Element> rows, Group group, boolean supported) {
       for (Element row : rows) {
         List<String> cells = cells(row);
-        if (cells.size() < 6
-            || cells.getFirst().isEmpty()
-            || !supported && !row.child(0).is("td.lienquestion_pt")) {
+        if (cells.isEmpty() || cells.getFirst().isEmpty()) {
           continue;
         }
         String reference = cells.getFirst();
-        // Unreadable division sections still identify references that a sibling cannot claim.
-        if (!allReferences.add(reference)
-            && export.fields().get("cal_codpoule").isEmpty()
-            && !group.matches.containsKey(reference)) {
-          ambiguousReferences.add(reference);
+        // A restarted calendar can be the only trace of a missing pool marker and table.
+        if (division
+            && cells.size() == 1
+            && isSupportedCalendarHeading(reference)
+            && !group.matchdays.add(reference)) {
+          group.ambiguousBoundary = true;
         }
-        group.matches.merge(
-            reference,
-            supported ? documents(row, export.fields(), reference) : DocumentReferences.NONE,
-            DocumentReferences::merge);
+        boolean readable = supported && cells.size() >= 6;
+        if (readable || division && hasMatchReference(row)) {
+          indexReference(reference, group, row, readable);
+        }
       }
+    }
+
+    /** Unreadable division rows still identify references that a sibling cannot claim. */
+    private void indexReference(String reference, Group group, Element row, boolean readable) {
+      boolean first = allReferences.add(reference);
+      if (!readable
+          || !first
+              && export.fields().get("cal_codpoule").isEmpty()
+              && !group.matches.containsKey(reference)) {
+        ambiguousReferences.add(reference);
+      }
+      group.matches.merge(
+          reference,
+          readable ? documents(row, export.fields(), reference) : DocumentReferences.NONE,
+          DocumentReferences::merge);
     }
 
     private static boolean isSupportedCalendarHeading(String title) {
@@ -263,20 +277,25 @@ public final class FfvbPage {
     }
 
     /** Detects native match rows that actually belong to an unsupported calendar section. */
-    private static boolean hasUnsupportedCalendarSection(List<Element> rows) {
+    private boolean hasUnsupportedCalendarSection(List<Element> rows) {
       boolean unsupportedSection = false;
       for (Element row : rows) {
         if (row.childrenSize() == 1 && row.child(0).is("td[colspan=12]")) {
           unsupportedSection =
               row.child(0).hasClass("lienblanc_pt") && !isSupportedCalendarHeading(row.text());
         } else if (unsupportedSection
-            && row.childrenSize() >= 6
-            && row.child(0).is("td.lienquestion_pt")
-            && !row.child(0).text().isBlank()) {
+            && (division || row.childrenSize() >= 6)
+            && hasMatchReference(row)) {
           return true;
         }
       }
       return false;
+    }
+
+    private static boolean hasMatchReference(Element row) {
+      return row.childrenSize() > 0
+          && row.child(0).is("td.lienquestion_pt")
+          && !row.child(0).text().isBlank();
     }
 
     private Group group(String selected, boolean grouped) {
@@ -306,6 +325,7 @@ public final class FfvbPage {
   private static final class Group {
     private final List<StandingsTable> standings = new ArrayList<>();
     private final Map<String, DocumentReferences> matches = new LinkedHashMap<>();
+    private final Set<String> matchdays = new LinkedHashSet<>();
     private boolean calendarPresent;
     private boolean ambiguousBoundary;
     private boolean unsupportedCalendarFormat;
@@ -448,7 +468,7 @@ public final class FfvbPage {
     return allReferences;
   }
 
-  /** A shared export cannot attribute one native reference to two published groups. */
+  /** A shared export cannot resolve a truncated row or a reference held by multiple groups. */
   Set<String> ambiguousReferences() {
     return ambiguousReferences;
   }

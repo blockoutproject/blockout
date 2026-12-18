@@ -345,10 +345,8 @@ class FfvbObservationReaderIntegrationTest {
     // Given
     division();
     html = html.replace(">MB<", ">MA<");
-    csv =
-        csv.lines()
-            .filter(line -> !line.contains(";MB;") && !line.contains(";MC;"))
-            .collect(java.util.stream.Collectors.joining("\n"));
+    omitCsvRow("MB");
+    omitCsvRow("MC");
     CollectionBackend.Target first = target("A", null, null);
     CollectionBackend.Target missing = target("MISSING", null, null);
     CollectionBackend.Target partial = target("C", null, null);
@@ -396,7 +394,7 @@ class FfvbObservationReaderIntegrationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "Team A", "MA"})
+  @ValueSource(strings = {"", "Team A", "MA", "Team B"})
   @DisplayName("A missing separator cannot attribute the following pool to its neighbor")
   void refusesAmbiguousDivisionBoundary(String missingTableCell) {
     // Given
@@ -427,6 +425,67 @@ class FfvbObservationReaderIntegrationTest {
     assertThat(exportReads).hasValue(1);
   }
 
+  @Test
+  @DisplayName("Consecutive matchdays belong to the same explicitly marked pool")
+  void keepsDistinctMatchdays() {
+    // Given
+    division();
+    Document page = FfvbPage.document(html.getBytes(FfvbPage.CHARSET), url);
+    page.select("table:has(td:containsOwn(MA))")
+        .after(
+            """
+            <table><tr><td>Journée 02</td></tr>
+            <tr><td>MA2</td><td></td><td></td><td>A</td><td></td><td>B</td></tr></table>
+            """);
+    html = page.outerHtml();
+    csv += csv.lines().skip(1).findFirst().orElseThrow().replace(";MA;", ";MA2;") + "\n";
+    CollectionBackend.Target first = target("A", null, null);
+    when(clock.instant()).thenReturn(HTML_TIME, EXPORT_TIME);
+
+    // When
+    SportingObservation.Calendar calendar = read(first).calendar(first).observation();
+
+    // Then
+    assertThat(calendar.complete()).isTrue();
+    assertThat(calendar.matches())
+        .extracting(SportingObservation.Match::nativeMatchReference)
+        .containsExactly("MA", "MA2");
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("A truncated match row cannot grant a reference to its pool or a sibling")
+  void blocksTruncatedDivisionRows(boolean collision) {
+    // Given
+    division();
+    Document page = FfvbPage.document(html.getBytes(FfvbPage.CHARSET), url);
+    page.select("tr:has(td:containsOwn(MB))")
+        .html("<td class=lienquestion_pt>" + (collision ? "MA" : "MB") + "</td><td></td>");
+    html = page.outerHtml();
+    if (collision) {
+      omitCsvRow("MB");
+    }
+    CollectionBackend.Target first = target("A", null, null);
+    CollectionBackend.Target second = target("B", null, null);
+    CollectionBackend.Target third = target("C", null, null);
+    when(clock.instant()).thenReturn(HTML_TIME, EXPORT_TIME);
+
+    // When
+    FfvbAcquisition.Resource resource = reader.read(url);
+    resource.prepareExport(List.of(first, second, third));
+
+    // Then
+    SportingObservation.Calendar calendar = resource.calendar(first).observation();
+    assertThat(calendar.complete()).isEqualTo(!collision);
+    assertThat(calendar.matches())
+        .extracting(SportingObservation.Match::nativeMatchReference)
+        .containsExactlyElementsOf(collision ? List.of() : List.of("MA"));
+    SportingObservation.Calendar truncated = resource.calendar(second).observation();
+    assertThat(truncated.complete()).isFalse();
+    assertThat(truncated.matches()).isEmpty();
+    assertThat(resource.calendar(third).observation().complete()).isTrue();
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   @DisplayName("An unsupported sibling still contributes references for division attribution")
@@ -441,10 +500,7 @@ class FfvbObservationReaderIntegrationTest {
     page.select("table:has(td:containsOwn(MB))").before(unsupported).remove();
     html = page.outerHtml();
     if (collision) {
-      csv =
-          csv.lines()
-              .filter(line -> !line.contains(";MB;"))
-              .collect(java.util.stream.Collectors.joining("\n"));
+      omitCsvRow("MB");
     }
     CollectionBackend.Target first = target("A", null, null);
     CollectionBackend.Target second = target("B", null, null);
@@ -518,6 +574,13 @@ class FfvbObservationReaderIntegrationTest {
     assertThatThrownBy(() -> resource.standings(first))
         .isInstanceOf(FfvbAcquisitionException.class);
     assertThat(exportReads).hasValue(0);
+  }
+
+  private void omitCsvRow(String reference) {
+    csv =
+        csv.lines()
+            .filter(line -> !line.contains(";" + reference + ";"))
+            .collect(java.util.stream.Collectors.joining("\n"));
   }
 
   private void division() {
