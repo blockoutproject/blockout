@@ -11,8 +11,9 @@ import io.micrometer.tracing.Tracer;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -36,12 +37,17 @@ public final class PassageObservations {
   private final Clock clock;
   private final CollectionStageMapper stageMapper;
   private final Tracer tracer;
-  private final Set<UUID> conditionalStandings = new HashSet<>();
+  private final Map<UUID, Target> conditionalStandings = new HashMap<>();
   private CollectionBackendFailure missingEvidence;
 
   /** An unused conditional table legitimately has no evidence at completion. */
-  void registerConditionalStandings(UUID scope) {
-    conditionalStandings.add(scope);
+  void registerConditionalStandings(Target table) {
+    conditionalStandings.put(table.scopeId(), table);
+  }
+
+  /** Returns the admitted conditional table for this pool, if any. */
+  public Target conditionalStandings(UUID poolId) {
+    return conditionalStandings.get(poolId);
   }
 
   /**
@@ -473,7 +479,7 @@ public final class PassageObservations {
           };
       if (missingEvidence == null
           && result.stage() == CollectionStageEnum.STANDINGS
-          && conditionalStandings.contains(result.scopeId())) {
+          && conditionalStandings.containsKey(result.scopeId())) {
         missingEvidence = failure;
       }
       log.atError()

@@ -136,8 +136,8 @@ public class CollectPassage {
           }
         }
         for (CollectionBackend.Target target : targets.afterFinalScoreStandings()) {
-          competition(target).conditionalStandings(target);
-          observations.registerConditionalStandings(target.scopeId());
+          observations.registerConditionalStandings(target);
+          competition(target).groupConditionalStandings(target);
         }
       } while (targets.hasNext());
     }
