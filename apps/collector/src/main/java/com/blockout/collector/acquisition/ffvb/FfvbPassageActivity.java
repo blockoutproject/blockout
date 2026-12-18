@@ -1,4 +1,4 @@
-package com.blockout.collector.acquisition.application;
+package com.blockout.collector.acquisition.ffvb;
 
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.stereotype.Component;
@@ -11,23 +11,13 @@ public final class FfvbPassageActivity {
 
   private final AtomicInteger fastPassages = new AtomicInteger();
 
-  /**
-   * Holds peak capacity until the last overlapping fast passage completes or fails.
-   *
-   * @param fast whether the periodic passage contains an eligible rapid FFVB calendar
-   * @param passage the admitted work through its closure attempt
-   */
-  public void run(boolean fast, Runnable passage) {
-    if (!fast) {
-      passage.run();
-      return;
-    }
+  /** Each admitted fast passage holds one share until its own closure attempt ends. */
+  public void beginFastPassage() {
     fastPassages.incrementAndGet();
-    try {
-      passage.run();
-    } finally {
-      fastPassages.decrementAndGet();
-    }
+  }
+
+  public void endFastPassage() {
+    fastPassages.decrementAndGet();
   }
 
   /** Returns whether the shared FFVB transport is serving any fast passage. */

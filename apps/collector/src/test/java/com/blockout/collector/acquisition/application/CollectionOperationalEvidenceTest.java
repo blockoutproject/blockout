@@ -13,8 +13,10 @@ import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
 import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
@@ -64,18 +66,21 @@ class CollectionOperationalEvidenceTest {
       new CollectPassage(
           backend,
           sporting,
-          new FfvbObservationReader(
-              http, new FfvbCalendarParser(), new FfvbStandingsParser(), clock),
-          mock(LnvAcquisition.class),
+          CompetitionSourceFixture.sources(
+              mock(ProviderPages.class),
+              new FfvbObservationReader(
+                  http, new FfvbCalendarParser(), new FfvbStandingsParser(), clock),
+              mock(LnvAcquisition.class),
+              lifecycle,
+              clock,
+              new FfvbPassageActivity()),
           mock(ClubSheets.class),
           geocoder,
-          mock(DiscoverSeasonSources.class),
           lifecycle,
           clock,
           new CollectionStageMapperImpl(),
           new SimpleMeterRegistry(),
-          Tracer.NOOP,
-          new FfvbPassageActivity());
+          Tracer.NOOP);
 
   private CollectorLifecycle.AdmittedCycle cycle;
 

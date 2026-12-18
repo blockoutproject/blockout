@@ -172,7 +172,7 @@ public interface CollectionBackend {
       Long obtainedCount,
       Long rejectedCount,
       Instant sportingDetailAttemptedAt) {
-    /** Records evidence without a separate LNV sporting detail attempt. */
+    /** Records evidence without a separate sporting detail attempt. */
     public Result(
         UUID scopeId,
         CollectionStageEnum stage,

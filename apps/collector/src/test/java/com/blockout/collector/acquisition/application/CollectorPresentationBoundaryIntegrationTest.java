@@ -2,8 +2,6 @@ package com.blockout.collector.acquisition.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -181,7 +179,7 @@ class CollectorPresentationBoundaryIntegrationTest {
             new SportingObservation.Locality("2", GeocodingOutcomeEnum.LOCATED, 45.76, 4.84));
 
     // When
-    passageWithStubbedDiscovery(mock(ClubSheets.class), geocoder).execute(cycle);
+    seasonlessPassage(mock(ClubSheets.class), geocoder).execute(cycle);
 
     // Then
     verify(geocoder).read("12 rue Synthétique", "Lyon", "69001", "2");
@@ -218,7 +216,7 @@ class CollectorPresentationBoundaryIntegrationTest {
             });
 
     // When
-    passageWithStubbedDiscovery(mock(ClubSheets.class), geocoder).execute(cycle);
+    seasonlessPassage(mock(ClubSheets.class), geocoder).execute(cycle);
 
     // Then
     assertThat(
@@ -253,7 +251,7 @@ class CollectorPresentationBoundaryIntegrationTest {
         .thenThrow(new IllegalStateException("Synthetic transport failure"));
 
     // When
-    passageWithStubbedDiscovery(mock(ClubSheets.class), geocoder).execute(cycle);
+    seasonlessPassage(mock(ClubSheets.class), geocoder).execute(cycle);
 
     // Then
     assertThat(
@@ -286,7 +284,7 @@ class CollectorPresentationBoundaryIntegrationTest {
     ClubGeocoder geocoder = mock(ClubGeocoder.class);
 
     // When
-    passageWithStubbedDiscovery(mock(ClubSheets.class), geocoder).execute(cycle);
+    seasonlessPassage(mock(ClubSheets.class), geocoder).execute(cycle);
 
     // Then
     verifyNoInteractions(geocoder);
@@ -333,7 +331,7 @@ class CollectorPresentationBoundaryIntegrationTest {
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(SHEETS, null, 0, null);
 
     // When
-    passageWithStubbedDiscovery(sheets, mock(ClubGeocoder.class)).execute(cycle);
+    seasonlessPassage(sheets, mock(ClubGeocoder.class)).execute(cycle);
 
     // Then
     JsonNode current = contacts();
@@ -425,7 +423,7 @@ class CollectorPresentationBoundaryIntegrationTest {
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(SHEETS, null, 0, null);
 
     // When: production orchestration and generated ingestion submit every synthetic proposal.
-    passageWithStubbedDiscovery(sheets, mock(ClubGeocoder.class)).execute(cycle);
+    seasonlessPassage(sheets, mock(ClubGeocoder.class)).execute(cycle);
 
     // Then: verify actual wire values, stored copies, administration and public consumption.
     verify(sheets).read("000200");
@@ -560,31 +558,24 @@ class CollectorPresentationBoundaryIntegrationTest {
   }
 
   /**
-   * Composes the real passage; discovery is a controlled failure retaining qualified pool
-   * references.
+   * Executes seasonless work without competition sources.
    *
    * @param sheets controlled club page proposals
    * @param geocoder controlled municipal response or failure
    * @return production orchestration with real backend clients
    */
-  private CollectPassage passageWithStubbedDiscovery(ClubSheets sheets, ClubGeocoder geocoder) {
-    DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
-    when(discovery.catalog(any(), anyBoolean(), any(), any()))
-        .thenThrow(new FfvbAcquisitionException("Synthetic discovery unavailable"));
+  private CollectPassage seasonlessPassage(ClubSheets sheets, ClubGeocoder geocoder) {
     return new CollectPassage(
         backend,
         sporting,
-        mock(FfvbAcquisition.class),
-        mock(LnvAcquisition.class),
+        Map.of(),
         sheets,
         geocoder,
-        discovery,
         lifecycle,
         clock,
         new CollectionStageMapperImpl(),
         new SimpleMeterRegistry(),
-        Tracer.NOOP,
-        new FfvbPassageActivity());
+        Tracer.NOOP);
   }
 
   /**

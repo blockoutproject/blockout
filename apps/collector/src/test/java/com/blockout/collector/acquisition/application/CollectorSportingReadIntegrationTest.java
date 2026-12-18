@@ -3,13 +3,13 @@ package com.blockout.collector.acquisition.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
 import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
 import com.blockout.collector.acquisition.ffvb.FfvbPage;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.ffvb.FfvbScope;
 import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
@@ -17,6 +17,7 @@ import com.blockout.collector.acquisition.infrastructure.backend.CollectionBacke
 import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
 import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.acquisition.lnv.LnvPage;
 import com.blockout.collector.acquisition.lnv.LnvStandingsParser;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
@@ -1140,9 +1141,6 @@ class CollectorSportingReadIntegrationTest {
     assertThat(calendar.isEmpty()).isFalse();
 
     ProviderHttpClient provider = mock(ProviderHttpClient.class);
-    DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
-    when(discovery.catalog(any(), anyBoolean(), any(), any()))
-        .thenThrow(new FfvbAcquisitionException("Synthetic unavailable discovery"));
     Clock clock = Clock.systemUTC();
     FfvbAcquisition acquisition =
         new FfvbObservationReader(
@@ -1151,17 +1149,20 @@ class CollectorSportingReadIntegrationTest {
         new CollectPassage(
             backend,
             sporting,
-            acquisition,
-            mock(LnvAcquisition.class),
+            CompetitionSourceFixture.sources(
+                CompetitionSourceFixture.unavailableCatalogs(),
+                acquisition,
+                mock(LnvAcquisition.class),
+                lifecycle,
+                clock,
+                new FfvbPassageActivity()),
             mock(ClubSheets.class),
             mock(ClubGeocoder.class),
-            discovery,
             lifecycle,
             clock,
             new CollectionStageMapperImpl(),
             new SimpleMeterRegistry(),
-            Tracer.NOOP,
-            new FfvbPassageActivity());
+            Tracer.NOOP);
 
     UUID operator = UUID.fromString("00000000-0000-4000-8000-000000000212");
     runtime.sql.update("DELETE FROM account WHERE id=?", operator);

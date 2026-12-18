@@ -65,6 +65,11 @@ public class IgnClubGeocoder implements ClubGeocoder {
     return parse(response.status(), response.body(), revision, true);
   }
 
+  @Override
+  public String reason(GeocodingOutcomeEnum outcome) {
+    return "IGN location: " + outcome.getValue();
+  }
+
   /**
    * Uses the native address index and filters for one phase, sharing the existing bounded budget.
    *

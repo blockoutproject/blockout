@@ -7,7 +7,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.AcquisitionScheduler;
@@ -18,12 +20,13 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Work;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectionStageMapperImpl;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
-import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
-import com.blockout.collector.acquisition.application.FfvbAcquisition;
-import com.blockout.collector.acquisition.application.FfvbPassageActivity;
-import com.blockout.collector.acquisition.application.LnvAcquisition;
+import com.blockout.collector.acquisition.application.CompetitionSourceFixture;
+import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.QualifySource;
 import com.blockout.collector.acquisition.application.SportingBackend;
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
@@ -111,11 +114,14 @@ class LoggingIntegrationTest {
             new Work(List.of(busy, manual, paused, preparing), List.of()),
             new Work(List.of(enabled), List.of()))
         .thenThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null));
+    ProviderPages ffvb = mock(ProviderPages.class);
+    ProviderPages lnv = mock(ProviderPages.class);
     new AcquisitionScheduler(
             timer,
             mock(TaskExecutor.class),
             lifecycle,
-            mock(DiscoverSeasonSources.class),
+            CompetitionSourceFixture.discovery(
+                ffvb, lnv, mock(CollectionBackend.class), lifecycle, Clock.systemUTC()),
             mock(CollectPassage.class),
             mock(QualifySource.class))
         .start();
@@ -128,6 +134,8 @@ class LoggingIntegrationTest {
     competition.run();
 
     // Then
+    verify(lifecycle, times(4)).work();
+    verifyNoInteractions(ffvb, lnv);
     List<String> lines = output.getOut().lines().toList();
     assertThat(Files.readAllLines(logFile)).isEqualTo(lines);
     JsonMapper json = JsonMapper.builder().build();
@@ -210,17 +218,20 @@ class LoggingIntegrationTest {
         new CollectPassage(
             backend,
             mock(SportingBackend.class),
-            ffvb,
-            mock(LnvAcquisition.class),
+            CompetitionSourceFixture.sources(
+                mock(ProviderPages.class),
+                ffvb,
+                mock(LnvAcquisition.class),
+                lifecycle,
+                Clock.fixed(now, ZoneOffset.UTC),
+                new FfvbPassageActivity()),
             mock(com.blockout.collector.acquisition.application.ClubSheets.class),
             mock(com.blockout.collector.acquisition.application.ClubGeocoder.class),
-            mock(DiscoverSeasonSources.class),
             lifecycle,
             Clock.fixed(now, ZoneOffset.UTC),
             new CollectionStageMapperImpl(),
             new SimpleMeterRegistry(),
-            Tracer.NOOP,
-            new FfvbPassageActivity());
+            Tracer.NOOP);
 
     // When
     passage.execute(admitted);

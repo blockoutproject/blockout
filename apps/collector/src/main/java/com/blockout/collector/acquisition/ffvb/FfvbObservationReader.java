@@ -1,9 +1,6 @@
 package com.blockout.collector.acquisition.ffvb;
 
-import com.blockout.collector.acquisition.application.AcquisitionFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend;
-import com.blockout.collector.acquisition.application.FfvbAcquisition;
-import com.blockout.collector.acquisition.application.FfvbAcquisitionException;
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.ProviderReadAttempt;
 import com.blockout.collector.acquisition.application.ProviderResponse;
@@ -55,7 +52,7 @@ public class FfvbObservationReader implements FfvbAcquisition {
     try {
       response = http.page(url);
     } catch (RuntimeException failure) {
-      throw readFailure(failure);
+      throw FfvbAcquisitionException.transport(failure);
     }
     Instant observedAt = clock.instant();
     return fromPage(FfvbPage.document(response.body(), response.url()), response.url(), observedAt);
@@ -126,21 +123,10 @@ public class FfvbObservationReader implements FfvbAcquisition {
     try {
       body = http.post(page.exportUrl(), page.exportFields(), StandardCharsets.UTF_8);
     } catch (RuntimeException failure) {
-      throw readFailure(failure);
+      throw FfvbAcquisitionException.transport(failure);
     }
     Instant observedAt = clock.instant();
     return new ProviderObservation<>(calendars.decode(body, page), observedAt);
-  }
-
-  /**
-   * Translates synchronous native HTTP errors without exposing response content or URLs.
-   *
-   * @param failure failed provider read
-   * @return safe status/type diagnostic retaining the internal cause
-   */
-  private FfvbAcquisitionException readFailure(RuntimeException failure) {
-    return new FfvbAcquisitionException(
-        AcquisitionFailure.reason(failure), failure, FfvbAcquisitionException.Kind.TRANSPORT);
   }
 
   /**

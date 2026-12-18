@@ -1,14 +1,18 @@
 package com.blockout.collector.config;
 
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
-import com.blockout.collector.acquisition.application.FfvbPassageActivity;
+import com.blockout.collector.acquisition.application.CompetitionSource;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
+import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.infrastructure.provider.SportsConnection;
+import com.blockout.collector.acquisition.lnv.LnvSourceDiscovery;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.blockout.collector.generated.ingestion.ApiClient;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.api.SportingApi;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import io.github.resilience4j.ratelimiter.RateLimiter;
 import io.github.resilience4j.ratelimiter.RateLimiterConfig;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
@@ -17,7 +21,10 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -64,6 +71,17 @@ public class AcquisitionConfiguration {
 
   private final MeterRegistry meters;
   private final SportsUserAgentProperties userAgents;
+
+  /** One explicit routing table in contract order for discovery, admission evidence and reads. */
+  @Bean
+  public static Map<CollectionProviderEnum, CompetitionSource> competitionSources(
+      FfvbSourceDiscovery ffvb, LnvSourceDiscovery lnv) {
+    EnumMap<CollectionProviderEnum, CompetitionSource> sources =
+        new EnumMap<>(CollectionProviderEnum.class);
+    sources.put(CollectionProviderEnum.FFVB, ffvb);
+    sources.put(CollectionProviderEnum.LNV, lnv);
+    return Collections.unmodifiableMap(sources);
+  }
 
   /**
    * Schedules both provider entries, competition and current work independently with native

@@ -3,7 +3,6 @@ package com.blockout.collector.acquisition.ffvb;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.blockout.collector.acquisition.application.FfvbAcquisitionException;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.generated.ingestion.model.ContextSlotKindEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;

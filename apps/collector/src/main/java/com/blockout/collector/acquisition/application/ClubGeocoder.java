@@ -1,5 +1,7 @@
 package com.blockout.collector.acquisition.application;
 
+import com.blockout.collector.generated.ingestion.model.GeocodingOutcomeEnum;
+
 /** Club provider boundary; technical failures never become an ordinary unresolved result. */
 public interface ClubGeocoder {
   /**
@@ -15,4 +17,7 @@ public interface ClubGeocoder {
    */
   SportingObservation.Locality read(
       String address, String municipality, String postalCode, String revision);
+
+  /** Formats a qualified outcome for acquisition evidence without reading the provider again. */
+  String reason(GeocodingOutcomeEnum outcome);
 }

@@ -58,7 +58,7 @@ class AcquisitionSchedulerTest {
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final CollectPassage passages = mock(CollectPassage.class);
   private final QualifySource qualification = mock(QualifySource.class);
-  private final DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
+  private final ProviderPages pages = mock(ProviderPages.class);
   private final TaskScheduler timer = mock(TaskScheduler.class);
   private final CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
 
@@ -135,7 +135,8 @@ class AcquisitionSchedulerTest {
     verify(backend).work(lifecycle.getIncarnationId());
     verify(backend).register(0, lifecycle.getIncarnationId());
     verify(backend, never()).admit(any());
-    verifyNoInteractions(passages, qualification, discovery);
+    verifyNoInteractions(passages, qualification);
+    verifyNoInteractions(pages);
   }
 
   @ParameterizedTest
@@ -195,7 +196,8 @@ class AcquisitionSchedulerTest {
             org.mockito.ArgumentMatchers.argThat(
                 command -> command.controlId().equals(CONTROL) && command.revision() == 4));
     verify(passages).execute(any());
-    verifyNoInteractions(discovery, qualification);
+    verifyNoInteractions(qualification);
+    verifyNoInteractions(pages);
     assertThat(output)
         .containsOnlyOnce("running_passage")
         .contains(REQUEST.toString(), SEASON.toString());
@@ -555,7 +557,7 @@ class AcquisitionSchedulerTest {
               task.run();
             },
             collector,
-            discovery,
+            CompetitionSourceFixture.discovery(pages, pages, backend, collector, Clock.systemUTC()),
             passages,
             qualification)
         .start();

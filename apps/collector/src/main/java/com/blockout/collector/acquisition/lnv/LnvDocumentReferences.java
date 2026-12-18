@@ -1,7 +1,7 @@
 package com.blockout.collector.acquisition.lnv;
 
-import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.application.SportingObservation;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition.DocumentTab;
 import com.blockout.collector.config.AcquisitionProperties.DocumentTeamAssociation;
 import java.net.URI;
 import java.time.LocalDate;

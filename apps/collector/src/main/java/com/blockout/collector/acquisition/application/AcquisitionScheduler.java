@@ -7,6 +7,7 @@ import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnu
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -95,8 +96,9 @@ public class AcquisitionScheduler {
    */
   public void start() {
     CronTrigger currentEntries = CronTrigger.forLenientExecution("0 */30 * * * *");
-    timer.schedule(() -> safely(discovery::currentFfvbEntries), currentEntries);
-    timer.schedule(() -> safely(discovery::currentLnvEntries), currentEntries);
+    for (CollectionProviderEnum provider : discovery.getSources().keySet()) {
+      timer.schedule(() -> safely(() -> discovery.currentEntries(provider)), currentEntries);
+    }
     timer.schedule(
         () -> safely(() -> poll(false)), CronTrigger.forLenientExecution("0 */5 * * * *"));
     timer.schedule(() -> safely(() -> poll(true)), CronTrigger.forLenientExecution("0 * * * * *"));
@@ -120,25 +122,23 @@ public class AcquisitionScheduler {
     if (requests) {
       work.validations().forEach(candidate -> opportunities.add(new Opportunity(candidate)));
     }
-    int ffvb = 0;
-    int lnv = 0;
+    Map<CollectionFamilyEnum, Integer> active = new EnumMap<>(CollectionFamilyEnum.class);
     for (CollectionBackend.ControlWork control : work.controls()) {
       if (!requests
           && control.enabled()
           && control.seasonState() == CollectionSeasonStateEnum.ACTIVE) {
-        if (control.family() == CollectionFamilyEnum.FFVB) {
-          ffvb++;
-        } else if (control.family() == CollectionFamilyEnum.LNV) {
-          lnv++;
-        }
+        active.merge(control.family(), 1, Integer::sum);
       }
       if (eligible(control, requests)) {
         opportunities.add(new Opportunity(control));
       }
     }
     if (!requests) {
-      reportActiveControls(CollectionProviderEnum.FFVB, ffvb);
-      reportActiveControls(CollectionProviderEnum.LNV, lnv);
+      discovery
+          .getSources()
+          .forEach(
+              (provider, source) ->
+                  reportActiveControls(provider, active.getOrDefault(source.family(), 0)));
     }
     submit(opportunities, slot);
     if (requests) {

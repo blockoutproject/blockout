@@ -4,16 +4,18 @@ import static com.blockout.collector.acquisition.application.CollectionCycleFixt
 import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
 import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
@@ -800,23 +802,23 @@ class CollectorUncertaintyIntegrationTest {
   }
 
   private CollectPassage passage(FfvbAcquisition reader) {
-    DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
-    when(discovery.catalog(any(), anyBoolean(), any(), any()))
-        .thenThrow(new FfvbAcquisitionException("Synthetic unavailable discovery"));
     return new CollectPassage(
         backend,
         transport.sportingBackend(),
-        reader,
-        mock(LnvAcquisition.class),
+        CompetitionSourceFixture.sources(
+            CompetitionSourceFixture.unavailableCatalogs(),
+            reader,
+            mock(LnvAcquisition.class),
+            lifecycle,
+            Clock.systemUTC(),
+            new FfvbPassageActivity()),
         mock(ClubSheets.class),
         mock(ClubGeocoder.class),
-        discovery,
         lifecycle,
         Clock.systemUTC(),
         new CollectionStageMapperImpl(),
         new SimpleMeterRegistry(),
-        Tracer.NOOP,
-        new FfvbPassageActivity());
+        Tracer.NOOP);
   }
 
   /**

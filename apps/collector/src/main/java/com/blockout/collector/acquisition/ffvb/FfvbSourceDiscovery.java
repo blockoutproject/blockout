@@ -2,15 +2,20 @@ package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
+import com.blockout.collector.acquisition.application.CollectorLifecycle;
+import com.blockout.collector.acquisition.application.CompetitionPassage;
+import com.blockout.collector.acquisition.application.CompetitionSource;
+import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Entries;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Qualification;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Read;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Source;
-import com.blockout.collector.acquisition.application.FfvbAcquisitionException;
+import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery.NavigationLink;
+import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import java.net.URI;
@@ -24,13 +29,13 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
-import java.util.function.Predicate;
-import lombok.RequiredArgsConstructor;
 import org.jsoup.nodes.Document;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Component;
 
 /** Traverses official FFVB entries and bound catalogs through the shared FFVB transport. */
-@RequiredArgsConstructor
-public final class FfvbSourceDiscovery {
+@Component
+public final class FfvbSourceDiscovery implements CompetitionSource {
   /** Official entry and the competition scope attested by that entry. */
   public record Entry(CollectionSourceScopeEnum scope, URI url) {}
 
@@ -51,18 +56,50 @@ public final class FfvbSourceDiscovery {
   private final FfvbDiscovery parser;
   private final Clock clock;
   private final Runnable requireActive;
+  private final FfvbAcquisition reader;
+  private final FfvbPassageActivity activity;
+
+  public FfvbSourceDiscovery(
+      @Qualifier("ffvbProviderClient") ProviderPages http,
+      FfvbDiscovery parser,
+      Clock clock,
+      CollectorLifecycle lifecycle,
+      FfvbAcquisition reader,
+      FfvbPassageActivity activity) {
+    this.http = http;
+    this.parser = parser;
+    this.clock = clock;
+    this.requireActive = lifecycle::requireActive;
+    this.reader = reader;
+    this.activity = activity;
+  }
+
+  @Override
+  public CollectionFamilyEnum family() {
+    return CollectionFamilyEnum.FFVB;
+  }
+
+  @Override
+  public CompetitionPassage passage(PassageObservations observations, LongSupplier nextOrdinal) {
+    return new FfvbPublications(reader, observations, requireActive, nextOrdinal, activity);
+  }
+
+  @Override
+  public void currentEntries(Entries entries) {
+    for (Entry entry : ENTRIES) {
+      boolean usable = currentEntry(entry, entries);
+      entries.report("ffvb-" + entry.scope().getValue(), usable);
+    }
+  }
 
   /**
    * Reads published current FFVB menus and submits only a uniquely evidenced sporting year.
    *
    * @param entry one fixed official current entry, never an archive crawl root
-   * @param propose submits each qualified source immediately and reports its acceptance
-   * @param onFailure checks the current runtime after a read or a proposal fails
    * @return whether the entry yielded qualified evidence without an unreadable branch; a leaf must
    *     have attributable catalog context or native navigation
    */
-  public boolean currentEntry(
-      Entry entry, Predicate<Source> propose, Consumer<RuntimeException> onFailure) {
+  private boolean currentEntry(Entry entry, Entries entries) {
     boolean usable = false;
     boolean complete = true;
     try {
@@ -108,13 +145,15 @@ public final class FfvbSourceDiscovery {
                 complete &= catalog.pageComplete();
                 if (catalog.seasonal() && (catalog.pageComplete() || !catalog.pools().isEmpty())) {
                   boolean accepted =
-                      propose.test(
+                      entries.propose(
                           new Source(
                               organizer,
                               seasons.getFirst(),
                               source.url(),
                               displayName(
-                                  entry.scope(), candidate, organizer, organizers.size() == 1)));
+                                  entry.scope(), candidate, organizer, organizers.size() == 1)),
+                          entry.url(),
+                          entry.scope());
                   usable |= accepted;
                   complete &= accepted;
                 }
@@ -128,12 +167,12 @@ public final class FfvbSourceDiscovery {
           pending.addAll(navigation);
         } catch (RuntimeException failure) {
           complete = false;
-          onFailure.accept(failure);
+          entries.failed(failure);
         }
       }
     } catch (RuntimeException failure) {
       complete = false;
-      onFailure.accept(failure);
+      entries.failed(failure);
     }
     return usable && complete;
   }
@@ -168,6 +207,7 @@ public final class FfvbSourceDiscovery {
    * @param candidate retained season, organizer and root
    * @return qualification evidence for the caller's terminal handoff
    */
+  @Override
   public Qualification qualify(CollectionBackend.Candidate candidate) {
     Read read =
         catalog(
@@ -187,6 +227,16 @@ public final class FfvbSourceDiscovery {
         SourceValidationStateEnum.QUALIFIED, candidate.seasonLabel(), null, null);
   }
 
+  @Override
+  public Read catalog(
+      CollectionBackend.Target target,
+      boolean verifiedHistorical,
+      LongSupplier nextOrdinal,
+      Consumer<PageRead> consume) {
+    return catalog(
+        target.url(), target.seasonLabel(), target.organizerReference(), nextOrdinal, consume);
+  }
+
   /**
    * Reads a bound seasonal catalog and makes decoded pages available to already admitted scopes.
    *
@@ -197,7 +247,7 @@ public final class FfvbSourceDiscovery {
    * @param consume synchronous consumer of a page and its original read token
    * @return usable pools with actual coverage and first failure attribution
    */
-  public Read catalog(
+  private Read catalog(
       URI root,
       String season,
       String organizer,

@@ -6,8 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
-import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.application.ProviderResponse;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
@@ -351,22 +351,13 @@ class ProviderHttpClientIntegrationTest {
           .isInstanceOf(RequestNotPermitted.class);
 
       // When
-      activity.run(
-          true,
-          () -> {
-            client.page(page);
-            assertThatThrownBy(
-                    () ->
-                        activity.run(
-                            true,
-                            () -> {
-                              throw new IllegalStateException("Passage failed");
-                            }))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Passage failed");
-            assertThat(peak.value()).isEqualTo(1);
-            client.currentEntryPage(page);
-          });
+      activity.beginFastPassage();
+      client.page(page);
+      activity.beginFastPassage();
+      activity.endFastPassage();
+      assertThat(peak.value()).isEqualTo(1);
+      client.currentEntryPage(page);
+      activity.endFastPassage();
 
       // Then
       assertThat(peak.value()).isZero();
@@ -390,7 +381,9 @@ class ProviderHttpClientIntegrationTest {
       // When / Then
       ffvb.page(page);
       assertThatThrownBy(() -> ffvb.currentEntryPage(page)).isInstanceOf(RequestNotPermitted.class);
-      activity.run(true, () -> ffvb.page(page));
+      activity.beginFastPassage();
+      ffvb.page(page);
+      activity.endFastPassage();
       lnv.page(page);
       lnv.page(page);
       ign.page(page);
@@ -412,14 +405,16 @@ class ProviderHttpClientIntegrationTest {
 
     try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, activity, lifecycle)) {
       // When / Then
-      activity.run(
-          peak,
-          () -> {
-            ffvb.page(page);
-            assertThatThrownBy(() -> ffvb.page(page))
-                .isInstanceOf(RequestNotPermitted.class)
-                .hasMessageContaining(peak ? "'ffvb'" : "'ffvb-quiet'");
-          });
+      if (peak) {
+        activity.beginFastPassage();
+      }
+      ffvb.page(page);
+      assertThatThrownBy(() -> ffvb.page(page))
+          .isInstanceOf(RequestNotPermitted.class)
+          .hasMessageContaining(peak ? "'ffvb'" : "'ffvb-quiet'");
+      if (peak) {
+        activity.endFastPassage();
+      }
       assertThat(reads).hasValue(1);
     }
   }
