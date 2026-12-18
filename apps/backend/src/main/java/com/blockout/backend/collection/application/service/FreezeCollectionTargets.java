@@ -172,35 +172,14 @@ public class FreezeCollectionTargets {
     if (bindings.isEmpty() || (!initialImport && !CollectionLifecycle.activeOrSeasonless(season))) {
       return 0;
     }
-    Function<AcquisitionReference, Target> toTarget =
-        reference ->
-            mapper.toTarget(
-                reference, bindings.get(reference.poolKey().organizerReference()), season);
     PointsWindow points =
         missingPointsAfter == null
             ? PointsWindow.ALL
             : new PointsWindow(
                 missingPointsAfter, CollectionCadence.missingPointsThrough(cycle.startedAt()));
     AcquisitionWindow window = cadence.window(provider, cycle.startedAt());
-    Passage passage = new Passage(cycle, control, followUp, toTarget, window, points);
-    UUID afterPool = null;
-    while (true) {
-      List<AcquisitionReference> references =
-          acquisitionReads.acquisitionPools(
-              season.id(),
-              provider,
-              bindings.keySet(),
-              initialImport,
-              window,
-              afterPool,
-              points.after(),
-              points.through());
-      if (references.isEmpty()) {
-        break;
-      }
-      afterPool = references.getLast().poolId();
-      policy.select(passage, references);
-    }
+    Passage passage = new Passage(cycle, control, followUp, bindings, season, window, points);
+    policy.select(passage);
     return passage.selected;
   }
 
@@ -210,7 +189,8 @@ public class FreezeCollectionTargets {
     private final Cycle cycle;
     private final Control control;
     private final FollowUpReservations followUp;
-    private final Function<AcquisitionReference, Target> toTarget;
+    private final Map<String, Source> bindings;
+    private final CollectionSeasonView season;
     private final AcquisitionWindow window;
     private final PointsWindow points;
     private int selected;
@@ -231,6 +211,28 @@ public class FreezeCollectionTargets {
       return !periodic() || cadence.due(target, cycle.startedAt(), stablePool);
     }
 
+    /** Advances by the last visited pool even when the policy selects no work on a page. */
+    void pools(Consumer<List<AcquisitionReference>> select) {
+      UUID afterPool = null;
+      while (true) {
+        List<AcquisitionReference> references =
+            acquisitionReads.acquisitionPools(
+                season.id(),
+                control.competitionProvider(),
+                bindings.keySet(),
+                cycle.mode() == CollectionModeEnum.INITIAL_IMPORT,
+                window,
+                afterPool,
+                points.after(),
+                points.through());
+        if (references.isEmpty()) {
+          return;
+        }
+        afterPool = references.getLast().poolId();
+        select.accept(references);
+      }
+    }
+
     PointsWindow points() {
       return points;
     }
@@ -245,7 +247,9 @@ public class FreezeCollectionTargets {
       List<Candidate> candidates = new ArrayList<>();
       Set<UUID> scopes = new LinkedHashSet<>();
       for (AcquisitionReference reference : references) {
-        Target target = toTarget.apply(reference);
+        Target target =
+            mapper.toTarget(
+                reference, bindings.get(reference.poolKey().organizerReference()), season);
         if (requested(control, target)) {
           boolean free = free(target);
           candidates.add(new Candidate(target, reference, free, null));

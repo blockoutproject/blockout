@@ -61,6 +61,8 @@ Executable structure follows F13: `apps/backend` contains a `sporting` capabilit
 
 Derive visibility from the [current independent reasons and relationships](data-model.md#current-facts-ordering-and-visibility), rather than storing a universal copied flag. Season closure and privacy remain owner constraints on retained data.
 
+[F01 division reads](../001-source-acquisition/spec.md) change only the frozen publication used to read an admitted role. The individual catalogue references remain the source of future selection. Existing per-pool calendar and standings ingestion keeps the accepted match, participation, correction and absence rules, including when several observations share one read ordinal.
+
 ### Professional context
 
 F02's `TeamView` derives the professional fact from the accepted LNV team identity. `ReadSportingResources` uses it in F03 team summaries. `MatchContributionAccess` supplies F08 with the professional match fact when either identified participant is professional. This holds for a team without a club and across permitted changes to editorial division. [F08](../010-live-contributions-moderation/plan.md#backend-behavior-and-ownership) owns the contribution eligibility decision.

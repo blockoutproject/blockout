@@ -8,9 +8,7 @@ import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.collection.application.service.FreezeCollectionTargets.Passage;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSourceScopeEnum;
-import com.blockout.backend.sporting.application.model.AcquisitionReference;
 import java.net.URI;
-import java.util.List;
 import java.util.UUID;
 
 /** Source decisions for qualified competition work. Only the admission service freezes targets. */
@@ -26,8 +24,8 @@ abstract class CompetitionPolicy {
 
   abstract FollowUpReservations reservations(CollectionStore store, Cycle primary);
 
-  /** Selects from one bounded owner page, including any associated match detail reads. */
-  abstract void select(Passage passage, List<AcquisitionReference> references);
+  /** Selects work from bounded owner pages, including associated match detail reads. */
+  abstract void select(Passage passage);
 
   Target forRead(Target target) {
     return target;

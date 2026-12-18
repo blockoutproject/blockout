@@ -31,7 +31,7 @@ Check admission before provider reads and preserve observation order across repe
 
 Use `FfvbPublicationLatencyIntegrationTest` and `CollectorSportingBoundaryIntegrationTest` in the [disposable integration suite](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). Count one FFVB page and export for a changed result with a qualified table outside its ordinary schedule. Check the public result, points and standings. For LNV, verify that match-specific attempts precede the final standings refresh and optional documents.
 
-The previous collector rejects pages with FFVB conditional standings. Release the backend and collector together. Stop the old collector before the new backend admits work, following the [coordinated rollout procedure](../../MAINTAINING.md#verify-the-rollout). The [deployment workflow](../../.github/workflows/deploy.yml) updates the backend first and does not stop the old collector beforehand.
+Older collectors can reject FFVB conditional standings or division publications without a round. Release the backend and collector together. Stop the old collector before the new backend admits work, following the [coordinated rollout procedure](../../MAINTAINING.md#verify-the-rollout). The [deployment workflow](../../.github/workflows/deploy.yml) updates the backend first and does not stop the old collector beforehand.
 
 ### Fast FFVB check during routine collection
 
@@ -48,6 +48,8 @@ Complete distinct and overlapping scopes. Verify that partial work cannot be pre
 ### Shared publication decoding
 
 Verify reuse in a single passage and a fresh read on a later passage. Cover a failed shared read with retained facts.
+
+Run the division scenarios in `CollectionAdmissionIntegrationTest` and `FfvbObservationReaderIntegrationTest` with synthetic data. Compare four due pools against one due pool, different seasons, organizers and tours, and an overlapping passage. Count one page and one export for the four pools. Check membership across two admission pages, the original catalogue links, each table and each match document. Remove a pool marker, redirect a division to an empty individual calendar, repeat a reference in an unsupported section and truncate an export. Verify that unaffected pools remain readable where possible and that a later correction updates the original match. Before expanding coverage, verify each individual calendar against the full division page, export, standings and document context for that season. Keep operational evidence private.
 
 ### Source preparation and seasons
 

@@ -2019,6 +2019,155 @@ class CollectionAdmissionIntegrationTest {
             CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
   }
 
+  @ParameterizedTest(name = "{0} finished pools")
+  @ValueSource(ints = {1, 2})
+  @DisplayName("Four due pools share one reserved division without changing catalogue identities")
+  void freezesVerifiedDivisionAcrossPoolRoles(int finished) {
+    // Given
+    createSyntheticDivision();
+    String base =
+        "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
+    List<UUID> pools =
+        List.of("2MA", "2MB", "2MC", "2MD").stream()
+            .map(code -> classifiedPool(code, base + "&poule=" + code))
+            .toList();
+    sql.update("UPDATE sporting_pool SET standings_url=calendar_url");
+    UUID other = classifiedPool("3MA", base + "&poule=3MA");
+    UUID unknown = classifiedPool("2MZ", base + "&poule=2MZ");
+    UUID round = classifiedPool("3MB", base + "&poule=3MB&tour=01");
+    sql.update(
+        "UPDATE sporting_pool SET tour_reference='01', group_reference=reference WHERE id=?",
+        round);
+
+    // When
+    admitFfvb(CYCLE);
+    List<CollectionState.Target> selected = targets(CYCLE);
+
+    // Then
+    assertThat(selected)
+        .filteredOn(target -> target.poolId() != null && pools.contains(target.poolId()))
+        .hasSize(8)
+        .allSatisfy(
+            target -> {
+              assertThat(target.url()).isEqualTo(base + "&division=N2M&calend=COMPLET");
+              assertThat(target.competitionReference()).isEqualTo("N2");
+              assertThat(target.sourceBindingId()).isEqualTo(SOURCE);
+            });
+    assertThat(selected)
+        .filteredOn(
+            target ->
+                other.equals(target.poolId())
+                    || unknown.equals(target.poolId())
+                    || round.equals(target.poolId()))
+        .extracting(CollectionState.Target::url)
+        .containsExactlyInAnyOrder(
+            base + "&poule=3MA&calend=COMPLET",
+            base + "&poule=2MZ&calend=COMPLET",
+            base + "&poule=3MB&tour=01&calend=COMPLET");
+    assertThat(
+            sql.queryForObject(
+                "SELECT count(*) FROM sporting_pool WHERE calendar_url LIKE '%poule=%' AND standings_url=calendar_url",
+                Integer.class))
+        .isEqualTo(4);
+
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW.plusSeconds(1));
+    for (UUID pool : pools.subList(0, finished)) {
+      reliableStart(pool, NOW);
+      recordObserved(CYCLE, pool, CollectionStageEnum.CALENDAR, 2, NOW.plusSeconds(2));
+      recordObserved(CYCLE, pool, CollectionStageEnum.STANDINGS, 2, NOW.plusSeconds(2));
+    }
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+    assertThatThrownBy(() -> admitFfvb(FOLLOW_UP)).isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName(
+      "National publications stay separate from other seasons, organizers and filtered URLs")
+  void restrictsDivisionMembership() {
+    // Given
+    createSyntheticDivision();
+    addOtherFfvbSource();
+    String base =
+        "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
+    List<UUID> eligible =
+        List.of("3MA", "3MB", "3MC", "3MD", "3ME", "3MF", "3MG", "3MH").stream()
+            .map(code -> classifiedPool(code, base + "&poule=" + code + "&calend=COMPLET"))
+            .toList();
+    String otherSeason = base.replace("2026%2F2027", "2025%2F2026") + "&poule=2MB";
+    String regional = base.replace("ABCCS", "OTHER") + "&poule=2MC";
+    String filtered = base + "&poule=2MD&journee=01";
+    classifiedPool("2MA", base + "&poule=2MA");
+    classifiedPool("2MB", otherSeason);
+    classifiedPool("OTHER", "2MC", regional);
+    classifiedPool("2MD", filtered);
+    // When
+    admitFfvb(CYCLE);
+    List<CollectionState.Target> selected = targets(CYCLE);
+    // Then
+    assertThat(selected)
+        .filteredOn(target -> target.poolId() != null && eligible.contains(target.poolId()))
+        .hasSize(8)
+        .extracting(CollectionState.Target::url)
+        .containsOnly(base + "&division=N3M&calend=COMPLET");
+    assertThat(selected)
+        .filteredOn(target -> target.poolId() != null && !eligible.contains(target.poolId()))
+        .extracting(CollectionState.Target::url)
+        .containsExactlyInAnyOrder(
+            base + "&poule=2MA&calend=COMPLET",
+            otherSeason + "&calend=COMPLET",
+            regional + "&calend=COMPLET",
+            filtered + "&calend=COMPLET");
+  }
+
+  @Test
+  @DisplayName("A shared ordinal keeps both pools independent through partial reads and correction")
+  void acceptsPerPoolDivisionCorrections() {
+    // Given
+    createSyntheticDivision();
+    String base =
+        "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
+    UUID first = classifiedPool("2MA", base + "&poule=2MA");
+    UUID second = classifiedPool("2MB", base + "&poule=2MB");
+    UUID initial = admitFfvbAt(0);
+    UUID match =
+        acceptCalendar(initial, first, 1, true, calendarMatch("M1", "12:10"))
+            .outcomes()
+            .getFirst()
+            .resourceId();
+    UUID sibling =
+        acceptCalendar(initial, second, 1, true, calendarMatch("M2", "12:00"))
+            .outcomes()
+            .getFirst()
+            .resourceId();
+    results.complete(initial, NOW);
+    // When
+    UUID next = admitFfvbAt(5);
+    ObservationOutcome.Calendar correction =
+        acceptCalendar(next, first, 1, true, calendarMatch("M1", "12:20"));
+    ObservationOutcome.Calendar partial = acceptCalendar(next, second, 1, false);
+    // Then
+    assertThat(targets(next))
+        .filteredOn(target -> target.poolId() != null)
+        .hasSize(2)
+        .extracting(CollectionState.Target::url)
+        .containsOnly(base + "&division=N2M&calend=COMPLET");
+    assertThat(correction.absenceReconciled()).isTrue();
+    assertThat(correction.outcomes().getFirst().resourceId()).isEqualTo(match);
+    assertThat(partial.absenceReconciled()).isFalse();
+    assertThat(
+            sql.queryForObject(
+                "SELECT reliable_start FROM sporting_match WHERE id=? AND present",
+                Timestamp.class,
+                match))
+        .isEqualTo(Timestamp.from(NOW.plusSeconds(1200)));
+    assertThat(
+            sql.queryForObject(
+                "SELECT reliable_start FROM sporting_match WHERE id=? AND present",
+                Timestamp.class,
+                sibling))
+        .isEqualTo(Timestamp.from(NOW));
+  }
+
   @Test
   @DisplayName("Only the selected FFVB calendar's own publication grants off-cadence standings")
   void confinesConditionalStandingsToTheFfvbPublication() {
@@ -3093,6 +3242,15 @@ class CollectionAdmissionIntegrationTest {
     sql.update(
         "INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference, competition_reference, reference, source_name, setting_division_id, setting_format, setting_gender, calendar_url) SELECT '00000000-0000-4000-8000-000000000999', season_id, pack_id, provider, organizer_reference, competition_reference, '999', 'Changing pool', ?, setting_format, setting_gender, calendar_url FROM sporting_pool WHERE id = '00000000-0000-4000-8000-000000001000'",
         changingDivision);
+    // Two members of the same official division straddle the page boundary.
+    String base =
+        "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
+    sql.update(
+        "UPDATE sporting_pool SET reference='2MA', calendar_url=? WHERE reference='1000'",
+        base + "&poule=2MA");
+    sql.update(
+        "UPDATE sporting_pool SET reference='2MB', calendar_url=? WHERE reference='1200'",
+        base + "&poule=2MB");
     List<Map<String, Object>> initialPools =
         sql.queryForList(
             """
@@ -3140,6 +3298,12 @@ class CollectionAdmissionIntegrationTest {
                 """,
                 CYCLE))
         .containsExactlyElementsOf(initialPools);
+    assertThat(
+            sql.queryForList(
+                "SELECT url FROM collection_target WHERE cycle_id=? AND pool_reference IN ('2MA','2MB')",
+                String.class,
+                CYCLE))
+        .containsExactly(base + "&division=N2M", base + "&division=N2M");
     assertThat(
             sql.queryForObject(
                 "SELECT active FROM sporting_division WHERE id = ?",
