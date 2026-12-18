@@ -25,6 +25,11 @@ public final class FfvbAcquisitionException extends ProviderException {
         URI.create("urn:blockout:acquisition:ffvb-unsupported-calendar-format"));
   }
 
+  static FfvbAcquisitionException permitUnavailable() {
+    return new FfvbAcquisitionException(
+        "FFVB start unavailable within permit wait", null, TECHNICAL);
+  }
+
   static FfvbAcquisitionException transport(RuntimeException failure) {
     return new FfvbAcquisitionException(AcquisitionFailure.reason(failure), failure, TECHNICAL);
   }

@@ -103,6 +103,25 @@ class AcquisitionPropertiesIntegrationTest {
   }
 
   @Test
+  @DisplayName("The optional FFVB minute limit leaves other providers unchanged")
+  void limitsOnlyFfvb() {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_FFVB_STARTS_PER_MINUTE", "18"));
+
+    // When
+    configured.run(
+        context -> {
+          // Then
+          AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
+          assertThat(properties.ffvbStartsPerMinute()).isEqualTo(18);
+          assertThat(properties.ffvbConnectionLimit()).isEqualTo(3);
+          assertThat(properties.ordinaryConcurrency()).isEqualTo(2);
+          assertThat(properties.permitsPerPeriod()).isEqualTo(1);
+        });
+  }
+
+  @Test
   @DisplayName("Inherits native shared overrides without raising the FFVB connection ceiling")
   void inheritsSharedSpringProperties() {
     // Given
@@ -142,6 +161,7 @@ class AcquisitionPropertiesIntegrationTest {
     "max-redirects=-1, maxRedirects",
     "concurrency-per-provider=0, concurrencyPerProvider",
     "permits-per-period=0, permitsPerPeriod",
+    "ffvb-starts-per-minute=0, ffvbStartsPerMinute",
     "refresh-period=0s, refreshPeriod",
     "ffvb-budget.refresh-period=0s, ffvbBudget.refreshPeriod",
     "lnv-budget.refresh-period=0s, lnvBudget.refreshPeriod",

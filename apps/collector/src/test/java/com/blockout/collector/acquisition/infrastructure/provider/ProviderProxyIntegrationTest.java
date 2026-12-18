@@ -280,6 +280,7 @@ class ProviderProxyIntegrationTest {
         null,
         List.of(),
         ffvbProxy,
-        lnvProxy);
+        lnvProxy,
+        null);
   }
 }

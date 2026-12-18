@@ -45,7 +45,7 @@ final class FfvbCompetitionFixture implements AutoCloseable {
   private final CollectionBackend backend;
   private final SportingBackend sporting;
   final ProviderHttpClient http;
-  private final FfvbPassageActivity activity = new FfvbPassageActivity();
+  private final FfvbPassageActivity activity;
   private final SimpleMeterRegistry meters;
   final CollectorLifecycle lifecycle;
 
@@ -54,6 +54,7 @@ final class FfvbCompetitionFixture implements AutoCloseable {
     backend = transport.collectionBackend();
     sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
+    activity = new FfvbPassageActivity(limits.ffvbConnectionLimit());
     http = acquisitionConfiguration(meters).ffvbProviderClient(limits, activity, lifecycle);
     this.meters = meters;
   }

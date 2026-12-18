@@ -3,6 +3,7 @@ package com.blockout.collector.config;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSource;
 import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
+import com.blockout.collector.acquisition.ffvb.FfvbRequestBudget;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.infrastructure.provider.SportsConnection;
@@ -15,7 +16,6 @@ import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import io.github.resilience4j.ratelimiter.RateLimiter;
 import io.github.resilience4j.ratelimiter.RateLimiterConfig;
-import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
@@ -71,6 +71,11 @@ public class AcquisitionConfiguration {
 
   private final MeterRegistry meters;
   private final SportsUserAgentProperties userAgents;
+
+  @Bean
+  FfvbPassageActivity ffvbPassageActivity(AcquisitionProperties properties) {
+    return new FfvbPassageActivity(properties.ffvbConnectionLimit());
+  }
 
   /** One explicit routing table in contract order for discovery, admission evidence and reads. */
   @Bean
@@ -177,27 +182,34 @@ public class AcquisitionConfiguration {
         .register(meters);
     String provider = "ffvb";
     PermitSettings ordinary = properties.resolvePermitSettings(properties.ffvbBudget());
-    RateLimiter quiet = limiter("ffvb-quiet", properties, ordinary);
-    HttpClientBuilder builder =
-        sportsClientBuilder(provider, properties.ffvbProxy(), userAgents.ffvb())
-            .addExecInterceptorBefore(
-                ChainElement.CONNECT.name(),
-                "ffvb-quiet-budget",
-                (request, scope, chain) -> {
-                  // Wait before leasing a connection so quiet work leaves room for fast passages.
-                  if (!activity.isFast()) {
-                    awaitPermit(quiet, lifecycle);
-                  }
-                  return chain.proceed(request, scope);
-                });
+    FfvbRequestBudget budget =
+        new FfvbRequestBudget(
+            activity,
+            properties.permitsPerPeriod(),
+            properties.ffvbPeakRefreshPeriod(),
+            ordinary,
+            properties.ffvbStartsPerMinute());
     return client(
         provider,
         lifecycle,
         properties.ffvbOrigins(),
         properties,
-        new PermitSettings(properties.ffvbPeakRefreshPeriod(), ordinary.permitTimeout()),
+        budget::start,
         properties.ffvbConnectionLimit(),
-        builder,
+        sportsClientBuilder(provider, properties.ffvbProxy(), userAgents.ffvb())
+            .addResponseInterceptorFirst(budget)
+            .setRetryStrategy(budget)
+            .addExecInterceptorBefore(
+                ChainElement.CONNECT.name(),
+                "ffvb-departure",
+                (request, scope, chain) -> {
+                  try {
+                    awaitPermit(budget::awaitConnection, lifecycle);
+                    return chain.proceed(request, scope);
+                  } finally {
+                    budget.release();
+                  }
+                }),
         UTC_PAGE_HEADERS);
   }
 
@@ -216,15 +228,20 @@ public class AcquisitionConfiguration {
         lifecycle,
         properties.lnvOrigins(),
         properties,
-        properties.resolvePermitSettings(properties.lnvBudget()),
+        permits(provider, properties, properties.lnvBudget()),
         properties.ordinaryConcurrency(),
         sportsClientBuilder(provider, properties.lnvProxy(), userAgents.lnv()),
         UTC_PAGE_HEADERS);
   }
 
+  private HttpClientBuilder providerClientBuilder() {
+    return HttpClients.custom()
+        .setRetryStrategy(new DefaultHttpRequestRetryStrategy(2, TimeValue.ofSeconds(1)));
+  }
+
   private HttpClientBuilder sportsClientBuilder(String provider, String proxy, String userAgent) {
     HttpClientBuilder builder =
-        HttpClients.custom()
+        providerClientBuilder()
             .addExecInterceptorBefore(
                 ChainElement.CONNECT.name(),
                 "sports-connection",
@@ -274,9 +291,9 @@ public class AcquisitionConfiguration {
         lifecycle,
         properties.ignOrigins(),
         properties,
-        properties.resolvePermitSettings(properties.ignBudget()),
+        permits("ign", properties, properties.ignBudget()),
         properties.ordinaryConcurrency(),
-        HttpClients.custom(),
+        providerClientBuilder(),
         List.of());
   }
 
@@ -288,7 +305,7 @@ public class AcquisitionConfiguration {
    * @param lifecycle local authority for each physical exchange after the permit wait
    * @param allowedOrigins configured exact origins including allowed redirect destinations
    * @param properties validated budgets
-   * @param permits resolved permit settings for this provider
+   * @param awaitStart shared provider budget checked for each physical exchange
    * @param connections shared connection limit for this provider
    * @param builder native client with the provider's request policy
    * @param pageHeaders source conventions for text pages and their form submissions
@@ -299,7 +316,7 @@ public class AcquisitionConfiguration {
       CollectorLifecycle lifecycle,
       List<String> allowedOrigins,
       AcquisitionProperties properties,
-      PermitSettings permits,
+      Runnable awaitStart,
       int connections,
       HttpClientBuilder builder,
       List<Header> pageHeaders) {
@@ -308,7 +325,6 @@ public class AcquisitionConfiguration {
             .map(URI::create)
             .map(HttpHost::create)
             .collect(Collectors.toUnmodifiableSet());
-    RateLimiter limiter = limiter(name, properties, permits);
     CloseableHttpClient http =
         builder
             .disableCookieManagement()
@@ -329,7 +345,6 @@ public class AcquisitionConfiguration {
                     .setRedirectsEnabled(properties.maxRedirects() > 0)
                     .setMaxRedirects(properties.maxRedirects())
                     .build())
-            .setRetryStrategy(new DefaultHttpRequestRetryStrategy(2, TimeValue.ofSeconds(1)))
             .setRedirectStrategy(
                 new DefaultRedirectStrategy() {
                   /** Checks the native resolved location before Apache follows it. */
@@ -346,7 +361,7 @@ public class AcquisitionConfiguration {
                 ChainElement.MAIN_TRANSPORT.name(),
                 "provider-exchange",
                 (request, scope, chain) -> {
-                  awaitPermit(limiter, lifecycle);
+                  awaitPermit(awaitStart, lifecycle);
                   SportsConnection.transportStarted(scope);
                   // This runs once per permitted transport exchange, including retries and
                   // redirects, before the logical response reaches the caller.
@@ -382,23 +397,25 @@ public class AcquisitionConfiguration {
         http, origins, properties.maxResponseBytes(), pageHeaders, name, meters);
   }
 
-  /** Check cancellation after either permit wait, before attributing a refusal or an exchange. */
-  private static void awaitPermit(RateLimiter limiter, CollectorLifecycle lifecycle) {
-    boolean permitted = limiter.acquirePermission();
-    lifecycle.requireActive();
-    if (!permitted) {
-      throw RequestNotPermitted.createRequestNotPermitted(limiter);
+  /** Supersession or cancellation takes precedence over a local permit refusal. */
+  private static void awaitPermit(Runnable awaitStart, CollectorLifecycle lifecycle) {
+    try {
+      awaitStart.run();
+    } finally {
+      lifecycle.requireActive();
     }
   }
 
-  private RateLimiter limiter(
-      String name, AcquisitionProperties properties, PermitSettings permits) {
-    return RateLimiter.of(
-        name,
-        RateLimiterConfig.custom()
-            .limitForPeriod(properties.permitsPerPeriod())
-            .limitRefreshPeriod(permits.refreshPeriod())
-            .timeoutDuration(permits.permitTimeout())
-            .build());
+  private Runnable permits(String name, AcquisitionProperties properties, PermitSettings override) {
+    PermitSettings settings = properties.resolvePermitSettings(override);
+    RateLimiter limiter =
+        RateLimiter.of(
+            name,
+            RateLimiterConfig.custom()
+                .limitForPeriod(properties.permitsPerPeriod())
+                .limitRefreshPeriod(settings.refreshPeriod())
+                .timeoutDuration(settings.permitTimeout())
+                .build());
+    return () -> RateLimiter.waitForPermission(limiter);
   }
 }

@@ -115,6 +115,25 @@ Use the collector suite with synthetic origins and a loopback proxy. Check direc
 
 Compare an origin refusal with a tunnel refusal and a connection failure. Only the origin refusal supplies an origin HTTP status. Have the proxy refuse CONNECT with a 403 or 407 and leave its response body open. Confirm that the client reports the refusal status and releases the connection without waiting for the body. Keep all diagnostics independent of the endpoint names.
 
+### FFVB request budget and rollback
+
+Use one collector with loopback origins only. Leave the shared permit count, LNV and IGN settings alone. The following [FFVB overrides](../../apps/collector/.env.example) reproduce the trial. Neither rate is a provider guarantee.
+
+```sh
+BLOCKOUT_ACQUISITION_FFVB_STARTS_PER_MINUTE=18
+BLOCKOUT_ACQUISITION_FFVB_ORDINARY_REFRESH_PERIOD=3350ms
+BLOCKOUT_ACQUISITION_FFVB_REFRESH_PERIOD=3350ms
+BLOCKOUT_ACQUISITION_FFVB_PERMIT_TIMEOUT=45s
+```
+
+With a full reserve, three independent readers can start together. Then a start returns every 3.35 seconds. At most 18 physical requests may start in any rolling minute. The 19th must still wait when saved starts would exceed this cap. Compare with 15 per minute using four-second intervals. With three ordinary reads waiting behind active scores, allow for twelve turns and any additional rolling-window wait. A finite permit timeout may still refuse a request. Count these refusals separately from origin responses.
+
+Run `./mvnw -o -B -ntp -pl apps/collector verify` with the local prerequisites. Check `FfvbRequestBudgetTest` and `ProviderHttpClientIntegrationTest`. Replay identical calendar GETs and export POSTs alongside discovery and club reads, once with ordinary calendars and once with fast calendars. Compare time to the first export and the last ordinary read at equal coverage. Count each redirect and retry in `collection.provider.exchange`. Compare logical reads in `collection.provider.fetch.duration` and measure [integration and public freshness](#compare-coverage-requests-and-freshness) separately.
+
+Return a 429 with a short `Retry-After` on one export. Expect no new FFVB start before expiry, paced recovery at no more than 15 per rolling minute until restart, with no catch-up burst, and independent LNV progress. Repeat without a usable delay. Expect a one-minute shared pause and a local refusal without another exchange if the remaining pause exceeds the permit wait.
+
+The pause lives in the collector process. Let it expire before restarting. Restore the four previous FFVB settings, removing overrides previously absent, and restart the collector. To roll back the code, restore the previous collector image. No schema or schedule change is needed.
+
 ### Provider schedules and rollback
 
 Apply the [pool migration](../002-sporting-data/data-model.md) before upgrading the backend. The backend owns [schedule defaults](../../apps/backend/src/main/resources/application.yaml) and [environment overrides](../../apps/backend/.env.example). Restart it after changing settings. Use an IANA zone per provider and distinct local quiet times, start inclusive and end exclusive. A 22:30 to 03:30 range crosses midnight. The zone also selects the date for untimed FFVB matches. It does not reinterpret reliable source instants.

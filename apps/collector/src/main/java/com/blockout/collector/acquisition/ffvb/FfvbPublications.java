@@ -86,13 +86,11 @@ final class FfvbPublications implements CompetitionPassage {
     if (publication == null || publication.reused != null) {
       return;
     }
-    Resource resource = reader.fromPage(page.document(), page.url(), page.observedAt());
-    if (supplemental(publication.scopes)) {
-      publication.reused = resource;
-      publication.ordinal = page.ordinal();
-    } else {
+    publication.reused = reader.fromPage(page.document(), page.url(), page.observedAt());
+    publication.ordinal = page.ordinal();
+    if (!supplemental(publication.scopes)) {
       publications.remove(page.url());
-      submit(prepare(publication.scopes, page.ordinal(), resource));
+      submit(read(publication));
     }
   }
 
@@ -122,7 +120,7 @@ final class FfvbPublications implements CompetitionPassage {
     }
     publications.clear();
     fast.addAll(ordinary);
-    int width = periodic ? FfvbPassageActivity.MAX_CONCURRENT_READS : 1;
+    int width = periodic ? activity.getReaderLimit() : 1;
     PublicationReads.collect(
         fast, width, publication -> () -> ready(publication), true, requireActive);
     PublicationReads.collect(
@@ -135,6 +133,11 @@ final class FfvbPublications implements CompetitionPassage {
   }
 
   private Read read(Publication publication) {
+    return ScopedValue.where(FfvbRequestBudget.ACTIVE_SCORE, peak && publication.fast())
+        .call(() -> readPublication(publication));
+  }
+
+  private Read readPublication(Publication publication) {
     Resource reused = publication.reused;
     if (reused != null) {
       publication.reused = null;

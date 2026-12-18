@@ -140,7 +140,7 @@ class FfvbPublicationLatencyIntegrationTest {
     AcquisitionProperties limits =
         new AcquisitionProperties(
             origins, origins, origins, WAIT, 16384, 0, 2, 1, null, null, WAIT, null, null, null,
-            List.of(), null, null);
+            List.of(), null, null, null);
     runtime = new CollectorSportingRuntime();
     runtime.resetSportingDatabase();
     transport = runtime.connect(timedIngestion());
