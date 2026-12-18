@@ -23,6 +23,8 @@ class SportingSourceTest {
     "FFVB, 3/F, FINAL",
     "FFVB, P/1, FINAL",
     "FFVB, 4/P,",
+    "LNV, F, UNCONFIRMED",
+    "LNV, P/2, UNCONFIRMED",
     "LNV, 3/F, UNCONFIRMED",
     "LNV, 4/P, UNCONFIRMED",
     "LNV, F/P, UNCONFIRMED",
