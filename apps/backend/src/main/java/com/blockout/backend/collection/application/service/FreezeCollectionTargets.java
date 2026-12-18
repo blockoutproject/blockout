@@ -21,6 +21,7 @@ import com.blockout.backend.sporting.application.model.SportingViews.CollectionS
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -117,11 +118,14 @@ public class FreezeCollectionTargets {
 
   /** FFVB can only reuse the selected export's own page. LNV has a separate table read. */
   private void retainConditionalStandings(
-      Cycle cycle, List<Target> pools, List<Target> scheduled, Map<UUID, Target> scoreSources) {
-    Set<Target> scheduledRoles = new HashSet<>(scheduled);
+      Cycle cycle,
+      List<Target> pools,
+      Set<UUID> scheduledStandings,
+      Map<UUID, Target> scoreSources) {
     List<Target> conditional = new ArrayList<>();
     for (Target table : pools) {
-      if (table.kind() != CollectionTargetKindEnum.STANDINGS || scheduledRoles.contains(table)) {
+      if (table.kind() != CollectionTargetKindEnum.STANDINGS
+          || scheduledStandings.contains(table.poolId())) {
         continue;
       }
       Target source = scoreSources.get(table.poolId());
@@ -231,10 +235,15 @@ public class FreezeCollectionTargets {
           retainScheduled(
               cycle, poolWork, missingPointsSince(references), missingPointsAfter, false);
       selected += scheduled.size();
-      Map<UUID, Target> scoreSources = new LinkedHashMap<>();
-      scheduled.stream()
-          .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
-          .forEach(target -> scoreSources.put(target.poolId(), target));
+      Map<UUID, Target> scoreSources = new HashMap<>();
+      Set<UUID> scheduledStandings = new HashSet<>();
+      for (Target role : scheduled) {
+        if (role.kind() == CollectionTargetKindEnum.CALENDAR) {
+          scoreSources.put(role.poolId(), role);
+        } else {
+          scheduledStandings.add(role.poolId());
+        }
+      }
       if (provider == CollectionProviderEnum.LNV) {
         Set<UUID> reservedStandingsPools =
             lnvFollowUp
@@ -285,7 +294,7 @@ public class FreezeCollectionTargets {
         }
       }
       if (cycle.mode() == CollectionModeEnum.PERIODIC && !scoreSources.isEmpty()) {
-        retainConditionalStandings(cycle, pools, scheduled, scoreSources);
+        retainConditionalStandings(cycle, pools, scheduledStandings, scoreSources);
       }
       afterPool = references.getLast().poolId();
     }

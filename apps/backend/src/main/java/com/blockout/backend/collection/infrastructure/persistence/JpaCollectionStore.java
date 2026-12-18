@@ -658,9 +658,7 @@ class JpaCollectionStore implements CollectionStore {
         .map(
             target ->
                 new CollectionState.UnfinishedPublicationTarget(
-                    target.getScopeId(),
-                    CollectionTargetKindEnum.valueOf(target.getKind()),
-                    target.getUrl()))
+                    target.scopeId(), mapper.activeKind(target.kind()), target.url()))
         .toList();
   }
 

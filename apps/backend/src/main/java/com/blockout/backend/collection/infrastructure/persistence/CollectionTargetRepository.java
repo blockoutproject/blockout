@@ -32,10 +32,8 @@ interface CollectionTargetRepository
    */
   @Query(
       """
-      SELECT t.scopeId AS scopeId,
-        CASE WHEN t.kind = STANDINGS_AFTER_FINAL_SCORE THEN 'STANDINGS'
-             ELSE CAST(t.kind AS String) END AS kind,
-        t.url AS url
+      SELECT NEW com.blockout.backend.collection.infrastructure.persistence.CollectionTargetRepository$UnfinishedPublicationRole(
+        t.scopeId, t.kind, t.url)
       FROM CollectionTargetEntity t
       WHERE t.cycleId = :cycleId
         AND (t.kind IN (DISCOVERY, CALENDAR, STANDINGS)
@@ -54,13 +52,7 @@ interface CollectionTargetRepository
       UUID cycleId, UUID controlId, long cycleOrder);
 
   /** Narrow projection for publication exclusion during a follow-up admission. */
-  interface UnfinishedPublicationRole {
-    UUID getScopeId();
-
-    String getKind();
-
-    String getUrl();
-  }
+  record UnfinishedPublicationRole(UUID scopeId, CollectionTargetEntity.Kind kind, String url) {}
 
   @Query(
       """

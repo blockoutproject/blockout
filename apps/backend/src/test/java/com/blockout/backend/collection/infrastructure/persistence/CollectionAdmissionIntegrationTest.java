@@ -1857,16 +1857,10 @@ class CollectionAdmissionIntegrationTest {
         new CatalogObservation.Pool(
             "PACK", "N2", "P1", null, null, replacement, replacement, "Synthetic pool");
     Instant observedAt = NOW.plusSeconds(1);
-    assertThat(
-            ingestion
-                .catalog(
-                    SOURCE,
-                    new CatalogObservation(
-                        new MatchObservation.Context(CYCLE, 1, observedAt, null),
-                        true,
-                        List.of(changed)))
-                .absenceReconciled())
-        .isTrue();
+    CatalogObservation catalog =
+        new CatalogObservation(
+            new MatchObservation.Context(CYCLE, 1, observedAt, null), true, List.of(changed));
+    assertThat(ingestion.catalog(SOURCE, catalog).absenceReconciled()).isTrue();
     recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, observedAt);
     Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
 
@@ -1904,12 +1898,8 @@ class CollectionAdmissionIntegrationTest {
         .extracting(item -> item.target().scopeId())
         .containsExactlyInAnyOrder(SOURCE, selected, separate);
     assertThat(targets.afterFinalScoreStandings())
-        .singleElement()
-        .satisfies(
-            item -> {
-              assertThat(item.target().poolId()).isEqualTo(selected);
-              assertThat(item.target().url()).isEqualTo(page + "?calend=COMPLET");
-            });
+        .extracting(item -> item.target().poolId(), item -> item.target().url())
+        .containsExactly(tuple(selected, page + "?calend=COMPLET"));
   }
 
   @ParameterizedTest(name = "calendar due {0}, detail due {1}, standings {2}")
