@@ -1069,17 +1069,27 @@ it("ignores an old-session command response without presenting a new success", a
   expect(screen.queryByText("Relance demandée.")).not.toBeOnTheScreen();
 });
 
-it.each(["ffvb", "lnv"] as const)(
-  "opens the %s Bilan from the whole-control outcome summary",
-  async (provider) => {
+it.each([
+  { provider: "ffvb", other: "lnv" },
+  { provider: "lnv", other: "ffvb" },
+] as const)(
+  "opens the $provider Bilan from the selected season and family summary",
+  async ({ provider, other }) => {
     // Given: the page contains one row, while the server reports counts for the whole control.
     const user = userEvent.setup();
+    const selected = control({
+      family: provider,
+      lastAttemptAt: "2026-10-24T12:00:00Z",
+      lastSuccessAt: "2026-10-23T12:00:00Z",
+    });
     peer.controls = [
+      control({ id: "00000000-0000-4000-8000-000000000191", family: other }),
       control({
+        id: "00000000-0000-4000-8000-000000000192",
         family: provider,
-        lastAttemptAt: "2026-10-24T12:00:00Z",
-        lastSuccessAt: "2026-10-23T12:00:00Z",
+        seasonId: "00000000-0000-4000-8000-000000000193",
       }),
+      selected,
     ];
     peer.results = [result()];
     peer.summary = { success: 6, partial: 2, failed: 3, unconfirmed: 1 };
@@ -1119,7 +1129,7 @@ it.each(["ffvb", "lnv"] as const)(
     );
     expect(controlReads.map((url) => url.pathname)).toEqual([
       "/administration/collection-controls",
-      `/administration/collection-controls/${peer.controls[0].id}/results`,
+      `/administration/collection-controls/${selected.id}/results`,
     ]);
     expect(controlReads[0].searchParams.get("seasonId")).toBe(seasonId);
     const resultReads = reads.filter((url) =>

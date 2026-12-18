@@ -1,20 +1,35 @@
+const matchLabels = ["J", "G", "P"];
+const visibleLabels = ["Pts", ...matchLabels];
+const matchColumnFamilies: [played: string, won: string, lost: string][] = [
+  ["Jou.", "Gag.", "Per."],
+  ["Matchs / Joués", "Matchs / Gagnés", "Matchs / Perdus"],
+];
+
 /** Projects published points and match-count aliases to their compact presentation labels. */
 export function standingColumnLabel(column: string): string {
-  switch (column) {
-    case "Points":
-      return "Pts";
-    case "Jou.":
-    case "Matchs / Joués":
-      return "J";
-    case "Gag.":
-    case "Matchs / Gagnés":
-      return "G";
-    case "Per.":
-    case "Matchs / Perdus":
-      return "P";
-    default:
-      return column;
+  if (column === "Points") {
+    return "Pts";
   }
+  for (const family of matchColumnFamilies) {
+    const index = family.indexOf(column);
+    if (index >= 0) {
+      return matchLabels[index];
+    }
+  }
+  return column;
+}
+
+/** The map needs one unambiguous family in played, won, lost order, even for partial rows. */
+export function standingMatchColumns(columns: readonly string[]) {
+  const families = matchColumnFamilies.filter((family) =>
+    family.some((column) => columns.includes(column)),
+  );
+  if (families.length !== 1) {
+    return undefined;
+  }
+  return families[0].map((column) =>
+    columns.includes(column) ? column : undefined,
+  );
 }
 
 /** Only an explicitly published points column occupies the points rail, independently of source order. */
@@ -27,6 +42,6 @@ export function standingPointsColumn(
 /** Selects display columns only; original column keys, values and query data remain untouched. */
 export function standingVisibleColumns(columns: readonly string[]): string[] {
   return columns.filter((column) =>
-    ["Pts", "J", "G", "P"].includes(standingColumnLabel(column)),
+    visibleLabels.includes(standingColumnLabel(column)),
   );
 }

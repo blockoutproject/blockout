@@ -899,6 +899,18 @@ it("saves only edited contact fields and preloads the club's current name", asyn
     screen.queryByText("Modifications non enregistrées"),
   ).not.toBeOnTheScreen();
 
+  // When the operator restores a field that was already managed by the source
+  await user.clear(postalCode);
+  await user.press(
+    screen.getByRole("button", { name: "Reprendre FFvolley pour Code postal" }),
+  );
+
+  // Then
+  expect(postalCode).toHaveDisplayValue("79100");
+  expect(
+    screen.queryByText("Modifications non enregistrées"),
+  ).not.toBeOnTheScreen();
+
   // When
   await user.clear(postalCode);
   await user.type(postalCode, "79000");

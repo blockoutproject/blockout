@@ -6,7 +6,10 @@ import {
   SourceCatalogStatusEnum,
 } from "../../../../.generated/schemas/index.zod";
 import type { CollectionResultCriteria } from "../api/collection-queries";
-import { supportsSourceScopeFilter } from "./collection-operator-source";
+import {
+  collectionOperatorSources,
+  type SourceCatalogueFocus,
+} from "./collection-operator-source";
 import type { SourceFilters } from "./source-catalogue";
 
 export function collectionProviderFromRoute(value: unknown) {
@@ -43,11 +46,6 @@ export function collectionBilanRouteCriteria(
   };
 }
 
-export type SourceCatalogueFocus = Pick<
-  CollectionResultSourceResponse,
-  "packId" | "poolId" | "phaseReference"
->;
-
 /** Optional focus can identify only an actual row in the destination binding. */
 export function collectionSourceRouteFocus(
   params: Record<string, string | string[] | undefined>,
@@ -67,7 +65,7 @@ export function sourceFiltersFromRoute(
 ): SourceFilters {
   return {
     status: SourceCatalogStatusEnum.safeParse(params.status).data,
-    scope: supportsSourceScopeFilter(provider)
+    scope: collectionOperatorSources[provider].groupByScope
       ? CollectionSourceScopeEnum.safeParse(params.scope).data
       : undefined,
   };

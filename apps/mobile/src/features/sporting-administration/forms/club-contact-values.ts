@@ -2,6 +2,11 @@ import { z } from "zod";
 import { safeWebsite } from "@/shared/native/safe-website";
 import type { ClubContactPatch, ClubContacts } from "../api/club-contacts";
 
+export const clubContactActions = {
+  source: "Reprendre FFvolley",
+  hidden: "Laisser vide",
+};
+
 const contact = z.object({
   mode: z.enum(["keep", "source", "manual", "hidden"]),
   value: z.string(),
