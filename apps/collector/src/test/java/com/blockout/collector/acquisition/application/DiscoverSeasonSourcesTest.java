@@ -14,8 +14,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
-import com.blockout.collector.acquisition.lnv.LnvDiscovery;
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisitionException;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import java.io.IOException;
@@ -46,6 +45,7 @@ class DiscoverSeasonSourcesTest {
   private final ProviderPages http = mock(ProviderPages.class);
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final DiscoverSeasonSources service = discovery(mock(CollectorLifecycle.class));
+  private final CompetitionSource lnv = service.getSources().get(CollectionProviderEnum.LNV);
 
   @Test
   @DisplayName("An unavailable seasonal catalog retains its technical failure category")
@@ -275,7 +275,7 @@ class DiscoverSeasonSourcesTest {
     List<DiscoverSeasonSources.PageRead> consumed = new ArrayList<>();
 
     // When / Then
-    assertThatThrownBy(() -> service.catalog(target, false, () -> 1, consumed::add))
+    assertThatThrownBy(() -> lnv.catalog(target, false, () -> 1, consumed::add))
         .hasMessage("LNV championship belongs to a different season");
     assertThat(consumed).isEmpty();
   }
@@ -330,7 +330,7 @@ class DiscoverSeasonSourcesTest {
 
     // When
     DiscoverSeasonSources.Read first = readCatalog(target);
-    DiscoverSeasonSources.Read updated = service.catalog(target, false, () -> 1, consumed::add);
+    DiscoverSeasonSources.Read updated = lnv.catalog(target, false, () -> 1, consumed::add);
 
     // Then
     assertThat(first.catalog().complete()).isTrue();
@@ -379,8 +379,7 @@ class DiscoverSeasonSourcesTest {
     List<DiscoverSeasonSources.PageRead> consumed = new ArrayList<>();
 
     // When
-    DiscoverSeasonSources.Read read =
-        service.catalog(lnvTarget(root), false, () -> 1, consumed::add);
+    DiscoverSeasonSources.Read read = lnv.catalog(lnvTarget(root), false, () -> 1, consumed::add);
 
     // Then
     assertThat(read.catalog().complete()).isFalse();
@@ -415,7 +414,7 @@ class DiscoverSeasonSourcesTest {
     // When / Then
     assertThatThrownBy(() -> readCatalog(target))
         .hasMessage("LNV championship has no published season");
-    DiscoverSeasonSources.Read historical = service.catalog(target, true, () -> 1, ignored -> {});
+    DiscoverSeasonSources.Read historical = lnv.catalog(target, true, () -> 1, ignored -> {});
     assertThat(historical.catalog().complete()).isTrue();
     assertThat(historical.catalog().pools())
         .extracting(SportingObservation.Pool::poolReference)
@@ -452,7 +451,7 @@ class DiscoverSeasonSourcesTest {
         .currentEntryPage(valid);
 
     // When
-    service.currentFfvbEntries();
+    service.currentEntries(CollectionProviderEnum.FFVB);
 
     // Then
     ArgumentCaptor<CollectionBackend.SourceProposal> proposal =
@@ -501,7 +500,7 @@ class DiscoverSeasonSourcesTest {
         .page(calendar);
 
     // When
-    service.currentLnvEntries();
+    service.currentEntries(CollectionProviderEnum.LNV);
 
     // Then
     ArgumentCaptor<CollectionBackend.SourceProposal> proposal =
@@ -547,7 +546,7 @@ class DiscoverSeasonSourcesTest {
         .page(other);
 
     // When
-    service.currentLnvEntries();
+    service.currentEntries(CollectionProviderEnum.LNV);
 
     // Then
     verifyNoInteractions(backend);
@@ -567,7 +566,7 @@ class DiscoverSeasonSourcesTest {
     doReturn(response(entry, "<iframe src='" + ambiguous + "'></iframe>")).when(http).page(entry);
 
     // When
-    service.currentLnvEntries();
+    service.currentEntries(CollectionProviderEnum.LNV);
 
     // Then
     verify(http, never()).page(ambiguous);
@@ -601,7 +600,7 @@ class DiscoverSeasonSourcesTest {
               });
 
       // When / Then
-      assertThatThrownBy(registeredService::currentFfvbEntries)
+      assertThatThrownBy(() -> registeredService.currentEntries(CollectionProviderEnum.FFVB))
           .isInstanceOf(IllegalStateException.class);
       verify(http).currentEntryPage(entry);
       verifyNoMoreInteractions(http);
@@ -621,7 +620,7 @@ class DiscoverSeasonSourcesTest {
               });
 
       // When / Then
-      assertThatThrownBy(registeredService::currentLnvEntries)
+      assertThatThrownBy(() -> registeredService.currentEntries(CollectionProviderEnum.LNV))
           .isInstanceOf(IllegalStateException.class);
       verify(http).page(entry);
       verifyNoMoreInteractions(http);
@@ -645,7 +644,7 @@ class DiscoverSeasonSourcesTest {
               });
 
       // When / Then
-      assertThatThrownBy(registeredService::currentLnvEntries)
+      assertThatThrownBy(() -> registeredService.currentEntries(CollectionProviderEnum.LNV))
           .isInstanceOf(IllegalStateException.class);
       verify(http).page(candidate);
       verify(backend, never()).observeSource(any());
@@ -693,7 +692,7 @@ class DiscoverSeasonSourcesTest {
           .observeSource(any());
 
       // When
-      registeredService.currentLnvEntries();
+      registeredService.currentEntries(CollectionProviderEnum.LNV);
 
       // Then
       ArgumentCaptor<CollectionBackend.SourceProposal> proposals =
@@ -732,7 +731,7 @@ class DiscoverSeasonSourcesTest {
           .observeSource(any());
 
       // When / Then
-      assertThatThrownBy(registeredService::currentLnvEntries)
+      assertThatThrownBy(() -> registeredService.currentEntries(CollectionProviderEnum.LNV))
           .isInstanceOf(IllegalStateException.class);
       assertThat(lifecycle.isActive()).isFalse();
       verify(http, never()).page(nextEntry);
@@ -752,18 +751,15 @@ class DiscoverSeasonSourcesTest {
   }
 
   private DiscoverSeasonSources.Read readCatalog(CollectionBackend.Target target) {
-    return service.catalog(target, false, () -> 1, ignored -> {});
+    return service
+        .getSources()
+        .get(target.provider())
+        .catalog(target, false, () -> 1, ignored -> {});
   }
 
   private DiscoverSeasonSources discovery(CollectorLifecycle lifecycle) {
-    return new DiscoverSeasonSources(
-        http,
-        http,
-        new FfvbDiscovery(),
-        new LnvDiscovery(),
-        backend,
-        lifecycle,
-        Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+    return CompetitionSourceFixture.discovery(
+        http, http, backend, lifecycle, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
   }
 
   private CollectionBackend.Target ffvbTarget(URI root, String organizer) {

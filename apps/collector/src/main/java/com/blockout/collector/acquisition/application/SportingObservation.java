@@ -172,14 +172,14 @@ public final class SportingObservation {
      *
      * @param complete whether discovery can establish the full catalog presence
      * @param pools qualified native pool identities in provider order
-     * @param phaseLabels attributed LNV phase names; null for a catalogue without phase evidence
+     * @param phaseLabels attributed phase names, absent for a catalog without phase evidence
      */
     public Catalog {
       pools = List.copyOf(pools);
       phaseLabels = phaseLabels == null ? null : Map.copyOf(phaseLabels);
     }
 
-    /** Catalogue with native pool references only, as used for FFVB. */
+    /** Catalog with native pool references only. */
     public Catalog(boolean complete, List<Pool> pools) {
       this(complete, pools, null);
     }

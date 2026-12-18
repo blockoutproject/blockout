@@ -3,14 +3,11 @@ package com.blockout.collector.acquisition.ffvb;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CompetitionPassage;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
-import com.blockout.collector.acquisition.application.FfvbAcquisition;
-import com.blockout.collector.acquisition.application.FfvbAcquisition.Resource;
-import com.blockout.collector.acquisition.application.FfvbAcquisitionException;
-import com.blockout.collector.acquisition.application.FfvbPassageActivity;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.PublicationReads;
 import com.blockout.collector.acquisition.application.SportingObservation;
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisition.Resource;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -24,11 +21,14 @@ import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 
 /** Groups admitted FFVB roles by physical publication for one passage. */
-public final class FfvbPublications implements CompetitionPassage {
+@RequiredArgsConstructor
+final class FfvbPublications implements CompetitionPassage {
   private final FfvbAcquisition reader;
   private final PassageObservations observations;
   private final Runnable requireActive;
   private final LongSupplier nextOrdinal;
+  private final FfvbPassageActivity activity;
+  private boolean peak;
   private final Map<URI, Publication> publications = new LinkedHashMap<>();
 
   @RequiredArgsConstructor
@@ -47,25 +47,6 @@ public final class FfvbPublications implements CompetitionPassage {
   private record Read(
       List<Target> scopes, long ordinal, Resource resource, RuntimeException failure) {}
 
-  /**
-   * Creates the FFVB selection and keeps provider reads under the admitted passage's guard.
-   *
-   * @param reader shared FFVB reader
-   * @param observations original evidence and observation submissions
-   * @param requireActive current collector guard
-   * @param nextOrdinal pre-read order allocator for the admitted passage
-   */
-  public FfvbPublications(
-      FfvbAcquisition reader,
-      PassageObservations observations,
-      Runnable requireActive,
-      LongSupplier nextOrdinal) {
-    this.reader = reader;
-    this.observations = observations;
-    this.requireActive = requireActive;
-    this.nextOrdinal = nextOrdinal;
-  }
-
   @Override
   public void add(Target target) {
     if (target.kind() == CollectionTargetKindEnum.DETAILS) {
@@ -79,9 +60,19 @@ public final class FfvbPublications implements CompetitionPassage {
     }
   }
 
-  /** Returns whether the frozen selection includes a fast FFVB calendar. */
-  public boolean hasFastCalendar() {
-    return publications.values().stream().anyMatch(Publication::fast);
+  @Override
+  public void start(boolean periodic) {
+    peak = periodic && publications.values().stream().anyMatch(Publication::fast);
+    if (peak) {
+      activity.beginFastPassage();
+    }
+  }
+
+  @Override
+  public void finish() {
+    if (peak) {
+      activity.endFastPassage();
+    }
   }
 
   /**
@@ -200,6 +191,7 @@ public final class FfvbPublications implements CompetitionPassage {
         ordinal,
         read.observation(),
         read.observedAt(),
+        target.fastWindow(),
         () -> {
           Target table = observations.conditionalStandings(target.poolId());
           if (table != null) {

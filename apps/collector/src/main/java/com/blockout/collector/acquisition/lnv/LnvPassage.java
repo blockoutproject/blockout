@@ -10,11 +10,10 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CompetitionPassage;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
-import com.blockout.collector.acquisition.application.LnvAcquisition;
-import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.PublicationReads;
 import com.blockout.collector.acquisition.application.SportingObservation;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition.DocumentTab;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
@@ -40,7 +39,7 @@ import org.openapitools.jackson.nullable.JsonNullable;
 
 /** Collects selected LNV publications and their sporting observations and document references. */
 @RequiredArgsConstructor
-public final class LnvPassage implements CompetitionPassage {
+final class LnvPassage implements CompetitionPassage {
   private final LnvAcquisition lnv;
   private final PassageObservations observations;
   private final Runnable requireActive;
@@ -223,6 +222,7 @@ public final class LnvPassage implements CompetitionPassage {
             ordinal,
             read.observation(),
             read.observedAt(),
+            null,
             () -> standingsAfter.put(target.poolId(), ordinal));
     if (outcome == null) {
       return;

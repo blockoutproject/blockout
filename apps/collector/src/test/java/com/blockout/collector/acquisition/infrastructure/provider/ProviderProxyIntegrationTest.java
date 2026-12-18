@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.mockito.Mockito.mock;
 
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
-import com.blockout.collector.acquisition.application.FfvbPassageActivity;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import io.micrometer.core.instrument.Counter;

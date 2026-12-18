@@ -1,6 +1,5 @@
 package com.blockout.collector.acquisition.ffvb;
 
-import com.blockout.collector.acquisition.application.FfvbAcquisitionException;
 import com.blockout.collector.acquisition.application.ProviderQuery;
 import com.blockout.collector.acquisition.application.SportingObservation.InformationSheet;
 import java.net.URI;
@@ -254,10 +253,7 @@ public final class FfvbPage {
   /** Rejects a known unsupported calendar independently of official standings. */
   void requireSupportedCalendarFormat() {
     if (unsupportedCalendarFormat) {
-      throw new FfvbAcquisitionException(
-          "Unsupported FFVB calendar format",
-          null,
-          FfvbAcquisitionException.Kind.UNSUPPORTED_CALENDAR_FORMAT);
+      throw FfvbAcquisitionException.unsupportedCalendar();
     }
   }
 

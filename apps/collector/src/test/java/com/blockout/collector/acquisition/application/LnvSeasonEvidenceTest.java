@@ -11,10 +11,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvDetailParser;
-import com.blockout.collector.acquisition.lnv.LnvDiscovery;
 import com.blockout.collector.acquisition.lnv.LnvDocumentReferences;
 import com.blockout.collector.acquisition.lnv.LnvObservationReader;
 import com.blockout.collector.acquisition.lnv.LnvStandingsParser;
@@ -142,15 +142,6 @@ class LnvSeasonEvidenceTest {
     when(backend.targets(admitted.getCycle().id(), 0))
         .thenReturn(new CollectionBackend.TargetPage(List.of(calendar), 0, false));
     SportingBackend sporting = mock(SportingBackend.class);
-    DiscoverSeasonSources discovery =
-        new DiscoverSeasonSources(
-            discoveryHttp,
-            discoveryHttp,
-            new FfvbDiscovery(),
-            new LnvDiscovery(),
-            backend,
-            lifecycle,
-            CLOCK);
     LnvObservationReader reader =
         new LnvObservationReader(
             calendarHttp,
@@ -176,21 +167,30 @@ class LnvSeasonEvidenceTest {
                 null,
                 null),
             CLOCK);
+    DiscoverSeasonSources discovery =
+        new DiscoverSeasonSources(
+            CompetitionSourceFixture.sources(
+                discoveryHttp,
+                mock(FfvbAcquisition.class),
+                reader,
+                lifecycle,
+                CLOCK,
+                new FfvbPassageActivity()),
+            backend,
+            lifecycle,
+            CLOCK);
     CollectPassage passage =
         new CollectPassage(
             backend,
             sporting,
-            mock(FfvbAcquisition.class),
-            reader,
+            discovery.getSources(),
             mock(ClubSheets.class),
             mock(ClubGeocoder.class),
-            discovery,
             lifecycle,
             CLOCK,
             new CollectionStageMapperImpl(),
             new SimpleMeterRegistry(),
-            Tracer.NOOP,
-            new FfvbPassageActivity());
+            Tracer.NOOP);
     List<DiscoverSeasonSources.PageRead> consumed = new ArrayList<>();
 
     // When
@@ -199,7 +199,11 @@ class LnvSeasonEvidenceTest {
             new CollectionBackend.Candidate(REGULAR, SEASON, CollectionProviderEnum.LNV, "901"));
     verify(discoveryHttp).page(REGULAR);
     verifyNoMoreInteractions(discoveryHttp);
-    DiscoverSeasonSources.Read read = discovery.catalog(source, false, () -> 1, consumed::add);
+    DiscoverSeasonSources.Read read =
+        discovery
+            .getSources()
+            .get(source.provider())
+            .catalog(source, false, () -> 1, consumed::add);
     passage.execute(admitted);
 
     // Then

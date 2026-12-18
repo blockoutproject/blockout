@@ -2,10 +2,15 @@ package com.blockout.collector.acquisition.lnv;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
+import com.blockout.collector.acquisition.application.CollectorLifecycle;
+import com.blockout.collector.acquisition.application.CompetitionPassage;
+import com.blockout.collector.acquisition.application.CompetitionSource;
+import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Entries;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Qualification;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Read;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Source;
+import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation;
@@ -13,6 +18,7 @@ import com.blockout.collector.acquisition.lnv.LnvDiscovery.Championship;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery.Phase;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery.PhaseCatalog;
 import com.blockout.collector.acquisition.lnv.LnvDiscovery.Root;
+import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import java.net.URI;
 import java.time.Clock;
@@ -23,14 +29,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
-import java.util.function.Predicate;
-import lombok.RequiredArgsConstructor;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Component;
 
 /** Follows LNV's published championships and phases and qualifies their seasonal evidence. */
-@RequiredArgsConstructor
-public final class LnvSourceDiscovery {
+@Component
+public final class LnvSourceDiscovery implements CompetitionSource {
   /** Official competition page and the championship it must identify. */
   public record Entry(String scope, URI url, Championship championship, String displayName) {}
 
@@ -57,17 +63,46 @@ public final class LnvSourceDiscovery {
   private final LnvDiscovery parser;
   private final Clock clock;
   private final Runnable requireActive;
+  private final LnvAcquisition reader;
+
+  public LnvSourceDiscovery(
+      @Qualifier("lnvProviderClient") ProviderPages http,
+      LnvDiscovery parser,
+      Clock clock,
+      CollectorLifecycle lifecycle,
+      LnvAcquisition reader) {
+    this.http = http;
+    this.parser = parser;
+    this.clock = clock;
+    this.requireActive = lifecycle::requireActive;
+    this.reader = reader;
+  }
+
+  @Override
+  public CollectionFamilyEnum family() {
+    return CollectionFamilyEnum.LNV;
+  }
+
+  @Override
+  public CompetitionPassage passage(PassageObservations observations, LongSupplier nextOrdinal) {
+    return new LnvPassage(reader, observations, requireActive, nextOrdinal, clock);
+  }
+
+  @Override
+  public void currentEntries(Entries entries) {
+    for (Entry entry : ENTRIES) {
+      boolean usable = currentEntry(entry, entries);
+      entries.report(entry.scope(), usable);
+    }
+  }
 
   /**
    * Reads one official entry and immediately submits each championship evidenced by its own phases.
    *
    * @param entry official page with its expected championship
-   * @param propose submits each source and reports its acceptance
-   * @param onFailure checks the current runtime after a failed read or submission
    * @return whether the entry yielded usable evidence without an incomplete candidate
    */
-  public boolean currentEntry(
-      Entry entry, Predicate<Source> propose, Consumer<RuntimeException> onFailure) {
+  private boolean currentEntry(Entry entry, Entries entries) {
     boolean usable = false;
     boolean complete = true;
     try {
@@ -87,16 +122,19 @@ public final class LnvSourceDiscovery {
           complete = false;
           continue;
         }
-        String season = currentSeason(document, source.url(), root, competition, onFailure);
+        String season = currentSeason(document, source.url(), root, competition, entries);
         boolean accepted =
             season != null
-                && propose.test(new Source(competition, season, candidate, entry.displayName()));
+                && entries.propose(
+                    new Source(competition, season, candidate, entry.displayName()),
+                    entry.url(),
+                    null);
         usable |= accepted;
         complete &= accepted;
       }
     } catch (RuntimeException failure) {
       complete = false;
-      onFailure.accept(failure);
+      entries.failed(failure);
     }
     return usable && complete;
   }
@@ -106,11 +144,7 @@ public final class LnvSourceDiscovery {
    * published by this exact championship without relying on which phase is currently selected.
    */
   private String currentSeason(
-      Document document,
-      URI url,
-      Root root,
-      String competition,
-      Consumer<RuntimeException> onFailure) {
+      Document document, URI url, Root root, String competition, Entries entries) {
     if (root.season() != null) {
       return root.season();
     }
@@ -130,7 +164,7 @@ public final class LnvSourceDiscovery {
                   .season();
         }
       } catch (RuntimeException failure) {
-        onFailure.accept(failure);
+        entries.failed(failure);
         continue;
       }
       if (phaseSeason != null) {
@@ -152,6 +186,7 @@ public final class LnvSourceDiscovery {
    * @param consume immediate selected-scope consumer
    * @return published phase/group references, never sampled numeric IDs
    */
+  @Override
   public Read catalog(
       CollectionBackend.Target target,
       boolean verifiedHistorical,
@@ -219,6 +254,7 @@ public final class LnvSourceDiscovery {
    * @param candidate retained championship, season and source URL
    * @return qualification evidence for the caller's terminal handoff
    */
+  @Override
   public Qualification qualify(CollectionBackend.Candidate candidate) {
     String season;
     try {

@@ -1,6 +1,6 @@
 package com.blockout.collector.config;
 
-import com.blockout.collector.acquisition.application.FfvbPassageActivity;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;

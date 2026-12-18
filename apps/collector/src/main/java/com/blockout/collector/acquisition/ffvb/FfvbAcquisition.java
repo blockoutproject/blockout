@@ -1,5 +1,8 @@
-package com.blockout.collector.acquisition.application;
+package com.blockout.collector.acquisition.ffvb;
 
+import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.ProviderObservation;
+import com.blockout.collector.acquisition.application.SportingObservation;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;

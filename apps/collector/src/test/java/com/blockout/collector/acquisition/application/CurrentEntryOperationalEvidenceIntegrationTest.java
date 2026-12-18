@@ -10,8 +10,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
-import com.blockout.collector.acquisition.lnv.LnvDiscovery;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import java.io.IOException;
@@ -69,8 +67,8 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
         .page(SOURCE);
 
     // When
-    discovery.currentLnvEntries();
-    discovery.currentLnvEntries();
+    discovery.currentEntries(CollectionProviderEnum.LNV);
+    discovery.currentEntries(CollectionProviderEnum.LNV);
 
     // Then
     assertThat(entry(output, "lnv-men-first"))
@@ -91,7 +89,7 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
     doReturn(response(ENTRY, "<html>unrecognized page</html>")).when(http).page(ENTRY);
 
     // When
-    discovery.currentLnvEntries();
+    discovery.currentEntries(CollectionProviderEnum.LNV);
 
     // Then
     assertThat(entry(output, "lnv-men-first"))
@@ -126,7 +124,7 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
         .currentEntryPage(valid);
 
     // When
-    discovery.currentFfvbEntries();
+    discovery.currentEntries(CollectionProviderEnum.FFVB);
 
     // Then
     verify(backend).observeSource(any());
@@ -162,7 +160,7 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
         .currentEntryPage(root);
 
     // When
-    discovery.currentFfvbEntries();
+    discovery.currentEntries(CollectionProviderEnum.FFVB);
 
     // Then
     verify(backend).observeSource(any());
@@ -209,7 +207,7 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
     doReturn(page).when(http).page(root);
 
     // When
-    discovery.currentFfvbEntries();
+    discovery.currentEntries(CollectionProviderEnum.FFVB);
     DiscoverSeasonSources.Qualification historical =
         discovery.qualify(
             new CollectionBackend.Candidate(
@@ -243,7 +241,7 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
         .page(SOURCE);
 
     // When
-    discovery.currentLnvEntries();
+    discovery.currentEntries(CollectionProviderEnum.LNV);
 
     // Then
     assertThat(entry(output, "lnv-men-first"))
@@ -271,11 +269,9 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
         .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
     lifecycle.start();
     discovery =
-        new DiscoverSeasonSources(
+        CompetitionSourceFixture.discovery(
             http,
             http,
-            new FfvbDiscovery(),
-            new LnvDiscovery(),
             backend,
             lifecycle,
             Clock.fixed(Instant.parse("2026-10-25T00:00:00Z"), ZoneOffset.UTC));

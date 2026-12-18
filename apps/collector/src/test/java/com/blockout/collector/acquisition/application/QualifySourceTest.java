@@ -13,8 +13,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
-import com.blockout.collector.acquisition.lnv.LnvDiscovery;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import java.io.IOException;
@@ -56,8 +54,7 @@ class QualifySourceTest {
     CollectionBackend backend = mock(CollectionBackend.class);
     CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
     DiscoverSeasonSources discovery =
-        new DiscoverSeasonSources(
-            ffvbHttp, lnvHttp, new FfvbDiscovery(), new LnvDiscovery(), backend, lifecycle, clock);
+        CompetitionSourceFixture.discovery(ffvbHttp, lnvHttp, backend, lifecycle, clock);
 
     // When
     DiscoverSeasonSources.Qualification result =
@@ -112,8 +109,7 @@ class QualifySourceTest {
             });
     Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
     DiscoverSeasonSources discovery =
-        new DiscoverSeasonSources(
-            ffvbHttp, lnvHttp, new FfvbDiscovery(), new LnvDiscovery(), backend, lifecycle, clock);
+        CompetitionSourceFixture.discovery(ffvbHttp, lnvHttp, backend, lifecycle, clock);
     QualifySource service = new QualifySource(discovery, lifecycle, clock);
 
     // When / Then
@@ -231,11 +227,9 @@ class QualifySourceTest {
   }
 
   private DiscoverSeasonSources lnvDiscovery(ProviderPages http) {
-    return new DiscoverSeasonSources(
+    return CompetitionSourceFixture.discovery(
         mock(ProviderPages.class),
         http,
-        new FfvbDiscovery(),
-        new LnvDiscovery(),
         mock(CollectionBackend.class),
         mock(CollectorLifecycle.class),
         Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));

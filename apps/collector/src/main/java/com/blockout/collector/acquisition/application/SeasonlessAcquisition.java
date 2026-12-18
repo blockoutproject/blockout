@@ -64,7 +64,7 @@ final class SeasonlessAcquisition {
         null,
         null,
         observedAt,
-        point == null ? null : "IGN location: " + point.outcome().getValue());
+        point == null ? null : geocoder.reason(point.outcome()));
     SportingObservation.Context evidence = observations.sourceContext(ordinal, observedAt);
     CollectionStageEnum stage = stageMapper.toStage(target.kind());
     SportingObservation.Outcome outcome =

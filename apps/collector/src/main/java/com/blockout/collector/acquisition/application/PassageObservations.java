@@ -3,7 +3,6 @@ package com.blockout.collector.acquisition.application;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
-import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import io.micrometer.tracing.ScopedSpan;
@@ -75,6 +74,7 @@ public final class PassageObservations {
    * @param ordinal original read order
    * @param observation interpreted calendar
    * @param observedAt actual source read time
+   * @param fastWindow frozen window when the provider reports cadence, otherwise null
    * @param onFinalChange handles any committed final changes once for the pool, before integration
    *     evidence releases the publication
    * @return confirmed resolved identities, or null after unconfirmed/refused transport
@@ -84,6 +84,7 @@ public final class PassageObservations {
       long ordinal,
       SportingObservation.Calendar observation,
       Instant observedAt,
+      Boolean fastWindow,
       Runnable onFinalChange) {
     CollectionOutcomeEnum acquisition =
         observation.acquisitionSuccessful()
@@ -107,8 +108,8 @@ public final class PassageObservations {
               .addKeyValue("outcome", acquisition.getValue())
               .addKeyValue("affected_count", observation.matches().size())
               .addKeyValue("partial_count", observation.failures().size());
-      if (target.provider() == CollectionProviderEnum.FFVB) {
-        event.addKeyValue("collection_fast_window", target.fastWindow());
+      if (fastWindow != null) {
+        event.addKeyValue("collection_fast_window", fastWindow);
       }
       event.log("Calendar observation read");
       record(
