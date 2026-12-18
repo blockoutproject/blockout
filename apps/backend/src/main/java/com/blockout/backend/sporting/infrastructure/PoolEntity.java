@@ -3,6 +3,7 @@ package com.blockout.backend.sporting.infrastructure;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
 import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
+import com.blockout.backend.sporting.application.source.SportingSource;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -100,9 +101,9 @@ public class PoolEntity {
 
   @Embedded @Setter private ClassificationSetting setting;
 
-  /** Independent FFVB calendar and table observations can arrive in either time order. */
+  /** Independent calendar and table observations can arrive in either time order. */
   void recordSportingChange(Instant observedAt) {
-    if (provider == CollectionProviderEnum.FFVB
+    if (SportingSource.of(provider).tracksPoolChanges()
         && (lastSportingChangeAt == null || observedAt.isAfter(lastSportingChangeAt))) {
       lastSportingChangeAt = observedAt;
     }

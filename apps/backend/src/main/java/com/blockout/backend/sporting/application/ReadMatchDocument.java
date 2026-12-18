@@ -11,6 +11,7 @@ import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
 import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import com.blockout.backend.sporting.application.service.ReadSportingData;
+import com.blockout.backend.sporting.application.source.SportingSource;
 import java.net.URI;
 import java.util.EnumSet;
 import java.util.List;
@@ -108,7 +109,7 @@ public class ReadMatchDocument {
       if (HttpUrl.parse(details.scoresheetUrl()) != null) {
         kinds.add(MatchDocumentKindEnum.SCORESHEET);
       }
-      if (provider == CollectionProviderEnum.LNV
+      if (SportingSource.of(provider).professional()
           && HttpUrl.parse(details.statisticsUrl()) != null) {
         kinds.add(MatchDocumentKindEnum.STATISTICS);
       }

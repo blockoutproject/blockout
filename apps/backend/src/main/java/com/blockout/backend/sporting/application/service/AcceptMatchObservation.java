@@ -2,7 +2,6 @@ package com.blockout.backend.sporting.application.service;
 
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
-import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement;
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement.Transition;
 import com.blockout.backend.shared.validation.HttpUrl;
@@ -18,9 +17,12 @@ import com.blockout.backend.sporting.application.model.MatchSchedule;
 import com.blockout.backend.sporting.application.model.ObservationOrder;
 import com.blockout.backend.sporting.application.model.ObservationOutcome;
 import com.blockout.backend.sporting.application.model.SportingClassification;
+import com.blockout.backend.sporting.application.model.SportingPresentation;
 import com.blockout.backend.sporting.application.model.SportingViews;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import com.blockout.backend.sporting.application.service.EstablishMatchIdentity.IdentifiedMatch;
+import com.blockout.backend.sporting.application.source.InformationSheets;
+import com.blockout.backend.sporting.application.source.SportingSource;
 import com.blockout.backend.sporting.domain.MatchFacts;
 import com.blockout.backend.sporting.domain.SportingReferences;
 import java.net.URI;
@@ -28,6 +30,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -69,7 +72,11 @@ public class AcceptMatchObservation {
   public record FollowUp(UUID poolId, URI detailUrl) {}
 
   private record TeamsHiddenByCalendar(
-      UUID poolId, MatchObservation.Context context, ObservationOrder order, Set<UUID> teamIds) {}
+      UUID poolId,
+      CollectionProviderEnum provider,
+      MatchObservation.Context context,
+      ObservationOrder order,
+      Set<UUID> teamIds) {}
 
   private record FinalResultCommitted(
       UUID matchId,
@@ -192,7 +199,8 @@ public class AcceptMatchObservation {
         store.completeCalendar(poolId, expected, context.observedAt(), presentReferences, empty);
     if (!hiddenTeams.isEmpty()) {
       events.publishEvent(
-          new TeamsHiddenByCalendar(poolId, context, expected, Set.copyOf(hiddenTeams)));
+          new TeamsHiddenByCalendar(
+              poolId, scope.provider(), context, expected, Set.copyOf(hiddenTeams)));
     }
     return true;
   }
@@ -202,7 +210,7 @@ public class AcceptMatchObservation {
     for (UUID teamId : event.teamIds()) {
       log.atInfo()
           .addKeyValue("operation", "sporting_team_visibility")
-          .addKeyValue("provider", "ffvb")
+          .addKeyValue("provider", event.provider().getValue())
           .addKeyValue("scope", event.poolId())
           .addKeyValue("team_id", teamId)
           .addKeyValue("cycleId", event.context().cycleId())
@@ -379,12 +387,14 @@ public class AcceptMatchObservation {
     MatchDetails.MatchDetailsBuilder next = previous.toBuilder();
     Instant observed = context.observedAt();
     Instant published = context.providerPublishedAt();
+    SportingSource source = SportingSource.of(scope.provider());
     Result result = previous.result();
     boolean finalResultChanged = false;
     if (facts.result().isPresent()) {
       Result proposal = facts.result().get();
-      if (proposal == null || usableResult(proposal, scope.provider())) {
-        result = normalizeFinality(proposal, scope.provider());
+      Result interpreted = proposal == null ? null : source.interpret(proposal);
+      if (proposal == null || interpreted != null) {
+        result = interpreted;
         boolean resultChanged = !Objects.equals(previous.result(), result);
         finalResultChanged = resultChanged && Result.isFinal(result);
         changed |= resultChanged || previous.uninterpretedResult() != null;
@@ -407,14 +417,14 @@ public class AcceptMatchObservation {
       next.setsObservedAt(observed).setsPublishedAt(published);
     } else if (facts.sets().isPresent()) {
       List<MatchFacts.SetScore> proposed = facts.sets().get();
-      if (compatible(result, proposed, scope.provider())) {
+      if (source.compatible(result, proposed)) {
         sets = proposed;
         next.setsObservedAt(observed).setsPublishedAt(published);
       } else {
         diagnose(matchId, "incompatible-sets");
       }
     }
-    if (sets != null && !compatible(result, sets, scope.provider())) {
+    if (sets != null && !source.compatible(result, sets)) {
       sets = null;
       next.setsObservedAt(observed).setsPublishedAt(published);
     }
@@ -425,7 +435,7 @@ public class AcceptMatchObservation {
         sets == null
             && Result.isFinal(result)
             && result.specialLabel() == null
-            && MatchFacts.usableResult(result.homeSets(), result.awaySets(), null)
+            && MatchFacts.usableTotals(result.homeSets(), result.awaySets())
             && (result.homeSets() > 0 || result.awaySets() > 0);
     if (!missingSetPoints) {
       next.missingSetPointsSince(null);
@@ -461,14 +471,8 @@ public class AcceptMatchObservation {
       }
     }
     boolean documents = false;
-    // An auxiliary lookup cannot replace an established code; a named withdrawal still removes it.
-    boolean establishedProfessionalCode =
-        previous.informationSheet() != null
-            && "AALNV".equals(previous.informationSheet().organizerReference());
     if (facts.informationSheet().isPresent()
-        && (!establishedProfessionalCode
-            || facts.informationSheet().get() == null
-            || Objects.equals(previous.informationSheet(), facts.informationSheet().get()))) {
+        && InformationSheets.accepts(previous.informationSheet(), facts.informationSheet().get())) {
       changed |= !Objects.equals(previous.informationSheet(), facts.informationSheet().get());
       next.informationSheet(facts.informationSheet().get());
       documents = true;
@@ -536,53 +540,12 @@ public class AcceptMatchObservation {
           calendar.home().sourceName(), calendar.away().sourceName(), score);
     }
     // A detail-only correction has no participant labels. Read both in one existing projection.
-    var teams = store.presentations(Kind.TEAM, Set.of(match.homeTeamId(), match.awayTeamId()));
+    Map<UUID, SportingPresentation.View> teams =
+        store.presentations(Kind.TEAM, Set.of(match.homeTeamId(), match.awayTeamId()));
     return new MatchDescription(
         teams.get(match.homeTeamId()).names().sourceName(),
         teams.get(match.awayTeamId()).names().sourceName(),
         score);
-  }
-
-  private boolean usableResult(Result result, CollectionProviderEnum provider) {
-    String notation = result.specialLabel();
-    if (notation != null && provider == CollectionProviderEnum.FFVB) {
-      return result.homeSets() == null
-          && result.awaySets() == null
-          && MatchFacts.recognizesFfvbAdministrativeResult(notation);
-    }
-    return MatchFacts.usableResult(result.homeSets(), result.awaySets(), notation);
-  }
-
-  private Result normalizeFinality(Result verified, CollectionProviderEnum provider) {
-    // Older FFVB collectors submitted exact administrative scores as unconfirmed.
-    if (verified != null
-        && provider == CollectionProviderEnum.FFVB
-        && verified.specialLabel() != null
-        && verified.state() == ResultStateEnum.UNCONFIRMED) {
-      return new Result(ResultStateEnum.FINAL, null, null, verified.specialLabel());
-    }
-    return verified;
-  }
-
-  /**
-   * Keeps published FFVB set points with a final administrative score, whose winners need not be
-   * the winners on court. Ordinary results still require matching totals.
-   *
-   * @param result current authoritative result, possibly absent or special
-   * @param sets supplied or retained detail
-   * @param provider trusted sporting authority
-   * @return whether the detail may accompany the score
-   */
-  private boolean compatible(
-      Result result, List<MatchFacts.SetScore> sets, CollectionProviderEnum provider) {
-    if (result == null) {
-      return false;
-    }
-    return result.specialLabel() == null
-        ? MatchFacts.compatibleSets(result.homeSets(), result.awaySets(), sets)
-        : provider == CollectionProviderEnum.FFVB
-            && Result.isFinal(result)
-            && MatchFacts.usableSetScores(sets);
   }
 
   /**

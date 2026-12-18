@@ -1,7 +1,6 @@
 package com.blockout.backend.sporting.application;
 
 import com.blockout.backend.contributions.application.ReadPublicContribution;
-import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.StandingsPublicationStateEnum;
 import com.blockout.backend.generated.mobile.model.StandingsAvailabilityEnum;
 import com.blockout.backend.generated.mobile.model.TeamLogoSelectionEnum;
@@ -26,6 +25,7 @@ import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import com.blockout.backend.sporting.application.model.StandingsView;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import com.blockout.backend.sporting.application.service.ReadSportingData;
+import com.blockout.backend.sporting.application.source.SportingSource;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
@@ -244,7 +244,7 @@ public class ReadSportingResources {
 
   /** The pool identifies the source of professional media independently of club membership. */
   private ConsultationViews.StreamLink stream(MatchDetailInput input) {
-    if (input.provider() == CollectionProviderEnum.LNV) {
+    if (SportingSource.of(input.provider()).professional()) {
       URI official = HttpUrl.parse(input.details().professionalStreamUrl());
       return official == null ? null : new ConsultationViews.StreamLink(official, null);
     }

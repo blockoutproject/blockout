@@ -12,6 +12,7 @@ import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.application.model.SportingViews.SourceCatalogueEntries;
 import com.blockout.backend.sporting.application.model.SportingViews.TeamView;
 import com.blockout.backend.sporting.application.port.SportingStore;
+import com.blockout.backend.sporting.application.source.SportingSource;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -171,6 +172,6 @@ public class ReadSportingAcquisition {
    * @return retained accepted entries, including unmapped pools
    */
   public SourceCatalogueEntries sourceCatalogueEntries(Source source) {
-    return store.sourceCatalogueEntries(source);
+    return SportingSource.of(source.provider()).catalogue(store, source);
   }
 }

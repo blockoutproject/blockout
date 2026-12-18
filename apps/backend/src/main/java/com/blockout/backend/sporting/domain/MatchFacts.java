@@ -7,73 +7,16 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.Collections;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
 /** Pure compatibility decisions; official finality and overall scores are never inferred. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class MatchFacts {
-  private static final Pattern SPECIAL =
-      Pattern.compile("[FP]|(?:[0-9]+|[FP])/[FP]|[FP]/(?:[0-9]+|[FP])");
-  private static final Pattern FFVB_ADMINISTRATIVE =
-      Pattern.compile("([1-3])/[FP]|[FP](?:/[FP]|/([1-3]))?");
-
-  /**
-   * Accepts either complete numeric totals or recognized special notation, never both.
-   *
-   * @param home published home total, or null
-   * @param away published away total, or null
-   * @param special original special label, or null
-   * @return whether the proposal has an interpretable representation
-   */
-  public static boolean usableResult(Integer home, Integer away, String special) {
-    return special == null
-        ? home != null && away != null && home >= 0 && away >= 0
-        : home == null && away == null && SPECIAL.matcher(special).matches();
-  }
-
-  /**
-   * Checks the exact FFVB forfeit or penalty notation.
-   *
-   * @param notation published administrative result
-   * @return whether the letters and any awarded set count are recognized
-   */
-  public static boolean recognizesFfvbAdministrativeResult(String notation) {
-    return notation != null && FFVB_ADMINISTRATIVE.matcher(notation).matches();
-  }
-
-  /** Exchanges the sides of an accepted FFVB verdict, preserving a standalone F or P. */
-  public static String reverseFfvbVerdict(String notation) {
-    if (notation == null) {
-      return null;
-    }
-    String[] sides = notation.split("/");
-    return sides.length == 2 ? sides[1] + "/" + sides[0] : notation;
-  }
-
-  /**
-   * Derives FFVB points from an explicitly awarded side and set count.
-   *
-   * @param notation exact FFVB administrative result
-   * @return awarded sets, empty if the notation gives no side and count
-   */
-  public static List<SetScore> ffvbAwardedSets(String notation) {
-    Matcher score = FFVB_ADMINISTRATIVE.matcher(notation);
-    if (score.matches()) {
-      String home = score.group(1);
-      String away = score.group(2);
-      if (home != null) {
-        return Collections.nCopies(Integer.parseInt(home), new SetScore(25, 0));
-      }
-      if (away != null) {
-        return Collections.nCopies(Integer.parseInt(away), new SetScore(0, 25));
-      }
-    }
-    return List.of();
+  /** Both published set totals must be present and nonnegative. */
+  public static boolean usableTotals(Integer home, Integer away) {
+    return home != null && away != null && home >= 0 && away >= 0;
   }
 
   /**

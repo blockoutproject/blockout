@@ -101,8 +101,7 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
         AND m.reliableStart BETWEEN :fastFrom AND :fastThrough
       GROUP BY target.id
       """)
-  List<PoolMatchStart> findLnvPhaseStarts(
-      List<UUID> poolIds, Instant fastFrom, Instant fastThrough);
+  List<PoolMatchStart> findPhaseStarts(List<UUID> poolIds, Instant fastFrom, Instant fastThrough);
 
   /** Returns recent missing-points evidence where the qualified FFVB export supplies points. */
   @Query(
