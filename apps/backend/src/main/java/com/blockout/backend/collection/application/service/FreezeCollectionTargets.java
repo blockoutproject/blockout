@@ -210,15 +210,6 @@ public class FreezeCollectionTargets {
       return !periodic() || cadence.due(target, cycle.startedAt(), stablePool);
     }
 
-    PointsWindow points() {
-      return points;
-    }
-
-    boolean missingPointsDue(Instant missingSince, Instant lastAttempt) {
-      return CollectionCadence.dueForMissingPoints(
-          lastAttempt, missingSince, points.after(), cycle.startedAt());
-    }
-
     /** Advances by the last visited pool even when the policy selects no work on a page. */
     void pools(Consumer<List<AcquisitionReference>> select) {
       UUID afterPool = null;
@@ -239,6 +230,15 @@ public class FreezeCollectionTargets {
         afterPool = references.getLast().poolId();
         select.accept(references);
       }
+    }
+
+    PointsWindow points() {
+      return points;
+    }
+
+    boolean missingPointsDue(Instant missingSince, Instant lastAttempt) {
+      return CollectionCadence.dueForMissingPoints(
+          lastAttempt, missingSince, points.after(), cycle.startedAt());
     }
 
     /** Fetch all role evidence together, including a sibling reserved by the primary. */
