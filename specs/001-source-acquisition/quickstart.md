@@ -49,6 +49,34 @@ Complete distinct and overlapping scopes. Verify that partial work cannot be pre
 
 Verify reuse in a single passage and a fresh read on a later passage. Cover a failed shared read with retained facts.
 
+### Source preparation and seasons
+
+Exercise valid qualification, a refused source and a closed season. Verify that closing admission retains accepted sporting reads.
+
+### Professional sources
+
+Use synthetic professional calendar, standings and detail responses. Check that absent or ambiguous documents leave other useful facts available.
+
+## Club and geocoding
+
+Use controlled club and geocoding responses. Check that a stale result cannot replace a newer accepted locality.
+
+## Core scenarios
+
+Cover accepted, stale, refused and partial observations with synthetic calendars and results. Check retained sporting facts through their owning reads.
+
+## Collector partial success and absence
+
+Compare a complete observation with a partial one. Only the complete observation can establish absence within its qualified scope.
+
+### FFVB match documents and published results
+
+Test document eligibility separately from score publication. Keep the accepted score available when the document is missing or unavailable.
+
+## Contract and native validation
+
+Use the [canonical contracts](contracts/README.md) and [repository verification targets](../../README.md#verification). Use a local native client for changed mobile journeys and the [shared accessibility requirements](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity).
+
 ### FFVB weekly programme comparison
 
 Run `node --test apps/collector/qualification/ffvb-weekly.test.mjs` with synthetic observations. For a private comparison, run `node apps/collector/qualification/ffvb-weekly.mjs < "$PRIVATE_SAMPLE"`. The tool reads JSON from standard input without making requests, publishing results or triggering notifications.
@@ -94,34 +122,6 @@ The report sums actual requests across the sampled pairs, even when no score cha
 - With 20% reserved for other work, 18 starts per minute leave at most 43 starts in three minutes, and 15 leave 36. For example, 12 organisers, 11 grouped publications, two individual publications and one retry require 39 starts. This fits only the first estimate. Check actual ordinary demand, rolling limits, pauses and completion times. Parallel downloads share the same allowance.
 
 These are qualification scenarios. Keep existing schedules and official calendar confirmation. Before enabling detection, measure missing and late changes at peak. Separately time first observed official visibility, ingestion, public availability and [eligible push submission](../011-notifications-delivery/spec.md). The proposed target is 95% of eligible first results submitted to Expo within five minutes of first observed visibility. A paired sample alone cannot measure this. Track Expo acceptance separately from device delivery. Corrections must never trigger another push.
-
-### Source preparation and seasons
-
-Exercise valid qualification, a refused source and a closed season. Verify that closing admission retains accepted sporting reads.
-
-### Professional sources
-
-Use synthetic professional calendar, standings and detail responses. Check that absent or ambiguous documents leave other useful facts available.
-
-## Club and geocoding
-
-Use controlled club and geocoding responses. Check that a stale result cannot replace a newer accepted locality.
-
-## Core scenarios
-
-Cover accepted, stale, refused and partial observations with synthetic calendars and results. Check retained sporting facts through their owning reads.
-
-## Collector partial success and absence
-
-Compare a complete observation with a partial one. Only the complete observation can establish absence within its qualified scope.
-
-### FFVB match documents and published results
-
-Test document eligibility separately from score publication. Keep the accepted score available when the document is missing or unavailable.
-
-## Contract and native validation
-
-Use the [canonical contracts](contracts/README.md) and [repository verification targets](../../README.md#verification). Use a local native client for changed mobile journeys and the [shared accessibility requirements](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity).
 
 ### Suivi and Bilan
 
