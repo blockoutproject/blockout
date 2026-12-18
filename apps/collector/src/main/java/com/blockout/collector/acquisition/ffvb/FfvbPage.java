@@ -73,13 +73,16 @@ public final class FfvbPage {
         || !"RES".equals(fields.get("type"))) {
       throw new FfvbAcquisitionException("FFVB context does not match the admitted scope");
     }
+    if (!publication.url.equals(admittedUrl)
+        && (publication.division || isDivision(query(admittedUrl)))) {
+      throw new FfvbAcquisitionException("Redirected FFVB division");
+    }
     String selected =
         scope.groupReference() == null ? scope.poolReference() : scope.groupReference();
     boolean grouped = fields.get("cal_codpoule").isEmpty();
     if (grouped && scope.tourReference() == null) {
       // The physical division is independent of the catalogue's original competition key.
       if (!publication.division
-          || !publication.url.equals(admittedUrl)
           || scope.groupReference() != null
           || !publication.groups.containsKey(selected)) {
         throw new FfvbAcquisitionException("Unqualified FFVB division pool");
@@ -109,6 +112,17 @@ public final class FfvbPage {
     calendarPresent = !unsupportedCalendarFormat && (group.calendarPresent || qualifiedEmpty);
   }
 
+  private static Map<String, String> query(URI url) {
+    return ProviderQuery.fields(
+        url, () -> new FfvbAcquisitionException("Contradictory FFVB calendar URL fields"));
+  }
+
+  private static boolean isDivision(Map<String, String> query) {
+    return query.containsKey("division")
+        && !query.containsKey("tour")
+        && !query.containsKey("poule");
+  }
+
   /** Detached form, standings cells and match references shared by all scopes of a publication. */
   static final class Publication {
     private final ExportForm export;
@@ -121,9 +135,7 @@ public final class FfvbPage {
     private boolean contradictoryGroup;
 
     Publication(URI url, Document page) {
-      Map<String, String> query =
-          ProviderQuery.fields(
-              url, () -> new FfvbAcquisitionException("Contradictory FFVB calendar URL fields"));
+      Map<String, String> query = query(url);
       if (!COMPLETE_CALENDAR.equals(query.get(CALENDAR_MODE))) {
         throw new FfvbAcquisitionException("A complete FFVB calendar is required");
       }
@@ -145,10 +157,7 @@ public final class FfvbPage {
       }
       this.url = url;
       String pool = export.fields().get("cal_codpoule");
-      division =
-          query.containsKey("division")
-              && !query.containsKey("tour")
-              && !query.containsKey("poule");
+      division = isDivision(query);
       if (division
           && (!pool.isEmpty()
               || !export.fields().get("cal_codtour").isEmpty()
@@ -201,35 +210,51 @@ public final class FfvbPage {
         List<String> heading = cells(rows.getFirst());
         Group group = groups.computeIfAbsent(currentGroup, ignored -> new Group());
         if (heading.contains("Points") && heading.contains("Jou.")) {
+          // A division publishes its table before the fixtures. A first table appearing after
+          // them may belong to a neighbor whose marker is missing.
+          if (division && group.calendarPresent && group.standings.isEmpty()) {
+            group.ambiguousBoundary = true;
+          }
           group.standings.add(new StandingsTable(rows.stream().map(FfvbPage::cells).toList()));
         }
-        if ((division
-                || !publishedPool.isEmpty()
-                    && (currentGroup == null || publishedPool.equals(currentGroup)))
-            && hasUnsupportedCalendarSection(rows)) {
-          group.unsupportedCalendarFormat = true;
-          continue;
-        }
-        if (heading.stream().anyMatch(Publication::isSupportedCalendarHeading)) {
-          // A second table followed by more fixtures can indicate a missing pool separator.
-          if (division && group.calendarPresent && group.standings.size() > 1) {
+        boolean supported = heading.stream().anyMatch(Publication::isSupportedCalendarHeading);
+        boolean unsupported =
+            (division
+                    || !publishedPool.isEmpty()
+                        && (currentGroup == null || publishedPool.equals(currentGroup)))
+                && hasUnsupportedCalendarSection(rows);
+        group.unsupportedCalendarFormat |= unsupported;
+        if (supported || division && unsupported) {
+          // Two tables before fixtures leave their pool unknown. A trailing extra table alone
+          // affects standings only.
+          if (division && group.standings.size() > 1) {
             group.ambiguousBoundary = true;
           }
           group.calendarPresent = true;
-          for (Element row : rows) {
-            List<String> cells = cells(row);
-            if (cells.size() >= 6 && !cells.getFirst().isBlank()) {
-              String reference = cells.getFirst();
-              if (!allReferences.add(reference)
-                  && publishedPool.isEmpty()
-                  && !group.matches.containsKey(reference)) {
-                ambiguousReferences.add(reference);
-              }
-              group.matches.merge(
-                  reference, documents(row, export.fields(), reference), DocumentReferences::merge);
-            }
-          }
+          indexFixtures(rows, group, supported);
         }
+      }
+    }
+
+    private void indexFixtures(List<Element> rows, Group group, boolean supported) {
+      for (Element row : rows) {
+        List<String> cells = cells(row);
+        if (cells.size() < 6
+            || cells.getFirst().isEmpty()
+            || !supported && !row.child(0).is("td.lienquestion_pt")) {
+          continue;
+        }
+        String reference = cells.getFirst();
+        // Unreadable division sections still identify references that a sibling cannot claim.
+        if (!allReferences.add(reference)
+            && export.fields().get("cal_codpoule").isEmpty()
+            && !group.matches.containsKey(reference)) {
+          ambiguousReferences.add(reference);
+        }
+        group.matches.merge(
+            reference,
+            supported ? documents(row, export.fields(), reference) : DocumentReferences.NONE,
+            DocumentReferences::merge);
       }
     }
 

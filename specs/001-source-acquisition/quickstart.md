@@ -49,7 +49,7 @@ Complete distinct and overlapping scopes. Verify that partial work cannot be pre
 
 Verify reuse in a single passage and a fresh read on a later passage. Cover a failed shared read with retained facts.
 
-Run the division scenarios in `CollectionAdmissionIntegrationTest` and `FfvbObservationReaderIntegrationTest` with synthetic data. Compare four due pools against one due pool, different seasons, organizers and tours, and an overlapping passage. Count one page and one export for the four pools. Check the original catalogue links, scope of each table, a missing group, an ambiguous reference, a shortened export and a later correction. Before expanding coverage, verify each individual calendar against the full division page, export, standings and document context for that season. Keep operational evidence private.
+Run the division scenarios in `CollectionAdmissionIntegrationTest` and `FfvbObservationReaderIntegrationTest` with synthetic data. Compare four due pools against one due pool, different seasons, organizers and tours, and an overlapping passage. Count one page and one export for the four pools. Check membership across two admission pages, the original catalogue links, each table and each match document. Remove a pool marker, redirect a division to an empty individual calendar, repeat a reference in an unsupported section and truncate an export. Verify that unaffected pools remain readable where possible and that a later correction updates the original match. Before expanding coverage, verify each individual calendar against the full division page, export, standings and document context for that season. Keep operational evidence private.
 
 ### Source preparation and seasons
 

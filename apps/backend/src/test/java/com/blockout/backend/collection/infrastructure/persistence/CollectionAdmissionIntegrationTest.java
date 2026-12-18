@@ -3238,6 +3238,15 @@ class CollectionAdmissionIntegrationTest {
     sql.update(
         "INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference, competition_reference, reference, source_name, setting_division_id, setting_format, setting_gender, calendar_url) SELECT '00000000-0000-4000-8000-000000000999', season_id, pack_id, provider, organizer_reference, competition_reference, '999', 'Changing pool', ?, setting_format, setting_gender, calendar_url FROM sporting_pool WHERE id = '00000000-0000-4000-8000-000000001000'",
         changingDivision);
+    // Two members of the same official division straddle the page boundary.
+    String base =
+        "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
+    sql.update(
+        "UPDATE sporting_pool SET reference='2MA', calendar_url=? WHERE reference='1000'",
+        base + "&poule=2MA");
+    sql.update(
+        "UPDATE sporting_pool SET reference='2MB', calendar_url=? WHERE reference='1200'",
+        base + "&poule=2MB");
     List<Map<String, Object>> initialPools =
         sql.queryForList(
             """
@@ -3285,6 +3294,12 @@ class CollectionAdmissionIntegrationTest {
                 """,
                 CYCLE))
         .containsExactlyElementsOf(initialPools);
+    assertThat(
+            sql.queryForList(
+                "SELECT url FROM collection_target WHERE cycle_id=? AND pool_reference IN ('2MA','2MB')",
+                String.class,
+                CYCLE))
+        .containsExactly(base + "&division=N2M", base + "&division=N2M");
     assertThat(
             sql.queryForObject(
                 "SELECT active FROM sporting_division WHERE id = ?",

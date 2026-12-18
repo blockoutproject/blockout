@@ -39,6 +39,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.ClassPathResource;
 
@@ -274,9 +275,16 @@ class FfvbObservationReaderIntegrationTest {
       ProviderObservation<SportingObservation.Calendar> calendar = resource.calendar(pool);
       assertThat(calendar.observedAt()).isEqualTo(EXPORT_TIME);
       assertThat(calendar.observation().complete()).isTrue();
+      String reference = "M" + pool.poolReference();
       assertThat(calendar.observation().matches())
-          .extracting(SportingObservation.Match::nativeMatchReference)
-          .containsExactly("M" + pool.poolReference());
+          .singleElement()
+          .satisfies(
+              match -> {
+                assertThat(match.nativeMatchReference()).isEqualTo(reference);
+                assertThat(match.facts().informationSheet().get())
+                    .isEqualTo(
+                        new SportingObservation.InformationSheet("2026/2027", "ABCCS", reference));
+              });
       assertThat(resource.standings(pool).observation().rows())
           .extracting(SportingObservation.Standing::sourceName)
           .containsExactly("Team " + pool.poolReference());
@@ -387,19 +395,25 @@ class FfvbObservationReaderIntegrationTest {
         .containsExactly("MA");
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(strings = {"", "Team A", "MA"})
   @DisplayName("A missing separator cannot attribute the following pool to its neighbor")
-  void refusesAmbiguousDivisionBoundary() {
+  void refusesAmbiguousDivisionBoundary(String missingTableCell) {
     // Given
     division();
-    html = html.replace("<input name=poule value=B>", "");
+    Document page = FfvbPage.document(html.getBytes(FfvbPage.CHARSET), url);
+    page.select("input[name=poule][value=B]").remove();
+    if (!missingTableCell.isEmpty()) {
+      page.select("table:has(td:containsOwn(" + missingTableCell + "))").remove();
+    }
+    html = page.outerHtml();
     CollectionBackend.Target first = target("A", null, null);
     CollectionBackend.Target second = target("B", null, null);
     CollectionBackend.Target third = target("C", null, null);
     when(clock.instant()).thenReturn(HTML_TIME, EXPORT_TIME);
     // When
     FfvbAcquisition.Resource resource = reader.read(url);
-    resource.prepareExport(List.of(first, second, third));
+    resource.prepareExport(List.of(first, third));
     // Then
     for (CollectionBackend.Target ambiguous : List.of(first, second)) {
       assertThatThrownBy(() -> resource.calendar(ambiguous))
@@ -411,6 +425,80 @@ class FfvbObservationReaderIntegrationTest {
         .extracting(SportingObservation.Match::nativeMatchReference)
         .containsExactly("MC");
     assertThat(exportReads).hasValue(1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("An unsupported sibling still contributes references for division attribution")
+  void accountsForUnsupportedDivisionPool(boolean collision) throws IOException {
+    // Given
+    division();
+    String unsupported =
+        new ClassPathResource("acquisition/ffvb/unsupported-calendar-section.html")
+            .getContentAsString(StandardCharsets.UTF_8)
+            .replace("TST003", collision ? "MA" : "MB");
+    Document page = FfvbPage.document(html.getBytes(FfvbPage.CHARSET), url);
+    page.select("table:has(td:containsOwn(MB))").before(unsupported).remove();
+    html = page.outerHtml();
+    if (collision) {
+      csv =
+          csv.lines()
+              .filter(line -> !line.contains(";MB;"))
+              .collect(java.util.stream.Collectors.joining("\n"));
+    }
+    CollectionBackend.Target first = target("A", null, null);
+    CollectionBackend.Target second = target("B", null, null);
+    when(clock.instant()).thenReturn(HTML_TIME, EXPORT_TIME);
+
+    // When
+    FfvbAcquisition.Resource resource = read(first);
+    SportingObservation.Calendar calendar = resource.calendar(first).observation();
+
+    // Then
+    assertThatThrownBy(() -> resource.calendar(second))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    assertThat(calendar.complete()).isEqualTo(!collision);
+    assertThat(calendar.matches())
+        .extracting(SportingObservation.Match::nativeMatchReference)
+        .containsExactlyElementsOf(collision ? List.of() : List.of("MA"));
+    assertThat(exportReads).hasValue(1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("A division cannot redirect to an individual pool even if that pool is admitted")
+  void refusesRedirectedDivision(boolean empty) {
+    // Given
+    if (empty) {
+      html =
+          html.substring(0, html.indexOf("<table>"))
+              + "<table><tr><td>TST - Synthetic pool</td></tr><tr><td colspan=11></td></tr></table></body></html>";
+      csv = csv.lines().findFirst().orElseThrow() + "\n";
+    }
+    server.createContext(
+        "/division.php",
+        exchange -> {
+          exchange
+              .getResponseHeaders()
+              .add("Location", "/vbspo_calendrier.php?poule=TST&calend=COMPLET");
+          exchange.sendResponseHeaders(302, -1);
+          exchange.close();
+        });
+    url =
+        url.resolve(
+            "/division.php?saison=2026%2F2027&codent=ABCCS&division=DIVISION&calend=COMPLET");
+    CollectionBackend.Target target = target("TST", null, null);
+    when(clock.instant()).thenReturn(HTML_TIME, EXPORT_TIME);
+
+    // When
+    FfvbAcquisition.Resource resource = read(target);
+
+    // Then
+    assertThatThrownBy(() -> resource.calendar(target))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    assertThatThrownBy(() -> resource.standings(target))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    assertThat(exportReads).hasValue(0);
   }
 
   @ParameterizedTest
@@ -450,7 +538,13 @@ class FfvbObservationReaderIntegrationTest {
           <table><tr><td></td><td></td><td>Points</td><td>Jou.</td></tr>
           <tr><td>1.</td><td>Team %1$s</td><td>9</td><td>3</td></tr></table>
           <table><tr><td>Journée 01</td></tr>
-          <tr><td>M%1$s</td><td></td><td></td><td>A</td><td></td><td>B</td></tr></table>
+          <tr><td>M%1$s</td><td></td><td></td><td>A</td><td></td><td>B</td><td>
+            <form method=post action="https://www.ffvbbeach.org/ffvbapp/adressier/fiche_match_ffvb.php">
+              <input name=wss_saison value="2026/2027">
+              <input name=codent value=ABCCS>
+              <input name=codmatch value=M%1$s>
+            </form>
+          </td></tr></table>
           """
               .formatted(code));
       rows.append(row.replace("TST001", "M" + code)).append("\n");

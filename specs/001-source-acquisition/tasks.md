@@ -89,8 +89,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T287 [US1] Resolve unchanged discoveries under the shared season lock in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/ObserveCollectionSource.java`. Verify concurrent FFVB admission and terminal closure in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/SourcePreparationIntegrationTest.java`.
 
 - [x] T302 [US1] Specify verified division reads and per-pool authority in F01 and F02 for #165.
-- [x] T303 [P] [US1] Cover selected pools, singletons and overlap in the backend `CollectionAdmissionIntegrationTest.java`.
-- [x] T304 [P] [US1] Exercise shared HTML and CSV, corrections, ambiguous references and incomplete groups in the collector FFVB tests.
+- [x] T303 [P] [US1] Cover selected pools across pages, singletons and overlap in the backend `CollectionAdmissionIntegrationTest.java`.
+- [x] T304 [P] [US1] Exercise shared HTML and CSV, corrected results, document links, redirects, missing separators and conflicting references in the collector FFVB tests.
 - [x] T305 [US1] Keep admission paging shared in `FreezeCollectionTargets.java` and group only explicitly qualified FFVB roles in `FfvbCollectionPolicy.java`.
 - [x] T306 [US1] Verify the division form and pool markers in `FfvbPage.java` before using grouped content.
 - [x] T307 [US1] Enforce unique match attribution in `FfvbCalendarParser.java` while preserving independent table reads.

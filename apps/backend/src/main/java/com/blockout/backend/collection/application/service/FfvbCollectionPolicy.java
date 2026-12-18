@@ -80,9 +80,15 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
     }
     return new FollowUpReservations(
         unfinished,
-        target ->
-            !roles.contains(new Role(target.scopeId(), target.kind()))
-                && !publications.contains(publication(target.url())));
+        target -> {
+          if (roles.contains(new Role(target.scopeId(), target.kind()))
+              || publications.contains(publication(target.url()))) {
+            return false;
+          }
+          // A held division also covers an otherwise lone free role in a follow-up.
+          String division = divisionUrl(target);
+          return division == null || !publications.contains(publication(division));
+        });
   }
 
   private record Role(UUID scopeId, CollectionTargetKindEnum kind) {}
@@ -189,12 +195,8 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
         .toString();
   }
 
-  /** One pool cannot save an exchange. An overlapping passage cannot reuse a held division. */
+  /** A lone pool cannot save an exchange. */
   private void retainDivision(Passage passage, String url, List<Target> targets) {
-    // A held division also covers an otherwise lone due role in an overlapping passage.
-    if (passage.overlapping() && !passage.free(targets.getFirst().toBuilder().url(url).build())) {
-      return;
-    }
     if (targets.stream().map(Target::poolReference).distinct().limit(2).count() < 2
         || targets.stream().map(Target::competitionReference).distinct().count() != 1) {
       passage.retain(targets);
