@@ -21,6 +21,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.apache.hc.core5.http.message.BasicHttpResponse;
@@ -267,7 +272,7 @@ class FfvbRequestBudgetTest {
 
   @Test
   @DisplayName("Recovery releases one start at a time even after a full minute of inactivity")
-  void resumesWithoutACatchUpBurst() {
+  void resumesWithoutACatchUpBurst() throws Exception {
     // Given
     AtomicLong time = new AtomicLong();
     Duration tick = Duration.ofMillis(3350);
@@ -277,13 +282,39 @@ class FfvbRequestBudgetTest {
     budget.awaitConnection();
     budget.start();
 
-    // When
-    budget.process(new BasicHttpResponse(429), null, null);
-    time.set(Duration.ofMinutes(1).toNanos());
-    budget.awaitConnection();
-    budget.start();
+    // Both connections are in preparation when the first response refuses the request.
+    CyclicBarrier connected =
+        new CyclicBarrier(
+            2,
+            () -> {
+              budget.process(new BasicHttpResponse(429), null, null);
+              time.set(Duration.ofMinutes(1).toNanos());
+            });
 
-    // Then
+    // When
+    try (ExecutorService readers = Executors.newVirtualThreadPerTaskExecutor()) {
+      List<Future<Boolean>> starts = new ArrayList<>();
+      for (int i = 0; i < 2; i++) {
+        starts.add(
+            readers.submit(
+                () -> {
+                  budget.awaitConnection();
+                  try {
+                    connected.await(3, TimeUnit.SECONDS);
+                    budget.start();
+                    return true;
+                  } catch (FfvbAcquisitionException refused) {
+                    return false;
+                  } finally {
+                    budget.release();
+                  }
+                }));
+      }
+
+      // Then
+      assertThat(List.of(starts.getFirst().get(), starts.getLast().get()))
+          .containsExactlyInAnyOrder(true, false);
+    }
     time.addAndGet(tick.toNanos());
     assertThatThrownBy(budget::awaitConnection).isInstanceOf(FfvbAcquisitionException.class);
     time.set(Duration.ofSeconds(64).toNanos());
