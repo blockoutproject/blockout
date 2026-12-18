@@ -19,6 +19,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,7 @@ public final class FfvbPublications implements CompetitionPassage {
   private final Runnable requireActive;
   private final LongSupplier nextOrdinal;
   private final Map<URI, Publication> publications = new LinkedHashMap<>();
+  private final Map<UUID, Target> conditionalStandings = new LinkedHashMap<>();
 
   @RequiredArgsConstructor
   private static final class Publication {
@@ -77,6 +79,11 @@ public final class FfvbPublications implements CompetitionPassage {
     } catch (URISyntaxException invalid) {
       throw new FfvbAcquisitionException("Invalid FFVB acquisition URL");
     }
+  }
+
+  @Override
+  public void conditionalStandings(Target target) {
+    conditionalStandings.put(target.poolId(), target);
   }
 
   /** Returns whether the frozen selection includes a fast FFVB calendar. */
@@ -195,7 +202,18 @@ public final class FfvbPublications implements CompetitionPassage {
       observations.acquisitionFailed(target, ordinal, failure);
       return;
     }
-    observations.submitCalendar(target, ordinal, read.observation(), read.observedAt());
+    observations.submitCalendar(
+        target,
+        ordinal,
+        read.observation(),
+        read.observedAt(),
+        () -> {
+          Target table = conditionalStandings.get(target.poolId());
+          if (table != null) {
+            requireActive.run();
+            observations.collectStandings(table, ordinal, resource::standings);
+          }
+        });
   }
 
   private static boolean supplemental(List<Target> scopes) {

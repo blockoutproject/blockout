@@ -10,10 +10,7 @@ public interface CompetitionPassage {
   void add(Target target);
 
   /** Registers a frozen table eligible only after an accepted change to a final result. */
-  default void conditionalStandings(Target target) {
-    throw new IllegalArgumentException(
-        "Conditional standings are unsupported for " + target.provider());
-  }
+  void conditionalStandings(Target target);
 
   /** Consumes an already qualified discovery page without repeating the supplier read. */
   void reuse(PageRead page);

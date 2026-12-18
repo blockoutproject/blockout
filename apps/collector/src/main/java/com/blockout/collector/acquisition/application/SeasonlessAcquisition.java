@@ -86,7 +86,7 @@ final class SeasonlessAcquisition {
             : CollectionOutcomeEnum.FAILED;
     if (reasonType != null) {
       observations.recordIntegration(
-          target.scopeId(), stage, ordinal, result, null, null, reasonType);
+          target.scopeId(), stage, ordinal, clock.instant(), result, null, null, reasonType);
     } else {
       observations.record(
           target,

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
@@ -68,6 +69,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -820,14 +822,17 @@ class CollectPassageTest {
       verify(lnv, never()).read(table.url());
     }
 
-    @Test
-    @DisplayName("A scheduled shared table read after the last change needs no additional read")
-    void reusesLaterScheduledPage() {
+    @ParameterizedTest(name = "Table independently due - {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("A later calendar page also serves the affected pool's official table")
+    void reusesLaterScheduledPage(boolean due) {
       // Given
       CollectionBackend.Target otherCalendar =
           calendar.toBuilder().scopeId(CONTROL).poolId(CONTROL).url(table.url()).build();
       CollectorLifecycle.AdmittedCycle cycle =
-          admit(List.of(calendar, otherCalendar, table, detail), List.of());
+          due
+              ? admit(List.of(calendar, otherCalendar, table, detail), List.of())
+              : admit(List.of(calendar, otherCalendar, detail), List.of(table));
       provideScores(true, false);
       SportingObservation.Calendar empty =
           new SportingObservation.Calendar(true, List.of(), List.of(), List.of());
@@ -1051,14 +1056,6 @@ class CollectPassageTest {
           target.url());
     }
 
-    private SportingObservation.Facts finalScore(int home, int away) {
-      return SportingObservation.Facts.builder()
-          .result(
-              JsonNullable.of(
-                  new SportingObservation.Result(ResultStateEnum.FINAL, home, away, null)))
-          .build();
-    }
-
     private CollectorLifecycle.AdmittedCycle admit(
         List<CollectionBackend.Target> ordinary, List<CollectionBackend.Target> conditional) {
       CollectorLifecycle.AdmittedCycle cycle = admitPeriodicControl();
@@ -1068,12 +1065,7 @@ class CollectPassageTest {
     }
 
     private void provideScores(boolean calendarChanged, boolean detailChanged) {
-      SportingObservation.Facts facts =
-          SportingObservation.Facts.builder()
-              .result(
-                  JsonNullable.of(
-                      new SportingObservation.Result(ResultStateEnum.FINAL, 3, 1, null)))
-              .build();
+      SportingObservation.Facts facts = finalScore(3, 1);
       SportingObservation.Match match =
           new SportingObservation.Match(
               "1",
@@ -1608,6 +1600,107 @@ class CollectPassageTest {
   @DisplayName("Calendar stage execution")
   class CalendarExecution {
 
+    @ParameterizedTest(name = "Table evidence {0}")
+    @EnumSource(
+        value = CollectionBackendFailure.Kind.class,
+        names = {"REJECTED", "UNCONFIRMED"})
+    @NullSource
+    @DisplayName("One FFVB table failure preserves both calendars and needs evidence to close")
+    void isolatesConditionalStandingsInSharedExport(CollectionBackendFailure.Kind lost) {
+      // Given
+      CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+      UUID sibling = new UUID(0, 175);
+      CollectionBackend.Target changed = target(CollectionTargetKindEnum.CALENDAR);
+      CollectionBackend.Target unchanged =
+          changed.toBuilder().scopeId(sibling).poolId(sibling).build();
+      CollectionBackend.Target table = target(CollectionTargetKindEnum.STANDINGS);
+      CollectionBackend.Target otherTable =
+          table.toBuilder().scopeId(sibling).poolId(sibling).build();
+      when(backend.targets(admitted.getCycle().id(), 0))
+          .thenReturn(
+              new CollectionBackend.TargetPage(
+                  List.of(changed, unchanged), 0, false, List.of(table, otherTable)));
+      when(ffvb.read(SOURCE)).thenReturn(resource);
+      SportingObservation.Team home = new SportingObservation.Team("Home", "A", null, null);
+      SportingObservation.Team away = new SportingObservation.Team("Away", "B", null, null);
+      List<SportingObservation.Match> matches =
+          List.of(
+              new SportingObservation.Match("1", home, away, finalScore(3, 1), null),
+              new SportingObservation.Match("2", away, home, finalScore(2, 3), null));
+      SportingObservation.Calendar rows =
+          new SportingObservation.Calendar(true, matches, List.of(), List.of());
+      when(resource.calendar(any())).thenReturn(new ProviderObservation<>(rows, NOW));
+      List<SportingObservation.Outcome> changedScores =
+          List.of(acceptedScore("1", 1, true), acceptedScore("2", 2, true));
+      List<SportingObservation.Outcome> otherScores =
+          List.of(
+              acceptedScore("1", 3, false),
+              new SportingObservation.Outcome(
+                  "2", ObservationOutcomeEnum.UNCHANGED, new UUID(0, 4), null, null, null));
+      when(sporting.calendar(eq(POOL), any(), eq(rows)))
+          .thenReturn(new SportingObservation.CalendarOutcome(changedScores, 2, 0, 0, 0, true));
+      when(sporting.calendar(eq(sibling), any(), eq(rows)))
+          .thenReturn(new SportingObservation.CalendarOutcome(otherScores, 1, 1, 0, 0, true));
+      when(resource.standings(table)).thenThrow(new FfvbAcquisitionException("Unreadable table"));
+      if (lost != null) {
+        doThrow(new CollectionBackendFailure(lost, null))
+            .when(backend)
+            .record(
+                eq(admitted.getCycle().id()),
+                argThat(result -> result.stage() == CollectionStageEnum.STANDINGS));
+      }
+
+      // When / Then
+      if (lost == null) {
+        passage.execute(admitted);
+        verify(backend).complete(admitted.getCycle().id(), NOW);
+      } else {
+        assertThatThrownBy(() -> passage.execute(admitted))
+            .isInstanceOfSatisfying(
+                CollectionBackendFailure.class,
+                failure -> assertThat(failure.getKind()).isEqualTo(lost));
+        verify(backend, never()).complete(any(), any());
+      }
+      verify(sporting).calendar(eq(sibling), any(), eq(rows));
+      verify(ffvb).read(SOURCE);
+      verify(resource).standings(table);
+      verify(resource, never()).standings(otherTable);
+      ArgumentCaptor<CollectionBackend.Result> evidence =
+          ArgumentCaptor.forClass(CollectionBackend.Result.class);
+      verify(backend, times(5)).record(eq(admitted.getCycle().id()), evidence.capture());
+      assertThat(evidence.getAllValues())
+          .filteredOn(item -> item.scopeId().equals(POOL))
+          .extracting(
+              CollectionBackend.Result::stage,
+              CollectionBackend.Result::phase,
+              CollectionBackend.Result::outcome)
+          .containsExactly(
+              tuple(
+                  CollectionStageEnum.CALENDAR,
+                  CollectionPhaseEnum.ACQUISITION,
+                  CollectionOutcomeEnum.SUCCESS),
+              tuple(
+                  CollectionStageEnum.STANDINGS,
+                  CollectionPhaseEnum.ACQUISITION,
+                  CollectionOutcomeEnum.FAILED),
+              tuple(
+                  CollectionStageEnum.CALENDAR,
+                  CollectionPhaseEnum.INTEGRATION,
+                  CollectionOutcomeEnum.SUCCESS));
+    }
+
+    private SportingObservation.Outcome acceptedScore(String reference, long id, boolean changed) {
+      return new SportingObservation.Outcome(
+          reference,
+          ObservationOutcomeEnum.ACCEPTED,
+          new UUID(0, id),
+          null,
+          null,
+          null,
+          false,
+          changed);
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(CollectionProviderEnum.class)
     @DisplayName("Keeps independent standings when calendar acquisition fails")
@@ -1689,7 +1782,9 @@ class CollectPassageTest {
       CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
       CollectionBackend.Target target = target(CollectionTargetKindEnum.CALENDAR);
       when(backend.targets(admitted.getCycle().id(), 0))
-          .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
+          .thenReturn(
+              new CollectionBackend.TargetPage(
+                  List.of(target), 0, false, List.of(target(CollectionTargetKindEnum.STANDINGS))));
       SportingObservation.Calendar calendar =
           new SportingObservation.Calendar(true, List.of(), List.of(), List.of());
       when(resource.calendar(target)).thenReturn(new ProviderObservation<>(calendar, NOW));
@@ -1700,6 +1795,7 @@ class CollectPassageTest {
 
       // Then
       verify(sporting).calendar(eq(POOL), any(), eq(calendar));
+      verify(resource, never()).standings(any());
       ArgumentCaptor<CollectionBackend.Result> results =
           ArgumentCaptor.forClass(CollectionBackend.Result.class);
       verify(backend, times(2)).record(eq(admitted.getCycle().id()), results.capture());
@@ -1945,6 +2041,14 @@ class CollectPassageTest {
       verify(backend, never()).record(any(), any());
       verify(backend).complete(admitted.getCycle().id(), NOW);
     }
+  }
+
+  private SportingObservation.Facts finalScore(int home, int away) {
+    return SportingObservation.Facts.builder()
+        .result(
+            JsonNullable.of(
+                new SportingObservation.Result(ResultStateEnum.FINAL, home, away, null)))
+        .build();
   }
 
   /**

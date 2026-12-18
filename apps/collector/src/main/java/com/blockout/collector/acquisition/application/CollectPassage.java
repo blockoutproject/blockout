@@ -137,6 +137,7 @@ public class CollectPassage {
         }
         for (CollectionBackend.Target target : targets.afterFinalScoreStandings()) {
           competition(target).conditionalStandings(target);
+          observations.registerConditionalStandings(target.scopeId());
         }
       } while (targets.hasNext());
     }
@@ -154,6 +155,7 @@ public class CollectPassage {
       competitionReads.values().forEach(reader -> reader.collect(periodic, this::stillPresent));
       clubsAndLocations.stream().filter(this::stillPresent).forEach(seasonless::collect);
       competitionReads.values().forEach(CompetitionPassage::flushEvidence);
+      observations.requireConditionalEvidence();
       lifecycle.complete(context, clock.instant());
     }
 
