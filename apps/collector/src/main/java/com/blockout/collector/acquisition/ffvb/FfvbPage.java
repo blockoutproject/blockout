@@ -251,7 +251,10 @@ public final class FfvbPage {
           group.ambiguousBoundary = true;
         }
         boolean readable = supported && cells.size() >= 6;
-        if (readable || division && hasMatchReference(row)) {
+        // In a recognized calendar the first data column identifies even a shortened row.
+        // Section headings and merged notes do not supply a match reference.
+        boolean dataRow = supported && cells.size() > 1 && row.child(0).is("td:not([colspan])");
+        if (readable || division && (dataRow || hasMatchReference(row))) {
           indexReference(reference, group, row, readable);
         }
       }
