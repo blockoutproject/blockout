@@ -13,14 +13,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 /** Competition reads follow scheduled periods; seasonless reads retain exact attempt delays. */
 @DisplayName("Acquisition attempt cadence")
-@SpringJUnitConfig(
-    classes = CollectionCadence.class,
-    initializers = ConfigDataApplicationContextInitializer.class)
+@SpringJUnitConfig(classes = CollectionCadence.class, initializers = ScheduleTestInitializer.class)
 class CollectionCadenceTest {
   @Autowired private CollectionCadence cadence;
 

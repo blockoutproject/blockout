@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 
@@ -23,7 +22,7 @@ import org.springframework.core.env.SystemEnvironmentPropertySource;
 class CompetitionSchedulePropertiesTest {
   private final ApplicationContextRunner context =
       new ApplicationContextRunner()
-          .withInitializer(new ConfigDataApplicationContextInitializer())
+          .withInitializer(new ScheduleTestInitializer())
           .withUserConfiguration(CollectionCadence.class);
 
   @ParameterizedTest(name = "{0} stable FFVB and {1} LNV opportunities, previous intervals = {2}")
