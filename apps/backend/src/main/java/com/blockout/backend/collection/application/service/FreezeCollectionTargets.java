@@ -15,22 +15,25 @@ import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
-import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
+import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import com.blockout.backend.sporting.application.model.SportingViews.CollectionSeasonView;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Freezes current eligible targets in bounded owner pages, keeping personal locality out of
@@ -44,6 +47,7 @@ public class FreezeCollectionTargets {
   private final ReadSportingAcquisition acquisitionReads;
   private final ReadClubAcquisition clubs;
   private final CollectionStageMapper stages;
+  private final CollectionCadence cadence;
 
   /**
    * Persists the due or explicitly requested scope inside the admission transaction. Mutable club
@@ -54,11 +58,10 @@ public class FreezeCollectionTargets {
    * @param control locked family and exact pending selections
    * @param season locked canonical season, absent for the two seasonless families
    * @param previous previous primary passage, when present
-   * @param previousFast previous overlapping FFVB passage, when present
+   * @param previousFast previous overlapping publication passage, when present
    * @throws CollectionConflictException when the selected family or source configuration is invalid
    */
-  @org.springframework.transaction.annotation.Transactional(
-      propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  @Transactional(propagation = Propagation.MANDATORY)
   public void freeze(
       Cycle cycle,
       Control control,
@@ -68,7 +71,7 @@ public class FreezeCollectionTargets {
     if (season == null) {
       if (control.family() != CollectionFamilyEnum.CLUB_SHEETS
           && control.family() != CollectionFamilyEnum.GEOCODING) {
-        throw invalid();
+        throw CollectionConflictException.invalidContext();
       }
       UUID afterClub = null;
       while (true) {
@@ -77,7 +80,7 @@ public class FreezeCollectionTargets {
         if (references.lastClubId() == null) {
           break;
         }
-        retainScheduled(cycle, references.items());
+        retainDue(cycle, references.items());
         afterClub = references.lastClubId();
       }
       return;
@@ -98,20 +101,17 @@ public class FreezeCollectionTargets {
    * @param season locked active season
    * @param primary existing running periodic passage
    */
-  @org.springframework.transaction.annotation.Transactional(
-      propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+  @Transactional(propagation = Propagation.MANDATORY)
   public void freezeFollowUp(
       Cycle cycle, Control control, CollectionSeasonView season, Cycle primary) {
-    FollowUpReservations reservations =
-        FollowUpReservations.forPrimary(store, control.competitionProvider(), primary);
     if (freezeCompetition(
             cycle,
             control,
             season,
-            reservations,
+            primary,
             CollectionCadence.missingPointsAfter(cycle.startedAt()))
         == 0) {
-      throw invalid();
+      throw CollectionConflictException.invalidContext();
     }
   }
 
@@ -119,12 +119,14 @@ public class FreezeCollectionTargets {
       Cycle cycle,
       Control control,
       CollectionSeasonView season,
-      FollowUpReservations followUp,
+      Cycle primary,
       Instant missingPointsAfter) {
     CollectionProviderEnum provider = control.competitionProvider();
     if (provider == null) {
-      throw invalid();
+      throw CollectionConflictException.invalidContext();
     }
+    CompetitionPolicy policy = CompetitionPolicy.forProvider(provider);
+    FollowUpReservations followUp = primary == null ? null : policy.reservations(store, primary);
     boolean initialImport = cycle.mode() == CollectionModeEnum.INITIAL_IMPORT;
     List<Source> sources =
         initialImport
@@ -135,13 +137,13 @@ public class FreezeCollectionTargets {
             : store.ordinarySources(season.id(), provider);
     if (sources.isEmpty()
         || (initialImport && sources.size() != control.sourceBindingIds().size())) {
-      throw invalid();
+      throw CollectionConflictException.invalidContext();
     }
     Map<String, Source> bindings = new LinkedHashMap<>();
     for (Source candidate : sources) {
       Source source;
       if (!candidate.hasQualifiedReference()) {
-        throw invalid();
+        throw CollectionConflictException.invalidContext();
       }
       if (!candidate.locked()) {
         CollectionRevision.requireAdvance(candidate.revision());
@@ -158,195 +160,187 @@ public class FreezeCollectionTargets {
           bindings.values().stream()
               .map(source -> mapper.toDiscoveryTarget(source, season))
               .toList();
-      retainScheduled(cycle, withAttempts(control, discovery));
+      Map<AttemptKey, CollectionAttempt> attempts =
+          readAttempts(control, discovery.stream().map(Target::scopeId).toList());
+      retainDue(
+          cycle,
+          discovery.stream()
+              .filter(target -> requested(control, target))
+              .map(target -> withAttempt(target, attempt(target, attempts)))
+              .toList());
     }
     if (bindings.isEmpty() || (!initialImport && !CollectionLifecycle.activeOrSeasonless(season))) {
       return 0;
     }
-    Function<AcquisitionReference, Target> toTarget =
-        reference ->
+    PointsWindow points =
+        missingPointsAfter == null
+            ? PointsWindow.ALL
+            : new PointsWindow(
+                missingPointsAfter, CollectionCadence.missingPointsThrough(cycle.startedAt()));
+    AcquisitionWindow window = cadence.window(provider, cycle.startedAt());
+    Passage passage = new Passage(cycle, control, followUp, bindings, season, window, points);
+    policy.select(passage);
+    return passage.selected;
+  }
+
+  /** One admission's authorized bindings, timing and bounded evidence lookups. */
+  @RequiredArgsConstructor
+  final class Passage {
+    private final Cycle cycle;
+    private final Control control;
+    private final FollowUpReservations followUp;
+    private final Map<String, Source> bindings;
+    private final CollectionSeasonView season;
+    private final AcquisitionWindow window;
+    private final PointsWindow points;
+    private int selected;
+
+    boolean periodic() {
+      return cycle.mode() == CollectionModeEnum.PERIODIC;
+    }
+
+    boolean overlapping() {
+      return followUp != null;
+    }
+
+    boolean free(Target target) {
+      return followUp == null || followUp.free().test(target);
+    }
+
+    boolean due(Target target, boolean stablePool) {
+      return !periodic() || cadence.due(target, cycle.startedAt(), stablePool);
+    }
+
+    /** Advances by the last visited pool even when the policy selects no work on a page. */
+    void pools(Consumer<List<AcquisitionReference>> select) {
+      UUID afterPool = null;
+      while (true) {
+        List<AcquisitionReference> references =
+            acquisitionReads.acquisitionPools(
+                season.id(),
+                control.competitionProvider(),
+                bindings.keySet(),
+                cycle.mode() == CollectionModeEnum.INITIAL_IMPORT,
+                window,
+                afterPool,
+                points.after(),
+                points.through());
+        if (references.isEmpty()) {
+          return;
+        }
+        afterPool = references.getLast().poolId();
+        select.accept(references);
+      }
+    }
+
+    PointsWindow points() {
+      return points;
+    }
+
+    boolean missingPointsDue(Instant missingSince, Instant lastAttempt) {
+      return CollectionCadence.dueForMissingPoints(
+          lastAttempt, missingSince, points.after(), cycle.startedAt());
+    }
+
+    /** A free role needs evidence for the entire scope, including a reserved sibling. */
+    List<Candidate> candidates(List<AcquisitionReference> references) {
+      List<Candidate> candidates = new ArrayList<>();
+      Set<UUID> scopes = new LinkedHashSet<>();
+      for (AcquisitionReference reference : references) {
+        Target target =
             mapper.toTarget(
                 reference, bindings.get(reference.poolKey().organizerReference()), season);
-    Instant missingPointsThrough =
-        missingPointsAfter == null
-            ? null
-            : CollectionCadence.missingPointsThrough(cycle.startedAt());
-    int selected = 0;
-    UUID afterPool = null;
-    while (true) {
-      List<AcquisitionReference> references =
-          acquisitionReads.acquisitionPools(
-              season.id(),
-              provider,
-              bindings.keySet(),
-              initialImport,
-              cycle.startedAt(),
-              afterPool,
-              missingPointsAfter,
-              missingPointsThrough);
-      if (references.isEmpty()) {
-        break;
-      }
-      List<Target> pools = references.stream().map(toTarget).toList();
-      if (provider == CollectionProviderEnum.FFVB && followUp != null) {
-        pools = pools.stream().filter(followUp.free()).toList();
-      }
-      pools = withAttempts(control, pools);
-      boolean lnvFollowUp = provider == CollectionProviderEnum.LNV && followUp != null;
-      List<Target> poolWork = pools;
-      if (lnvFollowUp) {
-        List<Target> freeCalendarsAndTables = followUp.freeLnvPools(pools);
-        Set<UUID> dueCalendars =
-            freeCalendarsAndTables.stream()
-                .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
-                .filter(target -> CollectionCadence.due(target, cycle.startedAt()))
-                .map(Target::poolId)
-                .collect(Collectors.toSet());
-        poolWork =
-            freeCalendarsAndTables.stream()
-                .filter(target -> dueCalendars.contains(target.poolId()))
-                .toList();
-      }
-      List<Target> scheduled =
-          retainScheduled(
-              cycle, poolWork, missingPointsSince(references), missingPointsAfter, false);
-      selected += scheduled.size();
-      if (provider == CollectionProviderEnum.LNV) {
-        Set<UUID> scorePools = new HashSet<>();
-        scheduled.stream()
-            .filter(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)
-            .map(Target::poolId)
-            .forEach(scorePools::add);
-        Set<UUID> reservedStandingsPools =
-            lnvFollowUp
-                ? pools.stream()
-                    .filter(target -> target.kind() == CollectionTargetKindEnum.STANDINGS)
-                    .filter(followUp.free().negate())
-                    .map(Target::poolId)
-                    .collect(Collectors.toSet())
-                : Set.of();
-        Set<UUID> poolIds =
-            references.stream()
-                .map(AcquisitionReference::poolId)
-                .filter(poolId -> !reservedStandingsPools.contains(poolId))
-                .collect(Collectors.toSet());
-        UUID afterDetailPool = null;
-        UUID afterMatch = null;
-        while (!poolIds.isEmpty()) {
-          List<AcquisitionReference> details =
-              acquisitionReads.acquisitionDetails(
-                  poolIds,
-                  cycle.startedAt(),
-                  afterDetailPool,
-                  afterMatch,
-                  lnvFollowUp ? missingPointsAfter : null,
-                  lnvFollowUp ? missingPointsThrough : null);
-          if (details.isEmpty()) {
-            break;
+        if (requested(control, target)) {
+          boolean free = free(target);
+          candidates.add(new Candidate(target, reference, free, null));
+          if (free) {
+            scopes.add(target.scopeId());
           }
-          List<Target> detailTargets =
-              withAttempts(
-                  control,
-                  details.stream()
-                      .map(toTarget)
-                      .filter(target -> !lnvFollowUp || followUp.free().test(target))
-                      .toList());
-          List<Target> scheduledDetails =
-              retainScheduled(
-                  cycle,
-                  detailTargets,
-                  missingPointsSince(details),
-                  missingPointsAfter,
-                  lnvFollowUp);
-          selected += scheduledDetails.size();
-          scheduledDetails.stream().map(Target::poolId).forEach(scorePools::add);
-          AcquisitionReference lastMatch = details.getLast();
-          afterDetailPool = lastMatch.poolId();
-          afterMatch = lastMatch.matchId();
-        }
-        if (cycle.mode() == CollectionModeEnum.PERIODIC) {
-          Set<Target> scheduledRoles = new HashSet<>(scheduled);
-          store.addTargets(
-              cycle.id(),
-              pools.stream()
-                  .filter(target -> target.kind() == CollectionTargetKindEnum.STANDINGS)
-                  .filter(
-                      target ->
-                          scorePools.contains(target.poolId()) && !scheduledRoles.contains(target))
-                  .map(target -> target.toBuilder().afterFinalScoreOnly(true).build())
-                  .toList());
         }
       }
-      afterPool = references.getLast().poolId();
+      if (!scopes.isEmpty()) {
+        Map<AttemptKey, CollectionAttempt> attempts = readAttempts(control, List.copyOf(scopes));
+        candidates.replaceAll(
+            candidate -> candidate.withAttempt(attempt(candidate.target(), attempts)));
+      }
+      return candidates;
     }
-    return selected;
+
+    void details(Set<UUID> pools, PointsWindow restrictTo, Consumer<List<Candidate>> select) {
+      UUID afterPool = null;
+      UUID afterMatch = null;
+      while (!pools.isEmpty()) {
+        List<AcquisitionReference> details =
+            acquisitionReads.acquisitionDetails(
+                pools, window, afterPool, afterMatch, restrictTo.after(), restrictTo.through());
+        if (details.isEmpty()) {
+          break;
+        }
+        select.accept(candidates(details));
+        AcquisitionReference last = details.getLast();
+        afterPool = last.poolId();
+        afterMatch = last.matchId();
+      }
+    }
+
+    void retain(List<Target> targets) {
+      persist(cycle, targets);
+      selected += targets.size();
+    }
   }
 
-  /** Applies the control's exact selection and attaches evidence used for scheduling. */
-  private List<Target> withAttempts(Control control, List<Target> targets) {
-    Map<AttemptKey, CollectionAttempt> attempts =
-        store
-            .attempts(control.id(), targets.stream().map(Target::scopeId).distinct().toList())
-            .stream()
-            .collect(
-                Collectors.toMap(
-                    attempt -> new AttemptKey(attempt.scopeId(), attempt.stage()),
-                    Function.identity()));
-    return targets.stream()
-        .filter(
-            target -> control.scopeIds().isEmpty() || control.scopeIds().contains(target.scopeId()))
-        .map(
-            target -> {
-              CollectionAttempt attempt =
-                  attempts.get(new AttemptKey(target.scopeId(), stages.toStage(target.kind())));
-              return attempt == null
-                  ? target
-                  : target.toBuilder()
-                      .lastAttemptAt(attempt.lastAttemptAt())
-                      .lastSuccessAt(attempt.lastSuccessAt())
-                      .lastSportingDetailAttemptAt(attempt.lastSportingDetailAttemptAt())
-                      .build();
-            })
-        .toList();
+  record PointsWindow(Instant after, Instant through) {
+    static final PointsWindow ALL = new PointsWindow(null, null);
   }
 
-  private Map<UUID, Instant> missingPointsSince(List<AcquisitionReference> references) {
-    return references.stream()
-        .filter(reference -> reference.missingSetPointsSince() != null)
+  record Candidate(
+      Target target, AcquisitionReference reference, boolean free, CollectionAttempt attempt) {
+    Candidate withAttempt(CollectionAttempt evidence) {
+      return evidence == null
+          ? this
+          : new Candidate(
+              FreezeCollectionTargets.withAttempt(target, evidence), reference, free, evidence);
+    }
+  }
+
+  private Map<AttemptKey, CollectionAttempt> readAttempts(Control control, List<UUID> scopeIds) {
+    return store.attempts(control.id(), scopeIds).stream()
         .collect(
             Collectors.toMap(
-                AcquisitionReference::scopeId, AcquisitionReference::missingSetPointsSince));
+                attempt -> new AttemptKey(attempt.scopeId(), attempt.stage()),
+                Function.identity()));
   }
 
-  private List<Target> retainScheduled(Cycle cycle, List<Target> targets) {
-    return retainScheduled(cycle, targets, Map.of(), null, false);
+  private boolean requested(Control control, Target target) {
+    return control.scopeIds().isEmpty() || control.scopeIds().contains(target.scopeId());
+  }
+
+  private CollectionAttempt attempt(Target target, Map<AttemptKey, CollectionAttempt> attempts) {
+    return attempts.get(new AttemptKey(target.scopeId(), stages.toStage(target.kind())));
+  }
+
+  private static Target withAttempt(Target target, CollectionAttempt attempt) {
+    return attempt == null
+        ? target
+        : target.toBuilder()
+            .lastAttemptAt(attempt.lastAttemptAt())
+            .lastSuccessAt(attempt.lastSuccessAt())
+            .build();
+  }
+
+  private void retainDue(Cycle cycle, List<Target> targets) {
+    persist(
+        cycle,
+        targets.stream()
+            .filter(
+                target ->
+                    cycle.mode() != CollectionModeEnum.PERIODIC
+                        || cadence.due(target, cycle.startedAt(), false))
+            .toList());
   }
 
   /** Persists the selected work and its initial-import coverage. */
-  private List<Target> retainScheduled(
-      Cycle cycle,
-      List<Target> targets,
-      Map<UUID, Instant> missingPointsSince,
-      Instant missingPointsAfter,
-      boolean pointsRequired) {
-    List<Target> selected = new ArrayList<>();
-    for (Target target : targets) {
-      boolean needsPoints =
-          CollectionCadence.dueForMissingPoints(
-              target,
-              missingPointsSince.get(target.scopeId()),
-              missingPointsAfter,
-              cycle.startedAt());
-      if (pointsRequired && !needsPoints) {
-        continue;
-      }
-      if (cycle.mode() != CollectionModeEnum.PERIODIC
-          || CollectionCadence.due(target, cycle.startedAt())) {
-        selected.add(target);
-      } else if (needsPoints) {
-        selected.add(target.toBuilder().pointsFollowUp(true).build());
-      }
-    }
+  private void persist(Cycle cycle, List<Target> selected) {
     store.addTargets(cycle.id(), selected);
     if (cycle.mode() == CollectionModeEnum.INITIAL_IMPORT) {
       for (Target target : selected) {
@@ -366,18 +360,8 @@ public class FreezeCollectionTargets {
         }
       }
     }
-    return selected;
   }
 
   /** Scope/stage distinguishes independent actual attempts in one bounded lookup. */
   private record AttemptKey(UUID scopeId, CollectionStageEnum stage) {}
-
-  /**
-   * Creates the canonical incomplete-configuration refusal.
-   *
-   * @return safe refusal for incomplete or conflicting acquisition configuration
-   */
-  private CollectionConflictException invalid() {
-    return new CollectionConflictException("invalid-cycle-context");
-  }
 }

@@ -20,6 +20,7 @@ import com.blockout.backend.shared.pagination.PageOffset;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -71,11 +72,7 @@ class JpaCollectionStore implements CollectionStore {
   @Transactional(propagation = Propagation.MANDATORY)
   public CollectionState.Control ensureSeasonControl(
       UUID seasonId, CollectionProviderEnum provider, boolean enabledOnCreate) {
-    CollectionFamilyEnum family =
-        switch (provider) {
-          case FFVB -> CollectionFamilyEnum.FFVB;
-          case LNV -> CollectionFamilyEnum.LNV;
-        };
+    CollectionFamilyEnum family = mapper.competitionFamily(provider);
     CollectionControlEntity entity =
         controls
             .findBySeasonIdAndFamily(seasonId, family)
@@ -651,25 +648,28 @@ class JpaCollectionStore implements CollectionStore {
   /** {@inheritDoc} */
   @Override
   public List<CollectionState.UnfinishedPublicationTarget> unfinishedPublicationTargets(
-      CollectionState.Cycle cycle) {
+      CollectionState.Cycle cycle, Set<CollectionTargetKindEnum> kinds) {
+    Set<CollectionTargetEntity.Kind> retained = EnumSet.noneOf(CollectionTargetEntity.Kind.class);
+    for (CollectionTargetKindEnum kind : kinds) {
+      retained.add(mapper.persistedKind(kind));
+    }
+    if (kinds.contains(CollectionTargetKindEnum.STANDINGS)) {
+      retained.add(CollectionTargetEntity.Kind.STANDINGS_AFTER_FINAL_SCORE);
+    }
     return targets
-        .unfinishedPublicationTargets(cycle.id(), cycle.controlId(), cycle.cycleOrder())
+        .unfinishedPublicationTargets(cycle.id(), cycle.controlId(), cycle.cycleOrder(), retained)
         .stream()
         .map(
             target ->
                 new CollectionState.UnfinishedPublicationTarget(
-                    target.getScopeId(),
-                    CollectionTargetKindEnum.valueOf(target.getKind()),
-                    target.getUrl()))
+                    target.scopeId(), mapper.activeKind(target.kind()), target.url()))
         .toList();
   }
 
   /** {@inheritDoc} */
   @Override
-  public List<CollectionState.LnvReservation> lnvReservations(UUID cycleId) {
-    return targets.lnvReservations(cycleId).stream()
-        .map(row -> new CollectionState.LnvReservation(row.getPoolId(), row.getUrl()))
-        .toList();
+  public List<CollectionState.PoolReservation> poolReservations(UUID cycleId) {
+    return targets.poolReservations(cycleId);
   }
 
   /** {@inheritDoc} */

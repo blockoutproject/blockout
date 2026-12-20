@@ -3,6 +3,7 @@ package com.blockout.backend.collection.infrastructure.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -16,13 +17,16 @@ import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
+import com.blockout.backend.collection.application.service.CompetitionScheduleProperties;
 import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
+import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
 import com.blockout.backend.sporting.application.service.ReadCollectionSeasons;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
@@ -96,6 +100,7 @@ class CollectionControlIntegrationTest {
 
   @Autowired private ReadSportingData sporting;
   @Autowired private ReadSportingAcquisition acquisitionReads;
+  @Autowired private CompetitionScheduleProperties schedules;
   @Autowired private CloseCollectionSeason closure;
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private EntityManagerFactory entityManagerFactory;
@@ -656,21 +661,25 @@ class CollectionControlIntegrationTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"-3601,false", "-3600,true", "14400,true", "14401,false"})
+  @CsvSource({
+    "-3601,true,false",
+    "-3600,true,true",
+    "14400,true,true",
+    "14401,true,false",
+    "0,false,false"
+  })
   @DisplayName(
       "Real F02 match and pool windows include exactly H-1 through H+4 even after final sets")
-  void exactFastWindows(long offset, boolean fast) {
+  void exactFastWindows(long offset, boolean present, boolean fast) {
     // Given
     UUID pool = prepareProfessionalMatch();
     Instant start = Instant.parse("2026-10-24T12:00:00Z");
-    Instant now = start.plusSeconds(offset);
+    AcquisitionWindow window = schedules.lnv().window(start.plusSeconds(offset));
+    sql.update("UPDATE sporting_match SET present=? WHERE pool_id=?", present, pool);
 
     // When
-    List<AcquisitionReference> details =
-        acquisitionReads.acquisitionDetails(Set.of(pool), now, null, null);
-    List<AcquisitionReference> pools =
-        acquisitionReads.acquisitionPools(
-            season, CollectionProviderEnum.LNV, "LNV", false, now, null);
+    List<AcquisitionReference> details = lnvDetails(pool, window);
+    List<AcquisitionReference> pools = lnvPools(window, null);
 
     // Then
     assertThat(details).hasSize(1);
@@ -681,31 +690,107 @@ class CollectionControlIntegrationTest {
         .isEqualTo(fast ? start.plusSeconds(14400) : null);
   }
 
+  @ParameterizedTest(name = "catalogued {0}, active division {1}, fast phase {2}")
+  @CsvSource({"true,true,true", "false,true,false", "true,false,false", "true,,false"})
+  @DisplayName(
+      "Only an eligible LNV group speeds up its phase across pages, leaving details independent")
+  void sharesFastWindowAcrossLnvGroups(boolean inCatalog, Boolean active, boolean fast) {
+    // Given the group with the current kickoff ends the previous page.
+    UUID first = prepareProfessionalMatch();
+    UUID sibling = UUID.fromString("00000000-0000-4000-8000-000000000194");
+    UUID otherPhase = UUID.fromString("00000000-0000-4000-8000-000000000195");
+    sql.update(
+        "UPDATE sporting_pool SET group_reference='1', catalog_eligible=? WHERE id=?",
+        inCatalog,
+        first);
+    sql.update(
+        """
+        INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference,
+          competition_reference, reference, group_reference, source_name, calendar_url,
+          standings_url, setting_division_id, setting_format, setting_gender)
+        SELECT extra.id, season_id, pack_id, provider, organizer_reference, competition_reference,
+          extra.phase, '2', source_name, calendar_url, 'https://lnv.example.invalid/standings',
+          setting_division_id, setting_format, setting_gender
+        FROM sporting_pool p CROSS JOIN (VALUES (?, 'A'), (?, 'B')) AS extra(id, phase)
+        WHERE p.id = ?
+        """,
+        sibling,
+        otherPhase,
+        first);
+    if (active == null) {
+      sql.update(
+          "UPDATE sporting_pool SET setting_division_id=NULL, setting_format=NULL, setting_gender=NULL WHERE id=?",
+          first);
+    } else if (!active) {
+      UUID inactive = UUID.fromString("00000000-0000-4000-8000-000000000197");
+      sql.update(
+          "INSERT INTO sporting_division(id, name, active, color) VALUES (?, 'Inactive', false, '#112233')",
+          inactive);
+      sql.update("UPDATE sporting_pool SET setting_division_id=? WHERE id=?", inactive, first);
+    }
+    sql.update(
+        """
+        INSERT INTO sporting_match(id, pool_id, reference, home_team_id, away_team_id, detail_url, reliable_start)
+        SELECT '00000000-0000-4000-8000-000000000196', ?, 'Later', home_team_id, away_team_id,
+          'https://lnv.example.invalid/other', reliable_start + INTERVAL '2 hours'
+        FROM sporting_match WHERE pool_id = ?
+        """,
+        sibling,
+        first);
+    AcquisitionWindow window = schedules.lnv().window(Instant.parse("2026-10-24T12:00:00Z"));
+
+    // When
+    List<AcquisitionReference> page = lnvPools(window, first);
+    List<AcquisitionReference> details = lnvDetails(sibling, window);
+
+    // Then
+    Instant end = fast ? Instant.parse("2026-10-24T16:00:00Z") : null;
+    assertThat(page)
+        .extracting(
+            AcquisitionReference::poolId,
+            AcquisitionReference::kind,
+            AcquisitionReference::fastWindowEndsAt)
+        .containsExactly(
+            tuple(sibling, CollectionTargetKindEnum.CALENDAR, end),
+            tuple(sibling, CollectionTargetKindEnum.STANDINGS, end),
+            tuple(otherPhase, CollectionTargetKindEnum.CALENDAR, null),
+            tuple(otherPhase, CollectionTargetKindEnum.STANDINGS, null));
+    assertThat(details)
+        .singleElement()
+        .satisfies(detail -> assertThat(detail.fastWindowEndsAt()).isNull());
+  }
+
   @Test
   @DisplayName("Unknown and corrected reliable start times supply no stale fast window")
   void currentReliableTimeOnly() {
     // Given
     UUID pool = prepareProfessionalMatch();
     Instant now = Instant.parse("2026-10-24T12:00:00Z");
+    AcquisitionWindow window = schedules.lnv().window(now);
     sql.update("UPDATE sporting_match SET reliable_start=NULL WHERE pool_id=?", pool);
 
     // When
-    List<AcquisitionReference> unknownDetails =
-        acquisitionReads.acquisitionDetails(Set.of(pool), now, null, null);
+    List<AcquisitionReference> unknownDetails = lnvDetails(pool, window);
     sql.update(
         "UPDATE sporting_match SET reliable_start=? WHERE pool_id=?",
         Timestamp.from(now.plusSeconds(7200)),
         pool);
-    List<AcquisitionReference> correctedDetails =
-        acquisitionReads.acquisitionDetails(Set.of(pool), now, null, null);
-    List<AcquisitionReference> correctedPools =
-        acquisitionReads.acquisitionPools(
-            season, CollectionProviderEnum.LNV, "LNV", false, now, null);
+    List<AcquisitionReference> correctedDetails = lnvDetails(pool, window);
+    List<AcquisitionReference> correctedPools = lnvPools(window, null);
 
     // Then
     assertThat(unknownDetails.getFirst().fastWindowEndsAt()).isNull();
     assertThat(correctedDetails.getFirst().fastWindowEndsAt()).isNull();
     assertThat(correctedPools.getFirst().fastWindowEndsAt()).isNull();
+  }
+
+  private List<AcquisitionReference> lnvPools(AcquisitionWindow window, UUID afterPool) {
+    return acquisitionReads.acquisitionPools(
+        season, CollectionProviderEnum.LNV, Set.of("LNV"), false, window, afterPool, null, null);
+  }
+
+  private List<AcquisitionReference> lnvDetails(UUID pool, AcquisitionWindow window) {
+    return acquisitionReads.acquisitionDetails(Set.of(pool), window, null, null, null, null);
   }
 
   /**

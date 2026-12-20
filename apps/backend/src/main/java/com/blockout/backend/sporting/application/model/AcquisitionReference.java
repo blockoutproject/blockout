@@ -20,4 +20,5 @@ public record AcquisitionReference(
     Instant fastWindowEndsAt,
     CollectionProviderEnum provider,
     String nativeMatchReference,
-    Instant missingSetPointsSince) {}
+    Instant missingSetPointsSince,
+    boolean quietWindowEligible) {}

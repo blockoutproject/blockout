@@ -213,7 +213,7 @@ public class SportingIngestion {
       return result.outcome();
     }
     URI url =
-        cycles.admitLnvSportingFollowUp(
+        cycles.admitSportingFollowUp(
             admission, result.outcome().resourceId(), followUp.poolId(), followUp.detailUrl());
     return result.outcome().withSportingDetailFollowUpUrl(url);
   }

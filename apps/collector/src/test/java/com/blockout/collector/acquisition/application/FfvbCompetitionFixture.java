@@ -1,16 +1,16 @@
 package com.blockout.collector.acquisition.application;
 
 import static com.blockout.collector.acquisition.application.CollectionCycleFixture.poll;
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
-import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
 import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.acquisition.lnv.LnvDiscovery;
-import com.blockout.collector.config.AcquisitionConfiguration;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpExchange;
@@ -45,7 +45,7 @@ final class FfvbCompetitionFixture implements AutoCloseable {
   private final CollectionBackend backend;
   private final SportingBackend sporting;
   final ProviderHttpClient http;
-  private final FfvbPassageActivity activity = new FfvbPassageActivity();
+  private final FfvbPassageActivity activity;
   private final SimpleMeterRegistry meters;
   final CollectorLifecycle lifecycle;
 
@@ -54,7 +54,8 @@ final class FfvbCompetitionFixture implements AutoCloseable {
     backend = transport.collectionBackend();
     sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
-    http = new AcquisitionConfiguration(meters).ffvbProviderClient(limits, activity, lifecycle);
+    activity = new FfvbPassageActivity(limits.ffvbConnectionLimit());
+    http = acquisitionConfiguration(meters).ffvbProviderClient(limits, activity, lifecycle);
     this.meters = meters;
   }
 
@@ -70,33 +71,33 @@ final class FfvbCompetitionFixture implements AutoCloseable {
       ProviderPages discoveryPages,
       Clock discoveryClock,
       Clock providerClock) {
-    DiscoverSeasonSources discovery =
-        new DiscoverSeasonSources(
-            discoveryPages,
-            http,
-            new FfvbDiscovery(),
-            new LnvDiscovery(),
-            backend,
-            lifecycle,
-            discoveryClock);
     FfvbObservationReader reader =
         new FfvbObservationReader(
             http, new FfvbCalendarParser(), new FfvbStandingsParser(), providerClock);
+    DiscoverSeasonSources discovery =
+        new DiscoverSeasonSources(
+            CompetitionSourceFixture.sources(
+                discoveryPages,
+                reader,
+                mock(LnvAcquisition.class),
+                lifecycle,
+                discoveryClock,
+                activity),
+            backend,
+            lifecycle,
+            discoveryClock);
     CollectPassage collect =
         new CollectPassage(
             backend,
             sporting,
-            reader,
-            mock(LnvAcquisition.class),
+            discovery.getSources(),
             mock(ClubSheets.class),
             mock(ClubGeocoder.class),
-            discovery,
             lifecycle,
             Clock.systemUTC(),
             new CollectionStageMapperImpl(),
             meters,
-            Tracer.NOOP,
-            activity);
+            Tracer.NOOP);
     new AcquisitionScheduler(
             timer, passages, lifecycle, discovery, collect, mock(QualifySource.class))
         .start();

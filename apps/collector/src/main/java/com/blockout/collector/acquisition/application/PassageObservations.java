@@ -3,7 +3,6 @@ package com.blockout.collector.acquisition.application;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
-import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import io.micrometer.tracing.ScopedSpan;
@@ -11,7 +10,9 @@ import io.micrometer.tracing.Tracer;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -35,6 +36,28 @@ public final class PassageObservations {
   private final Clock clock;
   private final CollectionStageMapper stageMapper;
   private final Tracer tracer;
+  private final Map<UUID, Target> conditionalStandings = new HashMap<>();
+  private CollectionBackendFailure missingEvidence;
+
+  /** An unused conditional table legitimately has no evidence at completion. */
+  void registerConditionalStandings(Target table) {
+    conditionalStandings.put(table.scopeId(), table);
+  }
+
+  /** Returns the admitted conditional table for this pool, if any. */
+  public Target conditionalStandings(UUID poolId) {
+    return conditionalStandings.get(poolId);
+  }
+
+  /**
+   * Let independent work finish before leaving the cycle to ordinary recovery. Otherwise a lost
+   * report for an attempted table could look like an unused role and qualify a complete success.
+   */
+  void requireConditionalEvidence() {
+    if (missingEvidence != null) {
+      throw missingEvidence;
+    }
+  }
 
   /**
    * Submits detail facts once. The caller collects their acknowledgement with other match parts.
@@ -51,10 +74,18 @@ public final class PassageObservations {
    * @param ordinal original read order
    * @param observation interpreted calendar
    * @param observedAt actual source read time
+   * @param fastWindow frozen window when the provider reports cadence, otherwise null
+   * @param onFinalChange handles any committed final changes once for the pool, before integration
+   *     evidence releases the publication
    * @return confirmed resolved identities, or null after unconfirmed/refused transport
    */
   public SportingObservation.CalendarOutcome submitCalendar(
-      Target target, long ordinal, SportingObservation.Calendar observation, Instant observedAt) {
+      Target target,
+      long ordinal,
+      SportingObservation.Calendar observation,
+      Instant observedAt,
+      Boolean fastWindow,
+      Runnable onFinalChange) {
     CollectionOutcomeEnum acquisition =
         observation.acquisitionSuccessful()
             ? CollectionOutcomeEnum.SUCCESS
@@ -77,8 +108,8 @@ public final class PassageObservations {
               .addKeyValue("outcome", acquisition.getValue())
               .addKeyValue("affected_count", observation.matches().size())
               .addKeyValue("partial_count", observation.failures().size());
-      if (target.provider() == CollectionProviderEnum.FFVB) {
-        event.addKeyValue("collection_fast_window", target.fastWindow());
+      if (fastWindow != null) {
+        event.addKeyValue("collection_fast_window", fastWindow);
       }
       event.log("Calendar observation read");
       record(
@@ -100,12 +131,17 @@ public final class PassageObservations {
                   sporting.calendar(
                       target.poolId(), sourceContext(ordinal, observedAt), observation));
       if (outcome != null) {
+        Instant integratedAt = clock.instant();
+        if (outcome.outcomes().stream().anyMatch(SportingObservation.Outcome::finalResultChanged)) {
+          onFinalChange.run();
+        }
         long accepted = outcome.acceptedCount() + outcome.unchangedCount();
         long rejected = outcome.rejectedCount() + outcome.staleCount();
         recordIntegration(
             target.scopeId(),
             stage,
             ordinal,
+            integratedAt,
             measuredOutcome(accepted, rejected),
             accepted,
             rejected,
@@ -160,6 +196,7 @@ public final class PassageObservations {
           target.scopeId(),
           stage,
           ordinal,
+          clock.instant(),
           accepted(outcome) ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.FAILED,
           null,
           null,
@@ -202,6 +239,7 @@ public final class PassageObservations {
         target.scopeId(),
         CollectionStageEnum.DISCOVERY,
         ordinal,
+        clock.instant(),
         measuredOutcome(accepted, rejected),
         accepted,
         rejected,
@@ -319,6 +357,7 @@ public final class PassageObservations {
    * @param scope actual sporting or source owner
    * @param stage independently integrated role
    * @param ordinal original source-read order
+   * @param integratedAt F02 acknowledgement time, independent of subsequent work
    * @param outcome measured F02 acceptance or refusal
    * @param obtained accepted items, or unknown
    * @param rejected refused items, or unknown
@@ -328,6 +367,7 @@ public final class PassageObservations {
       UUID scope,
       CollectionStageEnum stage,
       long ordinal,
+      Instant integratedAt,
       CollectionOutcomeEnum outcome,
       Long obtained,
       Long rejected,
@@ -338,7 +378,7 @@ public final class PassageObservations {
             stage,
             CollectionPhaseEnum.INTEGRATION,
             ordinal,
-            clock.instant(),
+            integratedAt,
             outcome,
             reasonType,
             reasonType == null ? null : reasonType.toString(),
@@ -438,6 +478,11 @@ public final class PassageObservations {
             case REJECTED -> "rejected";
             case UNCONFIRMED -> "unconfirmed";
           };
+      if (missingEvidence == null
+          && result.stage() == CollectionStageEnum.STANDINGS
+          && conditionalStandings.containsKey(result.scopeId())) {
+        missingEvidence = failure;
+      }
       log.atError()
           .addKeyValue("operation", "collection_result")
           .addKeyValue("cycleId", context.getCycle().id())

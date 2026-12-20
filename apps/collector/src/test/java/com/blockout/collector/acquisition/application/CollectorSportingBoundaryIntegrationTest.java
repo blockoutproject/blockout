@@ -2,11 +2,11 @@ package com.blockout.collector.acquisition.application;
 
 import static com.blockout.collector.acquisition.application.CollectionCycleFixture.poll;
 import static com.blockout.collector.acquisition.application.SportingObservationFixture.ffvbMatch;
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -19,20 +19,24 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisitionException;
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
+import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.acquisition.lnv.LnvDetailParser;
-import com.blockout.collector.acquisition.lnv.LnvDiscovery;
 import com.blockout.collector.acquisition.lnv.LnvDocumentReferences;
 import com.blockout.collector.acquisition.lnv.LnvObservationReader;
 import com.blockout.collector.acquisition.lnv.LnvStandingsParser;
-import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.DocumentTeamAssociation;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
@@ -58,6 +62,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -81,6 +86,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.stubbing.OngoingStubbing;
@@ -214,30 +220,31 @@ class CollectorSportingBoundaryIntegrationTest {
     lnvCurrentEntry(http, "alterna-volstar", "Alterna VOLSTAR", "902", "912", "922");
     lnvCurrentEntry(http, "volstar-masculine-2", "VOLSTAR Masculine 2", "903", "913", "923");
     Clock clock = Clock.systemUTC();
-    DiscoverSeasonSources discovery =
-        new DiscoverSeasonSources(
-            http, http, new FfvbDiscovery(), new LnvDiscovery(), backend, lifecycle, clock);
     FfvbAcquisition ffvb = mock(FfvbAcquisition.class);
     LnvAcquisition lnv = mock(LnvAcquisition.class);
+    DiscoverSeasonSources discovery =
+        new DiscoverSeasonSources(
+            CompetitionSourceFixture.sources(
+                http, ffvb, lnv, lifecycle, clock, new FfvbPassageActivity()),
+            backend,
+            lifecycle,
+            clock);
     CollectPassage passage =
         new CollectPassage(
             backend,
             sporting,
-            ffvb,
-            lnv,
+            discovery.getSources(),
             mock(ClubSheets.class),
             mock(ClubGeocoder.class),
-            discovery,
             lifecycle,
             clock,
             new CollectionStageMapperImpl(),
             new SimpleMeterRegistry(),
-            Tracer.NOOP,
-            new FfvbPassageActivity());
+            Tracer.NOOP);
 
     // When
-    discovery.currentFfvbEntries();
-    discovery.currentLnvEntries();
+    discovery.currentEntries(CollectionProviderEnum.FFVB);
+    discovery.currentEntries(CollectionProviderEnum.LNV);
     List<CollectionBackend.ControlWork> preparation =
         lifecycle.work().controls().stream()
             .filter(control -> control.seasonState() == CollectionSeasonStateEnum.PREPARING)
@@ -337,24 +344,24 @@ class CollectorSportingBoundaryIntegrationTest {
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     Clock clock = Clock.systemUTC();
     LnvObservationReader reader = lnvReader(http, clock);
-    DiscoverSeasonSources discovery =
-        new DiscoverSeasonSources(
-            http, http, new FfvbDiscovery(), new LnvDiscovery(), backend, lifecycle, clock);
     CollectPassage passage =
         new CollectPassage(
             backend,
             sporting,
-            mock(FfvbAcquisition.class),
-            reader,
+            CompetitionSourceFixture.sources(
+                http,
+                mock(FfvbAcquisition.class),
+                reader,
+                lifecycle,
+                clock,
+                new FfvbPassageActivity()),
             mock(ClubSheets.class),
             mock(ClubGeocoder.class),
-            discovery,
             lifecycle,
             clock,
             new CollectionStageMapperImpl(),
             new SimpleMeterRegistry(),
-            Tracer.NOOP,
-            new FfvbPassageActivity());
+            Tracer.NOOP);
 
     List<String> exchanges = new CopyOnWriteArrayList<>();
     CountDownLatch earlierTableStarted = new CountDownLatch(1);
@@ -1084,32 +1091,41 @@ class CollectorSportingBoundaryIntegrationTest {
             null,
             null,
             null,
-            List.of());
+            List.of(),
+            null,
+            null,
+            null);
     SimpleMeterRegistry meters = new SimpleMeterRegistry();
     try (ExecutorService peers = Executors.newVirtualThreadPerTaskExecutor();
         ExecutorService passages = Executors.newVirtualThreadPerTaskExecutor();
         ProviderHttpClient http =
-            new AcquisitionConfiguration(meters).lnvProviderClient(limits, lifecycle)) {
+            acquisitionConfiguration(meters).lnvProviderClient(limits, lifecycle)) {
       server.setExecutor(peers);
       server.start();
       DiscoverSeasonSources discovery =
           new DiscoverSeasonSources(
-              http, http, new FfvbDiscovery(), new LnvDiscovery(), backend, lifecycle, clock);
+              CompetitionSourceFixture.sources(
+                  http,
+                  mock(FfvbAcquisition.class),
+                  lnvReader(http, clock),
+                  lifecycle,
+                  clock,
+                  new FfvbPassageActivity()),
+              backend,
+              lifecycle,
+              clock);
       CollectPassage passage =
           new CollectPassage(
               backend,
               sporting,
-              mock(FfvbAcquisition.class),
-              lnvReader(http, clock),
+              discovery.getSources(),
               mock(ClubSheets.class),
               mock(ClubGeocoder.class),
-              discovery,
               lifecycle,
               clock,
               new CollectionStageMapperImpl(),
               meters,
-              Tracer.NOOP,
-              new FfvbPassageActivity());
+              Tracer.NOOP);
       TaskScheduler timer = mock(TaskScheduler.class);
       when(timer.getClock()).thenReturn(Clock.systemUTC());
       new AcquisitionScheduler(
@@ -1281,7 +1297,10 @@ class CollectorSportingBoundaryIntegrationTest {
             null,
             List.of(
                 new DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
-                new DocumentTeamAssociation(2026, "901", "002", "AWAY XML")));
+                new DocumentTeamAssociation(2026, "901", "002", "AWAY XML")),
+            null,
+            null,
+            null);
     return new LnvObservationReader(
         http,
         new LnvStandingsParser(),
@@ -1366,12 +1385,23 @@ class CollectorSportingBoundaryIntegrationTest {
     return transport.api().getJsonMapper().readTree(body);
   }
 
-  @Test
+  @ParameterizedTest(name = "Catalog page attempted - {0}")
+  @CsvSource({"false, 2", "true, 3"})
   @DisplayName("Uses acknowledged admission and allocates the sporting order before the provider")
-  void admitsBeforeReading() {
+  void admitsBeforeReading(boolean pageAttempted, long calendarOrdinal) {
     // Given
     CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
     FfvbAcquisition provider = mock(FfvbAcquisition.class);
+    ProviderPages pages = CompetitionSourceFixture.unavailableCatalogs();
+    FfvbDiscovery parser = mock(FfvbDiscovery.class);
+    if (!pageAttempted) {
+      doThrow(new FfvbAcquisitionException("Invalid catalog context"))
+          .when(parser)
+          .requireContext(any(), any(), any());
+    }
+    FfvbSourceDiscovery source =
+        new FfvbSourceDiscovery(
+            pages, parser, Clock.systemUTC(), lifecycle, provider, new FfvbPassageActivity());
     FfvbAcquisition.Resource resource = mock(FfvbAcquisition.Resource.class);
     when(provider.read(any()))
         .thenAnswer(
@@ -1383,25 +1413,26 @@ class CollectorSportingBoundaryIntegrationTest {
                           HttpMethod.GET,
                           "/ingestion/collection-cycles/" + context.getCycle().id()))
                   .isZero();
-              // Discovery consumed 1; this probe returns 3 only if calendar allocation preceded
-              // read.
-              assertThat(context.nextReadOrdinal()).isEqualTo(3);
+              // The catalog owns ordinal 1. Only a physical page attempt consumes another.
+              assertThat(context.nextReadOrdinal()).isEqualTo(calendarOrdinal + 1);
               return resource;
             });
     when(resource.calendar(any()))
         .thenReturn(new ProviderObservation<>(calendar("M1", LocalDate.of(2026, 10, 24)), NOW));
 
     // When
-    passage(provider).execute(context);
+    passage(Map.of(CollectionProviderEnum.FFVB, source)).execute(context);
 
     // Then
+    verify(pages, times(pageAttempted ? 1 : 0)).page(any());
+    verify(provider).read(any());
     assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles")).isEqualTo(1);
     assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Integer.class))
         .isEqualTo(1);
     assertThat(
             runtime.sql.queryForObject(
                 "SELECT accepted_read_ordinal FROM sporting_match", Long.class))
-        .isEqualTo(2);
+        .isEqualTo(calendarOrdinal);
     assertThat(
             runtime.sql.queryForObject(
                 "SELECT accepted_cycle_order FROM sporting_match", Long.class))
@@ -1418,7 +1449,7 @@ class CollectorSportingBoundaryIntegrationTest {
                         .body())
                 .at("/context/readOrdinal")
                 .asLong())
-        .isEqualTo(2);
+        .isEqualTo(calendarOrdinal);
   }
 
   @ParameterizedTest
@@ -2064,23 +2095,28 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   private CollectPassage passage(FfvbAcquisition provider, LnvAcquisition lnv) {
-    DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
-    when(discovery.catalog(any(), anyBoolean(), any(), any()))
-        .thenThrow(new FfvbAcquisitionException("Synthetic unavailable discovery"));
+    return passage(
+        CompetitionSourceFixture.sources(
+            CompetitionSourceFixture.unavailableCatalogs(),
+            provider,
+            lnv,
+            lifecycle,
+            Clock.systemUTC(),
+            new FfvbPassageActivity()));
+  }
+
+  private CollectPassage passage(Map<CollectionProviderEnum, CompetitionSource> sources) {
     return new CollectPassage(
         backend,
         sporting,
-        provider,
-        lnv,
+        sources,
         mock(ClubSheets.class),
         mock(ClubGeocoder.class),
-        discovery,
         lifecycle,
         Clock.systemUTC(),
         new CollectionStageMapperImpl(),
         new SimpleMeterRegistry(),
-        Tracer.NOOP,
-        new FfvbPassageActivity());
+        Tracer.NOOP);
   }
 
   /**

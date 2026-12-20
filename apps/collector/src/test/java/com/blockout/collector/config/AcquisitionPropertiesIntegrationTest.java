@@ -6,10 +6,12 @@ import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.assertj.core.util.Throwables;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -40,6 +42,10 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.lnvOrigins())
               .containsExactly("https://www.lnv.fr", "https://lnv-web.dataproject.com");
           assertThat(properties.ignOrigins()).containsExactly("https://data.geopf.fr");
+          assertThat(properties.ffvbProxy()).isNullOrEmpty();
+          assertThat(properties.lnvProxy()).isNullOrEmpty();
+          assertThat(context.getBean(SportsUserAgentProperties.class))
+              .isEqualTo(new SportsUserAgentProperties("blockout", ""));
           assertThat(properties.timeout()).isEqualTo(Duration.ofSeconds(15));
           assertThat(properties.maxResponseBytes()).isEqualTo(8 * 1024 * 1024);
           assertThat(properties.maxRedirects()).isEqualTo(3);
@@ -72,6 +78,8 @@ class AcquisitionPropertiesIntegrationTest {
                 "BLOCKOUT_ACQUISITION_FFVB_ORDINARY_REFRESH_PERIOD", "800ms",
                 "BLOCKOUT_ACQUISITION_FFVB_REFRESH_PERIOD", "500ms",
                 "BLOCKOUT_ACQUISITION_FFVB_PERMIT_TIMEOUT", "10s",
+                "BLOCKOUT_ACQUISITION_FFVB_PROXY", "http://ffvb.example.invalid:3128",
+                "BLOCKOUT_ACQUISITION_LNV_PROXY", "http://127.0.0.1:8080",
                 "BLOCKOUT_ACQUISITION_FFVB_ORIGINS", "https://source.example.invalid"));
 
     // When
@@ -89,6 +97,27 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.resolvePermitSettings(properties.ffvbBudget()))
               .isEqualTo(new PermitSettings(Duration.ofMillis(800), Duration.ofSeconds(10)));
           assertThat(properties.ffvbOrigins()).containsExactly("https://source.example.invalid");
+          assertThat(properties.ffvbProxy()).isEqualTo("http://ffvb.example.invalid:3128");
+          assertThat(properties.lnvProxy()).isEqualTo("http://127.0.0.1:8080");
+        });
+  }
+
+  @Test
+  @DisplayName("The optional FFVB minute limit leaves other providers unchanged")
+  void limitsOnlyFfvb() {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_FFVB_STARTS_PER_MINUTE", "18"));
+
+    // When
+    configured.run(
+        context -> {
+          // Then
+          AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
+          assertThat(properties.ffvbStartsPerMinute()).isEqualTo(18);
+          assertThat(properties.ffvbConnectionLimit()).isEqualTo(3);
+          assertThat(properties.ordinaryConcurrency()).isEqualTo(2);
+          assertThat(properties.permitsPerPeriod()).isEqualTo(1);
         });
   }
 
@@ -132,6 +161,7 @@ class AcquisitionPropertiesIntegrationTest {
     "max-redirects=-1, maxRedirects",
     "concurrency-per-provider=0, concurrencyPerProvider",
     "permits-per-period=0, permitsPerPeriod",
+    "ffvb-starts-per-minute=0, ffvbStartsPerMinute",
     "refresh-period=0s, refreshPeriod",
     "ffvb-budget.refresh-period=0s, ffvbBudget.refreshPeriod",
     "lnv-budget.refresh-period=0s, lnvBudget.refreshPeriod",
@@ -143,6 +173,7 @@ class AcquisitionPropertiesIntegrationTest {
     "permit-timeout=-1s, permitTimeout",
     "ffvb-origins=, ffvbOrigins",
     "ffvb-origins=ftp://source.example.invalid, ffvbOrigins",
+    "lnv-proxy=http://proxy.invalid:9090/path, lnvProxyValid",
     "lnv-origins=https://source.example.invalid/path, lnvOrigins",
     "ign-origins=https://user@source.example.invalid, ignOrigins"
   })
@@ -269,6 +300,87 @@ class AcquisitionPropertiesIntegrationTest {
         });
   }
 
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "FFVB, ffvb-test/1.0 (collector), ffvb-test/1.0 (collector), ''",
+    "LNV, lnv-test/2.0, blockout, lnv-test/2.0"
+  })
+  @DisplayName("An environment override only changes its sports client's identity")
+  void bindsSportsUserAgent(String provider, String identity, String ffvb, String lnv) {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_" + provider + "_USER_AGENT", identity));
+
+    // When / Then
+    configured.run(
+        context ->
+            assertThat(context.getBean(SportsUserAgentProperties.class))
+                .isEqualTo(new SportsUserAgentProperties(ffvb, lnv)));
+  }
+
+  @ParameterizedTest(name = "{index} - {0}")
+  @CsvSource({
+    "FFVB, ''",
+    "FFVB, ' '",
+    "FFVB, ' collector-test'",
+    "FFVB, 'collector-test '",
+    "FFVB, 'collector-test\tvalue'",
+    "FFVB, 'collector-test\u007f'",
+    "FFVB, 'collector-test\r\nInjected: value'",
+    "FFVB, 'collector-testé'",
+    "LNV, 'collector-test '",
+    "LNV, 'collector-test\nInjected: value'"
+  })
+  @DisplayName("Rejects invalid sports user agents at startup without echoing the header")
+  void rejectsInvalidUserAgent(String provider, String value) {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_" + provider + "_USER_AGENT", value));
+
+    // When
+    configured.run(
+        context -> {
+          // Then
+          Throwable failure = context.getStartupFailure();
+          assertThat(failure).hasRootCauseInstanceOf(BindValidationException.class);
+          assertThat(Throwables.getStackTrace(failure))
+              .contains(provider)
+              .doesNotContain("collector-test");
+        });
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://proxy.invalid:443",
+        "http://proxy.invalid",
+        "http://proxy.invalid:0",
+        "http://proxy.invalid:65536",
+        "http://proxy.invalid:80?query",
+        "http://proxy.invalid:80#fragment",
+        "http://:80",
+        "http://user:example@proxy.invalid:80",
+        "http://user:example@invalid host:80"
+      })
+  @DisplayName("Rejects invalid proxy configuration without echoing the endpoint")
+  void rejectsInvalidProxy(String endpoint) {
+    // Given
+    ApplicationContextRunner configured =
+        application(Map.of("BLOCKOUT_ACQUISITION_FFVB_PROXY", endpoint));
+
+    // When
+    configured.run(
+        context -> {
+          // Then
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .hasRootCauseInstanceOf(BindValidationException.class)
+              .hasStackTraceContaining("ffvbProxyValid");
+          assertThat(Throwables.getStackTrace(context.getStartupFailure()))
+              .doesNotContain(endpoint);
+        });
+  }
+
   /**
    * Prepares native binding against the shipped YAML without unrelated application components.
    *
@@ -299,6 +411,6 @@ class AcquisitionPropertiesIntegrationTest {
 
   /** Enables only native binding and validation for the acquisition settings. */
   @Configuration(proxyBeanMethods = false)
-  @EnableConfigurationProperties(AcquisitionProperties.class)
+  @EnableConfigurationProperties({AcquisitionProperties.class, SportsUserAgentProperties.class})
   static class BindingConfiguration {}
 }

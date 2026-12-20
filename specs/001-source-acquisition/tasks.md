@@ -50,6 +50,10 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T079 Qualify synchronous supplier reads through controlled HTTP tests for native pool contention, finite lease/permit waits, per-exchange permits, retry/redirect/cache/body/origin behavior and checked transport errors. Implement the boundary in `ProviderPages`, `ProviderHttpClient` and their actual consumers with the finite passage/discovery caller bound and passage-local one-read memoization, without a second provider executor/queue or transport-future API.
 - [x] T285 Configure each provider's ordinary request interval and permit wait with typed settings and shared fallbacks. Preserve the existing FFVB peak override and document the inputs in the collector environment example (FR-037).
 - [x] T286 Verify shared defaults, provider overrides and isolation, invalid and zero values, and the FFVB peak cap with configuration binding and controlled HTTP tests (A58, FR-037).
+- [x] T291 Qualify direct, shared and separate proxy routes with per-provider refusal, isolation and bounded diagnostic assertions in `apps/collector/src/test/java/com/blockout/collector/acquisition/infrastructure/provider/ProviderProxyIntegrationTest.java` (FR-037, FR-040).
+- [x] T292 Configure each sports route independently in `apps/collector/src/main/java/com/blockout/collector/config/AcquisitionConfiguration.java`. Validate endpoint settings, preserve existing origin and work limits, distinguish connection failures and document the options in `apps/collector/.env.example`.
+- [x] T293 Verify startup binding and independent sports identities on loopback GET and POST requests, including isolation from IGN and ingestion (A58, FR-037). Configure the existing clients in `apps/collector/src/main/java/com/blockout/collector/config/AcquisitionConfiguration.java` and document the settings in `apps/collector/.env.example`.
+
 - [x] T011 Write failing startup/admission lifecycle tests in `apps/collector/src/test/java/com/blockout/collector/acquisition/application/CollectorLifecycleIntegrationTest.java` for one startup UUID, read-then-register, stale/superseded stop, one cycle UUID per admission attempt and loss of startup/admission responses without confirmation reads. Prove ordinary later polling follows backend eligibility, no automatic re-registration and no provider read from unresolved admission; use the generated client against controlled responses.
 - [x] T012 Implement the collector lifecycle/generated backend adapter in `apps/collector/src/main/java/com/blockout/collector/acquisition/application/CollectorLifecycle.java` and `apps/collector/src/main/java/com/blockout/collector/acquisition/infrastructure/backend/CollectionBackendClient.java`, making T011 pass. Allocate `readOrdinal` before each supplier read under the backend's cycle order; stop an obsolete process, preserve existing accepted work and expose only the current admitted context to provider adapters. Scheduling and passage execution remain T031/T045; no collector database connection or business-write replay. Startup registration remains once before scheduling per process; F13 T233/T235 own bounded native hosted restarts and their actual qualification, without an application retry loop.
 
@@ -83,6 +87,15 @@ description: "Implementation tasks for F01 acquisition and source operations"
 - [x] T023 [US1] Run the [controlled catalog and season scenarios](quickstart.md#source-preparation-and-seasons) against generated clients, actual F02 identity/catalog transactions and both provider adapters. Show a later supported phase, authoritative absence and reappearance, retention after failure, activation and independent controls, and the existing historical path. Record unavailable live or native evidence at its own boundary.
 
 - [x] T287 [US1] Resolve unchanged discoveries under the shared season lock in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/ObserveCollectionSource.java`. Verify concurrent FFVB admission and terminal closure in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/SourcePreparationIntegrationTest.java`.
+
+- [x] T302 [US1] Specify verified division reads and per-pool authority in F01 and F02 for #165.
+- [x] T303 [P] [US1] Cover selected pools across pages, singletons and overlap in the backend `CollectionAdmissionIntegrationTest.java`.
+- [x] T304 [P] [US1] Exercise shared HTML and CSV, corrected results, document links, redirects, missing separators and conflicting references in the collector FFVB tests.
+- [x] T305 [US1] Keep admission paging shared in `FreezeCollectionTargets.java` and group only explicitly qualified FFVB roles in `FfvbCollectionPolicy.java`.
+- [x] T306 [US1] Verify the division form and pool markers in `FfvbPage.java` before using grouped content.
+- [x] T307 [US1] Enforce unique match attribution in `FfvbCalendarParser.java` while preserving independent table reads.
+- [x] T308 [US1] Check coverage and retained identities with F02 T260 using synthetic fixtures.
+- [x] T309 [US1] Verify the two Java modules and document qualification under [shared publication decoding](quickstart.md#shared-publication-decoding).
 
 **Checkpoint**: The bounded MVP establishes source eligibility, catalogue consultation and season activation. F02 owns sporting decisions. US3 supplies the professional adapter needed for full US1 acceptance and live provider coverage retains its separate qualification.
 
@@ -218,6 +231,8 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 - [x] T280 [US5] Separate cadence and publication reservations from snapshot persistence. Use the existing season-scoped work projection to propose follow-ups and check eligibility under the admission locks. Skip sporting pages for bindings whose discovery is in progress. Reuse the cadence, admission, interruption and FFVB/LNV overlap checks (FR-030, FR-034, FR-035, FR-055, SC-004, SC-005).
 
+- [x] T294 [US5] Synchronize accepted final changes with the qualified table in `FreezeCollectionTargets.java`, `FfvbPublications.java` and `LnvPassage.java`. Verify shared requests, role reservations, unchanged scores, corrections, delayed points and independent failures through the [controlled passage checks](quickstart.md#passage-order-and-publisher-selection) (A47, A51, A53–A55, FR-030, FR-035, FR-039).
+
 - [x] T281 [US5] Isolate FFVB/LNV passage order, resource grouping and discovery in the provider adapters. Use the existing seasonless ports and a shared evidence writer. Verify separate bounded discovery callbacks, A51 and A53–A55, original read attribution and preservation of sporting and locality facts when an optional read fails (FR-002, FR-030, FR-037).
 
 - [x] T282 [US5] Rotate current competition submissions by recurring cadence slot and interleave minute validations with current controls. Preserve worker capacity, upstream limits, reconciliation and admission authority. Qualify A57 and the [equal-budget load comparison](quickstart.md#scheduling-fairness-and-load) (FR-023, FR-034, FR-035, FR-037, SC-005).
@@ -226,6 +241,14 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 - [x] T289 [US5] Batch competition target selection across organizers in `FreezeCollectionTargets.java` and `PoolRepository.java`.
 - [x] T290 [US5] Align statuses, values and loading in `apps/mobile/src/features/collection/`. Check Sources and Bilan resets with the existing route tests, including a seasonless control.
+
+- [x] T295 [US5] Verify FR-030 schedules, typed overrides, paired outcomes and query bounds in `apps/backend/src/test/java/com/blockout/backend/collection/`.
+- [x] T296 [US5] Apply independent provider schedules in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/FreezeCollectionTargets.java` using F02 T258-T259. Document defaults and overrides in `apps/backend/.env.example`.
+- [x] T297 [P] [US5] Verify and preserve turns at recurring opportunities under saturation in `apps/collector/src/main/java/com/blockout/collector/acquisition/application/AcquisitionScheduler.java` and its scheduler tests. Verify per-provider active control counts in the native ECS output with `LoggingIntegrationTest`.
+- [x] T298 [US5] Compare synthetic opportunities, requests and freshness and document rollback and preproduction checks in `specs/001-source-acquisition/quickstart.md`.
+- [x] T299 [US5] Isolate backend selection, reservations, publication identity, follow-up grants and evidence validation by source in `apps/backend/src/main/java/com/blockout/backend/collection/`. Verify overlapping cycles, shared pages, matched attempts and bounded queries in the [backend admission checks](quickstart.md#backend-admission) (#156).
+- [x] T300 [P] [US5] Keep discovery, qualification, reads and translation with each source in `apps/collector/src/main/java/com/blockout/collector/acquisition/`. Verify both providers through shared passage execution (#157).
+- [ ] T301 [P] [US5] Use the typed source model for provider selection and catalogue presentation in `apps/mobile/src/features/collection/`. Verify controls, permissions and labels (#159).
 
 **Checkpoint**: Current intent, confirmed execution and observed outcome remain distinct. Failures are bounded and manually inspectable; no automatic pipeline recovery or provider freshness guarantee is introduced.
 
@@ -413,3 +436,14 @@ Serialize edits to `collection.xml`, `CollectionStore.java`, `AdmitCollectionCyc
 3. **Operational increments**: Deliver US5 native scheduling/commands, then US4 club/geocoding and US6 observability. Reuse F13 UI/native mechanisms; retain manual recovery and supplier limitations without a new framework.
 4. **Controlled reconstruction**: Complete US7 with real F07/F14 boundaries, current coverage and terminal closure. Qualification prepares the release decision; it does not execute or approve a production reset/cutover.
 5. **Close only supported evidence**: Run polish, preserve unresolved qualifications and report precise obtained/rejected/unavailable scope. No fabricated freshness, coverage, recovery or native approval follows from documentation checks.
+
+## US5 - Shared FFVB request budget (#166)
+
+**Independent check** - A58 and FR-037. Compare the same synthetic coverage at the physical transport boundary with overlapping readers. No live traffic or hosted changes.
+
+- [x] T310 [US5] Reproduce overlapping FFVB starts and a 429 while LNV progresses in `apps/collector/src/test/java/com/blockout/collector/acquisition/infrastructure/provider/ProviderHttpClientIntegrationTest.java`. Check retries, independent waits and recovery.
+- [x] T311 [US5] Exercise score priority, ordinary progress, interruption and finite waits in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/FfvbRequestBudgetTest.java` including the selected publication path.
+- [x] T312 [US5] After T310-T311, replace FFVB permit reservations in `apps/collector/src/main/java/com/blockout/collector/config/AcquisitionConfiguration.java` with `acquisition/ffvb/FfvbRequestBudget.java` and mark active supplier reads in `FfvbPublications.java`. Keep LNV and IGN independent.
+- [x] T313 [US5] After T312, verify the collector and document qualification settings, equal-coverage comparison and rollback in `specs/001-source-acquisition/quickstart.md`.
+- [x] T314 [US5] Check three initial starts, gradual refill, failed setup, cadence transitions, a rolling minute, a malformed refusal and paced recovery in `FfvbRequestBudgetTest.java` and `ProviderHttpClientIntegrationTest.java`.
+- [x] T315 [US5] Apply the optional FFVB minute limit at dispatch and transport with the shared timing rules in `FfvbStartWindow.java`. Verify binding and provider isolation in `AcquisitionPropertiesIntegrationTest.java`.

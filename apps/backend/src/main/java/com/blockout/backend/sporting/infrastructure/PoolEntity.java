@@ -18,6 +18,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -36,6 +37,7 @@ public class PoolEntity {
   @Setter private Long calendarReadOrdinal;
   @Setter private Long completedCycleOrder;
   @Setter private Long completedReadOrdinal;
+  private Instant lastSportingChangeAt;
   @Setter private String calendarUrl;
   @Setter private String standingsUrl;
   @Setter private boolean catalogEligible = true;
@@ -97,6 +99,14 @@ public class PoolEntity {
   @Version private long revision;
 
   @Embedded @Setter private ClassificationSetting setting;
+
+  /** Independent FFVB calendar and table observations can arrive in either time order. */
+  void recordSportingChange(Instant observedAt) {
+    if (provider == CollectionProviderEnum.FFVB
+        && (lastSportingChangeAt == null || observedAt.isAfter(lastSportingChangeAt))) {
+      lastSportingChangeAt = observedAt;
+    }
+  }
 
   /**
    * Establishes the supplied pool state without generating another owner model.

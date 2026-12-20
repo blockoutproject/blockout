@@ -1,6 +1,5 @@
 package com.blockout.collector.acquisition.ffvb;
 
-import com.blockout.collector.acquisition.application.FfvbAcquisitionException;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.acquisition.application.SportingObservation.ScoreNotation;
 import com.blockout.collector.generated.ingestion.model.ContextSlotKindEnum;
@@ -67,7 +66,7 @@ public class FfvbCalendarParser {
     Set<String> publishedReferences = page.allReferences();
     String organizerReference = page.organizerReference();
     Map<String, CSVRecord> selected = new LinkedHashMap<>();
-    Set<String> contradictions = new LinkedHashSet<>();
+    Set<String> contradictions = new LinkedHashSet<>(page.ambiguousReferences());
     Set<String> malformed = new LinkedHashSet<>();
     List<SportingObservation.Failure> failures = new ArrayList<>();
     boolean hasConsistentRows = false;

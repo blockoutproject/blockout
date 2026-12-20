@@ -10,11 +10,10 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CompetitionPassage;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
-import com.blockout.collector.acquisition.application.LnvAcquisition;
-import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.PublicationReads;
 import com.blockout.collector.acquisition.application.SportingObservation;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition.DocumentTab;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
@@ -25,7 +24,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.Iterator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -40,19 +39,19 @@ import org.openapitools.jackson.nullable.JsonNullable;
 
 /** Collects selected LNV publications and their sporting observations and document references. */
 @RequiredArgsConstructor
-public final class LnvPassage implements CompetitionPassage {
+final class LnvPassage implements CompetitionPassage {
   private final LnvAcquisition lnv;
   private final PassageObservations observations;
   private final Runnable requireActive;
   private final LongSupplier nextReadOrdinal;
   private final Clock clock;
   private final Map<URI, List<Target>> groups = new LinkedHashMap<>();
-  private final Map<UUID, Target> standings = new LinkedHashMap<>();
   private final Set<UUID> readMatches = new LinkedHashSet<>();
   private final Map<UUID, Target> scheduledDetails = new LinkedHashMap<>();
   private final Deque<Runnable> matchForms = new ArrayDeque<>();
   private final Deque<Runnable> sheetIndexes = new ArrayDeque<>();
-  private final Map<UUID, Long> standingsAfter = new LinkedHashMap<>();
+  // Ordinals start at one. A due table can use the first read, a conditional one needs a change.
+  private final Map<UUID, Long> standingsAfter = new HashMap<>();
   private final Map<UUID, Map<CollectionPhaseEnum, DetailTotal>> totals = new LinkedHashMap<>();
   private LnvAcquisition.DocumentIndexes indexes;
 
@@ -65,23 +64,30 @@ public final class LnvPassage implements CompetitionPassage {
     } else if (target.kind() == CollectionTargetKindEnum.CALENDAR
         || target.kind() == CollectionTargetKindEnum.STANDINGS) {
       if (target.kind() == CollectionTargetKindEnum.STANDINGS) {
-        conditionalStandings(target);
+        standingsAfter.put(target.poolId(), 0L);
       }
-      groups.computeIfAbsent(target.url(), ignored -> new ArrayList<>()).add(target);
+      group(target);
     }
   }
 
-  /** Remembers the qualified table that can be read after an acknowledged final score change. */
   @Override
-  public void conditionalStandings(Target target) {
-    standings.put(target.poolId(), target);
+  public void groupConditionalStandings(Target target) {
+    group(target);
+  }
+
+  private void group(Target target) {
+    groups.computeIfAbsent(target.url(), ignored -> new ArrayList<>()).add(target);
   }
 
   @Override
   public void reuse(PageRead page) {
-    List<Target> scopes = groups.remove(page.url());
-    if (scopes != null) {
-      standingsAttempted(scopes, page.ordinal());
+    List<Target> group = groups.get(page.url());
+    if (group == null) {
+      return;
+    }
+    List<Target> scopes = scopesForRead(group, page.ordinal());
+    group.removeIf(target -> target.kind() == CollectionTargetKindEnum.CALENDAR);
+    if (!scopes.isEmpty()) {
       consume(scopes, lnv.fromPage(page.document(), page.url(), page.observedAt()), page.ordinal());
     }
   }
@@ -91,7 +97,7 @@ public final class LnvPassage implements CompetitionPassage {
     collectCalendars(periodic, present);
     collectDetails(present, false);
     collectDetails(present, true);
-    collectRemainingStandings(present);
+    collectRemainingStandings();
     collectDocuments(matchForms);
     // A shared index keeps its original ordinal. Read it after every match form so its
     // information sheets are still current for later groups in the same championship.
@@ -108,12 +114,10 @@ public final class LnvPassage implements CompetitionPassage {
 
   private void collectCalendars(boolean periodic, Predicate<Target> present) {
     List<Publication> calendars = new ArrayList<>();
-    Iterator<Map.Entry<URI, List<Target>>> pending = groups.entrySet().iterator();
-    while (pending.hasNext()) {
-      Map.Entry<URI, List<Target>> group = pending.next();
-      List<Target> scopes = group.getValue().stream().filter(present).toList();
+    for (Map.Entry<URI, List<Target>> group : groups.entrySet()) {
+      List<Target> scopes = group.getValue();
+      scopes.removeIf(present.negate());
       if (scopes.stream().anyMatch(target -> target.kind() == CollectionTargetKindEnum.CALENDAR)) {
-        pending.remove();
         calendars.add(new Publication(group.getKey(), scopes));
       }
     }
@@ -124,55 +128,49 @@ public final class LnvPassage implements CompetitionPassage {
 
   /** Keeps a table shared with another calendar page in that pool's existing read order. */
   private static boolean independentPools(List<Publication> publications) {
-    Set<UUID> seen = new LinkedHashSet<>();
+    Map<UUID, URI> pages = new HashMap<>();
     for (Publication publication : publications) {
-      List<UUID> pools = publication.scopes().stream().map(Target::poolId).toList();
-      if (pools.stream().anyMatch(seen::contains)) {
-        return false;
+      for (Target target : publication.scopes()) {
+        URI earlier = pages.putIfAbsent(target.poolId(), publication.url());
+        if (earlier != null && !earlier.equals(publication.url())) {
+          return false;
+        }
       }
-      seen.addAll(pools);
     }
     return true;
   }
 
   /** Reads each remaining official page once, after all admitted match changes. */
-  private void collectRemainingStandings(Predicate<Target> present) {
-    for (UUID pool : standingsAfter.keySet()) {
-      Target target = standings.get(pool);
-      if (target != null) {
-        List<Target> scopes = groups.computeIfAbsent(target.url(), key -> new ArrayList<>());
-        if (!scopes.contains(target)) {
-          scopes.add(target);
-        }
-      }
-    }
+  private void collectRemainingStandings() {
     for (Map.Entry<URI, List<Target>> entry : groups.entrySet()) {
-      List<Target> scopes = entry.getValue().stream().filter(present).toList();
+      List<Target> scopes =
+          entry.getValue().stream()
+              .filter(target -> target.kind() == CollectionTargetKindEnum.STANDINGS)
+              .filter(target -> standingsAfter.containsKey(target.poolId()))
+              .toList();
       if (!scopes.isEmpty()) {
-        prepareRead(new Publication(entry.getKey(), scopes)).get().run();
+        read(entry.getKey(), scopes, nextReadOrdinal.getAsLong()).run();
       }
     }
   }
 
   private Supplier<Runnable> prepareRead(Publication publication) {
     long ordinal = nextReadOrdinal.getAsLong();
-    standingsAttempted(publication.scopes(), ordinal);
-    return () -> read(publication, ordinal);
+    List<Target> scopes = scopesForRead(publication.scopes(), ordinal);
+    return () -> read(publication.url(), scopes, ordinal);
   }
 
-  private Runnable read(Publication publication, long ordinal) {
+  private Runnable read(URI url, List<Target> scopes, long ordinal) {
     // The passage thread allocated the ordinal before dispatch to this reader.
     requireActive.run();
     LnvAcquisition.Resource resource;
     try {
-      resource = lnv.read(publication.url());
+      resource = lnv.read(url);
     } catch (RuntimeException failure) {
       return () ->
-          publication
-              .scopes()
-              .forEach(target -> observations.acquisitionFailed(target, ordinal, failure));
+          scopes.forEach(target -> observations.acquisitionFailed(target, ordinal, failure));
     }
-    return () -> consume(publication.scopes(), resource, ordinal);
+    return () -> consume(scopes, resource, ordinal);
   }
 
   private void consume(List<Target> scopes, LnvAcquisition.Resource resource, long ordinal) {
@@ -186,14 +184,21 @@ public final class LnvPassage implements CompetitionPassage {
     }
   }
 
-  /** A scheduled attempt can satisfy only changes that preceded the actual supplier read. */
-  private void standingsAttempted(List<Target> scopes, long ordinal) {
-    for (Target target : scopes) {
-      if (target.kind() == CollectionTargetKindEnum.STANDINGS) {
-        standingsAfter.computeIfPresent(
-            target.poolId(), (pool, after) -> ordinal > after ? null : after);
+  /** Claim tables at dispatch so an in-flight read cannot satisfy a later score change. */
+  private List<Target> scopesForRead(List<Target> group, long ordinal) {
+    List<Target> scopes = new ArrayList<>();
+    for (Target target : group) {
+      if (target.kind() == CollectionTargetKindEnum.CALENDAR) {
+        scopes.add(target);
+      } else {
+        Long after = standingsAfter.get(target.poolId());
+        if (after != null && ordinal > after) {
+          standingsAfter.remove(target.poolId());
+          scopes.add(target);
+        }
       }
     }
+    return scopes;
   }
 
   /**
@@ -212,12 +217,15 @@ public final class LnvPassage implements CompetitionPassage {
       return;
     }
     SportingObservation.CalendarOutcome outcome =
-        observations.submitCalendar(target, ordinal, read.observation(), read.observedAt());
+        observations.submitCalendar(
+            target,
+            ordinal,
+            read.observation(),
+            read.observedAt(),
+            null,
+            () -> standingsAfter.put(target.poolId(), ordinal));
     if (outcome == null) {
       return;
-    }
-    if (outcome.outcomes().stream().anyMatch(SportingObservation.Outcome::finalResultChanged)) {
-      standingsAfter.put(target.poolId(), ordinal);
     }
     Map<String, SportingObservation.Match> matches = new LinkedHashMap<>();
     read.observation().matches().forEach(match -> matches.put(match.nativeMatchReference(), match));

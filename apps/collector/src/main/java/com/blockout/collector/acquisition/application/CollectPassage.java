@@ -1,7 +1,5 @@
 package com.blockout.collector.acquisition.application;
 
-import com.blockout.collector.acquisition.ffvb.FfvbPublications;
-import com.blockout.collector.acquisition.lnv.LnvPassage;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -29,17 +27,14 @@ import org.springframework.stereotype.Service;
 public class CollectPassage {
   private final CollectionBackend backend;
   private final SportingBackend sporting;
-  private final FfvbAcquisition ffvb;
-  private final LnvAcquisition lnv;
+  private final Map<CollectionProviderEnum, CompetitionSource> sources;
   private final ClubSheets clubs;
   private final ClubGeocoder geocoder;
-  private final DiscoverSeasonSources discovery;
   private final CollectorLifecycle lifecycle;
   private final Clock clock;
   private final CollectionStageMapper stageMapper;
   private final MeterRegistry meters;
   private final Tracer tracer;
-  private final FfvbPassageActivity ffvbActivity;
 
   private enum PassageOutcome {
     COMPLETED,
@@ -93,7 +88,6 @@ public class CollectPassage {
   private final class SelectedReads {
     private final CollectorLifecycle.AdmittedCycle context;
     private final PassageObservations observations;
-    private final FfvbPublications ffvbReads;
     private final Map<CollectionProviderEnum, CompetitionPassage> competitionReads =
         new LinkedHashMap<>();
     private final SeasonlessAcquisition seasonless;
@@ -105,13 +99,10 @@ public class CollectPassage {
       this.context = context;
       observations =
           new PassageObservations(backend, sporting, context, clock, stageMapper, tracer);
-      Runnable active = lifecycle::requireActive;
       LongSupplier nextOrdinal = context::nextReadOrdinal;
-      ffvbReads = new FfvbPublications(ffvb, observations, active, nextOrdinal);
-      competitionReads.put(CollectionProviderEnum.FFVB, ffvbReads);
-      competitionReads.put(
-          CollectionProviderEnum.LNV,
-          new LnvPassage(lnv, observations, active, nextOrdinal, clock));
+      sources.forEach(
+          (provider, source) ->
+              competitionReads.put(provider, source.passage(observations, nextOrdinal)));
       seasonless =
           new SeasonlessAcquisition(
               clubs, geocoder, sporting, clock, stageMapper, observations, nextOrdinal);
@@ -120,7 +111,12 @@ public class CollectPassage {
     private void collect() {
       readSelection();
       boolean periodic = context.getCycle().mode() == CollectionModeEnum.PERIODIC;
-      ffvbActivity.run(periodic && ffvbReads.hasFastCalendar(), () -> collectSelected(periodic));
+      try {
+        competitionReads.values().forEach(reader -> reader.start(periodic));
+        collectSelected(periodic);
+      } finally {
+        competitionReads.values().forEach(CompetitionPassage::finish);
+      }
     }
 
     private void readSelection() {
@@ -136,7 +132,8 @@ public class CollectPassage {
           }
         }
         for (CollectionBackend.Target target : targets.afterFinalScoreStandings()) {
-          competition(target).conditionalStandings(target);
+          observations.registerConditionalStandings(target);
+          competition(target).groupConditionalStandings(target);
         }
       } while (targets.hasNext());
     }
@@ -154,6 +151,7 @@ public class CollectPassage {
       competitionReads.values().forEach(reader -> reader.collect(periodic, this::stillPresent));
       clubsAndLocations.stream().filter(this::stillPresent).forEach(seasonless::collect);
       competitionReads.values().forEach(CompetitionPassage::flushEvidence);
+      observations.requireConditionalEvidence();
       lifecycle.complete(context, clock.instant());
     }
 
@@ -163,11 +161,13 @@ public class CollectPassage {
       try {
         CompetitionPassage reader = competition(target);
         read =
-            discovery.catalog(
-                target,
-                context.getCycle().mode() == CollectionModeEnum.INITIAL_IMPORT,
-                context::nextReadOrdinal,
-                reader::reuse);
+            sources
+                .get(target.provider())
+                .catalog(
+                    target,
+                    context.getCycle().mode() == CollectionModeEnum.INITIAL_IMPORT,
+                    context::nextReadOrdinal,
+                    reader::reuse);
       } catch (CollectionBackendFailure failure) {
         throw failure;
       } catch (RuntimeException failure) {

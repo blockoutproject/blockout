@@ -9,11 +9,14 @@ public interface CompetitionPassage {
   /** Registers a frozen sporting scope before the passage reads any publication. */
   void add(Target target);
 
-  /** Registers a frozen table eligible only after an accepted change to a final result. */
-  default void conditionalStandings(Target target) {
-    throw new IllegalArgumentException(
-        "Conditional standings are unsupported for " + target.provider());
-  }
+  /** Includes a conditional table in read ordering when it can use a separate publication. */
+  default void groupConditionalStandings(Target target) {}
+
+  /** Starts provider activity after selection, before any catalog can consume a publication. */
+  default void start(boolean periodic) {}
+
+  /** Releases passage activity after the closure attempt, including exceptional exits. */
+  default void finish() {}
 
   /** Consumes an already qualified discovery page without repeating the supplier read. */
   void reuse(PageRead page);

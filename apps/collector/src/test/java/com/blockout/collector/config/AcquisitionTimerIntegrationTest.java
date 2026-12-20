@@ -1,5 +1,6 @@
 package com.blockout.collector.config;
 
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -11,13 +12,12 @@ import com.blockout.collector.acquisition.application.AcquisitionScheduler;
 import com.blockout.collector.acquisition.application.CollectPassage;
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
+import com.blockout.collector.acquisition.application.CompetitionSourceFixture;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
 import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.QualifySource;
-import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
-import com.blockout.collector.acquisition.lnv.LnvDiscovery;
 import com.blockout.collector.acquisition.lnv.LnvSourceDiscovery;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -40,7 +40,7 @@ class AcquisitionTimerIntegrationTest {
     // Given all four production cron triggers fire one nanosecond after registration.
     Clock clock = Clock.fixed(Instant.parse("2026-10-24T09:59:59.999999999Z"), ZoneOffset.UTC);
     ThreadPoolTaskScheduler timer =
-        new AcquisitionConfiguration(mock(MeterRegistry.class)).acquisitionTimer(clock);
+        acquisitionConfiguration(mock(MeterRegistry.class)).acquisitionTimer(clock);
     CountDownLatch entered = new CountDownLatch(4);
     CountDownLatch release = new CountDownLatch(1);
     CountDownLatch completed = new CountDownLatch(4);
@@ -50,15 +50,16 @@ class AcquisitionTimerIntegrationTest {
               tick.run();
               completed.countDown();
             });
-    ProviderPages http = mock(ProviderPages.class);
+    ProviderPages ffvb = mock(ProviderPages.class);
+    ProviderPages lnv = mock(ProviderPages.class);
     Answer<ProviderResponse> holdEntry =
         call -> {
           entered.countDown();
           release.await();
           return new ProviderResponse(new byte[0], call.getArgument(0));
         };
-    when(http.currentEntryPage(any())).thenAnswer(holdEntry);
-    when(http.page(any())).thenAnswer(holdEntry);
+    when(ffvb.currentEntryPage(any())).thenAnswer(holdEntry);
+    when(lnv.page(any())).thenAnswer(holdEntry);
     CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
     when(lifecycle.isActive()).thenReturn(true);
     when(lifecycle.work())
@@ -69,14 +70,8 @@ class AcquisitionTimerIntegrationTest {
               return new CollectionBackend.Work(List.of(), List.of());
             });
     DiscoverSeasonSources discovery =
-        new DiscoverSeasonSources(
-            http,
-            http,
-            new FfvbDiscovery(),
-            new LnvDiscovery(),
-            mock(CollectionBackend.class),
-            lifecycle,
-            clock);
+        CompetitionSourceFixture.discovery(
+            ffvb, lnv, mock(CollectionBackend.class), lifecycle, clock);
 
     timer.initialize();
     try {
@@ -92,8 +87,8 @@ class AcquisitionTimerIntegrationTest {
 
       // Then
       assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
-      verify(http).currentEntryPage(FfvbSourceDiscovery.ENTRIES.getFirst().url());
-      verify(http).page(LnvSourceDiscovery.ENTRIES.getFirst().url());
+      verify(ffvb).currentEntryPage(FfvbSourceDiscovery.ENTRIES.getFirst().url());
+      verify(lnv).page(LnvSourceDiscovery.ENTRIES.getFirst().url());
       verify(lifecycle, times(2)).work();
     } finally {
       release.countDown();

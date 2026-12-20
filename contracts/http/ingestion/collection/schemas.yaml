@@ -381,8 +381,10 @@ CollectionTargetPageInternalResponse:
     afterFinalScoreStandings:
       type: array
       description:
-        Additional qualified LNV standings targets on this page. Read one only after acceptance
-        of a changed final score for its pool. Both lists share the page size and continuation.
+        Additional qualified standings targets on this page. Use one only after acceptance
+        of a changed final score for its pool. FFVB uses the selected calendar's complete
+        publication. LNV uses a page read after the change. Both lists share the page size
+        and continuation.
       items:
         $ref: "#/CollectionTargetInternalResponse"
     page:

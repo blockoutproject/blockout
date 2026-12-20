@@ -9,6 +9,7 @@ import com.blockout.backend.sporting.application.SportingProjectionChanges.Kind;
 import com.blockout.backend.sporting.application.exception.SportingConflictException;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
+import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import com.blockout.backend.sporting.application.model.CalendarState;
 import com.blockout.backend.sporting.application.model.CatalogObservation;
 import com.blockout.backend.sporting.application.model.ClubAcquisitionReference;
@@ -73,7 +74,7 @@ public interface SportingStore {
    * @param provider supported source owner
    * @param initialImport permits qualified historical references absent from the current catalog
    * @param organizerReferences selected source bindings
-   * @param now admission instant for reliable fast windows
+   * @param window provider-specific match windows at admission
    * @param afterId exclusive last visited pool identity, or null for the first batch
    * @param missingSetPointsAfter exclusive lower bound, or null to omit this evidence
    * @param missingSetPointsThrough inclusive upper bound, or null to omit this evidence
@@ -84,7 +85,7 @@ public interface SportingStore {
       CollectionProviderEnum provider,
       Set<String> organizerReferences,
       boolean initialImport,
-      Instant now,
+      AcquisitionWindow window,
       UUID afterId,
       Instant missingSetPointsAfter,
       Instant missingSetPointsThrough);
@@ -93,7 +94,7 @@ public interface SportingStore {
    * Reads qualified detail references in bounded owner pages.
    *
    * @param poolIds bounded set of already eligible contextual pools
-   * @param now admission instant
+   * @param window provider-specific match windows at admission
    * @param afterPoolId pool identity of the last visited match, or null to start
    * @param afterMatchId last visited match identity within that pool, or null to start
    * @param missingPointsAfter exclusive lower bound for a points-only read, or null
@@ -102,7 +103,7 @@ public interface SportingStore {
    */
   List<AcquisitionReference> acquisitionDetails(
       Set<UUID> poolIds,
-      Instant now,
+      AcquisitionWindow window,
       UUID afterPoolId,
       UUID afterMatchId,
       Instant missingPointsAfter,
@@ -536,16 +537,29 @@ public interface SportingStore {
   void beginCalendar(UUID poolId, ObservationOrder order);
 
   /**
+   * Retains the latest actual FFVB match or standings change in the accepting transaction.
+   *
+   * @param poolId owner of the accepted facts
+   * @param observedAt original source read instant
+   */
+  void recordSportingChange(UUID poolId, Instant observedAt);
+
+  /**
    * Reconciles a qualified complete calendar under the season lock, retaining all absent rows.
    *
    * @param poolId qualified pool
    * @param order still-current token
+   * @param observedAt original source read instant for a change in calendar presence
    * @param presentReferences exact successfully processed native encounter references
    * @param empty whether no encounters or recognized context slots were supplied
    * @return teams whose last visible participation was removed by this FFVB calendar
    */
   Set<UUID> completeCalendar(
-      UUID poolId, ObservationOrder order, Set<String> presentReferences, boolean empty);
+      UUID poolId,
+      ObservationOrder order,
+      Instant observedAt,
+      Set<String> presentReferences,
+      boolean empty);
 
   /**
    * Restores only an attributable calendar item and its pool's calendar-empty reason. Catalog

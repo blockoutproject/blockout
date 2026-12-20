@@ -391,15 +391,17 @@ public interface CollectionStore {
   CollectionState.SnapshotPage targets(UUID cycleId, int page, int size);
 
   /**
-   * Identifies primary calendar and catalogue roles that still require their publication or scope.
+   * Identifies unfinished primary roles, including conditional tables with their calendar.
    *
+   * @param kinds roles whose release depends on completion evidence
    * @param cycle running primary under the current season and control locks
    * @return unfinished frozen roles without terminal evidence from this or a later cycle
    */
-  List<CollectionState.UnfinishedPublicationTarget> unfinishedPublicationTargets(Cycle cycle);
+  List<CollectionState.UnfinishedPublicationTarget> unfinishedPublicationTargets(
+      Cycle cycle, Set<CollectionTargetKindEnum> kinds);
 
-  /** Reads the LNV pools and supplier URLs reserved for the lifetime of the primary passage. */
-  List<CollectionState.LnvReservation> lnvReservations(UUID cycleId);
+  /** Reads the frozen pools and exact publication URLs for the primary passage. */
+  List<CollectionState.PoolReservation> poolReservations(UUID cycleId);
 
   /**
    * Resolves one retained parent with the required acquisition role in a bounded query.

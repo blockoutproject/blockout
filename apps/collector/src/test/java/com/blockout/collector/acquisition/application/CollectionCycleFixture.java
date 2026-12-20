@@ -10,11 +10,11 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.support.CronTrigger;
 
 /** Admitted cycle responses and scheduled callbacks used by collector orchestration tests. */
-final class CollectionCycleFixture {
+public final class CollectionCycleFixture {
   private CollectionCycleFixture() {}
 
   /** Finds the unique poll with this cadence, independently of other registered triggers. */
-  static Runnable poll(TaskScheduler timer, String expression) {
+  public static Runnable poll(TaskScheduler timer, String expression) {
     ArgumentCaptor<Runnable> callback = ArgumentCaptor.forClass(Runnable.class);
     verify(timer).schedule(callback.capture(), eq(CronTrigger.forLenientExecution(expression)));
     return callback.getValue();

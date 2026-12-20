@@ -4,16 +4,21 @@ import static com.blockout.collector.acquisition.application.SportingObservation
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisitionException;
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
 import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
 import com.blockout.collector.acquisition.ffvb.FfvbPage;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.ffvb.FfvbScope;
 import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
@@ -629,37 +634,31 @@ class CollectorPartialSuccessIntegrationTest {
         SYNTHETIC;02;POOL002;2026-10-25;20:00;000193;Away;000192;Home;3/0;25-22,25-18,25-16;;;;;
         """
             .getBytes(charset);
-    URI calendarUrl = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php");
+    URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/");
+    byte[] menu =
+        """
+        <span>PACK</span><select><option value="vbspo_calendrier.php?saison=2026/2027&codent=SYNTHETIC&coddiv=COMP&poule=POOL">Synthetic pool</option></select>
+        """
+            .getBytes(charset);
     ProviderHttpClient http = mock(ProviderHttpClient.class);
-    when(http.page(any())).thenAnswer(call -> new ProviderResponse(page, call.getArgument(0)));
+    when(http.page(any()))
+        .thenAnswer(
+            call -> {
+              URI url = call.getArgument(0);
+              return new ProviderResponse(root.equals(url) ? menu : page, url);
+            });
     when(http.post(any(), any(), any())).thenReturn(export);
     FfvbAcquisition provider =
         new FfvbObservationReader(
             http, new FfvbCalendarParser(), new FfvbStandingsParser(), Clock.systemUTC());
-    DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
-    when(discovery.catalog(any(), anyBoolean(), any(), any()))
-        .thenReturn(
-            new DiscoverSeasonSources.Read(
-                new SportingObservation.Catalog(
-                    true,
-                    List.of(
-                        new SportingObservation.Pool(
-                            "PACK",
-                            "COMP",
-                            "POOL",
-                            null,
-                            null,
-                            calendarUrl,
-                            null,
-                            "Synthetic pool"))),
-                NOW,
-                null,
-                null));
 
     // When
-    passage(provider, discovery).execute(cycle);
+    passage(http, provider).execute(cycle);
 
     // Then
+    verify(http).page(root);
+    verify(http, times(2)).page(any());
+    verify(http).post(any(), any(), any());
     assertThat(
             runtime.sql.queryForList(
                 "SELECT reference FROM sporting_match WHERE present=TRUE ORDER BY reference",
@@ -741,6 +740,8 @@ class CollectorPartialSuccessIntegrationTest {
     UUID cycleId = cycle.getCycle().id();
     List<JsonNode> reads = events(output.getOut(), "collection_calendar_read", cycleId);
     assertThat(reads).hasSize(1);
+    assertThat(reads.getFirst().path("provider").asText()).isEqualTo("ffvb");
+    assertThat(reads.getFirst().path("collection_fast_window").isBoolean()).isTrue();
     String traceId = reads.getFirst().path("traceId").asText();
     assertThat(traceId).matches("[0-9a-f]{32}").isNotEqualTo("0".repeat(32));
     assertThat(calendarTraceParents)
@@ -966,27 +967,27 @@ class CollectorPartialSuccessIntegrationTest {
   private CollectPassage passage(FfvbAcquisition.Resource source) {
     FfvbAcquisition provider = mock(FfvbAcquisition.class);
     when(provider.read(any())).thenReturn(source);
-    DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
-    when(discovery.catalog(any(), anyBoolean(), any(), any()))
-        .thenThrow(new FfvbAcquisitionException("Synthetic unavailable discovery"));
-    return passage(provider, discovery);
+    return passage(CompetitionSourceFixture.unavailableCatalogs(), provider);
   }
 
-  private CollectPassage passage(FfvbAcquisition provider, DiscoverSeasonSources discovery) {
+  private CollectPassage passage(ProviderPages pages, FfvbAcquisition provider) {
     return new CollectPassage(
         backend,
         sporting,
-        provider,
-        mock(LnvAcquisition.class),
+        CompetitionSourceFixture.sources(
+            pages,
+            provider,
+            mock(LnvAcquisition.class),
+            lifecycle,
+            Clock.systemUTC(),
+            new FfvbPassageActivity()),
         mock(ClubSheets.class),
         mock(ClubGeocoder.class),
-        discovery,
         lifecycle,
         Clock.systemUTC(),
         new CollectionStageMapperImpl(),
         new SimpleMeterRegistry(),
-        tracer,
-        new FfvbPassageActivity());
+        tracer);
   }
 
   /** Loads native logging and tracing without starting the real scheduled workers. */

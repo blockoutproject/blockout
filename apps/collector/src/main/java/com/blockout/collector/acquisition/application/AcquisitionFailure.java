@@ -1,6 +1,5 @@
 package com.blockout.collector.acquisition.application;
 
-import com.blockout.collector.acquisition.lnv.LnvAcquisitionException;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
@@ -47,21 +46,12 @@ public final class AcquisitionFailure {
    */
   public static URI reasonType(RuntimeException failure) {
     Throwable cause = unwrap(failure);
-    String category;
-    if (cause instanceof FfvbAcquisitionException ffvb) {
-      category =
-          switch (ffvb.getKind()) {
-            case STRUCTURE -> "structure";
-            case UNSUPPORTED_CALENDAR_FORMAT -> "ffvb-unsupported-calendar-format";
-            case TRANSPORT -> "technical";
-          };
-    } else {
-      category =
-          cause instanceof LnvAcquisitionException || cause instanceof IllegalArgumentException
-              ? "structure"
-              : "technical";
+    if (cause instanceof ProviderException provider) {
+      return provider.getReasonType();
     }
-    return URI.create("urn:blockout:acquisition:" + category);
+    return cause instanceof IllegalArgumentException
+        ? ProviderException.STRUCTURE
+        : ProviderException.TECHNICAL;
   }
 
   /** Safe observed reason, or null when the parser or transport supplies no factual explanation. */
@@ -87,7 +77,7 @@ public final class AcquisitionFailure {
   }
 
   private static String factualReason(Throwable cause) {
-    if (cause instanceof FfvbAcquisitionException || cause instanceof LnvAcquisitionException) {
+    if (cause instanceof ProviderException) {
       return cause.getMessage();
     }
     if (cause instanceof HttpResponseException response) {

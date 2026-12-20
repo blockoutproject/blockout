@@ -58,7 +58,7 @@ class AcquisitionSchedulerTest {
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final CollectPassage passages = mock(CollectPassage.class);
   private final QualifySource qualification = mock(QualifySource.class);
-  private final DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
+  private final ProviderPages pages = mock(ProviderPages.class);
   private final TaskScheduler timer = mock(TaskScheduler.class);
   private final CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
 
@@ -135,7 +135,8 @@ class AcquisitionSchedulerTest {
     verify(backend).work(lifecycle.getIncarnationId());
     verify(backend).register(0, lifecycle.getIncarnationId());
     verify(backend, never()).admit(any());
-    verifyNoInteractions(passages, qualification, discovery);
+    verifyNoInteractions(passages, qualification);
+    verifyNoInteractions(pages);
   }
 
   @ParameterizedTest
@@ -195,7 +196,8 @@ class AcquisitionSchedulerTest {
             org.mockito.ArgumentMatchers.argThat(
                 command -> command.controlId().equals(CONTROL) && command.revision() == 4));
     verify(passages).execute(any());
-    verifyNoInteractions(discovery, qualification);
+    verifyNoInteractions(qualification);
+    verifyNoInteractions(pages);
     assertThat(output)
         .containsOnlyOnce("running_passage")
         .contains(REQUEST.toString(), SEASON.toString());
@@ -280,7 +282,7 @@ class AcquisitionSchedulerTest {
     availableWorkers = 6;
     tick.run();
     assertThat(admissions).hasSize(6);
-    for (int minute : List.of(60, 120)) {
+    for (int minute : List.of(120, 240)) {
       when(timer.getClock()).thenReturn(atMinute(minute));
       availableWorkers = 1;
       tick.run();
@@ -303,7 +305,7 @@ class AcquisitionSchedulerTest {
     when(backend.work(restarted.getIncarnationId())).thenReturn(work);
     TaskScheduler newTimer = mock(TaskScheduler.class);
     schedule(newTimer, restarted);
-    when(newTimer.getClock()).thenReturn(atMinute(180));
+    when(newTimer.getClock()).thenReturn(atMinute(360));
     availableWorkers = 1;
     poll(newTimer, "0 */5 * * * *").run();
     assertThat(admissions).hasSize(9);
@@ -311,9 +313,10 @@ class AcquisitionSchedulerTest {
     assertThat(admissions.getLast().incarnationId()).isEqualTo(restarted.getIncarnationId());
   }
 
-  @Test
-  @DisplayName("Intervening five-minute polls do not consume a later half-hour opportunity")
-  void rotatesWhereBothCalendarsAreDue() {
+  @ParameterizedTest(name = "previous unconstrained polls - {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("One worker serves both controls on half-hour, hourly and two-hour opportunities")
+  void rotatesWhereBothCalendarsAreDue(boolean afterFullCapacity) {
     // Given
     CollectionBackend.ControlWork a = competition(1);
     CollectionBackend.ControlWork b = competition(2);
@@ -321,10 +324,18 @@ class AcquisitionSchedulerTest {
         .thenReturn(new CollectionBackend.Work(List.of(a, b), List.of()));
     Runnable tick = poll(timer, "0 */5 * * * *");
     List<UUID> halfHours = new ArrayList<>();
+    if (afterFullCapacity) {
+      for (int minute : List.of(0, 60)) {
+        when(timer.getClock()).thenReturn(atMinute(minute));
+        tick.run();
+      }
+      assertThat(admissions).hasSize(4);
+      admissions.clear();
+    }
 
     // When
-    for (int minute = 0; minute <= 90; minute += 5) {
-      when(timer.getClock()).thenReturn(atMinute(minute));
+    for (int minute = 0; minute <= 120; minute += 5) {
+      when(timer.getClock()).thenReturn(atMinute(24 * 60 + minute));
       availableWorkers = 1;
       tick.run();
       if (minute % 30 == 0) {
@@ -333,9 +344,33 @@ class AcquisitionSchedulerTest {
     }
 
     // Then
-    assertThat(admissions).hasSize(19);
+    assertThat(admissions).hasSize(25);
     assertThat(admissions.get(1).controlId()).isEqualTo(b.id());
-    assertThat(halfHours).containsExactly(a.id(), a.id(), b.id(), b.id());
+    assertThat(halfHours).containsExactly(a.id(), a.id(), b.id(), b.id(), b.id());
+  }
+
+  @Test
+  @DisplayName("A fully served intervening hour cannot consume the next two-hour turn")
+  void preservesTwoHourTurn() {
+    // Given
+    CollectionBackend.ControlWork a = competition(1);
+    CollectionBackend.ControlWork b = competition(2);
+    CollectionBackend.Work both = new CollectionBackend.Work(List.of(a, b), List.of());
+    when(backend.work(lifecycle.getIncarnationId()))
+        .thenReturn(both, new CollectionBackend.Work(List.of(b), List.of()), both);
+    Runnable tick = poll(timer, "0 */5 * * * *");
+
+    // When
+    for (int minute : List.of(0, 60, 120)) {
+      when(timer.getClock()).thenReturn(atMinute(minute));
+      availableWorkers = 1;
+      tick.run();
+    }
+
+    // Then
+    assertThat(admissions)
+        .extracting(CollectionBackend.StartCycle::controlId)
+        .containsExactly(a.id(), b.id(), b.id());
   }
 
   @Test
@@ -522,7 +557,7 @@ class AcquisitionSchedulerTest {
               task.run();
             },
             collector,
-            discovery,
+            CompetitionSourceFixture.discovery(pages, pages, backend, collector, Clock.systemUTC()),
             passages,
             qualification)
         .start();

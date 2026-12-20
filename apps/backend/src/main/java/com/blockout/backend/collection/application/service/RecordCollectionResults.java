@@ -59,11 +59,11 @@ public class RecordCollectionResults {
       return cycle;
     }
     Instant sportingAttempt = command.sportingDetailAttemptedAt();
-    if (sportingAttempt != null
-        && (command.stage() != CollectionStageEnum.DETAILS
-            || command.phase() != CollectionPhaseEnum.ACQUISITION
-            || target.provider() != CollectionProviderEnum.LNV)) {
-      throw CollectionConflictException.invalidContext();
+    if (sportingAttempt != null) {
+      if (target.provider() == null) {
+        throw CollectionConflictException.invalidContext();
+      }
+      CompetitionPolicy.forProvider(target.provider()).validateSportingAttempt(command);
     }
     if (previous != null && previous.cycleOrder() > cycle.cycleOrder()) {
       store.retainCompletionEvidence(cycle, command);
@@ -102,8 +102,7 @@ public class RecordCollectionResults {
           new CollectionOperationalDiagnostics.EvidenceChanged(
               cycle.id(),
               cycle.controlId(),
-              control.seasonId(),
-              control.family(),
+              control,
               command.scopeId(),
               command.stage(),
               command.phase(),
@@ -249,6 +248,6 @@ public class RecordCollectionResults {
   static boolean isStructuralReason(URI reasonType) {
     return URI.create("urn:blockout:acquisition:structure").equals(reasonType)
         || URI.create("urn:blockout:acquisition:context").equals(reasonType)
-        || CollectionResult.FFVB_UNSUPPORTED_CALENDAR_FORMAT.equals(reasonType);
+        || CompetitionPolicy.structuralFailure(reasonType);
   }
 }

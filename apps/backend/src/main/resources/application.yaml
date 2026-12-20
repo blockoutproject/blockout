@@ -56,6 +56,32 @@ blockout:
       access-token: ${BLOCKOUT_NOTIFICATIONS_PUSH_ACCESS_TOKEN:}
     # One ordinary pass per UTC day; Spring's '-' value is for isolated tests only.
     retention-cron: ${BLOCKOUT_NOTIFICATIONS_RETENTION_CRON:0 0 3 * * *}
+  collection:
+    schedules:
+      ffvb:
+        hours:
+          zone: Europe/Paris
+          quiet-start: "02:00"
+          quiet-end: "06:00"
+          before: 1h
+          after: 4h
+        fast: 5m
+        active: 30m
+        stable: 1h
+        quiet: 2h
+        proximity: 24h
+        recent: 24h
+      lnv:
+        hours:
+          zone: Europe/Paris
+          quiet-start: "02:00"
+          quiet-end: "06:00"
+          before: 1h
+          after: 4h
+        fast: 5m
+        day: 30m
+        quiet: 1h
+        details: 1h
   consultation:
     documents:
       information-url: https://www.ffvbbeach.org/ffvbapp/adressier/fiche_match_ffvb.php

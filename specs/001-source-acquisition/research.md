@@ -8,6 +8,14 @@
 
 Use Spring scheduling for ordinary and explicitly admitted collection and Apache HttpClient for bounded transport. Use jsoup for complete HTML documents and Commons CSV for supported exports. An incomplete or oversized response is a failed observation. Native HTTP retry and connection-pool support keep transport behavior in its owning library.
 
+The existing Apache builders can each select a fixed HTTP proxy. Process-wide settings would couple sports sources to geocoding and internal clients. A failed HTTPS tunnel can return an HTTP status before the origin exchange begins. Use the connection and transport stages to distinguish these failures while keeping the logical read outcome.
+
+### FFVB request starts
+
+Keep operator settings in [Spring Boot configuration properties](https://docs.spring.io/spring-boot/4.1/reference/features/external-config.html). The existing [Resilience4j rate limiter](https://resilience4j.readme.io/docs/ratelimiter) replenishes a fixed cycle. Adjacent cycles can allow more starts than a rolling minute, and changing a limit does not re-order waiting callers. Keep the existing limiter for LNV and IGN. FFVB needs one admission decision that accounts for pending connections, active scores, the rolling window and a provider pause. Separate that timing calculation from the waiting readers. No polling job, persistent queue or additional retry loop is needed.
+
+Register the FFVB [Apache response interceptor](<https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/classic/HttpClientBuilder.html#addResponseInterceptorFirst(org.apache.hc.core5.http.HttpResponseInterceptor)>) before decoding. A refused response can carry an unreadable entity, in which case waiting for the retry callback would lose the shared pause. Retain the [native retry strategy](https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/DefaultHttpRequestRetryStrategy.html) for retryable methods, counts and delay parsing.
+
 ## FFVB source patterns
 
 Seasonal context and qualified published groups identify calendar scopes. A shared response may cover more than one eligible pool without granting authority to apply ineligible rows. Interpret ranks and special results only when the qualified source supplies them. A provider observation covers only the fixture or sample inspected.

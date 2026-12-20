@@ -95,6 +95,9 @@ public class AcceptStandings {
           .tablePublishedAt(published);
     }
     store.saveStandings(next.build());
+    if (changed) {
+      store.recordSportingChange(poolId, observed);
+    }
     return outcome(pool, changed);
   }
 

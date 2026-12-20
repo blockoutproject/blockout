@@ -140,7 +140,7 @@ class FfvbPublicationLatencyIntegrationTest {
     AcquisitionProperties limits =
         new AcquisitionProperties(
             origins, origins, origins, WAIT, 16384, 0, 2, 1, null, null, WAIT, null, null, null,
-            List.of());
+            List.of(), null, null, null);
     runtime = new CollectorSportingRuntime();
     runtime.resetSportingDatabase();
     transport = runtime.connect(timedIngestion());
@@ -163,6 +163,50 @@ class FfvbPublicationLatencyIntegrationTest {
       peer.stop(0);
     }
     peerThreads.close();
+  }
+
+  @Test
+  @DisplayName("An accepted FFVB final publishes the off-cadence table from the same page")
+  void publishesStandingsFromCalendarOnlyRead() {
+    // Given
+    routineDelay = Duration.ZERO;
+    providerNow.set(clock.instant());
+    seedRoutinePool(offCadence(routineUrl));
+    runtime.sql.update(
+        "UPDATE sporting_pool SET standings_url = calendar_url WHERE id = ?", ROUTINE_POOL);
+    runtime.sql.update(
+        """
+        INSERT INTO collection_result(control_id,scope_id,stage,phase,last_attempt_at,cycle_order,read_ordinal,outcome)
+        VALUES (?,?,'STANDINGS','ACQUISITION',now(),0,1,'SUCCESS')
+        """,
+        CONTROL,
+        ROUTINE_POOL);
+    competition.lifecycle.start();
+    Runnable tick =
+        competition.competitionTick(timer, Runnable::run, competition.http, clock, clock);
+
+    // When
+    tick.run();
+
+    // Then
+    assertThat(requests).containsExactly("GET /catalogue", ROUTINE_PAGE, ROUTINE_EXPORT);
+    assertThat(sampleFinalResult(ROUTINE_POOL)).isTrue();
+    assertThat(events).containsKey("routine public sets");
+    JsonNode table =
+        reads.get().uri("/pools/{id}/standings", ROUTINE_POOL).retrieve().body(JsonNode.class);
+    assertThat(table.at("/rows/0/statistics/Points").asString()).isEqualTo("9");
+    assertThat(Instant.parse(table.get("observedAt").asString()))
+        .isBefore(events.get("routine supplier observed"));
+    assertThat(
+            runtime.sql.queryForList(
+                """
+        SELECT stage FROM collection_result
+        WHERE scope_id = ? AND phase = 'INTEGRATION'
+        ORDER BY last_attempt_at
+        """,
+                String.class,
+                ROUTINE_POOL))
+        .containsExactly("CALENDAR", "STANDINGS");
   }
 
   @ParameterizedTest(name = "Held calendar in fast window - {0}")
@@ -472,6 +516,9 @@ class FfvbPublicationLatencyIntegrationTest {
 
           // Then
           assertThat(saturation.list)
+              .filteredOn(
+                  event ->
+                      !event.getKeyValuePairs().contains(new KeyValuePair("outcome", "observed")))
               .singleElement()
               .satisfies(
                   event ->

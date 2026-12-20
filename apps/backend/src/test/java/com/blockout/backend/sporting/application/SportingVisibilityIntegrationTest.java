@@ -12,6 +12,7 @@ import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.ChangeCollectionControls;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
+import com.blockout.backend.collection.application.service.CompetitionScheduleProperties;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
@@ -93,6 +94,7 @@ class SportingVisibilityIntegrationTest {
   @Autowired private SportingIngestion ingestion;
   @Autowired private ReadSportingData reads;
   @Autowired private ReadSportingAcquisition acquisitionReads;
+  @Autowired private CompetitionScheduleProperties schedules;
   @Autowired private CloseCollectionSeason closure;
   @Autowired private RecordCollectionResults results;
 
@@ -278,7 +280,14 @@ class SportingVisibilityIntegrationTest {
     assertThat(reads.publicMatch(match)).isEmpty();
     assertThat(
             acquisitionReads.acquisitionPools(
-                season, CollectionProviderEnum.FFVB, "SYNTHETIC", false, NOW.toInstant(), null))
+                season,
+                CollectionProviderEnum.FFVB,
+                Set.of("SYNTHETIC"),
+                false,
+                schedules.ffvb().window(NOW.toInstant()),
+                null,
+                null,
+                null))
         .extracting(reference -> reference.scopeId())
         .contains(pool);
   }

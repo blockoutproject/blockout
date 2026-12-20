@@ -1,21 +1,36 @@
 package com.blockout.backend.collection.application.service;
 
+import static com.blockout.backend.collection.application.service.CompetitionScheduleProperties.TICK;
+
 import com.blockout.backend.collection.application.model.CollectionState.Cycle;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
+import com.blockout.backend.collection.application.service.CompetitionSchedule.Opportunity;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
-import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.stereotype.Service;
 
 /** Computes scheduled opportunities from actual attempt times and the current admission instant. */
-@lombok.NoArgsConstructor(access = lombok.AccessLevel.PRIVATE)
-final class CollectionCadence {
-  private static final Duration COMPETITION_TICK = Duration.ofMinutes(5);
+@Service
+@RequiredArgsConstructor
+@EnableConfigurationProperties(CompetitionScheduleProperties.class)
+class CollectionCadence {
+  private static final Opportunity DISCOVERY = new Opportunity(Duration.ofMinutes(30), 0);
   private static final Duration SET_POINTS_WAIT = Duration.ofMinutes(5);
   private static final Duration SET_POINTS_WINDOW = Duration.ofMinutes(15);
   private static final Duration SET_POINTS_OVERRUN_CAP = Duration.ofMinutes(30);
+
+  private final CompetitionScheduleProperties schedules;
+
+  /** Apply the same provider window to the phase and every individual match on this admission. */
+  AcquisitionWindow window(CollectionProviderEnum provider, Instant now) {
+    return CompetitionPolicy.forProvider(provider).schedule(schedules).window(now);
+  }
 
   /** Exclusive lower bound on the result timestamp for an ordinary points follow-up. */
   static Instant missingPointsAfter(Instant now) {
@@ -55,19 +70,13 @@ final class CollectionCadence {
 
   /** A recorded sporting attempt after the wait consumes this result's one extra opportunity. */
   static boolean dueForMissingPoints(
-      Target target, Instant missingSince, Instant missingPointsAfter, Instant now) {
+      Instant lastAttempt, Instant missingSince, Instant missingPointsAfter, Instant now) {
     if (missingSince == null
         || missingPointsAfter == null
-        || !missingSince.isAfter(missingPointsAfter)
-        || (target.kind() != CollectionTargetKindEnum.CALENDAR
-            && target.kind() != CollectionTargetKindEnum.DETAILS)) {
+        || !missingSince.isAfter(missingPointsAfter)) {
       return false;
     }
     Instant eligibleAt = missingSince.plus(SET_POINTS_WAIT);
-    Instant lastAttempt =
-        target.kind() == CollectionTargetKindEnum.DETAILS
-            ? target.lastSportingDetailAttemptAt()
-            : target.lastAttemptAt();
     return !now.isBefore(eligibleAt)
         && (lastAttempt == null
             || (lastAttempt.isBefore(eligibleAt)
@@ -81,45 +90,36 @@ final class CollectionCadence {
    *
    * @param target qualified target with actual prior attempt
    * @param now current admission instant
+   * @param stablePool provider assessment for a reduced cadence
    * @return whether its current cadence is due; a never-attempted target is immediately eligible
    */
-  static boolean due(Target target, Instant now) {
+  boolean due(Target target, Instant now, boolean stablePool) {
     if (target.lastAttemptAt() == null) {
       return true;
     }
-    Duration cadence =
-        switch (target.kind()) {
-          case DISCOVERY -> Duration.ofMinutes(30);
-          case CALENDAR, STANDINGS ->
-              Duration.ofMinutes(target.fastWindowEndsAt() == null ? 30 : 5);
-          case DETAILS -> Duration.ofMinutes(target.fastWindowEndsAt() == null ? 60 : 5);
-          case CLUB_SHEET -> Duration.ofDays(1);
-          case GEOCODING -> Duration.ofHours(1);
-        };
-    if (target.kind() == CollectionTargetKindEnum.CLUB_SHEET
-        || target.kind() == CollectionTargetKindEnum.GEOCODING) {
-      return !now.isBefore(target.lastAttemptAt().plus(cadence));
-    }
-    long opportunities = cadence.dividedBy(COMPETITION_TICK);
-    long phase = 0;
-    if (target.provider() == CollectionProviderEnum.FFVB
-        && target.fastWindowEndsAt() == null
-        && (target.kind() == CollectionTargetKindEnum.CALENDAR
-            || target.kind() == CollectionTargetKindEnum.STANDINGS)) {
-      // Keep the cadence of the stored reference, even when the publication needs a complete read
-      // URL.
-      phase = Math.floorMod(target.url().hashCode(), opportunities);
-    } else if (target.provider() == CollectionProviderEnum.LNV
-        && target.kind() == CollectionTargetKindEnum.DETAILS
-        && target.fastWindowEndsAt() == null) {
-      phase = Math.floorMod(target.scopeId().hashCode(), opportunities);
-    }
+    return switch (target.kind()) {
+      case CLUB_SHEET -> !now.isBefore(target.lastAttemptAt().plus(Duration.ofDays(1)));
+      case GEOCODING -> !now.isBefore(target.lastAttemptAt().plus(Duration.ofHours(1)));
+      case DISCOVERY -> scheduled(target, now, DISCOVERY);
+      case CALENDAR, STANDINGS, DETAILS ->
+          scheduled(
+              target,
+              now,
+              CompetitionPolicy.forProvider(target.provider())
+                  .schedule(schedules)
+                  .opportunity(target, now, stablePool));
+    };
+  }
+
+  private boolean scheduled(Target target, Instant now, Opportunity schedule) {
+    long opportunities = schedule.interval().toSeconds() / TICK.toSeconds();
+    long phase = Math.floorMod(schedule.distributionKey(), opportunities);
     long opportunity = competitionOpportunity(now);
     long lastAttempt = competitionOpportunity(target.lastAttemptAt());
     return Math.floorMod(opportunity, opportunities) == phase && opportunity > lastAttempt;
   }
 
   private static long competitionOpportunity(Instant at) {
-    return Math.floorDiv(at.getEpochSecond(), COMPETITION_TICK.toSeconds());
+    return Math.floorDiv(at.getEpochSecond(), TICK.toSeconds());
   }
 }

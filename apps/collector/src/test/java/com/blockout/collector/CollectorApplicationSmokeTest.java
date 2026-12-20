@@ -1,9 +1,13 @@
 package com.blockout.collector;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.blockout.collector.acquisition.application.CompetitionSource;
 import com.blockout.collector.acquisition.infrastructure.CollectorStartup;
 import com.blockout.collector.config.AcquisitionProperties;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +25,17 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @DisplayName("Collector application startup")
 class CollectorApplicationSmokeTest {
   @MockitoBean private CollectorStartup startup;
+
+  @Test
+  @DisplayName("Every ingestion provider has a fixed source in contract order")
+  void wiresCompetitionSources(@Autowired Map<CollectionProviderEnum, CompetitionSource> sources) {
+    // Given
+    CollectionProviderEnum[] providers = CollectionProviderEnum.values();
+
+    // When / Then
+    assertThat(sources.keySet()).containsExactly(providers);
+    assertThatThrownBy(sources::clear).isInstanceOf(UnsupportedOperationException.class);
+  }
 
   @Test
   @DisplayName("Starts with bounded passage workers and no queue for missed work")

@@ -1,7 +1,9 @@
 package com.blockout.backend.collection.infrastructure.persistence;
 
+import com.blockout.backend.collection.application.model.CollectionState.PoolReservation;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
@@ -22,20 +24,26 @@ interface CollectionTargetRepository
 
   /**
    * Finds unreleased roles under the primary's season lock. Later evidence proves prior release
-   * even when a follow-up overwrote only one phase before it ended.
+   * even when a follow-up overwrote only one phase before it ended. A conditional table shares the
+   * calendar's release, even if discovery has since changed the pool's URL.
    *
    * @param cycleId primary competition cycle
    * @param controlId its immutable control
    * @param cycleOrder its logical order
+   * @param kinds retained roles to check for release
    * @return roles without any evidence that ends their work
    */
   @Query(
       """
-      SELECT t.scopeId AS scopeId, CAST(t.kind AS String) AS kind, t.url AS url
+      SELECT NEW com.blockout.backend.collection.infrastructure.persistence.CollectionTargetRepository$UnfinishedPublicationRole(
+        t.scopeId, t.kind, t.url)
       FROM CollectionTargetEntity t
-      WHERE t.cycleId = :cycleId AND t.kind IN (DISCOVERY, CALENDAR, STANDINGS)
+      WHERE t.cycleId = :cycleId
+        AND t.kind IN :kinds
         AND NOT EXISTS (SELECT 1 FROM CollectionResultEntity r
-          WHERE r.controlId = :controlId AND r.scopeId = t.scopeId AND r.stage = t.kind
+          WHERE r.controlId = :controlId AND r.scopeId = t.scopeId
+            AND (r.stage = t.kind
+              OR (t.kind = STANDINGS_AFTER_FINAL_SCORE AND r.stage = CollectionStageEnum.CALENDAR))
             AND (r.cycleOrder > :cycleOrder
               OR (r.cycleOrder = :cycleOrder
                 AND (r.phase = CollectionPhaseEnum.INTEGRATION
@@ -43,31 +51,18 @@ interface CollectionTargetRepository
                     AND r.outcome = CollectionOutcomeEnum.FAILED)))))
       """)
   List<UnfinishedPublicationRole> unfinishedPublicationTargets(
-      UUID cycleId, UUID controlId, long cycleOrder);
+      UUID cycleId, UUID controlId, long cycleOrder, Set<CollectionTargetEntity.Kind> kinds);
 
   /** Narrow projection for publication exclusion during a follow-up admission. */
-  interface UnfinishedPublicationRole {
-    UUID getScopeId();
-
-    String getKind();
-
-    String getUrl();
-  }
+  record UnfinishedPublicationRole(UUID scopeId, CollectionTargetEntity.Kind kind, String url) {}
 
   @Query(
       """
-      SELECT DISTINCT t.poolId AS poolId, t.url AS url
+      SELECT DISTINCT NEW com.blockout.backend.collection.application.model.CollectionState$PoolReservation(t.poolId, t.url)
       FROM CollectionTargetEntity t
       WHERE t.cycleId = :cycleId AND t.poolId IS NOT NULL
       """)
-  List<LnvReservation> lnvReservations(UUID cycleId);
-
-  /** Exact pool and supplier URL of a scheduled or conditional LNV role. */
-  interface LnvReservation {
-    UUID getPoolId();
-
-    String getUrl();
-  }
+  List<PoolReservation> poolReservations(UUID cycleId);
 
   /** Scheduled and conditional standings grant the same exact pool role. */
   Optional<CollectionTargetEntity> findByCycleIdAndScopeIdAndKindIn(

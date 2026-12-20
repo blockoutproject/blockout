@@ -61,6 +61,8 @@ Executable structure follows F13: `apps/backend` contains a `sporting` capabilit
 
 Derive visibility from the [current independent reasons and relationships](data-model.md#current-facts-ordering-and-visibility), rather than storing a universal copied flag. Season closure and privacy remain owner constraints on retained data.
 
+[F01 division reads](../001-source-acquisition/spec.md) change only the frozen publication used to read an admitted role. The individual catalogue references remain the source of future selection. Existing per-pool calendar and standings ingestion keeps the accepted match, participation, correction and absence rules, including when several observations share one read ordinal.
+
 ### Professional context
 
 F02's `TeamView` derives the professional fact from the accepted LNV team identity. `ReadSportingResources` uses it in F03 team summaries. `MatchContributionAccess` supplies F08 with the professional match fact when either identified participant is professional. This holds for a team without a club and across permitted changes to editorial division. [F08](../010-live-contributions-moderation/plan.md#backend-behavior-and-ownership) owns the contribution eligibility decision.
@@ -82,6 +84,8 @@ Inside each calendar item transaction, read the retained match by pool and sourc
 Separate locking a retained match's season, current division when classified and match from reading the facts the caller needs. Under those locks, [F07 due processing](../011-notifications-delivery/plan.md#announcement-processing) uses current visibility, reliable start, result finality and match, pool and team identities. [F07 read acknowledgements](../011-notifications-delivery/plan.md#inbox-retention-and-mobile-state) share sporting locks across accounts. F08 uses the [professional match fact](#professional-context) for contribution eligibility.
 
 Current manual classification changes cannot be overwritten by the cycle's starting snapshot. Reject incompatible stale classification proposals from a collector cycle snapshot; removing acquisition settings retains accepted published classification. Division deactivation and source withdrawal remain independent visibility restrictions even when already-running work records otherwise valid facts.
+
+For FFVB, record an accepted sporting change under the existing collection control lock with pool version checks in the transaction that accepts it. Retain the latest observation time across matches, withdrawals and standings. Apply F01's provider time bounds in the same bounded pool read. Flag FFVB pools without nearby matches, date-only matches today in the provider zone or recent changes. For LNV, join selected groups to eligible groups in the same season’s championship pack and phase. Return the latest qualifying start per selected group while keeping details specific to each present match.
 
 ### Catalog authority
 

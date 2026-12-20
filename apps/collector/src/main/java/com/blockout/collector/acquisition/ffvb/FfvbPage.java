@@ -1,6 +1,5 @@
 package com.blockout.collector.acquisition.ffvb;
 
-import com.blockout.collector.acquisition.application.FfvbAcquisitionException;
 import com.blockout.collector.acquisition.application.ProviderQuery;
 import com.blockout.collector.acquisition.application.SportingObservation.InformationSheet;
 import java.net.URI;
@@ -34,9 +33,10 @@ public final class FfvbPage {
   private static final String SCORESHEET_PATH = "/ffvbapp/resu/ffvolley_fdme.php";
   private final FfvbScope scope;
   private final ExportForm export;
-  private final StandingsTable standings;
+  private final List<StandingsTable> standings;
   private final Map<String, DocumentReferences> matches;
   private final Set<String> allReferences;
+  private final Set<String> ambiguousReferences;
   private final boolean calendarPresent;
   private final boolean qualifiedEmpty;
   private final boolean unsupportedCalendarFormat;
@@ -59,10 +59,10 @@ public final class FfvbPage {
    * @param scope backend-qualified expected context
    */
   public FfvbPage(byte[] body, URI url, FfvbScope scope) {
-    this(new Publication(url, document(body, url)), scope);
+    this(new Publication(url, document(body, url)), scope, url);
   }
 
-  FfvbPage(Publication publication, FfvbScope scope) {
+  FfvbPage(Publication publication, FfvbScope scope, URI admittedUrl) {
     this.scope = scope;
     export = publication.export;
     Map<String, String> fields = export.fields();
@@ -73,27 +73,33 @@ public final class FfvbPage {
         || !"RES".equals(fields.get("type"))) {
       throw new FfvbAcquisitionException("FFVB context does not match the admitted scope");
     }
+    if (!publication.url.equals(admittedUrl)
+        && (publication.division || isDivision(query(admittedUrl)))) {
+      throw new FfvbAcquisitionException("Redirected FFVB division");
+    }
     String selected =
         scope.groupReference() == null ? scope.poolReference() : scope.groupReference();
     boolean grouped = fields.get("cal_codpoule").isEmpty();
-    if ((!grouped && !scope.poolReference().equals(fields.get("cal_codpoule")))
-        || (grouped
-            && (scope.tourReference() == null
-                || !fields.get("cal_coddiv").equals(scope.competitionReference())))) {
+    if (grouped && scope.tourReference() == null) {
+      // The physical division is independent of the catalogue's original competition key.
+      if (!publication.division
+          || scope.groupReference() != null
+          || !publication.groups.containsKey(selected)) {
+        throw new FfvbAcquisitionException("Unqualified FFVB division pool");
+      }
+    } else if (grouped
+        ? !fields.get("cal_coddiv").equals(scope.competitionReference())
+        : !scope.poolReference().equals(fields.get("cal_codpoule"))) {
       throw new FfvbAcquisitionException("Unqualified FFVB pool context");
     }
     Group group = publication.group(selected, grouped);
-    // The index stops at the first contradictory marker. An earlier table ambiguity keeps its
-    // refusal.
-    if (group.standings.size() > 1) {
-      throw new FfvbAcquisitionException("Ambiguous FFVB standings context");
-    }
-    if (publication.contradictoryGroup) {
+    if (publication.contradictoryGroup || group.ambiguousBoundary) {
       throw new FfvbAcquisitionException("Contradictory FFVB group context");
     }
-    standings = group.standings.isEmpty() ? null : group.standings.getFirst();
+    standings = group.standings;
     matches = Collections.unmodifiableMap(group.matches);
     allReferences = Collections.unmodifiableSet(publication.allReferences);
+    ambiguousReferences = Collections.unmodifiableSet(publication.ambiguousReferences);
     // Positive empty-pool context uses the named published scope and its native empty container.
     // An unknown pool, shared round without its group or header-only export supplies no such proof.
     unsupportedCalendarFormat = group.unsupportedCalendarFormat;
@@ -101,9 +107,20 @@ public final class FfvbPage {
         !grouped
             && !unsupportedCalendarFormat
             && !group.calendarPresent
-            && standings == null
+            && standings.isEmpty()
             && publication.emptyPoolContainer;
     calendarPresent = !unsupportedCalendarFormat && (group.calendarPresent || qualifiedEmpty);
+  }
+
+  private static Map<String, String> query(URI url) {
+    return ProviderQuery.fields(
+        url, () -> new FfvbAcquisitionException("Contradictory FFVB calendar URL fields"));
+  }
+
+  private static boolean isDivision(Map<String, String> query) {
+    return query.containsKey("division")
+        && !query.containsKey("tour")
+        && !query.containsKey("poule");
   }
 
   /** Detached form, standings cells and match references shared by all scopes of a publication. */
@@ -111,13 +128,14 @@ public final class FfvbPage {
     private final ExportForm export;
     private final Map<String, Group> groups = new LinkedHashMap<>();
     private final Set<String> allReferences = new LinkedHashSet<>();
+    private final Set<String> ambiguousReferences = new LinkedHashSet<>();
+    private final URI url;
+    private final boolean division;
     private final boolean emptyPoolContainer;
     private boolean contradictoryGroup;
 
     Publication(URI url, Document page) {
-      Map<String, String> query =
-          ProviderQuery.fields(
-              url, () -> new FfvbAcquisitionException("Contradictory FFVB calendar URL fields"));
+      Map<String, String> query = query(url);
       if (!COMPLETE_CALENDAR.equals(query.get(CALENDAR_MODE))) {
         throw new FfvbAcquisitionException("A complete FFVB calendar is required");
       }
@@ -137,8 +155,19 @@ public final class FfvbPage {
                   "rech_equipe"))) {
         throw new FfvbAcquisitionException("Incomplete FFVB export form");
       }
-      indexTables(page);
+      this.url = url;
       String pool = export.fields().get("cal_codpoule");
+      division = isDivision(query);
+      if (division
+          && (!pool.isEmpty()
+              || !export.fields().get("cal_codtour").isEmpty()
+              || export.fields().get("cal_coddiv").isBlank()
+              || !export.fields().get("cal_coddiv").equals(query.get("division"))
+              || !export.fields().get("cal_saison").equals(query.get("saison"))
+              || !export.fields().get("cal_codent").equals(query.get("codent")))) {
+        throw new FfvbAcquisitionException("Contradictory FFVB division context");
+      }
+      indexTables(page);
       Group initial = groups.get(null);
       emptyPoolContainer =
           !pool.isEmpty()
@@ -181,27 +210,69 @@ public final class FfvbPage {
         List<String> heading = cells(rows.getFirst());
         Group group = groups.computeIfAbsent(currentGroup, ignored -> new Group());
         if (heading.contains("Points") && heading.contains("Jou.")) {
+          // A division publishes its table before the fixtures. A first table appearing after
+          // them may belong to a neighbor whose marker is missing.
+          if (division && group.calendarPresent && group.standings.isEmpty()) {
+            group.ambiguousBoundary = true;
+          }
           group.standings.add(new StandingsTable(rows.stream().map(FfvbPage::cells).toList()));
         }
-        if (!publishedPool.isEmpty()
-            && (currentGroup == null || publishedPool.equals(currentGroup))
-            && hasUnsupportedCalendarSection(rows)) {
-          group.unsupportedCalendarFormat = true;
-          continue;
-        }
-        if (heading.stream().anyMatch(Publication::isSupportedCalendarHeading)) {
-          group.calendarPresent = true;
-          for (Element row : rows) {
-            List<String> cells = cells(row);
-            if (cells.size() >= 6 && !cells.getFirst().isBlank()) {
-              String reference = cells.getFirst();
-              allReferences.add(reference);
-              group.matches.merge(
-                  reference, documents(row, export.fields(), reference), DocumentReferences::merge);
-            }
+        boolean supported = heading.stream().anyMatch(Publication::isSupportedCalendarHeading);
+        boolean unsupported =
+            (division
+                    || !publishedPool.isEmpty()
+                        && (currentGroup == null || publishedPool.equals(currentGroup)))
+                && hasUnsupportedCalendarSection(rows);
+        group.unsupportedCalendarFormat |= unsupported;
+        if (supported || division && unsupported) {
+          // Two tables before fixtures leave their pool unknown. A trailing extra table alone
+          // affects standings only.
+          if (division && group.standings.size() > 1) {
+            group.ambiguousBoundary = true;
           }
+          group.calendarPresent = true;
+          indexFixtures(rows, group, supported);
         }
       }
+    }
+
+    private void indexFixtures(List<Element> rows, Group group, boolean supported) {
+      for (Element row : rows) {
+        List<String> cells = cells(row);
+        if (cells.isEmpty() || cells.getFirst().isEmpty()) {
+          continue;
+        }
+        String reference = cells.getFirst();
+        // A restarted calendar can be the only trace of a missing pool marker and table.
+        if (division && cells.size() == 1 && isSupportedCalendarHeading(reference)) {
+          if (!group.matchdays.add(reference)) {
+            group.ambiguousBoundary = true;
+          }
+          continue;
+        }
+        boolean readable = supported && cells.size() >= 6;
+        // In a recognized calendar the first data column identifies even a shortened row.
+        // Section headings and merged notes do not supply a match reference.
+        boolean dataRow = supported && row.child(0).is("td:not([colspan])");
+        if (readable || division && (dataRow || hasMatchReference(row))) {
+          indexReference(reference, group, row, readable);
+        }
+      }
+    }
+
+    /** Unreadable division rows still identify references that a sibling cannot claim. */
+    private void indexReference(String reference, Group group, Element row, boolean readable) {
+      boolean first = allReferences.add(reference);
+      if (!readable
+          || !first
+              && export.fields().get("cal_codpoule").isEmpty()
+              && !group.matches.containsKey(reference)) {
+        ambiguousReferences.add(reference);
+      }
+      group.matches.merge(
+          reference,
+          readable ? documents(row, export.fields(), reference) : DocumentReferences.NONE,
+          DocumentReferences::merge);
     }
 
     private static boolean isSupportedCalendarHeading(String title) {
@@ -209,20 +280,25 @@ public final class FfvbPage {
     }
 
     /** Detects native match rows that actually belong to an unsupported calendar section. */
-    private static boolean hasUnsupportedCalendarSection(List<Element> rows) {
+    private boolean hasUnsupportedCalendarSection(List<Element> rows) {
       boolean unsupportedSection = false;
       for (Element row : rows) {
         if (row.childrenSize() == 1 && row.child(0).is("td[colspan=12]")) {
           unsupportedSection =
               row.child(0).hasClass("lienblanc_pt") && !isSupportedCalendarHeading(row.text());
         } else if (unsupportedSection
-            && row.childrenSize() >= 6
-            && row.child(0).is("td.lienquestion_pt")
-            && !row.child(0).text().isBlank()) {
+            && (division || row.childrenSize() >= 6)
+            && hasMatchReference(row)) {
           return true;
         }
       }
       return false;
+    }
+
+    private static boolean hasMatchReference(Element row) {
+      return row.childrenSize() > 0
+          && row.child(0).is("td.lienquestion_pt")
+          && !row.child(0).text().isBlank();
     }
 
     private Group group(String selected, boolean grouped) {
@@ -252,17 +328,16 @@ public final class FfvbPage {
   private static final class Group {
     private final List<StandingsTable> standings = new ArrayList<>();
     private final Map<String, DocumentReferences> matches = new LinkedHashMap<>();
+    private final Set<String> matchdays = new LinkedHashSet<>();
     private boolean calendarPresent;
+    private boolean ambiguousBoundary;
     private boolean unsupportedCalendarFormat;
   }
 
   /** Rejects a known unsupported calendar independently of official standings. */
   void requireSupportedCalendarFormat() {
     if (unsupportedCalendarFormat) {
-      throw new FfvbAcquisitionException(
-          "Unsupported FFVB calendar format",
-          null,
-          FfvbAcquisitionException.Kind.UNSUPPORTED_CALENDAR_FORMAT);
+      throw FfvbAcquisitionException.unsupportedCalendar();
     }
   }
 
@@ -396,6 +471,11 @@ public final class FfvbPage {
     return allReferences;
   }
 
+  /** A shared export cannot resolve a truncated row or a reference held by multiple groups. */
+  Set<String> ambiguousReferences() {
+    return ambiguousReferences;
+  }
+
   /**
    * Distinguishes a recognized calendar from an arbitrary successful HTML response.
    *
@@ -409,9 +489,13 @@ public final class FfvbPage {
    * Exposes only the official table attributed to this scope.
    *
    * @return the qualified official table, or null when publication was not established
+   * @throws FfvbAcquisitionException if several tables compete for the same scope
    */
   List<List<String>> standings() {
-    return standings == null ? null : standings.rows();
+    if (standings.size() > 1) {
+      throw new FfvbAcquisitionException("Ambiguous FFVB standings context");
+    }
+    return standings.isEmpty() ? null : standings.getFirst().rows();
   }
 
   private record StandingsTable(List<List<String>> rows) {}

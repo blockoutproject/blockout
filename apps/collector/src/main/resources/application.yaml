@@ -26,12 +26,18 @@ blockout:
     ffvb-origins: ${BLOCKOUT_ACQUISITION_FFVB_ORIGINS:https://www.ffvb.org,https://www.ffvbbeach.org}
     lnv-origins: ${BLOCKOUT_ACQUISITION_LNV_ORIGINS:https://www.lnv.fr,https://lnv-web.dataproject.com}
     ign-origins: ${BLOCKOUT_ACQUISITION_IGN_ORIGINS:https://data.geopf.fr}
+    ffvb-proxy: ${BLOCKOUT_ACQUISITION_FFVB_PROXY:}
+    lnv-proxy: ${BLOCKOUT_ACQUISITION_LNV_PROXY:}
+    user-agent:
+      ffvb: ${BLOCKOUT_ACQUISITION_FFVB_USER_AGENT:blockout}
+      lnv: ${BLOCKOUT_ACQUISITION_LNV_USER_AGENT:}
     timeout: ${BLOCKOUT_ACQUISITION_TIMEOUT:15s}
     max-response-bytes: ${BLOCKOUT_ACQUISITION_MAX_RESPONSE_BYTES:8388608}
     max-redirects: ${BLOCKOUT_ACQUISITION_MAX_REDIRECTS:3}
     concurrency-per-provider: ${BLOCKOUT_ACQUISITION_CONCURRENCY:}
     permits-per-period: ${BLOCKOUT_ACQUISITION_PERMITS_PER_PERIOD:1}
     refresh-period: ${BLOCKOUT_ACQUISITION_REFRESH_PERIOD:}
+    ffvb-starts-per-minute: ${BLOCKOUT_ACQUISITION_FFVB_STARTS_PER_MINUTE:}
     ffvb-refresh-period: ${BLOCKOUT_ACQUISITION_FFVB_REFRESH_PERIOD:}
     permit-timeout: ${BLOCKOUT_ACQUISITION_PERMIT_TIMEOUT:5s}
     ffvb-budget:

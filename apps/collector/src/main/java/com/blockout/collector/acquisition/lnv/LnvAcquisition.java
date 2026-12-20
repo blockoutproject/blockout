@@ -1,5 +1,9 @@
-package com.blockout.collector.acquisition.application;
+package com.blockout.collector.acquisition.lnv;
 
+import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.ProviderObservation;
+import com.blockout.collector.acquisition.application.ProviderReadAttempt;
+import com.blockout.collector.acquisition.application.SportingObservation;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.Instant;

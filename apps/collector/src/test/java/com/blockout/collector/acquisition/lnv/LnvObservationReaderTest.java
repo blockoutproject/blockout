@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -20,13 +21,12 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
-import com.blockout.collector.acquisition.application.LnvAcquisition;
-import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition.DocumentTab;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
@@ -542,7 +542,8 @@ class LnvObservationReaderTest {
               null,
               null,
               null);
-      when(observations.submitCalendar(eq(target), eq(1L), any(), eq(Instant.EPOCH)))
+      when(observations.submitCalendar(
+              eq(target), eq(1L), any(), eq(Instant.EPOCH), isNull(), any()))
           .thenReturn(
               new SportingObservation.CalendarOutcome(
                   List.of(match), 0, resolved ? 1 : 0, 0, resolved ? 0 : 1, resolved));
@@ -671,7 +672,10 @@ class LnvObservationReaderTest {
             null,
             null,
             null,
-            associations);
+            associations,
+            null,
+            null,
+            null);
     return new LnvObservationReader(
         http,
         new LnvStandingsParser(),

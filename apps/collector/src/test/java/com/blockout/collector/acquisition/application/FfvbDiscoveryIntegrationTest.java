@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.application;
 
+import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -8,10 +9,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
 import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
+import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
+import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.acquisition.lnv.LnvDiscovery;
-import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
@@ -140,7 +142,7 @@ class FfvbDiscoveryIntegrationTest {
         });
     AtomicLong ordinals = new AtomicLong();
     List<URI> callbacks = new ArrayList<>();
-    DiscoverSeasonSources discovery = discovery();
+    CompetitionSource discovery = discovery();
 
     // When
     DiscoverSeasonSources.Read read =
@@ -261,23 +263,19 @@ class FfvbDiscoveryIntegrationTest {
             null,
             null,
             null,
-            List.of());
-    client =
-        new AcquisitionConfiguration(meters).ffvbProviderClient(properties, activity, lifecycle);
+            List.of(),
+            null,
+            null,
+            null);
+    client = acquisitionConfiguration(meters).ffvbProviderClient(properties, activity, lifecycle);
   }
 
-  private DiscoverSeasonSources discovery() {
+  private CompetitionSource discovery() {
     // Route the fixture to loopback while preserving the original HTTPS context for the parser.
     ProviderPages ffvb = mock(ProviderPages.class);
     when(ffvb.page(any())).thenAnswer(call -> route(call.getArgument(0)));
-    return new DiscoverSeasonSources(
-        ffvb,
-        mock(ProviderPages.class),
-        new FfvbDiscovery(),
-        new LnvDiscovery(),
-        backend,
-        lifecycle,
-        clock);
+    return new FfvbSourceDiscovery(
+        ffvb, new FfvbDiscovery(), clock, lifecycle, mock(FfvbAcquisition.class), activity);
   }
 
   private ProviderResponse route(URI uri) {

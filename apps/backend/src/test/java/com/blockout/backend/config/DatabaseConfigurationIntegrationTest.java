@@ -11,6 +11,7 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.UUID;
 import liquibase.Contexts;
 import liquibase.LabelExpression;
 import liquibase.Liquibase;
@@ -60,7 +61,7 @@ class DatabaseConfigurationIntegrationTest {
   }
 
   @Test
-  @DisplayName("Upgrades the V2 baseline without changing permissions, settings or sequence state")
+  @DisplayName("Preserves pools, permissions, settings and sequence state on V2 upgrade")
   void upgradesExistingSchema() throws Exception {
     // Given the seven immutable changesets deployed in v2.0.4
     createSchema("upgrade");
@@ -79,6 +80,28 @@ class DatabaseConfigurationIntegrationTest {
           "INSERT INTO account_permission(account_id, permission) SELECT id, 'maintenance.manage' FROM account");
       sql.update("UPDATE access_settings SET message='Prepared' WHERE id='maintenance'");
       sql.execute("SELECT nextval('collection_cycle_order')");
+      UUID season = UUID.fromString("00000000-0000-4000-8000-000000000001");
+      UUID pack = UUID.fromString("00000000-0000-4000-8000-000000000002");
+      UUID pool = UUID.fromString("00000000-0000-4000-8000-000000000003");
+      sql.update(
+          "INSERT INTO sporting_season(id, start_year, label) VALUES (?, 2026, '2026/2027')",
+          season);
+      sql.update(
+          """
+          INSERT INTO sporting_pack(id, season_id, provider, organizer_reference, reference)
+          VALUES (?, ?, 'FFVB', 'synthetic', 'pack')
+          """,
+          pack,
+          season);
+      sql.update(
+          """
+          INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference,
+                                    competition_reference, reference, source_name)
+          VALUES (?, ?, ?, 'FFVB', 'synthetic', 'competition', 'pool', 'Existing pool')
+          """,
+          pool,
+          season,
+          pack);
 
       // When
       applyMasterTwice("upgrade");
@@ -91,6 +114,15 @@ class DatabaseConfigurationIntegrationTest {
           .isEqualTo("Prepared");
       assertThat(sql.queryForObject("SELECT nextval('collection_cycle_order')", Long.class))
           .isEqualTo(2L);
+      assertThat(
+              sql.queryForObject(
+                  """
+                  SELECT source_name FROM sporting_pool
+                  WHERE id = ? AND provider = 'FFVB' AND last_sporting_change_at IS NULL
+                  """,
+                  String.class,
+                  pool))
+          .isEqualTo("Existing pool");
     }
   }
 

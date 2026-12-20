@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="sporting-pool-last-change" author="blockout">
+    <addColumn tableName="sporting_pool">
+      <column name="last_sporting_change_at" type="TIMESTAMP WITH TIME ZONE"/>
+    </addColumn>
+  </changeSet>
+</databaseChangeLog>

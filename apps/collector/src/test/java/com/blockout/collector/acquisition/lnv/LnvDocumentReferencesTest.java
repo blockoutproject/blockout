@@ -7,8 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
-import com.blockout.collector.acquisition.application.LnvAcquisition.DocumentTab;
 import com.blockout.collector.acquisition.application.SportingObservation;
+import com.blockout.collector.acquisition.lnv.LnvAcquisition.DocumentTab;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;

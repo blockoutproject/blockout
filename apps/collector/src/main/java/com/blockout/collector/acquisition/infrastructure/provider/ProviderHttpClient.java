@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
+import com.blockout.collector.acquisition.application.ProviderException;
 import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
@@ -89,7 +90,8 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return actual status and bounded body
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when the finite provider permit wait is exhausted
+   * @throws RequestNotPermitted when a native provider permit wait is exhausted
+   * @throws ProviderException for a provider-specific refusal, including a shared FFVB pause
    */
   public StatusResponse readStatus(URI uri, List<Header> headers, Set<Integer> acceptedStatuses) {
     requireOrigin(uri, origins);
@@ -114,7 +116,8 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return complete decompressed response, or a direct acquisition failure
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when the finite provider permit wait is exhausted
+   * @throws RequestNotPermitted when a native provider permit wait is exhausted
+   * @throws ProviderException for a provider-specific refusal, including a shared FFVB pause
    */
   public byte[] post(URI uri, List<? extends NameValuePair> fields, Charset charset) {
     HttpPost request = form(uri, fields, charset);
@@ -132,7 +135,8 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return final allowed response context, or a direct acquisition failure
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when the finite provider permit wait is exhausted
+   * @throws RequestNotPermitted when a native provider permit wait is exhausted
+   * @throws ProviderException for a provider-specific refusal, including a shared FFVB pause
    */
   public ProviderResponse postPage(URI uri, List<? extends NameValuePair> fields, Charset charset) {
     return pageResponse(form(uri, fields, charset), HttpClientContext.create());
