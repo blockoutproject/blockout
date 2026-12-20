@@ -451,6 +451,13 @@ On iPhone SE (iOS 17.0, 375 pt, Large and Accessibility Large) and Android 10 (3
 
 Local iOS and Android development clients rendered the Home actions and announcement close control in both appearances with synthetic data. Android also covered the filter sheet, Profile, the administration header, the centered Match score after scrolling and the document viewer with an unavailable file.
 
+### Announcement history header
+
+- [ ] T275 [US6] Extend `apps/mobile/src/features/access/__tests__/administration-entry.test.tsx` with the authorized history route, denied entry and an account change during a read. Exercise local, parent and absent predecessors with real Router history. Reuse the recovery, refresh, continuation and refusal cases in `apps/mobile/src/features/announcements/__tests__/administration.test.tsx`. Establish a failing case for the new header before implementation.
+- [ ] T276 [US6] Support one measured top inset without an offset observer in `apps/mobile/src/shared/components/page-scroll-binding.ts` and `apps/mobile/src/shared/components/page-list.tsx`. Preserve iOS position and the native refresh offset. Let `apps/mobile/src/shared/components/navigation-backdrop.tsx` apply the route’s top edge when the scroller mounts again, keeping the shared default elsewhere.
+- [ ] T277 [US6] Apply [the native header plan](plan.md#native-paging-and-scroll-composition) only to authorized history in `apps/mobile/src/features/announcements/screens/history-screen.tsx`. Replace the shared header with one leading “Historique” title, one Back action and the progressive fade. Keep both list and error content below the controls. Preserve system navigation and use Home only from the button without a predecessor. Run the tests from T275.
+- [ ] T278 [US6] Run the [mobile checks](../../README.md#verification) and [history scenarios](quickstart.md#paging-chrome-and-navigation) on compatible iOS and Android builds for A23, FR-034, FR-039 and SC-009. Verify the iOS title beside the chevron, the Android circle, native press feedback, direct entry, gestures and stable clearance through refresh and retry. Record actual coverage and limits. Pause for review before any material design change.
+
 **Checkpoint**: US6 is complete only when its independent test has actual evidence. Unavailable owner/runtime/provider inputs leave the affected tasks pending; continue unrelated ready work using the dependencies below.
 
 ---
@@ -550,6 +557,7 @@ Existing native profiles T051 + owner signing/provider/store inputs → native c
 Foundation → US6 tests/cases T062–T066; T067 tokens/fonts → T068 appearance → T069 controls
 T069 → T070 image field and T071 feedback → owning patterns → screens with business inputs
 Implemented controls + owning forms/journeys/native builds → US6 proofs T072–T073
+Existing F15 history + F12 admission → T275 → T276 → T277 → native checks T278
 Delivered increments and explicit remaining limits → T074–T076
 ```
 
@@ -578,7 +586,7 @@ Only the marked batches below are independent within their prepared context. Add
 - **US4**: No independent intra-story batch is claimed: prepare T043, document the corresponding operations in T044, then run T045 when its owners exist. Unrelated ready work in other stories can continue.
 - **US5**: Reuse the named schema/current-rights tasks rather than create a duplicate data-recovery implementation. Packaging T231 and CI T232 touch distinct files; hosted configuration T233 precedes T234/T235 actual qualification, then T236 final review.
 - **US7**: No independent intra-story batch is claimed: T059 → T060 → T061. F14's live operations are not implicitly started by that sequence.
-- **US6**: T062 + T063 + T064 + T065 + T066 prepare distinct tests/cases. T067 → T068 → T069 establish the common UI; T070 (image field) and T071 (feedback) may then progress in distinct files. T072/T073 need implemented consumers and native builds; serialize their shared qualification sources.
+- **US6**: T062 + T063 + T064 + T065 + T066 prepare distinct tests/cases. T067 → T068 → T069 establish the common UI; T070 (image field) and T071 (feedback) may then progress in distinct files. T072/T073 need implemented consumers and native builds; serialize their shared qualification sources. For announcement history, run the iOS and Android scenarios independently after T277 and consolidate the results in T278.
 
 ## Implementation Strategy
 
