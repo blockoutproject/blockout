@@ -71,7 +71,7 @@ export function PageList<T>(pageProps: Readonly<PageListProps<T>>) {
     reveal,
     ...props
   } = pageProps;
-  const { offset, stickyInset, clearance } = usePageScrollBinding(
+  const { offset, stickyInset, clearance, hasOverlay } = usePageScrollBinding(
     contentContainerStyle,
   );
   const list = useAnimatedRef<LegendListRef>();
@@ -126,7 +126,7 @@ export function PageList<T>(pageProps: Readonly<PageListProps<T>>) {
     contentContainerStyle: [contentContainerStyle, clearance],
     // On iOS, size anchoring turns measured chrome padding into scroll movement.
     maintainVisibleContentPosition:
-      Platform.OS === "ios" && offset
+      Platform.OS === "ios" && hasOverlay
         ? {
             ...(typeof maintainVisibleContentPosition === "object"
               ? maintainVisibleContentPosition

@@ -8,8 +8,8 @@ import { ListContinuation } from "@/shared/components/list-continuation";
 import { ListEmptyState } from "@/shared/components/list-empty-state";
 import { ListLoading } from "@/shared/components/list-loading";
 import { ListSeparator } from "@/shared/components/list-separator";
-import { Page, pageContentStyle } from "@/shared/components/page";
-import { PageHeader } from "@/shared/components/page-header";
+import { pageContentStyle } from "@/shared/components/page";
+import { NativeStackPage } from "@/shared/components/native-stack-page";
 import { PageList } from "@/shared/components/page-list";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
@@ -42,7 +42,7 @@ export function AnnouncementHistoryScreen() {
   }
 
   return (
-    <Page header={<PageHeader title="Historique" />}>
+    <NativeStackPage title="Historique">
       {hasReadError(query) && !failedNext ? (
         <PageReadState>
           <ReadFeedback
@@ -122,7 +122,7 @@ export function AnnouncementHistoryScreen() {
           }
         />
       )}
-    </Page>
+    </NativeStackPage>
   );
 }
 

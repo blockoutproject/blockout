@@ -1,5 +1,7 @@
 import type { PropsWithChildren } from "react";
 import { Alert } from "react-native";
+import { Stack } from "expo-router";
+import { renderRouter } from "expo-router/testing-library";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   act,
@@ -656,11 +658,15 @@ it("loads only the cover until selection and retries a failed scheduled preview 
 });
 
 function renderHistory() {
-  return render(
-    <ThemeProvider>
-      <AnnouncementHistoryScreen />
-    </ThemeProvider>,
-    { wrapper: Providers },
+  return renderRouter(
+    { _layout: () => <Stack />, index: AnnouncementHistoryScreen },
+    {
+      wrapper: ({ children }) => (
+        <Providers>
+          <ThemeProvider>{children}</ThemeProvider>
+        </Providers>
+      ),
+    },
   );
 }
 

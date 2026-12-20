@@ -5,11 +5,13 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import type { ScrollViewMarkerProps } from "react-native-screens/experimental";
 import type { SharedValue } from "react-native-reanimated";
 
-/** The viewport supplies clearance and observes the offset of its own native scroller. */
+/** Pinned controls supply clearance. Only custom chrome needs the scroll offset. */
 export const PageScrollContext = createContext<{
-  offset: SharedValue<number>;
+  offset?: SharedValue<number>;
+  scrollEdgeEffects?: ScrollViewMarkerProps["scrollEdgeEffects"];
   contentInset: number;
   stickyInset?: number;
   minContentHeight?: number;
@@ -28,6 +30,7 @@ export function usePageScrollBinding(
     content?.paddingTop ?? content?.paddingVertical ?? content?.padding;
   return {
     offset: page?.offset,
+    hasOverlay: page !== null,
     stickyInset: page?.stickyInset ?? contentInset,
     refreshControl: refreshControl
       ? cloneElement(refreshControl, {
