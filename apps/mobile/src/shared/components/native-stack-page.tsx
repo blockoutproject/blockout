@@ -94,23 +94,15 @@ function AndroidBack({ onPress }: Readonly<{ onPress: () => void }>) {
 /** A transparent native bar owns the top safe area, including when the page changes scrollers. */
 export function NativeStackPage({
   title,
-  indexBackTitle,
   children,
-}: PropsWithChildren<{
-  title: string;
-  indexBackTitle: string;
-}>) {
+}: PropsWithChildren<{ title: string }>) {
   const { colors } = useTheme();
   const router = useRouter();
   const { key } = useRoute();
   const { width } = useWindowDimensions();
   const contentInset = useHeaderHeight();
   // UIKit supplies a Back button only for a predecessor in this stack.
-  const previous = useNavigationState(
-    ({ routes }) =>
-      routes[routes.findIndex((route) => route.key === key) - 1]?.name,
-  );
-  const localBack = previous !== undefined;
+  const localBack = useNavigationState(({ routes }) => routes[0]?.key !== key);
   const leave = () => backOrHome(router);
   // UIKit moves oversized toolbar items into the overflow menu before fitting the text.
   const heading = (
@@ -149,8 +141,6 @@ export function NativeStackPage({
                 headerBackVisible: localBack,
                 headerTitle: "",
                 headerBackButtonDisplayMode: "minimal",
-                headerBackTitle:
-                  previous === "index" ? indexBackTitle : undefined,
               }
             : {
                 // The automatic arrow uses a different inset from a leading action.

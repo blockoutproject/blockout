@@ -29,5 +29,9 @@ export default function AnnouncementsLayout() {
       </Page>
     );
   }
-  return <Stack key={account.data?.accountId} screenOptions={options} />;
+  return (
+    <Stack key={account.data?.accountId} screenOptions={options}>
+      <Stack.Screen name="index" options={{ title: "Annonces" }} />
+    </Stack>
+  );
 }

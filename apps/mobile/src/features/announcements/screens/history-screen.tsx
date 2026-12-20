@@ -42,7 +42,7 @@ export function AnnouncementHistoryScreen() {
   }
 
   return (
-    <NativeStackPage title="Historique" indexBackTitle="Annonces">
+    <NativeStackPage title="Historique">
       {hasReadError(query) && !failedNext ? (
         <PageReadState>
           <ReadFeedback

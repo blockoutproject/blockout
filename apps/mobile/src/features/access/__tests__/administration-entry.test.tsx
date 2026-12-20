@@ -693,6 +693,7 @@ it.each(["revocation", "account change"])(
     await renderRouter(
       {
         "administration/announcements/_layout": AnnouncementsLayout,
+        "administration/announcements/index": AnnouncementOverview,
         "administration/announcements/editor": AnnouncementEditor,
       },
       { initialUrl: base + "/editor", wrapper: AdministrationProviders },
