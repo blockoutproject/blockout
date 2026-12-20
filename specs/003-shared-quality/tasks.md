@@ -423,21 +423,21 @@ Construction tasks retain their stated component and consumer scope. T204/T205 c
 - [x] T083 Verify established form/mutation and native-resource conventions in the designated prototype and live Figma sources under their applicable unchanged design scope; changed shared read states and three references have their separate design owners T204/T205.
 - [x] T084 Independently verify established form, mutation and native-resource families at their actual consumer boundaries with affected checks and declared native/provider limits. T207 owns the changed shared read-state/reference qualification; remaining feature adoption stays with its native tasks.
 
-### Shared mobile actions (#86)
+### Shared mobile actions
 
 - [x] T263 [US6] Cover A23 in `apps/mobile/src/shared/components/__tests__/` and feature tests for checked choices, accessible progress and narrow command pairs.
 - [x] T264 [US6] Consolidate solid roles in `apps/mobile/src/shared/theme/tokens.ts` and action rendering in `apps/mobile/src/shared/components/`. Keep sporting contrast and remove button elevation.
 - [x] T265 [P] [US6] Apply shared text and image controls in `apps/mobile/src/shared/components/` and their account, access, onboarding, collection, contribution and sporting consumers.
 - [x] T266 [P] [US6] Align related actions and loading rows under `apps/mobile/src/features/` and use checked choices in `sporting-administration/forms/classification-form.tsx`.
-- [x] T267 [US6] After T264-T266 run mobile checks and record representative iOS and Android observations per [quickstart](quickstart.md#controls-appearance-and-accessibility). [PR #87](https://github.com/blockoutproject/blockout/pull/87) records the scope and limits. On iPhone SE (iOS 17.0, 375 pt), changing Dynamic Type from Large to Accessibility Extra Large and back in place stacked and restored the collection controls. On Android 10 (320 dp), both actions stacked at 100% and 200%. Login used both appearances. Operator controls were mounted with synthetic inputs, without authenticated writes. This is bounded component evidence only.
+- [x] T267 [US6] After T264-T266 run mobile checks and record representative iOS and Android observations per [quickstart](quickstart.md#controls-appearance-and-accessibility). On iPhone SE (iOS 17.0, 375 pt), changing Dynamic Type from Large to Accessibility Extra Large and back in place stacked and restored the collection controls. On Android 10 (320 dp), both actions stacked at 100% and 200%. Login used both appearances. Operator controls were mounted with synthetic inputs, without authenticated writes. This is bounded component evidence only.
 
-### Mobile administration (#93)
+### Mobile administration
 
-- [x] T268 [US6] Share filtered list feedback and submitted search resets in `apps/mobile/src/shared/`. Record representative F01, F02, F08 and F12 checks for [#93](https://github.com/blockoutproject/blockout/issues/93) per [quickstart](quickstart.md#controls-appearance-and-accessibility).
+- [x] T268 [US6] Share filtered list feedback and submitted search resets in `apps/mobile/src/shared/`. Record representative F01, F02, F08 and F12 checks per [quickstart](quickstart.md#controls-appearance-and-accessibility).
 
 On iPhone SE (iOS 17.0, 375 pt, Large and Accessibility Large) and Android 10 (320 dp, 100% and 200%), native development clients rendered the screens with synthetic reads in both appearances. Both platform rows could remain open. The maintenance preview opened and closed locally. Clearing the Divisions search restored the list. Closing classification returned to the same pack and Back restored Mapping. At enlarged sizes, the closed season badge and minimum values stayed intact. Long page titles kept the shared one-line truncation. The moderation action remained reachable by scrolling. Route tests covered grants, Back and recovery. The isolated native review did not exercise authenticated navigation, actual saves, store handoff or provider data.
 
-### Native visual language (#122)
+### Native visual language
 
 - [x] T270 [US6] Consolidate header, announcement, identity, raised surface and spacing roles in `apps/mobile/src/shared/theme/` and their existing consumers. Give standalone cards a single outer edge and preserve group separators, controls, geometry and native targets covered by [FR-034](spec.md#functional-requirements).
 - [x] T271 [US6] Apply the frosted navigation background, inset tab selection, shared neutral finishes and full-contrast button progress in `apps/mobile/src/shared/components/`. Keep field, text, navigation and provider roles distinct. Keep both tab bars free of press outlines and use the neutral dark base for identities. Check season and secondary behavior in both appearances.
@@ -445,7 +445,7 @@ On iPhone SE (iOS 17.0, 375 pt, Large and Accessibility Large) and Android 10 (3
 - [x] T273 [US6] Apply FR-034 to controls and links in `apps/mobile/src/`. Remove transient touch styling, check vertical accent contrast and move the bottom indicator on Router focus. Test disabled and pending states.
 - [x] T274 [US6] Run representative [native checks](quickstart.md#controls-appearance-and-accessibility) on the iOS simulator and Android emulator. Checked both appearances, held controls, cancelled gestures, Follow and tab selection. Visual review remains open.
 
-### Header actions (#39)
+### Header actions
 
 - [x] T269 [US6] Apply FR-034 to header icon actions in `apps/mobile/src/shared/components/` and their consumers, including headers outside `PageHeader`. Verify representative iOS and Android cases in the [native checks](quickstart.md#controls-appearance-and-accessibility).
 
