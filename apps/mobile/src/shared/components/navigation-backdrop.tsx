@@ -31,17 +31,24 @@ const supportsNavigationBlur =
 /** Page publishes the native top inset when its chrome extends behind the status bar. */
 export const NavigationSafeAreaContext = createContext(0);
 
+/** UIKit can own the soft edge from iOS 26, including on replacement scrollers. */
+export const supportsScrollEdge =
+  Platform.OS === "ios" && Number.parseInt(Platform.Version, 10) >= 26;
+
 /** Apply the Stack edge policy when an iOS scroller mounts after the screen attaches. */
 export function NavigationScrollMarker({
   children,
 }: Readonly<{ children: ReactElement }>) {
-  if (Platform.OS !== "ios" || Number.parseInt(Platform.Version, 10) < 26) {
+  const page = useContext(PageScrollContext);
+  if (!supportsScrollEdge) {
     return children;
   }
   return (
     <ScrollViewMarker
       style={styles.fill}
-      scrollEdgeEffects={stackScreenOptions.scrollEdgeEffects}
+      scrollEdgeEffects={
+        page?.scrollEdgeEffects ?? stackScreenOptions.scrollEdgeEffects
+      }
     >
       {children}
     </ScrollViewMarker>

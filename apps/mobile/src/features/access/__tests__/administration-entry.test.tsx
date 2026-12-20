@@ -5,15 +5,18 @@ import { applicationAccessResponse as mockApplicationAccessResponse } from "@/sh
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   cleanup,
+  fireEvent,
   act,
   render,
   screen,
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { Pressable, Text } from "react-native";
+import { Platform, Pressable, Text } from "react-native";
 import { useLayoutEffect, useState, type PropsWithChildren } from "react";
+import { router, Stack, useRoute } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
+import "@/shared/native/test-support/tab-view-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import {
@@ -31,6 +34,8 @@ import { AdministrationEntry } from "../components/administration-entry";
 import { AdministrationScreen } from "../screens/administration-screen";
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
 import AnnouncementsLayout from "@/app/(ordinary)/administration/announcements/_layout";
+import AnnouncementHistory from "@/app/(ordinary)/administration/announcements/history";
+import AnnouncementOverview from "@/app/(ordinary)/administration/announcements";
 import AnnouncementEditor from "@/app/(ordinary)/administration/announcements/editor";
 import AdministrationRoute from "@/app/(operations)/administration";
 
@@ -48,17 +53,12 @@ jest.mock("react-native-auth0", () => {
   return jest.requireActual("react-native-auth0");
 });
 
-// Navigation is an external boundary here; the discard guard has real-router coverage in its owning suite.
+// Standalone Profile tests need focus and route context. History uses real Router actions.
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
-  useRoute: () => ({ key: "profile" }),
+  useRoute: jest.fn(),
   useIsFocused: () => true,
   usePreventRemove: jest.fn(),
-  useRouter: () => ({
-    replace: jest.fn(),
-    back: mockBack,
-    canGoBack: () => true,
-  }),
 }));
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, options?: RequestInit) =>
@@ -71,7 +71,6 @@ const mockFetch = jest.fn<
   Promise<Response>,
   [RequestInfo | URL, RequestInit?]
 >();
-const mockBack = jest.fn();
 let publicClient = createQueryClient();
 let client = publicClient;
 let clients = new Set([publicClient]);
@@ -84,6 +83,7 @@ const account = accountResponse({
 });
 
 beforeEach(() => {
+  jest.mocked(useRoute).mockReturnValue({ key: "profile", name: "profile" });
   publicClient = createQueryClient();
   client = publicClient;
   clients = new Set([publicClient]);
@@ -718,3 +718,143 @@ it.each(["revocation", "account change"])(
     expect(screen.queryByText("Avant le changement")).toBeNull();
   },
 );
+
+const announcementPath = "/administration/announcements";
+const historyPath = "/administration/announcements/history";
+const operator = { ...account, permissions: { manageAnnouncements: true } };
+
+/** Preserve the local and parent stacks, with only Home and Profile as destination probes. */
+function openHistoryRoute(initialUrl: string) {
+  jest
+    .mocked(useRoute)
+    .mockImplementation(jest.requireActual("expo-router").useRoute);
+  return renderRouter(
+    {
+      _layout: () => <Stack screenOptions={{ headerShown: false }} />,
+      "(ordinary)/(tabs)/(home)/(personal)/index": () => <Text>Accueil</Text>,
+      profile: () => <Text>Profil</Text>,
+      "administration/announcements/_layout": AnnouncementsLayout,
+      "administration/announcements/index": AnnouncementOverview,
+      "administration/announcements/history": AnnouncementHistory,
+    },
+    { initialUrl, wrapper: AdministrationProviders },
+  );
+}
+
+it.each([
+  [announcementPath, "Annonces"],
+  ["/profile", "Profil"],
+  [historyPath, "Accueil"],
+])(
+  "leaves announcement history for the real destination from %s",
+  async (start, destination) => {
+    // Given
+    mockFetch.mockImplementation(async (url) => {
+      switch (new URL(String(url)).pathname) {
+        case "/accounts/me":
+          return json(operator);
+        case announcementPath:
+          return json({ today: "2026-06-10", hasDraft: false, scheduled: [] });
+        case historyPath:
+          return json({ items: [] });
+        default:
+          throw new Error("Unexpected request");
+      }
+    });
+    const user = userEvent.setup();
+    if (start !== announcementPath) {
+      // The explicit root control is pressable in the Android header. UIKit owns its iOS counterpart.
+      jest.replaceProperty(Platform, "OS", "android");
+    }
+    await openHistoryRoute(start);
+    if (start === announcementPath) {
+      await user.press(
+        await screen.findByRole("button", { name: "Historique" }),
+      );
+    } else if (start === "/profile") {
+      await act(() => router.push(historyPath));
+    }
+    await screen.findByText("Aucune annonce terminée");
+
+    // When
+    expect(screen.getByRole("header", { name: "Historique" })).toBeVisible();
+    if (start === announcementPath) {
+      await act(() => router.back());
+    } else {
+      await fireEvent.press(screen.getByRole("button", { name: "Retour" }));
+    }
+
+    // Then
+    expect(await screen.findByText(destination)).toBeVisible();
+    expect(router.canGoBack()).toBe(false);
+  },
+);
+
+it("denies direct history entry before any private read", async () => {
+  // Given
+  mockFetch.mockResolvedValueOnce(json(account));
+
+  // When
+  await openHistoryRoute(historyPath);
+
+  // Then
+  await screen.findByRole("alert");
+  expect(screen.queryByText("Historique")).toBeNull();
+  expect(
+    mockFetch.mock.calls.some(
+      ([url]) => new URL(String(url)).pathname === historyPath,
+    ),
+  ).toBe(false);
+});
+
+it("drops a pending history read when the account changes", async () => {
+  // Given
+  const pending = Promise.withResolvers<Response>();
+  const history = (label: string) =>
+    json({
+      items: [
+        {
+          id: "00000000-0000-4000-8000-000000000031",
+          label,
+          startsAt: "2026-06-10T09:00:00Z",
+          endsAt: "2026-06-10T12:15:00Z",
+          totals: { automaticDisplays: 1, voluntaryOpenings: 1, linkClicks: 2 },
+        },
+      ],
+    });
+  let current = operator;
+  mockFetch.mockImplementation(async (url) => {
+    switch (new URL(String(url)).pathname) {
+      case "/accounts/me":
+        return json(current);
+      case historyPath:
+        return current === operator
+          ? pending.promise
+          : history("Nouveau compte");
+      default:
+        throw new Error("Unexpected request");
+    }
+  });
+  await openHistoryRoute(historyPath);
+  await waitFor(() =>
+    expect(
+      mockFetch.mock.calls.some(
+        ([url]) => new URL(String(url)).pathname === historyPath,
+      ),
+    ).toBe(true),
+  );
+
+  // When
+  current = { ...operator, accountId: "00000000-0000-4000-8000-000000000176" };
+  await act(async () => {
+    client.setQueryData(getGetMyAccountQueryKey(), current);
+  });
+  await screen.findByText("Nouveau compte");
+  await act(async () => pending.resolve(history("Compte précédent")));
+
+  // Then
+  expect(screen.queryByText("Compte précédent")).toBeNull();
+  expect(
+    screen.getByRole("header", { name: "Nouveau compte" }),
+  ).toBeOnTheScreen();
+});

@@ -1,4 +1,4 @@
-import { homeHref } from "@/shared/native/home-href";
+import { backOrHome } from "@/shared/native/home-href";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { ChevronLeft } from "lucide-react-native";
@@ -77,10 +77,7 @@ export function PageHeader({
     <IconButton
       surface="header"
       label="Retour"
-      onPress={
-        onBack ??
-        (() => (router.canGoBack() ? router.back() : router.replace(homeHref)))
-      }
+      onPress={onBack ?? (() => backOrHome(router))}
     >
       <ChevronLeft
         accessible={false}
