@@ -742,12 +742,13 @@ function openHistoryRoute(initialUrl: string) {
 }
 
 it.each([
-  [announcementPath, "Annonces"],
-  ["/profile", "Profil"],
-  [historyPath, "Accueil"],
+  ["ios", announcementPath, "Annonces"],
+  ["android", announcementPath, "Annonces"],
+  ["android", "/profile", "Profil"],
+  ["android", historyPath, "Accueil"],
 ])(
-  "leaves announcement history for the real destination from %s",
-  async (start, destination) => {
+  "leaves announcement history on %s for the real destination from %s",
+  async (platform, start, destination) => {
     // Given
     mockFetch.mockImplementation(async (url) => {
       switch (new URL(String(url)).pathname) {
@@ -762,8 +763,7 @@ it.each([
       }
     });
     const user = userEvent.setup();
-    if (start !== announcementPath) {
-      // The explicit root control is pressable in the Android header. UIKit owns its iOS counterpart.
+    if (platform === "android") {
       jest.replaceProperty(Platform, "OS", "android");
     }
     await openHistoryRoute(start);
@@ -778,7 +778,8 @@ it.each([
 
     // When
     expect(screen.getByRole("header", { name: "Historique" })).toBeVisible();
-    if (start === announcementPath) {
+    if (platform === "ios") {
+      // UIKit owns the local Back button.
       await act(() => router.back());
     } else {
       await fireEvent.press(screen.getByRole("button", { name: "Retour" }));

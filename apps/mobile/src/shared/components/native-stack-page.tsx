@@ -21,7 +21,6 @@ import { supportsScrollEdge } from "./navigation-backdrop";
 import { Page } from "./page";
 import { PageScrollContext } from "./page-scroll-binding";
 
-// Android installs the toolbar image as supplied, without applying the current tint.
 const backIcons = {
   light: require("../../../assets/navigation/back.png"),
   dark: require("../../../assets/navigation/back-dark.png"),
@@ -73,16 +72,17 @@ function HeaderFade() {
   );
 }
 
-function AndroidRootBack({ onPress }: Readonly<{ onPress: () => void }>) {
-  const { colors, scheme } = useTheme();
+function AndroidBack({ onPress }: Readonly<{ onPress: () => void }>) {
+  const { scheme } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Retour"
       onPress={onPress}
       android_ripple={{
-        color: colors.subtle,
         borderless: true,
+        foreground: true,
+        radius: tokens.size.control.default / 2,
       }}
       style={styles.back}
     >
@@ -100,12 +100,12 @@ export function NativeStackPage({
   title: string;
   indexBackTitle: string;
 }>) {
-  const { colors, scheme } = useTheme();
+  const { colors } = useTheme();
   const router = useRouter();
   const { key } = useRoute();
   const { width } = useWindowDimensions();
   const contentInset = useHeaderHeight();
-  // A parent destination counts for departure, but only a local one supplies a native button.
+  // UIKit supplies a Back button only for a predecessor in this stack.
   const previous = useNavigationState(
     ({ routes }) =>
       routes[routes.findIndex((route) => route.key === key) - 1]?.name,
@@ -140,26 +140,23 @@ export function NativeStackPage({
           headerTransparent: true,
           headerShadowVisible: false,
           headerTintColor: colors.icon,
-          headerBackVisible: localBack,
           headerBackground: supportsScrollEdge
             ? undefined
             : () => <HeaderFade />,
           scrollEdgeEffects: softEdge,
           ...(Platform.OS === "ios"
             ? {
+                headerBackVisible: localBack,
                 headerTitle: "",
                 headerBackButtonDisplayMode: "minimal",
                 headerBackTitle:
                   previous === "index" ? indexBackTitle : undefined,
               }
             : {
+                // The automatic arrow uses a different inset from a leading action.
+                headerBackVisible: false,
+                headerLeft: () => <AndroidBack onPress={leave} />,
                 headerTitle: () => heading,
-                headerBackIcon: localBack
-                  ? { type: "image", source: backIcons[scheme] }
-                  : undefined,
-                headerLeft: localBack
-                  ? undefined
-                  : () => <AndroidRootBack onPress={leave} />,
               }),
         }}
       />
@@ -198,7 +195,7 @@ const styles = StyleSheet.create({
     maxHeight: tokens.size.control.compact,
   },
   back: {
-    marginEnd: tokens.spacing.md,
+    marginEnd: tokens.spacing.sm,
     width: tokens.size.control.default,
     height: tokens.size.control.default,
     alignItems: "center",
