@@ -27,4 +27,4 @@ Use the [validation guide](../quickstart.md#contracts-and-access) for generated 
 
 ## Existing support navigation boundary
 
-Search opens F10's existing `supportHref` route with its finite `search` screen origin. F10 maps it to “Recherche”; known detail targets continue through its existing type/UUID validation. No query text, tab/filter payload, raw error or attachment is added to the URL or support context. This changes no HTTP contract, submission transport or private destination. F05/F13 still own session invalidation and F10 owns private draft disposal.
+Only a confirmed [F10 screen report](../../012-reports-feature-suggestions/contracts/README.md#mobile-entry-and-origin) identifies Search. Return to the mounted visit with input and any pending choices intact while authorized. Search supplies only its screen name. Omit the selected tab, query, pending and applied filters, raw errors and attachments.

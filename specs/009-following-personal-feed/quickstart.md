@@ -43,4 +43,4 @@ Use the shared seasonal selection through the calendar and lists. Check complete
 
 ### Shared season and native Home presentation
 
-Observe one representative Home flow on compatible iOS and Android clients. Check the [FR-008 action order](spec.md#shared-season-and-navigation) with each optional shortcut present or absent. Scroll to collapse and restore the whole brand row. Check refresh and ordinary back navigation without losing the selected season or accepted rows.
+Observe one representative Home flow on compatible iOS and Android clients. Check the [FR-008 Instagram action](spec.md#shared-season-and-navigation) with a valid build URL and with no URL. Home offers neither a support flag nor an announcement shortcut. Scroll to collapse and restore the whole brand row. Check refresh and ordinary back navigation without losing the selected season or accepted rows.
