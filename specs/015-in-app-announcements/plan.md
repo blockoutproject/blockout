@@ -1,8 +1,8 @@
 # Implementation Plan: In-app announcements
 
-**Branch**: `docs/39-announcement-plan` | **Date**: 2026-12-13 | **Spec**: [In-app announcements](spec.md)
+**Branch**: `docs/profile-access-plan` | **Date**: 2026-12-13 | **Spec**: [In-app announcements](spec.md)
 
-**Input**: Feature specification from `/specs/015-in-app-announcements/spec.md` for [issue #39](https://github.com/blockoutproject/blockout/issues/39).
+**Input**: [In-app announcements](spec.md).
 
 ## Summary
 

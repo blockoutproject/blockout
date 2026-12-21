@@ -32,7 +32,7 @@ The scoped collection design is approved. [Tasks](tasks.md) track implementation
 
 ## Constitution Check
 
-For #93 follow the [shared administration review](../003-shared-quality/plan.md#constitution-check). Use the same adaptive layout for control values and their placeholders. Keep source search local and reset it together with the route filters. Bilan commits its cleared criteria in one update to the current route.
+Follow the [shared administration review](../003-shared-quality/plan.md#constitution-check). Use the same adaptive layout for control values and their placeholders. Keep source search local and reset it together with the route filters. Bilan commits its cleared criteria in one update to the current route.
 
 | Principle      | Application                                                                                                                                                                                             |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
