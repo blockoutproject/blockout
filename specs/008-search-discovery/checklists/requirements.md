@@ -31,4 +31,5 @@
 
 ## Notes
 
-- This checklist assesses requirements quality, not implementation or design approval.
+- A13–A15 and A30–A31 cover switching tabs, returning to a list, catalogue recovery and the difference between leaving a selector and dismissing Filters. FR-005, FR-011–FR-016, FR-031 and SC-004 distinguish clearing text, resetting temporary choices and applying them.
+- A24 and SC-006 distinguish a failed initial or full read from a failed next page. F13 covers the shared controls, accessibility and platform checks. Final design review and native qualification remain open.
