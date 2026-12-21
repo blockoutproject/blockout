@@ -28,3 +28,10 @@ Use the [validation guide](../quickstart.md#contracts-and-access) for generated 
 ## Existing support navigation boundary
 
 Only a confirmed [F10 screen report](../../012-reports-feature-suggestions/contracts/README.md#mobile-entry-and-origin) identifies Search. Return to the mounted visit with input and any pending choices intact while authorized. Search supplies only its screen name. Automatic context excludes the selected tab, query, pending and applied filters, raw errors and images. F10 still permits user-selected attachments.
+
+## Mobile Search controls
+
+- `/search` exposes one controlled text value and the settled resource tab. Its clear action clears text only. Teams and Pools supply Filters with the applied-state indication and open action under [FR-011 and FR-024](../spec.md#functional-requirements). Clubs supply neither. Empty-state reset retains its separate criteria action.
+- `/search/filters` edits the [originating tab’s draft](../data-model.md). Reset changes the draft, Apply commits it and dismissal discards it. No query text or editable selection travels in the route.
+- `/search/choice` accepts a single `field` of `seasonId`, `divisionId`, `format` or `gender`. Selecting one offered value or the unrestricted option updates only that field and returns to Filters. Back and native dismissal return without writing. An invalid field shows a dismissible error without Retry. A failed options read keeps the draft behind retryable feedback.
+- Use the existing typed options, including division identity, name and optional `logoUrl`. The presentation change adds no wire field, permission or persistent state.
