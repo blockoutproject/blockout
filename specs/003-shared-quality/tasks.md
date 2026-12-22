@@ -458,6 +458,13 @@ Local iOS and Android development clients rendered the Home actions and announce
 - [x] T277 [US6] Apply [the native header plan](plan.md#native-paging-and-scroll-composition) only to authorized history in `apps/mobile/src/features/announcements/screens/history-screen.tsx`. Replace the shared header with one leading “Historique” title, one Back action and the progressive fade. Keep both list and error content below the controls. Preserve system navigation and use Home only from the button without a predecessor. Run the tests from T275.
 - [x] T278 [US6] Run the [mobile checks](../../README.md#verification) and [history scenarios](quickstart.md#paging-chrome-and-navigation) on compatible iOS and Android builds for A23, FR-034, FR-039 and SC-009. Verify the iOS title beside the chevron, the Android circle, native press feedback, direct entry, gestures and stable clearance through refresh and retry. Record actual coverage and limits. Pause for review before any material design change.
 
+### Search controls
+
+- [ ] T279 [P] [US6] Declare the SDK-compatible `expo-glass-effect` in `apps/mobile/package.json` and update `package-lock.json`. In `apps/mobile/src/shared/components/` use `icon-button.tsx`, `filter-button.tsx`, `button.tsx` and `control-styles.ts` for the opt-in Search commands. Keep one target per action, circular Filters, Close and Back, secondary Reset and solid Apply. Use iOS glass only when both availability checks pass and Reduce Transparency is off. Follow setting changes, use the opaque fallback and keep bounded Android ripple feedback.
+- [ ] T280 [P] [US6] Extend `apps/mobile/src/shared/components/__tests__/paged-tabs.test.tsx` and the existing `paged-tabs.tsx`, `navigation-tab-bar.tsx` and `selection-indicator.tsx` in `apps/mobile/src/shared/components/` for the fixed, opaque Search header. Measure both rows together, protect the status area, share the width equally when labels fit and retain native rail scrolling otherwise. Keep the solid neutral inclined indicator aligned through swipes. Only the settled page changes selection. Preserve other headers.
+- [ ] T281 [US6] Reuse `apps/mobile/src/shared/components/sheet.tsx`, `entry-row.tsx`, `selection-row.tsx` and `action-group.tsx` in the same directory for Search. Keep the intrinsic native sheet with one scroller including actions, trailing Close on Filters and leading Back on choices. Allow wrapping and full-row selection. Keep the action pair and its loading state at natural widths on opposite sides, stacking full-width when needed. Preserve existing defaults.
+- [ ] T282 [US6] After [F04 T079](../008-search-discovery/tasks.md), run the [mobile checks](../../README.md#verification) and [Search journey](../008-search-discovery/quickstart.md#mobile-journey) for SC-009 and F04 SC-004. Verify iOS with and without glass, Reduce Transparency separately, representative older and current Android versions, compact screens, enlarged text, long catalogues and unchanged administrative controls. Record actual coverage and limits.
+
 **Checkpoint**: US6 is complete only when its independent test has actual evidence. Unavailable owner/runtime/provider inputs leave the affected tasks pending; continue unrelated ready work using the dependencies below.
 
 ---
@@ -514,6 +521,8 @@ Local iOS and Android development clients rendered the Home actions and announce
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
+
+- **Search**: T279 and T280 can run alongside [F04 T074](../008-search-discovery/tasks.md). T281 uses T279. F04 integrates the controls before T282.
 
 - **Setup**: T001 first; T002 and T003 can run together. T004–T006 use those application paths. T006 accompanies the first executable delivery, not a later documentation-only cleanup.
 - **Foundational**: T007–T008 establish generated inputs. T009–T011 can be written together before T012–T014; T013/T014 can run together after their respective tests. T015 precedes T016. T017 verifies the complete foundation.
@@ -586,7 +595,7 @@ Only the marked batches below are independent within their prepared context. Add
 - **US4**: No independent intra-story batch is claimed: prepare T043, document the corresponding operations in T044, then run T045 when its owners exist. Unrelated ready work in other stories can continue.
 - **US5**: Reuse the named schema/current-rights tasks rather than create a duplicate data-recovery implementation. Packaging T231 and CI T232 touch distinct files; hosted configuration T233 precedes T234/T235 actual qualification, then T236 final review.
 - **US7**: No independent intra-story batch is claimed: T059 → T060 → T061. F14's live operations are not implicitly started by that sequence.
-- **US6**: T062 + T063 + T064 + T065 + T066 prepare distinct tests/cases. T067 → T068 → T069 establish the common UI; T070 (image field) and T071 (feedback) may then progress in distinct files. T072/T073 need implemented consumers and native builds; serialize their shared qualification sources. For announcement history, run the iOS and Android scenarios independently after T277 and consolidate the results in T278.
+- **US6**: T279 and T280 cover Search commands and paging in separate files. T062 + T063 + T064 + T065 + T066 prepare distinct tests/cases. T067 → T068 → T069 establish the common UI; T070 (image field) and T071 (feedback) may then progress in distinct files. T072/T073 need implemented consumers and native builds; serialize their shared qualification sources. For announcement history, run the iOS and Android scenarios independently after T277 and consolidate the results in T278.
 
 ## Implementation Strategy
 
