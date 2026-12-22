@@ -217,7 +217,7 @@ The existing application tasks own this proof: T015/T016 verify schema validatio
 
 **Goal**: Provide the Figma-derived native UI foundation and qualify faithful, system-themed, French and accessible states across its real consumers.
 
-**Scope**: FR-008, FR-029–031, FR-033–041; A19–A21, A23–A39; SC-007, SC-009–011.
+**Scope**: FR-008, FR-029–031, FR-033–041, FR-045. A19–A21, A23–A39, A43. SC-007, SC-009–011.
 
 **Independent Test**: Compare exact approved references on both native platforms, change system appearance during use and exercise accessibility, image permissions and failed requests; preserve the current input/navigation and truthful owner states.
 
@@ -465,6 +465,10 @@ Local iOS and Android development clients rendered the Home actions and announce
 - [x] T281 [US6] Reuse `apps/mobile/src/shared/components/sheet.tsx`, `entry-row.tsx`, `selection-row.tsx` and `action-group.tsx` in the same directory for Search. Keep the intrinsic native sheet with one scroller including actions, trailing Close on Filters and leading Back on choices. Allow wrapping and full-row selection. Keep the action pair and its loading state at natural widths on opposite sides, stacking full-width when needed. Preserve existing defaults.
 - [x] T282 [US6] After [F04 T079](../008-search-discovery/tasks.md), run the [mobile checks](../../README.md#verification) and [Search journey](../008-search-discovery/quickstart.md#mobile-journey) for SC-009 and F04 SC-004. Verify iOS with and without glass, Reduce Transparency separately, representative older and current Android versions, compact screens, enlarged text, long catalogues and unchanged administrative controls. Record actual coverage and limits.
 
+### Sporting rows
+
+- [ ] T283 [US6] Run the [mobile checks](../../README.md#verification) and [sporting row scenarios in quickstart.md](quickstart.md#sporting-rows) for FR-030, FR-033, FR-045 and SC-007. Check full names, wrapping, contrast and one exact link per row across all six uses on iOS and Android in both themes. Distribute A43 across these runs, including enlarged text on a compact screen, identical rows with different destinations, missing details, delayed or failed logos during recycling and reduced motion. Check the unaffected artwork and record actual coverage and gaps.
+
 **Checkpoint**: US6 is complete only when its independent test has actual evidence. Unavailable owner/runtime/provider inputs leave the affected tasks pending; continue unrelated ready work using the dependencies below.
 
 ---
@@ -521,6 +525,8 @@ Local iOS and Android development clients rendered the Home actions and announce
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
+
+- **Sporting rows**: Run T283 once [Club T257](../007-sporting-consultation/tasks.md), [Search T081](../008-search-discovery/tasks.md) and [Following T061](../009-following-personal-feed/tasks.md) are integrated. The two platforms can be checked independently.
 
 - **Search**: T279 and T280 can run alongside [F04 T074](../008-search-discovery/tasks.md). T281 uses T279. F04 integrates the controls before T282.
 
