@@ -283,7 +283,7 @@ it.each([
       screen.queryByRole("link", { name: /^Regarder / }),
     ).not.toBeOnTheScreen();
     expect(
-      screen.queryByRole("button", { name: "Signaler le lien" }),
+      screen.queryByRole("button", { name: "Signaler ce lien" }),
     ).not.toBeOnTheScreen();
 
     // When
@@ -342,7 +342,7 @@ it.each([
     invitation: "Connectez-vous pour proposer un lien de diffusion",
   },
   {
-    action: "Signaler le lien",
+    action: "Signaler ce lien",
     publicLink: {
       streamUrl: "https://youtu.be/published",
       streamContributionId: "00000000-0000-4000-8000-000000000004",

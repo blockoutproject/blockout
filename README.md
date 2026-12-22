@@ -8,7 +8,7 @@ Follow French volleyball on iPhone and Android, from amateur leagues to professi
 
 ## Get help
 
-For private help with your account or the app, select **Besoin d’aide ?** on the sign-in screen or your profile in Blockout. [Report security vulnerabilities privately](SECURITY.md).
+For private help with your account or the app, open **Profil → Aide → Signaler un problème** in Blockout. Before signing in, select **Besoin d’aide ?** on the sign-in screen. [Report security vulnerabilities privately](SECURITY.md).
 
 ## Source code
 

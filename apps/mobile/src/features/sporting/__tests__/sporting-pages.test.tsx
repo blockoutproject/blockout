@@ -43,7 +43,6 @@ import type { AccountSession } from "@/features/accounts";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import { ownContributions } from "@/features/contributions/test-support/contribution-data";
 import { emptyClubContacts } from "@/features/sporting-administration/test-support/club-contacts";
-import { supportContext } from "@/features/support/model/support-context";
 import TeamRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/teams/[teamId]";
 import PoolRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/pools/[poolId]";
 import PresentationRoute from "@/app/(operations)/administration/presentation/[kind]/[id]";
@@ -823,9 +822,6 @@ it.each([
     expect(screen.queryByRole("progressbar")).not.toBeOnTheScreen();
     expect(screen.queryByText(identity)).not.toBeOnTheScreen();
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
-    expect(
-      screen.getByRole("button", { name: "Signaler un problème" }),
-    ).toBeOnTheScreen();
     expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
     expect(mockFetch.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
       resourcePath,
@@ -1026,9 +1022,6 @@ it.each(["club", "team", "pool"] as const)(
         screen.queryByRole("button", { name: editLabel }),
       ).not.toBeOnTheScreen(),
     );
-    expect(
-      screen.getByRole("button", { name: "Signaler un problème" }),
-    ).toBeOnTheScreen();
   },
 );
 
@@ -1184,58 +1177,6 @@ function renderPage(content: ReactElement, route?: "editor" | "club-season") {
       )
     : render(content, options);
 }
-
-it.each(["club", "team", "pool", "match"] as const)(
-  "keeps support available after a failed %s detail read",
-  async (kind) => {
-    // Given
-    mockFetch.mockImplementation((url: string) =>
-      String(url).endsWith("/application-access")
-        ? Promise.resolve(Response.json(applicationAccessResponse()))
-        : Promise.resolve(
-            Response.json(
-              {
-                type: "urn:blockout:problem:not-found",
-                title: "Not found",
-                status: 404,
-              },
-              { status: 404 },
-            ),
-          ),
-    );
-    const page = {
-      club: <ClubScreen clubId={sportingId} />,
-      team: <TeamScreen teamId={sportingId} />,
-      pool: <PoolScreen poolId={sportingId} />,
-      match: <MatchScreen matchId={sportingId} />,
-    }[kind];
-    await renderPage(page);
-    await screen.findByRole("alert", { name: "Oups, une erreur est survenue" });
-    const user = userEvent.setup();
-
-    // When
-    await user.press(
-      await screen.findByRole("button", { name: "Signaler un problème" }),
-    );
-
-    // Then
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: "/support",
-      params: { originScreen: kind, targetType: kind, targetId: sportingId },
-    });
-    const { originScreen, targetType, targetId } =
-      mockPush.mock.calls[0][0].params;
-    expect(
-      supportContext({ screen: originScreen, targetType, targetId }),
-    ).toEqual({
-      screen: { club: "Club", team: "Équipe", pool: "Poule", match: "Match" }[
-        kind
-      ],
-      action: "Consultation de la cible",
-      target: { type: kind, id: sportingId },
-    });
-  },
-);
 
 it("shares the newest/selected club season between teams and both calendar entries", async () => {
   // Given: a classified team in the club's current season.
@@ -1879,8 +1820,8 @@ it("keeps match identities and independent missing sections without a zero score
   await renderPage(<MatchScreen matchId={sportingId} />);
   expect(screen.getByRole("button", { name: "Retour" })).toBeOnTheScreen();
   expect(
-    screen.getByRole("button", { name: "Signaler un problème" }),
-  ).toBeOnTheScreen();
+    screen.queryByRole("button", { name: "Signaler un problème" }),
+  ).not.toBeOnTheScreen();
 
   // When
   await user.press(

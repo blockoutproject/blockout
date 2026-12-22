@@ -28,9 +28,9 @@ import OrdinaryLayout from "@/app/(ordinary)/_layout";
 import RecoveryLayout from "@/app/(recovery)/_layout";
 import SignInRoute from "@/app/(recovery)/sign-in";
 import OnboardingRoute from "@/app/onboarding";
-import SupportLayout from "@/app/(recovery)/support/_layout";
-import SupportRoute from "@/app/(recovery)/support/index";
-import SupportChoiceRoute from "@/app/(recovery)/support/choice";
+import SupportLayout from "@/app/support/_layout";
+import SupportRoute from "@/app/support/index";
+import SupportChoiceRoute from "@/app/support/choice";
 import { completeDiscovery } from "@/features/onboarding/discovery-state";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
@@ -148,6 +148,7 @@ async function openRoute(
       _layout: () => <RootLayout />,
       index: EntryRoute,
       onboarding: OnboardingRoute,
+      "match-document": () => null,
       "(ordinary)/_layout": OrdinaryLayout,
       "(recovery)/_layout": RecoveryLayout,
       "(ordinary)/(tabs)/_layout": () => <Stack />,
@@ -160,17 +161,19 @@ async function openRoute(
       "(ordinary)/matches/[matchId]": MatchProbe,
       "(ordinary)/pro": () => null,
       "(ordinary)/sign-in-invitation": () => null,
-      "(recovery)/support/_layout": SupportLayout,
-      "(recovery)/support/index": SupportRoute,
-      "(recovery)/support/choice": SupportChoiceRoute,
+      "support/_layout": SupportLayout,
+      "support/index": SupportRoute,
+      "support/choice": SupportChoiceRoute,
       "(recovery)/sign-in": signIn,
       "(operations)/collection": () => null,
+      "(operations)/administration/settings-preview": () => null,
       "(operations)/administration/application-versions": () => null,
       "(operations)/administration/classification/[kind]/[id]": () => null,
       "(operations)/administration/mapping/index": MappingRoute,
       "(operations)/administration/mapping/[packId]": MappingPackRoute,
       "(operations)/administration/mapping/filters": MappingFiltersRoute,
       "(operations)/administration/divisions/index": () => null,
+      "(operations)/administration/divisions/filters": () => null,
       "(operations)/administration/divisions/[id]": () => null,
       "(operations)/administration/divisions/new": () => null,
       "(operations)/administration/presentation/[kind]/[id]": () => null,
@@ -191,22 +194,6 @@ function MatchProbe() {
   const { matchId } = useLocalSearchParams<{ matchId: string }>();
   return <Text>Match destination {matchId}</Text>;
 }
-
-it("opens the actual shared support route as a guest without acquiring credentials", async () => {
-  // Given
-  mockFetch.mockResolvedValue(Response.json(applicationAccessResponse()));
-
-  // When
-  await openRoute("/support?originScreen=profile");
-
-  // Then
-  expect(
-    await screen.findByRole("header", { name: "Assistance et suggestions" }),
-  ).toBeOnTheScreen();
-  expect(screen.getByLabelText("E-mail de réponse")).toHaveDisplayValue("");
-  expect(screen.getByText("Profil")).toBeOnTheScreen();
-  expect(mockAuth0.getCredentials).not.toHaveBeenCalled();
-});
 
 it("starts the public request while F14 initialization has not completed", async () => {
   // Given

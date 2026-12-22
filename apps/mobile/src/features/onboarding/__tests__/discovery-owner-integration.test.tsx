@@ -3,11 +3,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   screen,
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
 import { router } from "expo-router";
+import { AppState } from "react-native";
 import { getMockContext, renderRouter } from "expo-router/testing-library";
 import { useEffect, type ComponentProps, type ComponentType } from "react";
 import type RevenueCatUI from "react-native-purchases-ui";
@@ -115,6 +117,7 @@ let owners: {
   client: ReturnType<typeof useQueryClient>;
 };
 const environment = { ...process.env };
+const initialAppState = AppState.currentState;
 const initializationMarker = "blockout:v2-initialized";
 
 beforeEach(async () => {
@@ -183,6 +186,7 @@ afterEach(async () => {
   await cleanup();
   jest.restoreAllMocks();
   jest.useRealTimers();
+  AppState.currentState = initialAppState;
   process.env = { ...environment };
 });
 
@@ -306,6 +310,91 @@ it("keeps skipped discovery complete across sign-in and sign-out when its option
   expect(await readDiscoveryCompletion()).toBe(false);
 });
 
+it.each(["guest", "member", "account failure"])(
+  "keeps the active announcement exclusive to Profile and opens general help after reading as %s",
+  async (state) => {
+    // Given a publication already displayed automatically on this installation.
+    AppState.currentState = "active";
+    await AsyncStorage.setItem(initializationMarker, "true");
+    await completeDiscovery();
+    const id = "00000000-0000-4000-8000-000000000022";
+    await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
+    mockAuth0.hasValidCredentials.mockResolvedValue(state !== "guest");
+    mockFetch.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/application-access") {
+        return Response.json(applicationAccessResponse());
+      }
+      if (path === "/announcements/current") {
+        return Response.json({
+          announcement: {
+            id,
+            endsAt: "2099-12-01T22:00:00Z",
+            message: { wordingMode: "shared", title: "Bienvenue", images: [] },
+          },
+        });
+      }
+      if (path === `/announcements/${id}/events`) {
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/accounts/me" && state === "member") {
+        return Response.json(accountResponse());
+      }
+      throw new TypeError("Unavailable");
+    });
+    const user = userEvent.setup();
+    await openInstallation("/profile");
+    if (state === "account failure") {
+      await screen.findByRole(
+        "button",
+        { name: "Réessayer" },
+        { timeout: 10000 },
+      );
+    } else {
+      await screen.findByText(state === "guest" ? "Se connecter" : "Original");
+      await screen.findByRole("button", { name: "Annonce du moment" });
+
+      // When leaving Profile with an active announcement.
+      const tab = state === "guest" ? "Rechercher" : "Accueil";
+      await user.press(screen.getByRole("button", { name: tab }));
+
+      // Then neither shortcut follows the user to Search or Home.
+      await screen.findByRole("button", { name: tab, selected: true });
+      expect(screen.queryByLabelText("Annonce du moment")).toBeNull();
+      expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
+      await user.press(screen.getByRole("button", { name: "Profil" }));
+    }
+    const edit = screen.queryByRole("button", { name: "Modifier mon profil" });
+    if (state === "member") {
+      expect(edit).toBeEnabled();
+    } else {
+      expect(edit).toBeNull();
+    }
+
+    // When
+    await user.press(
+      await screen.findByRole("button", { name: "Annonce du moment" }),
+    );
+    const card = await screen.findByTestId("announcement-modal");
+    await fireEvent(card, "show");
+    const { onDismiss } = card.props;
+    await user.press(screen.getByRole("button", { name: "Fermer l’annonce" }));
+    await act(() => onDismiss());
+
+    // Then
+    expect(
+      screen.getByRole("button", { name: "Annonce du moment" }),
+    ).toBeEnabled();
+    await user.press(
+      screen.getByRole("button", { name: "Signaler un problème" }),
+    );
+    await screen.findByRole("header", { name: "Assistance et suggestions" });
+    expect(screen).toHaveSearchParams({});
+    expect(screen.getByText("Profil")).toBeVisible();
+    expect(screen.queryByText("Bienvenue")).toBeNull();
+  },
+);
+
 it("keeps unknown Pro rights out of free/expired presentation and ads while explicit native Pro and private assistance remain available", async () => {
   // Given
   await AsyncStorage.setItem(initializationMarker, "true");
@@ -351,7 +440,9 @@ it("keeps unknown Pro rights out of free/expired presentation and ads while expl
 
   // When
   await act(() => mockPaywall.onDismiss?.());
-  await user.press(screen.getByRole("button", { name: "Besoin d’aide ?" }));
+  await user.press(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  );
 
   // Then
   expect(
@@ -394,6 +485,8 @@ it.each([
     );
 
     // Then
+    expect(screen).toHavePathname("/support");
+    expect(screen).toHaveSearchParams({});
     expect(screen.getByLabelText("Titre")).toHaveDisplayValue(
       "Connexion impossible",
     );

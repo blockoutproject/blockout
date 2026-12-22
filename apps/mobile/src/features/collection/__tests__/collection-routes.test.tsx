@@ -1272,10 +1272,6 @@ it("opens a source-filtered Bilan and returns from the attributed source to the 
   const sourceLink = await screen.findByRole("link", {
     name: "Voir la source",
   });
-  // Maintenance permits this operational read while the ordinary support route is gated.
-  expect(
-    screen.queryByRole("button", { name: "Contacter le support" }),
-  ).not.toBeOnTheScreen();
   await user.press(sourceLink);
   await screen.findByText("Phase régulière");
   expect(screen.getByLabelText("Route courante")).toHaveTextContent(

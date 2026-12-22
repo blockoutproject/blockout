@@ -202,6 +202,13 @@ const config: ExpoConfig = {
       },
     ],
     [
+      "expo-sensors",
+      {
+        motionPermission:
+          "Blockout détecte quand vous secouez votre téléphone pour vous proposer de signaler un problème sur l’écran affiché.",
+      },
+    ],
+    [
       "expo-image-picker",
       {
         photosPermission:
@@ -259,6 +266,8 @@ const config: ExpoConfig = {
   },
   android: {
     package: applicationId,
+    // The accelerometer needs no activity recognition permission from the pedometer.
+    blockedPermissions: ["android.permission.ACTIVITY_RECOGNITION"],
     icon: "./assets/app-icon-dark.png",
     adaptiveIcon: {
       foregroundImage: "./assets/app-icon-foreground.png",

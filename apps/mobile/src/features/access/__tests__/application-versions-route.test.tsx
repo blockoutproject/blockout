@@ -18,6 +18,7 @@ import { AccessGateScreen } from "../screens/access-gate-screen";
 import NotFoundRoute from "@/app/+not-found";
 import OperationsLayout from "@/app/(operations)/_layout";
 import AdministrationRoute from "@/app/(operations)/administration";
+import SettingsPreviewRoute from "@/app/(operations)/administration/settings-preview";
 import MaintenanceRoute from "@/app/(operations)/administration/maintenance";
 import RootLayout from "@/app/_layout";
 import RecoveryLayout from "@/app/(recovery)/_layout";
@@ -120,6 +121,7 @@ async function openRoute(path: string) {
     {
       _layout: () => <RootLayout />,
       onboarding: OnboardingRoute,
+      "match-document": () => null,
       "(ordinary)/_layout": () => <Stack />,
       "(recovery)/_layout": RecoveryLayout,
       "(operations)/_layout": () => (
@@ -136,7 +138,8 @@ async function openRoute(path: string) {
           Versions minimales
         </Link>
       ),
-      "(recovery)/support": () => <Text>Support route</Text>,
+      support: () => <Text>Support route</Text>,
+      "(recovery)/sign-in": () => null,
       "(ordinary)/legal": () => <Text>Legal route</Text>,
 
       "(operations)/collection": () => null,
@@ -145,6 +148,7 @@ async function openRoute(path: string) {
       "(operations)/administration/mapping/[packId]": () => null,
       "(operations)/administration/mapping/filters": () => null,
       "(operations)/administration/divisions/index": () => null,
+      "(operations)/administration/divisions/filters": () => null,
       "(operations)/administration/divisions/[id]": () => null,
       "(operations)/administration/divisions/new": () => null,
       "(operations)/administration/presentation/[kind]/[id]": () => null,
@@ -152,6 +156,7 @@ async function openRoute(path: string) {
       "(operations)/administration/application-versions":
         ApplicationVersionsRoute,
       "(operations)/administration/maintenance": MaintenanceRoute,
+      "(operations)/administration/settings-preview": SettingsPreviewRoute,
     },
     { initialUrl: path },
   );
@@ -216,6 +221,175 @@ function accessResponses(
   };
   return serve;
 }
+
+const settingsEditors = [
+  {
+    endpoint: "maintenance",
+    field: "Message de maintenance",
+    grant: "manageMaintenance",
+  },
+  {
+    endpoint: "application-versions",
+    field: "Message commun",
+    grant: "manageApplicationVersions",
+  },
+];
+
+it.each(settingsEditors)(
+  "keeps the unsaved $endpoint draft through a preview, support and Back without URL parameters",
+  async ({ field, endpoint, grant }) => {
+    // Given
+    mockFetch.mockImplementation(
+      accessResponses({ [grant]: true }, false, false),
+    );
+    const page = await openRoute("/administration/" + endpoint);
+    const user = userEvent.setup();
+    await user.clear(await screen.findByLabelText(field));
+    await user.type(screen.getByLabelText(field), "Brouillon privé");
+
+    // When
+    await user.press(screen.getByRole("button", { name: "Aperçu" }));
+    await screen.findByText("APERÇU");
+
+    // Then
+    expect(page.getPathnameWithParams()).toBe(
+      "/administration/settings-preview",
+    );
+    expect(screen.getByText("Brouillon privé")).toBeOnTheScreen();
+
+    // When
+    await act(() => router.push("/support"));
+    await screen.findByText("Support route");
+    expect(page.getPathnameWithParams()).toBe("/support");
+    await act(() => router.back());
+
+    // Then
+    expect(await screen.findByText("APERÇU")).toBeOnTheScreen();
+    expect(screen.getByText("Brouillon privé")).toBeOnTheScreen();
+
+    // When
+    await act(() => router.back());
+
+    // Then
+    expect(await screen.findByLabelText(field)).toHaveDisplayValue(
+      "Brouillon privé",
+    );
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(
+      mockFetch.mock.calls.some(([, request]) => request?.method === "PATCH"),
+    ).toBe(false);
+  },
+);
+
+it.each(settingsEditors)(
+  "accepts a pending $endpoint save without closing support or leaving a dirty draft",
+  async ({ field, endpoint, grant }) => {
+    // Given
+    const path = `/administration/${endpoint}`;
+    const serve = accessResponses({ [grant]: true }, false, false);
+    const save = Promise.withResolvers<Response>();
+    mockFetch.mockImplementation((url, request) =>
+      request?.method === "PATCH" ? save.promise : serve(url),
+    );
+    await openRoute(path);
+    const user = userEvent.setup();
+    await user.clear(await screen.findByLabelText(field));
+    await user.type(screen.getByLabelText(field), "Message enregistré");
+    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    await screen.findByRole("button", { name: "Enregistrer", busy: true });
+    await act(() => router.push("/support"));
+    await screen.findByText("Support route");
+
+    // When
+    const initial = await serve(path);
+    const accepted = {
+      ...(await initial.json()),
+      message: "Message enregistré",
+    };
+    mockFetch.mockImplementation(async (url) =>
+      String(url).endsWith(path) ? Response.json(accepted) : serve(url),
+    );
+    await act(() => save.resolve(Response.json(accepted)));
+
+    // Then
+    expect(screen).toHavePathname("/support");
+    expect(screen.queryByText("Modifications enregistrées.")).toBeNull();
+
+    // When
+    await act(() => router.back());
+
+    // Then
+    expect(await screen.findByLabelText(field)).toHaveDisplayValue(
+      "Message enregistré",
+    );
+    expect(
+      await screen.findByRole("button", { name: "Enregistrer", busy: false }),
+    ).toBeDisabled();
+    expect(screen.queryByText("Modifications non enregistrées")).toBeNull();
+    expect(
+      mockFetch.mock.calls.filter(([, request]) => request?.method === "PATCH"),
+    ).toHaveLength(1);
+  },
+);
+
+it("rejects a direct preview link without an editor even with both management grants", async () => {
+  // Given
+  mockFetch.mockImplementation(
+    accessResponses({
+      manageMaintenance: true,
+      manageApplicationVersions: true,
+    }),
+  );
+
+  // When
+  await openRoute("/access");
+  await screen.findByRole("link", { name: "Accès administrateur" });
+  await act(() =>
+    router.push(
+      "/administration/settings-preview?gate=maintenance&message=Forged",
+    ),
+  );
+
+  // Then
+  expect(await screen.findByText("Administration technique")).toBeOnTheScreen();
+  expect(screen.queryByText("APERÇU")).not.toBeOnTheScreen();
+  expect(screen.queryByText("Forged")).not.toBeOnTheScreen();
+});
+
+it("retires the preview and draft when the operator loses the relevant grant", async () => {
+  // Given
+  const permissions = {
+    manageMaintenance: true,
+    manageApplicationVersions: true,
+  };
+  mockFetch.mockImplementation(accessResponses(permissions));
+  await openRoute("/access");
+  const user = userEvent.setup();
+  await user.press(
+    await screen.findByRole("link", { name: "Accès administrateur" }),
+  );
+  await user.press(await screen.findByRole("link", { name: "Maintenance" }));
+  await user.paste(
+    await screen.findByLabelText("Message de maintenance"),
+    "Brouillon privé",
+  );
+  await user.press(screen.getByRole("button", { name: "Aperçu" }));
+  await screen.findByText("APERÇU");
+
+  // When
+  permissions.manageMaintenance = false;
+  await user.press(
+    screen.getByRole("button", { name: "Relire les permissions" }),
+  );
+
+  // Then
+  expect(await screen.findByText("Administration technique")).toBeOnTheScreen();
+  expect(screen.queryByText("APERÇU")).not.toBeOnTheScreen();
+  expect(screen.queryByDisplayValue("Brouillon privé")).not.toBeOnTheScreen();
+  expect(screen.queryByText("Brouillon privé")).not.toBeOnTheScreen();
+  expect(Alert.alert).not.toHaveBeenCalled();
+});
 
 it("admits the current versions manager during maintenance without personal bypass or maintenance rights", async () => {
   // Given

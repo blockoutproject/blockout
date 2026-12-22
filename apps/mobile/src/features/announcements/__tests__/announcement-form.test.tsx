@@ -107,9 +107,9 @@ jest.mock("../api/administration", () => {
 });
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
-  useRouter: () => ({ dismissTo: mockDone, push: mockPush }),
+  useRouter: () => ({ push: mockPush }),
   useIsFocused: () => mockFocused,
-  useNavigation: () => ({ isFocused: () => mockFocused }),
+  useNavigation: () => ({ isFocused: () => mockFocused, dispatch: mockDone }),
   usePreventRemove: () => jest.fn(),
 }));
 jest.mock("react-native-keyboard-controller", () =>

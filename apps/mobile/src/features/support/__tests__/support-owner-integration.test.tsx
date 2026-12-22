@@ -1,6 +1,9 @@
+import { observeMotion } from "@/features/support/test-support/accelerometer";
+import { trackAppState } from "@/shared/native/test-support/app-state";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import type { ComponentType } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert, AppState, Text, type AppStateStatus } from "react-native";
+import { Alert, AppState, Linking, Text } from "react-native";
 import {
   act,
   cleanup,
@@ -17,13 +20,16 @@ import NotFoundRoute from "@/app/+not-found";
 import OnboardingRoute from "@/app/onboarding";
 import OperationsLayout from "@/app/(operations)/_layout";
 import AdministrationRoute from "@/app/(operations)/administration";
+import ProfileEditRoute from "@/app/(ordinary)/(tabs)/(profile)/profile/(forms)/edit";
 import ProfileRoute from "@/app/(ordinary)/(tabs)/(profile)/profile/index";
 import SignInRoute from "@/app/(recovery)/sign-in";
 import RecoveryLayout from "@/app/(recovery)/_layout";
+import { matchDetail } from "@/features/sporting/test-support/consultation-data";
+import MatchDocumentRoute from "@/app/match-document";
 import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/matches/[matchId]";
-import SupportLayout from "@/app/(recovery)/support/_layout";
-import SupportRoute from "@/app/(recovery)/support/index";
-import SupportChoiceRoute from "@/app/(recovery)/support/choice";
+import SupportLayout from "@/app/support/_layout";
+import SupportRoute from "@/app/support/index";
+import SupportChoiceRoute from "@/app/support/choice";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import {
@@ -89,6 +95,7 @@ const mockFetch = jest.fn<
 const supportHttp = jest.fn<Promise<Response>, [RequestInit?]>();
 const accountHttp = jest.fn<Promise<Response>, []>();
 const accessHttp = jest.fn<Promise<Response>, []>();
+const originalState = AppState.currentState;
 const environment = { ...process.env };
 const targetId = "00000000-0000-4000-8000-000000000298";
 let access = applicationAccessResponse();
@@ -144,6 +151,7 @@ afterEach(async () => {
   await cleanup();
   focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
+  AppState.currentState = originalState;
   jest.restoreAllMocks();
   jest.clearAllTimers();
   jest.useRealTimers();
@@ -165,11 +173,13 @@ async function openRoute(path: string) {
         <Text>Ordinary home</Text>
       ),
       "(ordinary)/profile": ProfileRoute,
+      "(ordinary)/profile/edit": ProfileEditRoute,
       "(recovery)/sign-in": SignInRoute,
       "(ordinary)/matches/[matchId]": MatchRoute,
-      "(recovery)/support/_layout": SupportLayout,
-      "(recovery)/support/index": SupportRoute,
-      "(recovery)/support/choice": SupportChoiceRoute,
+      "match-document": MatchDocumentRoute,
+      "support/_layout": SupportLayout,
+      "support/index": SupportRoute,
+      "support/choice": SupportChoiceRoute,
       "(operations)/_layout": OperationsLayout,
       "(operations)/administration/index": AdministrationRoute,
       "(operations)/administration/maintenance": () => null,
@@ -213,27 +223,15 @@ async function sentMetadata(): Promise<SubmitSupportRequest> {
   return JSON.parse(await (body.get("metadata") as Blob).text());
 }
 
-/** Delivers a native foreground event to the production observers registered during the test. */
-function mockForegroundEvent() {
-  const listeners = new Set<(state: AppStateStatus) => void>();
-  jest
-    .spyOn(AppState, "addEventListener")
-    .mockImplementation((event, listener) => {
-      if (event === "change") {
-        listeners.add(listener);
-      }
-      return { remove: () => listeners.delete(listener) };
-    });
-  return () => act(() => listeners.forEach((listener) => listener("active")));
-}
-
 it("closes Assistance from its header and returns to the originating profile", async () => {
   // Given
   await openRoute("/profile");
   const user = userEvent.setup();
 
   // When
-  await user.press(screen.getByRole("button", { name: "Besoin d’aide ?" }));
+  await user.press(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  );
 
   // Then
   expect(
@@ -301,7 +299,9 @@ it.each(["guest", "signed-in", "profile-unavailable"])(
     const user = userEvent.setup();
 
     // When
-    await user.press(screen.getByRole("button", { name: "Besoin d’aide ?" }));
+    await user.press(
+      screen.getByRole("button", { name: "Signaler un problème" }),
+    );
     await screen.findByLabelText("Titre");
     expect(screen.getByLabelText("E-mail de réponse")).toHaveDisplayValue(
       identity === "signed-in" ? account.email : "",
@@ -324,18 +324,40 @@ it.each(["guest", "signed-in", "profile-unavailable"])(
         .slice(requestsBeforeSupport)
         .map(([url]) => new URL(String(url)).pathname),
     ).toEqual(["/support-requests"]);
-    expect(await sentMetadata()).toMatchObject({
+    const metadata = await sentMetadata();
+    expect(metadata).not.toHaveProperty("subject");
+    expect(metadata).toMatchObject({
       kind: "problem",
       replyEmail: "declared@example.invalid",
       context: { screen: "Profil" },
     });
-    expect((await sentMetadata()).context.accountId).toBe(
+    expect(metadata.context.accountId).toBe(
       identity === "signed-in" ? account.accountId : undefined,
     );
     expect(mockAuth0.webAuth).not.toHaveBeenCalled();
     expect(mockAuth0.saveCredentials).not.toHaveBeenCalled();
   },
 );
+
+it("keeps a confirmation when the current account first resolves", async () => {
+  // Given
+  mockAuth0.hasValidCredentials.mockResolvedValue(true);
+  const first = Promise.withResolvers<Response>();
+  accountHttp.mockReturnValueOnce(first.promise);
+  const shake = observeMotion();
+  await openRoute("/profile");
+  await shake();
+
+  // When
+  await act(() => first.resolve(Response.json(account)));
+  await screen.findByText(account.username);
+  await act(() => nativeAlertAction("Ouvrir")());
+
+  // Then
+  expect(await screen.findByLabelText("E-mail de réponse")).toHaveDisplayValue(
+    account.email,
+  );
+});
 
 it("lets the pending profile read retry while Support is open", async () => {
   // Given
@@ -344,7 +366,9 @@ it("lets the pending profile read retry while Support is open", async () => {
   accountHttp.mockReturnValueOnce(firstAccount.promise);
   await openRoute("/profile");
   const user = userEvent.setup();
-  await user.press(screen.getByRole("button", { name: "Besoin d’aide ?" }));
+  await user.press(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  );
   await user.type(await screen.findByLabelText("Titre"), "Demande en cours");
   expect(accountHttp).toHaveBeenCalledTimes(1);
 
@@ -393,12 +417,16 @@ it.each(["directly", "after a confirmed absence"])(
   "discards the old draft and ignores its late receipt when the same subject gets a replacement account %s",
   async (replacement) => {
     // Given: the original account has sent a request whose acknowledgement is still outstanding.
-    const foreground = mockForegroundEvent();
+    const change = trackAppState();
     mockAuth0.hasValidCredentials.mockResolvedValue(true);
     const oldReceipt = Promise.withResolvers<Response>();
     supportHttp.mockReturnValueOnce(oldReceipt.promise);
-    await openRoute("/support");
+    await openRoute("/profile");
+    await userEvent
+      .setup()
+      .press(screen.getByRole("button", { name: "Signaler un problème" }));
     await screen.findByDisplayValue(account.email);
+    expect(screen.getByText("DEPUIS CET ÉCRAN")).toBeOnTheScreen();
     const user = await fillForm();
     await user.press(
       screen.getByRole("button", { name: "Envoyer la demande" }),
@@ -421,7 +449,7 @@ it.each(["directly", "after a confirmed absence"])(
           },
         ),
       );
-      await foreground();
+      await change("active");
       await waitFor(() =>
         expect(screen.getByLabelText("Titre")).toHaveDisplayValue(""),
       );
@@ -430,13 +458,14 @@ it.each(["directly", "after a confirmed absence"])(
       accountId: "00000000-0000-4000-8000-000000000002",
       email: "replacement@example.invalid",
     });
-    await foreground();
+    await change("active");
 
     // Then
     await waitFor(() =>
       expect(screen.getByLabelText("Titre")).toHaveDisplayValue(""),
     );
     expect(screen.getByLabelText("Description")).toHaveDisplayValue("");
+    expect(screen.queryByText("DEPUIS CET ÉCRAN")).toBeNull();
     await waitFor(() =>
       expect(screen.getByLabelText("E-mail de réponse")).toHaveDisplayValue(
         account.email,
@@ -524,8 +553,132 @@ it("sends a suggestion after actual hosted sign-in failure with only safe failur
   ).toBe(true);
 });
 
+it("keeps the profile draft after cancellation and after closing a confirmed report", async () => {
+  // Given
+  const shake = observeMotion();
+  mockAuth0.hasValidCredentials.mockResolvedValue(true);
+  await openRoute("/profile/edit");
+  const user = userEvent.setup();
+  const field = await screen.findByLabelText("Pseudo");
+  await user.clear(field);
+  await user.type(field, "Camille");
+
+  // When
+  await shake();
+  await act(() => nativeAlertAction("Annuler")());
+
+  // Then
+  expect(screen.getByDisplayValue("Camille")).toBeOnTheScreen();
+
+  // When
+  await shake();
+  await act(() => nativeAlertAction("Ouvrir")());
+  await screen.findByLabelText("Titre");
+  await shake();
+
+  // Then
+  expect(screen.getByText("Modifier le profil")).toBeOnTheScreen();
+  expect(Alert.alert).toHaveBeenCalledTimes(2);
+  expect(supportHttp).not.toHaveBeenCalled();
+
+  // When
+  await user.type(screen.getByLabelText("Titre"), "Mon signalement");
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await act(() => nativeAlertAction("Continuer la saisie")());
+
+  // Then
+  expect(screen.getByDisplayValue("Mon signalement")).toBeOnTheScreen();
+
+  // When
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await act(() => nativeAlertAction("Abandonner")());
+
+  // Then
+  expect(await screen.findByDisplayValue("Camille")).toBeOnTheScreen();
+  expect(supportHttp).not.toHaveBeenCalled();
+  expect(
+    mockFetch.mock.calls.some(([, request]) => request?.method === "PATCH"),
+  ).toBe(false);
+});
+
+it("ignores a late quit after receipt and returns to the unsaved profile on Done", async () => {
+  // Given
+  const shake = observeMotion();
+  mockAuth0.hasValidCredentials.mockResolvedValue(true);
+  await openRoute("/profile/edit");
+  const user = userEvent.setup();
+  const field = await screen.findByLabelText("Pseudo");
+  await user.clear(field);
+  await user.type(field, "Camille");
+  await shake();
+  await act(() => nativeAlertAction("Ouvrir")());
+  await screen.findByLabelText("Titre");
+  await fillForm();
+  const response = Promise.withResolvers<Response>();
+  supportHttp.mockReturnValueOnce(response.promise);
+  await user.press(screen.getByRole("button", { name: "Envoyer la demande" }));
+  await waitFor(() => expect(supportHttp).toHaveBeenCalledTimes(1));
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  const quit = nativeAlertAction("Quitter");
+
+  // When
+  await act(() =>
+    response.resolve(Response.json({ requestId: targetId }, { status: 201 })),
+  );
+  await screen.findByRole("header", { name: "Demande reçue" });
+  await act(() => quit());
+
+  // Then
+  expect(
+    screen.getByRole("header", { name: "Demande reçue" }),
+  ).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Terminer" }));
+  expect(await screen.findByDisplayValue("Camille")).toBeOnTheScreen();
+  expect(
+    mockFetch.mock.calls.some(([, request]) => request?.method === "PATCH"),
+  ).toBe(false);
+});
+
+it("ignores a stale confirmation after a different destination opens", async () => {
+  // Given
+  const shake = observeMotion();
+  await openRoute("/sign-in");
+  await shake();
+
+  // When
+  await act(() => router.push("/profile"));
+  await act(() => nativeAlertAction("Ouvrir")());
+
+  // Then
+  expect(screen).toHavePathname("/profile");
+  expect(screen.queryByLabelText("Titre")).toBeNull();
+});
+
+it("protects discovery from direct entry and returns to it after a confirmed report", async () => {
+  // Given
+  const shake = observeMotion();
+  await AsyncStorage.removeItem("blockout:v2-discovery-complete");
+  await openRoute("/support?originScreen=profile");
+  expect(screen).toHavePathname("/onboarding");
+
+  // When
+  await shake();
+  await act(() => nativeAlertAction("Ouvrir")());
+  await screen.findByLabelText("Titre");
+  await act(() => router.back());
+
+  // Then
+  expect(screen).toHavePathname("/onboarding");
+  expect(
+    await AsyncStorage.getItem("blockout:v2-discovery-complete"),
+  ).toBeNull();
+  await act(() => router.push("/support"));
+  expect(screen.queryByLabelText("Titre")).toBeNull();
+});
+
 it("retains the inaccessible match UUID and editable sporting subject without inventing target details", async () => {
   // Given
+  const shake = observeMotion();
   await openRoute(`/matches/${targetId}`);
   await waitFor(() =>
     expect(mockFetch).toHaveBeenCalledWith(
@@ -538,9 +691,9 @@ it("retains the inaccessible match UUID and editable sporting subject without in
   const user = userEvent.setup();
 
   // When
-  await user.press(
-    screen.getByRole("button", { name: "Signaler un problème" }),
-  );
+  await shake();
+  await act(() => nativeAlertAction("Ouvrir")());
+  expect(supportHttp).not.toHaveBeenCalled();
   await screen.findByLabelText("Titre");
   expect(
     screen.getByRole("button", { name: "Sujet (facultatif)" }),
@@ -563,15 +716,97 @@ it("retains the inaccessible match UUID and editable sporting subject without in
   });
   expect(mockAuth0.getCredentials).not.toHaveBeenCalled();
   expect(
-    mockFetch.mock.calls.filter(([, options]) => options?.method !== "GET"),
+    mockFetch.mock.calls.filter(
+      ([url, options]) =>
+        options?.method !== "GET" &&
+        !String(url).endsWith("/application-openings"),
+    ),
   ).toHaveLength(1);
 });
+
+it.each([
+  { name: "Regarder le live", action: "Ouverture du lien" },
+  { name: "Source : Calendrier officiel", action: "Ouverture du lien" },
+  { name: "Lieu : Fiche d’information", action: "Ouverture du document" },
+  {
+    name: "Regarder le live",
+    thenOpen: "Source : Calendrier officiel",
+    action: "Consultation de la cible",
+  },
+])(
+  "reports $action after a failed $name opening",
+  async ({ name, action, thenOpen }) => {
+    // Given
+    const shake = observeMotion();
+    const detail = matchDetail();
+    detail.match.id = targetId;
+    detail.streamUrl = "https://stream.example.invalid/current";
+    detail.officialCalendarUrl = "https://calendar.example.invalid/draw";
+    const path = "/matches/" + targetId;
+    const document = path + "/documents/information";
+    detail.documents = [{ kind: "information", url: document }];
+    const serve = mockFetch.getMockImplementation();
+    mockFetch.mockImplementation(async (url, options) => {
+      const destination = new URL(String(url)).pathname;
+      if (destination === path) {
+        return Response.json(detail);
+      }
+      if (destination === document) {
+        return new Response(null, { status: 404 });
+      }
+      if (serve) {
+        return serve(url, options);
+      }
+      throw new Error("Missing test transport");
+    });
+    const external = jest
+      .spyOn(Linking, "openURL")
+      .mockRejectedValue(new Error("Native opening failed"));
+    await openRoute(path);
+    const user = userEvent.setup();
+    await user.press(await screen.findByRole("link", { name }));
+    if (action === "Ouverture du document") {
+      await screen.findByRole("button", { name: "Réessayer" });
+    } else {
+      expect(external).toHaveBeenCalledTimes(1);
+    }
+    if (thenOpen) {
+      external.mockResolvedValueOnce(undefined);
+      await user.press(screen.getByRole("link", { name: thenOpen }));
+      expect(external).toHaveBeenCalledTimes(2);
+    }
+
+    // When
+    await shake();
+    await act(() => nativeAlertAction("Ouvrir")());
+    await screen.findByLabelText("Titre");
+    expect(supportHttp).not.toHaveBeenCalled();
+    await fillForm();
+    await user.press(
+      screen.getByRole("button", { name: "Envoyer la demande" }),
+    );
+
+    // Then
+    await screen.findByRole("header", { name: "Demande reçue" });
+    expect((await sentMetadata()).context).toEqual({
+      screen: "Match",
+      action,
+      target: { type: "match", id: targetId },
+      platform: "ios",
+      appVersion: "2.9.0",
+    });
+  },
+);
 
 it("treats guest contact and account declarations as content, without identity or permission effects", async () => {
   // Given: untrusted URL declarations cannot establish an account or a target name.
   await openRoute(
-    `/support?originScreen=pro&accountId=${targetId}&name=Camille&targetName=Invented&token=synthetic-token`,
+    `/support?originScreen=profile&targetType=match&targetId=${targetId}&accountId=${targetId}&name=Camille&targetName=Invented&token=synthetic-token`,
   );
+  expect(await screen.findByLabelText("E-mail de réponse")).toHaveDisplayValue(
+    "",
+  );
+  expect(screen.queryByText("Profil")).toBeNull();
   const user = await fillForm();
 
   // When
@@ -581,12 +816,11 @@ it("treats guest contact and account declarations as content, without identity o
   await screen.findByRole("header", { name: "Demande reçue" });
   const metadata = await sentMetadata();
   expect(metadata).toMatchObject({
-    subject: "pro-subscription",
     replyEmail: "declared@example.invalid",
     description: "Je déclare le compte de Camille et un achat, sans preuve.",
   });
+  expect(metadata).not.toHaveProperty("subject");
   expect(metadata.context).toEqual({
-    screen: "Pro",
     platform: "ios",
     appVersion: "2.9.0",
   });
@@ -623,7 +857,10 @@ it.each(["maintenance", "mandatory-update", "access-unavailable"])(
     }
 
     // When
+    const shake = observeMotion();
     await openRoute("/support?originScreen=profile");
+    await shake();
+    expect(Alert.alert).not.toHaveBeenCalled();
 
     // Then
     expect(screen).toHavePathname("/access");
@@ -785,7 +1022,7 @@ it.each(["NO_CREDENTIALS", "NO_REFRESH_TOKEN"])(
 
 it("removes an already bypassed support form after foreground grant withdrawal", async () => {
   // Given
-  const foreground = mockForegroundEvent();
+  const change = trackAppState();
   mockAuth0.hasValidCredentials.mockResolvedValue(true);
   account.permissions = { bypassMaintenance: true };
   access.maintenance = {
@@ -799,7 +1036,7 @@ it("removes an already bypassed support form after foreground grant withdrawal",
   account = accountResponse();
 
   // When: foreground rereads the account owner, independently of the public configuration.
-  await foreground();
+  await change("active");
 
   // Then
   await screen.findByRole("header", {

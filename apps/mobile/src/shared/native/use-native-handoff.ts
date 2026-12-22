@@ -14,7 +14,7 @@ export function useNativeHandoff(
 ) {
   const feedback = useActionFeedback();
   const opening = useRef(false);
-  const [pending, setPending] = useState(false);
+  const [status, setStatus] = useState<"idle" | "pending" | "failed">("idle");
 
   /** Dispatches one explicit native opening; failures permit only a later explicit attempt. */
   async function open() {
@@ -23,7 +23,8 @@ export function useNativeHandoff(
     }
     opening.current = true;
     feedback.clear();
-    setPending(true);
+    setStatus("pending");
+    let failed = false;
     try {
       onAccepted?.();
       if (typeof destination === "string") {
@@ -33,6 +34,7 @@ export function useNativeHandoff(
       }
     } catch {
       if (isCurrent?.() !== false) {
+        failed = true;
         feedback.error(
           typeof destination === "string"
             ? undefined
@@ -41,9 +43,9 @@ export function useNativeHandoff(
       }
     } finally {
       opening.current = false;
-      setPending(false);
+      setStatus(failed ? "failed" : "idle");
     }
   }
 
-  return { open, pending };
+  return { open, pending: status === "pending", failed: status === "failed" };
 }

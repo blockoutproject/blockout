@@ -1,10 +1,12 @@
+import { router } from "expo-router";
+import { renderSettingsPreview } from "../test-support/settings-preview";
 import { AdministrationProviders } from "../test-support/administration-providers";
 import { json } from "@/shared/api/test-support/json-response";
 import { fetch as expoFetch } from "expo/fetch";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import { TECHNICAL_ERROR } from "@/shared/components/error-copy";
 import { applicationAccessResponse as mockApplicationAccessResponse } from "@/shared/api/test-support/application-access";
-import { AccessibilityInfo, Alert, Dimensions, Linking } from "react-native";
+import { Alert, Dimensions, Linking } from "react-native";
 import { type QueryClient } from "@tanstack/react-query";
 import {
   cleanup,
@@ -14,7 +16,6 @@ import {
   userEvent,
   waitFor,
   fireEvent,
-  within,
 } from "@testing-library/react-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
@@ -27,7 +28,6 @@ import type { ApplicationVersionsResponse } from "../../../../.generated/schemas
 import { ApplicationVersionsSettingsScreen } from "../screens/application-versions-settings-screen";
 import ApplicationVersionsRoute from "@/app/(operations)/administration/application-versions";
 
-// The upstream native-insets double gives the modal its own real React contexts in Jest.
 jest.mock(
   "react-native-safe-area-context",
   () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
@@ -49,7 +49,10 @@ jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useNavigation: () => ({ isFocused: () => true }),
   usePreventRemove: () => () => {},
-  useRouter: () => ({ canGoBack: () => true, back: jest.fn() }),
+  useRouter: () =>
+    mockRouting
+      ? jest.requireActual("expo-router").useRouter()
+      : { canGoBack: () => true, back: jest.fn() },
 }));
 jest.mock("expo/fetch", () => ({
   fetch: jest.fn((url: RequestInfo | URL, options?: RequestInit) =>
@@ -62,6 +65,7 @@ const mockFetch = jest.fn<
   Promise<Response>,
   [RequestInfo | URL, RequestInit?]
 >();
+let mockRouting = false;
 let client: QueryClient;
 let publicClient = createQueryClient();
 const environment = { ...process.env };
@@ -85,6 +89,7 @@ const account = accountResponse({
 });
 let stored: ApplicationVersionsResponse = { ...initial };
 beforeEach(() => {
+  mockRouting = false;
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
   publicClient = createQueryClient();
   stored = { ...initial };
@@ -219,7 +224,12 @@ it("keeps an edited platform open and the preview usable as text grows", async (
 
   try {
     await resize(1);
-    await renderSettings();
+    mockRouting = true;
+    await renderSettingsPreview(
+      "application-versions",
+      publicClient,
+      rememberClient,
+    );
     await user.press(
       await screen.findByRole("button", { name: "iOS", expanded: false }),
     );
@@ -799,7 +809,12 @@ it("previews absent optional copy with the same fallback and preserves the draft
     ios: { minimumVersion: null, storeUrl: null },
     android: { minimumVersion: null, storeUrl: null },
   };
-  await renderSettings();
+  mockRouting = true;
+  await renderSettingsPreview(
+    "application-versions",
+    publicClient,
+    rememberClient,
+  );
   await screen.findByDisplayValue(initial.message);
   await user.clear(screen.getByLabelText("Message commun"));
   jest.mocked(expoFetch).mockClear();
@@ -811,20 +826,17 @@ it("previews absent optional copy with the same fallback and preserves the draft
   const heading = await screen.findByRole("header", {
     name: "Place à la nouvelle version",
   });
-  // The form underneath also displays the fallback as field guidance.
-  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
-  const preview = within(modal);
   expect(
-    preview.getByText(
+    screen.getByText(
       "Pour continuer, installez la dernière version de Blockout.",
     ),
   ).toBeVisible();
   expect(
-    preview.getByRole("button", { name: "Mettre à jour l’application" }),
+    screen.getByRole("button", { name: "Mettre à jour l’application" }),
   ).toBeDisabled();
 
   // When
-  await user.press(preview.getByRole("button", { name: "Fermer" }));
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
 
   // Then
   expect(heading).not.toBeOnTheScreen();
@@ -833,39 +845,16 @@ it("previews absent optional copy with the same fallback and preserves the draft
   expect(expoFetch).not.toHaveBeenCalled();
 });
 
-it.each([
-  { reducedMotion: false, animation: "slide" },
-  { reducedMotion: true, animation: "none" },
-])(
-  "requests the native version preview animation $animation",
-  async ({ reducedMotion, animation }) => {
-    // Given
-    jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockResolvedValue(reducedMotion);
-    await renderSettings();
-    await screen.findByDisplayValue(initial.message);
-
-    // When
-    await userEvent.press(screen.getByRole("button", { name: "Aperçu" }));
-
-    // Then: the native host owns the transition.
-    expect(
-      await screen.findByRole("header", {
-        name: "Place à la nouvelle version",
-      }),
-    ).toBeOnTheScreen();
-    const previews = screen.container.queryAll((node) => node.type === "Modal");
-    expect(previews).toHaveLength(1);
-    expect(previews[0]).toHaveProp("animationType", animation);
-  },
-);
-
 it("opens the edited store link and keeps the unsaved draft after a native close", async () => {
   // Given
   const user = userEvent.setup();
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
-  await renderSettings();
+  mockRouting = true;
+  await renderSettingsPreview(
+    "application-versions",
+    publicClient,
+    rememberClient,
+  );
   await user.press(await screen.findByRole("button", { name: "iOS" }));
   const field = screen.getByLabelText("URL App Store iOS");
   await user.paste(field, initial.android.storeUrl);
@@ -887,15 +876,13 @@ it("opens the edited store link and keeps the unsaved draft after a native close
     "Mise à jour requise",
   );
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
-  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
-  const preview = within(modal);
-  expect(preview.getByText("Mise à jour requise")).toBeVisible();
+  expect(screen.getByText("Mise à jour requise")).toBeVisible();
   expect(open).not.toHaveBeenCalled();
   await user.press(
-    preview.getByRole("button", { name: "Mettre à jour l’application" }),
+    screen.getByRole("button", { name: "Mettre à jour l’application" }),
   );
   expect(open.mock.calls).toEqual([[link]]);
-  await fireEvent(modal, "requestClose");
+  await act(() => router.back());
 
   // Then
   expect(screen.queryByText("APERÇU")).toBeNull();
@@ -912,7 +899,12 @@ it("shows a store failure in the native preview and retires it when the preview 
   const open = jest
     .spyOn(Linking, "openURL")
     .mockRejectedValue(new Error("Store unavailable"));
-  await renderSettings();
+  mockRouting = true;
+  await renderSettingsPreview(
+    "application-versions",
+    publicClient,
+    rememberClient,
+  );
   await screen.findByDisplayValue(initial.message);
   const user = userEvent.setup();
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
@@ -923,9 +915,8 @@ it("shows a store failure in the native preview and retires it when the preview 
   );
 
   // Then
-  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
   expect(
-    await within(modal).findByRole("alert", { name: TECHNICAL_ERROR }),
+    await screen.findByRole("alert", { name: TECHNICAL_ERROR }),
   ).toBeVisible();
   expect(open.mock.calls).toEqual([[initial.ios.storeUrl]]);
   expect(
@@ -950,7 +941,12 @@ it("ignores a late store failure from a previously closed native preview", async
   // Given
   const opening = Promise.withResolvers<void>();
   const open = jest.spyOn(Linking, "openURL").mockReturnValue(opening.promise);
-  await renderSettings();
+  mockRouting = true;
+  await renderSettingsPreview(
+    "application-versions",
+    publicClient,
+    rememberClient,
+  );
   await screen.findByDisplayValue(initial.message);
   const user = userEvent.setup();
   await user.press(screen.getByRole("button", { name: "Aperçu" }));

@@ -2,7 +2,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   act,
   cleanup,
-  render,
   screen,
   userEvent,
   waitFor,
@@ -24,8 +23,12 @@ import {
   mockAuth0,
 } from "@/features/accounts/test-support/native-auth0";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
-import { SupportJourney } from "../screens/support-journey";
-import { SupportScreen } from "../screens/support-screen";
+import { renderRouter } from "expo-router/testing-library";
+import { Stack } from "expo-router";
+import { AccessAdmissionProvider } from "@/features/access/queries/use-access-admission";
+import SupportLayout from "@/app/support/_layout";
+import SupportRoute from "@/app/support/index";
+import SupportChoiceRoute from "@/app/support/choice";
 import {
   files,
   picker,
@@ -62,11 +65,6 @@ jest.mock("react-native-auth0", () => {
   ).mockAuth0;
   return jest.requireActual("react-native-auth0");
 });
-jest.mock("expo-router", () => ({
-  ...jest.requireActual("expo-router"),
-  usePreventRemove: jest.fn(),
-  useRouter: () => ({ canGoBack: () => true, back: jest.fn() }),
-}));
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, options?: RequestInit) =>
     mockFetch(url, options),
@@ -152,25 +150,34 @@ function IdentityActions() {
 
 /** Real controls, RHF, F05/Query, generated FormData and F13 transport; only native I/O and HTTP are controlled. */
 async function openSupport() {
-  const view = await render(
-    <ThemeProvider>
-      <QueryClientProvider client={client}>
-        <ApplicationAccessProvider>
-          <AccountSessionProvider>
-            <AccountFeedbackProvider>
-              <IdentityActions />
-              <SupportJourney admitted origin={{}}>
-                <SupportScreen />
-              </SupportJourney>
-            </AccountFeedbackProvider>
-          </AccountSessionProvider>
-        </ApplicationAccessProvider>
-      </QueryClientProvider>
-    </ThemeProvider>,
+  const view = await renderRouter(
+    {
+      _layout: () => <Stack />,
+      "support/_layout": SupportLayout,
+      "support/index": SupportRoute,
+      "support/choice": SupportChoiceRoute,
+    },
+    {
+      initialUrl: "/support",
+      wrapper: ({ children }) => (
+        <ThemeProvider>
+          <QueryClientProvider client={client}>
+            <ApplicationAccessProvider>
+              <AccountSessionProvider>
+                <AccountFeedbackProvider>
+                  <IdentityActions />
+                  <AccessAdmissionProvider>{children}</AccessAdmissionProvider>
+                </AccountFeedbackProvider>
+              </AccountSessionProvider>
+            </ApplicationAccessProvider>
+          </QueryClientProvider>
+        </ThemeProvider>
+      ),
+    },
   );
   await screen.findByText("guest");
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("Titre"), "Images fictives");
+  await user.type(await screen.findByLabelText("Titre"), "Images fictives");
   await user.type(
     screen.getByLabelText("Description"),
     "Description conservée",
@@ -205,6 +212,9 @@ it("sends all five exact-5-MiB native files through ordinary FormData and confir
 
   // When
   await user.press(screen.getByRole("button", { name: "Ajouter des images" }));
+  await user.press(screen.getByRole("button", { name: "Sujet (facultatif)" }));
+  await user.press(await screen.findByRole("radio", { name: "Sans sujet" }));
+  expect(prepared.every((file) => file.exists)).toBe(true);
   await user.press(screen.getByRole("button", { name: "Envoyer la demande" }));
   await waitFor(() => expect(supportHttp).toHaveBeenCalledTimes(1));
 

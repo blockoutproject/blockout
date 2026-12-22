@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useNavigation, useRouter } from "expo-router";
+import { useNavigation } from "expo-router";
+import { StackActions } from "expo-router/react-navigation";
 import { Eye, Users } from "lucide-react-native";
 import { useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -75,7 +76,6 @@ export function AnnouncementForm({
   refresh,
 }: Readonly<FormProps>) {
   const { colors } = useTheme();
-  const router = useRouter();
   const navigation = useNavigation();
   const confirm = useActionConfirmation();
   const feedback = useActionFeedback({ retainSuccessOnUnmount: true });
@@ -122,12 +122,13 @@ export function AnnouncementForm({
   }
 
   function accepted(message: string) {
+    reset(getValues());
+    disablePrevention();
     if (navigation.isFocused()) {
-      reset(getValues());
-      disablePrevention();
       feedback.success(message);
-      router.dismissTo("/administration/announcements");
     }
+    // Close only this editor, even when support covers the announcement stack.
+    navigation.dispatch(StackActions.popTo("index"));
   }
 
   function refused(error: unknown) {

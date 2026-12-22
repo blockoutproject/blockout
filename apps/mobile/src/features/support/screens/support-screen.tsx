@@ -1,4 +1,4 @@
-import { homeHref } from "@/shared/native/home-href";
+import { backOrHome } from "@/shared/native/home-href";
 import { useRouter } from "expo-router";
 import { X } from "lucide-react-native";
 import { Text } from "react-native";
@@ -69,9 +69,7 @@ function SupportHeader() {
         <IconButton
           surface="header"
           label="Fermer"
-          onPress={() =>
-            router.canGoBack() ? router.back() : router.replace(homeHref)
-          }
+          onPress={() => backOrHome(router)}
         >
           <X
             accessible={false}

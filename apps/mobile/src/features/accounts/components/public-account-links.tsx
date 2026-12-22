@@ -1,12 +1,11 @@
 import { TextAction } from "@/shared/components/text-action";
-import { Link } from "expo-router";
-import { FileText } from "lucide-react-native";
+import { FileText, Flag } from "lucide-react-native";
 import { StyleSheet, View, type PressableProps } from "react-native";
 import { EntryRow } from "@/shared/components/entry-row";
 import { EntryGroup } from "@/shared/components/entry-group";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { supportHref, type SupportOrigin } from "@/features/support";
+import { useOpenSupport, type SupportOrigin } from "@/features/support";
 import { useLegalDocuments } from "@/features/privacy/use-legal-documents";
 
 /** Existing account consumers supply only known navigation or safe failed-sign-in facts. */
@@ -16,9 +15,10 @@ export interface PublicAccountLinksProps {
 
 /** Public sign-in footer opens legal HTML in the native browser and retains the shared support route. */
 export function PublicAccountLinks({
-  supportOrigin = { screen: "profile" },
+  supportOrigin = { screen: "sign-in" },
 }: Readonly<PublicAccountLinksProps> = {}) {
   const open = useLegalDocuments();
+  const openSupport = useOpenSupport();
   return (
     <View style={styles.links}>
       <PublicLinkAction
@@ -29,10 +29,33 @@ export function PublicAccountLinks({
         label="Confidentialité"
         onPress={() => open("privacy")}
       />
-      <Link href={supportHref(supportOrigin)} asChild>
-        <PublicLinkAction label="Besoin d’aide ?" />
-      </Link>
+      <PublicLinkAction
+        label="Besoin d’aide ?"
+        onPress={() => openSupport(supportOrigin)}
+      />
     </View>
+  );
+}
+
+/** General help starts on Profile without a target from a previous visit. */
+export function ProfileSupportAction() {
+  const { colors } = useTheme();
+  const openSupport = useOpenSupport();
+  return (
+    <EntryGroup raised>
+      <EntryRow
+        label="Signaler un problème"
+        icon={
+          <Flag
+            accessible={false}
+            size={tokens.size.icon.md}
+            color={colors.icon}
+          />
+        }
+        disclosure
+        onPress={() => openSupport({ screen: "profile" })}
+      />
+    </EntryGroup>
   );
 }
 
@@ -41,36 +64,34 @@ export function ProfileLegalLinks() {
   const { colors } = useTheme();
   const open = useLegalDocuments();
   return (
-    <View style={styles.legalGroup}>
-      <EntryGroup raised>
-        {(
-          [
-            { label: "Mentions légales", kind: "imprint" },
-            { label: "Conditions d’utilisation", kind: "terms" },
-            { label: "Politique de confidentialité", kind: "privacy" },
-          ] as const
-        ).map(({ label, kind }) => (
-          <EntryRow
-            key={label}
-            label={label}
-            accessibilityRole="link"
-            icon={
-              <FileText
-                accessible={false}
-                size={tokens.size.icon.md}
-                color={colors.icon}
-              />
-            }
-            disclosure
-            onPress={() => open(kind)}
-          />
-        ))}
-      </EntryGroup>
-    </View>
+    <EntryGroup raised>
+      {(
+        [
+          { label: "Mentions légales", kind: "imprint" },
+          { label: "Conditions d’utilisation", kind: "terms" },
+          { label: "Politique de confidentialité", kind: "privacy" },
+        ] as const
+      ).map(({ label, kind }) => (
+        <EntryRow
+          key={label}
+          label={label}
+          accessibilityRole="link"
+          icon={
+            <FileText
+              accessible={false}
+              size={tokens.size.icon.md}
+              color={colors.icon}
+            />
+          }
+          disclosure
+          onPress={() => open(kind)}
+        />
+      ))}
+    </EntryGroup>
   );
 }
 
-/** Preserves native support Link forwarding and the accessible browser-action semantics. */
+/** Shared compact links for legal documents and pre-sign-in help. */
 function PublicLinkAction({
   label,
   onPress,
@@ -100,5 +121,4 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     maxWidth: "100%",
   },
-  legalGroup: { gap: tokens.spacing.sm },
 });

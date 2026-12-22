@@ -755,7 +755,13 @@ it("blocks refresh and cancellation until the accepted profile replaces the draf
         ? save.promise
         : json({ ...account, username: "Accepted" }),
     );
-  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+  const saveButton = screen.getByRole("button", { name: "Enregistrer" });
+
+  // When two native taps arrive before the first render.
+  await act(() => {
+    saveButton.props.onClick({ nativeEvent: {} });
+    saveButton.props.onClick({ nativeEvent: {} });
+  });
   await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
 
   // When
@@ -1457,6 +1463,30 @@ it.each([
     expect(JSON.parse(await encodedMetadata.text())).toEqual(metadata);
   },
 );
+
+it("returns to a clean profile when a newly added photo is removed", async () => {
+  // Given
+  const user = userEvent.setup();
+  await mountProfile();
+  await screen.findByDisplayValue("Original");
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
+    canceled: false,
+    assets: [
+      { uri: "file:///cache/ImagePicker/source.png", width: 64, height: 64 },
+    ],
+  });
+  await user.press(screen.getByRole("button", { name: "Ajouter une photo" }));
+  await act(nativeImageChoiceAction("Choisir une photo"));
+  await screen.findByRole("image", { name: "Miniature : Photo de profil" });
+
+  // When
+  await user.press(screen.getByRole("button", { name: "Modifier la photo" }));
+  await act(nativeImageChoiceAction("Supprimer la photo"));
+
+  // Then
+  expect(mockFile.delete).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+});
 
 it("retains the previous prepared choice and username when another preparation fails", async () => {
   // Given

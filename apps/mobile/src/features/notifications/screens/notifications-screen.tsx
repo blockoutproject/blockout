@@ -17,7 +17,6 @@ import {
   pageContentStyle,
 } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
-import { SupportFlagAction } from "@/features/support";
 
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { ListContinuation } from "@/shared/components/list-continuation";
@@ -84,13 +83,7 @@ export function NotificationsScreen() {
 }
 
 function NotificationsHeader() {
-  return (
-    <PageHeader
-      title="Notifications"
-      back={false}
-      action={<SupportFlagAction origin={{ screen: "notifications" }} />}
-    />
-  );
+  return <PageHeader title="Notifications" back={false} />;
 }
 
 function notificationKey(item: NotificationItemProps["notification"]) {

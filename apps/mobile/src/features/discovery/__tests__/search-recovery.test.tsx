@@ -19,8 +19,6 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Text } from "react-native";
 import ClubRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/clubs/[clubId]";
-import SupportLayout from "@/app/(recovery)/support/_layout";
-import { SupportScreen } from "@/features/support/screens/support-screen";
 import { AccessAdmissionProvider } from "@/features/access/queries/use-access-admission";
 import { useConsultationQueries } from "@/features/sporting/match-consultation";
 import { renderRouter } from "expo-router/testing-library";
@@ -189,7 +187,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-/** Mounts real query/session/navigation owners and all declared support routes; HTTP and native layout are controlled. */
+/** Mounts real query/session/navigation owners and the search routes; HTTP and native layout are controlled. */
 async function renderSearch() {
   const result = await renderRouter(
     {
@@ -198,9 +196,6 @@ async function renderSearch() {
       "search/(sheets)/filters": SearchFilters,
       "search/(sheets)/choice": SearchFilterChoice,
       "clubs/[clubId]": ClubRoute,
-      "support/_layout": SupportLayout,
-      "support/index": SupportScreen,
-      "support/choice": () => null,
       "pool-refusal": PoolChildRead,
     },
     {
@@ -316,7 +311,7 @@ it.each([401, 403, 404, "network"] as const)(
   },
 );
 
-it("opens the existing support form from failed Search without publishing the editable query and returns to its context", async () => {
+it("keeps the selected tab and search text when applying a filter fails", async () => {
   // Given
   mockFetch.mockImplementation((url: string) =>
     new URL(url).pathname.endsWith("/teams") &&
@@ -333,44 +328,21 @@ it("opens the existing support form from failed Search without publishing the ed
   await user.press(screen.getByRole("button", { name: "Filtres" }));
   await user.press(await screen.findByRole("button", { name: "Genre" }));
   await user.press(await screen.findByRole("radio", { name: "Féminin" }));
+
+  // When
   await user.press(
     await screen.findByRole("button", { name: "Appliquer les filtres" }),
   );
   await screen.findByRole("alert");
-  const reads = mockFetch.mock.calls.length;
-
-  // When
-  await user.press(
-    screen.getByRole("button", { name: "Signaler un problème" }),
-  );
-
-  // Then: the real F10 layout/form receives only its allowlisted origin, with no submit effect.
-  expect(
-    await screen.findByText("Assistance et suggestions"),
-  ).toBeOnTheScreen();
-  expect(screen.getByText("Recherche")).toBeOnTheScreen();
-  expect(screen).toHavePathname("/support");
-  expect(screen).toHaveSearchParams({ originScreen: "search" });
-  expect(
-    screen.queryByDisplayValue("Saisie confidentielle"),
-  ).not.toBeOnTheScreen();
-  expect(
-    screen.queryByText("private upstream diagnostic"),
-  ).not.toBeOnTheScreen();
-  expect(mockFetch).toHaveBeenCalledTimes(reads);
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
 
   // Then
+  expect(screen.queryByText("private upstream diagnostic")).toBeNull();
   expect(screen).toHavePathname("/search");
   expect(
     screen.getByRole("tab", { name: "Équipes", selected: true }),
   ).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Saisie confidentielle")).toBeOnTheScreen();
   expect(screen.queryByRole("button", { name: "Filtres actifs" })).toBeNull();
-  expect(screen.getByRole("alert")).toBeOnTheScreen();
-  expect(mockFetch).toHaveBeenCalledTimes(reads);
 });
 
 it("keeps both authorized pages in Query while its failed read card retries the whole traversal", async () => {

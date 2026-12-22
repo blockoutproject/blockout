@@ -17,10 +17,10 @@ import {
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { Alert, Pressable, Text } from "react-native";
+import { Alert, Text } from "react-native";
 import { CredentialsManagerErrorCodes } from "react-native-auth0";
 import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
-import { Stack, router, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, router } from "expo-router";
 import TabsLayout from "@/app/(ordinary)/(tabs)/_layout";
 import SharedTabLayout, {
   unstable_settings as sharedTabSettings,
@@ -124,25 +124,6 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-/** F10 navigation probe observes the actual safe origin and pops its route without owning profile state. */
-function SupportProbe() {
-  const params = useLocalSearchParams<{ originScreen?: string }>();
-  const router = useRouter();
-  return (
-    <>
-      <Text>Assistance ouverte</Text>
-      <Text>{`Origine : ${params.originScreen}`}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Fermer l’assistance"
-        onPress={() => router.back()}
-      >
-        <Text>Fermer l’assistance</Text>
-      </Pressable>
-    </>
-  );
-}
-
 /** Uses real Router history and shared providers, with unrelated Pro/privacy destinations omitted. */
 async function openProfile(initialUrl = "/profile") {
   await renderRouter(
@@ -195,7 +176,6 @@ async function openProfile(initialUrl = "/profile") {
         <Text>Recherche ouverte</Text>
       ),
       "sign-in": () => <SignInScreen admitted />,
-      support: SupportProbe,
     },
     {
       initialUrl,
@@ -246,6 +226,8 @@ it("opens and cancels the separate editor without ending the account session", a
 
   // Then
   expect(screen).toHavePathname("/profile/edit");
+  expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
+  expect(screen.queryByLabelText("Besoin d’aide ?")).toBeNull();
   expect(await screen.findByDisplayValue(account.username)).toBeOnTheScreen();
   expect(
     screen.queryByRole("button", { name: "Se déconnecter" }),
@@ -573,6 +555,10 @@ it("offers sign-in and independent public links to a guest without profile-editi
   const signIn = await screen.findByRole("button", { name: "Se connecter" });
 
   // Then
+  expect(screen.getByRole("header", { name: "Aide" })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  ).toBeEnabled();
   expect(
     screen.getByRole("link", { name: "Politique de confidentialité" }),
   ).toBeEnabled();
@@ -592,6 +578,10 @@ it("offers sign-in and independent public links to a guest without profile-editi
 
   // Then
   expect(await screen.findByText("Original")).toBeOnTheScreen();
+  expect(screen.getByRole("header", { name: "Aide" })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  ).toBeEnabled();
   expect(screen).toHavePathname("/profile");
   expect(mockAuth0.webAuth).toHaveBeenCalledTimes(1);
 });
@@ -763,7 +753,10 @@ it("recovers a whole-page initial account failure without establishing an accoun
 
   // Then
   expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
-  expect(screen.getByRole("button", { name: "Besoin d’aide ?" })).toBeEnabled();
+  expect(screen.getByRole("header", { name: "Aide" })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  ).toBeEnabled();
   expect(
     screen.queryByRole("link", { name: "Politique de confidentialité" }),
   ).not.toBeOnTheScreen();
@@ -850,42 +843,7 @@ it.each(["Retour", "Annuler"])(
   },
 );
 
-it("opens support from the editor with its safe profile origin and returns to the unchanged draft", async () => {
-  // Given
-  jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  const user = userEvent.setup();
-  await openProfile();
-  await user.press(
-    await screen.findByRole("button", { name: "Modifier mon profil" }),
-  );
-  await screen.findByDisplayValue(account.username);
-  await user.clear(screen.getByLabelText("Pseudo"));
-  await user.type(screen.getByLabelText("Pseudo"), "Help_draft");
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Besoin d’aide ?" }));
-
-  // Then
-  expect(await screen.findByText("Assistance ouverte")).toBeOnTheScreen();
-  expect(screen).toHavePathname("/support");
-  expect(screen.getByText("Origine : profile")).toBeOnTheScreen();
-  expect(Alert.alert).not.toHaveBeenCalled();
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Fermer l’assistance" }));
-
-  // Then
-  expect(screen).toHavePathname("/profile/edit");
-  expect(await screen.findByDisplayValue("Help_draft")).toBeOnTheScreen();
-  expect(screen.queryByRole("button", { name: "Rechercher" })).toBeNull();
-  expect(Alert.alert).not.toHaveBeenCalled();
-  expect(mockAuth0.clearCredentials).not.toHaveBeenCalled();
-  expect(
-    mockFetch.mock.calls.every(([, request]) => request?.method === "GET"),
-  ).toBe(true);
-});
-
-it("withholds all overview groups while the initial account is pending", async () => {
+it("keeps help independent while the initial account is pending", async () => {
   // Given
   const response = Promise.withResolvers<Response>();
   mockFetch.mockReturnValue(response.promise);
@@ -898,6 +856,12 @@ it("withholds all overview groups while the initial account is pending", async (
 
     // Then
     expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    expect(screen.queryByText(/secouez/i)).not.toBeOnTheScreen();
+    expect(screen.queryByHintText(/secouez/i)).not.toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Aide" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Signaler un problème" }),
+    ).toBeEnabled();
     expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
     expect(
       screen.queryByRole("header", { name: "Informations légales" }),

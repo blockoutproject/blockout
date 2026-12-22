@@ -18,8 +18,6 @@ import {
   within,
 } from "@testing-library/react-native";
 import { AccessibilityInfo, Dimensions, Linking, View } from "react-native";
-import * as announcements from "@/features/announcements/announcement-provider";
-import { IconButton } from "@/shared/components/icon-button";
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
 import type { PersonalMatchCalendarResponse } from "../../../../.generated/schemas/index.zod";
 import { renderRouter } from "expo-router/testing-library";
@@ -407,47 +405,6 @@ it.each([
   },
 );
 
-it.each([true, false])(
-  "places the announcement first in the Home shortcuts (Instagram enabled %s)",
-  async (instagram) => {
-    // Given
-    if (instagram) {
-      process.env.EXPO_PUBLIC_INSTAGRAM_URL =
-        "https://www.instagram.com/blockoutproject/";
-    } else {
-      delete process.env.EXPO_PUBLIC_INSTAGRAM_URL;
-    }
-    const open = jest.fn();
-    jest.spyOn(announcements, "useAnnouncementEntry").mockReturnValue({
-      badge: <IconButton label="Annonce du moment" onPress={open} />,
-    });
-    await mount();
-    await screen.findByRole("button", {
-      name: "Saison des suivis",
-      disabled: false,
-    });
-    await layoutNativeTabs();
-    const badge = screen.getByRole("button", { name: "Annonce du moment" });
-    const support = screen.getByRole("button", {
-      name: "Signaler un problème",
-    });
-    const actions = screen.getAllByRole("button");
-
-    // When
-    await userEvent.press(badge);
-
-    // Then
-    const first = actions.indexOf(badge);
-    if (instagram) {
-      expect(actions[first + 1]).toBe(
-        screen.getByRole("button", { name: "Instagram" }),
-      );
-    }
-    expect(actions[first + (instagram ? 2 : 1)]).toBe(support);
-    expect(open).toHaveBeenCalledTimes(1);
-  },
-);
-
 it("preserves tabs and season through a round trip to large text", async () => {
   const window = Dimensions.get("window");
   const display = Dimensions.get("screen");
@@ -482,31 +439,6 @@ it("preserves tabs and season through a round trip to large text", async () => {
   } finally {
     await act(async () => Dimensions.set({ window, screen: display }));
   }
-});
-
-it("opens support from Home without changing personal data", async () => {
-  // Given
-  await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
-  await layoutNativeTabs();
-  const user = userEvent.setup();
-
-  // When
-  await user.press(
-    screen.getByRole("button", { name: "Signaler un problème" }),
-  );
-
-  // Then
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/support",
-    params: { originScreen: "home" },
-  });
-  expect(
-    mockFetch.mock.calls.every(([, request]) => request?.method === "GET"),
-  ).toBe(true);
 });
 
 it("opens the official Instagram profile directly from a legacy configured shortcut", async () => {
@@ -551,24 +483,21 @@ it.each([
     config: "on a different host",
     destination: "https://instagram.com.example.invalid/example/",
   },
-])(
-  "keeps Home support and hides Instagram when the link is $config",
-  async ({ destination }) => {
-    // Given
-    if (destination === undefined) {
-      delete process.env.EXPO_PUBLIC_INSTAGRAM_URL;
-    } else {
-      process.env.EXPO_PUBLIC_INSTAGRAM_URL = destination;
-    }
+])("hides Instagram when the link is $config", async ({ destination }) => {
+  // Given
+  if (destination === undefined) {
+    delete process.env.EXPO_PUBLIC_INSTAGRAM_URL;
+  } else {
+    process.env.EXPO_PUBLIC_INSTAGRAM_URL = destination;
+  }
 
-    // When
-    await mount();
-    await screen.findByRole("button", { name: "Signaler un problème" });
+  // When
+  await mount();
+  await screen.findByRole("header", { name: "Blockout" });
 
-    // Then
-    expect(screen.queryByRole("button", { name: "Instagram" })).toBeNull();
-  },
-);
+  // Then
+  expect(screen.queryByRole("button", { name: "Instagram" })).toBeNull();
+});
 
 it("shows separate current teams and pools in Following and opens their exact sporting destinations", async () => {
   // Given

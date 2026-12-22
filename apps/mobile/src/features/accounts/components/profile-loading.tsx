@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { EntryGroup } from "@/shared/components/entry-group";
 import { FieldSkeleton } from "@/shared/components/form-loading";
@@ -14,45 +15,50 @@ import { tokens } from "@/shared/theme/tokens";
 /** Selects the account overview or its photo/fields editor for an initial read without content. */
 export interface ProfileLoadingProps {
   editor?: boolean;
+  children?: ReactNode;
 }
 
 /** Reserves one complete initial account body; the owning read retains content during later refreshes. */
 export function ProfileLoading({
   editor = false,
+  children,
 }: Readonly<ProfileLoadingProps>) {
+  if (editor) {
+    return (
+      <LoadingGroup label="Chargement du profil" style={styles.body}>
+        <SingleImageFieldSkeleton />
+        <EditorFieldsSkeleton />
+        <ButtonPairSkeleton />
+      </LoadingGroup>
+    );
+  }
   return (
-    <LoadingGroup label="Chargement du profil" style={styles.body}>
-      {editor ? (
-        <>
-          <SingleImageFieldSkeleton />
-          <EditorFieldsSkeleton />
-        </>
-      ) : (
-        <>
-          <ProfileIdentitySkeleton />
-          <View style={styles.group}>
-            <TextSkeleton role="label" width={144} />
-            <EntryGroup raised>
-              <EntryRowSkeleton />
-              <EntryRowSkeleton />
-              <EntryRowSkeleton />
-            </EntryGroup>
-          </View>
-          <View style={styles.group}>
-            <TextSkeleton role="label" width={144} />
-            <EntryGroup raised>
-              <EntryRowSkeleton icon={false} trailing={false} />
-            </EntryGroup>
-          </View>
-        </>
-      )}
-      <ButtonPairSkeleton />
-      {!editor && (
+    <>
+      <LoadingGroup label="Chargement du profil">
+        <ProfileIdentitySkeleton />
+      </LoadingGroup>
+      {children}
+      <View aria-hidden pointerEvents="none" style={styles.body}>
+        <View style={styles.group}>
+          <TextSkeleton role="label" width={144} />
+          <EntryGroup raised>
+            <EntryRowSkeleton />
+            <EntryRowSkeleton />
+            <EntryRowSkeleton />
+          </EntryGroup>
+        </View>
+        <View style={styles.group}>
+          <TextSkeleton role="label" width={144} />
+          <EntryGroup raised>
+            <EntryRowSkeleton icon={false} trailing={false} />
+          </EntryGroup>
+        </View>
+        <ButtonPairSkeleton />
         <View style={styles.version}>
           <TextSkeleton role="metadata" width={72} />
         </View>
-      )}
-    </LoadingGroup>
+      </View>
+    </>
   );
 }
 

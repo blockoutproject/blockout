@@ -261,27 +261,6 @@ it("opens Match again without repeating a confirmed read", async () => {
   ).toHaveLength(1);
 });
 
-it("opens support from the notifications root without marking entries", async () => {
-  // Given
-  await showInbox();
-  await screen.findByRole("link", { name: /non lue$/ });
-  const user = userEvent.setup();
-
-  // When
-  await user.press(
-    screen.getByRole("button", { name: "Signaler un problème" }),
-  );
-
-  // Then
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/support",
-    params: { originScreen: "notifications" },
-  });
-  expect(mockFetch.mock.calls.some(([, init]) => init.method === "PATCH")).toBe(
-    false,
-  );
-});
-
 it.each([
   {
     label: "Voir la poule Poule A",
@@ -484,8 +463,8 @@ it("keeps first-account failure on its card without background Retry progress an
     expect(card).toBeOnTheScreen();
     expect(screen.queryByRole("button", { name: "Retour" })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Signaler un problème" }),
-    ).toBeEnabled();
+      screen.queryByRole("button", { name: "Signaler un problème" }),
+    ).not.toBeOnTheScreen();
     expect(
       screen.getByRole("button", { name: "Réessayer", busy: false }),
     ).toBeOnTheScreen();

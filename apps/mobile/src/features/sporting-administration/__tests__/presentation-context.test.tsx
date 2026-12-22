@@ -27,9 +27,9 @@ import OnboardingRoute from "@/app/onboarding";
 import OperationsLayout from "@/app/(operations)/_layout";
 import PresentationRoute from "@/app/(operations)/administration/presentation/[kind]/[id]";
 import RecoveryLayout from "@/app/(recovery)/_layout";
-import SupportLayout from "@/app/(recovery)/support/_layout";
-import SupportRoute from "@/app/(recovery)/support/index";
-import SupportChoiceRoute from "@/app/(recovery)/support/choice";
+import SupportLayout from "@/app/support/_layout";
+import SupportRoute from "@/app/support/index";
+import SupportChoiceRoute from "@/app/support/choice";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import {
@@ -39,7 +39,6 @@ import {
 import { completeDiscovery } from "@/features/onboarding/discovery-state";
 import { TeamScreen } from "@/features/sporting/screens/team-screen";
 import { PoolScreen } from "@/features/sporting/screens/pool-screen";
-import { emptyClubContacts } from "../test-support/club-contacts";
 
 // Root, F05/F12 admission, F03 reads, F02 fields and F10 navigation remain real.
 // Only native SDK/storage/file boundaries and HTTP are controlled.
@@ -154,17 +153,9 @@ beforeEach(async () => {
       return Response.json(operator);
     }
     if (path.startsWith("/administration/") && path.endsWith("/presentation")) {
-      let kind;
-      if (path.includes("/clubs/")) {
-        kind = "club";
-      } else if (path.includes("/pools/")) {
-        kind = "pool";
-      } else {
-        kind = "team";
-      }
+      const kind = path.includes("/pools/") ? "pool" : "team";
       return Response.json({
         id: resourceId,
-
         names,
         ...(kind === "pool"
           ? {}
@@ -177,9 +168,6 @@ beforeEach(async () => {
               },
             }),
       });
-    }
-    if (path === `/administration/clubs/${resourceId}/contacts`) {
-      return Response.json(emptyClubContacts(resourceId));
     }
     if (path === `/teams/${resourceId}` || path === `/pools/${resourceId}`) {
       return publicRead(path);
@@ -214,6 +202,7 @@ async function openRoute(path: string) {
     {
       _layout: () => <RootLayout />,
       onboarding: OnboardingRoute,
+      "match-document": () => null,
       access: () => <Text>Access gate</Text>,
       "(ordinary)/_layout": () => (
         <PrivateQueries>
@@ -221,12 +210,13 @@ async function openRoute(path: string) {
         </PrivateQueries>
       ),
       "(recovery)/_layout": RecoveryLayout,
+      "(recovery)/sign-in": () => null,
       "(ordinary)/index": () => <Text>Home</Text>,
       "(ordinary)/teams/[teamId]": () => <TeamScreen teamId={resourceId} />,
       "(ordinary)/pools/[poolId]": () => <PoolScreen poolId={resourceId} />,
-      "(recovery)/support/_layout": SupportLayout,
-      "(recovery)/support/index": SupportRoute,
-      "(recovery)/support/choice": SupportChoiceRoute,
+      "support/_layout": SupportLayout,
+      "support/index": SupportRoute,
+      "support/choice": SupportChoiceRoute,
       "(operations)/_layout": () => (
         <PrivateQueries>
           <OperationsLayout />
@@ -245,6 +235,7 @@ async function openRoute(path: string) {
       "(operations)/administration/divisions/new": () => null,
       "(operations)/administration/presentation/[kind]/[id]": PresentationRoute,
       "(operations)/collection": () => null,
+      "(operations)/administration/settings-preview": () => null,
     },
     { initialUrl: path },
   );
@@ -279,6 +270,7 @@ it.each([
 
     // Then
     await screen.findByText(currentSeason.label);
+    expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
     expect(
       screen.getByLabelText("Nom complet personnalisé"),
     ).toHaveDisplayValue("Current name edited");
@@ -350,43 +342,4 @@ it("omits cached public season and public requests during maintenance without bl
   expect(save).toBeDisabled();
   await user.type(screen.getByLabelText("Nom complet personnalisé"), " edited");
   expect(save).toBeEnabled();
-  expect(
-    screen.queryByRole("button", { name: "Signaler un problème" }),
-  ).not.toBeOnTheScreen();
 });
-
-it.each([
-  { kind: "club", context: "Club" },
-  { kind: "team", context: "Équipe" },
-  { kind: "pool", context: "Poule" },
-] as const)(
-  "navigates from the $kind editor to the real F10 form without sending anything",
-  async ({ kind, context }) => {
-    // Given
-    const user = userEvent.setup();
-    await openRoute(`/administration/presentation/${kind}/${resourceId}`);
-    await screen.findByDisplayValue("Current name");
-
-    // When
-    await user.press(
-      screen.getByRole("button", { name: "Signaler un problème" }),
-    );
-
-    // Then
-    await screen.findByRole("header", { name: "Assistance et suggestions" });
-    expect(screen).toHavePathname("/support");
-    expect(screen).toHaveSearchParams({
-      originScreen: kind,
-      targetType: kind,
-      targetId: resourceId,
-    });
-    expect(screen.getByText(context)).toBeOnTheScreen();
-    expect(screen.getByLabelText("Titre")).toBeEnabled();
-    expect(
-      mockFetch.mock.calls.every(
-        ([, options]) =>
-          options?.method === undefined || options.method === "GET",
-      ),
-    ).toBe(true);
-  },
-);

@@ -9,7 +9,8 @@ import {
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { AppState, Linking, Text, type AppStateStatus } from "react-native";
+import { AppState, Linking, Text } from "react-native";
+import { trackAppState } from "@/shared/native/test-support/app-state";
 import { AnnouncementCard } from "../components/announcement-card";
 import type { MaintenanceBypass } from "@/features/access/queries/use-application-access";
 import { useGuestNavigation } from "@/features/accounts/hooks/use-guest-navigation";
@@ -72,6 +73,7 @@ const client = createQueryClient();
 
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
+  useRootNavigationState: () => ({ routes: [], index: 0 }),
   useSegments: () =>
     mockPath === "/sign-in" ? ["(recovery)"] : ["(ordinary)", mockPath],
   useRouter: () => mockRouter,
@@ -114,16 +116,13 @@ jest.mock("../api/administration", () => ({}));
 function Host({ focused }: Readonly<{ focused: boolean }>) {
   const guest = useGuestNavigation();
   const presentation = useAnnouncementPresentation();
-  const entry = useAnnouncementEntry(
-    mockSession.status === "guest" ? "search" : "home",
-    focused,
-  );
+  const entry = useAnnouncementEntry(focused);
   return (
     <>
       <Text accessibilityRole="button" onPress={guest.continueAsGuest}>
         Continuer
       </Text>
-      {entry.badge}
+      {entry}
       {presentation?.reader}
       {!presentation?.priority && <Text>Autres demandes</Text>}
     </>
@@ -169,7 +168,7 @@ beforeEach(async () => {
   mockAccess.gate = "ordinary";
   mockAccess.bypass = undefined;
   consent = { ...consent, presentingConsent: false };
-  mockPath = "/";
+  mockPath = "/profile";
   AppState.currentState = "active";
   mockRead
     .mockReset()
@@ -309,20 +308,6 @@ it("starts the guest check only on entering ordinary navigation", async () => {
   expect(mockRead).toHaveBeenCalledTimes(1);
 });
 
-function trackAppState() {
-  const listeners = new Set<(state: AppStateStatus) => void>();
-  jest.spyOn(AppState, "addEventListener").mockImplementation((_, listener) => {
-    listeners.add(listener);
-    return { remove: () => listeners.delete(listener) };
-  });
-  return async (state: AppStateStatus) => {
-    await act(() => {
-      AppState.currentState = state;
-      listeners.forEach((listener) => listener(state));
-    });
-  };
-}
-
 it("shares an unfinished read and keeps the shortcut through rapid screen transitions", async () => {
   const initial = Promise.withResolvers<Response>();
   mockRead.mockReturnValueOnce(initial.promise);
@@ -364,6 +349,30 @@ it("checks a voluntary opening after a background refresh has already started", 
   expect(screen.queryByTestId(modal)).toBeNull();
 });
 
+it("rejects a late voluntary opening when a native presentation covers Profile", async () => {
+  // Given
+  await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
+  await render(<App focused />);
+  const pending = Promise.withResolvers<Response>();
+  mockRead.mockReturnValueOnce(pending.promise);
+  await userEvent.press(await screen.findByRole("button", { name: badge }));
+
+  // When
+  consent = { ...consent, presentingConsent: true };
+  await screen.rerender(<App focused />);
+  await act(async () =>
+    pending.resolve(Response.json({ announcement: active })),
+  );
+
+  // Then
+  expect(screen.queryByTestId(modal)).toBeNull();
+  expect(mockEvent).not.toHaveBeenCalled();
+  consent = { ...consent, presentingConsent: false };
+  await screen.rerender(<App focused />);
+  expect(screen.queryByTestId(modal)).toBeNull();
+  expect(screen.getByRole("button", { name: badge })).toBeEnabled();
+});
+
 it("shows a replacement automatically when navigation interrupts a voluntary check", async () => {
   // Given the current announcement has already been displayed.
   await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
@@ -372,9 +381,9 @@ it("shows a replacement automatically when navigation interrupts a voluntary che
   const replacement = { ...active, id: "00000000-0000-4000-8000-000000000033" };
   mockRead.mockReturnValueOnce(pending.promise);
 
-  // When the reader leaves Home before the shortcut discovers a new publication.
+  // When the reader leaves Profile before the shortcut discovers a new publication.
   await userEvent.press(await screen.findByRole("button", { name: badge }));
-  mockPath = "/profile";
+  mockPath = "/matches/42";
   await screen.rerender(<App />);
   await act(async () =>
     pending.resolve(Response.json({ announcement: replacement })),
@@ -387,6 +396,30 @@ it("shows a replacement automatically when navigation interrupts a voluntary che
     kind: "automatic-display",
   });
   expect(mockRead).toHaveBeenCalledTimes(2);
+});
+
+it("removes the Profile shortcut at its known end without polling or replacing the open card", async () => {
+  // Given
+  jest.useFakeTimers();
+  const endsAt = new Date(Date.now() + 5000).toISOString();
+  mockRead.mockResolvedValueOnce(
+    Response.json({ announcement: { ...active, endsAt } }),
+  );
+  try {
+    await render(<App focused />);
+    await fireEvent(await screen.findByTestId(modal), "show");
+    expect(screen.getByRole("button", { name: badge })).toBeEnabled();
+
+    // When
+    await act(async () => jest.advanceTimersByTimeAsync(5000));
+
+    // Then
+    expect(screen.queryByLabelText(badge)).toBeNull();
+    expect(screen.getByText(active.message.title)).toBeVisible();
+    expect(mockRead).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it("checks an expired shortcut even on a short trip", async () => {

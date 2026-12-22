@@ -1,3 +1,3 @@
-export { SupportFlagAction } from "./components/support-flag-action";
+export { useOpenSupport, useReportOrigin } from "./support-entry";
 
-export { supportHref, type SupportOrigin } from "./model/support-context";
+export type { SupportOrigin } from "./model/support-context";

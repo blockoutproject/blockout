@@ -5,7 +5,7 @@ import { SupportVisitProvider } from "../forms/support-visit";
 import { supportContext, type SupportOrigin } from "../model/support-context";
 import { supportDeviceContext } from "../api/support-device-context";
 
-/** Existing F12 admission and untrusted route origin; this composition grants no independent access. */
+/** Existing F12 admission and optional in-memory origin; this composition grants no independent access. */
 export interface SupportJourneyProps extends PropsWithChildren {
   admitted: boolean;
   origin: SupportOrigin;
@@ -20,13 +20,17 @@ export function SupportJourney({
   const { session, account, usable } = useAccountAvailability();
   const { accountId, status } = session;
   const { user } = useAuth0();
-  const [navigation] = useState(() => supportContext(origin));
-  const [visit, setVisit] = useState({ accountId, key: 0 });
+  const [visit, setVisit] = useState(() => ({
+    accountId,
+    key: 0,
+    navigation: supportContext(origin),
+  }));
   // A provisional draft can take its first UUID. Losing or replacing a known owner starts a fresh visit.
   if (visit.accountId !== accountId) {
     setVisit({
       accountId,
       key: visit.accountId === null ? visit.key : visit.key + 1,
+      navigation: visit.accountId === null ? visit.navigation : {},
     });
   }
   if (!admitted) {
@@ -39,7 +43,7 @@ export function SupportJourney({
       : "";
   const context = {
     ...supportDeviceContext(),
-    ...navigation,
+    ...visit.navigation,
     ...(accountId ? { accountId } : {}),
   };
   return (
