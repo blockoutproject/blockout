@@ -6,7 +6,7 @@
 
 ## Content Quality
 
-- [x] No implementation details (languages, frameworks, APIs)
+- [ ] No implementation details (languages, frameworks, APIs)
 - [x] Focused on user value and business needs
 - [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
@@ -27,8 +27,9 @@
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
-- [x] No implementation details leak into specification
+- [ ] No implementation details leak into specification
 
 ## Notes
 
-- This checklist assesses requirements quality, not implementation or design approval.
+- A13, FR-013–FR-015 and SC-003 cover the two lists under All seasons and a single season. The selection applies when a collapsed section reopens. Identical names preserve ordering and exact destinations.
+- The two implementation-detail criteria remain open because FR-029 specifies “one virtualized list” and states that “Query retains both traversals.”

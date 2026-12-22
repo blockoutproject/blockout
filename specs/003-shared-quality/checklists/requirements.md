@@ -31,6 +31,8 @@
 
 ## Notes
 
+- A43, FR-030, FR-033, FR-045 and SC-007 cover full names, text enlargement, missing artwork and exact links across the three Search lists, two Following lists and Club teams. FR-043 keeps each visible row as one unit.
+
 - A23, A28, A36, A37, FR-034, FR-039 and SC-009 distinguish the fixed Search header from the administrative headers. A26 and FR-037 preserve confirmation for modified forms. A30, FR-040 and SC-010 cover legible choices, selected states and the last action on a long list. Device comparisons and final design approval remain open.
 
 - The two implementation-detail criteria remain unchecked. The accepted requirements still refer to a “Query-state remount” in FR-038 and “one shared native horizontal pager” in FR-039. Both constraints remain in force.

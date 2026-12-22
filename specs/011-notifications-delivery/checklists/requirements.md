@@ -6,7 +6,7 @@
 
 ## Content Quality
 
-- [x] No implementation details (languages, frameworks, APIs)
+- [ ] No implementation details (languages, frameworks, APIs)
 - [x] Focused on user value and business needs
 - [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
@@ -27,8 +27,9 @@
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
-- [x] No implementation details leak into specification
+- [ ] No implementation details leak into specification
 
 ## Notes
 
-This checklist assesses requirements quality, not implementation or design approval.
+- FR-041 retains the upper-left halo behind the inbox logo independently of sporting lists. The inbox journey and its acceptance criteria are unchanged.
+- The two implementation-detail criteria remain open because FR-021 requires retry “through the existing Query”.
