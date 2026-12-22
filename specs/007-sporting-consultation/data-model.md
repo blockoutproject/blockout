@@ -15,6 +15,12 @@
 | Match detail       | Date precision, participants, pool, accepted result/sets, permitted venue/referees, current usable links                       | A missing usable date or current restriction hides the resource; no invented instant, score or winner.                                                                                                                                                     |
 | Document reference | Owning match, document kind and qualified source locator                                                                       | Information is result-independent; scoresheet/statistics delivery also requires a definitive result. No PDF body retained.                                                                                                                                 |
 
+## Sporting list rows
+
+The existing mobile projection uses resource kind and public identity (UUID, name and optional effective logo URL). [Team and pool summaries](../../contracts/http/mobile/consultation/schemas.yaml) supply a season and classification. Division, gender and format can each be absent. Use the division’s logo for a pool and the effective team crest for a team. The pool ID remains the destination. A [club summary](../../contracts/http/mobile/discovery/schemas.yaml) supplies its own crest and optional authorized city.
+
+Use the returned `season.label` where the [list owner](contracts/README.md#interaction-choices) displays it. Derive the row from the generated summary types without copying the response into state. Keep omitted facts absent. Exclude related club or pool names, competition and phase from the projection without editing the public name. Preserve UUID-based page reconciliation and resource-scoped keys. The projection has no independent cache or lifecycle.
+
 ## Calendar derivation
 
 Evaluate category once per request. A definitive official result gives Completed immediately; otherwise use kickoff plus six elapsed hours, or midnight in Europe/Paris after a date-only match. A missing date supplies no public row. Provisional and unconfirmed results retain their finality in either category. The shared result state controls definitive-result behavior; a special notation alone does not establish completion or document eligibility.

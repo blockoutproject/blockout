@@ -35,7 +35,7 @@ Change the season in one personal view. Other personal views share the selection
 
 ### Personal team and pool lists
 
-Check visible relationships, independent loading and continuation, complete labels and ordinary navigation to the sporting destination.
+Use the [shared row checks](../003-shared-quality/quickstart.md#sporting-rows) with teams and pools in two seasons. Verify both alphabetical sections under All seasons, including a section whose rows all belong to one season. Every row shows its season. Select one season and check that only the selector names it. Collapse and reopen one section without resetting the other. Check independent continuation, exact destinations and return to the same selection and position while the context remains valid.
 
 ### Integrated personal season and calendar
 

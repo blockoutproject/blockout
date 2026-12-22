@@ -50,6 +50,14 @@ Exercise omitted values, explicit clears, failed submissions and draft retention
 
 Compare the changed flow with the [approved design scope](spec.md#evidence-scope) using a compatible native build.
 
+### Sporting rows
+
+Use the [mobile setup](../../README.md#mobile) and synthetic data. Run `npx nx run mobile:test`. In component tests, verify a single named, busy `progressbar` per loading group. Assert the visible facts and exact ID passed on press. Remove expectations for list halos and hidden subtitles while retaining matching and recovery coverage.
+
+On iOS and Android, in both light and dark themes, exercise [Search teams, pools and clubs](../008-search-discovery/quickstart.md#result-rows-and-traversal), [followed teams and pools](../009-following-personal-feed/quickstart.md#personal-team-and-pool-lists) and [Club teams](../007-sporting-consultation/quickstart.md#sporting-surfaces). Check the full name, visible details, contrast and one named link to the correct resource. Return to the still-valid list.
+
+Distribute [A43](spec.md#user-scenarios--testing) across these checks. On a compact phone with enlarged text, compare long names ending in different numbers and a long division or city. Check wrapping, badge clearance, centered artwork and the final reachable row. Open two identical-looking entries with distinct IDs and verify both destinations. Include a row with no supporting details. Delay or fail a logo, then scroll through recycled rows. The fallback stays readable, text and position stay stable and no previous crest appears on another identity. Check the first visible rows with reduced motion. Verify that detail headers, calendar groups, Match and inbox cards retain their artwork. Record actual devices, settings and gaps under [native qualification limits](#native-qualification-limits).
+
 ### Controls, appearance and accessibility
 
 Compare the Profile identity with its neutral grouped rows in both appearances. Compare the outer edge of Profile groups, Match panels, collection destinations and mapping cards. Check that internal rows keep only their separators. Enlarge the text in collection follow-up and verify that a multi-digit count stays with its label while long labels can wrap. Check the quiet identity tint, unchanged artwork bounds, Pro accent where eligible and the single rim around the announcement shortcut.
