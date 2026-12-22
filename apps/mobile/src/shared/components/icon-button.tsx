@@ -1,8 +1,8 @@
 import { actionState, type ActionProps } from "./action";
-import { controlOpacity } from "./control-styles";
+import { controlOpacity, searchRipple, searchTarget } from "./control-styles";
 import { useId, type PropsWithChildren } from "react";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import {
   headerSurface,
@@ -11,12 +11,14 @@ import {
 } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { LoadingIndicator } from "./loading-indicator";
+import { SearchCommandSurface } from "./search-command-surface";
 
 /** Named action. Only header commands opt into the shared satin surface. */
 export interface IconButtonProps extends ActionProps, PropsWithChildren {
   /** Search actions can match a taller field without enlarging the glyph. */
   targetSize?: number;
-  surface?: "header" | "announcement";
+  surface?: "header" | "announcement" | "search";
+  selected?: boolean;
 }
 
 /** Uses the platform's source-owned target; loading replaces the glyph and prevents activation. */
@@ -28,22 +30,39 @@ export function IconButton({
   loading = false,
   targetSize = tokens.touch.minimum,
   surface,
+  selected,
 }: Readonly<IconButtonProps>) {
   const { colors, scheme } = useTheme();
   const size = Math.max(tokens.touch.minimum, targetSize);
+  const search = surface === "search";
+  const diameter = Math.min(size, tokens.size.control.default);
+  const Face = search ? SearchCommandSurface : View;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      {...actionState(disabled, loading)}
+      {...actionState(disabled, loading, { selected })}
+      android_ripple={search ? searchRipple : undefined}
       onPress={onPress}
-      style={[styles.action, { width: size, minHeight: size }]}
+      style={[
+        styles.action,
+        search && searchTarget,
+        { width: size, minHeight: size },
+      ]}
     >
-      <View
+      <Face
         style={[
           styles.icon,
-          surface && styles.header,
-          surface && headerSurface[scheme][surface],
+          search
+            ? {
+                width: diameter,
+                height: diameter,
+                borderRadius: tokens.radius.full,
+                ...(Platform.OS === "android" && {
+                  backgroundColor: colors.subtle,
+                }),
+              }
+            : surface && [styles.header, headerSurface[scheme][surface]],
           { opacity: controlOpacity(disabled, loading) },
         ]}
         accessible={false}
@@ -51,7 +70,7 @@ export function IconButton({
       >
         {surface === "announcement" && <AnnouncementRim />}
         {loading ? <LoadingIndicator color={colors.icon} /> : children}
-      </View>
+      </Face>
     </Pressable>
   );
 }

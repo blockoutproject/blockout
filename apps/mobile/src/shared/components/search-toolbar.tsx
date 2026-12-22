@@ -1,4 +1,4 @@
-import type { PropsWithChildren } from "react";
+import type { ComponentProps, PropsWithChildren } from "react";
 import {
   Keyboard,
   StyleSheet,
@@ -20,7 +20,7 @@ export function SearchToolbar({
   style,
 }: Readonly<
   PropsWithChildren<{
-    filter?: { active: boolean; onPress: () => void };
+    filter?: ComponentProps<typeof FilterButton>;
     style?: StyleProp<ViewStyle>;
   }>
 >) {
@@ -29,7 +29,7 @@ export function SearchToolbar({
       <View style={styles.search}>{children}</View>
       {filter && (
         <FilterButton
-          active={filter.active}
+          {...filter}
           onPress={() => {
             Keyboard.dismiss();
             filter.onPress();

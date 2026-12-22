@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
 import { ActionGroup } from "./action-group";
@@ -26,7 +27,10 @@ export function ButtonSkeleton({
 export function ButtonPairSkeleton({
   size,
   adaptive,
-}: Readonly<Pick<ButtonProps, "size"> & { adaptive?: boolean }>) {
+}: Readonly<
+  Pick<ButtonProps, "size"> &
+    Pick<ComponentProps<typeof ActionGroup>, "adaptive">
+>) {
   return (
     <ActionGroup adaptive={adaptive}>
       <ButtonSkeleton size={size} />

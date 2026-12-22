@@ -1,6 +1,6 @@
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
 import { useNativeSplashLayout } from "@/shared/native/native-splash-handoff";
-import { X } from "lucide-react-native";
+import { ArrowLeft, ChevronLeft, X } from "lucide-react-native";
 import type { PropsWithChildren } from "react";
 import {
   Platform,
@@ -54,22 +54,38 @@ export interface SheetProps extends SheetViewportProps {
   closeDisabled?: boolean;
   title: string;
   message?: string;
+  search?: "filters" | "choice";
 }
 
 export function Sheet({
   onClose,
   closeDisabled = false,
   title,
+  search,
   message,
   refreshControl,
   onScroll,
   children,
 }: Readonly<SheetProps>) {
   const { colors } = useTheme();
+  const back = search === "choice";
+  const Icon = back ? (Platform.OS === "ios" ? ChevronLeft : ArrowLeft) : X;
+  const action = (
+    <IconButton
+      surface={search ? "search" : "header"}
+      targetSize={search ? tokens.size.control.default : undefined}
+      label={back ? "Retour" : "Fermer"}
+      onPress={onClose}
+      disabled={closeDisabled}
+    >
+      <Icon accessible={false} size={tokens.size.icon.lg} color={colors.icon} />
+    </IconButton>
+  );
   return (
     <SheetViewport refreshControl={refreshControl} onScroll={onScroll}>
       <View style={styles.introduction}>
         <View style={styles.titleRow}>
+          {back && action}
           <Text
             accessibilityRole="header"
             accessibilityLabel={title}
@@ -79,18 +95,7 @@ export function Sheet({
           >
             {title}
           </Text>
-          <IconButton
-            surface="header"
-            label="Fermer"
-            onPress={onClose}
-            disabled={closeDisabled}
-          >
-            <X
-              accessible={false}
-              size={tokens.size.icon.lg}
-              color={colors.icon}
-            />
-          </IconButton>
+          {!back && action}
         </View>
         {message && (
           <Text style={[styles.message, { color: colors.secondaryText }]}>

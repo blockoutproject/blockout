@@ -7,19 +7,41 @@ import { tokens } from "@/shared/theme/tokens";
 export function FilterButton({
   active,
   onPress,
+  surface = "header",
 }: Readonly<{
   active: boolean;
+  surface?: "header" | "search";
   onPress: () => void;
 }>) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
+  const search = surface === "search";
+  const text = search ? tokens.typography.navigation : tokens.typography.body;
   const size = Math.max(
     tokens.size.control.default,
-    tokens.typography.body.lineHeight * fontScale + tokens.spacing.md * 2,
+    text.lineHeight * fontScale + tokens.spacing.md * 2,
   );
-  return (
+  const offset =
+    (size - tokens.size.control.default) / 2 + tokens.spacing.optical;
+  const indicator = active && (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.indicator,
+        search && {
+          top: offset,
+          right: offset,
+          width: tokens.spacing.compact,
+          height: tokens.spacing.compact,
+        },
+        { backgroundColor: colors.accentPrimary, borderColor: colors.surface },
+      ]}
+    />
+  );
+  const action = (
     <IconButton
-      surface="header"
+      surface={surface}
+      selected={search ? active : undefined}
       targetSize={size}
       label={active ? "Filtres actifs" : "Filtres"}
       onPress={onPress}
@@ -31,19 +53,17 @@ export function FilterButton({
         contentFit="contain"
         style={styles.icon}
       />
-      {active && (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.indicator,
-            {
-              backgroundColor: colors.accentPrimary,
-              borderColor: colors.surface,
-            },
-          ]}
-        />
-      )}
+      {!search && indicator}
     </IconButton>
+  );
+  // The dot straddles the circle. Keep it outside the clipped Android ripple and iOS glass.
+  return search ? (
+    <View>
+      {action}
+      {indicator}
+    </View>
+  ) : (
+    action
   );
 }
 

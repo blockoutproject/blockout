@@ -6,15 +6,29 @@ import { tokens } from "@/shared/theme/tokens";
 export function ActionGroup({
   children,
   adaptive = false,
-}: Readonly<PropsWithChildren<{ adaptive?: boolean }>>) {
-  const { fontScale } = useWindowDimensions();
-  const horizontal = adaptive && fontScale <= 1;
+}: Readonly<PropsWithChildren<{ adaptive?: boolean | "spaced" }>>) {
+  const { width, fontScale } = useWindowDimensions();
+  const spaced = adaptive === "spaced";
+  const horizontal =
+    adaptive &&
+    fontScale <= 1 &&
+    (!spaced || width >= tokens.layout.width.compact);
   return (
-    <View style={[styles.group, horizontal && styles.row]}>
+    <View
+      style={[
+        styles.group,
+        horizontal && styles.row,
+        horizontal && spaced && styles.spaced,
+      ]}
+    >
       {adaptive
         ? Children.map(children, (child) =>
             child == null ? null : (
-              <View style={horizontal && styles.column}>{child}</View>
+              <View
+                style={horizontal && (spaced ? styles.slot : styles.column)}
+              >
+                {child}
+              </View>
             ),
           )
         : children}
@@ -25,6 +39,8 @@ export function ActionGroup({
 const styles = StyleSheet.create({
   group: { gap: tokens.layout.actions.gap },
   row: { flexDirection: "row", flexWrap: "wrap" },
+  spaced: { justifyContent: "space-between" },
+  slot: { minWidth: tokens.layout.actions.minColumnWidth },
   column: {
     flexBasis: tokens.layout.actions.minColumnWidth,
     flexGrow: 1,

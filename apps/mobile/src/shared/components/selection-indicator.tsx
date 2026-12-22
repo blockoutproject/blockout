@@ -14,6 +14,8 @@ interface SelectionIndicatorProps {
   fill: string;
   /** The capsule animates the fill. Its destination determines the sheen. */
   animatedFill?: DerivedValue<string>;
+  /** The Search rail uses an inclined solid fill. */
+  inclined?: boolean;
   radius?: number;
 }
 
@@ -22,9 +24,10 @@ export function SelectionIndicator({
   style,
   fill,
   animatedFill,
+  inclined,
   radius = tokens.layout.selection.capsuleRadius,
 }: Readonly<SelectionIndicatorProps>) {
-  const backgroundImage = accentGradient(fill);
+  const backgroundImage = inclined ? undefined : accentGradient(fill);
   return (
     <Animated.View
       accessible={false}
@@ -32,6 +35,7 @@ export function SelectionIndicator({
       style={[
         styles.indicator,
         { backgroundColor: animatedFill ?? fill, borderRadius: radius },
+        inclined && styles.inclined,
         !animatedFill && { backgroundImage },
         style,
       ]}
@@ -66,4 +70,5 @@ function CapsuleSheen({
 
 const styles = StyleSheet.create({
   indicator: { position: "absolute" },
+  inclined: { transform: [{ skewX: "-6deg" }] },
 });

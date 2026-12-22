@@ -16,6 +16,7 @@ import { FieldMessage } from "./field-message";
 /** Native Search Field; the form owns text, validation and clearing, without truncating its draft. */
 export interface SearchFieldProps extends TextInputProps {
   ref?: Ref<TextInputInstance>;
+  surface?: "matte";
   label: string;
   error?: string;
   onClear: () => void;
@@ -29,6 +30,7 @@ export function SearchField({
   value,
   editable = true,
   readOnly,
+  surface,
   onFocus,
   onBlur,
   style,
@@ -36,28 +38,33 @@ export function SearchField({
 }: Readonly<SearchFieldProps>) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
+  const matte = surface === "matte";
   const isEditable = readOnly !== undefined ? !readOnly : editable;
   // The clear action owns its own disabled paint; sibling layers receive the same opacity exactly once.
   const opacity = isEditable ? 1 : tokens.opacity.disabled;
   return (
     <View style={styles.field}>
-      <View style={styles.control}>
+      <View style={[styles.control, matte && styles.matte]}>
         <View
           pointerEvents="none"
           accessible={false}
           style={[
             StyleSheet.absoluteFill,
             styles.edge,
+            matte && styles.matte,
             {
               opacity,
-              backgroundColor: colors.surface,
-              borderColor: fieldBorderColor(colors, error, focused),
+              backgroundColor: matte ? colors.subtle : colors.surface,
+              borderColor:
+                matte && !error && !focused
+                  ? "transparent"
+                  : fieldBorderColor(colors, error, focused),
             },
           ]}
         />
         <Search
           accessible={false}
-          color={colors.icon}
+          color={matte ? colors.secondaryText : colors.icon}
           size={tokens.size.icon.md}
           opacity={opacity}
           nonScalingStroke
@@ -78,7 +85,12 @@ export function SearchField({
             setFocused(false);
             onBlur?.(event);
           }}
-          style={[styles.input, { color: colors.text, opacity }, style]}
+          style={[
+            styles.input,
+            matte && styles.matteInput,
+            { color: colors.text, opacity },
+            style,
+          ]}
         />
         {!!value && (
           <IconButton
@@ -112,6 +124,11 @@ const styles = StyleSheet.create({
     paddingLeft: tokens.spacing.md,
     paddingRight: tokens.spacing.xs,
     overflow: "hidden",
+  },
+  matte: { borderRadius: tokens.radius.full },
+  matteInput: {
+    fontSize: tokens.typography.navigation.fontSize,
+    lineHeight: tokens.typography.navigation.lineHeight,
   },
   // The inside stroke keeps the field at 48 points when its 48-point clear target appears.
   edge: {

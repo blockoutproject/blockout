@@ -1,4 +1,4 @@
-import type { ViewStyle } from "react-native";
+import { Platform, type ViewStyle } from "react-native";
 import { accentGradient } from "@/shared/theme/finishes";
 import {
   actionColorStops,
@@ -14,6 +14,14 @@ export const compactTarget = {
   justifyContent: "center",
 } satisfies ViewStyle;
 
+/** Clip the foreground ripple on Android without clipping iOS glass. */
+export const searchRipple = { borderless: false, foreground: true };
+
+export const searchTarget: ViewStyle | undefined =
+  Platform.OS === "android"
+    ? { borderRadius: tokens.radius.full, overflow: "hidden" }
+    : undefined;
+
 export type ButtonVariant =
   "primary" | "inverse" | "success" | "destructive" | "secondary";
 
@@ -23,6 +31,7 @@ export function buttonPaint(
   colors: Theme["colors"],
   contextColor?: string,
   contextGradient?: readonly string[] | null,
+  surface?: "search",
 ) {
   switch (variant) {
     case "primary":
@@ -33,7 +42,7 @@ export function buttonPaint(
             foreground: colors.onInverse,
             surface: {
               backgroundColor: colors.inverse,
-              ...colors.action.primary,
+              ...(surface !== "search" && colors.action.primary),
             },
           };
     case "success":
@@ -49,7 +58,7 @@ export function buttonPaint(
     case "secondary":
       return {
         foreground: colors.text,
-        surface: colors.action.secondary,
+        surface: surface === "search" ? undefined : colors.action.secondary,
       };
   }
 }

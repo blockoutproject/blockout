@@ -57,6 +57,8 @@ export interface PagedTabsProps {
   tabs: readonly PagedTab[];
   selected: string;
   onSelect: (id: string) => void;
+  /** Search pins its controls on one solid surface and uses a neutral tab rail. */
+  variant?: "search";
   contextColor?: string;
   header?: ReactNode;
   collapsibleHeader?: ReactNode;
@@ -84,6 +86,7 @@ export function PagedTabs({
   tabs,
   selected,
   onSelect,
+  variant,
   contextColor,
   header,
   collapsibleHeader,
@@ -93,7 +96,9 @@ export function PagedTabs({
 }: Readonly<PagedTabsProps>) {
   const horizontal = useRef<ScrollViewInstance>(null);
   const blurTarget = useRef<ViewInstance>(null);
-  const { reducedMotion } = useTheme();
+  const { colors, reducedMotion } = useTheme();
+  const search = variant === "search";
+  const PagerHost = search ? View : BlurTargetView;
   const topInset = useContext(NavigationSafeAreaContext);
   const window = useWindowDimensions();
   const [{ width, height }, setViewport] = useState({
@@ -381,6 +386,7 @@ export function PagedTabs({
       position={position}
       onTabPress={goTo}
       contextColor={contextColor}
+      search={search}
     />
   );
 
@@ -395,7 +401,7 @@ export function PagedTabs({
         )
       }
     >
-      <BlurTargetView ref={blurTarget} style={styles.fill}>
+      <PagerHost ref={blurTarget} style={styles.fill}>
         <NavigationScrollMarker>
           <Animated.ScrollView
             ref={horizontal}
@@ -439,17 +445,23 @@ export function PagedTabs({
             ))}
           </Animated.ScrollView>
         </NavigationScrollMarker>
-      </BlurTargetView>
-      <NavigationBackdrop
-        target={blurTarget}
-        scrollOffset={materialOffset}
-        style={[styles.material, materialStyle]}
-      />
+      </PagerHost>
+      {!search && (
+        <NavigationBackdrop
+          target={blurTarget}
+          scrollOffset={materialOffset}
+          style={[styles.material, materialStyle]}
+        />
+      )}
       <View
         pointerEvents="box-none"
-        style={[styles.top, { top: topInset }]}
+        style={[
+          styles.top,
+          { paddingTop: topInset },
+          search && { backgroundColor: colors.searchHeader },
+        ]}
         onLayout={({ nativeEvent }) =>
-          setChromeHeight(nativeEvent.layout.height)
+          setChromeHeight(nativeEvent.layout.height - topInset)
         }
       >
         {header && (

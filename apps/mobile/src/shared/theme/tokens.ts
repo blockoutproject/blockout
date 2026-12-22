@@ -40,6 +40,7 @@ export const appearanceColors = {
     canvasHighlightEnd: 0.05,
     canvasTintEnd: 0.05,
     surface: reference.white,
+    searchHeader: reference.white,
     subtle: "#2021240F",
     // Soft grouped surface approved through the native moderation review; its designated-library projection is tracked by F08.
     insetSurface: "#20212408",
@@ -108,6 +109,7 @@ export const appearanceColors = {
     canvasHighlightEnd: 0.075,
     canvasTintEnd: 0.08,
     surface: neutralSurface.dark,
+    searchHeader: "#000000",
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
     mediaPlaceholder: "#2B2B2D",
@@ -294,7 +296,14 @@ export const tokens = {
   size: {
     control: { default: 48, compact: 36, season: 34 },
     icon: { sm: 16, md: 20, lg: 24 },
-    media: { row: 40, entity: 48, match: 32, profile: 64, mapMarker: 52 },
+    media: {
+      row: 40,
+      filter: 44,
+      entity: 48,
+      match: 32,
+      profile: 64,
+      mapMarker: 52,
+    },
   },
   touch,
   border,

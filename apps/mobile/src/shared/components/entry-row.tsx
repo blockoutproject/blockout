@@ -8,6 +8,7 @@ import {
   Text,
   View,
   type PressableProps,
+  type TextProps,
   type ViewProps,
 } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -19,8 +20,11 @@ import { DisclosureChevron } from "./disclosure-chevron";
 export interface EntryRowProps extends PressableProps {
   style?: ViewProps["style"];
   label: string;
+  /** Wrapping second line of a single named control. */
+  value?: string;
   /** Optional visible text inside the row label. The string label remains its accessible name. */
   labelContent?: ReactNode;
+  labelStyle?: TextProps["style"];
   /** A non-interactive badge stays beside the label, independently of the trailing disclosure. */
   labelAccessory?: ReactNode;
   icon?: ReactNode;
@@ -33,7 +37,9 @@ export interface EntryRowProps extends PressableProps {
 /** Shared 48-point minimum grows with text; Link can forward its native activation unchanged. */
 export function EntryRow({
   label,
+  value,
   labelContent,
+  labelStyle,
   labelAccessory,
   icon,
   trailing,
@@ -63,6 +69,7 @@ export function EntryRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityValue={value ? { text: value } : undefined}
       {...props}
       {...actionState(disabled, loading, props.accessibilityState)}
       style={[
@@ -80,10 +87,29 @@ export function EntryRow({
           {loading ? <LoadingIndicator color={colors.icon} /> : icon}
         </View>
       )}
-      <View style={[styles.labelGroup, loadingWithoutIcon && styles.hidden]}>
-        <Text style={[styles.label, { color: colors.text }]}>
+      <View
+        style={[
+          value ? styles.valueGroup : styles.labelGroup,
+          loadingWithoutIcon && styles.hidden,
+        ]}
+      >
+        <Text
+          style={[
+            styles.label,
+            value && tokens.typography.headingSm,
+            labelStyle,
+            { color: colors.text },
+          ]}
+        >
           {labelContent ?? label}
         </Text>
+        {value && (
+          <Text
+            style={[tokens.typography.body, { color: colors.secondaryText }]}
+          >
+            {value}
+          </Text>
+        )}
         {labelAccessory}
       </View>
       {loadingWithoutIcon && (
@@ -112,12 +138,13 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.md,
   },
   icon: {
-    width: tokens.size.icon.lg,
-    height: tokens.size.icon.lg,
+    minWidth: tokens.size.icon.lg,
+    minHeight: tokens.size.icon.lg,
     alignItems: "center",
     justifyContent: "center",
   },
   hidden: { opacity: 0 },
+  valueGroup: { flex: 1, gap: tokens.spacing.optical },
   labelGroup: {
     flex: 1,
     minWidth: 0,
