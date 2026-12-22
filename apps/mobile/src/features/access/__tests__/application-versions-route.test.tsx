@@ -222,7 +222,7 @@ function accessResponses(
   return serve;
 }
 
-it.each([
+const settingsEditors = [
   {
     endpoint: "maintenance",
     field: "Message de maintenance",
@@ -233,7 +233,9 @@ it.each([
     field: "Message commun",
     grant: "manageApplicationVersions",
   },
-])(
+];
+
+it.each(settingsEditors)(
   "keeps the unsaved $endpoint draft through a preview, support and Back without URL parameters",
   async ({ field, endpoint, grant }) => {
     // Given
@@ -277,6 +279,57 @@ it.each([
     expect(
       mockFetch.mock.calls.some(([, request]) => request?.method === "PATCH"),
     ).toBe(false);
+  },
+);
+
+it.each(settingsEditors)(
+  "accepts a pending $endpoint save without closing support or leaving a dirty draft",
+  async ({ field, endpoint, grant }) => {
+    // Given
+    const path = `/administration/${endpoint}`;
+    const serve = accessResponses({ [grant]: true }, false, false);
+    const save = Promise.withResolvers<Response>();
+    mockFetch.mockImplementation((url, request) =>
+      request?.method === "PATCH" ? save.promise : serve(url),
+    );
+    await openRoute(path);
+    const user = userEvent.setup();
+    await user.clear(await screen.findByLabelText(field));
+    await user.type(screen.getByLabelText(field), "Message enregistré");
+    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    await screen.findByRole("button", { name: "Enregistrer", busy: true });
+    await act(() => router.push("/support"));
+    await screen.findByText("Support route");
+
+    // When
+    const initial = await serve(path);
+    const accepted = {
+      ...(await initial.json()),
+      message: "Message enregistré",
+    };
+    mockFetch.mockImplementation(async (url) =>
+      String(url).endsWith(path) ? Response.json(accepted) : serve(url),
+    );
+    await act(() => save.resolve(Response.json(accepted)));
+
+    // Then
+    expect(screen).toHavePathname("/support");
+    expect(screen.queryByText("Modifications enregistrées.")).toBeNull();
+
+    // When
+    await act(() => router.back());
+
+    // Then
+    expect(await screen.findByLabelText(field)).toHaveDisplayValue(
+      "Message enregistré",
+    );
+    expect(
+      await screen.findByRole("button", { name: "Enregistrer", busy: false }),
+    ).toBeDisabled();
+    expect(screen.queryByText("Modifications non enregistrées")).toBeNull();
+    expect(
+      mockFetch.mock.calls.filter(([, request]) => request?.method === "PATCH"),
+    ).toHaveLength(1);
   },
 );
 

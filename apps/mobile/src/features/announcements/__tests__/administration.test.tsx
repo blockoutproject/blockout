@@ -1,13 +1,12 @@
 import type { PropsWithChildren } from "react";
 import { Alert } from "react-native";
-import { Stack } from "expo-router";
+import { Stack, router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   renderHook,
   screen,
   userEvent,
@@ -19,6 +18,7 @@ import {
   getGetMyAccountQueryKey,
 } from "../../../../.generated/mobile";
 import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
+import { AccessAdmissionProvider } from "@/features/access/queries/use-access-admission";
 import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import {
@@ -31,7 +31,11 @@ import "@/shared/native/test-support/tab-view-native";
 import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { AnnouncementEditorScreen } from "../screens/editor-screen";
+import AnnouncementsLayout from "@/app/(ordinary)/administration/announcements/_layout";
+import AnnouncementEditorRoute from "@/app/(ordinary)/administration/announcements/editor";
+import SupportLayout from "@/app/support/_layout";
+import SupportRoute from "@/app/support/index";
+import SupportChoiceRoute from "@/app/support/choice";
 import { AnnouncementOverviewScreen } from "../screens/overview-screen";
 import { AnnouncementHistoryScreen } from "../screens/history-screen";
 import {
@@ -44,29 +48,16 @@ import {
 } from "../api/administration";
 import { useCurrentAnnouncement } from "../api/reader";
 
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
+jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("react-native-auth0", () => {
   jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
     "@/features/accounts/test-support/native-auth0",
   ).mockAuth0;
   return jest.requireActual("react-native-auth0");
 });
-jest.mock("@/shared/images/delete-owned-image", () => ({
-  deleteOwnedImage: jest.fn(),
-}));
 jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );
-const mockDone = jest.fn();
-jest.mock("expo-router", () => ({
-  ...jest.requireActual("expo-router"),
-  useNavigation: () => ({ isFocused: () => true }),
-  useIsFocused: () => true,
-  useRouter: () => ({ dismissTo: mockDone }),
-  usePreventRemove: () => jest.fn(),
-}));
 jest.mock("expo/fetch", () => ({
   fetch: (url: string, init: RequestInit) => mockFetch(url, init),
 }));
@@ -77,6 +68,7 @@ const environment = { ...process.env };
 const client = createQueryClient();
 const imageId = "00000000-0000-4000-8000-000000000022";
 const overviewPath = "/administration/announcements";
+const editorPath = `${overviewPath}/editor`;
 const draftPath = `${overviewPath}/draft`;
 const id = "00000000-0000-4000-8000-000000000033";
 const publicationPath = `${overviewPath}/${id}`;
@@ -226,22 +218,145 @@ it("withdraws the draft and schedule on private media refusal, even during refre
   expect(result.current.overview.error).toMatchObject({ status: 403 });
 });
 
-function renderEditor() {
-  return render(
-    <ThemeProvider>
-      <ActionFeedbackProvider scopeKey="editor">
-        <AnnouncementEditorScreen />
-      </ActionFeedbackProvider>
-    </ThemeProvider>,
-    { wrapper: Providers },
+function renderAnnouncements(initialUrl = overviewPath) {
+  return renderRouter(
+    {
+      _layout: () => (
+        <Stack>
+          <Stack.Screen
+            name="support"
+            options={{ presentation: "fullScreenModal" }}
+          />
+        </Stack>
+      ),
+      "administration/announcements/_layout": AnnouncementsLayout,
+      "administration/announcements/index": AnnouncementOverviewScreen,
+      "administration/announcements/editor": AnnouncementEditorRoute,
+      "support/_layout": SupportLayout,
+      "support/index": SupportRoute,
+      "support/choice": SupportChoiceRoute,
+    },
+    {
+      initialUrl,
+      wrapper: ({ children }) => (
+        <Providers>
+          <AccessAdmissionProvider>
+            <ThemeProvider>
+              <ActionFeedbackProvider scopeKey="editor">
+                {children}
+              </ActionFeedbackProvider>
+            </ThemeProvider>
+          </AccessAdmissionProvider>
+        </Providers>
+      ),
+    },
   );
 }
+
+async function openDraft() {
+  await renderAnnouncements();
+  await userEvent.press(
+    await screen.findByRole("button", { name: "Reprendre le brouillon" }),
+  );
+}
+
+it.each([overviewPath, editorPath])(
+  "keeps support open when a draft save completes after entry at %s",
+  async (entry) => {
+    // Given
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const user = userEvent.setup();
+    if (entry === overviewPath) {
+      await openDraft();
+    } else {
+      await renderAnnouncements(editorPath);
+    }
+    const title = "Tournoi";
+    await user.paste(await screen.findByLabelText("Titre"), title);
+    const receipt = Promise.withResolvers<Response>();
+    mockFetch.mockClear().mockReturnValueOnce(receipt.promise);
+    await user.press(
+      screen.getByRole("button", { name: "Enregistrer le brouillon" }),
+    );
+    await waitFor(() => expect(requests()).toEqual([["PUT", draftPath]]));
+    await act(() => router.push("/support"));
+    await screen.findByRole("header", { name: "Assistance et suggestions" });
+
+    // When
+    await act(async () =>
+      receipt.resolve(
+        Response.json({
+          ...draft,
+          message: { ...draft.message, title },
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(requests()).toContainEqual(["GET", overviewPath]),
+    );
+
+    // Then
+    expect(screen).toHavePathname("/support");
+    expect(
+      screen.queryByRole("alert", { name: "Brouillon enregistré." }),
+    ).toBeNull();
+    await user.press(screen.getByRole("button", { name: "Fermer" }));
+    expect(screen).toHavePathname(overviewPath);
+    expect(
+      await screen.findByRole("button", { name: "Reprendre le brouillon" }),
+    ).toBeEnabled();
+    expect(requests().filter(([method]) => method !== "GET")).toEqual([
+      ["PUT", draftPath],
+    ]);
+    expect(alert).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps a new editor open when a save from a discarded visit completes", async () => {
+  // Given
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const user = userEvent.setup();
+  await openDraft();
+  await user.paste(await screen.findByLabelText("Titre"), "Tournoi");
+  const receipt = Promise.withResolvers<Response>();
+  mockFetch.mockClear().mockReturnValueOnce(receipt.promise);
+  await user.press(
+    screen.getByRole("button", { name: "Enregistrer le brouillon" }),
+  );
+  await waitFor(() => expect(requests()).toEqual([["PUT", draftPath]]));
+  await act(() => router.back());
+  await act(nativeAlertAction("Abandonner"));
+  await user.press(
+    await screen.findByRole("button", { name: "Reprendre le brouillon" }),
+  );
+  await user.paste(await screen.findByLabelText("Titre"), "Deuxième saisie");
+  mockFetch.mockClear();
+
+  // When
+  await act(async () =>
+    receipt.resolve(
+      Response.json({
+        ...draft,
+        message: { ...draft.message, title: "Tournoi" },
+      }),
+    ),
+  );
+
+  // Then only the overview refreshes. The new draft still belongs to this editor.
+  await waitFor(() => expect(requests()).toEqual([["GET", overviewPath]]));
+  expect(screen).toHavePathname(editorPath);
+  expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Deuxième saisie");
+  expect(
+    screen.getByRole("button", { name: "Enregistrer le brouillon" }),
+  ).toBeEnabled();
+  expect(alert).toHaveBeenCalledTimes(1);
+});
 
 it("checks scheduled overlaps first and sends only the replacement confirmed after cancellation", async () => {
   // Given the shared draft overlaps Stage by a day.
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   const user = userEvent.setup();
-  await renderEditor();
+  await openDraft();
   const publish = await screen.findByRole("button", {
     name: "Publier maintenant",
   });
@@ -265,7 +380,7 @@ it("checks scheduled overlaps first and sends only the replacement confirmed aft
   expect(alert).toHaveBeenCalledTimes(1);
   expect(alert.mock.lastCall?.[1]).toMatch(/En ligne.*Nouvelle/);
   await act(nativeAlertAction("Annuler"));
-  expect(mockDone).not.toHaveBeenCalled();
+  expect(screen).toHavePathname(editorPath);
   expect(mockFetch).not.toHaveBeenCalled();
 
   // Then only the newly confirmed content is sent, once, before the schedule refreshes.
@@ -285,7 +400,7 @@ it("checks scheduled overlaps first and sends only the replacement confirmed aft
   expect(save).toBeDisabled();
   await user.press(publish);
   expect(requests()).toEqual([["POST", overviewPath]]);
-  expect(mockDone).not.toHaveBeenCalled();
+  expect(screen).toHavePathname(editorPath);
   expect(await submittedMetadata(mockFetch.mock.calls[0][1])).toMatchObject({
     expectedActiveId: live.id,
     startDate: overview.today,
@@ -314,10 +429,7 @@ it("checks scheduled overlaps first and sends only the replacement confirmed aft
       Response.json({ ...replacement, stage: "active" }, { status: 201 }),
     ),
   );
-  await waitFor(() =>
-    expect(mockDone).toHaveBeenCalledWith("/administration/announcements"),
-  );
-  expect(mockDone).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen).toHavePathname(overviewPath));
   await waitFor(() =>
     expect(requests()).toEqual([
       ["POST", overviewPath],
@@ -330,7 +442,7 @@ it("discards only the shared draft after explicit confirmation", async () => {
   // Given
   const user = userEvent.setup();
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  await renderEditor();
+  await openDraft();
   const discard = await screen.findByRole("button", {
     name: "Supprimer le brouillon",
   });
@@ -342,7 +454,7 @@ it("discards only the shared draft after explicit confirmation", async () => {
   expect(screen.getByLabelText("Titre")).toHaveDisplayValue(
     draft.message.title,
   );
-  expect(mockDone).not.toHaveBeenCalled();
+  expect(screen).toHavePathname(editorPath);
   await user.press(discard);
   expect(alert).toHaveBeenCalledTimes(2);
   expect(mockFetch).not.toHaveBeenCalled();
@@ -352,7 +464,7 @@ it("discards only the shared draft after explicit confirmation", async () => {
   await act(nativeAlertAction("Supprimer"));
 
   // Then
-  await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen).toHavePathname(overviewPath));
   await waitFor(() =>
     expect(requests()).toEqual([
       ["DELETE", draftPath],
@@ -364,7 +476,7 @@ it("discards only the shared draft after explicit confirmation", async () => {
 it("keeps an incomplete draft after a lost response and submits only an explicit correction", async () => {
   // Given the operator saves incomplete wording and a partial link.
   const user = userEvent.setup();
-  await renderEditor();
+  await openDraft();
   const title = await screen.findByLabelText("Titre");
   mockFetch.mockClear();
   await user.clear(title);
@@ -412,7 +524,7 @@ it("keeps an incomplete draft after a lost response and submits only an explicit
     ["GET", overviewPath],
     ["GET", draftPath],
   ]);
-  expect(mockDone).not.toHaveBeenCalled();
+  expect(screen).toHavePathname(editorPath);
   expect(title).toHaveDisplayValue("");
   expect(url).toHaveDisplayValue("https://");
   mockFetch.mockClear();
@@ -421,7 +533,7 @@ it("keeps an incomplete draft after a lost response and submits only an explicit
   const message = { ...draft.message, title: "", url: "https://club.example" };
   mockFetch.mockResolvedValueOnce(Response.json({ ...draft, message }));
   await user.press(save);
-  await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen).toHavePathname(overviewPath));
   await waitFor(() =>
     expect(requests()).toEqual([
       ["PUT", draftPath],
@@ -436,7 +548,7 @@ it("keeps an incomplete draft after a lost response and submits only an explicit
 it("retries each failed editor read before restoring the unsaved wording", async () => {
   // Given both the schedule and draft refreshes fail.
   const user = userEvent.setup();
-  await renderEditor();
+  await renderAnnouncements(editorPath);
   const label = "Sous-texte (facultatif)";
   await user.type(await screen.findByLabelText(label), "Modifié");
   mockFetch
@@ -612,14 +724,7 @@ it("loads only the cover until selection and retries a failed scheduled preview 
   // Given the scheduled summary is available but its cover returns 404.
   const user = userEvent.setup();
   mockFetch.mockClear();
-  await render(
-    <ThemeProvider>
-      <ActionFeedbackProvider scopeKey="overview">
-        <AnnouncementOverviewScreen />
-      </ActionFeedbackProvider>
-    </ThemeProvider>,
-    { wrapper: Providers },
-  );
+  await renderAnnouncements();
 
   await screen.findByRole("image", { name: "Image indisponible" });
   const reads = requests();

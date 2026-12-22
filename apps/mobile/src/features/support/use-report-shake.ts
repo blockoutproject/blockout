@@ -1,5 +1,5 @@
 import { Accelerometer, type AccelerometerMeasurement } from "expo-sensors";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { AppState, Platform } from "react-native";
 
 const minPeakG = 2.2;
@@ -52,37 +52,36 @@ function listenForShake(onShake: () => void) {
 /** Each foreground visit starts with a fresh gesture on an eligible screen. */
 export function useReportShake(enabled: boolean, onShake: () => void) {
   const report = useEffectEvent(onShake);
+  const focused = useRef(true);
   useEffect(() => {
-    if (!enabled) {
-      return;
-    }
     let stop: (() => void) | undefined;
 
-    function pause() {
-      stop?.();
-      stop = undefined;
-    }
-
     function observe() {
-      if (AppState.currentState === "active") {
+      if (enabled && focused.current && AppState.currentState === "active") {
         stop ??= listenForShake(() => report());
       } else {
-        pause();
+        stop?.();
+        stop = undefined;
       }
     }
 
+    // Android can yield focus to a dialog even while gesture detection is disabled.
+    function setFocused(value: boolean) {
+      focused.current = value;
+      observe();
+    }
+
     const subscriptions = [AppState.addEventListener("change", observe)];
-    // Android can yield focus to a dialog without leaving the active state.
     if (Platform.OS === "android") {
       subscriptions.push(
-        AppState.addEventListener("blur", pause),
-        AppState.addEventListener("focus", observe),
+        AppState.addEventListener("blur", () => setFocused(false)),
+        AppState.addEventListener("focus", () => setFocused(true)),
       );
     }
     observe();
     return () => {
       subscriptions.forEach((subscription) => subscription.remove());
-      pause();
+      stop?.();
     };
   }, [enabled]);
 }

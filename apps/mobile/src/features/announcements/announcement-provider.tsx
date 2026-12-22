@@ -110,6 +110,7 @@ function useReaderNavigation() {
     covered:
       covered ||
       segments.includes("(sheets)") ||
+      segments.includes("filters") ||
       segments.includes("sign-in-invitation"),
   };
 }
@@ -133,7 +134,7 @@ export function AnnouncementProvider({
     discovery.complete &&
     navigation.ordinary &&
     (status === "guest" || status === "authenticated");
-  const [contentModal, setContentModal] = useState(false);
+  const [contentVisible, setContentVisible] = useState(false);
   const display = useAutomaticDisplay(enabled);
   const { query, prefetch } = useCurrentAnnouncement(enabled);
   const announcement = useActiveAnnouncement(query.data?.announcement);
@@ -175,8 +176,8 @@ export function AnnouncementProvider({
       ? announcement
       : undefined;
   // Freeze each opening until dismissal, even if a newer publication arrives.
-  const covered =
-    navigation.covered || reportPending || contentModal || presentingConsent;
+  const contentModal = contentVisible || presentingConsent;
+  const covered = navigation.covered || reportPending || contentModal;
   if (!enabled && opening) {
     setOpening(undefined);
   } else if (due && !opening && !covered) {
@@ -219,7 +220,7 @@ export function AnnouncementProvider({
         },
       }}
     >
-      <ContentModalVisibility value={setContentModal}>
+      <ContentModalVisibility value={setContentVisible}>
         {children}
       </ContentModalVisibility>
     </Reader>

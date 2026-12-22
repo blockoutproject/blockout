@@ -7,13 +7,22 @@ import {
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { AccessibilityInfo, AppState, Linking, Text } from "react-native";
+import {
+  AccessibilityInfo,
+  Alert,
+  AppState,
+  Linking,
+  Text,
+} from "react-native";
+import { observeMotion } from "@/features/support/test-support/accelerometer";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { createQueryClient } from "@/shared/query/query-client";
 import { trackAppState } from "@/shared/native/test-support/app-state";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
+import { useSupportEntry } from "@/features/support/support-entry";
 import {
   AnnouncementProvider,
   useAnnouncementPresentation,
@@ -372,22 +381,15 @@ const privacy = {
 
 function ReaderHost() {
   const presentation = useAnnouncementPresentation();
+  useSupportEntry({
+    enabled: !presentation?.reader && !presentation?.contentModal,
+    accountId: null,
+    setReportPending: presentation?.setReportPending,
+  });
   return (
     <>
       <Stack screenOptions={{ headerShown: false, animation: "none" }} />
       {presentation?.reader}
-      <Text
-        accessibilityRole="button"
-        onPress={() => presentation?.setReportPending(true)}
-      >
-        Confirmer le signalement
-      </Text>
-      <Text
-        accessibilityRole="button"
-        onPress={() => presentation?.setReportPending(false)}
-      >
-        Fin de confirmation
-      </Text>
       {presentation?.available && <Text>Publication disponible</Text>}
     </>
   );
@@ -411,6 +413,10 @@ async function openMatch(client: ReturnType<typeof createQueryClient>) {
       ),
       "(ordinary)/_layout": () => <Stack />,
       "(ordinary)/match": () => <Text>Match</Text>,
+      "(ordinary)/profile": () => <Text>Profil</Text>,
+      "(ordinary)/administration/stream-links/filters": () => (
+        <Text>Filtres</Text>
+      ),
       "(recovery)/_layout": () => <Stack />,
       "(recovery)/sign-in": () => <Text>Connexion</Text>,
       "match-document": () => <Text>Feuille</Text>,
@@ -443,50 +449,99 @@ it("keeps sign-in excluded beneath support even with an ordinary route further b
   client.clear();
 });
 
-it.each(["confirmation", "support", "document and support"])(
-  "defers an ordinary foreground result through %s until the last cover closes",
-  async (cover) => {
+it("ignores shakes until the native consent form closes", async () => {
+  // Given
+  const shake = observeMotion();
+  const client = createQueryClient();
+  const snapshot = jest.spyOn(privacy, "getSnapshot").mockReturnValue({
+    ...consent,
+    presentingConsent: true,
+  });
+  mockRead.mockReset().mockResolvedValueOnce(Response.json({}));
+  await openMatch(client);
+
+  // When
+  await shake();
+
+  // Then
+  expect(Alert.alert).not.toHaveBeenCalled();
+  snapshot.mockRestore();
+  await act(() => router.push("/profile"));
+  await shake();
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+  await act(() => nativeAlertAction("Annuler")());
+  await screen.unmount();
+  client.clear();
+});
+
+const publication = {
+  announcement: {
+    id,
+    endsAt: "2099-12-01T22:00:00Z",
+    message: { wordingMode: "shared", title: "Bienvenue", images: [] },
+  },
+};
+
+it("keeps a late announcement behind a stale report confirmation even after another shake", async () => {
+  // Given
+  const shake = observeMotion();
+  const client = createQueryClient();
+  const late = Promise.withResolvers<Response>();
+  mockRead.mockReset().mockReturnValueOnce(late.promise);
+  await openMatch(client);
+  await shake();
+
+  // When
+  await act(() => router.push("/profile"));
+  await act(async () => late.resolve(Response.json(publication)));
+  await screen.findByText("Publication disponible");
+  await shake();
+
+  // Then
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId("announcement-modal")).toBeNull();
+  await act(() => nativeAlertAction("Ouvrir")());
+  expect(screen).toHavePathname("/profile");
+  await screen.findByTestId("announcement-modal");
+  await screen.unmount();
+  client.clear();
+});
+
+it.each([
+  ["Match", "/match"],
+  ["Feuille", "/match-document"],
+  ["Filtres", "/administration/stream-links/filters"],
+])(
+  "defers a foreground result through support from %s until the last cover closes",
+  async (label, route) => {
     // Given an ordinary screen with no publication at startup.
     const change = trackAppState();
+    const shake = observeMotion();
     const client = createQueryClient();
     const user = userEvent.setup();
     mockRead
       .mockReset()
       .mockResolvedValueOnce(Response.json({}))
-      .mockResolvedValueOnce(
-        Response.json({
-          announcement: {
-            id,
-            endsAt: "2099-12-01T22:00:00Z",
-            message: { wordingMode: "shared", title: "Bienvenue", images: [] },
-          },
-        }),
-      );
+      .mockResolvedValueOnce(Response.json(publication));
     await openMatch(client);
+    if (route !== "/match") {
+      await act(() => router.push(route));
+    }
+    await shake();
+    await act(() => nativeAlertAction("Ouvrir")());
+    expect(screen.getByText("Assistance")).toBeVisible();
 
     // When the second check completes under an active cover.
-    if (cover === "document and support") {
-      await act(() => router.push("/match-document"));
-    }
-    if (cover === "confirmation") {
-      await user.press(screen.getByText("Confirmer le signalement"));
-    } else {
-      await act(() => router.push("/support"));
-    }
     await change("background");
     await change("active");
     await screen.findByText("Publication disponible");
     expect(screen.queryByTestId("announcement-modal")).toBeNull();
     expect(mockRecord).not.toHaveBeenCalled();
-    if (cover === "confirmation") {
-      await user.press(screen.getByText("Fin de confirmation"));
-    } else {
+    await act(() => router.back());
+    expect(screen.getByText(label)).toBeVisible();
+    if (route !== "/match") {
+      expect(screen.queryByTestId("announcement-modal")).toBeNull();
       await act(() => router.back());
-      if (cover === "document and support") {
-        expect(screen.getByText("Feuille")).toBeVisible();
-        expect(screen.queryByTestId("announcement-modal")).toBeNull();
-        await act(() => router.back());
-      }
     }
 
     // Then native visibility counts the same result once, with no dismissal read.

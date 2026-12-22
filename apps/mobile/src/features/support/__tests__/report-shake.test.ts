@@ -1,34 +1,26 @@
 import { act, cleanup, renderHook } from "@testing-library/react-native";
-import { Accelerometer, type AccelerometerMeasurement } from "expo-sensors";
+import { Accelerometer } from "expo-sensors";
+import { trackAccelerometer } from "../test-support/accelerometer";
 import { trackAppState } from "@/shared/native/test-support/app-state";
 import { AppState, Platform } from "react-native";
 import { useReportShake } from "../use-report-shake";
 
 const originalState = AppState.currentState;
 let changeState: ReturnType<typeof trackAppState>;
-const sensors = new Set<(sample: AccelerometerMeasurement) => void>();
+let sensors: ReturnType<typeof trackAccelerometer>["sensors"];
+let sample: ReturnType<typeof trackAccelerometer>["sample"];
 
 beforeEach(() => {
   AppState.currentState = "active";
   changeState = trackAppState();
-  jest.spyOn(Accelerometer, "isAvailableAsync").mockResolvedValue(true);
-  jest.spyOn(Accelerometer, "setUpdateInterval").mockImplementation(() => {});
-  jest.spyOn(Accelerometer, "addListener").mockImplementation((listener) => {
-    sensors.add(listener);
-    return { remove: () => sensors.delete(listener) };
-  });
+  ({ sensors, sample } = trackAccelerometer());
 });
 
 afterEach(async () => {
   await cleanup();
   jest.restoreAllMocks();
   AppState.currentState = originalState;
-  sensors.clear();
 });
-
-function sample(timestamp: number, x: number) {
-  sensors.forEach((listener) => listener({ timestamp, x, y: 0, z: 1 }));
-}
 
 it("offers one report per deliberate shake to the current screen", async () => {
   // Given
@@ -136,10 +128,12 @@ it("discards interrupted motion while another Android window has focus", async (
   // Given
   jest.replaceProperty(Platform, "OS", "android");
   const report = jest.fn();
-  await renderHook(() => useReportShake(true, report));
+  const view = await renderHook(
+    (enabled: boolean) => useReportShake(enabled, report),
+    { initialProps: true },
+  );
   const events = jest.mocked(AppState.addEventListener).mock.calls;
   const blur = events.find(([name]) => name === "blur")?.[1];
-  const focus = events.find(([name]) => name === "focus")?.[1];
   sample(1, 3);
   sample(1.1, -3);
 
@@ -148,6 +142,14 @@ it("discards interrupted motion while another Android window has focus", async (
 
   // Then
   expect(sensors.size).toBe(0);
+
+  // When the screen becomes eligible again before the native dialog closes.
+  await view.rerender(false);
+  await view.rerender(true);
+
+  // Then
+  expect(sensors.size).toBe(0);
+  const focus = events.findLast(([name]) => name === "focus")?.[1];
   await act(async () => focus?.("active"));
   sample(1.2, 3);
   expect(report).not.toHaveBeenCalled();

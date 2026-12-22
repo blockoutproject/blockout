@@ -1,17 +1,17 @@
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { useNavigation, useRouter } from "expo-router";
 
-/** A focused settings editor can confirm its acknowledged save after returning to its opener. */
+/** A covered editor accepts the saved values. Only the focused editor may navigate or show feedback. */
 export function useSettingsSaveFeedback(disablePrevention: () => void) {
   const router = useRouter();
   const navigation = useNavigation();
   const feedback = useActionFeedback({ retainSuccessOnUnmount: true });
 
   function saved(resetDraft: () => void) {
+    resetDraft();
     if (!navigation.isFocused()) {
       return;
     }
-    resetDraft();
     disablePrevention();
     feedback.success("Modifications enregistrées.");
     if (router.canGoBack()) {

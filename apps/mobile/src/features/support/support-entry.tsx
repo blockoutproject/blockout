@@ -69,7 +69,7 @@ export function useSupportEntry({
   const confirm = useActionConfirmation();
   const [origin, setOrigin] = useState<SupportOrigin>();
   const activeOrigin = useRef<SupportOrigin | undefined>(undefined);
-  const pending = useRef(false);
+  const prompt = useRef<"current" | "stale" | null>(null);
   const eligible = enabled && group !== "support";
 
   const registerOrigin = useCallback((value: SupportOrigin) => {
@@ -81,32 +81,33 @@ export function useSupportEntry({
     };
   }, []);
 
+  // An obsolete alert still occupies the native presentation until it closes.
+  function invalidatePrompt() {
+    if (prompt.current) {
+      prompt.current = "stale";
+    }
+  }
+
   useLayoutEffect(() => {
-    if (group === "support") {
+    if (group === "support" && !prompt.current) {
       setReportPending?.(false);
     }
-    return () => {
-      pending.current = false;
-    };
+    return invalidatePrompt;
   }, [eligible, group, pathname, setReportPending]);
 
   // A first account resolution preserves the visit. Losing a known owner invalidates it.
   useLayoutEffect(
-    () => () => {
-      if (accountId !== null) {
-        pending.current = false;
-      }
-    },
+    () => (accountId !== null ? invalidatePrompt : undefined),
     [accountId],
   );
 
   useReportShake(eligible, () => {
     const route = currentRoute();
-    if (!eligible || pending.current || !route) {
+    if (!eligible || prompt.current || !route) {
       return;
     }
     const source = screenOrigin(pathname, activeOrigin.current);
-    pending.current = true;
+    prompt.current = "current";
     setReportPending?.(true);
     void confirm({
       title: "Signaler cet écran ?",
@@ -114,8 +115,9 @@ export function useSupportEntry({
         "Décrivez le problème dans le formulaire. Aucune capture d’écran ne sera prise.",
       confirmLabel: "Ouvrir",
     }).then((accepted) => {
-      const current = pending.current && currentRoute()?.key === route.key;
-      pending.current = false;
+      const current =
+        prompt.current === "current" && currentRoute()?.key === route.key;
+      prompt.current = null;
       if (accepted && current && AppState.currentState === "active") {
         setOrigin(source);
         router.push("/support");
