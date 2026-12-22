@@ -303,9 +303,7 @@ it("keeps skipped discovery complete across sign-in and sign-out when its option
   await user.press(screen.getByRole("button", { name: "Se déconnecter" }));
 
   // Then
-  expect(
-    await screen.findByPlaceholderText("Rechercher une équipe…"),
-  ).toBeOnTheScreen();
+  expect(await screen.findByPlaceholderText("Rechercher")).toBeOnTheScreen();
   expect(screen.queryByRole("button", { name: "Passer" })).toBeNull();
   expect(await readDiscoveryCompletion()).toBe(false);
 });
@@ -565,9 +563,7 @@ it("opens sporting search directly when a guest skips discovery", async () => {
   await user.press(guestEntry);
 
   // Then
-  expect(
-    await screen.findByPlaceholderText("Rechercher une équipe…"),
-  ).toBeOnTheScreen();
+  expect(await screen.findByPlaceholderText("Rechercher")).toBeOnTheScreen();
   expect(screen).toHavePathname("/search");
   await waitFor(() => expect(requestConsent).toHaveBeenCalledTimes(1));
   expect(screen.queryByRole("button", { name: "Passer" })).toBeNull();

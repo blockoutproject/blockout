@@ -3,6 +3,7 @@ import {
   mockPagerCommands,
   scrollNativeTabs,
 } from "@/shared/native/test-support/tab-view-native";
+import { BlurView } from "expo-blur";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useEffect, useState } from "react";
 import {
@@ -20,6 +21,12 @@ import {
 } from "@testing-library/react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { PagedTabs } from "../paged-tabs";
+
+// Only observe requests to the native effect. Its geometry and rendering require a device.
+jest.mock("expo-blur", () => ({
+  ...jest.requireActual("expo-blur"),
+  BlurView: jest.fn(() => null),
+}));
 
 /** A retained feature draft exposes scene lifetime without observing component internals. */
 function Draft() {
@@ -166,6 +173,65 @@ it.each([false, true])(
   },
 );
 
+it("keeps the Search field and settled tab without native blur through a cancelled swipe", async () => {
+  // Given
+  const onSelect = jest.fn();
+  const user = userEvent.setup();
+  await render(
+    <ThemeProvider proAccent>
+      <PagedTabs
+        variant="search"
+        selected="team"
+        onSelect={onSelect}
+        renderTabBar={(rail) => (
+          <>
+            <TextInput accessibilityLabel="Rechercher" />
+            {rail}
+          </>
+        )}
+        tabs={[
+          {
+            id: "team",
+            label: "Équipes",
+            content: <Text>Équipes trouvées</Text>,
+          },
+          {
+            id: "pool",
+            label: "Poules",
+            content: <Text>Poules trouvées</Text>,
+          },
+        ]}
+      />
+    </ThemeProvider>,
+  );
+  await layoutNativeTabs();
+  await user.type(screen.getByLabelText("Rechercher"), "Volley");
+
+  // When
+  await scrollNativeTabs(0.7);
+  await scrollNativeTabs(0, true);
+
+  // Then
+  expect(BlurView).not.toHaveBeenCalled();
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
+  expect(
+    screen.getByRole("tab", { name: "Équipes", selected: true }),
+  ).toBeOnTheScreen();
+  expect(
+    screen.queryByText("Poules trouvées", { includeHiddenElements: true }),
+  ).toBeNull();
+
+  // When
+  await scrollNativeTabs(1, true);
+
+  // Then
+  expect(onSelect).toHaveBeenCalledTimes(1);
+  expect(onSelect).toHaveBeenCalledWith("pool");
+  expect(BlurView).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
+});
+
 it("mounts the available previews up front and admits content at settlement", async () => {
   // Given
   await render(<Example />);
@@ -183,6 +249,7 @@ it("mounts the available previews up front and admits content at settlement", as
   await scrollNativeTabs(0.5);
 
   // Then
+  expect(BlurView).toHaveBeenCalled();
   expect(
     screen.getByRole("tab", { name: "Premier", selected: true }),
   ).toBeOnTheScreen();

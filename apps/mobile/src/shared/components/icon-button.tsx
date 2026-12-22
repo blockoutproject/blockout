@@ -1,8 +1,8 @@
 import { actionState, type ActionProps } from "./action";
-import { controlOpacity } from "./control-styles";
+import { controlOpacity, searchRipple, searchTarget } from "./control-styles";
 import { useId, type PropsWithChildren } from "react";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import {
   headerSurface,
@@ -11,12 +11,14 @@ import {
 } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { LoadingIndicator } from "./loading-indicator";
+import { SearchCommandSurface } from "./search-command-surface";
 
 /** Named action. Only header commands opt into the shared satin surface. */
 export interface IconButtonProps extends ActionProps, PropsWithChildren {
-  /** Search actions can match a taller field without enlarging the glyph. */
+  /** The touch target can exceed the platform minimum without enlarging the glyph. */
   targetSize?: number;
-  surface?: "header" | "announcement";
+  surface?: "header" | "announcement" | "search";
+  selected?: boolean;
 }
 
 /** Uses the platform's source-owned target; loading replaces the glyph and prevents activation. */
@@ -26,24 +28,37 @@ export function IconButton({
   children,
   disabled = false,
   loading = false,
-  targetSize = tokens.touch.minimum,
+  targetSize,
   surface,
+  selected,
 }: Readonly<IconButtonProps>) {
   const { colors, scheme } = useTheme();
-  const size = Math.max(tokens.touch.minimum, targetSize);
+  const search = surface === "search";
+  const minimum = search ? tokens.size.control.default : tokens.touch.minimum;
+  const size = Math.max(minimum, targetSize ?? minimum);
+  const Face = search ? SearchCommandSurface : View;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      {...actionState(disabled, loading)}
+      {...actionState(disabled, loading, { selected })}
+      android_ripple={search ? searchRipple : undefined}
       onPress={onPress}
-      style={[styles.action, { width: size, minHeight: size }]}
+      style={[
+        styles.action,
+        search && searchTarget,
+        { width: size, minHeight: size },
+      ]}
     >
-      <View
+      <Face
         style={[
           styles.icon,
-          surface && styles.header,
-          surface && headerSurface[scheme][surface],
+          search
+            ? [
+                styles.circle,
+                Platform.OS === "android" && { backgroundColor: colors.subtle },
+              ]
+            : surface && [styles.header, headerSurface[scheme][surface]],
           { opacity: controlOpacity(disabled, loading) },
         ]}
         accessible={false}
@@ -51,7 +66,7 @@ export function IconButton({
       >
         {surface === "announcement" && <AnnouncementRim />}
         {loading ? <LoadingIndicator color={colors.icon} /> : children}
-      </View>
+      </Face>
     </Pressable>
   );
 }
@@ -104,6 +119,11 @@ const styles = StyleSheet.create({
     height: tokens.size.icon.lg,
     alignItems: "center",
     justifyContent: "center",
+  },
+  circle: {
+    width: tokens.size.control.default,
+    height: tokens.size.control.default,
+    borderRadius: tokens.radius.full,
   },
   header: {
     width: faceSize,

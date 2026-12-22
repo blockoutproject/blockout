@@ -1,14 +1,16 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "expo-router";
 import { useWatch } from "react-hook-form";
-import { StyleSheet } from "react-native";
-import { Sheet, SheetContent } from "@/shared/components/sheet";
-import { SelectField } from "@/shared/components/select-field";
+import { View } from "react-native";
+import { filterCriteria, SearchFilterIcon } from "./search-filter-icon";
+import { Sheet } from "@/shared/components/sheet";
+import { EntryRow } from "@/shared/components/entry-row";
 import { ButtonPairSkeleton } from "@/shared/components/button-skeleton";
-import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
-import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
+import { ActionGroup } from "@/shared/components/action-group";
+import { Button } from "@/shared/components/button";
+import { ReadFeedback } from "@/shared/components/read-feedback";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { FieldSkeleton } from "@/shared/components/form-loading";
+import { EntryRowSkeleton } from "@/shared/components/list-loading";
 import { tokens } from "@/shared/theme/tokens";
 import {
   formatLabel,
@@ -21,15 +23,15 @@ import { reconcileSearchFilters } from "../model/search-filters";
 export function SearchFilters() {
   const router = useRouter();
   const visit = useSearchVisit();
-  const { query, apply, filters } = visit[visit.editing];
+  const { query, apply, filters, defaults, options, initializing } =
+    visit[visit.editing];
   const { reset, getValues } = visit.draft;
   const initialized = useRef(false);
   const values = useWatch({ control: visit.draft.control });
-  const options = query.data;
   const loadingContent = <SearchFiltersLoading />;
   // Initialize once, then reconcile only disappeared choices; every other editable value survives rereads.
   useEffect(() => {
-    if (!query.isSuccess || !options || !filters) {
+    if (!options || !filters) {
       return;
     }
     if (!initialized.current) {
@@ -39,68 +41,79 @@ export function SearchFilters() {
     }
     const current = getValues();
     const next = reconcileSearchFilters(current, options);
-    if (
-      next.seasonId !== current.seasonId ||
-      next.divisionId !== current.divisionId
-    ) {
-      reset(next, { keepDirty: true });
+    if (next !== current) {
+      reset(next);
     }
-  }, [query.isSuccess, options, filters, getValues, reset]);
+  }, [options, filters, getValues, reset]);
+
+  function criterion(field: keyof typeof filterCriteria, value?: string) {
+    const { title, icon, unrestricted } = filterCriteria[field];
+    return (
+      <EntryRow
+        variant="filter"
+        disclosure
+        label={title}
+        value={value ?? unrestricted}
+        icon={<SearchFilterIcon icon={icon} />}
+        onPress={() =>
+          router.push({ pathname: "/search/choice", params: { field } })
+        }
+      />
+    );
+  }
+
   return (
     <Sheet
+      search="filters"
       title={`Filtrer les ${visit.editing === "team" ? "équipes" : "poules"}`}
       onClose={() => router.back()}
     >
-      {hasReadError(query) || !options || !filters ? (
-        <SheetContent>
-          {!filters && !hasReadError(query) && query.isFetching ? (
-            loadingContent
-          ) : (
-            <ReadFeedback query={query} loadingContent={loadingContent} />
-          )}
-        </SheetContent>
+      {!options ? (
+        initializing ? (
+          loadingContent
+        ) : (
+          <ReadFeedback query={query} loadingContent={loadingContent} />
+        )
       ) : (
-        <SheetContent>
-          <FilterSheetForm
-            onApply={() =>
-              void visit.draft.handleSubmit((draft) => {
-                apply(reconcileSearchFilters(draft, options));
-                router.back();
-              })()
-            }
-            onReset={() =>
-              visit.draft.reset(reconcileSearchFilters(undefined, options))
-            }
-          >
-            <SelectField
-              label="Saison"
-              value={
-                options.seasons.find((season) => season.id === values.seasonId)
-                  ?.label ?? "Toutes les saisons"
+        <>
+          <View>
+            {criterion(
+              "seasonId",
+              options.seasons.find((season) => season.id === values.seasonId)
+                ?.label,
+            )}
+            {criterion(
+              "divisionId",
+              options.divisions.find(
+                (division) => division.id === values.divisionId,
+              )?.name,
+            )}
+            {criterion("format", formatLabel(values.format))}
+            {criterion("gender", genderLabel(values.gender))}
+          </View>
+          <ActionGroup adaptive="spaced">
+            <Button
+              surface="search"
+              variant="secondary"
+              fullWidth
+              label="Réinitialiser"
+              accessibilityLabel="Réinitialiser les filtres"
+              onPress={() => reset(defaults)}
+            />
+            <Button
+              surface="search"
+              fullWidth
+              label="Appliquer"
+              accessibilityLabel="Appliquer les filtres"
+              onPress={() =>
+                void visit.draft.handleSubmit((draft) => {
+                  apply(reconcileSearchFilters(draft, options));
+                  router.back();
+                })()
               }
-              onPress={() => router.push("/search/choice?field=seasonId")}
             />
-            <SelectField
-              label="Division"
-              value={
-                options.divisions.find(
-                  (division) => division.id === values.divisionId,
-                )?.name ?? "Tout afficher"
-              }
-              onPress={() => router.push("/search/choice?field=divisionId")}
-            />
-            <SelectField
-              label="Format"
-              value={formatLabel(values.format) ?? "Tout afficher"}
-              onPress={() => router.push("/search/choice?field=format")}
-            />
-            <SelectField
-              label="Genre"
-              value={genderLabel(values.gender) ?? "Tout afficher"}
-              onPress={() => router.push("/search/choice?field=gender")}
-            />
-          </FilterSheetForm>
-        </SheetContent>
+          </ActionGroup>
+        </>
       )}
     </Sheet>
   );
@@ -109,16 +122,16 @@ export function SearchFilters() {
 /** The waiting sheet reserves its four selectors and two actions without exposing draft controls early. */
 function SearchFiltersLoading() {
   return (
-    <LoadingGroup label="Chargement des filtres" style={styles.form}>
-      <FieldSkeleton />
-      <FieldSkeleton />
-      <FieldSkeleton />
-      <FieldSkeleton />
-      <ButtonPairSkeleton />
+    <LoadingGroup
+      label="Chargement des filtres"
+      style={{ gap: tokens.layout.section.gap }}
+    >
+      <View>
+        {Object.keys(filterCriteria).map((field) => (
+          <EntryRowSkeleton key={field} variant="filter" />
+        ))}
+      </View>
+      <ButtonPairSkeleton adaptive="spaced" />
     </LoadingGroup>
   );
 }
-
-const styles = StyleSheet.create({
-  form: { gap: tokens.layout.form.gap },
-});

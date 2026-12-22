@@ -1,5 +1,5 @@
 import { actionState } from "./action";
-import { controlOpacity } from "./control-styles";
+import { controlOpacity, filterRow } from "./control-styles";
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react-native";
 import {
@@ -19,8 +19,11 @@ import { DisclosureChevron } from "./disclosure-chevron";
 export interface EntryRowProps extends PressableProps {
   style?: ViewProps["style"];
   label: string;
+  /** Wrapping second line of a single named control. */
+  value?: string;
   /** Optional visible text inside the row label. The string label remains its accessible name. */
   labelContent?: ReactNode;
+  variant?: "filter";
   /** A non-interactive badge stays beside the label, independently of the trailing disclosure. */
   labelAccessory?: ReactNode;
   icon?: ReactNode;
@@ -33,7 +36,9 @@ export interface EntryRowProps extends PressableProps {
 /** Shared 48-point minimum grows with text; Link can forward its native activation unchanged. */
 export function EntryRow({
   label,
+  value,
   labelContent,
+  variant,
   labelAccessory,
   icon,
   trailing,
@@ -44,6 +49,7 @@ export function EntryRow({
   ...props
 }: Readonly<EntryRowProps>) {
   const { colors } = useTheme();
+  const filter = variant === "filter";
   const loadingWithoutIcon = loading && !icon;
   let disclosureIcon: ReactNode = null;
   if (typeof props.accessibilityState?.expanded === "boolean" && !trailing) {
@@ -54,7 +60,7 @@ export function EntryRow({
     disclosureIcon = (
       <ChevronRight
         accessible={false}
-        size={tokens.size.icon.sm}
+        size={filter ? tokens.size.icon.disclosure : tokens.size.icon.sm}
         color={colors.icon}
       />
     );
@@ -63,10 +69,12 @@ export function EntryRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityValue={value ? { text: value } : undefined}
       {...props}
       {...actionState(disabled, loading, props.accessibilityState)}
       style={[
         styles.row,
+        filter && filterRow,
         { opacity: controlOpacity(disabled, loading) },
         style,
       ]}
@@ -80,10 +88,28 @@ export function EntryRow({
           {loading ? <LoadingIndicator color={colors.icon} /> : icon}
         </View>
       )}
-      <View style={[styles.labelGroup, loadingWithoutIcon && styles.hidden]}>
-        <Text style={[styles.label, { color: colors.text }]}>
+      <View
+        style={[
+          value ? styles.valueGroup : styles.labelGroup,
+          loadingWithoutIcon && styles.hidden,
+        ]}
+      >
+        <Text
+          style={[
+            styles.label,
+            filter && tokens.typography.headingSm,
+            { color: colors.text },
+          ]}
+        >
           {labelContent ?? label}
         </Text>
+        {value && (
+          <Text
+            style={[tokens.typography.body, { color: colors.secondaryText }]}
+          >
+            {value}
+          </Text>
+        )}
         {labelAccessory}
       </View>
       {loadingWithoutIcon && (
@@ -112,12 +138,13 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.md,
   },
   icon: {
-    width: tokens.size.icon.lg,
-    height: tokens.size.icon.lg,
+    minWidth: tokens.size.icon.lg,
+    minHeight: tokens.size.icon.lg,
     alignItems: "center",
     justifyContent: "center",
   },
   hidden: { opacity: 0 },
+  valueGroup: { flex: 1, gap: tokens.spacing.optical },
   labelGroup: {
     flex: 1,
     minWidth: 0,

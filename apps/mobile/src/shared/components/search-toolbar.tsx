@@ -1,52 +1,62 @@
-import type { PropsWithChildren } from "react";
-import {
-  Keyboard,
-  StyleSheet,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import type { ComponentProps } from "react";
+import { Keyboard, StyleSheet, View, type ViewProps } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
+import { FieldMessage } from "./field-message";
 import { FilterButton } from "./filter-button";
+import { SearchField, type SearchFieldProps } from "./search-field";
 
 /** Reserve space in measured page headers and tab rails before the toolbar lays out. */
 export const searchToolbarMinHeight =
   tokens.spacing.sm + tokens.size.control.default;
 
-/** Pairs a screen's search field with its optional filter action. */
+interface SearchToolbarProps extends Omit<SearchFieldProps, "surface"> {
+  variant?: "search";
+  filter?: Pick<ComponentProps<typeof FilterButton>, "active" | "onPress">;
+  toolbarStyle?: ViewProps["style"];
+}
+
+/** Keep the action centered on the field as text grows. Validation has its own row. */
 export function SearchToolbar({
-  children,
+  variant,
   filter,
-  style,
-}: Readonly<
-  PropsWithChildren<{
-    filter?: { active: boolean; onPress: () => void };
-    style?: StyleProp<ViewStyle>;
-  }>
->) {
+  toolbarStyle,
+  ...field
+}: Readonly<SearchToolbarProps>) {
+  const search = variant === "search";
   return (
-    <View style={[styles.toolbar, style]}>
-      <View style={styles.search}>{children}</View>
-      {filter && (
-        <FilterButton
-          active={filter.active}
-          onPress={() => {
-            Keyboard.dismiss();
-            filter.onPress();
-          }}
-        />
-      )}
+    <View style={[styles.toolbar, search && styles.search, toolbarStyle]}>
+      <View style={[styles.row, search && styles.searchRow]}>
+        <SearchField {...field} surface={search ? "matte" : undefined} />
+        {filter && (
+          <FilterButton
+            active={filter.active}
+            surface={search ? "search" : "header"}
+            onPress={() => {
+              Keyboard.dismiss();
+              filter.onPress();
+            }}
+          />
+        )}
+      </View>
+      <FieldMessage
+        error={field.error}
+        disabled={field.readOnly ?? field.editable === false}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   toolbar: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: tokens.spacing.sm,
+    gap: tokens.layout.form.labelGap,
     paddingHorizontal: tokens.spacing.screen,
     paddingTop: tokens.spacing.sm,
   },
-  search: { flex: 1, minWidth: 0 },
+  search: { paddingHorizontal: tokens.layout.search.headerInset },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+  },
+  searchRow: { gap: tokens.layout.search.gap },
 });

@@ -1,5 +1,9 @@
 import { accentGradient } from "@/shared/theme/finishes";
-import { appearanceColors, tokens } from "@/shared/theme/tokens";
+import {
+  appearanceColors,
+  neutralContext,
+  tokens,
+} from "@/shared/theme/tokens";
 import { buttonPaint, controlOpacity } from "../control-styles";
 
 it.each(["light", "dark"] as const)(
@@ -10,6 +14,13 @@ it.each(["light", "dark"] as const)(
 
     // When
     const primary = buttonPaint("primary", colors);
+    const apply = buttonPaint(
+      "primary",
+      colors,
+      undefined,
+      undefined,
+      "search",
+    );
     const inverse = buttonPaint("inverse", colors);
     const secondary = buttonPaint("secondary", colors);
     const success = buttonPaint("success", colors);
@@ -17,6 +28,10 @@ it.each(["light", "dark"] as const)(
 
     // Then
     expect(inverse).toEqual(primary);
+    expect(apply).toEqual({
+      foreground: neutralContext[scheme].onAction,
+      surface: { backgroundColor: neutralContext[scheme].primary },
+    });
     expect(primary.surface).toHaveProperty("backgroundImage");
     expect(secondary.surface).toHaveProperty("backgroundImage");
     expect(success.surface).toEqual({ backgroundColor: colors.successAction });

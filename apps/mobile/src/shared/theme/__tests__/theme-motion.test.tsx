@@ -123,16 +123,20 @@ it("keeps a live native change when the initial preference read finishes late", 
   expect(screen.getAllByText("Animated")).toHaveLength(2);
 });
 
-it("reads and listens once per mounted theme tree and releases its listener", async () => {
+it("reads each preference once per iOS theme tree and releases both listeners", async () => {
   // Given
   const initial = Promise.withResolvers<boolean>();
-  const read = jest
+  const motion = jest
     .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
     .mockReturnValue(initial.promise);
+  const transparency = jest.spyOn(
+    AccessibilityInfo,
+    "isReduceTransparencyEnabled",
+  );
   const remove = jest.fn();
   const subscribe = jest
     .spyOn(AccessibilityInfo, "addEventListener")
-    .mockReturnValue({ remove });
+    .mockImplementation((event) => ({ remove: () => remove(event) }));
   const view = await render(
     <ThemeProvider>
       <MotionPreference />
@@ -145,11 +149,11 @@ it("reads and listens once per mounted theme tree and releases its listener", as
   await act(async () => initial.resolve(false));
 
   // Then
-  expect(read).toHaveBeenCalledTimes(1);
-  expect(
-    subscribe.mock.calls.filter(([event]) => event === "reduceMotionChanged"),
-  ).toHaveLength(1);
-  expect(remove).toHaveBeenCalledTimes(1);
+  expect(motion).toHaveBeenCalledTimes(1);
+  expect(transparency).toHaveBeenCalledTimes(1);
+  expect(subscribe).toHaveBeenCalledTimes(2);
+  expect(remove).toHaveBeenCalledWith("reduceMotionChanged");
+  expect(remove).toHaveBeenCalledWith("reduceTransparencyChanged");
 });
 
 it("keeps the startup preference when the native read fails", async () => {

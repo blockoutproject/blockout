@@ -26,7 +26,6 @@ function useSportingSelection(
     filters: SearchFilters;
     initialKey: string;
   }>();
-  const [catalogue, setCatalogue] = useState<typeof query.data>();
 
   function apply(filters: SearchFilters) {
     setSelection((current) => ({
@@ -42,22 +41,37 @@ function useSportingSelection(
     enabled &&
     query.isSuccess &&
     query.isFetchedAfterMount &&
-    query.fetchStatus === "idle" &&
-    query.data !== catalogue
+    query.fetchStatus === "idle"
   ) {
-    setCatalogue(query.data);
-    apply(reconcileSearchFilters(selection?.filters, query.data));
+    const next = reconcileSearchFilters(selection?.filters, query.data);
+    if (next !== selection?.filters) {
+      apply(next);
+    }
   }
   const reset = useCallback(() => {
     setSelection(undefined);
-    setCatalogue(undefined);
   }, []);
   const filters = selection?.filters;
   const key = hashKey([filters]);
+  // A new season can change the defaults without changing the current list.
+  const defaults = query.data && reconcileSearchFilters(undefined, query.data);
+  const hasChangedFilters =
+    !!filters && !!defaults && key !== hashKey([defaults]);
   // Resolving this visit's first filters continues the existing initial list.
   const listFilterKey =
     selection && key !== selection.initialKey ? key : undefined;
-  return { query, filters, listFilterKey, apply, reset };
+  return {
+    query,
+    filters,
+    // Both sheets wait for this visit's selection, even with cached options.
+    options: query.isSuccess && filters ? query.data : undefined,
+    initializing: !filters && query.isSuccess && query.isFetching,
+    defaults,
+    hasChangedFilters,
+    listFilterKey,
+    apply,
+    reset,
+  };
 }
 
 /** One visit spans the native search, draft and selection routes; no callback registry or persisted history. */

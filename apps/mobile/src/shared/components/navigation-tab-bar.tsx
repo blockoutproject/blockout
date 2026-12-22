@@ -22,6 +22,7 @@ interface NavigationTabBarProps {
   position: SharedValue<number>;
   onTabPress: (index: number) => void;
   contextColor?: string;
+  search: boolean;
 }
 
 /** The indicator and ink follow the same native offset; accessible selection follows settlement. */
@@ -31,11 +32,14 @@ export function NavigationTabBar({
   position,
   onTabPress,
   contextColor,
+  search,
 }: Readonly<NavigationTabBarProps>) {
   const { colors, membership, reducedMotion } = useTheme();
-  const selection = contextColor
-    ? { fill: contextColor, content: solidForeground(contextColor) }
-    : membership;
+  const selection = search
+    ? { fill: colors.accentPrimary, content: colors.onAccentPrimary }
+    : contextColor
+      ? { fill: contextColor, content: solidForeground(contextColor) }
+      : membership;
   const rail = useRef<ScrollViewInstance>(null);
   const [layouts, setLayouts] = useState<Record<string, LayoutRectangle>>({});
   const [width, setWidth] = useState(0);
@@ -46,6 +50,14 @@ export function NavigationTabBar({
     width < tokens.layout.width.narrow
       ? tokens.spacing.sm
       : tokens.layout.selection.compactTabInset;
+  // A minimum gives each Search tab an equal share while wider labels can still scroll.
+  const minWidth =
+    search && tabs.length
+      ? Math.max(
+          tokens.touch.minimum,
+          (width - 2 * tokens.layout.search.headerInset) / tabs.length,
+        )
+      : tokens.touch.minimum;
   const rectangles = tabs.map(({ id }) => layouts[id]);
   const target = rectangles[selected];
   useEffect(() => {
@@ -58,6 +70,7 @@ export function NavigationTabBar({
   }, [reducedMotion, target, width]);
 
   const inset = tokens.layout.selection.tabVerticalInset;
+  const sideInset = search ? tokens.spacing.optical : 0;
   const indicator = useAnimatedStyle(() => {
     const page = reducedMotion ? selected : position.get();
     const index = Math.floor(page);
@@ -69,9 +82,9 @@ export function NavigationTabBar({
     const fraction = page - index;
     return {
       opacity: 1,
-      left: from.x + (to.x - from.x) * fraction,
+      left: from.x + (to.x - from.x) * fraction + sideInset,
       top: from.y + (to.y - from.y) * fraction + inset,
-      width: from.width + (to.width - from.width) * fraction,
+      width: from.width + (to.width - from.width) * fraction - 2 * sideInset,
       height: from.height + (to.height - from.height) * fraction - 2 * inset,
     };
   });
@@ -79,7 +92,12 @@ export function NavigationTabBar({
   const selectionIndicator = (
     <SelectionIndicator
       radius={tokens.layout.selection.tabRadius}
-      style={target ? indicator : styles.initialIndicator}
+      inclined={search}
+      style={
+        target
+          ? indicator
+          : [styles.initialIndicator, { left: sideInset, right: sideInset }]
+      }
       fill={selection.fill}
     />
   );
@@ -90,7 +108,7 @@ export function NavigationTabBar({
       ref={rail}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.rail}
+      contentContainerStyle={[styles.rail, search && styles.searchRail]}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
       {target && selectionIndicator}
@@ -113,7 +131,11 @@ export function NavigationTabBar({
                 : { ...current, [id]: layout };
             });
           }}
-          style={[styles.tab, compact && { paddingHorizontal: compactInset }]}
+          style={[
+            styles.tab,
+            { minWidth },
+            compact && { paddingHorizontal: compactInset },
+          ]}
         >
           {selected === index && !target && selectionIndicator}
           <NavigationTabLabel
@@ -176,13 +198,13 @@ const styles = StyleSheet.create({
     gap: tokens.layout.selection.gap,
     paddingHorizontal: tokens.spacing.screen,
   },
+  searchRail: { gap: 0, paddingHorizontal: tokens.layout.search.headerInset },
   initialIndicator: {
     ...StyleSheet.absoluteFill,
     top: tokens.layout.selection.tabVerticalInset,
     bottom: tokens.layout.selection.tabVerticalInset,
   },
   tab: {
-    minWidth: tokens.touch.minimum,
     alignItems: "center",
     minHeight: tokens.touch.minimum,
     borderRadius: tokens.layout.selection.tabRadius,

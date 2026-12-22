@@ -28,6 +28,7 @@ export interface Theme {
   membership: typeof membershipColors.light;
   proAccent: boolean;
   reducedMotion: boolean;
+  reducedTransparency: boolean;
 }
 
 /** Owners supply current presentation inputs; unknown/inactive Pro is represented by the default false. */
@@ -38,31 +39,29 @@ export interface ThemeProviderProps extends PropsWithChildren {
 
 const ThemeContext = createContext<Theme | null>(null);
 
-/** Supplies app, navigation and Android window colors from one system appearance; absent schemes fall back to light. */
-export function ThemeProvider({
-  children,
-  context = neutralContext,
-  proAccent = false,
-}: Readonly<ThemeProviderProps>) {
-  const scheme = useColorScheme() === "dark" ? "dark" : "light";
-  const colors = appearanceColors[scheme];
-  const navigationTheme = scheme === "dark" ? DarkTheme : DefaultTheme;
-  const startupReducedMotion = useStartupReducedMotion();
-  const [reducedMotion, setReducedMotion] = useState(startupReducedMotion);
+function useAccessibilityPreference(
+  event: "reduceMotionChanged" | "reduceTransparencyChanged",
+  initial: boolean,
+) {
+  const [enabled, setEnabled] = useState(initial);
   useEffect(() => {
+    if (event === "reduceTransparencyChanged" && Platform.OS !== "ios") {
+      return;
+    }
     // A live event takes precedence over the initial read, which may finish later.
     let acceptInitialRead = true;
-    const subscription = AccessibilityInfo.addEventListener(
-      "reduceMotionChanged",
-      (enabled) => {
-        acceptInitialRead = false;
-        setReducedMotion(enabled);
-      },
-    );
-    void AccessibilityInfo.isReduceMotionEnabled().then(
-      (enabled) => {
+    const subscription = AccessibilityInfo.addEventListener(event, (value) => {
+      acceptInitialRead = false;
+      setEnabled(value);
+    });
+    const read =
+      event === "reduceMotionChanged"
+        ? AccessibilityInfo.isReduceMotionEnabled()
+        : AccessibilityInfo.isReduceTransparencyEnabled();
+    void read.then(
+      (value) => {
         if (acceptInitialRead) {
-          setReducedMotion(enabled);
+          setEnabled(value);
         }
       },
       () => {
@@ -73,7 +72,28 @@ export function ThemeProvider({
       acceptInitialRead = false;
       subscription.remove();
     };
-  }, []);
+  }, [event]);
+  return enabled;
+}
+
+/** Supplies app, navigation and Android window colors from one system appearance; absent schemes fall back to light. */
+export function ThemeProvider({
+  children,
+  context = neutralContext,
+  proAccent = false,
+}: Readonly<ThemeProviderProps>) {
+  const scheme = useColorScheme() === "dark" ? "dark" : "light";
+  const colors = appearanceColors[scheme];
+  const navigationTheme = scheme === "dark" ? DarkTheme : DefaultTheme;
+  const reducedMotion = useAccessibilityPreference(
+    "reduceMotionChanged",
+    useStartupReducedMotion(),
+  );
+  // Keep iOS surfaces opaque until the system reports the preference.
+  const reducedTransparency = useAccessibilityPreference(
+    "reduceTransparencyChanged",
+    Platform.OS === "ios",
+  );
   useEffect(() => {
     // Expo Blur samples this native background behind transparent target content.
     if (Platform.OS === "android") {
@@ -88,6 +108,7 @@ export function ThemeProvider({
         context: context[scheme],
         proAccent,
         reducedMotion,
+        reducedTransparency,
         membership: proAccent
           ? membershipColors.pro[scheme]
           : membershipColors[scheme],

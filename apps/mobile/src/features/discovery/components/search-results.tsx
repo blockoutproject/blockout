@@ -59,9 +59,6 @@ export function SearchResults({
       alwaysBounceVertical={hasItems}
       onEndReached={onEndReached}
       ListHeaderComponent={heading}
-      ListHeaderComponentStyle={
-        hasItems || loading ? styles.listHeading : undefined
-      }
       loadingFeedback={{
         active: loading,
         content: <SearchResultsLoading resource={resource} />,
@@ -106,9 +103,7 @@ export function SearchResultsPreview({
 }: Readonly<{ resource: SportingEntityCardData["kind"]; examples: boolean }>) {
   return (
     <View style={styles.listContent}>
-      <View style={styles.listHeading}>
-        <SearchHeading examples={examples} />
-      </View>
+      <SearchHeading examples={examples} />
       <SearchResultsLoading resource={resource} />
     </View>
   );
@@ -148,7 +143,6 @@ export function SearchHeading({
 
 const styles = StyleSheet.create({
   listContent: { ...pageContentStyle, paddingTop: 0 },
-  listHeading: { paddingBottom: tokens.layout.content.start },
   heading: {
     minHeight: tokens.layout.collection.toolbarMinHeight,
     justifyContent: "center",

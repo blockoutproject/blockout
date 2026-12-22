@@ -364,6 +364,31 @@ async function renderSearch() {
   return result;
 }
 
+it("dismisses the keyboard for Filters and keeps the query after leaving a selector", async () => {
+  // Given
+  await renderSearch();
+  const user = userEvent.setup();
+  await user.paste(await screen.findByPlaceholderText("Rechercher"), "Volley");
+  await screen.findByLabelText("Résultats de recherche");
+  const dismiss = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+
+  // When
+  await user.press(screen.getByRole("button", { name: "Filtres" }));
+
+  // Then
+  expect(dismiss).toHaveBeenCalled();
+  await user.press(await screen.findByRole("button", { name: "Format" }));
+  await user.press(await screen.findByRole("radio", { name: "6 × 6" }));
+  await user.press(screen.getByRole("button", { name: "Genre" }));
+  await user.press(await screen.findByRole("button", { name: "Retour" }));
+  expect(
+    screen.getByRole("button", { name: "Format" }),
+  ).toHaveAccessibilityValue({ text: "6\u00a0×\u00a06" });
+  await act(() => router.back());
+  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
+  expect(screen.getByRole("button", { name: "Filtres" })).toBeEnabled();
+});
+
 it("dismisses the search keyboard before opening the exact team with its club shown as context", async () => {
   // Given: the native keyboard is controlled while Search and sporting navigation remain real.
   const user = userEvent.setup();

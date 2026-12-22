@@ -3,9 +3,8 @@ import {
   useHeaderHeight,
   useNavigationState,
 } from "expo-router/react-navigation";
-import { useEffect, useState, type PropsWithChildren } from "react";
+import type { PropsWithChildren } from "react";
 import {
-  AccessibilityInfo,
   Image,
   Platform,
   Pressable,
@@ -28,41 +27,13 @@ const backIcons = {
 const softEdge = { top: "soft" } as const;
 
 function HeaderFade() {
-  const { colors } = useTheme();
-  const [opaque, setOpaque] = useState(Platform.OS === "ios");
-  useEffect(() => {
-    if (Platform.OS !== "ios") {
-      return;
-    }
-    let pending = true;
-    const subscription = AccessibilityInfo.addEventListener(
-      "reduceTransparencyChanged",
-      (enabled) => {
-        pending = false;
-        setOpaque(enabled);
-      },
-    );
-    void AccessibilityInfo.isReduceTransparencyEnabled().then(
-      (enabled) => {
-        if (pending) {
-          setOpaque(enabled);
-        }
-      },
-      () => {
-        // Keep a solid background until iOS reports the preference.
-      },
-    );
-    return () => {
-      pending = false;
-      subscription.remove();
-    };
-  }, []);
+  const { colors, reducedTransparency } = useTheme();
   return (
     <View
       pointerEvents="none"
       style={[
         StyleSheet.absoluteFill,
-        opaque
+        reducedTransparency
           ? { backgroundColor: colors.canvas }
           : {
               backgroundImage: `linear-gradient(to bottom, ${colors.canvas}, ${colors.canvas}f5 67%, ${colors.canvas}d9 77%, ${colors.canvas}00)`,

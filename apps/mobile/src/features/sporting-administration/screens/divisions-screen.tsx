@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Plus } from "lucide-react-native";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { useController, useForm } from "react-hook-form";
 import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
@@ -14,7 +14,6 @@ import { PageFlatList } from "@/shared/components/page-list";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
-import { SearchField } from "@/shared/components/search-field";
 import {
   SearchToolbar,
   searchToolbarMinHeight,
@@ -45,7 +44,11 @@ export function DivisionsScreen() {
     defaultValues: divisionSearchValues(),
     mode: "onChange",
   });
-  const search = searchKey(useWatch({ control, name: "search" }));
+  const {
+    field: { ref, value, onChange, onBlur },
+    fieldState,
+  } = useController({ control, name: "search" });
+  const search = searchKey(value);
   const canCreate = authority.permissions?.manageDivisionLifecycle === true;
   const canEdit =
     canCreate || authority.permissions?.manageSportingPresentation === true;
@@ -117,26 +120,17 @@ export function DivisionsScreen() {
                   params: { status },
                 }),
             }}
-          >
-            <Controller
-              control={control}
-              name="search"
-              render={({ field, fieldState }) => (
-                <SearchField
-                  ref={field.ref}
-                  label="Rechercher une division"
-                  placeholder="Rechercher une division…"
-                  value={field.value}
-                  autoCorrect={false}
-                  returnKeyType="search"
-                  onChangeText={field.onChange}
-                  onBlur={field.onBlur}
-                  onClear={clearSearch}
-                  error={fieldState.error?.message}
-                />
-              )}
-            />
-          </SearchToolbar>
+            ref={ref}
+            label="Rechercher une division"
+            placeholder="Rechercher une division…"
+            value={value}
+            autoCorrect={false}
+            returnKeyType="search"
+            onChangeText={onChange}
+            onBlur={onBlur}
+            onClear={clearSearch}
+            error={fieldState.error?.message}
+          />
         </>
       }
       headerMinHeight={tokens.layout.header + searchToolbarMinHeight}

@@ -4,3 +4,5 @@ export {
   SportingEntityCardLoading,
   type SportingEntityCardProps,
 } from "./components/sporting-entity-card";
+
+export { SportingLogo } from "./components/sporting-identity";

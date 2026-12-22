@@ -16,7 +16,6 @@ import { PageList } from "@/shared/components/page-list";
 import { PagedTabs } from "@/shared/components/paged-tabs";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
-import { SearchField } from "@/shared/components/search-field";
 import {
   SearchToolbar,
   searchToolbarMinHeight,
@@ -109,7 +108,7 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
           <>
             {tabBar}
             <SearchToolbar
-              style={styles.toolbar}
+              toolbarStyle={styles.toolbar}
               filter={{
                 active: commonFilter || !!specificState,
                 onPress: () => {
@@ -119,13 +118,10 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
                   });
                 },
               }}
-            >
-              <SearchField
-                {...searchField}
-                label="Rechercher un match, un lien"
-                placeholder="Rechercher un match, un lien…"
-              />
-            </SearchToolbar>
+              {...searchField}
+              label="Rechercher un match, un lien"
+              placeholder="Rechercher un match, un lien…"
+            />
           </>
         )}
       />

@@ -1,26 +1,38 @@
 import { IconButton } from "./icon-button";
 import { Image } from "expo-image";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 
 export function FilterButton({
   active,
   onPress,
+  surface = "header",
 }: Readonly<{
   active: boolean;
+  surface?: "header" | "search";
   onPress: () => void;
 }>) {
   const { colors } = useTheme();
-  const { fontScale } = useWindowDimensions();
-  const size = Math.max(
-    tokens.size.control.default,
-    tokens.typography.body.lineHeight * fontScale + tokens.spacing.md * 2,
+  const search = surface === "search";
+  const indicator = active && (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.indicator,
+        search && styles.searchIndicator,
+        {
+          backgroundColor: colors.accentPrimary,
+          borderColor: search ? colors.searchHeader : colors.surface,
+        },
+      ]}
+    />
   );
-  return (
+  const action = (
     <IconButton
-      surface="header"
-      targetSize={size}
+      surface={surface}
+      selected={search ? active : undefined}
+      targetSize={tokens.size.control.default}
       label={active ? "Filtres actifs" : "Filtres"}
       onPress={onPress}
     >
@@ -31,24 +43,28 @@ export function FilterButton({
         contentFit="contain"
         style={styles.icon}
       />
-      {active && (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.indicator,
-            {
-              backgroundColor: colors.accentPrimary,
-              borderColor: colors.surface,
-            },
-          ]}
-        />
-      )}
+      {!search && indicator}
     </IconButton>
+  );
+  // The dot straddles the circle. Keep it outside the clipped Android ripple and iOS glass.
+  return search ? (
+    <View>
+      {action}
+      {indicator}
+    </View>
+  ) : (
+    action
   );
 }
 
 const styles = StyleSheet.create({
   icon: { width: tokens.size.icon.lg, height: tokens.size.icon.lg },
+  searchIndicator: {
+    top: tokens.spacing.optical,
+    right: tokens.border.thin,
+    width: tokens.spacing.compact,
+    height: tokens.spacing.compact,
+  },
   indicator: {
     position: "absolute",
     top: 0,
@@ -56,6 +72,6 @@ const styles = StyleSheet.create({
     width: 11,
     height: 11,
     borderRadius: tokens.radius.full,
-    borderWidth: tokens.spacing.optical,
+    borderWidth: tokens.border.medium,
   },
 });

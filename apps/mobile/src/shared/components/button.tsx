@@ -3,6 +3,8 @@ import {
   buttonPaint,
   compactTarget,
   controlOpacity,
+  searchRipple,
+  searchTarget,
   type ButtonVariant,
 } from "./control-styles";
 import type { LucideIcon } from "lucide-react-native";
@@ -10,6 +12,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { LoadingIndicator } from "./loading-indicator";
+import { SearchCommandSurface } from "./search-command-surface";
 
 export interface ButtonProps extends LabeledActionProps {
   fullWidth?: boolean;
@@ -22,6 +25,8 @@ export interface ButtonProps extends LabeledActionProps {
   /** Three qualified authored primary-action stops; null/absence uses the primary-to-8%-darker default. */
   contextGradient?: readonly string[] | null;
   variant?: ButtonVariant;
+  /** Search uses a neutral secondary surface and a solid primary action. */
+  surface?: "search";
   /** Compact actions use this leading slot; when supplied it takes precedence over trailingIcon. */
   leadingIcon?: LucideIcon;
 }
@@ -42,20 +47,28 @@ export function Button({
   contextColor,
   contextGradient,
   variant = "primary",
+  surface,
   trailingIcon: TrailingIcon,
   leadingIcon: LeadingIcon,
 }: Readonly<ButtonProps>) {
   const { colors } = useTheme();
-  const { foreground, surface } = buttonPaint(
+  const search = surface === "search";
+  const Face = search && variant === "secondary" ? SearchCommandSurface : View;
+  const { foreground, surface: finish } = buttonPaint(
     variant,
     colors,
     contextColor,
     contextGradient,
+    surface,
   );
   const compact = size === "compact";
   const width = fullWidth ? styles.container : styles.content;
   const { actions } = tokens.layout;
-  const inset = compact ? actions.compactInset : actions.inset;
+  const inset = search
+    ? tokens.spacing["2xl"]
+    : compact
+      ? actions.compactInset
+      : actions.inset;
   const Icon = LeadingIcon ?? TrailingIcon;
   const icon =
     Icon &&
@@ -71,9 +84,10 @@ export function Button({
       accessibilityHint={accessibilityHint}
       {...actionState(disabled || !onPress, loading, { selected })}
       onPress={onPress}
-      style={[width, compact && compactTarget]}
+      android_ripple={search ? searchRipple : undefined}
+      style={[width, compact && compactTarget, search && searchTarget]}
     >
-      <View
+      <Face
         // Keep the label's native parent stable during opacity changes and screen removal.
         collapsable={false}
         style={[
@@ -87,7 +101,7 @@ export function Button({
             paddingVertical: actions.verticalInset,
             justifyContent: contentAlignment,
           },
-          surface,
+          finish,
           { opacity: controlOpacity(disabled, loading) },
         ]}
       >
@@ -95,6 +109,7 @@ export function Button({
         <Text
           style={[
             styles.label,
+            search && tokens.typography.bodyLg,
             { color: foreground, opacity: loading && !Icon ? 0 : 1 },
           ]}
         >
@@ -107,7 +122,7 @@ export function Button({
             style={StyleSheet.absoluteFill}
           />
         )}
-      </View>
+      </Face>
     </Pressable>
   );
 }
