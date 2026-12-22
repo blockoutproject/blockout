@@ -9,9 +9,7 @@ export default function ClubSeasonRoute() {
   const focused = useIsFocused();
   const clubId = useClubSeasonSelection()?.request?.clubId;
   useReportOrigin(
-    focused && clubId
-      ? { screen: "club", targetType: "club", targetId: clubId }
-      : undefined,
+    focused && clubId ? { screen: "club", targetId: clubId } : undefined,
   );
   return <ClubSeasonSheet />;
 }

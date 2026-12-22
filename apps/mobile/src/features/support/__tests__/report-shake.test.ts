@@ -1,18 +1,16 @@
 import { act, cleanup, renderHook } from "@testing-library/react-native";
 import { Accelerometer, type AccelerometerMeasurement } from "expo-sensors";
-import { AppState, type AppStateStatus } from "react-native";
+import { trackAppState } from "@/shared/native/test-support/app-state";
+import { AppState, Platform } from "react-native";
 import { useReportShake } from "../use-report-shake";
 
 const originalState = AppState.currentState;
-const states = new Set<(state: AppStateStatus) => void>();
+let changeState: ReturnType<typeof trackAppState>;
 const sensors = new Set<(sample: AccelerometerMeasurement) => void>();
 
 beforeEach(() => {
   AppState.currentState = "active";
-  jest.spyOn(AppState, "addEventListener").mockImplementation((_, listener) => {
-    states.add(listener);
-    return { remove: () => states.delete(listener) };
-  });
+  changeState = trackAppState();
   jest.spyOn(Accelerometer, "isAvailableAsync").mockResolvedValue(true);
   jest.spyOn(Accelerometer, "setUpdateInterval").mockImplementation(() => {});
   jest.spyOn(Accelerometer, "addListener").mockImplementation((listener) => {
@@ -25,19 +23,11 @@ afterEach(async () => {
   await cleanup();
   jest.restoreAllMocks();
   AppState.currentState = originalState;
-  states.clear();
   sensors.clear();
 });
 
 function sample(timestamp: number, x: number) {
   sensors.forEach((listener) => listener({ timestamp, x, y: 0, z: 1 }));
-}
-
-async function changeState(state: AppStateStatus) {
-  await act(async () => {
-    AppState.currentState = state;
-    states.forEach((listener) => listener(state));
-  });
 }
 
 it("offers one report per deliberate shake to the current screen", async () => {
@@ -138,7 +128,30 @@ it("discards motion on backgrounding, access loss and unmount", async () => {
   // Then
   expect(report).toHaveBeenCalledTimes(1);
   expect(sensors.size).toBe(0);
-  expect(states.size).toBe(0);
+  await changeState("active");
+  expect(sensors.size).toBe(0);
+});
+
+it("discards interrupted motion while another Android window has focus", async () => {
+  // Given
+  jest.replaceProperty(Platform, "OS", "android");
+  const report = jest.fn();
+  await renderHook(() => useReportShake(true, report));
+  const events = jest.mocked(AppState.addEventListener).mock.calls;
+  const blur = events.find(([name]) => name === "blur")?.[1];
+  const focus = events.find(([name]) => name === "focus")?.[1];
+  sample(1, 3);
+  sample(1.1, -3);
+
+  // When
+  await act(async () => blur?.("active"));
+
+  // Then
+  expect(sensors.size).toBe(0);
+  await act(async () => focus?.("active"));
+  sample(1.2, 3);
+  expect(report).not.toHaveBeenCalled();
+  expect(sensors.size).toBe(1);
 });
 
 it("skips unavailable hardware without asking for permission", async () => {

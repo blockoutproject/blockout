@@ -195,22 +195,6 @@ function MatchProbe() {
   return <Text>Match destination {matchId}</Text>;
 }
 
-it("ignores an untrusted guest support origin without acquiring credentials", async () => {
-  // Given
-  mockFetch.mockResolvedValue(Response.json(applicationAccessResponse()));
-
-  // When
-  await openRoute("/support?originScreen=profile");
-
-  // Then
-  expect(
-    await screen.findByRole("header", { name: "Assistance et suggestions" }),
-  ).toBeOnTheScreen();
-  expect(screen.getByLabelText("E-mail de réponse")).toHaveDisplayValue("");
-  expect(screen.queryByText("Profil")).not.toBeOnTheScreen();
-  expect(mockAuth0.getCredentials).not.toHaveBeenCalled();
-});
-
 it("starts the public request while F14 initialization has not completed", async () => {
   // Given
   const initialization = Promise.withResolvers<void>();

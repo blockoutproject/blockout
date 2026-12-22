@@ -1,6 +1,5 @@
 import { screen, userEvent } from "@testing-library/react-native";
 import { renderRouter } from "expo-router/testing-library";
-import { Text } from "react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { PublicAccountLinks } from "../components/public-account-links";
 import * as WebBrowser from "expo-web-browser";
@@ -64,34 +63,3 @@ it.each([
     expect(screen).toHavePathname("/");
   },
 );
-
-it("opens help without exposing sign-in details in the URL", async () => {
-  // Given
-  await renderRouter(
-    {
-      index: () => (
-        <PublicAccountLinks
-          supportOrigin={{
-            screen: "sign-in",
-            failureStage: "authentication",
-            failureReason: "unavailable",
-          }}
-        />
-      ),
-      support: () => <Text>Assistance</Text>,
-    },
-    {
-      initialUrl: "/",
-      wrapper: Owners,
-    },
-  );
-  const user = userEvent.setup();
-
-  // When
-  await user.press(screen.getByRole("link", { name: "Besoin d’aide ?" }));
-
-  // Then
-  expect(await screen.findByText("Assistance")).toBeVisible();
-  expect(screen).toHavePathname("/support");
-  expect(screen).toHaveSearchParams({});
-});

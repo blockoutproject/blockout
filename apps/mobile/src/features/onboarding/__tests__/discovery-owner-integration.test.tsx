@@ -311,7 +311,7 @@ it("keeps skipped discovery complete across sign-in and sign-out when its option
 });
 
 it.each(["guest", "member", "account failure"])(
-  "keeps the active announcement in Profile and opens general help after reading as %s",
+  "keeps the active announcement exclusive to Profile and opens general help after reading as %s",
   async (state) => {
     // Given a publication already displayed automatically on this installation.
     AppState.currentState = "active";
@@ -352,6 +352,17 @@ it.each(["guest", "member", "account failure"])(
       );
     } else {
       await screen.findByText(state === "guest" ? "Se connecter" : "Original");
+      await screen.findByRole("button", { name: "Annonce du moment" });
+
+      // When leaving Profile with an active announcement.
+      const tab = state === "guest" ? "Rechercher" : "Accueil";
+      await user.press(screen.getByRole("button", { name: tab }));
+
+      // Then neither shortcut follows the user to Search or Home.
+      await screen.findByRole("button", { name: tab, selected: true });
+      expect(screen.queryByLabelText("Annonce du moment")).toBeNull();
+      expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
+      await user.press(screen.getByRole("button", { name: "Profil" }));
     }
     const edit = screen.queryByRole("button", { name: "Modifier mon profil" });
     if (state === "member") {
@@ -474,6 +485,8 @@ it.each([
     );
 
     // Then
+    expect(screen).toHavePathname("/support");
+    expect(screen).toHaveSearchParams({});
     expect(screen.getByLabelText("Titre")).toHaveDisplayValue(
       "Connexion impossible",
     );

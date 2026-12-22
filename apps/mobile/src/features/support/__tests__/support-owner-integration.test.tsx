@@ -1,15 +1,9 @@
 import { Accelerometer, type AccelerometerMeasurement } from "expo-sensors";
+import { trackAppState } from "@/shared/native/test-support/app-state";
 import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import type { ComponentType } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import {
-  Alert,
-  AppState,
-  Linking,
-  Text,
-  TextInput,
-  type AppStateStatus,
-} from "react-native";
+import { Alert, AppState, Linking, Text } from "react-native";
 import {
   act,
   cleanup,
@@ -26,6 +20,7 @@ import NotFoundRoute from "@/app/+not-found";
 import OnboardingRoute from "@/app/onboarding";
 import OperationsLayout from "@/app/(operations)/_layout";
 import AdministrationRoute from "@/app/(operations)/administration";
+import ProfileEditRoute from "@/app/(ordinary)/(tabs)/(profile)/profile/(forms)/edit";
 import ProfileRoute from "@/app/(ordinary)/(tabs)/(profile)/profile/index";
 import SignInRoute from "@/app/(recovery)/sign-in";
 import RecoveryLayout from "@/app/(recovery)/_layout";
@@ -178,9 +173,7 @@ async function openRoute(path: string) {
         <Text>Ordinary home</Text>
       ),
       "(ordinary)/profile": ProfileRoute,
-      "(ordinary)/search": () => (
-        <TextInput accessibilityLabel="Recherche en cours" />
-      ),
+      "(ordinary)/profile/edit": ProfileEditRoute,
       "(recovery)/sign-in": SignInRoute,
       "(ordinary)/matches/[matchId]": MatchRoute,
       "match-document": MatchDocumentRoute,
@@ -228,20 +221,6 @@ async function fillForm() {
 async function sentMetadata(): Promise<SubmitSupportRequest> {
   const body = supportHttp.mock.calls[0][0]?.body as FormData;
   return JSON.parse(await (body.get("metadata") as Blob).text());
-}
-
-/** Delivers a native foreground event to the production observers registered during the test. */
-function mockForegroundEvent() {
-  const listeners = new Set<(state: AppStateStatus) => void>();
-  jest
-    .spyOn(AppState, "addEventListener")
-    .mockImplementation((event, listener) => {
-      if (event === "change") {
-        listeners.add(listener);
-      }
-      return { remove: () => listeners.delete(listener) };
-    });
-  return () => act(() => listeners.forEach((listener) => listener("active")));
 }
 
 it("closes Assistance from its header and returns to the originating profile", async () => {
@@ -345,12 +324,14 @@ it.each(["guest", "signed-in", "profile-unavailable"])(
         .slice(requestsBeforeSupport)
         .map(([url]) => new URL(String(url)).pathname),
     ).toEqual(["/support-requests"]);
-    expect(await sentMetadata()).toMatchObject({
+    const metadata = await sentMetadata();
+    expect(metadata).not.toHaveProperty("subject");
+    expect(metadata).toMatchObject({
       kind: "problem",
       replyEmail: "declared@example.invalid",
       context: { screen: "Profil" },
     });
-    expect((await sentMetadata()).context.accountId).toBe(
+    expect(metadata.context.accountId).toBe(
       identity === "signed-in" ? account.accountId : undefined,
     );
     expect(mockAuth0.webAuth).not.toHaveBeenCalled();
@@ -436,7 +417,7 @@ it.each(["directly", "after a confirmed absence"])(
   "discards the old draft and ignores its late receipt when the same subject gets a replacement account %s",
   async (replacement) => {
     // Given: the original account has sent a request whose acknowledgement is still outstanding.
-    const foreground = mockForegroundEvent();
+    const change = trackAppState();
     mockAuth0.hasValidCredentials.mockResolvedValue(true);
     const oldReceipt = Promise.withResolvers<Response>();
     supportHttp.mockReturnValueOnce(oldReceipt.promise);
@@ -468,7 +449,7 @@ it.each(["directly", "after a confirmed absence"])(
           },
         ),
       );
-      await foreground();
+      await change("active");
       await waitFor(() =>
         expect(screen.getByLabelText("Titre")).toHaveDisplayValue(""),
       );
@@ -477,7 +458,7 @@ it.each(["directly", "after a confirmed absence"])(
       accountId: "00000000-0000-4000-8000-000000000002",
       email: "replacement@example.invalid",
     });
-    await foreground();
+    await change("active");
 
     // Then
     await waitFor(() =>
@@ -594,19 +575,22 @@ function observeMotion() {
     });
 }
 
-it("resumes unsaved Search input after cancellation and after closing a confirmed report", async () => {
+it("keeps the profile draft after cancellation and after closing a confirmed report", async () => {
   // Given
   const shake = observeMotion();
-  await openRoute("/search");
+  mockAuth0.hasValidCredentials.mockResolvedValue(true);
+  await openRoute("/profile/edit");
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("Recherche en cours"), "Cannes");
+  const field = await screen.findByLabelText("Pseudo");
+  await user.clear(field);
+  await user.type(field, "Camille");
 
   // When
   await shake();
   await act(() => nativeAlertAction("Annuler")());
 
   // Then
-  expect(screen.getByDisplayValue("Cannes")).toBeOnTheScreen();
+  expect(screen.getByDisplayValue("Camille")).toBeOnTheScreen();
 
   // When
   await shake();
@@ -615,17 +599,20 @@ it("resumes unsaved Search input after cancellation and after closing a confirme
   await shake();
 
   // Then
-  expect(screen.getByText("Recherche")).toBeOnTheScreen();
+  expect(screen.getByText("Modifier le profil")).toBeOnTheScreen();
   expect(Alert.alert).toHaveBeenCalledTimes(2);
   expect(supportHttp).not.toHaveBeenCalled();
   await user.press(screen.getByRole("button", { name: "Fermer" }));
-  expect(await screen.findByDisplayValue("Cannes")).toBeOnTheScreen();
+  expect(await screen.findByDisplayValue("Camille")).toBeOnTheScreen();
+  expect(
+    mockFetch.mock.calls.some(([, request]) => request?.method === "PATCH"),
+  ).toBe(false);
 });
 
 it("ignores a stale confirmation after a different destination opens", async () => {
   // Given
   const shake = observeMotion();
-  await openRoute("/search");
+  await openRoute("/sign-in");
   await shake();
 
   // When
@@ -784,8 +771,12 @@ it.each([
 it("treats guest contact and account declarations as content, without identity or permission effects", async () => {
   // Given: untrusted URL declarations cannot establish an account or a target name.
   await openRoute(
-    `/support?originScreen=pro&targetType=match&targetId=${targetId}&accountId=${targetId}&name=Camille&targetName=Invented&token=synthetic-token`,
+    `/support?originScreen=profile&targetType=match&targetId=${targetId}&accountId=${targetId}&name=Camille&targetName=Invented&token=synthetic-token`,
   );
+  expect(await screen.findByLabelText("E-mail de réponse")).toHaveDisplayValue(
+    "",
+  );
+  expect(screen.queryByText("Profil")).toBeNull();
   const user = await fillForm();
 
   // When
@@ -1001,7 +992,7 @@ it.each(["NO_CREDENTIALS", "NO_REFRESH_TOKEN"])(
 
 it("removes an already bypassed support form after foreground grant withdrawal", async () => {
   // Given
-  const foreground = mockForegroundEvent();
+  const change = trackAppState();
   mockAuth0.hasValidCredentials.mockResolvedValue(true);
   account.permissions = { bypassMaintenance: true };
   access.maintenance = {
@@ -1015,7 +1006,7 @@ it("removes an already bypassed support form after foreground grant withdrawal",
   account = accountResponse();
 
   // When: foreground rereads the account owner, independently of the public configuration.
-  await foreground();
+  await change("active");
 
   // Then
   await screen.findByRole("header", {

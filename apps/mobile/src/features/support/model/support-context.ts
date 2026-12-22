@@ -4,17 +4,7 @@ import {
   type SupportContextRequest,
 } from "../../../../.generated/schemas/index.zod";
 
-/** Only facts from the current visit can be offered to support. */
-export interface SupportOrigin {
-  screen?: unknown;
-  targetType?: unknown;
-  targetId?: unknown;
-  action?: "document" | "link" | "edit";
-  failureStage?: unknown;
-  failureReason?: unknown;
-}
-
-const screens = {
+export const supportScreens = {
   home: "Accueil",
   search: "Recherche",
   "collection-bilan": "Bilan",
@@ -30,7 +20,7 @@ const screens = {
   pool: "Poule",
   match: "Match",
   division: "Division",
-  pro: "Pro",
+  contribution: "Lien de diffusion",
   administration: "Administration",
   announcements: "Annonces",
   collection: "Collecte",
@@ -39,6 +29,24 @@ const screens = {
   "application-versions": "Versions de l’application",
   "settings-preview": "Aperçu de la configuration",
 };
+
+const actions = {
+  document: "Ouverture du document",
+  link: "Ouverture du lien",
+  edit: "Modification de la cible",
+  contribution: "Proposition du lien",
+  contributions: "Consultation des liens",
+  "report-contribution": "Signalement du lien",
+};
+
+/** Only facts from the current visit can be offered to support. */
+export interface SupportOrigin {
+  screen?: keyof typeof supportScreens;
+  targetId?: string;
+  action?: keyof typeof actions;
+  failureStage?: "authentication" | "account-establishment";
+  failureReason?: "cancelled" | "unavailable";
+}
 
 /** Expo's focused pathname excludes query data. Recognize only known screens and route identities. */
 export function screenOrigin(
@@ -51,20 +59,27 @@ export function screenOrigin(
     case "season":
       return { screen: "home" };
     case "clubs":
+      return { screen: "club", targetId: id };
     case "teams":
+      return { screen: "team", targetId: id };
     case "pools":
-    case "matches": {
-      const screen = page === "matches" ? "match" : page.slice(0, -1);
+      return { screen: "pool", targetId: id };
+    case "matches":
       if (
-        screen === "match" &&
+        kind === "contribution" ||
+        kind === "contributions" ||
+        kind === "report-contribution"
+      ) {
+        return { screen: "contribution", targetId: id, action: kind };
+      }
+      if (
         active?.screen === "match" &&
         active.targetId === id &&
         active.action === "link"
       ) {
         return active;
       }
-      return { screen, targetType: screen, targetId: id };
-    }
+      return { screen: "match", targetId: id };
     case "match-document":
       return active?.action === "document" ? active : { screen: "match" };
     case "club-season":
@@ -85,15 +100,22 @@ export function screenOrigin(
     case "administration":
       switch (id) {
         case "presentation":
+          return kind === "club" ||
+            kind === "team" ||
+            kind === "pool" ||
+            kind === "division"
+            ? { screen: kind, targetId, action: "edit" }
+            : { screen: "administration" };
         case "classification":
           if (kind === "pack") {
             return { screen: "pool-mapping" };
           }
-          return { screen: kind, targetType: kind, targetId, action: "edit" };
+          return kind === "pool"
+            ? { screen: kind, targetId, action: "edit" }
+            : { screen: "administration" };
         case "divisions":
           return {
             screen: "division",
-            targetType: "division",
             targetId: kind,
             action: "edit",
           };
@@ -110,7 +132,6 @@ export function screenOrigin(
           }
           return {
             screen: "stream-links",
-            targetType: "match",
             targetId: kind,
           };
         default:
@@ -123,42 +144,25 @@ export function screenOrigin(
 
 /** A target must belong to this screen, even for an unavailable sporting resource. */
 export function supportContext(origin: SupportOrigin): SupportContextRequest {
-  const { screen, failureStage, failureReason } = origin;
-  if (typeof screen !== "string" || !Object.hasOwn(screens, screen)) {
+  const { screen, action, failureStage, failureReason } = origin;
+  if (!screen) {
     return {};
   }
-  const context: SupportContextRequest = {
-    screen: screens[screen as keyof typeof screens],
-  };
-  const type = SupportTargetTypeEnum.safeParse(origin.targetType);
+  const context: SupportContextRequest = { screen: supportScreens[screen] };
+  const type = SupportTargetTypeEnum.safeParse(
+    screen === "stream-links" || screen === "contribution" ? "match" : screen,
+  );
   const id = z.uuid().safeParse(origin.targetId);
-  if (
-    type.success &&
-    id.success &&
-    type.data === (screen === "stream-links" ? "match" : screen)
-  ) {
+  if (type.success && id.success) {
     context.target = { type: type.data, id: id.data };
-    context.action =
-      origin.action === "document"
-        ? "Ouverture du document"
-        : origin.action === "link"
-          ? "Ouverture du lien"
-          : origin.action === "edit"
-            ? "Modification de la cible"
-            : "Consultation de la cible";
+    context.action = action ? actions[action] : "Consultation de la cible";
   }
-  if (
-    screen === "sign-in" &&
-    (failureStage === "authentication" ||
-      failureStage === "account-establishment")
-  ) {
+  if (screen === "sign-in" && failureStage) {
     context.action = "Connexion";
     context.signInFailure = {
       method: "hosted",
       stage: failureStage,
-      ...(failureReason === "cancelled" || failureReason === "unavailable"
-        ? { reason: failureReason }
-        : {}),
+      reason: failureReason,
     };
   }
   return context;

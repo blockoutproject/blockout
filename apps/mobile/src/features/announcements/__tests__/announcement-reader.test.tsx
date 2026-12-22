@@ -13,7 +13,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { createQueryClient } from "@/shared/query/query-client";
-import { trackAppState } from "../test-support/app-state";
+import { trackAppState } from "@/shared/native/test-support/app-state";
 import {
   AnnouncementProvider,
   useAnnouncementPresentation,

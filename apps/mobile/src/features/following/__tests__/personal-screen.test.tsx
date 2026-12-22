@@ -402,8 +402,6 @@ it.each([
       await screen.findByRole("header", { name: title }),
     ).toHaveTextContent(title);
     expect(screen.queryByRole("header", { name: otherTitle })).toBeNull();
-    expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
-    expect(screen.queryByLabelText("Annonce du moment")).toBeNull();
   },
 );
 

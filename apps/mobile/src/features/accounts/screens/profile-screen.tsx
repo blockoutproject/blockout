@@ -19,14 +19,16 @@ import { AdministrationEntry } from "@/features/access/entry";
 import { useAnnouncementEntry } from "@/features/announcements/announcement-provider";
 import { useCurrentAccount } from "../api/use-current-account";
 import { useProfileRefresh } from "../api/use-profile-refresh";
-import { ProfileLegalLinks } from "../components/public-account-links";
+import {
+  ProfileLegalLinks,
+  ProfileSupportAction,
+} from "../components/public-account-links";
 import { AppVersionLabel } from "../components/app-version-label";
 import { ProfileLoading } from "../components/profile-loading";
 import { profileReadFeedback } from "../components/profile-read-feedback";
 import { ProfileIdentity } from "../components/profile-identity";
 import { useContextualSignIn } from "../hooks/use-contextual-sign-in";
 import { ProfileSignIn } from "../components/profile-sign-in";
-import { ProfileSupportAction } from "../components/profile-support-action";
 import { useAccountSession } from "../session/account-session-provider";
 import { PageHeader } from "@/shared/components/page-header";
 

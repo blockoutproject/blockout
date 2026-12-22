@@ -12,9 +12,7 @@ export default function ModerationReportsRoute() {
   }>();
   const focused = useIsFocused();
   useReportOrigin(
-    focused
-      ? { screen: "stream-links", targetType: "match", targetId: matchId }
-      : undefined,
+    focused ? { screen: "stream-links", targetId: matchId } : undefined,
   );
   return (
     <ModerationReportsScreen

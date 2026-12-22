@@ -22,7 +22,6 @@ export function useSportingLink(
     match?.matchId && match.owner === owner && handoff.failed
       ? {
           screen: "match",
-          targetType: "match",
           targetId: match.matchId,
           action: "link",
         }

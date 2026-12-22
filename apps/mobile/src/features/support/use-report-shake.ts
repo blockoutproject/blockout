@@ -1,6 +1,6 @@
 import { Accelerometer, type AccelerometerMeasurement } from "expo-sensors";
 import { useEffect, useEffectEvent } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 
 const minPeakG = 2.2;
 // Android can deliver samples 200 ms apart, with a quiet reading between peaks.
@@ -58,20 +58,31 @@ export function useReportShake(enabled: boolean, onShake: () => void) {
     }
     let stop: (() => void) | undefined;
 
-    function observe(state: typeof AppState.currentState) {
-      if (state === "active") {
+    function pause() {
+      stop?.();
+      stop = undefined;
+    }
+
+    function observe() {
+      if (AppState.currentState === "active") {
         stop ??= listenForShake(() => report());
       } else {
-        stop?.();
-        stop = undefined;
+        pause();
       }
     }
 
-    const app = AppState.addEventListener("change", observe);
-    observe(AppState.currentState);
+    const subscriptions = [AppState.addEventListener("change", observe)];
+    // Android can yield focus to a dialog without leaving the active state.
+    if (Platform.OS === "android") {
+      subscriptions.push(
+        AppState.addEventListener("blur", pause),
+        AppState.addEventListener("focus", observe),
+      );
+    }
+    observe();
     return () => {
-      app.remove();
-      stop?.();
+      subscriptions.forEach((subscription) => subscription.remove());
+      pause();
     };
   }, [enabled]);
 }

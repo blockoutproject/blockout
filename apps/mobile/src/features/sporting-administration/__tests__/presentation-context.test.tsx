@@ -39,7 +39,6 @@ import {
 import { completeDiscovery } from "@/features/onboarding/discovery-state";
 import { TeamScreen } from "@/features/sporting/screens/team-screen";
 import { PoolScreen } from "@/features/sporting/screens/pool-screen";
-import { emptyClubContacts } from "../test-support/club-contacts";
 
 // Root, F05/F12 admission, F03 reads, F02 fields and F10 navigation remain real.
 // Only native SDK/storage/file boundaries and HTTP are controlled.
@@ -154,17 +153,9 @@ beforeEach(async () => {
       return Response.json(operator);
     }
     if (path.startsWith("/administration/") && path.endsWith("/presentation")) {
-      let kind;
-      if (path.includes("/clubs/")) {
-        kind = "club";
-      } else if (path.includes("/pools/")) {
-        kind = "pool";
-      } else {
-        kind = "team";
-      }
+      const kind = path.includes("/pools/") ? "pool" : "team";
       return Response.json({
         id: resourceId,
-
         names,
         ...(kind === "pool"
           ? {}
@@ -177,9 +168,6 @@ beforeEach(async () => {
               },
             }),
       });
-    }
-    if (path === `/administration/clubs/${resourceId}/contacts`) {
-      return Response.json(emptyClubContacts(resourceId));
     }
     if (path === `/teams/${resourceId}` || path === `/pools/${resourceId}`) {
       return publicRead(path);
@@ -282,6 +270,7 @@ it.each([
 
     // Then
     await screen.findByText(currentSeason.label);
+    expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
     expect(
       screen.getByLabelText("Nom complet personnalisé"),
     ).toHaveDisplayValue("Current name edited");
@@ -353,26 +342,4 @@ it("omits cached public season and public requests during maintenance without bl
   expect(save).toBeDisabled();
   await user.type(screen.getByLabelText("Nom complet personnalisé"), " edited");
   expect(save).toBeEnabled();
-  expect(
-    screen.queryByRole("button", { name: "Signaler un problème" }),
-  ).not.toBeOnTheScreen();
 });
-
-it.each(["club", "team", "pool"])(
-  "keeps the $kind editor usable without a separate report button",
-  async (kind) => {
-    // Given
-    const path = `/administration/presentation/${kind}/${resourceId}`;
-
-    // When
-    await openRoute(path);
-    await screen.findByDisplayValue("Current name");
-
-    // Then
-    expect(screen).toHavePathname(path);
-    expect(
-      screen.queryByRole("button", { name: "Signaler un problème" }),
-    ).not.toBeOnTheScreen();
-    expect(screen.getByLabelText("Nom complet personnalisé")).toBeEnabled();
-  },
-);

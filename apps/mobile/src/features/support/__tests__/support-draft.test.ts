@@ -130,8 +130,7 @@ it("accepts exactly 254 email code units and refuses 255", () => {
 it("retains the attempted UUID after failed loading and omits unrelated payloads", () => {
   // Given
   const origin = {
-    screen: "match",
-    targetType: "match",
+    screen: "match" as const,
     targetId: "00000000-0000-4000-8000-000000000239",
     name: "Unknown",
     token: "secret",
@@ -151,26 +150,9 @@ it("retains the attempted UUID after failed loading and omits unrelated payloads
   expect(supportValues(context).subject).toBe("sporting-data");
 });
 
-it("drops obsolete announcement details from general support", () => {
-  const targetId = "00000000-0000-4000-8000-000000000240";
-  const origin = {
-    screen: "announcement",
-    targetType: "announcement",
-    targetId,
-  };
-
-  expect(supportContext(origin)).toEqual({});
-  expect(supportContext({ ...origin, screen: "home" })).toEqual({
-    screen: "Accueil",
-  });
-  expect(supportContext({ ...origin, screen: "search" })).toEqual({
-    screen: "Recherche",
-  });
-});
-
 it("keeps the Bilan origin without transferring collection criteria", () => {
   const origin = {
-    screen: "collection-bilan",
+    screen: "collection-bilan" as const,
     provider: "ffvb",
     sourceId: "00000000-0000-4000-8000-000000000242",
     query: "Recherche opérateur",
@@ -179,30 +161,14 @@ it("keeps the Bilan origin without transferring collection criteria", () => {
   expect(supportContext(origin)).toEqual({ screen: "Bilan" });
 });
 
-it("omits unknown routes and malformed targets", () => {
-  // Given
-  const origin = {
-    screen: "/private?token=secret",
-    targetType: "ticket",
-    targetId: "invalid",
-    failureReason: "provider payload",
-  };
-
-  // When
-  const context = supportContext(origin);
-
-  // Then
-  expect(context).toEqual({});
-});
-
-it.each(["authentication", "account-establishment"])(
+it.each(["authentication", "account-establishment"] as const)(
   "retains only safe sign-in stage %s",
   (failureStage) => {
     // Given
     const origin = {
-      screen: "sign-in",
+      screen: "sign-in" as const,
       failureStage,
-      failureReason: "unavailable",
+      failureReason: "unavailable" as const,
     };
 
     // When
@@ -221,8 +187,7 @@ it.each(["authentication", "account-establishment"])(
 it("reports only Search even when the route carries a valid sporting UUID", () => {
   // Given
   const origin = {
-    screen: "search",
-    targetType: "club",
+    screen: "search" as const,
     targetId: "00000000-0000-4000-8000-000000000242",
     q: "private query",
     filters: { gender: "female" },
@@ -277,12 +242,12 @@ it.each([
     "match",
     "Modération des liens",
   ],
-])(
+] as const)(
   "keeps the active resource on %s and isolates it from Search",
   (path, screen, type, label) => {
     // Given
     const id = "00000000-0000-4000-8000-000000000240";
-    const active = { screen, targetType: type, targetId: id };
+    const active = { screen, targetId: id };
 
     // When
     const context = supportContext(screenOrigin(path, active));
@@ -294,6 +259,39 @@ it.each([
     });
   },
 );
+
+it.each([
+  ["contribution", "Proposition du lien"],
+  ["contributions", "Consultation des liens"],
+  ["report-contribution", "Signalement du lien"],
+])(
+  "identifies the link screen for %s with only the match identifier",
+  (action, label) => {
+    const id = "00000000-0000-4000-8000-000000000240";
+    const context = supportContext(screenOrigin(`/matches/${id}/${action}`));
+
+    expect(context).toEqual({
+      screen: "Lien de diffusion",
+      action: label,
+      target: { type: "match", id },
+    });
+    expect(supportValues(context).subject).toBe("stream-links");
+  },
+);
+
+it("omits unrelated targets, malformed identifiers and unknown screens", () => {
+  const id = "00000000-0000-4000-8000-000000000240";
+  expect(
+    supportContext(screenOrigin(`/administration/classification/team/${id}`)),
+  ).toEqual({ screen: "Administration" });
+  expect(
+    supportContext(screenOrigin(`/administration/announcements/${id}`)),
+  ).toEqual({ screen: "Annonces" });
+  expect(supportContext(screenOrigin("/clubs/invalid"))).toEqual({
+    screen: "Club",
+  });
+  expect(supportContext(screenOrigin("/private"))).toEqual({});
+});
 
 it("identifies pack classification without attaching an unsupported target", () => {
   const path =

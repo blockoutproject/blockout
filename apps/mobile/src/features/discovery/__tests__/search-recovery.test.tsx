@@ -311,7 +311,7 @@ it.each([401, 403, 404, "network"] as const)(
   },
 );
 
-it("keeps failed Search editable without local support or announcement shortcuts", async () => {
+it("keeps the selected tab and search text when applying a filter fails", async () => {
   // Given
   mockFetch.mockImplementation((url: string) =>
     new URL(url).pathname.endsWith("/teams") &&
@@ -336,8 +336,6 @@ it("keeps failed Search editable without local support or announcement shortcuts
   await screen.findByRole("alert");
 
   // Then
-  expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
-  expect(screen.queryByLabelText("Annonce du moment")).toBeNull();
   expect(screen.queryByText("private upstream diagnostic")).toBeNull();
   expect(screen).toHavePathname("/search");
   expect(

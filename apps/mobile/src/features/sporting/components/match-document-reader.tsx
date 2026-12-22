@@ -45,7 +45,6 @@ export function MatchDocumentReader() {
     current && focused
       ? {
           screen: "match",
-          targetType: "match",
           targetId: current.matchId,
           action: "document",
         }

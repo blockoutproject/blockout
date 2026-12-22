@@ -10,7 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { AppState, Linking, Text } from "react-native";
-import { trackAppState } from "../test-support/app-state";
+import { trackAppState } from "@/shared/native/test-support/app-state";
 import { AnnouncementCard } from "../components/announcement-card";
 import type { MaintenanceBypass } from "@/features/access/queries/use-application-access";
 import { useGuestNavigation } from "@/features/accounts/hooks/use-guest-navigation";
