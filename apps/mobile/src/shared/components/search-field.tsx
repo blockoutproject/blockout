@@ -116,7 +116,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
-    minHeight: tokens.size.control.default,
     borderRadius: tokens.radius.control,
     paddingLeft: tokens.spacing.md,
     paddingRight: tokens.spacing.xs,
@@ -130,6 +129,7 @@ const styles = StyleSheet.create({
   },
   input: {
     ...tokens.typography.body,
+    minHeight: tokens.size.control.default,
     flex: 1,
     minWidth: 0,
     paddingVertical: tokens.spacing.md,
