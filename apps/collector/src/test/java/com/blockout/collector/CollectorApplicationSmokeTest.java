@@ -27,7 +27,7 @@ class CollectorApplicationSmokeTest {
   @MockitoBean private CollectorStartup startup;
 
   @Test
-  @DisplayName("Every ingestion provider has a fixed source in contract order")
+  @DisplayName("By default all competition providers are registered in contract order")
   void wiresCompetitionSources(@Autowired Map<CollectionProviderEnum, CompetitionSource> sources) {
     // Given
     CollectionProviderEnum[] providers = CollectionProviderEnum.values();

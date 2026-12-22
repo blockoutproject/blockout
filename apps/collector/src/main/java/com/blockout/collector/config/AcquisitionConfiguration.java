@@ -5,8 +5,8 @@ import com.blockout.collector.acquisition.application.CompetitionSource;
 import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.ffvb.FfvbRequestBudget;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
+import com.blockout.collector.acquisition.infrastructure.provider.ProviderConnection;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.acquisition.infrastructure.provider.SportsConnection;
 import com.blockout.collector.acquisition.lnv.LnvSourceDiscovery;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.blockout.collector.generated.ingestion.ApiClient;
@@ -54,6 +54,8 @@ import org.apache.hc.core5.http.protocol.HttpContext;
 import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
+import org.jspecify.annotations.Nullable;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -73,6 +75,7 @@ public class AcquisitionConfiguration {
   private final SportsUserAgentProperties userAgents;
 
   @Bean
+  @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
   FfvbPassageActivity ffvbPassageActivity(AcquisitionProperties properties) {
     return new FfvbPassageActivity(properties.ffvbConnectionLimit());
   }
@@ -80,11 +83,15 @@ public class AcquisitionConfiguration {
   /** One explicit routing table in contract order for discovery, admission evidence and reads. */
   @Bean
   public static Map<CollectionProviderEnum, CompetitionSource> competitionSources(
-      FfvbSourceDiscovery ffvb, LnvSourceDiscovery lnv) {
+      @Nullable FfvbSourceDiscovery ffvb, @Nullable LnvSourceDiscovery lnv) {
     EnumMap<CollectionProviderEnum, CompetitionSource> sources =
         new EnumMap<>(CollectionProviderEnum.class);
-    sources.put(CollectionProviderEnum.FFVB, ffvb);
-    sources.put(CollectionProviderEnum.LNV, lnv);
+    if (ffvb != null) {
+      sources.put(CollectionProviderEnum.FFVB, ffvb);
+    }
+    if (lnv != null) {
+      sources.put(CollectionProviderEnum.LNV, lnv);
+    }
     return Collections.unmodifiableMap(sources);
   }
 
@@ -173,6 +180,7 @@ public class AcquisitionConfiguration {
    * @return context-owned FFVB client
    */
   @Bean
+  @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
   public ProviderHttpClient ffvbProviderClient(
       AcquisitionProperties properties,
       FfvbPassageActivity activity,
@@ -196,7 +204,7 @@ public class AcquisitionConfiguration {
         properties,
         budget::start,
         properties.ffvbConnectionLimit(),
-        sportsClientBuilder(provider, properties.ffvbProxy(), userAgents.ffvb())
+        providerClientBuilder(provider, properties.ffvbProxy(), userAgents.ffvb())
             .addResponseInterceptorFirst(budget)
             .setRetryStrategy(budget)
             .addExecInterceptorBefore(
@@ -220,6 +228,7 @@ public class AcquisitionConfiguration {
    * @return context-owned LNV client
    */
   @Bean
+  @ConditionalOnBooleanProperty("blockout.acquisition.lnv-enabled")
   public ProviderHttpClient lnvProviderClient(
       AcquisitionProperties properties, CollectorLifecycle lifecycle) {
     String provider = "lnv";
@@ -230,22 +239,19 @@ public class AcquisitionConfiguration {
         properties,
         permits(provider, properties, properties.lnvBudget()),
         properties.ordinaryConcurrency(),
-        sportsClientBuilder(provider, properties.lnvProxy(), userAgents.lnv()),
+        providerClientBuilder(provider, properties.lnvProxy(), userAgents.lnv()),
         UTC_PAGE_HEADERS);
   }
 
-  private HttpClientBuilder providerClientBuilder() {
-    return HttpClients.custom()
-        .setRetryStrategy(new DefaultHttpRequestRetryStrategy(2, TimeValue.ofSeconds(1)));
-  }
-
-  private HttpClientBuilder sportsClientBuilder(String provider, String proxy, String userAgent) {
+  private HttpClientBuilder providerClientBuilder(
+      String provider, String proxy, @Nullable String userAgent) {
     HttpClientBuilder builder =
-        providerClientBuilder()
+        HttpClients.custom()
+            .setRetryStrategy(new DefaultHttpRequestRetryStrategy(2, TimeValue.ofSeconds(1)))
             .addExecInterceptorBefore(
                 ChainElement.CONNECT.name(),
-                "sports-connection",
-                new SportsConnection(provider, meters));
+                "provider-connection",
+                new ProviderConnection(provider, meters));
     if (StringUtils.hasLength(userAgent)) {
       builder.setUserAgent(userAgent);
     }
@@ -257,7 +263,9 @@ public class AcquisitionConfiguration {
     return builder;
   }
 
-  /** Stops Apache from draining a refused tunnel's body before SportsConnection sees its status. */
+  /**
+   * Stops Apache from draining a refused tunnel's body before ProviderConnection sees its status.
+   */
   private static final class ProxyRequestExecutor extends HttpRequestExecutor {
     @Override
     public ClassicHttpResponse execute(
@@ -284,6 +292,7 @@ public class AcquisitionConfiguration {
    * @return context-owned IGN client
    */
   @Bean
+  @ConditionalOnBooleanProperty("blockout.acquisition.ign-enabled")
   public ProviderHttpClient ignProviderClient(
       AcquisitionProperties properties, CollectorLifecycle lifecycle) {
     return client(
@@ -293,7 +302,7 @@ public class AcquisitionConfiguration {
         properties,
         permits("ign", properties, properties.ignBudget()),
         properties.ordinaryConcurrency(),
-        providerClientBuilder(),
+        providerClientBuilder("ign", properties.ignProxy(), null),
         List.of());
   }
 
@@ -362,7 +371,7 @@ public class AcquisitionConfiguration {
                 "provider-exchange",
                 (request, scope, chain) -> {
                   awaitPermit(awaitStart, lifecycle);
-                  SportsConnection.transportStarted(scope);
+                  ProviderConnection.transportStarted(scope);
                   // This runs once per permitted transport exchange, including retries and
                   // redirects, before the logical response reaches the caller.
                   String operation =
@@ -373,10 +382,10 @@ public class AcquisitionConfiguration {
                   String status = "no_response";
                   try {
                     ClassicHttpResponse response = chain.proceed(request, scope);
-                    status = SportsConnection.status(response);
+                    status = ProviderConnection.status(response);
                     return response;
                   } finally {
-                    if (!SportsConnection.proxyChallenge(scope, status)) {
+                    if (!ProviderConnection.proxyChallenge(scope, status)) {
                       meters
                           .counter(
                               "collection.provider.exchange",

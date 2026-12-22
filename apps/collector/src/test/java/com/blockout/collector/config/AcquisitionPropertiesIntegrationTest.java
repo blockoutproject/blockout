@@ -44,6 +44,7 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.ignOrigins()).containsExactly("https://data.geopf.fr");
           assertThat(properties.ffvbProxy()).isNullOrEmpty();
           assertThat(properties.lnvProxy()).isNullOrEmpty();
+          assertThat(properties.ignProxy()).isNullOrEmpty();
           assertThat(context.getBean(SportsUserAgentProperties.class))
               .isEqualTo(new SportsUserAgentProperties("blockout", ""));
           assertThat(properties.timeout()).isEqualTo(Duration.ofSeconds(15));
@@ -80,6 +81,7 @@ class AcquisitionPropertiesIntegrationTest {
                 "BLOCKOUT_ACQUISITION_FFVB_PERMIT_TIMEOUT", "10s",
                 "BLOCKOUT_ACQUISITION_FFVB_PROXY", "http://ffvb.example.invalid:3128",
                 "BLOCKOUT_ACQUISITION_LNV_PROXY", "http://127.0.0.1:8080",
+                "BLOCKOUT_ACQUISITION_IGN_PROXY", "http://ign.example.invalid:3128",
                 "BLOCKOUT_ACQUISITION_FFVB_ORIGINS", "https://source.example.invalid"));
 
     // When
@@ -97,6 +99,7 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.resolvePermitSettings(properties.ffvbBudget()))
               .isEqualTo(new PermitSettings(Duration.ofMillis(800), Duration.ofSeconds(10)));
           assertThat(properties.ffvbOrigins()).containsExactly("https://source.example.invalid");
+          assertThat(properties.ignProxy()).isEqualTo("http://ign.example.invalid:3128");
           assertThat(properties.ffvbProxy()).isEqualTo("http://ffvb.example.invalid:3128");
           assertThat(properties.lnvProxy()).isEqualTo("http://127.0.0.1:8080");
         });
@@ -174,6 +177,7 @@ class AcquisitionPropertiesIntegrationTest {
     "ffvb-origins=, ffvbOrigins",
     "ffvb-origins=ftp://source.example.invalid, ffvbOrigins",
     "lnv-proxy=http://proxy.invalid:9090/path, lnvProxyValid",
+    "ign-proxy=http://proxy.invalid:9090/path, ignProxyValid",
     "lnv-origins=https://source.example.invalid/path, lnvOrigins",
     "ign-origins=https://user@source.example.invalid, ignOrigins"
   })

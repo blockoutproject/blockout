@@ -123,6 +123,7 @@ class FfvbUrgentOverlapIntegrationTest {
               List.of(),
               null,
               null,
+              null,
               null);
       try (CollectorSportingRuntime runtime = new CollectorSportingRuntime();
           HttpClient publicHttp = HttpClient.newHttpClient();

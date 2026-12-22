@@ -114,6 +114,7 @@ class FfvbObservationReaderIntegrationTest {
             List.of(),
             null,
             null,
+            null,
             null);
     http =
         acquisitionConfiguration(new SimpleMeterRegistry())

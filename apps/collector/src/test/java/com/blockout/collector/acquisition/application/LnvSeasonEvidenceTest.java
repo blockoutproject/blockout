@@ -166,6 +166,7 @@ class LnvSeasonEvidenceTest {
                 List.of(),
                 null,
                 null,
+                null,
                 null),
             CLOCK);
     DiscoverSeasonSources discovery =

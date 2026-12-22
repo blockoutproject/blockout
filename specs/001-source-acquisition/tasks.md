@@ -454,8 +454,8 @@ Serialize edits to `collection.xml`, `CollectionStore.java`, `AdmitCollectionCyc
 
 ### PR 2 - US5 independent provider controls
 
-- [ ] T316 [US5] Cover disabled providers, independent configuration, shared routes and failed tunnels in `apps/collector/src/test/java/com/blockout/collector/config/AcquisitionPropertiesIntegrationTest.java` and `acquisition/infrastructure/provider/ProviderProxyIntegrationTest.java`. Check A61 including IGN and internal traffic.
-- [ ] T317 [US5] After T316, use existing typed settings and provider clients in `apps/collector/src/main/java/com/blockout/collector/config/AcquisitionConfiguration.java`. Remove unconditional registration and direct-only geocoding. Verify startup, no calls for disabled providers and unchanged LNV behavior.
+- [x] T316 [US5] Cover disabled providers, independent configuration, shared routes and failed tunnels in `apps/collector/src/test/java/com/blockout/collector/config/AcquisitionPropertiesIntegrationTest.java`, `acquisition/application/ProviderSelectionIntegrationTest.java` and `acquisition/infrastructure/provider/ProviderProxyIntegrationTest.java`. Check A61 including IGN, internal traffic and the distinction between local reader availability and backend demand in `config/LoggingIntegrationTest.java`.
+- [x] T317 [US5] After T316, use existing typed settings and provider clients in `apps/collector/src/main/java/com/blockout/collector/config/AcquisitionConfiguration.java`. Remove unconditional registration and direct-only geocoding. Verify startup, no calls for disabled providers and unchanged LNV behavior.
 
 ### PR 3 - US1 and US2 FFVB sources and observations
 

@@ -1,0 +1,136 @@
+package com.blockout.collector.acquisition.application;
+
+import static com.blockout.collector.acquisition.application.CollectionCycleFixture.poll;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.blockout.collector.CollectorApplication;
+import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
+import com.blockout.collector.acquisition.application.CollectionBackend.ValidationWork;
+import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.Trigger;
+
+@DisplayName("Provider selection at startup and before admission")
+class ProviderSelectionIntegrationTest {
+  @ParameterizedTest
+  @CsvSource({"false,true,true", "true,false,true", "true,true,false", "false,false,false"})
+  @DisplayName("Only enabled providers schedule discovery and request admission")
+  void selectsProviders(boolean ffvb, boolean lnv, boolean ign) {
+    // Given
+    ApplicationContextRunner collector =
+        new ApplicationContextRunner()
+            .withInitializer(new ConfigDataApplicationContextInitializer())
+            .withUserConfiguration(CollectorApplication.class)
+            .withPropertyValues(
+                "BLOCKOUT_ACQUISITION_FFVB_ENABLED=" + ffvb,
+                "BLOCKOUT_ACQUISITION_LNV_ENABLED=" + lnv,
+                "BLOCKOUT_ACQUISITION_IGN_ENABLED=" + ign);
+    ControlWork calendar = control(CollectionFamilyEnum.FFVB, true, false);
+    ControlWork manual = control(CollectionFamilyEnum.LNV, true, true);
+    ControlWork clubs = control(CollectionFamilyEnum.CLUB_SHEETS, false, false);
+    ControlWork locations = control(CollectionFamilyEnum.GEOCODING, false, false);
+    ValidationWork first = new ValidationWork(new UUID(0, 5), 1, CollectionProviderEnum.FFVB);
+    ValidationWork second = new ValidationWork(new UUID(0, 6), 2, CollectionProviderEnum.LNV);
+    UUID orphan = new UUID(0, 7);
+    CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
+    when(lifecycle.isActive()).thenReturn(true);
+    when(lifecycle.work())
+        .thenReturn(
+            new CollectionBackend.Work(
+                List.of(calendar, manual, clubs, locations),
+                List.of(first, second),
+                List.of(orphan)));
+    TaskScheduler timer = mock(TaskScheduler.class);
+    when(timer.getClock()).thenReturn(Clock.systemUTC());
+
+    collector.run(
+        context -> {
+          // When
+          DiscoverSeasonSources discovery = context.getBean(DiscoverSeasonSources.class);
+          new AcquisitionScheduler(
+                  timer,
+                  new SyncTaskExecutor(),
+                  lifecycle,
+                  discovery,
+                  context.getBean(CollectPassage.class),
+                  context.getBean(QualifySource.class))
+              .start();
+          poll(timer, "0 */5 * * * *").run();
+          poll(timer, "0 * * * * *").run();
+
+          // Then
+          assertThat(context.containsBean("ffvbProviderClient")).isEqualTo(ffvb);
+          assertThat(context.containsBean("lnvProviderClient")).isEqualTo(lnv);
+          assertThat(context.containsBean("ignProviderClient")).isEqualTo(ign);
+          assertThat(discovery.getSources().containsKey(CollectionProviderEnum.FFVB))
+              .isEqualTo(ffvb);
+          assertThat(discovery.getSources().containsKey(CollectionProviderEnum.LNV)).isEqualTo(lnv);
+          MeterRegistry meters = context.getBean(MeterRegistry.class);
+          assertEnabled(meters, CollectionFamilyEnum.FFVB, ffvb);
+          assertEnabled(meters, CollectionFamilyEnum.CLUB_SHEETS, ffvb);
+          assertEnabled(meters, CollectionFamilyEnum.LNV, lnv);
+          assertEnabled(meters, CollectionFamilyEnum.GEOCODING, ign);
+          verify(lifecycle).runningCycleStartedAt(orphan);
+          verify(timer, times(2 + discovery.getSources().size()))
+              .schedule(any(Runnable.class), any(Trigger.class));
+          verify(lifecycle, times(ffvb ? 1 : 0))
+              .runCycle(eq(calendar.id()), any(), anyLong(), any(), any());
+          verify(lifecycle, times(ffvb ? 1 : 0))
+              .runCycle(eq(clubs.id()), any(), anyLong(), any(), any());
+          verify(lifecycle, times(ign ? 1 : 0))
+              .runCycle(eq(locations.id()), any(), anyLong(), any(), any());
+          verify(lifecycle, times(lnv ? 1 : 0))
+              .runCycle(eq(manual.id()), any(), anyLong(), any(), any());
+          verify(lifecycle, times(ffvb ? 1 : 0))
+              .runCycle(any(), eq(first.sourceBindingId()), anyLong(), any(), any());
+          verify(lifecycle, times(lnv ? 1 : 0))
+              .runCycle(any(), eq(second.sourceBindingId()), anyLong(), any(), any());
+        });
+  }
+
+  private static void assertEnabled(
+      MeterRegistry meters, CollectionFamilyEnum family, boolean enabled) {
+    assertThat(
+            meters
+                .get("collection.family.enabled")
+                .tag("family", family.getValue())
+                .gauge()
+                .value())
+        .isEqualTo(enabled ? 1 : 0);
+  }
+
+  private static ControlWork control(
+      CollectionFamilyEnum family, boolean seasonal, boolean manual) {
+    return new ControlWork(
+        new UUID(1, family.ordinal()),
+        family,
+        seasonal ? new UUID(2, 1) : null,
+        1,
+        true,
+        seasonal ? CollectionSeasonStateEnum.ACTIVE : null,
+        manual ? new UUID(3, 1) : null,
+        manual ? CollectionModeEnum.MANUAL : null,
+        null,
+        null);
+  }
+}

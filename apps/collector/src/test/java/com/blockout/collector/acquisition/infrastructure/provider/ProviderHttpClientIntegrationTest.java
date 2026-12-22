@@ -991,6 +991,7 @@ class ProviderHttpClientIntegrationTest {
         List.of(),
         null,
         null,
+        null,
         ffvbStartsPerMinute);
   }
 
@@ -1024,6 +1025,7 @@ class ProviderHttpClientIntegrationTest {
             null,
             null,
             List.of(),
+            null,
             null,
             null,
             null);

@@ -109,11 +109,15 @@ Interrupt a synthetic run and verify that completed facts survive while further 
 
 Review synthetic diagnostic states through the app or test suite. Keep hosted records in private operating documentation.
 
-### Sports provider routes
+### Provider selection and routes
+
+Set `BLOCKOUT_ACQUISITION_FFVB_ENABLED`, `BLOCKOUT_ACQUISITION_LNV_ENABLED` or `BLOCKOUT_ACQUISITION_IGN_ENABLED` to `false` and restart the collector. All default to `true`. FFVB includes club sheets. IGN owns geocoding. Each matching `_PROXY` setting accepts a fixed HTTP endpoint or stays empty for direct access. A disabled provider neither schedules discovery nor requests new cycles. Reconciliation of earlier cycles continues. Re-enable the provider at startup to resume from current backend work.
+
+Run `ProviderSelectionIntegrationTest` with each provider disabled and with all disabled. Check `collection.family.enabled` for the four families (one for a configured reader, zero otherwise). Compare with `collection_schedule` in `LoggingIntegrationTest`. These events still count active backend controls every five minutes even for a locally disabled provider.
 
 Capture requests on loopback with the [collector settings](../../apps/collector/.env.example). Expect one `User-Agent` per request. Check `blockout` on FFVB discovery, pages and export POSTs, and the native client value on LNV pages and document POSTs. Override the identities independently and verify that IGN and backend requests remain unchanged. Reject empty FFVB identification, control characters and outer spaces at startup.
 
-Use synthetic origins and a loopback proxy in `ProviderProxyIntegrationTest`. Exercise all four direct/proxy combinations of FFVB and LNV, then toggle IGN independently. Include a shared gateway, separate gateways and one disabled provider at a time. Verify current entries, menus, forms, redirects, retries, club sheets, documents and both geocoding lookups. Test an unreachable proxy and check the origin sees no direct fallback. Internal requests retain their own routes. Loopback establishes client behavior. Actual Gluetun routing requires a separately authorized check at the gateway.
+Use synthetic origins and a loopback proxy in `ProviderProxyIntegrationTest`. Exercise all eight direct/proxy combinations of FFVB, LNV and IGN. Include a shared gateway and separate gateways. Verify current entries, menus, forms, redirects, retries, club sheets, documents and both geocoding lookups. Test an unreachable proxy and check the origin sees no direct fallback. After a refused tunnel, check that the generated ingestion client still reaches its local server directly. Loopback establishes client behavior. Actual Gluetun routing requires a separately authorized check at the gateway.
 
 Compare an origin refusal with a tunnel refusal and a connection failure. Only the origin refusal supplies an origin HTTP status. Have the proxy refuse CONNECT with a 403 or 407 and leave its response body open. Confirm that the client reports the refusal status and releases the connection without waiting for the body. Keep all diagnostics independent of the endpoint names.
 

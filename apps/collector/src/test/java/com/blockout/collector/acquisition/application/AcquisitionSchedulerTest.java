@@ -114,7 +114,8 @@ class AcquisitionSchedulerTest {
     // Then: fresh ordinary opportunities remain possible after definite refusal, without supplier
     // work.
     verify(backend, times(2)).admit(any());
-    verifyNoInteractions(passages, qualification);
+    verify(passages, never()).execute(any());
+    verifyNoInteractions(qualification);
   }
 
   @Test
@@ -135,7 +136,8 @@ class AcquisitionSchedulerTest {
     verify(backend).work(lifecycle.getIncarnationId());
     verify(backend).register(0, lifecycle.getIncarnationId());
     verify(backend, never()).admit(any());
-    verifyNoInteractions(passages, qualification);
+    verify(passages, never()).execute(any());
+    verifyNoInteractions(qualification);
     verifyNoInteractions(pages);
   }
 
@@ -165,7 +167,8 @@ class AcquisitionSchedulerTest {
         .isEqualTo(validation ? null : CONTROL);
     assertThat(admission.getAllValues().getLast().sourceBindingId())
         .isEqualTo(validation ? CONTROL : null);
-    verifyNoInteractions(passages, qualification);
+    verify(passages, never()).execute(any());
+    verifyNoInteractions(qualification);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -228,7 +231,8 @@ class AcquisitionSchedulerTest {
                         null,
                         null,
                         null)),
-                List.of(new CollectionBackend.ValidationWork(source, 7))));
+                List.of(
+                    new CollectionBackend.ValidationWork(source, 7, CollectionProviderEnum.LNV))));
     // When
     tick.run();
     // Then
@@ -385,11 +389,11 @@ class AcquisitionSchedulerTest {
     CollectionBackend.Work original =
         new CollectionBackend.Work(
             List.of(manualControl(shared, 1)),
-            List.of(new CollectionBackend.ValidationWork(removed, 2)));
+            List.of(new CollectionBackend.ValidationWork(removed, 2, CollectionProviderEnum.LNV)));
     CollectionBackend.Work updated =
         new CollectionBackend.Work(
             List.of(manualControl(shared, 3), manualControl(lower, 1)),
-            List.of(new CollectionBackend.ValidationWork(shared, 4)));
+            List.of(new CollectionBackend.ValidationWork(shared, 4, CollectionProviderEnum.LNV)));
     when(backend.work(lifecycle.getIncarnationId())).thenReturn(original, updated, updated);
     Runnable tick = poll(timer, "0 * * * * *");
 
@@ -429,7 +433,8 @@ class AcquisitionSchedulerTest {
         .thenReturn(
             new CollectionBackend.Work(
                 List.of(periodicControl(4, CollectionSeasonStateEnum.ACTIVE, REQUEST, fast)),
-                List.of(new CollectionBackend.ValidationWork(CONTROL, 1))));
+                List.of(
+                    new CollectionBackend.ValidationWork(CONTROL, 1, CollectionProviderEnum.LNV))));
 
     // When
     poll(timer, "0 * * * * *").run();
@@ -493,7 +498,8 @@ class AcquisitionSchedulerTest {
   private CollectionBackend.Work pendingWork(boolean validation) {
     if (validation) {
       return new CollectionBackend.Work(
-          List.of(), List.of(new CollectionBackend.ValidationWork(CONTROL, 0)));
+          List.of(),
+          List.of(new CollectionBackend.ValidationWork(CONTROL, 0, CollectionProviderEnum.LNV)));
     }
     return new CollectionBackend.Work(List.of(manualControl(CONTROL, 0)), List.of());
   }
@@ -529,6 +535,7 @@ class AcquisitionSchedulerTest {
 
   @BeforeEach
   void startScheduler() {
+    when(passages.supports(any())).thenReturn(true);
     when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
     when(backend.register(0, lifecycle.getIncarnationId()))
         .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));

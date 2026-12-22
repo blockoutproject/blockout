@@ -21,10 +21,12 @@ import org.jsoup.nodes.Element;
 import org.jsoup.nodes.FormElement;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
 
 /** Reads a single encountered FFVB club through the currently published lookup form. */
 @Component
+@ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
 public class FfvbClubSheets implements ClubSheets {
   private static final URI LOOKUP =
       URI.create("https://www.ffvbbeach.org/ffvbapp/adressier/recherche.php");

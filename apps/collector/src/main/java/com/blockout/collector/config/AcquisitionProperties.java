@@ -40,6 +40,7 @@ import org.springframework.validation.annotation.Validated;
  * @param documentTeamAssociations verified auxiliary document labels; empty leaves them unavailable
  * @param ffvbProxy optional fixed forward proxy for all FFVB reads
  * @param lnvProxy optional fixed forward proxy for all LNV reads
+ * @param ignProxy optional fixed forward proxy for all geocoding reads
  * @param ffvbStartsPerMinute optional rolling FFVB cap with gradual refill
  */
 @Validated
@@ -62,6 +63,7 @@ public record AcquisitionProperties(
     @NotNull List<@Valid DocumentTeamAssociation> documentTeamAssociations,
     String ffvbProxy,
     String lnvProxy,
+    String ignProxy,
     @Positive Integer ffvbStartsPerMinute) {
 
   // Validate a derived boolean so a binding failure never echoes an invalid proxy address.
@@ -73,6 +75,11 @@ public record AcquisitionProperties(
   @AssertTrue(message = "LNV proxy must be an HTTP host with an explicit port")
   public boolean isLnvProxyValid() {
     return validProxy(lnvProxy);
+  }
+
+  @AssertTrue(message = "IGN proxy must be an HTTP host with an explicit port")
+  public boolean isIgnProxyValid() {
+    return validProxy(ignProxy);
   }
 
   private static boolean validProxy(String proxy) {

@@ -31,10 +31,12 @@ import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import org.jsoup.nodes.Document;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
 
 /** Traverses official FFVB entries and bound catalogs through the shared FFVB transport. */
 @Component
+@ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
 public final class FfvbSourceDiscovery implements CompetitionSource {
   /** Official entry and the competition scope attested by that entry. */
   public record Entry(CollectionSourceScopeEnum scope, URI url) {}

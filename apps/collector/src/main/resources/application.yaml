@@ -26,8 +26,12 @@ blockout:
     ffvb-origins: ${BLOCKOUT_ACQUISITION_FFVB_ORIGINS:https://www.ffvb.org,https://www.ffvbbeach.org}
     lnv-origins: ${BLOCKOUT_ACQUISITION_LNV_ORIGINS:https://www.lnv.fr,https://lnv-web.dataproject.com}
     ign-origins: ${BLOCKOUT_ACQUISITION_IGN_ORIGINS:https://data.geopf.fr}
+    ffvb-enabled: ${BLOCKOUT_ACQUISITION_FFVB_ENABLED:true}
+    lnv-enabled: ${BLOCKOUT_ACQUISITION_LNV_ENABLED:true}
+    ign-enabled: ${BLOCKOUT_ACQUISITION_IGN_ENABLED:true}
     ffvb-proxy: ${BLOCKOUT_ACQUISITION_FFVB_PROXY:}
     lnv-proxy: ${BLOCKOUT_ACQUISITION_LNV_PROXY:}
+    ign-proxy: ${BLOCKOUT_ACQUISITION_IGN_PROXY:}
     user-agent:
       ffvb: ${BLOCKOUT_ACQUISITION_FFVB_USER_AGENT:blockout}
       lnv: ${BLOCKOUT_ACQUISITION_LNV_USER_AGENT:}

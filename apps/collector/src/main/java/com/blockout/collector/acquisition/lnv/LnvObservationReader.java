@@ -20,10 +20,12 @@ import org.jsoup.nodes.Document;
 import org.jsoup.parser.Parser;
 import org.openapitools.jackson.nullable.JsonNullable;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
 
 /** Explicit LNV native parsers over the shared bounded transport; no sporting fallback. */
 @Component
+@ConditionalOnBooleanProperty("blockout.acquisition.lnv-enabled")
 public class LnvObservationReader implements LnvAcquisition {
   private final ProviderHttpClient http;
   private final LnvStandingsParser standings;

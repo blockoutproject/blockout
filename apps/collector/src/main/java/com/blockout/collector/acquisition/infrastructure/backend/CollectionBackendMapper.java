@@ -70,10 +70,10 @@ public interface CollectionBackendMapper {
       com.blockout.collector.generated.ingestion.model.CollectionControlInternalResponse source);
 
   /**
-   * Keeps only the identity and revision needed to admit an exact pending candidate.
+   * Keeps the provider for local selection and the exact candidate revision for admission.
    *
    * @param source generated current candidate work
-   * @return exact admission identity and revision
+   * @return pending work with its owning provider
    */
   CollectionBackend.ValidationWork toWork(SourceValidationWorkInternalResponse source);
 

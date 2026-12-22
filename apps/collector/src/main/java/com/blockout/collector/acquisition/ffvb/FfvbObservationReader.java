@@ -16,10 +16,12 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jsoup.nodes.Document;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
 
 /** Uses the shared bounded HTTP client; jsoup never performs a separate network request. */
 @Component
+@ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
 public class FfvbObservationReader implements FfvbAcquisition {
   private final ProviderHttpClient http;
   private final FfvbCalendarParser calendars;

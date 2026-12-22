@@ -21,6 +21,7 @@ import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectionStageMapperImpl;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSourceFixture;
+import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
 import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.QualifySource;
 import com.blockout.collector.acquisition.application.SportingBackend;
@@ -43,6 +44,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
@@ -94,7 +96,7 @@ class LoggingIntegrationTest {
   }
 
   @Test
-  @DisplayName("Only successful competition polls report active controls, including zero")
+  @DisplayName("Successful competition polls report backend demand even with no local providers")
   void reportsActiveControls(CapturedOutput output) throws IOException {
     // Given
     TaskScheduler timer = mock(TaskScheduler.class);
@@ -114,14 +116,12 @@ class LoggingIntegrationTest {
             new Work(List.of(busy, manual, paused, preparing), List.of()),
             new Work(List.of(enabled), List.of()))
         .thenThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null));
-    ProviderPages ffvb = mock(ProviderPages.class);
-    ProviderPages lnv = mock(ProviderPages.class);
+    CollectionBackend backend = mock(CollectionBackend.class);
     new AcquisitionScheduler(
             timer,
             mock(TaskExecutor.class),
             lifecycle,
-            CompetitionSourceFixture.discovery(
-                ffvb, lnv, mock(CollectionBackend.class), lifecycle, Clock.systemUTC()),
+            new DiscoverSeasonSources(Map.of(), backend, lifecycle, Clock.systemUTC()),
             mock(CollectPassage.class),
             mock(QualifySource.class))
         .start();
@@ -135,7 +135,7 @@ class LoggingIntegrationTest {
 
     // Then
     verify(lifecycle, times(4)).work();
-    verifyNoInteractions(ffvb, lnv);
+    verifyNoInteractions(backend);
     List<String> lines = output.getOut().lines().toList();
     assertThat(Files.readAllLines(logFile)).isEqualTo(lines);
     JsonMapper json = JsonMapper.builder().build();

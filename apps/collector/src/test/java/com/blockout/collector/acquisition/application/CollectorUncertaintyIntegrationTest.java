@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -179,7 +181,7 @@ class CollectorUncertaintyIntegrationTest {
 
     assertLostExchange();
     UUID attempted = cycleId(matching().getFirst());
-    verifyNoInteractions(passages);
+    verify(passages, never()).execute(any());
     assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Integer.class))
         .isEqualTo(committed ? 1 : 0);
     assertThat(exchanges).noneMatch(exchange -> exchange.path().startsWith(ADMISSION + "/"));
@@ -190,7 +192,7 @@ class CollectorUncertaintyIntegrationTest {
     if (committed) {
       assertInterrupted(attempted);
     }
-    verifyNoInteractions(passages);
+    verify(passages, never()).execute(any());
     assertThat(currentControl().runningCycleId()).isNull();
     ticks.competition().run();
     assertThat(received(ADMISSION)).hasSize(2);
@@ -292,7 +294,7 @@ class CollectorUncertaintyIntegrationTest {
                   SourceValidationStateEnum.QUALIFIED, candidate.seasonLabel(), null, null);
             });
     QualifySource qualification = new QualifySource(discovery, lifecycle, Clock.systemUTC());
-    Ticks ticks = ticks(mock(CollectPassage.class), qualification);
+    Ticks ticks = ticks(enabledPassages(), qualification);
     lose(VALIDATION, committed);
 
     ticks.minute().run();
@@ -323,7 +325,7 @@ class CollectorUncertaintyIntegrationTest {
   void reconcilesUnconfirmedCandidateAdmission() throws Exception {
     prepareCandidate();
     QualifySource qualification = mock(QualifySource.class);
-    Ticks ticks = ticks(mock(CollectPassage.class), qualification);
+    Ticks ticks = ticks(enabledPassages(), qualification);
     lose(ADMISSION, true);
 
     ticks.minute().run();
@@ -343,7 +345,7 @@ class CollectorUncertaintyIntegrationTest {
   @Test
   @DisplayName("A normal minute poll catches an admission that committed after a prior poll")
   void reconcilesLateAdmission() throws Exception {
-    CollectPassage passages = mock(CollectPassage.class);
+    CollectPassage passages = enabledPassages();
     Ticks ticks = ticks(passages);
     LateAdmission delayed = new LateAdmission(new CountDownLatch(1), new CountDownLatch(1));
     lateAdmission.set(delayed);
@@ -362,7 +364,7 @@ class CollectorUncertaintyIntegrationTest {
     ticks.minute().run();
 
     assertInterrupted(late);
-    verifyNoInteractions(passages);
+    verify(passages, never()).execute(any());
     assertThat(received(ADMISSION)).hasSize(1);
   }
 
@@ -371,7 +373,7 @@ class CollectorUncertaintyIntegrationTest {
   void leavesOwnedAdmissionAndWorkRunning() throws Exception {
     CountDownLatch passageStarted = new CountDownLatch(1);
     CountDownLatch finishPassage = new CountDownLatch(1);
-    CollectPassage passages = mock(CollectPassage.class);
+    CollectPassage passages = enabledPassages();
     doAnswer(
             call -> {
               passageStarted.countDown();
@@ -530,6 +532,7 @@ class CollectorUncertaintyIntegrationTest {
             null,
             null,
             List.of(),
+            null,
             null,
             null,
             null);
@@ -742,15 +745,26 @@ class CollectorUncertaintyIntegrationTest {
             timer,
             new SyncTaskExecutor(),
             lifecycle,
-            mock(DiscoverSeasonSources.class),
+            CompetitionSourceFixture.discovery(
+                CompetitionSourceFixture.unavailableCatalogs(),
+                CompetitionSourceFixture.unavailableCatalogs(),
+                backend,
+                lifecycle,
+                clock),
             passages,
             qualification)
         .start();
     return new Ticks(poll(timer, "0 */5 * * * *"), poll(timer, "0 * * * * *"));
   }
 
-  private CollectPassage completingPassages() {
+  private static CollectPassage enabledPassages() {
     CollectPassage passages = mock(CollectPassage.class);
+    when(passages.supports(any())).thenReturn(true);
+    return passages;
+  }
+
+  private CollectPassage completingPassages() {
+    CollectPassage passages = enabledPassages();
     doAnswer(
             call -> {
               lifecycle.complete(call.getArgument(0), Instant.now());
