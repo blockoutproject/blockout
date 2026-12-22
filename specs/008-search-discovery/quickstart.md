@@ -49,7 +49,7 @@ Check explicit Retry after an isolated engine failure and successful empty resul
 
 ### Current session, restriction and support integration
 
-Change access or session while a synthetic request is pending. Verify that stale results grant no access and support remains available through its normal path.
+Change session during a pending read. Stale results grant no access. While ordinary access remains valid, general support is available in Profile. A blocking F12 gate removes the visit and prevents every support entry.
 
 ### Current examples
 

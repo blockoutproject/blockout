@@ -108,6 +108,8 @@ F11 requires restricted club contacts to stay absent through collection, editing
 
 Do not build generalized referee/person suppression. Other individual requests remain manual under F11; F05 deletion and [F10 private support](../012-reports-feature-suggestions/plan.md#privacy-recovery-and-shared-owners) retain their own handling. F10 owns submission, complete-intake marking and explicit retry; its secondary signal contains no personal content. The private support procedure limits GitHub/file access to authorized handling, uses the supplied address for replies and handles incomplete attempts or rare duplicates by private inspection and closure. No receipt lookup, repair automation or new tracking store is added. No periodic purge, post-closure deadline or independent Blockout support backup is introduced.
 
+Limit automatic support metadata at the [F10 entry boundary](../012-reports-feature-suggestions/contracts/README.md#mobile-entry-and-origin). Only confirmed screen reports include a known sporting target. Keep the originating account independent of that target. Exclude motion samples and browsing history from requests and diagnostics.
+
 The [prepared A20–A24 cases](quickstart.md#support-privacy-cases) reuse F10's existing form, image, submission and provider-boundary tests. They establish expected outcomes only; actual private file access and the integrated journey retain [T035](tasks.md#integration-and-qualification-for-user-story-5) and F10's qualification prerequisites. Before restored data is reopened, manually reconcile current restrictions, erasures, rights and expiry under F13. No infrastructure backup or log-storage duration is selected; each domain retains its purpose limits.
 
 ## Consumers and release conditions

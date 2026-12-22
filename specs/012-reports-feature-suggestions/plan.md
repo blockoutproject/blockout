@@ -8,13 +8,13 @@
 
 ## Summary
 
-Provide one shared private problem/suggestion form to guests and signed-in people. The existing backend validates the whole multipart submission, creates a private GitHub issue and attaches every selected image through the official CLI. Confirm only a complete case. Otherwise preserve the form and permit explicit retry, accepting rare duplicate issues for manual closure. No mobile receipt lookup or persistent recovery mechanism.
+Offer one private form through Profile, public sign-in help and confirmed screen reports. Restore the covered visit on return while its owner and access remain valid. The existing backend validates the whole multipart submission, creates a private GitHub issue and attaches every selected image through the official CLI. Confirm only a complete case. Otherwise preserve the form and permit explicit retry, accepting rare duplicate issues for manual closure. No mobile receipt lookup or persistent recovery mechanism.
 
 ## Technical Context
 
 **Language/Version**: Java 25 / Spring Boot 4.1.1; TypeScript / Expo SDK 58 / React Native 0.88 / React 19.3.0, under [F13](../003-shared-quality/plan.md).
 
-**Primary Dependencies**: Spring MVC/RestClient, Java ProcessBuilder and ordinary image decoding; official GitHub CLI 2.102.0 available through the host-run backend process's explicit `PATH`. Existing React Hook Form/Zod, TanStack Query and SDK-compatible Expo ImagePicker/ImageManipulator. The CLI is an invoked binary, not a new service or Java SDK.
+**Primary Dependencies**: Spring MVC/RestClient, Java ProcessBuilder and ordinary image decoding; official GitHub CLI 2.102.0 available through the host-run backend process's explicit `PATH`. Existing React Hook Form/Zod, TanStack Query and SDK-compatible Expo ImagePicker/ImageManipulator. Expo Router owns navigation. Add the SDK-compatible `expo-sensors` package to the mobile workspace for foreground accelerometer events. The CLI is an invoked binary, not a new service or Java SDK.
 
 **Storage**: GitHub private issues and native attachments only. Current mobile draft and private backend temporary files are transient. No SQL ticket table, parallel image store, support backup or migration.
 
@@ -32,7 +32,7 @@ Provide one shared private problem/suggestion form to guests and signed-in peopl
 
 ## Constitution Check
 
-Both scoped approvals below satisfy the design prerequisite. The post-design check preserves the distinction between approved experience, implemented behavior and provider qualification.
+The maintainer approved the shared direction and separately approved the final Profile entries, system confirmation, assistance form and receipt on 2026-12-21. The reader shortcut belongs to [F15](../015-in-app-announcements/plan.md#constitution-check). Before research and after interface design, FR-001, FR-006–007, FR-014 and FR-032 retain one visit and the existing multipart boundary. The only new native dependency supplies motion samples. No new storage or service is required. [Native checks](quickstart.md#screen-reporting-on-phones) remain open.
 
 | Principle         | Application                                                                                                                                                                                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -61,7 +61,9 @@ specs/012-reports-feature-suggestions/
 
 ```text
 apps/backend/   # support validation, GitHub/CLI adapter and independent Discord signal
-apps/mobile/    # shared support form and existing image control
+apps/mobile/app.config.ts  # sensor configuration
+apps/mobile/src/app/       # guarded presentation and route composition
+apps/mobile/src/features/support/  # gesture, origin, visit and request
 contracts/http/mobile/support/
 ├── paths.yaml
 └── schemas.yaml
@@ -87,7 +89,23 @@ After complete receipt, attempt a bounded private operator signal with a generic
 
 ## Mobile and HTTP behavior
 
-The [single F13 form composition](../003-shared-quality/plan.md#frontend-form-conventions) applies only to actual consumed reads. After [F15](../015-in-app-announcements/plan.md) dismissal, keep the existing Search and Home support entries and their ordinary screen context. The reader passes no announcement data to the form. `SupportJourney` uses [F05 account availability](../005-accounts-identity/plan.md#mobile-session-and-shared-consumers) for passive contact prefill. Opening Support reuses the current account read and preserves its retries. The mounted `SupportVisitProvider` retains RHF text and prepared files across temporary choice routes.
+### Access and presentation
+
+Mount one foreground [Expo Accelerometer](https://docs.expo.dev/versions/v58.0.0/sdk/accelerometer/) subscription from `features/support` under the existing access, session and announcement owners in `app/_layout.tsx`. Stop it when ordinary access or foreground activity ends. Discard interrupted motion. Keep [shake recognition](research.md#detect-a-deliberate-shake) local to the subscription. No motion history, startup prompt, high-rate permission or background service is needed. Configure the [iOS motion description](https://docs.expo.dev/versions/v58.0.0/sdk/sensors/) in French. Inspect the merged Android manifest and [exclude](https://docs.expo.dev/guides/permissions/#android) any unused activity-recognition permission introduced by the package.
+
+Take the current screen and any known action and sporting identity from the focused route and its existing feature state under the [origin contract](contracts/README.md#mobile-entry-and-origin). A failed read still has the attempted identity. Keep the specific opening action for a failed Match link or document. Following leaves the visible screen as the origin. Do not track previous taps or fetch context. Normalize once in `support-context.ts`. Use `support-device-context.ts` for available platform facts.
+
+Use the existing native confirmation for one pending report. Open only if the originating screen, session and access are still current when confirmed. Ignore a shake during another report prompt, support, an announcement or its preview. Use existing presentation signals for blocking native UI. Leave system and provider dialogs to their owners. No global dialog manager or delayed gesture replay. F15 defers automatic display until the prompt and form are gone.
+
+Present `app/support/_layout.tsx` as a [full-screen modal](https://docs.expo.dev/router/advanced/modals/) in the root Stack. Preserve the paths, form anchor, choice sheet and existing `SupportJourney`. Use [Stack.Protected](https://docs.expo.dev/router/advanced/protected/) for ordinary access. Until discovery completes, allow only a confirmed in-app report for the lifetime of that visit. A direct link still goes through onboarding. Do not complete discovery on report entry or return.
+
+Keep the in-memory origin and draft under the same visit and account lifetime. Remove origin parameters from support links. A direct entry supplies no trusted context. Push over the current route and pop only support on return. Leave covered inputs, choices and position mounted. Only voluntary removal of a populated support draft asks to discard it.
+
+Present the [F03 reader](../007-sporting-consultation/plan.md#mobile-state-and-navigation) at the same stack level. Keep settings previews in the [authorized operations stack](../013-administration-app-configuration/plan.md#responsibilities-and-authorization). This avoids independent native windows obscuring the form on iOS. Existing contextual sheets stay in their own stack.
+
+### Submission
+
+The [single F13 form composition](../003-shared-quality/plan.md#frontend-form-conventions) applies only to actual consumed reads. After [F15](../015-in-app-announcements/plan.md) dismissal, general assistance remains available on Profile. The reader supplies no context. Move the general entry and announcement shortcut together, removing header flags and both previous shortcut hosts in the same mobile release. Preserve pre-sign-in help and the distinct F08 action. Keep the existing F14 reporting card’s guidance consistent with the gesture and general Profile entry. `SupportJourney` uses [F05 account availability](../005-accounts-identity/plan.md#mobile-session-and-shared-consumers) for passive contact prefill. Opening Support reuses the current account read and preserves its retries. The mounted `SupportVisitProvider` retains RHF text and prepared files across temporary choice routes.
 
 React Hook Form owns the current editable draft; TanStack Query owns the single direct submission mutation, inheriting the existing F13 `createQueryClient` defaults for immediate execution without automatic retry/reconnection replay; Support owns only its immutable send snapshot, credential selection, transport cancellation and current-owner feedback. The form admits zero-to-five ready files; the mutation snapshots the prepared references and metadata before asynchronous I/O. Disable duplicate submission while sending. On ordinary error, retain the form and permit correction/retry. On complete confirmation, offer the existing return action and explain that replies use email. Leaving or restarting proves neither cancellation nor failure; do not restore a receipt or prior submission.
 

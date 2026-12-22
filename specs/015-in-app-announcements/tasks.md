@@ -73,7 +73,7 @@ description: "Implementation tasks for in-app announcements"
 
 **Goal**: Readers see each active publication automatically once per installation, dismiss immediately and return voluntarily without losing their place.
 
-**Independent Test**: Use a known live publication. Compare guest Search with member Home for free, paid, gifted and unresolved rights. Exercise direct entry, slow reads, account changes, a failed link and the [navigation interval](quickstart.md#reader-and-results).
+**Independent Test**: Use a known live publication. Start on guest Search and member Home, then reopen from Profile for free, paid, gifted and unresolved rights. Exercise direct entry, slow reads, account changes, a failed link and the [navigation interval](quickstart.md#reader-and-results).
 
 ### Implementation for User Story 2
 
@@ -87,6 +87,9 @@ description: "Implementation tasks for in-app announcements"
 - [x] T025 [US2] Let `apps/mobile/src/shared/native/use-native-handoff.ts` notify `apps/mobile/src/features/announcements/components/announcement-reader.tsx` of each accepted link press after the existing guard and before native opening. Count it even if opening fails. Without a link, dismiss without handoff or counting. Show failures inside the modal with retry and dismissal.
 - [x] T026 [US2] Coordinate [automatic display](research.md#startup-and-voluntary-reading) above ordinary navigation in `apps/mobile/src/app/_layout.tsx` and `apps/mobile/src/features/announcements/announcement-provider.tsx`. Read the installation marker independently. Apply [FR-011 and FR-012](spec.md#functional-requirements) at startup, on later checks and on foreground return. Preserve eligibility across touches, navigation, an open preview, match document or Pro paywall, and temporary restrictions. Never delay navigation or wait for images.
 - [x] T027 [US2] Keep the [FR-013 shortcut](spec.md#functional-requirements) in `apps/mobile/src/features/following/screens/personal-screen.tsx` and `apps/mobile/src/features/discovery/screens/search-screen.tsx` for members and guests respectively. Preserve support, the shortcut and scroll position through native transitions. Verify [delayed guest and member reads, foreground returns on other screens and voluntary viewing first](quickstart.md#reader-and-results), expiry and competing reads. Apply the [return and tap rules](research.md#presentation-and-recovery) and discard stale results [before opening](contracts/README.md#ordinary-reading). Exercise background failure without blocking the host, in-place retry on a failed tap and confirmed absence in `apps/mobile/src/features/announcements/__tests__/announcement-entry.test.tsx`.
+
+- [ ] T039 [P] [US2] Update `apps/mobile/src/features/announcements/announcement-provider.tsx` to derive ordinary access beneath support and the document reader from the active root stack. Replace the document’s modal signal with route visibility. Preserve the [data-model.md opening snapshot and automatic marker](data-model.md#reading-and-results) for [data-model.md `Announcement.id`](data-model.md#editorial-content). Exercise foreground return, deferral during confirmation and viewing, and one visible display without a dismissal read in `apps/mobile/src/features/announcements/__tests__/announcement-reader.test.tsx`.
+- [ ] T040 [US2] Replace T027’s audience-specific hosts with a single voluntary entry in `apps/mobile/src/features/accounts/screens/profile-screen.tsx`. Remove the host switch in `apps/mobile/src/features/announcements/announcement-provider.tsx` and both entries in `apps/mobile/src/features/following/screens/personal-screen.tsx` and `apps/mobile/src/features/discovery/screens/search-screen.tsx`. Preserve [data-model.md](data-model.md#editorial-content) identity and expiry for `Announcement.id` and `Announcement.endsAt`. Verify the rim, eligibility through account errors, stale tap rejection, retry, dismissal and no announcement context in `apps/mobile/src/features/announcements/__tests__/announcement-entry.test.tsx`.
 
 **Checkpoint**: Validate SC-002 and SC-005. The controlled reading sequence produces events for SC-004 before the history UI exists.
 
@@ -157,6 +160,8 @@ description: "Implementation tasks for in-app announcements"
 
 ### Parallel Opportunities
 
+T039 can run alongside [F10 T076 and T077](../012-reports-feature-suggestions/tasks.md#dependencies--execution-order). T040 follows T039 and F10 T081. Complete the Profile transfer together with F10 T082 before the integrated F10 T084 check. T037 and T038 retain their separate release scope.
+
 T004 and T005 touch separate files. Run their checks in sequence when sharing a build directory. In US1 and US2, mobile work can use generated clients and synthetic responses until the API is ready.
 
 ---
@@ -173,6 +178,7 @@ T013 Operator calls | T014 Image selection | T015 Preview card
 ```text
 T018 Active content | T019 Event increments
 T021 Reader calls | T022 Advertising lifecycle | T023 Pro copy
+T039 Presentation | F10 T076 Sensor input | F10 T077 Origin mapping
 ```
 
 ## Parallel Example: User Story 3
@@ -215,5 +221,5 @@ Integrate changes to the common editor, overview and reader in story order. Reus
 
 ## Notes
 
-- Track T038 on [#39](https://github.com/blockoutproject/blockout/issues/39) before sponsored release. Record evidence and limits in the existing review.
+- Complete T038 before sponsored release. Record evidence and limits in the existing review.
 - Use the existing owner-managed permission procedure and isolated services. Keep private design references and provider data outside Git.
