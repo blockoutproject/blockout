@@ -499,29 +499,8 @@ it.each([
   expect(screen.queryByRole("button", { name: "Instagram" })).toBeNull();
 });
 
-it("shows separate current teams and pools in Following and opens their exact sporting destinations", async () => {
+it("shows a selected season only in the shared selector for both Following lists", async () => {
   // Given
-  const club = {
-    id: "00000000-0000-4000-8000-000000000992",
-    name: "Club du Port",
-  };
-  mockFetch.mockImplementation((url: string, request?: RequestInit) =>
-    new URL(url).pathname === `/accounts/${accountId}/team-follows`
-      ? Promise.resolve(
-          Response.json({
-            items: [
-              {
-                team: { id: team.id, name: "Étoile" },
-                club,
-                professional: false,
-                season: older,
-                classification: {},
-              },
-            ],
-          }),
-        )
-      : transport(url, request),
-  );
   await mount();
   await screen.findByRole("button", {
     name: "Saison des suivis",
@@ -533,39 +512,77 @@ it("shows separate current teams and pools in Following and opens their exact sp
   ).toBe(false);
 
   // When
-  await layoutNativeTabs();
   await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
-  const teamLink = await screen.findByRole("link", {
-    name: `Étoile, ${club.name}, ${older.label}`,
-  });
-  const poolLink = await screen.findByRole("link", { name: /Poule A/ });
-  expect(within(teamLink).getByText(club.name)).toBeOnTheScreen();
-  expect(screen.getAllByRole("link", { name: /Club du Port/ })).toHaveLength(1);
-  await userEvent.press(teamLink);
-  await userEvent.press(poolLink);
 
   // Then
+  await screen.findByRole("link", { name: "Étoile" });
+  await screen.findByRole("link", { name: "Poule A" });
   expect(
-    screen.getByRole("button", { name: "Équipes suivies", expanded: true }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("button", { name: "Poules suivies", expanded: true }),
-  ).toBeOnTheScreen();
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/teams/[teamId]",
-    params: { teamId: team.id },
-  });
-  expect(mockPush).toHaveBeenCalledTimes(2);
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/pools/[poolId]",
-    params: { poolId: newer.id },
-  });
+    screen.getByRole("button", { name: "Saison des suivis" }),
+  ).toHaveAccessibilityValue({ text: older.label });
+  expect(screen.getAllByText(older.label)).toHaveLength(1);
   expect(
     mockFetch.mock.calls
       .filter(([url]) => /\/(team|pool)-follows\?/.test(url))
       .map(([url]) => new URL(url).searchParams.get("seasonId")),
   ).toEqual([older.id, older.id]);
 });
+
+it("applies All seasons to an open section and a reopened section even with only one season represented", async () => {
+  // Given
+  await mount();
+  await screen.findByRole("button", {
+    name: "Saison des suivis",
+    disabled: false,
+  });
+  await layoutNativeTabs();
+  await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
+  await screen.findByRole("link", { name: /Poule A/ });
+  await userEvent.press(
+    screen.getByRole("button", { name: "Poules suivies", expanded: true }),
+  );
+  mockFetch.mockClear();
+
+  // When
+  await userEvent.press(
+    screen.getByRole("button", { name: "Saison des suivis" }),
+  );
+  await userEvent.press(
+    await screen.findByRole("radio", { name: "Toutes les saisons" }),
+  );
+
+  // Then
+  const teamLink = await screen.findByRole("link", {
+    name: `Étoile, ${older.label}`,
+  });
+  expect(within(teamLink).getByText(older.label)).toBeOnTheScreen();
+  expect(
+    mockFetch.mock.calls.some(([url]) => url.includes("/pool-follows")),
+  ).toBe(false);
+
+  // When
+  await userEvent.press(
+    screen.getByRole("button", { name: "Poules suivies", expanded: false }),
+  );
+
+  // Then
+  const poolLink = await screen.findByRole("link", {
+    name: `Poule A, ${older.label}`,
+  });
+  expect(within(poolLink).getByText(older.label)).toBeOnTheScreen();
+  expect(
+    mockFetch.mock.calls
+      .filter(([url]) => /\/(team|pool)-follows\?/.test(url))
+      .map(([url]) => new URL(url).searchParams.get("seasonId")),
+  ).toEqual([null, null]);
+  expect(
+    screen.getByRole("button", { name: "Équipes suivies", expanded: true }),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", { name: "Poules suivies", expanded: true }),
+  ).toBeOnTheScreen();
+});
+
 afterEach(async () => {
   await cleanup();
   for (const cache of clients) {
@@ -2676,8 +2693,9 @@ it.each([false, true])(
   },
 );
 
-it("retains pages on append failure, deduplicates UUIDs and keeps homonyms distinguishable", async () => {
+it("pages each Following section independently and opens each namesake once after retry", async () => {
   // Given
+  proposed = newer;
   let failAppend = true;
   const otherId = "00000000-0000-4000-8000-000000000005";
   const first = {
@@ -2692,37 +2710,50 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
     season: newer,
     classification: { format: "4x4" },
   };
+  const firstPool = {
+    pool: { id: team.id, name: "Poule A" },
+    season: older,
+    classification: {},
+  };
+  const secondPool = {
+    ...firstPool,
+    pool: { id: otherId, name: "Poule A" },
+    season: newer,
+  };
   mockFetch.mockImplementation(async (url, request) => {
-    if (new URL(url).pathname === `/accounts/${accountId}/pool-follows`) {
-      const response = await transport(url, request);
-      const page = Number(new URL(url).searchParams.get("page"));
-      return Response.json({
-        ...(await response.json()),
-        ...(page < 2 ? { nextPage: page + 1 } : {}),
-      });
+    const { pathname, searchParams } = new URL(url);
+    const page = Number(searchParams.get("page"));
+    if (pathname === `/accounts/${accountId}/pool-follows`) {
+      return Response.json(
+        page < 2
+          ? { items: [firstPool], nextPage: page + 1 }
+          : { items: [secondPool] },
+      );
     }
-    if (new URL(url).pathname !== `/accounts/${accountId}/team-follows`) {
+    if (pathname !== `/accounts/${accountId}/team-follows`) {
       return transport(url, request);
     }
-    const next = new URL(url).searchParams.get("page") === "1";
-    if (next && failAppend) {
-      return Promise.reject(new TypeError("Synthetic append failure"));
+    if (page === 1 && failAppend) {
+      throw new TypeError("Synthetic append failure");
     }
-    return Promise.resolve(
-      Response.json(
-        next ? { items: [first, second] } : { items: [first], nextPage: 1 },
-      ),
+    return Response.json(
+      page === 1 ? { items: [first, second] } : { items: [first], nextPage: 1 },
     );
   });
   await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
+  await userEvent.press(
+    await screen.findByRole("button", {
+      name: "Saison des suivis",
+      disabled: false,
+    }),
+  );
+  await userEvent.press(
+    await screen.findByRole("radio", { name: "Toutes les saisons" }),
+  );
   await layoutNativeTabs();
   await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
   const firstLink = await screen.findByRole("link", {
-    name: /Étoile.*2025\/2026.*6 × 6/,
+    name: `Étoile, 6 × 6, ${older.label}`,
   });
 
   // When: the native list edge requests the next server page.
@@ -2747,13 +2778,8 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
   await fireEvent(screen.getByRole("link", { name: /Étoile/ }), "endReached");
 
   // Then
-  await waitFor(() =>
-    expect(
-      mockFetch.mock.calls
-        .filter(([url]) => new URL(url).pathname.endsWith("/pool-follows"))
-        .map(([url]) => new URL(url).searchParams.get("page")),
-    ).toEqual(["0", "1", "2"]),
-  );
+  await screen.findByRole("link", { name: `Poule A, ${newer.label}` });
+  expect(screen.getAllByRole("link", { name: /Poule A/ })).toHaveLength(2);
   expect(
     mockFetch.mock.calls
       .filter(([url]) => new URL(url).pathname.endsWith("/team-follows"))
@@ -2763,17 +2789,10 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
   // When
   failAppend = false;
   await userEvent.press(screen.getByRole("button", { name: "Réessayer" }));
-  const secondLink = await screen.findByRole("link", {
-    name: /Étoile.*2026\/2027.*4 × 4/,
-  });
-  await userEvent.press(secondLink);
+  await screen.findByRole("link", { name: `Étoile, 4 × 4, ${newer.label}` });
 
   // Then
   expect(screen.getAllByRole("link", { name: /Étoile/ })).toHaveLength(2);
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/teams/[teamId]",
-    params: { teamId: otherId },
-  });
   expect(
     screen.queryByRole("button", { name: "Réessayer" }),
   ).not.toBeOnTheScreen();
@@ -2785,6 +2804,25 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
       )
       .map(([url]) => new URL(url).searchParams.get("page")),
   ).toEqual(["0", "1", "1"]);
+
+  // When
+  mockPush.mockClear();
+  for (const name of [
+    `Étoile, 6 × 6, ${older.label}`,
+    `Étoile, 4 × 4, ${newer.label}`,
+    `Poule A, ${older.label}`,
+    `Poule A, ${newer.label}`,
+  ]) {
+    await userEvent.press(screen.getByRole("link", { name }));
+  }
+
+  // Then
+  expect(mockPush.mock.calls).toEqual([
+    [{ pathname: "/teams/[teamId]", params: { teamId: team.id } }],
+    [{ pathname: "/teams/[teamId]", params: { teamId: otherId } }],
+    [{ pathname: "/pools/[poolId]", params: { poolId: firstPool.pool.id } }],
+    [{ pathname: "/pools/[poolId]", params: { poolId: secondPool.pool.id } }],
+  ]);
 });
 
 it("retains populated Following on return and defers mutation resets while Home is covered", async () => {

@@ -389,20 +389,17 @@ it("dismisses the keyboard for Filters and keeps the query after leaving a selec
   expect(screen.getByRole("button", { name: "Filtres" })).toBeEnabled();
 });
 
-it("dismisses the search keyboard before opening the exact team with its club shown as context", async () => {
+it("finds a team by club without adding it to the row and dismisses the keyboard on opening", async () => {
   // Given: the native keyboard is controlled while Search and sporting navigation remain real.
   const user = userEvent.setup();
   const open = jest.spyOn(privacy, "openSportingDestination");
   await renderSearch();
   await user.press(screen.getByRole("tab", { name: "Équipes" }));
-  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
+  await user.paste(screen.getByLabelText("Rechercher"), "Club public");
   const results = await screen.findByLabelText("Résultats de recherche");
-  const cards = within(results);
-  const team = cards.getByRole("link", {
-    name: "Volley, Club public, 2026/2027, 6 × 6, Féminin",
-  });
-  expect(within(team).getByText("Club public")).toBeOnTheScreen();
-  expect(cards.getAllByRole("link")).toHaveLength(1);
+  const team = within(results).getByRole("link");
+  expect(team).not.toHaveTextContent(/Club public/);
+  expect(team).toHaveAccessibleName("Volley, Féminin, 6 × 6, 2026/2027");
   const dismiss = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
 
   // When
@@ -612,9 +609,7 @@ it.each(["criteria", "tab"])(
       await screen.findByText("Niort");
     } else {
       await user.press(screen.getByRole("tab", { name: "Équipes" }));
-      await screen.findByLabelText(
-        "Volley, Club public, 2026/2027, 6 × 6, Féminin",
-      );
+      await screen.findByText("Volley");
     }
     await act(async () =>
       pending.resolve(Response.json({ status: 500 }, { status: 500 })),
@@ -631,34 +626,62 @@ it.each(["criteria", "tab"])(
   },
 );
 
-it("opens the selected namesake and retains context and loaded pages on return", async () => {
-  // Given: actual card selection exercises Router/F03, without claiming native offset geometry.
-  const user = userEvent.setup();
-  await renderSearch();
-  await user.press(screen.getByRole("tab", { name: "Clubs" }));
-  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
-  await screen.findByText("Niort");
-  const queryKey = createDiscoveryContext("club", { q: "Volley" }).queryKey;
-  const accepted = client.getQueryData<InfiniteData<DiscoveryPage>>(queryKey);
+it.each([
+  { position: 0, id: firstId },
+  { position: 1, id: secondId },
+])(
+  "opens identical club row $position by UUID and retains the search on return",
+  async ({ position, id }) => {
+    // Given
+    const clubs = [
+      { club: { id: firstId, name: "Volley" } },
+      { club: { id: secondId, name: "Volley" } },
+    ];
+    mockFetch.mockImplementation(async (url: string) => {
+      const { pathname } = new URL(url);
+      if (pathname.endsWith("/clubs")) {
+        return Response.json({ clubs });
+      }
+      if (pathname.endsWith(`/clubs/${id}`)) {
+        return Response.json({ ...clubs[position], contacts: {}, seasons: [] });
+      }
+      return publicReads(url);
+    });
+    const user = userEvent.setup();
+    await renderSearch();
+    await user.press(screen.getByRole("tab", { name: "Clubs" }));
+    await user.paste(screen.getByLabelText("Rechercher"), "Volley");
+    const results = await screen.findByLabelText("Résultats de recherche");
+    const links = within(results).getAllByRole("link", { name: "Volley" });
+    expect(links).toHaveLength(2);
+    expect(links[position]).toHaveTextContent(/^Volley$/);
+    const queryKey = createDiscoveryContext("club", { q: "Volley" }).queryKey;
+    const accepted = client.getQueryData<InfiniteData<DiscoveryPage>>(queryKey);
 
-  // When
-  await user.press(screen.getByRole("link", { name: "Volley, Niort" }));
-  await screen.findByText("Volley Niort");
-  mockFetch.mockClear();
-  await act(async () => router.back());
+    // When
+    await user.press(links[position]);
 
-  // Then
-  expect(
-    await screen.findByRole("tab", { name: "Clubs", selected: true }),
-  ).toBeOnTheScreen();
-  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
-  expect(screen.getByText("Niort")).toBeOnTheScreen();
-  expect(
-    screen.getByRole("header", { name: "2 résultats chargés" }),
-  ).toBeOnTheScreen();
-  expect(client.getQueryData(queryKey)).toEqual(accepted);
-  expect(mockFetch).not.toHaveBeenCalled();
-});
+    // Then
+    expect(screen).toHavePathname(`/clubs/${id}`);
+    await screen.findByText("Volley");
+
+    // When
+    mockFetch.mockClear();
+    await act(async () => router.back());
+
+    // Then
+    expect(
+      await screen.findByRole("tab", { name: "Clubs", selected: true }),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
+    expect(screen.getAllByRole("link", { name: "Volley" })).toHaveLength(2);
+    expect(
+      screen.getByRole("header", { name: "2 résultats chargés" }),
+    ).toBeOnTheScreen();
+    expect(client.getQueryData(queryKey)).toEqual(accepted);
+    expect(mockFetch).not.toHaveBeenCalled();
+  },
+);
 
 it.each(["hidden", "network"])(
   "lets F03 distinguish %s while retaining the Search visit",
@@ -721,20 +744,10 @@ async function prepareClubSearch() {
 }
 
 it.each([
-  [
-    "Équipes",
-    "Volley, Club public, 2026/2027, 6 × 6, Féminin",
-    "teams",
-    "Selected team",
-  ],
-  [
-    "Poules",
-    "Poule A, Ligue publique - Finale, 2026/2027",
-    "pools",
-    "Selected pool",
-  ],
+  ["Équipes", "Volley, Féminin, 6 × 6, 2026/2027", "teams", "Selected team"],
+  ["Poules", "Poule A, 2026/2027", "pools", "Selected pool"],
 ])(
-  "opens the exact %s UUID from an example card",
+  "opens the exact %s UUID from an example row",
   async (tab, label, path, title) => {
     // Given
     const user = userEvent.setup();

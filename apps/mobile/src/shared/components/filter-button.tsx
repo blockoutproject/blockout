@@ -23,7 +23,7 @@ export function FilterButton({
         search && styles.searchIndicator,
         {
           backgroundColor: colors.accentPrimary,
-          borderColor: search ? colors.searchHeader : colors.surface,
+          borderColor: search ? colors.canvas : colors.surface,
         },
       ]}
     />

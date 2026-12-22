@@ -70,7 +70,7 @@ import { MatchScreen } from "../screens/match-screen";
 import { MatchSummary } from "../components/match-summary";
 import { MatchSetScores } from "../components/match-set-scores";
 import { MatchLogo } from "../components/sporting-identity";
-import { SportingEntityCard } from "../entity-card";
+import { SportingEntityRow } from "../entity-row";
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("react-native-keyboard-controller", () =>
@@ -135,6 +135,10 @@ const olderSeason = {
   id: "00000000-0000-4000-8000-000000000011",
   label: "2026/2027",
   startYear: 2026,
+};
+const olderTeam = {
+  id: "00000000-0000-4000-8000-000000000014",
+  name: "Équipe des Deux Rives 2",
 };
 const secondPoolId = "00000000-0000-4000-8000-000000000012";
 let client: QueryClient;
@@ -217,13 +221,9 @@ function reads(url: string, request?: RequestInit): Promise<Response> {
       Response.json({
         seasonId: parsed.searchParams.get("seasonId"),
         items: [
-          {
-            ...team.team,
-            season:
-              parsed.searchParams.get("seasonId") === olderSeason.id
-                ? olderSeason
-                : season,
-          },
+          parsed.searchParams.get("seasonId") === olderSeason.id
+            ? { ...team.team, team: olderTeam, season: olderSeason }
+            : team.team,
         ],
       }),
     );
@@ -1440,7 +1440,9 @@ it.each(["empty", "populated"] as const)(
     await user.press(screen.getByRole("tab", { name: "Équipes" }));
     await screen.findByRole("progressbar", {
       name: "Chargement des équipes du club",
+      busy: true,
     });
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
 
     // When
     await user.press(screen.getByRole("button", { name: "Saison du club" }));
@@ -1449,7 +1451,7 @@ it.each(["empty", "populated"] as const)(
     const currentContent =
       currentState === "empty"
         ? "Pas d’équipe à afficher cette saison"
-        : team.team.team.name;
+        : olderTeam.name;
     await screen.findByText(currentContent);
     await act(async () =>
       formerTeams.resolve(
@@ -2651,60 +2653,54 @@ it("reuses one versioned download for a crest and its halo when reopening a card
     `https://api.example.invalid${replacementUrl}`,
   ]);
 });
-it.each([
-  { kind: "team", resource: "teams", background: teamDivision.logoUrl },
-  { kind: "pool", resource: "pools", background: teamDivision.logoUrl },
-  { kind: "club", resource: "clubs", background: `/clubs/${sportingId}/logo` },
-] as const)(
-  "draws the admitted background behind a $kind result",
-  async ({ kind, resource, background }) => {
-    // Given: the foreground entity and its division have distinguishable sources.
+it.each(["team", "pool", "club"] as const)(
+  "opens the exact %s through one link with only its public details",
+  async (kind) => {
+    // Given
+    const user = userEvent.setup();
+    const onOpen = jest.fn();
     const identity = {
       id: sportingId,
       name: "Volley des Rives",
-      logoUrl: `/${resource}/${sportingId}/logo`,
+      logoUrl: `/${kind}s/${sportingId}/logo`,
     };
-
-    // When
+    const clubRow = kind === "club";
+    const detail = clubRow ? "Rennes" : teamDivision.name;
     await renderPage(
-      <SportingEntityCard
-        identity={identity}
+      <SportingEntityRow
         kind={kind}
-        classification={
-          kind === "club" ? undefined : { division: teamDivision }
-        }
-        onOpen={jest.fn()}
+        identity={identity}
+        city={clubRow ? detail : undefined}
+        classification={clubRow ? undefined : { division: teamDivision }}
+        onOpen={onOpen}
       />,
     );
 
-    // Then
-    const link = screen.getByRole("link", { name: /Volley des Rives/ });
-    const card = within(link);
-    const halo = card.getByTestId("sporting-logo-atmosphere");
-    expect(halo).toHaveProp("source", {
-      uri: `https://api.example.invalid${background}`,
-      cache: "reload",
+    // When
+    const link = screen.getByRole("link", {
+      name: `${identity.name}, ${detail}`,
     });
-    expect(card.getByTestId("sporting-logo-fallback")).toBeVisible();
-    expect(halo).not.toBeVisible();
-    await fireEvent(halo, "load");
-    if (kind === "team") {
-      await waitFor(() => expect(halo).toBeVisible());
-    } else {
-      expect(halo).not.toBeVisible();
-    }
-
-    // When the foreground reaches the native surface, same-source halos may appear.
-    await fireEvent(card.getByTestId("sporting-logo-image"), "display");
+    await user.press(link);
 
     // Then
-    expect(card.queryByTestId("sporting-logo-fallback")).not.toBeOnTheScreen();
-    await waitFor(() => expect(halo).toBeVisible());
+    expect(onOpen).toHaveBeenCalledWith(kind, identity.id);
+    expect(screen.queryByRole("button")).not.toBeOnTheScreen();
+    expect(
+      screen.queryByTestId("sporting-logo-atmosphere"),
+    ).not.toBeOnTheScreen();
+    const logoUrl = kind === "pool" ? teamDivision.logoUrl : identity.logoUrl;
+    expect(within(link).getByTestId("sporting-logo-image")).toHaveProp(
+      "source",
+      expect.arrayContaining([
+        { uri: `https://api.example.invalid${logoUrl}` },
+      ]),
+    );
   },
 );
 
-it("retains the club teams when returning to a visited tab without an implicit reread", async () => {
+it("opens the selected club team after returning to its tab without a reread", async () => {
   // Given
+  team.team.team.id = "00000000-0000-4000-8000-000000000015";
   const user = userEvent.setup();
   await renderPage(<ClubScreen clubId={sportingId} />);
   await layoutSportingPage();
@@ -2718,9 +2714,11 @@ it("retains the club teams when returning to a visited tab without an implicit r
   await user.press(screen.getByRole("tab", { name: "Équipes" }));
 
   // Then
-  expect(
-    screen.getByRole("link", { name: team.team.team.name }),
-  ).toBeOnTheScreen();
+  await user.press(screen.getByRole("link", { name: team.team.team.name }));
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: "/teams/[teamId]",
+    params: { teamId: team.team.team.id },
+  });
   expect(
     mockFetch.mock.calls.filter(([url]) => String(url).includes("/teams?")),
   ).toHaveLength(0);

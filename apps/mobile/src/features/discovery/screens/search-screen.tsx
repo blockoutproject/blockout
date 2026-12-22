@@ -164,9 +164,11 @@ export function SearchScreen() {
             id,
             label,
             resetKey: criteria,
+            // Keep results below the fixed controls so the page paints one continuous canvas.
+            fullHeight: true,
             preview:
               searchable || examples ? (
-                <SearchResultsPreview resource={id} examples={examples} />
+                <SearchResultsPreview examples={examples} />
               ) : undefined,
             content: (
               <SearchScene

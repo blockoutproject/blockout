@@ -92,6 +92,12 @@ const environment = { ...process.env };
 const firstId = "00000000-0000-4000-8000-000000000001";
 const secondId = "00000000-0000-4000-8000-000000000002";
 const season = { id: firstId, label: "2026/2027", startYear: 2026 };
+const division = {
+  id: secondId,
+  name: "Ligue A",
+  color: "#112233",
+  gradient: null,
+};
 let client: QueryClient;
 let publicClient = createQueryClient();
 
@@ -106,7 +112,7 @@ function publicReads(url: string): Promise<Response> {
       Response.json({
         resourceType: searchParams.get("resourceType"),
         seasons: [season],
-        divisions: [],
+        divisions: [division],
         formats: ["6x6", "4x4", "2x2"],
         genders: ["female", "male", "mixed"],
       }),
@@ -134,7 +140,7 @@ function publicReads(url: string): Promise<Response> {
           {
             team: { id: firstId, name },
             season,
-            classification: { format: "6x6", gender: "female" },
+            classification: { division, format: "6x6", gender: "female" },
             professional: true,
           },
         ],
@@ -148,7 +154,7 @@ function publicReads(url: string): Promise<Response> {
           {
             pool: { id: firstId, name: "Poule A" },
             season,
-            classification: {},
+            classification: { format: "4x4", gender: "mixed" },
             competitionName: "Championnat public",
             phaseName: "Phase finale",
           },
@@ -300,7 +306,7 @@ it.each(["guest", "unresolved"])(
       await user.press(screen.getByRole("tab", { name: "Clubs" }));
       await screen.findByText("Lyon");
       await user.press(screen.getByRole("tab", { name: "Poules" }));
-      await screen.findByText("Championnat public - Phase finale");
+      await screen.findByText("Poule A");
       await user.press(screen.getByRole("tab", { name: "Équipes" }));
 
       // Then
@@ -333,11 +339,12 @@ it("names each search result with its available public context without logo read
 
   // Then
   const team = await screen.findByRole("link", {
-    name: "Volley professionnel, 2026/2027, 6 × 6, Féminin",
+    name: "Volley professionnel, Ligue A, Féminin, 6 × 6, 2026/2027",
   });
-  expect(within(team).getByText("2026/2027")).toBeOnTheScreen();
-  expect(within(team).getByText("6 × 6")).toBeOnTheScreen();
-  expect(within(team).getByText("Féminin")).toBeOnTheScreen();
+  expect(team).toHaveTextContent(/Ligue A/);
+  expect(team).toHaveTextContent(season.label, { exact: false });
+  expect(team).toHaveTextContent(/6 × 6/);
+  expect(team).toHaveTextContent(/Féminin/);
   expect(
     screen.getByRole("image", { name: "Logo absent : Volley professionnel" }),
   ).toBeOnTheScreen();
@@ -351,18 +358,20 @@ it("names each search result with its available public context without logo read
   // Then
   expect(
     await screen.findByRole("link", { name: "Volley, Lyon" }),
-  ).toBeOnTheScreen();
+  ).toHaveTextContent(/Lyon/);
   expect(screen.getByRole("link", { name: "Volley, Niort" })).toBeOnTheScreen();
 
   // When
   await user.press(screen.getByRole("tab", { name: "Poules" }));
 
   // Then
-  expect(
-    await screen.findByRole("link", {
-      name: "Poule A, Championnat public - Phase finale, 2026/2027",
-    }),
-  ).toBeOnTheScreen();
+  const pool = await screen.findByRole("link", {
+    name: "Poule A, Mixte, 4 × 4, 2026/2027",
+  });
+  expect(pool).toHaveTextContent(/Mixte/);
+  expect(pool).toHaveTextContent(/4 × 4/);
+  expect(pool).toHaveTextContent(season.label, { exact: false });
+  expect(pool).not.toHaveTextContent(/Championnat public|Phase finale/);
   expect(
     mockFetch.mock.calls.some(([url]) => String(url).includes("/logo")),
   ).toBe(false);
@@ -429,7 +438,7 @@ it("reads changed text only for the selected resource and preserves equivalent n
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
   await screen.findByText("Niort");
   await user.press(screen.getByRole("tab", { name: "Poules" }));
-  await screen.findByText("Championnat public - Phase finale");
+  await screen.findByText("Poule A");
   await user.press(screen.getByRole("tab", { name: "Équipes" }));
   await screen.findByText("Volley professionnel");
   const results = screen.getByLabelText("Résultats de recherche");

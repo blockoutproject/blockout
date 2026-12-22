@@ -21,11 +21,12 @@ import { PersonalCalendar } from "../components/personal-calendar";
 import {
   FollowedLists,
   FollowedListsPreview,
+  useFollowedSections,
 } from "../components/followed-lists";
 import { ScreenState } from "@/shared/components/screen-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { CalendarLoading } from "@/features/sporting/calendar";
-import { SportingEntityCardLoading } from "@/features/sporting/entity-card";
+import { SportingEntityRowLoading } from "@/features/sporting/entity-row";
 import { Button } from "@/shared/components/button";
 import { tokens } from "@/shared/theme/tokens";
 import { safeWebsite } from "@/shared/native/safe-website";
@@ -150,6 +151,7 @@ function PersonalSpace({
   const season = scope?.season;
   const router = useRouter();
   const [tab, setTab] = useState("upcoming");
+  const sections = useFollowedSections();
   const focused = useIsFocused();
   const profileFailed = hasReadError(profile);
   const ready =
@@ -198,7 +200,7 @@ function PersonalSpace({
           resetKey: season?.seasonId,
           preview: ready ? (
             id === "following" ? (
-              <FollowedListsPreview />
+              <FollowedListsPreview sections={sections} />
             ) : (
               <PageContent>
                 <CalendarLoading category={id} />
@@ -218,7 +220,7 @@ function PersonalSpace({
                       }}
                       loadingContent={
                         id === "following" ? (
-                          <SportingEntityCardLoading label="Chargement des suivis" />
+                          <SportingEntityRowLoading label="Chargement des suivis" />
                         ) : (
                           <CalendarLoading
                             category={id}
@@ -243,6 +245,7 @@ function PersonalSpace({
               />
             ) : (
               <FollowedLists
+                sections={sections}
                 owner={scope.owner}
                 request={scope.request}
                 seasonId={season?.seasonId}

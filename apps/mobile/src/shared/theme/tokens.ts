@@ -40,7 +40,6 @@ export const appearanceColors = {
     canvasHighlightEnd: 0.05,
     canvasTintEnd: 0.05,
     surface: reference.white,
-    searchHeader: reference.white,
     subtle: "#2021240F",
     // Soft grouped surface approved through the native moderation review; its designated-library projection is tracked by F08.
     insetSurface: "#20212408",
@@ -110,7 +109,6 @@ export const appearanceColors = {
     canvasHighlightEnd: 0.075,
     canvasTintEnd: 0.08,
     surface: neutralSurface.dark,
-    searchHeader: "#000000",
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
     mediaPlaceholder: "#2B2B2D",
@@ -260,6 +258,7 @@ export const tokens = {
     search: {
       headerInset: 14,
       gap: spacing.tight,
+      headingMinHeight: 28,
       rowMinHeight: 64,
     },
     selection: {
@@ -275,7 +274,6 @@ export const tokens = {
     list: { gap: spacing.md },
     section: { gap: spacing["2xl"] },
     surface: { inset: spacing.lg, gap: spacing.md },
-    collection: { toolbarMinHeight: touch.minimum },
     // UI Library Core layout/identity/rail-width and min-height; public card dimensions include its border.
     identity: { railWidth: 84, minHeight: 136 },
   },
@@ -376,7 +374,7 @@ export const tokens = {
     coverBlur: 20,
     coverOpacity: 0.32,
     coverVeilOpacity: 0.28,
-    clubTeam: { minHeight: 114, railWidth: 66, logoSize: 44 },
+    entityRow: { minHeight: 81, inset: 13, crestSize: 52, ringWidth: 4 },
     standingsRowMinHeight: 68,
     standingsRankWidth: 28,
     standingsRankHeight: 32,
@@ -436,6 +434,17 @@ export const tokens = {
       fontSize: 12,
       lineHeight: 16,
       letterSpacing: 0.24,
+    },
+    sportingRowName: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 18,
+      lineHeight: 21,
+      letterSpacing: -0.52,
+    },
+    sportingRowDetail: {
+      fontFamily: "Outfit-Medium",
+      fontSize: 12.5,
+      lineHeight: 16,
     },
     // Pattern / Set Scores uses dedicated set-number and point typography.
     setNumber: {
