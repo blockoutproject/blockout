@@ -8,7 +8,7 @@
 
 Use Spring scheduling for ordinary and explicitly admitted collection and Apache HttpClient for bounded transport. Use jsoup for complete HTML documents and Commons CSV for supported exports. An incomplete or oversized response is a failed observation. Native HTTP retry and connection-pool support keep transport behavior in its owning library.
 
-The existing Apache builders can each select a fixed HTTP proxy. Process-wide settings would couple sports sources to geocoding and internal clients. A failed HTTPS tunnel can return an HTTP status before the origin exchange begins. Use the connection and transport stages to distinguish these failures while keeping the logical read outcome.
+Reuse the existing Apache client's route configuration independently for FFVB, LNV and IGN. Gluetun can serve multiple clients. Process-wide settings would couple sports sources to geocoding and internal clients. A failed HTTPS tunnel can return an HTTP status before the origin exchange begins. Use the connection and transport stages to distinguish these failures while keeping the logical read outcome.
 
 ### FFVB request starts
 
@@ -19,6 +19,10 @@ Register the FFVB [Apache response interceptor](<https://hc.apache.org/httpcompo
 ## FFVB source patterns
 
 Seasonal context and qualified published groups identify calendar scopes. A shared response may cover more than one eligible pool without granting authority to apply ineligible rows. Interpret ranks and special results only when the qualified source supplies them. A provider observation covers only the fixture or sample inspected.
+
+A complete HTML calendar can provide results and official standings in one read. A mandatory export adds latency and consumes capacity even when all facts are already verified. HTML alone can lack both club codes. Check the current evidence and request the exact scoped CSV whenever identity or coverage depends on it. Do not substitute stored labels or generalize an export observed for one organizer to another.
+
+Keep selection and timing with the provider that understands the source. A fixed sequence of fast requests can starve discovery, while the oldest deadline alone ignores the different polling intervals. [FR-037](spec.md#cadence-and-controls) compares delay relative to each interval and reserves a turn for waiting background reads. This orders work within a fixed budget. It cannot create capacity. Validate the trade-off at equal coverage before drawing conclusions about freshness.
 
 ### FFVB fast checks during a routine overrun
 

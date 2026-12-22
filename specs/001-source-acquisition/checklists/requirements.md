@@ -38,3 +38,5 @@
 - FR-047 and A36 preserve historical team-logo evidence and require an independent qualifying failure for a targeted sporting retry before closure.
 
 - actionable current observations remain distinct from positive affected-scope acquisition/integration recovery evidence. No external notification or reminder policy is selected.
+
+- A59–A62 and SC-010–SC-011 cover current identity evidence, independent official tables, provider isolation and equal-coverage load comparisons. The five-minute goal and the [Grafana checks](../quickstart.md#grafana-verification) require separate qualification.
