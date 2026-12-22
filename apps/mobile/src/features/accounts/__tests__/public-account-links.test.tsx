@@ -3,7 +3,6 @@ import { renderRouter } from "expo-router/testing-library";
 import { Text } from "react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { PublicAccountLinks } from "../components/public-account-links";
-import { useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
 import type { PropsWithChildren } from "react";
@@ -66,7 +65,7 @@ it.each([
   },
 );
 
-it("passes only the safe failed-sign-in origin through the shared support link", async () => {
+it("opens help without exposing sign-in details in the URL", async () => {
   // Given
   await renderRouter(
     {
@@ -79,7 +78,7 @@ it("passes only the safe failed-sign-in origin through the shared support link",
           }}
         />
       ),
-      support: SupportOriginProbe,
+      support: () => <Text>Assistance</Text>,
     },
     {
       initialUrl: "/",
@@ -92,18 +91,7 @@ it("passes only the safe failed-sign-in origin through the shared support link",
   await user.press(screen.getByRole("link", { name: "Besoin d’aide ?" }));
 
   // Then
+  expect(await screen.findByText("Assistance")).toBeVisible();
   expect(screen).toHavePathname("/support");
-  expect(
-    await screen.findByText("sign-in / authentication / unavailable"),
-  ).toBeOnTheScreen();
+  expect(screen).toHaveSearchParams({});
 });
-
-/** The destination observes actual Router URL parameters rather than Link implementation props. */
-function SupportOriginProbe() {
-  const params = useLocalSearchParams();
-  return (
-    <Text>
-      {params.originScreen} / {params.failureStage} / {params.failureReason}
-    </Text>
-  );
-}

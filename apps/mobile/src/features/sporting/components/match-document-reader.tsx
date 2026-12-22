@@ -1,13 +1,20 @@
-import { useLayoutEffect, useState, useEffectEvent } from "react";
-import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useState,
+  useEffectEvent,
+} from "react";
+import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import Pdf from "react-native-pdf";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { X } from "lucide-react-native";
 import type { File } from "expo-file-system";
 import type { MatchDocumentKindEnum } from "../../../../.generated/schemas/index.zod";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
-import { SupportFlagAction } from "@/features/support";
+import { MatchDocumentContext } from "./match-document-provider";
 import { ApiError } from "@/shared/api/api-fetch";
 import { Page } from "@/shared/components/page";
 import { ScreenState } from "@/shared/components/screen-state";
@@ -15,7 +22,7 @@ import { ErrorState } from "@/shared/components/state-card";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { Skeleton } from "@/shared/components/skeleton";
 import { IconButton } from "@/shared/components/icon-button";
-import { useContentModalVisibility } from "@/shared/native/content-modal";
+import { useReportOrigin } from "@/features/support";
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -25,81 +32,70 @@ import {
   releaseMatchDocument,
 } from "../api/match-document";
 
-/** One explicit opening of an eligible match document; closing preserves the underlying match. */
-export interface MatchDocumentReaderProps {
-  matchId: string;
-  kind: MatchDocumentKindEnum;
-  onClose(): void;
-}
-
-/** Full-screen local-file reading; the file owner keeps Retry feedback through download and native decoding. */
-export function MatchDocumentReader({
-  matchId,
-  kind,
-  onClose,
-}: Readonly<MatchDocumentReaderProps>) {
+/** Closing removes the reader. If eligibility is lost under assistance, only the file is released immediately. */
+export function MatchDocumentReader() {
+  const { opening, setOpening } = useContext(MatchDocumentContext) ?? {};
+  const router = useRouter();
   const admission = useOrdinaryRequest();
-  useContentModalVisibility(true);
   const [openingBypass] = useState(admission.bypass);
-  const current = admission.admitted && openingBypass === admission.bypass;
-  useLayoutEffect(() => {
-    if (!current) {
-      onClose();
-    }
-  }, [current, onClose]);
-  const { colors, reducedMotion } = useTheme();
+  const current =
+    admission.admitted && openingBypass === admission.bypass && opening;
+  const focused = useIsFocused();
+  useReportOrigin(
+    current && focused
+      ? {
+          screen: "match",
+          targetType: "match",
+          targetId: current.matchId,
+          action: "document",
+        }
+      : undefined,
+  );
+  useLayoutEffect(() => () => setOpening?.(undefined), [setOpening]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!current) {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace("/");
+        }
+      }
+    }, [current, router]),
+  );
+  const { colors } = useTheme();
+  if (!current) {
+    return null;
+  }
+  const { matchId, kind } = current;
   return (
-    <Modal
-      visible
-      presentationStyle="fullScreen"
-      animationType={reducedMotion ? "none" : "slide"}
-      onRequestClose={onClose}
-    >
-      <SafeAreaProvider>
-        <Page accessibilityViewIsModal>
-          <View style={styles.header}>
-            <IconButton
-              surface="header"
-              label="Fermer le document"
-              onPress={onClose}
-            >
-              <X
-                accessible={false}
-                size={tokens.size.icon.lg}
-                color={colors.icon}
-              />
-            </IconButton>
-            <Text
-              accessibilityRole="header"
-              accessibilityLabel={matchDocumentLabels[kind]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-              style={[styles.title, { color: colors.text }]}
-            >
-              {matchDocumentLabels[kind]}
-            </Text>
-            <SupportFlagAction
-              label="Signaler un problème avec le document"
-              beforeOpen={onClose}
-              origin={{
-                screen: "match",
-                targetType: "match",
-                targetId: matchId,
-              }}
-            />
-          </View>
-          <SafeAreaView edges={["bottom"]} style={styles.pdf}>
-            {current && (
-              <DocumentAttempt
-                key={`${matchId}:${kind}`}
-                matchId={matchId}
-                kind={kind}
-              />
-            )}
-          </SafeAreaView>
-        </Page>
-      </SafeAreaProvider>
-    </Modal>
+    <Page accessibilityViewIsModal>
+      <View style={styles.header}>
+        <IconButton
+          surface="header"
+          label="Fermer le document"
+          onPress={() => router.back()}
+        >
+          <X
+            accessible={false}
+            size={tokens.size.icon.lg}
+            color={colors.icon}
+          />
+        </IconButton>
+        <Text
+          accessibilityRole="header"
+          accessibilityLabel={matchDocumentLabels[kind]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          style={[styles.title, { color: colors.text }]}
+        >
+          {matchDocumentLabels[kind]}
+        </Text>
+      </View>
+      <SafeAreaView edges={["bottom"]} style={styles.pdf}>
+        <DocumentAttempt matchId={matchId} kind={kind} />
+      </SafeAreaView>
+    </Page>
   );
 }
 
@@ -107,7 +103,7 @@ export function MatchDocumentReader({
 function DocumentAttempt({
   matchId,
   kind,
-}: Readonly<Omit<MatchDocumentReaderProps, "onClose">>) {
+}: Readonly<{ matchId: string; kind: MatchDocumentKindEnum }>) {
   const session = useAccountSession();
   const admission = useOrdinaryRequest();
   const [attempt, setAttempt] = useState(0);
@@ -240,7 +236,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.spacing.lg,
     minHeight: tokens.layout.header,
   },
-  title: { ...tokens.typography.navigation, flex: 1, textAlign: "center" },
+  title: {
+    ...tokens.typography.navigation,
+    flex: 1,
+    textAlign: "center",
+    marginRight: tokens.touch.minimum,
+  },
   pdf: { flex: 1 },
   hiddenReader: { opacity: 0 },
   stateOverlay: StyleSheet.absoluteFill,

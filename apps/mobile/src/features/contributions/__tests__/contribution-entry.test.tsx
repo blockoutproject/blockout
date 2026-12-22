@@ -291,14 +291,14 @@ it.each(["exact owner", "different owner", "missing projection"] as const)(
     if (ownership === "exact owner") {
       expect(screen.queryByRole("link", { name: /^Regarder / })).toBeNull();
       expect(
-        screen.queryByRole("button", { name: "Signaler le lien" }),
+        screen.queryByRole("button", { name: "Signaler ce lien" }),
       ).not.toBeOnTheScreen();
     } else {
       expect(
         screen.getByRole("link", { name: "Regarder le live" }),
       ).toBeOnTheScreen();
       expect(
-        screen.getByRole("button", { name: "Signaler le lien" }),
+        screen.getByRole("button", { name: "Signaler ce lien" }),
       ).toBeOnTheScreen();
     }
 
@@ -501,13 +501,13 @@ it("routes the viewed contributed version to reporting independently of support"
 
   // When
   await user.press(
-    await screen.findByRole("button", { name: "Signaler le lien" }),
+    await screen.findByRole("button", { name: "Signaler ce lien" }),
   );
 
   // Then
   expect(
-    screen.getByRole("button", { name: "Signaler un problème" }),
-  ).toBeOnTheScreen();
+    screen.queryByRole("button", { name: "Signaler un problème" }),
+  ).not.toBeOnTheScreen();
   expect(mockPush).toHaveBeenCalledWith({
     pathname: "/matches/[matchId]/report-contribution",
     params: {

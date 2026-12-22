@@ -27,9 +27,9 @@ import OnboardingRoute from "@/app/onboarding";
 import OperationsLayout from "@/app/(operations)/_layout";
 import PresentationRoute from "@/app/(operations)/administration/presentation/[kind]/[id]";
 import RecoveryLayout from "@/app/(recovery)/_layout";
-import SupportLayout from "@/app/(recovery)/support/_layout";
-import SupportRoute from "@/app/(recovery)/support/index";
-import SupportChoiceRoute from "@/app/(recovery)/support/choice";
+import SupportLayout from "@/app/support/_layout";
+import SupportRoute from "@/app/support/index";
+import SupportChoiceRoute from "@/app/support/choice";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import {
@@ -214,6 +214,7 @@ async function openRoute(path: string) {
     {
       _layout: () => <RootLayout />,
       onboarding: OnboardingRoute,
+      "match-document": () => null,
       access: () => <Text>Access gate</Text>,
       "(ordinary)/_layout": () => (
         <PrivateQueries>
@@ -221,12 +222,13 @@ async function openRoute(path: string) {
         </PrivateQueries>
       ),
       "(recovery)/_layout": RecoveryLayout,
+      "(recovery)/sign-in": () => null,
       "(ordinary)/index": () => <Text>Home</Text>,
       "(ordinary)/teams/[teamId]": () => <TeamScreen teamId={resourceId} />,
       "(ordinary)/pools/[poolId]": () => <PoolScreen poolId={resourceId} />,
-      "(recovery)/support/_layout": SupportLayout,
-      "(recovery)/support/index": SupportRoute,
-      "(recovery)/support/choice": SupportChoiceRoute,
+      "support/_layout": SupportLayout,
+      "support/index": SupportRoute,
+      "support/choice": SupportChoiceRoute,
       "(operations)/_layout": () => (
         <PrivateQueries>
           <OperationsLayout />
@@ -245,6 +247,7 @@ async function openRoute(path: string) {
       "(operations)/administration/divisions/new": () => null,
       "(operations)/administration/presentation/[kind]/[id]": PresentationRoute,
       "(operations)/collection": () => null,
+      "(operations)/administration/settings-preview": () => null,
     },
     { initialUrl: path },
   );
@@ -355,38 +358,21 @@ it("omits cached public season and public requests during maintenance without bl
   ).not.toBeOnTheScreen();
 });
 
-it.each([
-  { kind: "club", context: "Club" },
-  { kind: "team", context: "Équipe" },
-  { kind: "pool", context: "Poule" },
-] as const)(
-  "navigates from the $kind editor to the real F10 form without sending anything",
-  async ({ kind, context }) => {
+it.each(["club", "team", "pool"])(
+  "keeps the $kind editor usable without a separate report button",
+  async (kind) => {
     // Given
-    const user = userEvent.setup();
-    await openRoute(`/administration/presentation/${kind}/${resourceId}`);
-    await screen.findByDisplayValue("Current name");
+    const path = `/administration/presentation/${kind}/${resourceId}`;
 
     // When
-    await user.press(
-      screen.getByRole("button", { name: "Signaler un problème" }),
-    );
+    await openRoute(path);
+    await screen.findByDisplayValue("Current name");
 
     // Then
-    await screen.findByRole("header", { name: "Assistance et suggestions" });
-    expect(screen).toHavePathname("/support");
-    expect(screen).toHaveSearchParams({
-      originScreen: kind,
-      targetType: kind,
-      targetId: resourceId,
-    });
-    expect(screen.getByText(context)).toBeOnTheScreen();
-    expect(screen.getByLabelText("Titre")).toBeEnabled();
+    expect(screen).toHavePathname(path);
     expect(
-      mockFetch.mock.calls.every(
-        ([, options]) =>
-          options?.method === undefined || options.method === "GET",
-      ),
-    ).toBe(true);
+      screen.queryByRole("button", { name: "Signaler un problème" }),
+    ).not.toBeOnTheScreen();
+    expect(screen.getByLabelText("Nom complet personnalisé")).toBeEnabled();
   },
 );

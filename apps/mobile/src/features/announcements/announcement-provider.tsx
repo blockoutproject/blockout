@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useSegments } from "expo-router";
+import { useRootNavigationState, useSegments } from "expo-router";
 import { Megaphone } from "lucide-react-native";
 import {
   createContext,
@@ -7,6 +7,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -50,11 +51,28 @@ function useAutomaticDisplay(enabled: boolean) {
   };
 }
 
-type Host = "home" | "search";
+/** Expire the known result even on an idle screen. Long periods can exceed the native timer range. */
+function useActiveAnnouncement(current?: Announcement) {
+  const [tick, checkExpiry] = useReducer((n: number) => n + 1, 0);
+  const announcement = activeAnnouncement(current);
+  const endsAt = announcement?.endsAt;
+  useEffect(() => {
+    if (!endsAt) {
+      return;
+    }
+    const remaining = Date.parse(endsAt) - Date.now();
+    const timer = setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [endsAt, tick]);
+  return announcement;
+}
+
 interface ReaderContext {
-  host?: Host;
+  enabled: boolean;
   available: boolean;
   priority: boolean;
+  contentModal: boolean;
+  setReportPending(pending: boolean): void;
   reader: ReactNode;
   check(): void;
   reopen(isCurrent: () => boolean): Promise<void>;
@@ -71,7 +89,32 @@ type Privacy = Pick<
   "getSnapshot" | "subscribe"
 >;
 
-/** The current publication belongs to ordinary navigation. Only its shortcuts belong to pages. */
+function coversJourney(name: string) {
+  return name === "support" || name === "match-document";
+}
+
+/** Check the journey under a document or support, even when both are stacked. */
+function useReaderNavigation() {
+  const segments = useSegments();
+  const root = useRootNavigationState();
+  const covered = coversJourney(segments[0]);
+  // Expo's active root slot contains the app Stack. Stop at the first other route, including sign-in.
+  const stack = covered ? root.routes[root.index]?.state : undefined;
+  const journey = covered
+    ? stack?.routes
+        .slice(0, stack.index)
+        .findLast(({ name }) => !coversJourney(name))?.name
+    : segments[0];
+  return {
+    ordinary: journey === "(ordinary)",
+    covered:
+      covered ||
+      segments.includes("(sheets)") ||
+      segments.includes("sign-in-invitation"),
+  };
+}
+
+/** Keep one installation reader, independently of the visible tab. */
 export function AnnouncementProvider({
   children,
   privacy,
@@ -83,18 +126,17 @@ export function AnnouncementProvider({
   const { ordinary } = useAccessAdmission();
   const { status } = useAccountSession();
   const discovery = useDiscovery();
-  const segments = useSegments();
-  const sheet =
-    segments.includes("(sheets)") || segments.includes("sign-in-invitation");
+  const navigation = useReaderNavigation();
+  const [reportPending, setReportPending] = useState(false);
   const enabled =
     ordinary &&
     discovery.complete &&
-    segments[0] === "(ordinary)" &&
+    navigation.ordinary &&
     (status === "guest" || status === "authenticated");
   const [contentModal, setContentModal] = useState(false);
   const display = useAutomaticDisplay(enabled);
   const { query, prefetch } = useCurrentAnnouncement(enabled);
-  const announcement = activeAnnouncement(query.data?.announcement);
+  const announcement = useActiveAnnouncement(query.data?.announcement);
   const [opening, setOpening] = useState<{
     announcement: Announcement;
     automatic: boolean;
@@ -133,18 +175,21 @@ export function AnnouncementProvider({
       ? announcement
       : undefined;
   // Freeze each opening until dismissal, even if a newer publication arrives.
-  const occupied = opening || sheet || contentModal || presentingConsent;
+  const covered =
+    navigation.covered || reportPending || contentModal || presentingConsent;
   if (!enabled && opening) {
     setOpening(undefined);
-  } else if (due && !occupied) {
+  } else if (due && !opening && !covered) {
     setOpening({ announcement: due, automatic: true });
   }
 
   return (
     <Reader
       value={{
-        host: enabled ? (status === "guest" ? "search" : "home") : undefined,
-        available: !!announcement,
+        enabled: enabled && !covered,
+        contentModal,
+        setReportPending,
+        available: enabled && !!announcement,
         priority:
           enabled &&
           (query.isPending ||
@@ -160,7 +205,9 @@ export function AnnouncementProvider({
           />
         ),
         check() {
-          void prefetch();
+          if (!opening && !due) {
+            void prefetch();
+          }
         },
         async reopen(isCurrent) {
           const result = await query.refetch({ throwOnError: true });
@@ -179,12 +226,11 @@ export function AnnouncementProvider({
   );
 }
 
-export function useAnnouncementEntry(host: Host, focused: boolean) {
+export function useAnnouncementEntry(focused: boolean) {
   const presentation = useAnnouncementPresentation();
   const { colors } = useTheme();
   const feedback = useActionFeedback();
-  const eligible = presentation?.host === host;
-  const enabled = focused && eligible;
+  const enabled = focused && presentation?.enabled;
   const request = useRef<symbol | null>(null);
   const check = useEffectEvent(() => presentation?.check());
 
@@ -223,8 +269,8 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
     }
   }
 
-  return {
-    badge: eligible && presentation.available && (
+  return (
+    presentation?.available && (
       <IconButton
         surface="announcement"
         label="Annonce du moment"
@@ -236,6 +282,6 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
           size={tokens.size.icon.lg}
         />
       </IconButton>
-    ),
-  };
+    )
+  );
 }

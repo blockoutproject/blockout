@@ -1,5 +1,4 @@
 import { SportingPoolLoading } from "../components/sporting-loading";
-import { SportingSupportAction } from "../components/sporting-actions";
 import {
   PoolMap,
   PoolMapLoading,
@@ -84,14 +83,7 @@ function PoolPage({
       detail={pool}
       follow={initialFollow}
       canvasTint={divisionColor}
-      header={
-        <PageHeader
-          title="La poule"
-          action={
-            <SportingSupportAction target={{ type: "pool", id: poolId }} />
-          }
-        />
-      }
+      header={<PageHeader title="La poule" />}
       loading={<SportingPoolLoading />}
     >
       {data && (
@@ -101,9 +93,6 @@ function PoolPage({
           contextColor={divisionColor}
           header={
             <SportingPageHeader
-              action={
-                <SportingSupportAction target={{ type: "pool", id: poolId }} />
-              }
               identity={data.pool.pool}
               division={data.pool.classification.division}
               kind="pool"

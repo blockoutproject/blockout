@@ -1,5 +1,4 @@
 import { SportingTeamLoading } from "../components/sporting-loading";
-import { SportingSupportAction } from "../components/sporting-actions";
 import { PoolParticipationLink } from "../components/pool-participation-link";
 import { PoolStandings } from "../components/pool-standings";
 import { SportingCalendar } from "../components/sporting-calendar";
@@ -75,14 +74,7 @@ function TeamPage({
       detail={team}
       follow={initialFollow}
       canvasTint={divisionColor}
-      header={
-        <PageHeader
-          title="L’équipe"
-          action={
-            <SportingSupportAction target={{ type: "team", id: teamId }} />
-          }
-        />
-      }
+      header={<PageHeader title="L’équipe" />}
       loading={<SportingTeamLoading calendar={tab.id === "upcoming"} />}
     >
       {data && (
@@ -92,9 +84,6 @@ function TeamPage({
           contextColor={divisionColor}
           header={
             <SportingPageHeader
-              action={
-                <SportingSupportAction target={{ type: "team", id: teamId }} />
-              }
               identity={data.team.team}
               division={data.team.classification.division}
               kind="team"

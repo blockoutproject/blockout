@@ -115,7 +115,8 @@ async function openApplication() {
     "(ordinary)/matches/[matchId]": MatchDestination,
     "(recovery)/_layout": RecoveryLayout,
     "(recovery)/sign-in": SignInRoute,
-    "(recovery)/support/index": () => <Text>Support</Text>,
+    "support/index": () => <Text>Support</Text>,
+    "match-document": () => null,
     "(operations)/_layout": () => <Stack />,
     "(operations)/administration": () => <Text>Administration</Text>,
   });

@@ -23,7 +23,6 @@ import {
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { useConsultationQueries } from "@/features/sporting/match-consultation";
-import { SupportFlagAction } from "@/features/support";
 import {
   usePresentation,
   type Presentation,
@@ -107,10 +106,6 @@ function PresentationScreenContent({
   }
 
   const seasonLabel = getSeasonLabel();
-  const supportKind =
-    target.kind === "team" || target.kind === "club" || target.kind === "pool"
-      ? target.kind
-      : undefined;
 
   /** Names the addressed sporting resource. */
   function getTitle() {
@@ -254,24 +249,7 @@ function PresentationScreenContent({
   }
 
   return (
-    <Page
-      header={
-        <PageHeader
-          title={title}
-          action={
-            ordinary.admitted && supportKind ? (
-              <SupportFlagAction
-                origin={{
-                  screen: supportKind,
-                  targetType: supportKind,
-                  targetId: target.id,
-                }}
-              />
-            ) : undefined
-          }
-        />
-      }
-    >
+    <Page header={<PageHeader title={title} />}>
       <FormScrollView
         refreshControl={
           <DataRefreshControl

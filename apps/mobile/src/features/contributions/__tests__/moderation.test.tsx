@@ -74,6 +74,7 @@ jest.mock("react-native-auth0", () => {
 });
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
+  useIsFocused: () => true,
   useLocalSearchParams: jest.fn(),
   usePreventRemove: jest.fn(),
   useRouter: () => ({

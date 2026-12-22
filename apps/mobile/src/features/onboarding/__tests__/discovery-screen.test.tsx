@@ -87,6 +87,9 @@ it("shows the five common steps and conditional Pro help without a restoration a
   ]) {
     await user.press(await screen.findByRole("button", { name: "Suivant" }));
     expect(screen.getByRole("header", { name: title })).toBeOnTheScreen();
+    if (title === "Une info à vérifier ?") {
+      expect(screen.getByText(/Secoue ton téléphone.*Profil/)).toBeVisible();
+    }
   }
 
   // Then

@@ -5,7 +5,7 @@ import {
   PageScrollView,
   type PageScrollViewProps,
 } from "@/shared/components/page";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { SquarePen } from "lucide-react-native";
 import { IconButton } from "@/shared/components/icon-button";
 import type { ReactNode } from "react";
@@ -16,6 +16,7 @@ import { useActionFeedback } from "@/shared/components/action-feedback";
 import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { AdministrationEntry } from "@/features/access/entry";
+import { useAnnouncementEntry } from "@/features/announcements/announcement-provider";
 import { useCurrentAccount } from "../api/use-current-account";
 import { useProfileRefresh } from "../api/use-profile-refresh";
 import { ProfileLegalLinks } from "../components/public-account-links";
@@ -39,7 +40,7 @@ export interface ProfileScreenProps {
   proEntry: ReactNode;
 }
 
-/** Admits the authorized account overview independently of its optional photo; account/session failures own whole-page recovery. */
+/** Only the account body depends on the profile read. */
 export function ProfileScreen({
   admitted,
   proEntry,
@@ -65,27 +66,31 @@ export function ProfileScreen({
   const signIn = useContextualSignIn(admitted);
   const showInvitation = admitted && signIn.visible;
   const connected = session.status === "authenticated" && !showInvitation;
+  const focused = useIsFocused();
+  const announcement = useAnnouncementEntry(admitted && focused);
+  const support = <ProfileSupportAction />;
   const blockingContent = showInvitation
     ? null
     : profileReadFeedback({
         admitted,
         session,
         account,
-        loadingContent: <ProfileLoading />,
+        loadingContent: <ProfileLoading>{support}</ProfileLoading>,
+        errorFooter: support,
       });
+  const header = (
+    <ProfileHeader
+      announcement={admitted && announcement}
+      onEdit={
+        admitted && connected && account.data
+          ? () => router.push("/profile/edit")
+          : undefined
+      }
+    />
+  );
   if (blockingContent) {
     return (
-      <Page
-        header={
-          <ProfileHeader
-            onEdit={
-              admitted && connected && account.data
-                ? () => router.push("/profile/edit")
-                : undefined
-            }
-          />
-        }
-      >
+      <Page header={header}>
         <PageScrollView>{blockingContent}</PageScrollView>
       </Page>
     );
@@ -104,10 +109,11 @@ export function ProfileScreen({
       }
       account={connected ? (account.data ?? undefined) : undefined}
       disabled={!account.isSuccess}
-      onEdit={() => router.push("/profile/edit")}
+      header={header}
       onSignIn={signIn.start}
       signingIn={signIn.pending}
     >
+      {support}
       <AdministrationEntry />
       <View style={styles.group}>
         <Text
@@ -155,7 +161,7 @@ function ProfileContent({
   refreshControl,
   account,
   disabled,
-  onEdit,
+  header,
   onSignIn,
   signingIn,
   children,
@@ -163,7 +169,7 @@ function ProfileContent({
   refreshControl: PageScrollViewProps["refreshControl"];
   account?: AccountResponse;
   disabled: boolean;
-  onEdit: () => void;
+  header: ReactNode;
   onSignIn: () => void;
   signingIn: boolean;
   children: ReactNode;
@@ -173,14 +179,7 @@ function ProfileContent({
     !!account?.hasPhoto && !disabled,
   );
   return (
-    <Page
-      header={
-        <ProfileHeader
-          onEdit={account ? onEdit : undefined}
-          disabled={disabled}
-        />
-      }
-    >
+    <Page header={header}>
       <PageScrollView refreshControl={refreshControl}>
         <PageContent>
           {account ? (
@@ -195,13 +194,13 @@ function ProfileContent({
   );
 }
 
-/** Shared profile chrome keeps authorized account editing beside support, independently of optional media readiness. */
+/** Editing depends on the account, independently of optional media readiness. */
 function ProfileHeader({
   onEdit,
-  disabled = false,
+  announcement,
 }: Readonly<{
   onEdit?: () => void;
-  disabled?: boolean;
+  announcement: ReactNode;
 }>) {
   const { colors } = useTheme();
   return (
@@ -209,13 +208,12 @@ function ProfileHeader({
       title="Mon profil"
       back={false}
       action={
-        <>
+        <View style={styles.actions}>
           {onEdit && (
             <IconButton
               surface="header"
               label="Modifier mon profil"
               onPress={onEdit}
-              disabled={disabled}
             >
               <SquarePen
                 accessible={false}
@@ -224,8 +222,8 @@ function ProfileHeader({
               />
             </IconButton>
           )}
-          <ProfileSupportAction />
-        </>
+          {announcement}
+        </View>
       }
     />
   );
@@ -233,4 +231,5 @@ function ProfileHeader({
 
 const styles = StyleSheet.create({
   group: { gap: tokens.spacing.md },
+  actions: { flexDirection: "row", gap: tokens.layout.actions.gap },
 });

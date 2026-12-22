@@ -43,6 +43,11 @@ import {
   type PushRegistration,
 } from "@/features/notifications/native/push-registration";
 
+import {
+  SupportEntry,
+  useSupportEntry,
+} from "@/features/support/support-entry";
+import { MatchDocumentProvider } from "@/features/sporting/components/match-document-provider";
 import { cleanupMatchDocuments } from "@/features/sporting/api/match-document";
 
 initializeSentry();
@@ -63,6 +68,16 @@ function Navigation({
   const waiting =
     (!access.snapshot.complete && !hasReadError(access.query)) ||
     (access.ordinary && (discovery.loading || session.status === "restoring"));
+  const presentation = useAnnouncementPresentation();
+  const entry = useSupportEntry({
+    enabled:
+      !waiting &&
+      access.ordinary &&
+      !presentation?.reader &&
+      !presentation?.contentModal,
+    accountId: session.accountId,
+    setReportPending: presentation?.setReportPending,
+  });
   if (waiting) {
     return null;
   }
@@ -74,28 +89,48 @@ function Navigation({
         enabled={access.ordinary && discovery.complete}
       />
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
-      <Stack screenOptions={screenOptions}>
-        <Stack.Protected guard={!access.ordinary}>
-          <Stack.Screen name="access" />
-        </Stack.Protected>
-        <Stack.Protected
-          guard={access.ordinary && !discovery.complete}
-          redirectTo={access.ordinary ? "/sign-in" : "/access"}
-        >
-          <Stack.Screen name="onboarding" />
-        </Stack.Protected>
-        <Stack.Protected
-          guard={access.ordinary && discovery.complete}
-          redirectTo={access.ordinary ? "/onboarding" : "/access"}
-        >
-          <Stack.Screen name="index" />
-          <Stack.Screen name="(ordinary)" />
-          <Stack.Screen name="(recovery)" />
-        </Stack.Protected>
-        <Stack.Protected guard={access.operations}>
-          <Stack.Screen name="(operations)" />
-        </Stack.Protected>
-      </Stack>
+      <SupportEntry value={entry}>
+        <MatchDocumentProvider>
+          <Stack screenOptions={screenOptions}>
+            <Stack.Protected guard={!access.ordinary}>
+              <Stack.Screen name="access" />
+            </Stack.Protected>
+            <Stack.Protected
+              guard={access.ordinary && !discovery.complete}
+              redirectTo={access.ordinary ? "(recovery)" : "access"}
+            >
+              <Stack.Screen name="onboarding" />
+            </Stack.Protected>
+            <Stack.Protected
+              guard={access.ordinary && discovery.complete}
+              redirectTo={access.ordinary ? "onboarding" : "access"}
+            >
+              <Stack.Screen name="index" />
+              <Stack.Screen name="(ordinary)" />
+              <Stack.Screen name="(recovery)" />
+              <Stack.Screen
+                name="match-document"
+                options={{ presentation: "fullScreenModal" }}
+              />
+            </Stack.Protected>
+            <Stack.Protected
+              guard={
+                access.ordinary &&
+                (discovery.complete || entry.origin?.screen === "onboarding")
+              }
+              redirectTo={access.ordinary ? "onboarding" : "access"}
+            >
+              <Stack.Screen
+                name="support"
+                options={{ presentation: "fullScreenModal" }}
+              />
+            </Stack.Protected>
+            <Stack.Protected guard={access.operations}>
+              <Stack.Screen name="(operations)" />
+            </Stack.Protected>
+          </Stack>
+        </MatchDocumentProvider>
+      </SupportEntry>
     </>
   );
 }

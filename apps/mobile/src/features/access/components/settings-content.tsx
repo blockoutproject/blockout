@@ -1,18 +1,18 @@
-import { useState, type PropsWithChildren } from "react";
-import { Modal, Text } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-import { useAccountSession } from "@/features/accounts/current-account";
-import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
+import { useNavigation, useRouter } from "expo-router";
+import {
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type PropsWithChildren,
+} from "react";
+import { Text } from "react-native";
+import { SettingsPreviewContext, type Preview } from "./settings-preview";
 import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
 import { Surface } from "@/shared/components/surface";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { GateView, type GateViewProps } from "./gate-view";
-
-type Preview =
-  | { gate: "maintenance"; maintenance: GateViewProps["maintenance"] }
-  | { gate: "update"; updateMessage: string | null; storeUrl: string | null };
 
 interface SettingsContentProps {
   dirty: boolean;
@@ -33,16 +33,29 @@ export function SettingsContent({
   onPreview,
   onSave,
 }: Readonly<PropsWithChildren<SettingsContentProps>>) {
-  const { colors, reducedMotion } = useTheme();
-  const session = useAccountSession();
-  const [preview, setPreview] = useState<Preview>();
-  // A blocked read hides the form. Recovery restores the draft without reopening a stale preview.
-  if (busy && preview) {
-    setPreview(undefined);
-  }
+  const { colors } = useTheme();
+  const { setPreview } = useContext(SettingsPreviewContext) ?? {};
+  const router = useRouter();
+  const navigation = useNavigation();
+  const owner = useId();
+  const available = useRef(false);
 
-  function closePreview() {
-    setPreview(undefined);
+  // The form retains its draft on read failure, but the preview and pending validation expire.
+  useLayoutEffect(() => {
+    available.current = !busy;
+    return () => {
+      available.current = false;
+      setPreview?.((current) =>
+        current?.owner === owner ? undefined : current,
+      );
+    };
+  }, [busy, owner, setPreview]);
+
+  function openPreview(content: Preview) {
+    if (setPreview && available.current && navigation.isFocused()) {
+      setPreview({ ...content, owner });
+      router.push("/administration/settings-preview");
+    }
   }
 
   return (
@@ -66,7 +79,7 @@ export function SettingsContent({
           fullWidth
           variant="secondary"
           label="Aperçu"
-          onPress={() => onPreview(setPreview)}
+          onPress={() => onPreview(openPreview)}
           disabled={busy}
         />
         <Button
@@ -77,20 +90,6 @@ export function SettingsContent({
           loading={saving}
         />
       </ActionGroup>
-      <Modal
-        visible={!!preview}
-        animationType={reducedMotion ? "none" : "slide"}
-        onRequestClose={closePreview}
-      >
-        {preview && (
-          <SafeAreaProvider>
-            {/* iOS can retain a closing modal. Retire its store callbacks with the preview. */}
-            <ActionFeedbackProvider scopeKey={session.subject ?? "guest"}>
-              <GateView {...preview} onClose={closePreview} />
-            </ActionFeedbackProvider>
-          </SafeAreaProvider>
-        )}
-      </Modal>
     </Surface>
   );
 }

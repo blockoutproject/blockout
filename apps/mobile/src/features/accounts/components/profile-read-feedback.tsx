@@ -14,11 +14,13 @@ export function profileReadFeedback({
   session,
   account,
   loadingContent,
+  errorFooter,
 }: Readonly<{
   admitted: boolean;
   session: AccountSession;
   account: ReturnType<typeof useCurrentAccount>;
   loadingContent: ReactNode;
+  errorFooter?: ReactNode;
 }>) {
   if (!admitted) {
     return (
@@ -52,6 +54,7 @@ export function profileReadFeedback({
             <ReadFeedback query={account} loadingContent={null} />
           )}
         </AccountRecovery>
+        {errorFooter}
       </ScreenState>
     );
   }

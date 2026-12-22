@@ -1,8 +1,4 @@
-import type {
-  SportingSeasonResponse,
-  SupportTargetRequest,
-} from "../../../../.generated/schemas/index.zod";
-import { SupportFlagAction } from "@/features/support";
+import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
 import { StyleSheet, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -35,26 +31,6 @@ export function SportingActions(props: Readonly<SportingActionsProps>) {
         audience={<FollowerCount target={props.target} />}
       />
     </View>
-  );
-}
-
-/** Attempted navigation identity; no successful detail read or invented public name is required. */
-export interface SportingSupportActionProps {
-  target: SupportTargetRequest;
-}
-
-/** Keeps the shared support form reachable from every existing sporting detail state. */
-export function SportingSupportAction({
-  target,
-}: Readonly<SportingSupportActionProps>) {
-  return (
-    <SupportFlagAction
-      origin={{
-        screen: target.type,
-        targetType: target.type,
-        targetId: target.id,
-      }}
-    />
   );
 }
 

@@ -4,11 +4,12 @@ import {
   type SupportContextRequest,
 } from "../../../../.generated/schemas/index.zod";
 
-/** Untrusted navigation inputs; only finite known facts are admitted to context or the support URL. */
+/** Only facts from the current visit can be offered to support. */
 export interface SupportOrigin {
   screen?: unknown;
   targetType?: unknown;
   targetId?: unknown;
+  action?: "document" | "link" | "edit";
   failureStage?: unknown;
   failureReason?: unknown;
 }
@@ -19,77 +20,146 @@ const screens = {
   "collection-bilan": "Bilan",
   "pool-mapping": "Mapping des poules",
   profile: "Profil",
+  edit: "Modifier le profil",
+  erase: "Supprimer le compte",
   notifications: "Notifications",
   "sign-in": "Connexion",
+  onboarding: "Découverte",
   club: "Club",
   team: "Équipe",
   pool: "Poule",
   match: "Match",
+  division: "Division",
   pro: "Pro",
+  administration: "Administration",
+  announcements: "Annonces",
+  collection: "Collecte",
+  "stream-links": "Modération des liens",
+  maintenance: "Maintenance",
+  "application-versions": "Versions de l’application",
+  "settings-preview": "Aperçu de la configuration",
 };
 
-/** Narrows only this journey's public route facts, never raw URLs, provider errors or declared identity. */
-function originParams(origin: SupportOrigin) {
-  const params: Record<string, string> = {};
-  if (
-    typeof origin.screen === "string" &&
-    Object.hasOwn(screens, origin.screen)
-  ) {
-    params.screen = origin.screen;
-  }
-  const type = SupportTargetTypeEnum.safeParse(origin.targetType);
-  const id = z.string().uuid().safeParse(origin.targetId);
-  if (type.success && id.success) {
-    params.targetType = type.data;
-    params.targetId = id.data;
-  }
-  if (
-    params.screen === "sign-in" &&
-    (origin.failureStage === "authentication" ||
-      origin.failureStage === "account-establishment")
-  ) {
-    params.failureStage = origin.failureStage;
-    if (
-      origin.failureReason === "cancelled" ||
-      origin.failureReason === "unavailable"
-    ) {
-      params.failureReason = origin.failureReason;
+/** Expo's focused pathname excludes query data. Recognize only known screens and route identities. */
+export function screenOrigin(
+  pathname: string,
+  active?: SupportOrigin,
+): SupportOrigin {
+  const [, page, id, kind, targetId] = pathname.split("/");
+  switch (page) {
+    case "":
+    case "season":
+      return { screen: "home" };
+    case "clubs":
+    case "teams":
+    case "pools":
+    case "matches": {
+      const screen = page === "matches" ? "match" : page.slice(0, -1);
+      if (
+        screen === "match" &&
+        active?.screen === "match" &&
+        active.targetId === id &&
+        active.action === "link"
+      ) {
+        return active;
+      }
+      return { screen, targetType: screen, targetId: id };
     }
+    case "match-document":
+      return active?.action === "document" ? active : { screen: "match" };
+    case "club-season":
+      return active?.screen === "club" ? active : { screen: "club" };
+    case "profile":
+      return { screen: id === "edit" || id === "erase" ? id : "profile" };
+    case "sign-in-invitation":
+      return { screen: "sign-in" };
+    case "search":
+    case "notifications":
+    case "onboarding":
+    case "sign-in":
+      return { screen: page };
+    case "collection":
+      return {
+        screen: pathname.includes("/bilan") ? "collection-bilan" : "collection",
+      };
+    case "administration":
+      switch (id) {
+        case "presentation":
+        case "classification":
+          if (kind === "pack") {
+            return { screen: "pool-mapping" };
+          }
+          return { screen: kind, targetType: kind, targetId, action: "edit" };
+        case "divisions":
+          return {
+            screen: "division",
+            targetType: "division",
+            targetId: kind,
+            action: "edit",
+          };
+        case "mapping":
+          return { screen: "pool-mapping" };
+        case "announcements":
+        case "maintenance":
+        case "application-versions":
+        case "settings-preview":
+          return { screen: id };
+        case "stream-links":
+          if (kind === "reports" && active?.screen === "stream-links") {
+            return active;
+          }
+          return {
+            screen: "stream-links",
+            targetType: "match",
+            targetId: kind,
+          };
+        default:
+          return { screen: "administration" };
+      }
+    default:
+      return {};
   }
-  return params;
 }
 
-/** Keeps the attempted target even when its detail failed, without looking up hidden facts or inventing a name. */
+/** A target must belong to this screen, even for an unavailable sporting resource. */
 export function supportContext(origin: SupportOrigin): SupportContextRequest {
-  const params = originParams(origin);
-  const context: SupportContextRequest = {};
-  if (params.screen) {
-    context.screen = screens[params.screen as keyof typeof screens];
+  const { screen, failureStage, failureReason } = origin;
+  if (typeof screen !== "string" || !Object.hasOwn(screens, screen)) {
+    return {};
   }
-  if (params.targetType && params.targetId) {
-    context.action = "Consultation de la cible";
-    context.target = {
-      type: SupportTargetTypeEnum.parse(params.targetType),
-      id: params.targetId,
-    };
+  const context: SupportContextRequest = {
+    screen: screens[screen as keyof typeof screens],
+  };
+  const type = SupportTargetTypeEnum.safeParse(origin.targetType);
+  const id = z.uuid().safeParse(origin.targetId);
+  if (
+    type.success &&
+    id.success &&
+    type.data === (screen === "stream-links" ? "match" : screen)
+  ) {
+    context.target = { type: type.data, id: id.data };
+    context.action =
+      origin.action === "document"
+        ? "Ouverture du document"
+        : origin.action === "link"
+          ? "Ouverture du lien"
+          : origin.action === "edit"
+            ? "Modification de la cible"
+            : "Consultation de la cible";
   }
-  if (params.failureStage) {
+  if (
+    screen === "sign-in" &&
+    (failureStage === "authentication" ||
+      failureStage === "account-establishment")
+  ) {
     context.action = "Connexion";
     context.signInFailure = {
       method: "hosted",
-      stage: params.failureStage,
-      ...(params.failureReason ? { reason: params.failureReason } : {}),
+      stage: failureStage,
+      ...(failureReason === "cancelled" || failureReason === "unavailable"
+        ? { reason: failureReason }
+        : {}),
     };
   }
   return context;
-}
-
-/** Routes every existing consumer to one form using only bounded, public navigation facts. */
-export function supportHref(origin: SupportOrigin) {
-  // Expo Router reserves `screen` for nested navigation, so the URL uses an owner-specific name.
-  const { screen, ...params } = originParams(origin);
-  return {
-    pathname: "/support" as const,
-    params: { ...params, ...(screen ? { originScreen: screen } : {}) },
-  };
 }

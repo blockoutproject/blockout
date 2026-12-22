@@ -14,8 +14,8 @@ import {
   Bell,
   CalendarDays,
   ChevronLeft,
-  Flag,
   LogIn,
+  Smartphone,
   Volleyball,
   type LucideIcon,
 } from "lucide-react-native";
@@ -72,11 +72,11 @@ const steps: readonly DiscoveryStep[] = [
     note: "Les alertes sur ton téléphone sont facultatives.",
   },
   {
-    icon: Flag,
+    icon: Smartphone,
     title: "Une info à vérifier ?",
     description:
       "Blockout est indépendante et s’appuie sur les sources officielles FFVB et LNV selon la compétition.",
-    note: "Un souci ? Signale-le depuis la fiche du match.",
+    note: "Secoue ton téléphone pour signaler l’écran affiché ou sélectionne « Signaler un problème » dans Profil.",
   },
   {
     icon: LogIn,

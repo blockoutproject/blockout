@@ -1,12 +1,11 @@
 import { TextAction } from "@/shared/components/text-action";
-import { Link } from "expo-router";
 import { FileText } from "lucide-react-native";
 import { StyleSheet, View, type PressableProps } from "react-native";
 import { EntryRow } from "@/shared/components/entry-row";
 import { EntryGroup } from "@/shared/components/entry-group";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { supportHref, type SupportOrigin } from "@/features/support";
+import { useOpenSupport, type SupportOrigin } from "@/features/support";
 import { useLegalDocuments } from "@/features/privacy/use-legal-documents";
 
 /** Existing account consumers supply only known navigation or safe failed-sign-in facts. */
@@ -16,9 +15,10 @@ export interface PublicAccountLinksProps {
 
 /** Public sign-in footer opens legal HTML in the native browser and retains the shared support route. */
 export function PublicAccountLinks({
-  supportOrigin = { screen: "profile" },
+  supportOrigin = { screen: "sign-in" },
 }: Readonly<PublicAccountLinksProps> = {}) {
   const open = useLegalDocuments();
+  const openSupport = useOpenSupport();
   return (
     <View style={styles.links}>
       <PublicLinkAction
@@ -29,9 +29,10 @@ export function PublicAccountLinks({
         label="Confidentialité"
         onPress={() => open("privacy")}
       />
-      <Link href={supportHref(supportOrigin)} asChild>
-        <PublicLinkAction label="Besoin d’aide ?" />
-      </Link>
+      <PublicLinkAction
+        label="Besoin d’aide ?"
+        onPress={() => openSupport(supportOrigin)}
+      />
     </View>
   );
 }
@@ -70,7 +71,7 @@ export function ProfileLegalLinks() {
   );
 }
 
-/** Preserves native support Link forwarding and the accessible browser-action semantics. */
+/** Shared compact links for legal documents and pre-sign-in help. */
 function PublicLinkAction({
   label,
   onPress,

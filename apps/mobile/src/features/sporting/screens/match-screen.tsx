@@ -14,13 +14,12 @@ import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { useConsultationQueries } from "../api/use-consultation-queries";
 
-import { SportingSupportAction } from "../components/sporting-actions";
 import { MatchSummary, MatchSummaryLoading } from "../components/match-summary";
 import { MatchPageHeader } from "../components/match-page-header";
 import { MatchSetScores } from "../components/match-set-scores";
 import { MatchInformation } from "../components/match-information";
-import type { MatchDocumentKindEnum } from "../../../../.generated/schemas/index.zod";
-import { MatchDocumentReader } from "../components/match-document-reader";
+import { useOpenMatchDocument } from "../components/match-document-provider";
+import { MatchLinkContext } from "../hooks/use-sporting-link";
 import { MatchLinks } from "../components/match-links";
 import { currentSportingTimeZone } from "../model/sporting-time";
 
@@ -53,12 +52,23 @@ export function MatchScreen({
               displayTimeZone={displayTimeZone}
             />
             <MatchSetScores match={data.match} sets={data.sets} />
-            <MatchLinks detail={data} contribution={contribution} />
-            <MatchInformation
-              onDocumentOpen={(kind) => setDocument({ matchId, kind })}
-              detail={data}
-              displayTimeZone={displayTimeZone}
-            />
+            <MatchLinkContext
+              value={{
+                matchId: focused ? matchId : undefined,
+                owner: linkOwner,
+                select: setLinkOwner,
+              }}
+            >
+              <MatchLinks detail={data} contribution={contribution} />
+              <MatchInformation
+                onDocumentOpen={(kind) => {
+                  setLinkOwner(undefined);
+                  openDocument(kind);
+                }}
+                detail={data}
+                displayTimeZone={displayTimeZone}
+              />
+            </MatchLinkContext>
           </>
         )}
       </SectionContentReveal>
@@ -90,17 +100,8 @@ export function MatchScreen({
   }, [focused, matchId, refetch]);
   const data = match.data;
   const division = data?.match.pool.classification.division;
-  const [document, setDocument] = useState<{
-    matchId: string;
-    kind: MatchDocumentKindEnum;
-  }>();
-  const documentAvailable =
-    document?.matchId === matchId &&
-    !!data?.documents.some((item) => item.kind === document.kind);
-  // Retire a local opening when its resource/context disappears; a later recovery never reopens it.
-  if (document && (!focused || !documentAvailable)) {
-    setDocument(undefined);
-  }
+  const [linkOwner, setLinkOwner] = useState<string>();
+  const openDocument = useOpenMatchDocument(matchId, data?.documents);
   const contribution = useContributionEntry(
     matchId,
     !!data,
@@ -144,20 +145,9 @@ export function MatchScreen({
       canvasTint={failed ? undefined : division?.color}
       header={
         data && !failed ? (
-          <MatchPageHeader
-            match={data.match}
-            action={
-              <SportingSupportAction target={{ type: "match", id: matchId }} />
-            }
-          />
+          <MatchPageHeader match={data.match} />
         ) : (
-          <PageHeader
-            title="Le match"
-            titleAlignment="center"
-            action={
-              <SportingSupportAction target={{ type: "match", id: matchId }} />
-            }
-          />
+          <PageHeader title="Le match" titleAlignment="center" />
         )
       }
     >
@@ -175,14 +165,6 @@ export function MatchScreen({
       >
         {renderMatchContent()}
       </PageScrollView>
-      {focused && documentAvailable && document && (
-        <MatchDocumentReader
-          key={`${matchId}:${document.kind}`}
-          matchId={matchId}
-          kind={document.kind}
-          onClose={() => setDocument(undefined)}
-        />
-      )}
     </Page>
   );
 }

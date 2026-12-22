@@ -1,7 +1,7 @@
 import { supportSchema, type SupportValues } from "../schemas/support-schema";
 import { supportValues } from "../forms/support-values";
 import { toSupportRequest } from "../api/support-request";
-import { supportContext, supportHref } from "../model/support-context";
+import { supportContext, screenOrigin } from "../model/support-context";
 
 /** Builds valid editing values independently of transport-only context metadata. */
 function validSupportValues(): SupportValues {
@@ -141,18 +141,12 @@ it("retains the attempted UUID after failed loading and omits unrelated payloads
 
   // When
   const context = supportContext(origin);
-  const href = supportHref(origin);
 
   // Then
   expect(context).toEqual({
     screen: "Match",
     action: "Consultation de la cible",
     target: { type: "match", id: origin.targetId },
-  });
-  expect(href.params).toEqual({
-    originScreen: "match",
-    targetType: "match",
-    targetId: origin.targetId,
   });
   expect(supportValues(context).subject).toBe("sporting-data");
 });
@@ -165,7 +159,6 @@ it("drops obsolete announcement details from general support", () => {
     targetId,
   };
 
-  expect(supportHref(origin).params).toEqual({});
   expect(supportContext(origin)).toEqual({});
   expect(supportContext({ ...origin, screen: "home" })).toEqual({
     screen: "Accueil",
@@ -184,9 +177,6 @@ it("keeps the Bilan origin without transferring collection criteria", () => {
   };
 
   expect(supportContext(origin)).toEqual({ screen: "Bilan" });
-  expect(supportHref(origin).params).toEqual({
-    originScreen: "collection-bilan",
-  });
 });
 
 it("omits unknown routes and malformed targets", () => {
@@ -228,7 +218,7 @@ it.each(["authentication", "account-establishment"])(
   },
 );
 
-it("admits only Search provenance and a valid attempted target without free query or diagnostics", () => {
+it("reports only Search even when the route carries a valid sporting UUID", () => {
   // Given
   const origin = {
     screen: "search",
@@ -241,17 +231,74 @@ it("admits only Search provenance and a valid attempted target without free quer
 
   // When
   const context = supportContext(origin);
-  const href = supportHref(origin);
 
   // Then
-  expect(context).toEqual({
-    screen: "Recherche",
-    action: "Consultation de la cible",
-    target: { type: "club", id: origin.targetId },
-  });
-  expect(href.params).toEqual({
-    originScreen: "search",
-    targetType: "club",
-    targetId: origin.targetId,
+  expect(context).toEqual({ screen: "Recherche" });
+});
+
+it.each([
+  ["link", "Ouverture du lien"],
+  ["document", "Ouverture du document"],
+] as const)(
+  "identifies a failed Match %s without forwarding the URL or file",
+  (action, label) => {
+    // Given
+    const id = "00000000-0000-4000-8000-000000000239";
+    const origin = {
+      ...screenOrigin(`/matches/${id}`),
+      action,
+      url: "file:///local.pdf",
+    };
+
+    // When
+    const context = supportContext(origin);
+
+    // Then
+    expect(context).toEqual({
+      screen: "Match",
+      action: label,
+      target: { type: "match", id },
+    });
+  },
+);
+
+it.each(["/search", "/search/filters", "/search/choice"])(
+  "never identifies a Search choice on %s",
+  (path) => {
+    expect(supportContext(screenOrigin(path))).toEqual({ screen: "Recherche" });
+  },
+);
+
+it.each([
+  ["/club-season", "club", "club", "Club"],
+  [
+    "/administration/stream-links/reports",
+    "stream-links",
+    "match",
+    "Modération des liens",
+  ],
+])(
+  "keeps the active resource on %s and isolates it from Search",
+  (path, screen, type, label) => {
+    // Given
+    const id = "00000000-0000-4000-8000-000000000240";
+    const active = { screen, targetType: type, targetId: id };
+
+    // When
+    const context = supportContext(screenOrigin(path, active));
+
+    // Then
+    expect(context).toMatchObject({ screen: label, target: { type, id } });
+    expect(supportContext(screenOrigin("/search", active))).toEqual({
+      screen: "Recherche",
+    });
+  },
+);
+
+it("identifies pack classification without attaching an unsupported target", () => {
+  const path =
+    "/administration/classification/pack/00000000-0000-4000-8000-000000000240";
+  expect(supportContext(screenOrigin(path))).toEqual({
+    screen: "Mapping des poules",
   });
 });

@@ -180,8 +180,8 @@ it("keeps a failed stream opening explicitly retryable beside the match context"
   expect(open).toHaveBeenCalledTimes(1);
   expect(screen.getByText("Home")).toBeOnTheScreen();
   expect(
-    screen.getByRole("button", { name: "Signaler un problème" }),
-  ).toBeOnTheScreen();
+    screen.queryByRole("button", { name: "Signaler un problème" }),
+  ).not.toBeOnTheScreen();
   await user.press(screen.getByRole("link", { name: "Regarder le live" }));
   expect(open).toHaveBeenCalledTimes(2);
 });

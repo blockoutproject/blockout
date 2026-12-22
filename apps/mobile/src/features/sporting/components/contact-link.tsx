@@ -1,4 +1,4 @@
-import { useNativeHandoff } from "@/shared/native/use-native-handoff";
+import { useSportingLink } from "../hooks/use-sporting-link";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { ChevronRight, type LucideIcon } from "lucide-react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -164,7 +164,7 @@ function ContactHandoff({
   presentation = "contact",
 }: Readonly<ContactLinkProps>) {
   const { colors } = useTheme();
-  const handoff = useNativeHandoff(destination);
+  const handoff = useSportingLink(destination);
 
   if (presentation === "information") {
     return (

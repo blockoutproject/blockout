@@ -1,4 +1,5 @@
-import { useLocalSearchParams } from "expo-router";
+import { useReportOrigin } from "@/features/support";
+import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { ModerationReportsScreen } from "@/features/contributions/screens/moderation-reports-screen";
 
@@ -9,6 +10,12 @@ export default function ModerationReportsRoute() {
     matchId: string;
     versionId: string;
   }>();
+  const focused = useIsFocused();
+  useReportOrigin(
+    focused
+      ? { screen: "stream-links", targetType: "match", targetId: matchId }
+      : undefined,
+  );
   return (
     <ModerationReportsScreen
       key={`${accountId}:${matchId}/${versionId}`}

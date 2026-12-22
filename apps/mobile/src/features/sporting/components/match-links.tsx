@@ -11,7 +11,7 @@ import { ReadFeedback } from "@/shared/components/read-feedback";
 import { Button, type ButtonProps } from "@/shared/components/button";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { useNativeHandoff } from "@/shared/native/use-native-handoff";
+import { useSportingLink } from "../hooks/use-sporting-link";
 import { safeWebsite } from "@/shared/native/safe-website";
 import { MatchSurface, matchPanelContent } from "./match-surface";
 
@@ -109,7 +109,7 @@ export function MatchLinks({
         )}
         {contribution.report && (
           <ContributionActionLink
-            label="Signaler le lien"
+            label="Signaler ce lien"
             onPress={contribution.report}
           />
         )}
@@ -128,7 +128,7 @@ function OpenStreamButton({
   }
 >) {
   const navigation = useNavigation();
-  const handoff = useNativeHandoff(url, () => navigation.isFocused());
+  const handoff = useSportingLink(url, () => navigation.isFocused());
   return (
     <Button
       {...props}

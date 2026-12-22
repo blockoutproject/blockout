@@ -13,7 +13,6 @@ import { PageHeader } from "@/shared/components/page-header";
 
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { useProfileRefresh } from "../api/use-profile-refresh";
-import { ProfileSupportAction } from "../components/profile-support-action";
 import { useContextualSignIn } from "../hooks/use-contextual-sign-in";
 import { SignInInvitationCard } from "../components/sign-in-invitation";
 import { hasReadError } from "@/shared/components/read-feedback";
@@ -84,15 +83,7 @@ export function ProfileEditScreen({
     content = <FormScrollView>{blockingContent}</FormScrollView>;
   }
   return (
-    <Page
-      header={
-        <PageHeader
-          title="Modifier mon profil"
-          onBack={close}
-          action={<ProfileSupportAction />}
-        />
-      }
-    >
+    <Page header={<PageHeader title="Modifier mon profil" onBack={close} />}>
       {content}
     </Page>
   );
