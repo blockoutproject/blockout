@@ -391,7 +391,7 @@ it("selects the search resource through native page settlement and retains its s
   expect(
     screen.getByRole("tab", { name: "Clubs", selected: true }),
   ).toBeOnTheScreen();
-  expect(screen.getByPlaceholderText("Rechercher un club…")).toHaveDisplayValue(
+  expect(screen.getByPlaceholderText("Rechercher")).toHaveDisplayValue(
     "Volley",
   );
   expect(screen.queryByText("Volley professionnel")).not.toBeOnTheScreen();
@@ -581,10 +581,7 @@ it("clears empty search criteria from the card and keeps its focus action free o
   const user = userEvent.setup();
   await renderSearch();
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
-  await user.paste(
-    await screen.findByPlaceholderText("Rechercher un club…"),
-    "Volley",
-  );
+  await user.paste(await screen.findByPlaceholderText("Rechercher"), "Volley");
   await screen.findByRole("button", { name: "Effacer les critères" });
 
   // When
@@ -593,9 +590,7 @@ it("clears empty search criteria from the card and keeps its focus action free o
   );
 
   // Then
-  expect(screen.getByPlaceholderText("Rechercher un club…")).toHaveDisplayValue(
-    "",
-  );
+  expect(screen.getByPlaceholderText("Rechercher")).toHaveDisplayValue("");
   expect(
     screen.getByRole("tab", { name: "Clubs", selected: true }),
   ).toBeOnTheScreen();

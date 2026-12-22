@@ -270,18 +270,38 @@ it("retains independent team and pool criteria through Clubs with shared text", 
   const user = userEvent.setup();
   await renderSearch();
   await user.paste(await screen.findByLabelText("Rechercher"), "Volley");
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  ).toBeEnabled();
   await openFilters();
   await choose("Genre", "Féminin");
   await choose("Saison", "2018/2019");
-  await choose("Division", "Nationale");
   await choose("Format", "4 × 4");
+  await choose("Division", "Nationale");
+  await user.press(screen.getByRole("button", { name: "Format" }));
+  expect(
+    await screen.findByRole("radio", { checked: true }),
+  ).toHaveAccessibleName("4 × 4");
+  await user.press(screen.getByRole("button", { name: "Retour" }));
+  expect(
+    screen.getByRole("button", { name: "Division" }),
+  ).toHaveAccessibilityValue({ text: "Nationale" });
   await applyFilters();
+  expect(
+    screen.getByRole("button", { name: "Filtres actifs", selected: true }),
+  ).toBeEnabled();
 
   // When
   await user.press(screen.getByRole("tab", { name: "Poules" }));
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  ).toBeEnabled();
   await openFilters();
   await choose("Genre", "Masculin");
   await applyFilters();
+  expect(
+    screen.getByRole("button", { name: "Filtres actifs", selected: true }),
+  ).toBeEnabled();
   await waitFor(() =>
     expect(lastSearchParams("/pools")).toEqual({
       q: "Volley",
@@ -312,6 +332,27 @@ it("retains independent team and pool criteria through Clubs with shared text", 
     gender: "female",
   });
   expect(screen.getByDisplayValue("Volley")).toBeOnTheScreen();
+
+  // When
+  await openFilters();
+  await user.press(
+    screen.getByRole("button", { name: "Réinitialiser les filtres" }),
+  );
+  await applyFilters();
+
+  // Then
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  ).toBeEnabled();
+  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
+  await user.press(screen.getByRole("tab", { name: "Poules" }));
+  expect(
+    screen.getByRole("button", { name: "Filtres actifs", selected: true }),
+  ).toBeEnabled();
+  await openFilters();
+  expect(
+    screen.getByRole("button", { name: "Genre" }),
+  ).toHaveAccessibilityValue({ text: "Masculin" });
 });
 
 it("discards a closed draft and resets to the newest currently offered season only when applied", async () => {
@@ -337,6 +378,9 @@ it("discards a closed draft and resets to the newest currently offered season on
     screen.getByRole("button", { name: "Saison" }),
   ).toHaveAccessibilityValue({ text: futureSeason.label });
   await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(
+    screen.getByRole("button", { name: "Filtres actifs", selected: true }),
+  ).toBeEnabled();
   await openFilters();
 
   // Then
@@ -419,6 +463,9 @@ it.each([false, true])(
     await openFilters();
     await choose("Saison", futureSeason.label);
     await user.press(screen.getByRole("button", { name: "Fermer" }));
+    expect(
+      screen.getByRole("button", { name: "Filtres actifs", selected: true }),
+    ).toBeEnabled();
     await openFilters();
 
     // Then
@@ -536,6 +583,78 @@ it("keeps initial option failure distinct from an empty successful catalogue and
   expect(
     screen.getByRole("tab", { name: "Équipes", selected: true }),
   ).toBeOnTheScreen();
+});
+
+it("waits for the first catalogue before opening a draft with the newest season", async () => {
+  // Given
+  const options = Promise.withResolvers<Response>();
+  mockFetch.mockImplementation((url: string) =>
+    new URL(url).pathname.endsWith("/sporting-search-options") &&
+    new URL(url).searchParams.get("resourceType") === "team"
+      ? options.promise
+      : publicReads(url),
+  );
+  const user = userEvent.setup();
+  await renderSearch();
+
+  // When
+  await user.press(await screen.findByRole("button", { name: "Filtres" }));
+
+  // Then
+  expect(screen.queryByRole("button", { name: "Saison" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Appliquer les filtres" }),
+  ).toBeNull();
+  await act(() =>
+    options.resolve(
+      Response.json({
+        resourceType: "team",
+        seasons: [futureSeason, season],
+        divisions,
+        formats: ["6x6"],
+        genders: ["female"],
+      }),
+    ),
+  );
+  expect(
+    await screen.findByRole("button", { name: "Saison" }),
+  ).toHaveAccessibilityValue({ text: futureSeason.label });
+});
+
+it("keeps All after an empty catalogue gains seasons until Reset is applied", async () => {
+  // Given
+  seasons = [];
+  const user = userEvent.setup();
+  await renderSearch();
+  await openFilters();
+  await applyFilters();
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  ).toBeEnabled();
+
+  // When
+  seasons = [futureSeason, season];
+  await openFilters();
+  await user.press(screen.getByRole("button", { name: "Saison" }));
+  await screen.findByRole("radio", { name: futureSeason.label });
+
+  // Then
+  expect(screen.getByRole("radio", { checked: true })).toHaveAccessibleName(
+    "Toutes les saisons",
+  );
+  await user.press(screen.getByRole("button", { name: "Retour" }));
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(
+    screen.getByRole("button", { name: "Filtres actifs", selected: true }),
+  ).toBeEnabled();
+  await openFilters();
+  await user.press(
+    screen.getByRole("button", { name: "Réinitialiser les filtres" }),
+  );
+  await applyFilters();
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  ).toBeEnabled();
 });
 
 it("reads options again on a new visit after an initial failure without data", async () => {
@@ -721,7 +840,7 @@ it.each(["Saison", "Division", "Format", "Genre"])(
     // Then
     expect(await screen.findByRole("alert")).toBeOnTheScreen();
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "Fermer" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
     const pending = Promise.withResolvers<Response>();
     mockFetch.mockImplementation((url: string) =>
       new URL(url).pathname.endsWith("/sporting-search-options")
@@ -753,7 +872,7 @@ it.each(["Saison", "Division", "Format", "Genre"])(
     mockFetch.mockImplementation(publicReads);
     await user.press(screen.getByRole("button", { name: "Réessayer" }));
     await screen.findAllByRole("radio");
-    await user.press(screen.getByRole("button", { name: "Fermer" }));
+    await user.press(screen.getByRole("button", { name: "Retour" }));
 
     // Then
     expect(
@@ -777,7 +896,7 @@ it("keeps invalid choice parameters closable without inventing a retry", async (
   expect(screen.queryAllByRole("radio")).toHaveLength(0);
 
   // When
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await user.press(screen.getByRole("button", { name: "Retour" }));
 
   // Then
   expect(

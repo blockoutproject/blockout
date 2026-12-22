@@ -20,18 +20,23 @@ export function reconcileSearchFilters(
   selection: SearchFilters | undefined,
   options: SportingSearchOptionsResponse,
 ): SearchFilters {
-  return {
-    ...selection,
-    seasonId:
-      selection === undefined ||
-      (selection.seasonId !== undefined &&
-        !options.seasons.some((season) => season.id === selection.seasonId))
-        ? options.seasons[0]?.id
-        : selection.seasonId,
-    divisionId: options.divisions.some(
-      (division) => division.id === selection?.divisionId,
-    )
-      ? selection?.divisionId
-      : undefined,
-  };
+  const seasonId =
+    !selection ||
+    (selection.seasonId !== undefined &&
+      !options.seasons.some((season) => season.id === selection.seasonId))
+      ? options.seasons[0]?.id
+      : selection.seasonId;
+  const divisionId =
+    selection?.divisionId &&
+    options.divisions.some((division) => division.id === selection.divisionId)
+      ? selection.divisionId
+      : undefined;
+  if (
+    selection &&
+    selection.seasonId === seasonId &&
+    selection.divisionId === divisionId
+  ) {
+    return selection;
+  }
+  return { ...selection, seasonId, divisionId };
 }

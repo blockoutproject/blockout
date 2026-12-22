@@ -1,14 +1,22 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "expo-router";
 import { useWatch } from "react-hook-form";
-import { StyleSheet } from "react-native";
+import {
+  CalendarDays,
+  Trophy,
+  UsersRound,
+  Volleyball,
+} from "lucide-react-native";
+import { View } from "react-native";
+import { SearchFilterIcon } from "./search-filter-icon";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
-import { SelectField } from "@/shared/components/select-field";
+import { EntryRow } from "@/shared/components/entry-row";
 import { ButtonPairSkeleton } from "@/shared/components/button-skeleton";
-import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
+import { ActionGroup } from "@/shared/components/action-group";
+import { Button } from "@/shared/components/button";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { FieldSkeleton } from "@/shared/components/form-loading";
+import { EntryRowSkeleton } from "@/shared/components/list-loading";
 import { tokens } from "@/shared/theme/tokens";
 import {
   formatLabel,
@@ -39,15 +47,13 @@ export function SearchFilters() {
     }
     const current = getValues();
     const next = reconcileSearchFilters(current, options);
-    if (
-      next.seasonId !== current.seasonId ||
-      next.divisionId !== current.divisionId
-    ) {
-      reset(next, { keepDirty: true });
+    if (next !== current) {
+      reset(next);
     }
   }, [query.isSuccess, options, filters, getValues, reset]);
   return (
     <Sheet
+      search="filters"
       title={`Filtrer les ${visit.editing === "team" ? "équipes" : "poules"}`}
       onClose={() => router.back()}
     >
@@ -61,27 +67,21 @@ export function SearchFilters() {
         </SheetContent>
       ) : (
         <SheetContent>
-          <FilterSheetForm
-            onApply={() =>
-              void visit.draft.handleSubmit((draft) => {
-                apply(reconcileSearchFilters(draft, options));
-                router.back();
-              })()
-            }
-            onReset={() =>
-              visit.draft.reset(reconcileSearchFilters(undefined, options))
-            }
-          >
-            <SelectField
+          <View>
+            <EntryRow
+              disclosure
               label="Saison"
+              icon={<SearchFilterIcon icon={CalendarDays} />}
               value={
                 options.seasons.find((season) => season.id === values.seasonId)
                   ?.label ?? "Toutes les saisons"
               }
               onPress={() => router.push("/search/choice?field=seasonId")}
             />
-            <SelectField
+            <EntryRow
+              disclosure
               label="Division"
+              icon={<SearchFilterIcon icon={Trophy} />}
               value={
                 options.divisions.find(
                   (division) => division.id === values.divisionId,
@@ -89,17 +89,43 @@ export function SearchFilters() {
               }
               onPress={() => router.push("/search/choice?field=divisionId")}
             />
-            <SelectField
+            <EntryRow
+              disclosure
               label="Format"
+              icon={<SearchFilterIcon icon={Volleyball} />}
               value={formatLabel(values.format) ?? "Tout afficher"}
               onPress={() => router.push("/search/choice?field=format")}
             />
-            <SelectField
+            <EntryRow
+              disclosure
               label="Genre"
+              icon={<SearchFilterIcon icon={UsersRound} />}
               value={genderLabel(values.gender) ?? "Tout afficher"}
               onPress={() => router.push("/search/choice?field=gender")}
             />
-          </FilterSheetForm>
+          </View>
+          <ActionGroup adaptive="spaced">
+            <Button
+              surface="search"
+              variant="secondary"
+              fullWidth
+              label="Réinitialiser"
+              accessibilityLabel="Réinitialiser les filtres"
+              onPress={() => reset(reconcileSearchFilters(undefined, options))}
+            />
+            <Button
+              surface="search"
+              fullWidth
+              label="Appliquer"
+              accessibilityLabel="Appliquer les filtres"
+              onPress={() =>
+                void visit.draft.handleSubmit((draft) => {
+                  apply(reconcileSearchFilters(draft, options));
+                  router.back();
+                })()
+              }
+            />
+          </ActionGroup>
         </SheetContent>
       )}
     </Sheet>
@@ -109,16 +135,17 @@ export function SearchFilters() {
 /** The waiting sheet reserves its four selectors and two actions without exposing draft controls early. */
 function SearchFiltersLoading() {
   return (
-    <LoadingGroup label="Chargement des filtres" style={styles.form}>
-      <FieldSkeleton />
-      <FieldSkeleton />
-      <FieldSkeleton />
-      <FieldSkeleton />
-      <ButtonPairSkeleton />
+    <LoadingGroup
+      label="Chargement des filtres"
+      style={{ gap: tokens.layout.section.gap }}
+    >
+      <View>
+        <EntryRowSkeleton value />
+        <EntryRowSkeleton value />
+        <EntryRowSkeleton value />
+        <EntryRowSkeleton value />
+      </View>
+      <ButtonPairSkeleton adaptive="spaced" />
     </LoadingGroup>
   );
 }
-
-const styles = StyleSheet.create({
-  form: { gap: tokens.layout.form.gap },
-});

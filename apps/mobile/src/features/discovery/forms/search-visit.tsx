@@ -26,7 +26,6 @@ function useSportingSelection(
     filters: SearchFilters;
     initialKey: string;
   }>();
-  const [catalogue, setCatalogue] = useState<typeof query.data>();
 
   function apply(filters: SearchFilters) {
     setSelection((current) => ({
@@ -42,15 +41,15 @@ function useSportingSelection(
     enabled &&
     query.isSuccess &&
     query.isFetchedAfterMount &&
-    query.fetchStatus === "idle" &&
-    query.data !== catalogue
+    query.fetchStatus === "idle"
   ) {
-    setCatalogue(query.data);
-    apply(reconcileSearchFilters(selection?.filters, query.data));
+    const next = reconcileSearchFilters(selection?.filters, query.data);
+    if (next !== selection?.filters) {
+      apply(next);
+    }
   }
   const reset = useCallback(() => {
     setSelection(undefined);
-    setCatalogue(undefined);
   }, []);
   const filters = selection?.filters;
   const key = hashKey([filters]);

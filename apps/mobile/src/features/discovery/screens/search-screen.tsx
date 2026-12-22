@@ -120,11 +120,6 @@ export function SearchScreen() {
       : hasReadError(queries[resource]) &&
         !queries[resource].isFetchNextPageError) ||
     (!!sporting && !filters && hasReadError(sporting.query));
-  const placeholder = {
-    club: "Rechercher un club…",
-    team: "Rechercher une équipe…",
-    pool: "Rechercher une poule…",
-  }[resource];
 
   function hasChangedFilters(target: DiscoveryResource) {
     if (target === "club") {
@@ -157,6 +152,7 @@ export function SearchScreen() {
   return (
     <Page fullBleed>
       <PagedTabs
+        variant="search"
         selected={resource}
         onSelect={(id) => {
           if (id === "team" || id === "pool" || id === "club") {
@@ -217,19 +213,18 @@ export function SearchScreen() {
           };
         })}
         tabBarMinHeight={
-          tokens.touch.minimum + tokens.spacing.sm + searchToolbarMinHeight
+          searchToolbarMinHeight + tokens.touch.minimum + tokens.spacing.md
         }
         renderTabBar={(tabBar) => (
           <>
-            <View style={styles.navigation}>{tabBar}</View>
             <SearchToolbar
               filter={
                 resource !== "club" && !failed
                   ? {
+                      surface: "search",
                       active: hasChangedFilters(resource),
                       onPress: () => {
                         visit.setEditing(resource);
-                        visit.draft.reset(visit[resource].filters ?? {});
                         void visit[resource].query.refetch();
                         router.push("/search/filters");
                       },
@@ -248,7 +243,9 @@ export function SearchScreen() {
                     onChangeText={field.onChange}
                     onBlur={field.onBlur}
                     onClear={clearSearch}
-                    placeholder={placeholder}
+                    surface="matte"
+                    placeholder="Rechercher"
+                    autoCapitalize="none"
                     error={
                       fieldState.invalid
                         ? "La recherche est limitée à 200 caractères."
@@ -260,6 +257,7 @@ export function SearchScreen() {
                 )}
               />
             </SearchToolbar>
+            <View style={styles.navigation}>{tabBar}</View>
           </>
         )}
       />
@@ -268,5 +266,5 @@ export function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  navigation: { paddingTop: tokens.spacing.sm },
+  navigation: { paddingVertical: tokens.spacing.tight },
 });

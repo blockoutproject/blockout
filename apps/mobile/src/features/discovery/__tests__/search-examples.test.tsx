@@ -19,6 +19,7 @@ import {
   screen,
   userEvent,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 import { SearchJourneyLayout } from "../test-support/search-journey-layout";
 import { SearchScreen } from "../screens/search-screen";
@@ -420,7 +421,13 @@ it("preserves the example context through detail, tabs, whitespace and clearing 
   await user.paste(screen.getByLabelText("Rechercher"), "  \t\u2003");
   await user.clear(screen.getByLabelText("Rechercher"));
   await user.paste(screen.getByLabelText("Rechercher"), "Volley");
-  await screen.findByRole("header", { name: "2 résultats chargés" });
+  const results = within(
+    await screen.findByLabelText("Résultats de recherche"),
+  );
+  expect(
+    await results.findByRole("header", { name: "2 résultats chargés" }),
+  ).toBeOnTheScreen();
+  expect(results.queryByLabelText("Rechercher")).toBeNull();
   await user.press(
     screen.getByRole("button", { name: "Effacer la recherche" }),
   );
@@ -429,6 +436,7 @@ it("preserves the example context through detail, tabs, whitespace and clearing 
   expect(
     await screen.findByRole("header", { name: "Exemples" }),
   ).toBeOnTheScreen();
+  expect(screen.queryByLabelText("Résultats de recherche")).toBeNull();
   expect(screen.getAllByText("Volley")).toHaveLength(2);
 
   // When: an existing owner requests a reread.

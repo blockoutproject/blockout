@@ -16,10 +16,22 @@ import {
 import { layoutNativeTabs } from "@/shared/native/test-support/tab-view-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { router } from "expo-router";
-import { Text } from "react-native";
+import { router, Stack } from "expo-router";
+import { AppState, Text } from "react-native";
+import SupportLayout from "@/app/support/_layout";
+import SupportRoute from "@/app/support/index";
+import SupportChoiceRoute from "@/app/support/choice";
+import {
+  SupportEntry,
+  useSupportEntry,
+} from "@/features/support/support-entry";
+import { observeMotion } from "@/features/support/test-support/accelerometer";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import ClubRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/clubs/[clubId]";
-import { AccessAdmissionProvider } from "@/features/access/queries/use-access-admission";
+import {
+  AccessAdmissionProvider,
+  useAccessAdmission,
+} from "@/features/access/queries/use-access-admission";
 import { useConsultationQueries } from "@/features/sporting/match-consultation";
 import { renderRouter } from "expo-router/testing-library";
 import { type DiscoveryPage } from "../api/discovery-queries";
@@ -37,7 +49,10 @@ import { createDiscoveryContext } from "../api/discovery-context";
 import { SearchFilters } from "../components/search-filters";
 import { SearchFilterChoice } from "../components/search-filter-choice";
 import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
-import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
+import {
+  AccountSessionProvider,
+  useAccountSession,
+} from "@/features/accounts/session/account-session-provider";
 import { mockAuth0 } from "@/features/accounts/test-support/native-auth0";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
@@ -75,6 +90,7 @@ jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 
 const mockFetch = jest.fn();
 const environment = { ...process.env };
+const initialAppState = AppState.currentState;
 const firstId = "aaaaaaaa-0000-4000-8000-000000000001";
 const secondId = "bbbbbbbb-0000-4000-8000-000000000002";
 const season = { id: firstId, label: "2026/2027", startYear: 2026 };
@@ -183,20 +199,43 @@ afterEach(async () => {
   publicClient.clear();
   focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
+  AppState.currentState = initialAppState;
   process.env = { ...environment };
   jest.restoreAllMocks();
 });
+
+/** Real report confirmation covers the ordinary Search stack, including its open sheets. */
+function SearchWithSupport() {
+  const { ordinary } = useAccessAdmission();
+  const { accountId } = useAccountSession();
+  const entry = useSupportEntry({ enabled: ordinary, accountId });
+  return (
+    <SupportEntry value={entry}>
+      <Stack screenOptions={{ headerShown: false, animation: "none" }}>
+        <Stack.Screen name="(ordinary)" />
+        <Stack.Screen
+          name="support"
+          options={{ presentation: "fullScreenModal" }}
+        />
+      </Stack>
+    </SupportEntry>
+  );
+}
 
 /** Mounts real query/session/navigation owners and the search routes; HTTP and native layout are controlled. */
 async function renderSearch() {
   const result = await renderRouter(
     {
-      _layout: SearchJourneyLayout,
-      search: SearchScreen,
-      "search/(sheets)/filters": SearchFilters,
-      "search/(sheets)/choice": SearchFilterChoice,
-      "clubs/[clubId]": ClubRoute,
-      "pool-refusal": PoolChildRead,
+      _layout: SearchWithSupport,
+      "(ordinary)/_layout": SearchJourneyLayout,
+      "support/_layout": SupportLayout,
+      "support/index": SupportRoute,
+      "support/choice": SupportChoiceRoute,
+      "(ordinary)/search": SearchScreen,
+      "(ordinary)/search/(sheets)/filters": SearchFilters,
+      "(ordinary)/search/(sheets)/choice": SearchFilterChoice,
+      "(ordinary)/clubs/[clubId]": ClubRoute,
+      "(ordinary)/pool-refusal": PoolChildRead,
     },
     {
       initialUrl: "/search",
@@ -311,8 +350,9 @@ it.each([401, 403, 404, "network"] as const)(
   },
 );
 
-it("keeps the selected tab and search text when applying a filter fails", async () => {
+it("reports only Search and returns to the failed filtered tab with its criteria", async () => {
   // Given
+  const shake = observeMotion();
   mockFetch.mockImplementation((url: string) =>
     new URL(url).pathname.endsWith("/teams") &&
     new URL(url).searchParams.has("gender")
@@ -337,12 +377,125 @@ it("keeps the selected tab and search text when applying a filter fails", async 
 
   // Then
   expect(screen.queryByText("private upstream diagnostic")).toBeNull();
+  expect(screen.queryByText("Club public")).toBeNull();
+  expect(
+    screen.queryByRole("header", { name: /Exemples|Résultats|chargé/ }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Filtres/ })).toBeNull();
+  mockFetch.mockImplementation((url: string) =>
+    new URL(url).pathname === "/support-requests"
+      ? Promise.resolve(Response.json({ requestId: secondId }, { status: 201 }))
+      : publicReads(url),
+  );
+
+  // When
+  await shake();
+  await act(() => nativeAlertAction("Ouvrir")());
+  await screen.findByText("Recherche");
+  await user.paste(screen.getByLabelText("Titre"), "Lecture impossible");
+  await user.paste(
+    screen.getByLabelText("Description"),
+    "Le contenu ne se charge pas.",
+  );
+  await user.paste(
+    screen.getByLabelText("E-mail de réponse"),
+    "test@example.invalid",
+  );
+  await user.press(screen.getByRole("button", { name: "Envoyer la demande" }));
+
+  // Then
+  await screen.findByRole("header", { name: "Demande reçue" });
+  const body = mockFetch.mock.calls.find(
+    ([url]) => new URL(url).pathname === "/support-requests",
+  )?.[1].body as FormData;
+  const metadata = JSON.parse(await (body.get("metadata") as Blob).text());
+  expect(metadata.context).toEqual({
+    screen: "Recherche",
+    platform: "ios",
+    appVersion: "mock",
+  });
+
+  // When
+  await user.press(screen.getByRole("button", { name: "Terminer" }));
+
+  // Then
   expect(screen).toHavePathname("/search");
   expect(
     screen.getByRole("tab", { name: "Équipes", selected: true }),
   ).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Saisie confidentielle")).toBeOnTheScreen();
-  expect(screen.queryByRole("button", { name: "Filtres actifs" })).toBeNull();
+  await user.press(await screen.findByRole("button", { name: "Réessayer" }));
+  await screen.findByText("Club public");
+  expect(
+    screen.getByRole("button", { name: "Filtres actifs", selected: true }),
+  ).toBeEnabled();
+});
+
+it("retains a pending filter after closing Assistance and retrying a failed catalogue", async () => {
+  // Given
+  const shake = observeMotion();
+  const user = userEvent.setup();
+  await renderSearch();
+  await screen.findByText("Club public");
+  await user.press(screen.getByRole("button", { name: "Filtres" }));
+  await user.press(await screen.findByRole("button", { name: "Genre" }));
+  await user.press(await screen.findByRole("radio", { name: "Féminin" }));
+  await screen.findByRole("button", { name: "Appliquer les filtres" });
+  mockFetch.mockImplementation((url: string) =>
+    new URL(url).pathname.endsWith("/sporting-search-options")
+      ? Promise.reject(new TypeError("offline"))
+      : publicReads(url),
+  );
+  await act(() =>
+    client.refetchQueries({ queryKey: ["/sporting-search-options"] }),
+  );
+  await screen.findByRole("alert");
+
+  // When
+  await shake();
+  await act(() => nativeAlertAction("Ouvrir")());
+  await screen.findByText("Recherche");
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+
+  // Then
+  expect(screen).toHavePathname("/search/filters");
+  expect(screen.queryByRole("button", { name: "Genre" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Appliquer les filtres" }),
+  ).toBeNull();
+
+  // When
+  mockFetch.mockImplementation(publicReads);
+  await user.press(screen.getByRole("button", { name: "Réessayer" }));
+
+  // Then
+  expect(
+    await screen.findByRole("button", { name: "Genre" }),
+  ).toHaveAccessibilityValue({ text: "Féminin" });
+});
+
+it("ignores an old Search confirmation after a different visit starts on the same route", async () => {
+  // Given
+  const shake = observeMotion();
+  const user = userEvent.setup();
+  await renderSearch();
+  await user.paste(screen.getByLabelText("Rechercher"), "Ancienne saisie");
+  await screen.findByText("Club public");
+  await shake();
+  const confirm = nativeAlertAction("Ouvrir");
+  await act(() => router.replace(`/clubs/${secondId}`));
+  await screen.findByText("Volley Niort");
+  await act(() => router.replace("/search"));
+  await layoutNativeTabs();
+  await screen.findByText("Club public");
+
+  // When
+  await act(() => confirm());
+
+  // Then
+  expect(screen).toHavePathname("/search");
+  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("");
+  expect(screen.queryByLabelText("Titre")).toBeNull();
 });
 
 it("keeps both authorized pages in Query while its failed read card retries the whole traversal", async () => {
@@ -517,10 +670,7 @@ it("does not present a retained empty response as certain absence after a failed
   const user = userEvent.setup();
   await renderSearch();
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
-  await user.paste(
-    screen.getByPlaceholderText("Rechercher un club…"),
-    "Volley",
-  );
+  await user.paste(screen.getByPlaceholderText("Rechercher"), "Volley");
   await screen.findByText("Rien trouvé cette fois");
   mockFetch.mockImplementation((url: string) =>
     new URL(url).pathname.endsWith("/clubs")
@@ -556,10 +706,7 @@ it("leaves a paused first Clubs read honest without a skeleton, false error or e
   mockFetch.mockClear();
 
   // When
-  await user.paste(
-    screen.getByPlaceholderText("Rechercher un club…"),
-    "Paused context",
-  );
+  await user.paste(screen.getByPlaceholderText("Rechercher"), "Paused context");
 
   // Then
   await waitFor(() =>
@@ -998,15 +1145,17 @@ it.each([
       seasonId: season.id,
     }).queryKey;
     const accepted = client.getQueryData(queryKey);
+    const list = screen.getByLabelText("Résultats de recherche");
 
     // When
-    await fireEvent(
-      screen.getByLabelText("Résultats de recherche"),
-      "endReached",
-    );
+    await fireEvent(list, "endReached");
 
     // Then
     await screen.findByText("Une erreur est survenue.");
+    expect(list).toBeOnTheScreen();
+    expect(
+      screen.getByRole("header", { name: "1 résultat chargé" }),
+    ).toBeOnTheScreen();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText(content)).toBeOnTheScreen();
     expect(screen.getByRole("button", { name: "Filtres" })).toBeOnTheScreen();
@@ -1029,6 +1178,7 @@ it.each([
       screen.getByRole("progressbar", { name: "Chargement de la suite…" }),
     ).toBeOnTheScreen();
     expect(screen.getByText(content)).toBeOnTheScreen();
+    expect(list).toBeOnTheScreen();
     expect(new URL(mockFetch.mock.calls[0][0]).searchParams.get("cursor")).toBe(
       "failed-next",
     );
