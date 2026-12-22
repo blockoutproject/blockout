@@ -27,4 +27,4 @@ Use the [validation guide](../quickstart.md#contracts-and-access) for generated 
 
 ## Existing support navigation boundary
 
-Only a confirmed [F10 screen report](../../012-reports-feature-suggestions/contracts/README.md#mobile-entry-and-origin) identifies Search. Return to the mounted visit with input and any pending choices intact while authorized. Search supplies only its screen name. Omit the selected tab, query, pending and applied filters, raw errors and attachments.
+Only a confirmed [F10 screen report](../../012-reports-feature-suggestions/contracts/README.md#mobile-entry-and-origin) identifies Search. Return to the mounted visit with input and any pending choices intact while authorized. Search supplies only its screen name. Automatic context excludes the selected tab, query, pending and applied filters, raw errors and images. F10 still permits user-selected attachments.
