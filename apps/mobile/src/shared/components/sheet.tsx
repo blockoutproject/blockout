@@ -137,8 +137,14 @@ export function SheetViewport({
       nestedScrollEnabled
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
+      contentInsetAdjustmentBehavior="automatic"
     >
-      <SafeAreaView edges={["bottom"]}>{children}</SafeAreaView>
+      {/* Let UIKit inset the scroller without resizing the content that determines its detent. */}
+      {Platform.OS === "ios" ? (
+        children
+      ) : (
+        <SafeAreaView edges={["bottom"]}>{children}</SafeAreaView>
+      )}
     </ScrollView>
   );
 }
