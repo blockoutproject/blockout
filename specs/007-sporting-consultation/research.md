@@ -32,6 +32,14 @@ FR-008 consumes [F13’s shared-route/anchored-Stack composition](../003-shared-
 
 **Evidence**: The [native infinite-query guidance](https://tanstack.com/query/latest/docs/framework/react/guides/infinite-queries), installed Query source and [Expo Image documentation](https://docs.expo.dev/versions/latest/sdk/image/) support these APIs. Use controlled generated-transport/provider checks for JavaScript/cache behavior. Native image loading and device-zone transitions require actual iOS/Android runtime checks; Jest does not establish those outcomes.
 
+## Sporting list rows
+
+**Decision**: Replace the two entity card layouts in the sporting feature with one open row and its loading presentation. Derive the visible facts from [existing summaries](data-model.md#sporting-list-rows) at render time. Keep list behavior with the scene.
+
+**Rationale**: Search, Following and Club already share the same identity, classification and navigation boundary. Only the list knows whether a season is already visible. React Native Text can wrap in a flexible column while the logo and disclosure keep their size. The existing media owner can show the fallback until Expo Image reports display, without fetching a decorative copy.
+
+**Alternatives considered**: Keeping a Club layout would duplicate the same reading order. A generic settings row lacks the sporting artwork and wrapping classification. Measuring text in JavaScript or synchronizing a second copy of the summaries adds state without helping the native list lay out variable heights. React Native 0.88 recommends the button role for internal navigation. Keep the existing sporting link role across these lists to preserve [FR-045](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity) and the announced role of each destination.
+
 ## First useful sporting composition
 
 **Decision**: Team/Pool detail and the applicable signed-in holder’s single F06 Follow read own common destination admission; Club uses detail and applicable shared season context. Guests have no private relationship prerequisite. The default or later tab’s own required read controls only that tab. Keep the measured hierarchy stable and use existing Query keys/shared F13 feedback, without duplicate disabled tab observers or another operation owner.

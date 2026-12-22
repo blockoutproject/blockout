@@ -43,13 +43,11 @@ Run `npx nx run mobile:test` from the workspace root. Extend the existing discov
 4. Open a result and return to the same valid position. Cover a pending choice with confirmed assistance and return to that choice. Verify the [support boundary](contracts/README.md#existing-support-navigation-boundary) and the absence of an extra options request caused by Back alone.
 5. Compare both themes on iOS with and without Liquid Glass and on older and current supported Android versions. Test Reduce Transparency separately where available. With Reduce Motion on and off, open Season from Filters, select the last season, then open Division, go back and reopen Season. Check that each sheet responds and its last choice stays reachable. Verify native feedback, circular icon controls, target sizes, focus, names and states. Distribute these comparisons across representative devices. Include a short list, a long division catalogue and a compact phone with very large text. Confirm natural sheet height, reachable final rows and actions, wrapping and stacked buttons. Record system versions, settings and remaining gaps. Static and JavaScript checks cannot qualify native behavior.
 
-### Result cards and traversal
+### Result rows and traversal
 
-Exercise multiple result types and a continuation failure. Keep the loaded results and retry only the failed read.
+Follow the [shared row checks](../003-shared-quality/quickstart.md#sporting-rows) for guest and member access. Compare examples and typed results with a season filter. Teams and pools still show their season. Find a team by its club without adding the club to its row or accessible name. Check a pool with no division and clubs with and without a permitted city. Open the exact destination and return with the keyboard dismissed and the valid list context retained. An unavailable target follows ordinary recovery.
 
-### Result activation
-
-Verify exact identity and destination on activation. An unavailable item follows the existing recovery path.
+Exercise a continuation failure. Keep the loaded results and retry only the failed read.
 
 ### Read-failure recovery
 
