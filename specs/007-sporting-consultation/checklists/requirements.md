@@ -6,7 +6,7 @@
 
 ## Content Quality
 
-- [x] No implementation details (languages, frameworks, APIs)
+- [ ] No implementation details (languages, frameworks, APIs)
 - [x] Focused on user value and business needs
 - [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
@@ -27,8 +27,10 @@
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
-- [x] No implementation details leak into specification
+- [ ] No implementation details leak into specification
 
 ## Notes
 
+- A04, FR-007–FR-008 and SC-001 cover Club teams under one selected season and the exact team destination. F13 FR-045 governs the rows. A16 and FR-016 retain the calendar halo independently.
 - FR-008 owns exact sporting opening, ordinary history/Back and direct-link Search default under F13’s shared main-navigation rule. FR-018 specifies which visible data refreshes and what survives failure without assigning an endpoint per tab. A17/A29 and SC-004 retain refresh, stale-response and context guarantees. API boundaries remain technical-planning choices.
+- The two implementation-detail criteria remain open because FR-018 specifies retention in Query and FR-021 refers to “HTTP 200 unavailable”.
