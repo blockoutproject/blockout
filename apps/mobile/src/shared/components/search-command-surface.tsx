@@ -6,15 +6,13 @@ import {
 import { Platform, StyleSheet, View, type ViewProps } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { useReduceTransparency } from "./use-reduce-transparency";
 
 /** Search icon actions and Reset share a material inside the existing press target. */
 export function SearchCommandSurface({ style, ...props }: Readonly<ViewProps>) {
-  const { colors } = useTheme();
-  const opaque = useReduceTransparency();
+  const { colors, reducedTransparency } = useTheme();
   if (
     Platform.OS === "ios" &&
-    !opaque &&
+    !reducedTransparency &&
     isLiquidGlassAvailable() &&
     isGlassEffectAPIAvailable()
   ) {

@@ -23,27 +23,45 @@ jest.mock("expo-glass-effect", () => {
 
 afterEach(() => jest.restoreAllMocks());
 
-it("keeps one active Filters action when Reduce Transparency changes", async () => {
+it("updates both Search controls together when Reduce Transparency changes before the first read", async () => {
   // Given
   jest.mocked(isLiquidGlassAvailable).mockReturnValue(true);
   jest.mocked(isGlassEffectAPIAvailable).mockReturnValue(true);
+  const initial = Promise.withResolvers<boolean>();
   jest
     .spyOn(AccessibilityInfo, "isReduceTransparencyEnabled")
-    .mockResolvedValue(false);
+    .mockReturnValue(initial.promise);
   const subscribe = jest.spyOn(AccessibilityInfo, "addEventListener");
   const user = userEvent.setup();
   const open = jest.fn();
-  await render(<FilterButton surface="search" active onPress={open} />, {
-    wrapper: ThemeProvider,
-  });
+  await render(
+    <ThemeProvider>
+      <FilterButton surface="search" active onPress={open} />
+      <Button
+        surface="search"
+        variant="secondary"
+        label="Réinitialiser"
+        onPress={jest.fn()}
+      />
+    </ThemeProvider>,
+  );
   expect(
-    screen.getByTestId("interactive-glass", { includeHiddenElements: true }),
-  ).toBeOnTheScreen();
+    screen.queryByTestId(/glass/, { includeHiddenElements: true }),
+  ).toBeNull();
 
   // When
   const onChange = subscribe.mock.calls.find(
     ([event]) => event === "reduceTransparencyChanged",
   )?.[1];
+  await act(() => onChange?.(false));
+  await act(async () => initial.resolve(true));
+
+  // Then
+  expect(
+    screen.getAllByTestId("interactive-glass", { includeHiddenElements: true }),
+  ).toHaveLength(2);
+
+  // When
   await act(() => onChange?.(true));
   await user.press(
     screen.getByRole("button", { name: "Filtres actifs", selected: true }),
@@ -53,7 +71,7 @@ it("keeps one active Filters action when Reduce Transparency changes", async () 
   expect(
     screen.queryByTestId(/glass/, { includeHiddenElements: true }),
   ).toBeNull();
-  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.getAllByRole("button")).toHaveLength(2);
   expect(open).toHaveBeenCalledTimes(1);
 });
 

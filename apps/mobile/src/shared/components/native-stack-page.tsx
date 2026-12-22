@@ -19,7 +19,6 @@ import { tokens } from "@/shared/theme/tokens";
 import { supportsScrollEdge } from "./navigation-backdrop";
 import { Page } from "./page";
 import { PageScrollContext } from "./page-scroll-binding";
-import { useReduceTransparency } from "./use-reduce-transparency";
 
 const backIcons = {
   light: require("../../../assets/navigation/back.png"),
@@ -28,14 +27,13 @@ const backIcons = {
 const softEdge = { top: "soft" } as const;
 
 function HeaderFade() {
-  const { colors } = useTheme();
-  const opaque = useReduceTransparency();
+  const { colors, reducedTransparency } = useTheme();
   return (
     <View
       pointerEvents="none"
       style={[
         StyleSheet.absoluteFill,
-        opaque
+        reducedTransparency
           ? { backgroundColor: colors.canvas }
           : {
               backgroundImage: `linear-gradient(to bottom, ${colors.canvas}, ${colors.canvas}f5 67%, ${colors.canvas}d9 77%, ${colors.canvas}00)`,
