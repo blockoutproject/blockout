@@ -4,37 +4,29 @@ Follow the [local setup](../../README.md#local-development) and [repository chec
 
 ## Essential scenarios
 
-- Submit a fictional request as a guest and as a signed-in user. Exercise invalid input and global access refusal.
-- Attach several images, then replace or remove one. Check that the form keeps its other fields after an attachment refusal.
-- Simulate an incomplete submission and a lost response. Verify that the draft stays editable and a new send requires explicit action.
+Run `npx nx run mobile:test` for context, access, motion sequences and form lifetime. Use a local server with provider effects controlled for submission checks.
 
-## Owner-integrated form and admission (US1)
-
-Check that the draft survives an ordinary account read or recoverable failure. On an account replacement, confirm that the old draft and its pending response cannot affect the new visit.
-
-## Native attachments and current-visit lifetime
-
-On a compatible native client, use the actual picker and submit fictional files to a local server with provider effects controlled. Include a picker cancellation and leaving the form while a send is pending.
-
-## Complete-receipt backend
-
-Use the existing support tests to exercise validation, multipart binding and complete receipt. An attachment failure or unconfirmed completion must leave the result unavailable for a success confirmation.
+1. Open **Profil → Aide → Signaler un problème** as a guest, a member and during a pending or failed account read. Expect one row with no gesture instructions. The form opens directly without a subject or a previous target, even without a sensor. Check **Besoin d’aide ?** before sign-in and after a failed attempt.
+2. Block ordinary access. Try a direct link and shake as an operator without personal bypass. Neither opens support. Verify that an active personal bypass restores access. A direct link never supplies trusted origin data.
+3. Try invalid inputs and correct them. Switch between the form and its choices. An ordinary account refresh preserves the draft. Replacing a known account removes both the draft and any late response.
 
 ## Explicit mobile submission
 
-Delay the local response, verify that the form prevents a second send, and exercise the close confirmation. After failure, edit the retained draft and retry explicitly.
+On a compatible native client, use the actual picker. Cancel a selection, attach multiple images, replace or remove one and correct a refused file without losing text. Submit fictional requests as a guest and as a member.
+
+Delay a response. Check that the form prevents a second send and asks before leaving. Simulate an incomplete upload and a lost response. Neither confirms success. Retain the open draft for correction and explicit retry. Use backend tests for multipart limits and complete receipt.
+
+## Screen reporting on phones
+
+Use [native builds](../../README.md#mobile) containing the sensor module. Inspect the built permissions. Test real motion on physical iOS and Android phones with the developer menu disabled.
+
+1. Open a support link during discovery. Verify it cannot bypass discovery. On the reporting card, check the gesture and Profile alternative. Confirm a report and return to the same card.
+2. Compare deliberate shaking with scrolling, walking and setting down the phone. Try with the keyboard open, iOS shake-to-undo enabled and an Android dialog in focus. Cancel and repeat. Expect one prompt, no automatic capture or send, and no interruption of a pending confirmation, announcement, announcement preview, support form or receipt. Backgrounding, loss of focus or access must not replay motion.
+3. Cover a dirty editor, a pending Search choice, a settings preview and a PDF during loading, failure and reading. Open a support choice. Cancel discarding the support draft, then discard it. Also return after sending. Check the original input, selection, scroll position and file. Change owner or revoke access and verify protected work cannot reappear.
+4. Inspect [outgoing metadata](contracts/README.md#mobile-entry-and-origin) after a failed match read, link or PDF opening, and after following from Home, Team or Pool. Compare Search, a stream-link form and a subsequent general request. Keep excluded data out of diagnostics. On Match, verify that “Signaler ce lien” still opens moderation for the eligible viewed version.
+
+Record builds, devices and conflicts under [F13](../003-shared-quality/quickstart.md#native-ui-and-approved-design). Simulated callbacks qualify navigation only.
 
 ## Private-provider qualification matrix
 
 Use an authorized isolated destination with fictional submissions for provider qualification. Verify private access to the completed request and attachments in the actual provider. Keep the provider setup and evidence in the private operating guide.
-
-## Screen reporting on phones
-
-Use the [mobile setup](../../README.md#mobile) and synthetic data. Run `npx nx run mobile:test` for recorded input sequences, interrupted subscriptions, unavailable motion, stale confirmations, access changes, URL injection and the outgoing metadata. Inspect the built permissions. Rebuild both clients after adding the sensor package. Use physical iOS and Android phones with the developer menu disabled for actual gesture checks.
-
-1. Open help as a guest, a member, during a failed account read and after failed sign-in. In Profile, check that “Aide” contains one “Signaler un problème” row without gesture instructions. Tap it to open the form directly. Verify safe sign-in context when applicable and no previous resource. Repeat with no sensor. Block ordinary access, try a direct URL and shake as an operator without personal bypass. Neither path opens. A permitted bypass restores ordinary behavior. During onboarding, check that an initial support URL cannot skip discovery. Check that the reporting card explains the gesture and the Profile alternative. Open help by a confirmed shake on that card. Return to that same card without marking discovery complete.
-2. Compare deliberate shaking with scrolling, walking and setting down the phone. Test with the keyboard up and iOS shake-to-undo enabled. Cancel and repeat. Check that one confirmation opens one form, no screenshot or send occurs, and a pending dialog, announcement, preview, form or receipt is never displaced. Backgrounding or access loss must not replay motion.
-3. Exercise an unsaved editor, a filter selector, an app-owned settings preview and a PDF during loading, failure and reading. Open a support choice. Cancel discarding the support draft, then discard it. Also return after a successful controlled submission. Verify the same underlying page, input, pending selections, scroll position and valid file. Change owner or revoke access mid-flow and verify protected work cannot reappear.
-4. Inspect synthetic requests for a failed match read, an external link that failed to open and a failed PDF. Check the attempted action and match ID without the URL. After following, check the visible Home, Team or Pool context. On Search check the screen alone. Compare a subsequent general request. Check the [origin contract](contracts/README.md#mobile-entry-and-origin). Check that automatic report metadata omits the selected Search tab, query, applied and pending filters, raw errors, credentials, announcement details and motion data. Keep these out of diagnostics. On Match, verify that “Signaler ce lien” still uses the eligible viewed version and its independent moderation flow.
-
-Record actual devices, builds and unresolved conflicts under [F13](../003-shared-quality/quickstart.md#native-ui-and-approved-design). Simulated callbacks can exercise navigation and cannot qualify motion recognition.

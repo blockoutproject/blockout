@@ -14,7 +14,7 @@ F10 adds no PostgreSQL table or migration. Known contact is optional passive cac
 
 A pending confirmation belongs to the current screen and session. On confirmation, the support visit receives a snapshot of the [permitted context](contracts/README.md#mobile-entry-and-origin). Cancellation or a stale prompt creates no visit. Origin and draft expire together. General help cannot inherit a previous target. Motion samples never enter visit state.
 
-While covered, the originating visit owns its own inputs and position. Support owns only its current draft, choices, pending send and receipt. The first resolved account can bind a provisional visit. A replaced owner cannot recover the preceding draft, target or feedback. Losing ordinary access removes support and invalidates outstanding callbacks.
+While covered, the originating visit owns its own inputs and position. Support owns only its current draft, choices, pending send and receipt. Keep a provisional draft when the account first resolves. Losing or replacing a known business account or changing the sign-in identity starts a fresh visit, even if the form stays open. Discard the previous draft, target and pending callbacks. Losing ordinary access removes support and invalidates outstanding callbacks.
 
 The mobile moves from editable draft to sending, then either complete confirmation or ordinary error with the draft retained. A retry is a new send, not an update of the previous case. Disabling submission while sending prevents ordinary double taps; it does not promise exactly one GitHub issue across lost responses.
 
