@@ -8,7 +8,7 @@ description: "Implementation tasks for F01 acquisition and source operations"
 
 **Prerequisites**: Current accepted owning artifacts, [constitution](../../.specify/memory/constitution.md) and [agent guidance](../../AGENTS.md), including the F13 native UI foundation. Provider access, reconstruction and production operations require their actual prerequisites and authorization.
 
-**Tests**: The specification explicitly requests A01–A49 and SC-001–009 qualification. Write automated tests before the implementation they protect and observe meaningful failures. Use sanitized or synthetic fixtures, identifying which cases are observed versus synthetic; never put personal provider payloads in Git. Prepare manual/native/provider cases before execution, which requires actual prerequisites and its own authorization. Documentary checks and samples do not establish full source coverage or reconstruction readiness.
+**Tests**: The specification explicitly requests A01–A62 and SC-001–011 qualification. Write automated tests before the implementation they protect and observe meaningful failures. Use sanitized or synthetic fixtures, identifying which cases are observed versus synthetic; never put personal provider payloads in Git. Prepare manual/native/provider cases before execution, which requires actual prerequisites and its own authorization. Documentary checks and samples do not establish full source coverage or reconstruction readiness.
 
 **Organization**: Setup/foundation precede US1, US2, US3 and US5 (P1), then US4, US6 and US7 (P2), preserving the specification's story IDs. Controlled inputs allow local development; integrated acceptance waits for the named real owners.
 
@@ -447,3 +447,31 @@ Serialize edits to `collection.xml`, `CollectionStore.java`, `AdmitCollectionCyc
 - [x] T313 [US5] After T312, verify the collector and document qualification settings, equal-coverage comparison and rollback in `specs/001-source-acquisition/quickstart.md`.
 - [x] T314 [US5] Check three initial starts, gradual refill, failed setup, cadence transitions, a rolling minute, a malformed refusal and paced recovery in `FfvbRequestBudgetTest.java` and `ProviderHttpClientIntegrationTest.java`.
 - [x] T315 [US5] Apply the optional FFVB minute limit at dispatch and transport with the shared timing rules in `FfvbStartWindow.java`. Verify binding and provider isolation in `AcquisitionPropertiesIntegrationTest.java`.
+
+## FFVB freshness and provider isolation (#189)
+
+[PR 1 scope](https://github.com/blockoutproject/blockout/issues/189) aligns the specifications. Earlier completed tasks record their original implementation. The increments below replace affected behavior in order. Start each with the named tests, remove the superseded path in the same change and check the [measurements](plan.md#grafana-measurements) that it owns. Keep F02 and the ingestion contracts unchanged.
+
+### PR 2 - US5 independent provider controls
+
+- [ ] T316 [US5] Cover disabled providers, independent configuration, shared routes and failed tunnels in `apps/collector/src/test/java/com/blockout/collector/config/AcquisitionPropertiesIntegrationTest.java` and `acquisition/infrastructure/provider/ProviderProxyIntegrationTest.java`. Check A61 including IGN and internal traffic.
+- [ ] T317 [US5] After T316, use existing typed settings and provider clients in `apps/collector/src/main/java/com/blockout/collector/config/AcquisitionConfiguration.java`. Remove unconditional registration and direct-only geocoding. Verify startup, no calls for disabled providers and unchanged LNV behavior.
+
+### PR 3 - US1 and US2 FFVB sources and observations
+
+- [ ] T318 [P] [US1] Cover A07a and A59 in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/FfvbObservationReaderIntegrationTest.java`. Count requests for self-contained, ambiguous and export-dependent calendars across all three levels.
+- [ ] T319 [P] [US2] Exercise A51 and A59 through `apps/collector/src/test/java/com/blockout/collector/acquisition/application/CollectorSportingBoundaryIntegrationTest.java`. Verify identities, per-pool completeness, document attribution, original times, independent tables and lost acknowledgements.
+- [ ] T320 [US1] After T318, replace mandatory export preparation in `apps/collector/src/main/java/com/blockout/collector/acquisition/ffvb/FfvbPage.java` and `FfvbAcquisition.java`. Use one interpretation of HTML and the exact form for fresh and reused reads.
+- [ ] T321 [US2] After T319–T320, update `apps/collector/src/main/java/com/blockout/collector/acquisition/ffvb/FfvbObservationReader.java`, `FfvbCalendarParser.java` and `FfvbStandingsParser.java`. Send each qualified scope through the existing handoff. Remove redundant exports and preserve the original order of official rows. Count required CSV reads at the FFVB reader separately from physical exchanges.
+
+### PR 4 - US5 FFVB admission and deadlines
+
+- [ ] T322 [US5] Prove the [F01 boundary](contracts/README.md) in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java` with PostgreSQL. Cover minute granularity, priority evidence, shared reservations across pages, independent bindings, A60, interruption and closure. Isolate any missing signal before changing an interface.
+- [ ] T323 [US5] Verify A23, A52 and A54 with a controlled clock in `apps/backend/src/test/java/com/blockout/backend/collection/application/service/CollectionCadenceTest.java` and minute polling in `apps/collector/src/test/java/com/blockout/collector/acquisition/application/AcquisitionSchedulerTest.java`.
+- [ ] T324 [US5] After T322–T323, replace fixed FFVB groups and the nested FFVB grid in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/FfvbCollectionPolicy.java` and `CompetitionScheduleProperties.java`. Apply [F01 scheduling state](data-model.md#ffvb-scheduling) at admission. Use the existing minute wake-up in `apps/collector/src/main/java/com/blockout/collector/acquisition/application/AcquisitionScheduler.java`. Verify LNV and the five-minute control counts. Measure due roles and oldest delay by level at admission.
+
+### PR 5 - US5 and US6 dispatch and qualification
+
+- [ ] T325 [US5] Exercise A50, A53, A55 and A58 in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/FfvbRequestBudgetTest.java` and the existing publication integration suite. Verify the fifth start, held reads, global 429 pauses, finite waits and independent LNV progress.
+- [ ] T326 [US5] After T325, replace fixed priority in `apps/collector/src/main/java/com/blockout/collector/acquisition/ffvb/FfvbPublications.java` and `FfvbRequestBudget.java`. Remove the unrelated discovery barrier in `acquisition/application/CollectPassage.java`. Keep one physical budget and existing admission fences. Measure permit waits and throttling using existing instrumentation.
+- [ ] T327 [US6] Run A62 and the [Grafana verification](quickstart.md#grafana-verification) from `specs/001-source-acquisition/quickstart.md`. Reconcile coverage, request counts, outstanding work, score and table delays, recovery and LNV regression. Separate local evidence from authorized live qualification.
