@@ -57,7 +57,7 @@ export interface PagedTabsProps {
   tabs: readonly PagedTab[];
   selected: string;
   onSelect: (id: string) => void;
-  /** Search pins its controls on one solid surface and uses a neutral tab rail. */
+  /** Search keeps the page canvas behind its controls and uses a neutral tab rail. */
   variant?: "search";
   contextColor?: string;
   header?: ReactNode;
@@ -96,7 +96,7 @@ export function PagedTabs({
 }: Readonly<PagedTabsProps>) {
   const horizontal = useRef<ScrollViewInstance>(null);
   const blurTarget = useRef<ViewInstance>(null);
-  const { colors, reducedMotion } = useTheme();
+  const { reducedMotion } = useTheme();
   const search = variant === "search";
   const PagerHost = search ? View : BlurTargetView;
   const topInset = useContext(NavigationSafeAreaContext);
@@ -455,11 +455,7 @@ export function PagedTabs({
       )}
       <View
         pointerEvents="box-none"
-        style={[
-          styles.top,
-          { paddingTop: topInset },
-          search && { backgroundColor: colors.searchHeader },
-        ]}
+        style={[styles.top, { paddingTop: topInset }]}
         onLayout={({ nativeEvent }) =>
           setChromeHeight(nativeEvent.layout.height - topInset)
         }

@@ -40,7 +40,6 @@ export const appearanceColors = {
     canvasHighlightEnd: 0.05,
     canvasTintEnd: 0.05,
     surface: reference.white,
-    searchHeader: reference.white,
     subtle: "#2021240F",
     // Soft grouped surface approved through the native moderation review; its designated-library projection is tracked by F08.
     insetSurface: "#20212408",
@@ -110,7 +109,6 @@ export const appearanceColors = {
     canvasHighlightEnd: 0.075,
     canvasTintEnd: 0.08,
     surface: neutralSurface.dark,
-    searchHeader: "#000000",
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
     mediaPlaceholder: "#2B2B2D",
