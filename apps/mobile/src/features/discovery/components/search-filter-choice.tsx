@@ -1,27 +1,21 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import {
-  CalendarDays,
-  Layers,
-  Volleyball,
-  UsersRound,
-} from "lucide-react-native";
+import { Layers } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { useWatch } from "react-hook-form";
 import { View } from "react-native";
 import type { SportingSearchOptionsResponse } from "../../../../.generated/schemas/index.zod";
-import { Sheet, SheetContent } from "@/shared/components/sheet";
+import { Sheet } from "@/shared/components/sheet";
 import { ListLoading } from "@/shared/components/list-loading";
 import { ErrorState } from "@/shared/components/state-card";
-import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
+import { ReadFeedback } from "@/shared/components/read-feedback";
 import { SelectionRow } from "@/shared/components/selection-row";
-import { tokens } from "@/shared/theme/tokens";
 import {
   formatLabel,
   sportingGenderLabels,
 } from "@/features/sporting/classification-presentation";
 import { useSearchVisit } from "../forms/search-visit";
 import type { SearchFilters } from "../model/search-filters";
-import { SearchFilterIcon } from "./search-filter-icon";
+import { filterCriteria, SearchFilterIcon } from "./search-filter-icon";
 
 function choices(
   field: keyof SearchFilters,
@@ -54,7 +48,7 @@ export function SearchFilterChoice() {
   const { field } = useLocalSearchParams<{ field?: string }>();
   const router = useRouter();
   const visit = useSearchVisit();
-  const { query, filters } = visit[visit.editing];
+  const { query, options, initializing } = visit[visit.editing];
   const values = useWatch({ control: visit.draft.control });
   if (
     field !== "seasonId" &&
@@ -64,55 +58,47 @@ export function SearchFilterChoice() {
   ) {
     return (
       <Sheet search="choice" title="Filtres" onClose={() => router.back()}>
-        <SheetContent>
-          <ErrorState />
-        </SheetContent>
+        <ErrorState />
       </Sheet>
     );
   }
-  const { title, icon } = {
-    seasonId: { title: "Saison", icon: CalendarDays },
-    divisionId: { title: "Division", icon: Layers },
-    format: { title: "Format", icon: Volleyball },
-    gender: { title: "Genre", icon: UsersRound },
-  }[field];
-  const options = filters ? query.data : undefined;
-  const loadingContent = <ListLoading label="Chargement des choix" />;
+  const { title, icon, unrestricted } = filterCriteria[field];
+  const loadingContent = (
+    <ListLoading label="Chargement des choix" variant="choice" />
+  );
   const select = (value: SearchFilters[typeof field]) => {
     visit.draft.setValue(field, value);
     router.back();
   };
   return (
     <Sheet search="choice" title={title} onClose={() => router.back()}>
-      <SheetContent>
-        {hasReadError(query) || !options ? (
-          !filters && !hasReadError(query) && query.isFetching ? (
-            loadingContent
-          ) : (
-            <ReadFeedback query={query} loadingContent={loadingContent} />
-          )
+      {!options ? (
+        initializing ? (
+          loadingContent
         ) : (
-          <View style={{ gap: tokens.spacing.xs }}>
+          <ReadFeedback query={query} loadingContent={loadingContent} />
+        )
+      ) : (
+        <View>
+          <SelectionRow
+            label={unrestricted}
+            icon={
+              <SearchFilterIcon icon={field === "divisionId" ? Layers : icon} />
+            }
+            selected={values[field] === undefined}
+            onPress={() => select(undefined)}
+          />
+          {choices(field, options).map((choice) => (
             <SelectionRow
-              label={
-                field === "seasonId" ? "Toutes les saisons" : "Tout afficher"
-              }
-              icon={<SearchFilterIcon icon={icon} />}
-              selected={values[field] === undefined}
-              onPress={() => select(undefined)}
+              key={choice.value}
+              label={choice.label}
+              icon={choice.icon ?? <SearchFilterIcon icon={icon} />}
+              selected={values[field] === choice.value}
+              onPress={() => select(choice.value)}
             />
-            {choices(field, options).map((choice) => (
-              <SelectionRow
-                key={choice.value}
-                label={choice.label}
-                icon={choice.icon ?? <SearchFilterIcon icon={icon} />}
-                selected={values[field] === choice.value}
-                onPress={() => select(choice.value)}
-              />
-            ))}
-          </View>
-        )}
-      </SheetContent>
+          ))}
+        </View>
+      )}
     </Sheet>
   );
 }

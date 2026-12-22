@@ -1,3 +1,4 @@
+import { filterRow } from "./control-styles";
 import { Fragment } from "react";
 import { StyleSheet, View } from "react-native";
 import { LoadingGroup } from "./loading-group";
@@ -7,13 +8,16 @@ import { EntryGroupSeparator } from "./entry-group";
 import { tokens } from "@/shared/theme/tokens";
 
 /** Three decorative native rows reserve the first read of an entry list. */
-export function ListLoading({ label }: Readonly<{ label: string }>) {
+export function ListLoading({
+  label,
+  variant,
+}: Readonly<{ label: string; variant?: "choice" }>) {
   return (
     <LoadingGroup label={label}>
       {Array.from({ length: 3 }, (_, index) => (
         <Fragment key={index}>
-          {index > 0 && <EntryGroupSeparator />}
-          <EntryRowSkeleton />
+          {!variant && index > 0 && <EntryGroupSeparator />}
+          <EntryRowSkeleton variant={variant} />
         </Fragment>
       ))}
     </LoadingGroup>
@@ -24,31 +28,37 @@ export function ListLoading({ label }: Readonly<{ label: string }>) {
 export function EntryRowSkeleton({
   inset = true,
   icon = true,
-  value = false,
-  trailing = true,
+  variant,
+  trailing = variant !== "choice",
 }: Readonly<{
   inset?: boolean;
   icon?: boolean;
-  value?: boolean;
+  variant?: "filter" | "choice";
   trailing?: boolean;
 }>) {
-  const size = value ? tokens.size.media.filter : tokens.size.icon.lg;
+  const size = variant ? tokens.size.media.filter : tokens.size.icon.lg;
+  const disclosure = variant
+    ? tokens.size.icon.disclosure
+    : tokens.size.icon.sm;
   return (
-    <View style={[styles.row, inset && styles.inset]}>
+    <View style={[styles.row, variant ? filterRow : inset && styles.inset]}>
       {icon && (
         <Skeleton
           width={size}
           height={size}
-          radius={value ? tokens.radius.full : undefined}
+          radius={variant ? tokens.radius.full : undefined}
         />
       )}
-      <View style={[styles.copy, value && { gap: tokens.spacing.optical }]}>
-        {value && <TextSkeleton width="40%" role="navigation" />}
-        <TextSkeleton width="65%" />
+      <View style={[styles.copy, variant && { gap: tokens.spacing.optical }]}>
+        {variant && (
+          <TextSkeleton
+            width={variant === "choice" ? "65%" : "40%"}
+            role="navigation"
+          />
+        )}
+        {variant !== "choice" && <TextSkeleton width="65%" />}
       </View>
-      {trailing && (
-        <Skeleton width={tokens.size.icon.sm} height={tokens.size.icon.sm} />
-      )}
+      {trailing && <Skeleton width={disclosure} height={disclosure} />}
     </View>
   );
 }

@@ -73,7 +73,6 @@ export function Sheet({
   const action = (
     <IconButton
       surface={search ? "search" : "header"}
-      targetSize={search ? tokens.size.control.default : undefined}
       label={back ? "Retour" : "Fermer"}
       onPress={onClose}
       disabled={closeDisabled}
@@ -103,7 +102,13 @@ export function Sheet({
           </Text>
         )}
       </View>
-      {children}
+      {search ? (
+        <View style={[styles.sheetContent, styles.searchContent]}>
+          {children}
+        </View>
+      ) : (
+        children
+      )}
     </SheetViewport>
   );
 }
@@ -162,6 +167,7 @@ const styles = StyleSheet.create({
     paddingBottom: tokens.spacing.lg,
     gap: tokens.layout.section.gap,
   },
+  searchContent: { paddingTop: tokens.spacing.xs },
   // The native grabber owns its own handle; the title keeps the approved 24+8-point content clearance.
   introduction: {
     paddingTop: tokens.spacing["2xl"] + tokens.spacing.sm,

@@ -109,7 +109,7 @@ export function Button({
         <Text
           style={[
             styles.label,
-            search && styles.searchLabel,
+            search && tokens.typography.bodyLg,
             { color: foreground, opacity: loading && !Icon ? 0 : 1 },
           ]}
         >
@@ -136,9 +136,5 @@ const styles = StyleSheet.create({
   },
   container: { alignSelf: "stretch" },
   content: { alignSelf: "flex-start", maxWidth: "100%" },
-  searchLabel: {
-    ...tokens.typography.headingSm,
-    fontFamily: tokens.typography.body.fontFamily,
-  },
   label: { ...tokens.typography.strong, flexShrink: 1, textAlign: "center" },
 });

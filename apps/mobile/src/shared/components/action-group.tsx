@@ -21,14 +21,10 @@ export function ActionGroup({
         horizontal && spaced && styles.spaced,
       ]}
     >
-      {adaptive
+      {adaptive && !spaced
         ? Children.map(children, (child) =>
             child == null ? null : (
-              <View
-                style={horizontal && (spaced ? styles.slot : styles.column)}
-              >
-                {child}
-              </View>
+              <View style={horizontal && styles.column}>{child}</View>
             ),
           )
         : children}
@@ -39,8 +35,7 @@ export function ActionGroup({
 const styles = StyleSheet.create({
   group: { gap: tokens.layout.actions.gap },
   row: { flexDirection: "row", flexWrap: "wrap" },
-  spaced: { justifyContent: "space-between" },
-  slot: { minWidth: tokens.layout.actions.minColumnWidth },
+  spaced: { justifyContent: "space-between", gap: tokens.spacing.md },
   column: {
     flexBasis: tokens.layout.actions.minColumnWidth,
     flexGrow: 1,

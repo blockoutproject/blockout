@@ -12,7 +12,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { SelectionIndicator } from "./selection-indicator";
-import { neutralContext, tokens } from "@/shared/theme/tokens";
+import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { solidForeground } from "@/shared/theme/solid-foreground";
 
@@ -34,10 +34,9 @@ export function NavigationTabBar({
   contextColor,
   search,
 }: Readonly<NavigationTabBarProps>) {
-  const { colors, scheme, membership, reducedMotion } = useTheme();
-  const neutral = neutralContext[scheme];
+  const { colors, membership, reducedMotion } = useTheme();
   const selection = search
-    ? { fill: neutral.primary, content: neutral.onAction }
+    ? { fill: colors.accentPrimary, content: colors.onAccentPrimary }
     : contextColor
       ? { fill: contextColor, content: solidForeground(contextColor) }
       : membership;
@@ -52,13 +51,12 @@ export function NavigationTabBar({
       ? tokens.spacing.sm
       : tokens.layout.selection.compactTabInset;
   // A minimum gives each Search tab an equal share while wider labels can still scroll.
-  const available =
-    width -
-    2 * tokens.spacing.screen -
-    (tabs.length - 1) * tokens.layout.selection.gap;
   const minWidth =
     search && tabs.length
-      ? Math.max(tokens.touch.minimum, available / tabs.length)
+      ? Math.max(
+          tokens.touch.minimum,
+          (width - 2 * tokens.layout.search.headerInset) / tabs.length,
+        )
       : tokens.touch.minimum;
   const rectangles = tabs.map(({ id }) => layouts[id]);
   const target = rectangles[selected];
@@ -110,7 +108,7 @@ export function NavigationTabBar({
       ref={rail}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.rail}
+      contentContainerStyle={[styles.rail, search && styles.searchRail]}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
       {target && selectionIndicator}
@@ -200,6 +198,7 @@ const styles = StyleSheet.create({
     gap: tokens.layout.selection.gap,
     paddingHorizontal: tokens.spacing.screen,
   },
+  searchRail: { gap: 0, paddingHorizontal: tokens.layout.search.headerInset },
   initialIndicator: {
     ...StyleSheet.absoluteFill,
     top: tokens.layout.selection.tabVerticalInset,

@@ -64,9 +64,9 @@ export function SearchField({
         />
         <Search
           accessible={false}
-          color={matte ? colors.secondaryText : colors.icon}
+          color={colors.icon}
           size={tokens.size.icon.md}
-          opacity={opacity}
+          opacity={matte ? opacity * tokens.opacity.searchIcon : opacity}
           nonScalingStroke
         />
         <TextInput
@@ -87,7 +87,7 @@ export function SearchField({
           }}
           style={[
             styles.input,
-            matte && styles.matteInput,
+            matte && tokens.typography.bodyLg,
             { color: colors.text, opacity },
             style,
           ]}
@@ -126,10 +126,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   matte: { borderRadius: tokens.radius.full },
-  matteInput: {
-    fontSize: tokens.typography.navigation.fontSize,
-    lineHeight: tokens.typography.navigation.lineHeight,
-  },
   // The inside stroke keeps the field at 48 points when its 48-point clear target appears.
   edge: {
     borderWidth: tokens.border.thin,

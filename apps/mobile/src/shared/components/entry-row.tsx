@@ -1,5 +1,5 @@
 import { actionState } from "./action";
-import { controlOpacity } from "./control-styles";
+import { controlOpacity, filterRow } from "./control-styles";
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react-native";
 import {
@@ -8,7 +8,6 @@ import {
   Text,
   View,
   type PressableProps,
-  type TextProps,
   type ViewProps,
 } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -24,7 +23,7 @@ export interface EntryRowProps extends PressableProps {
   value?: string;
   /** Optional visible text inside the row label. The string label remains its accessible name. */
   labelContent?: ReactNode;
-  labelStyle?: TextProps["style"];
+  variant?: "filter";
   /** A non-interactive badge stays beside the label, independently of the trailing disclosure. */
   labelAccessory?: ReactNode;
   icon?: ReactNode;
@@ -39,7 +38,7 @@ export function EntryRow({
   label,
   value,
   labelContent,
-  labelStyle,
+  variant,
   labelAccessory,
   icon,
   trailing,
@@ -50,6 +49,7 @@ export function EntryRow({
   ...props
 }: Readonly<EntryRowProps>) {
   const { colors } = useTheme();
+  const filter = variant === "filter";
   const loadingWithoutIcon = loading && !icon;
   let disclosureIcon: ReactNode = null;
   if (typeof props.accessibilityState?.expanded === "boolean" && !trailing) {
@@ -60,7 +60,7 @@ export function EntryRow({
     disclosureIcon = (
       <ChevronRight
         accessible={false}
-        size={tokens.size.icon.sm}
+        size={filter ? tokens.size.icon.disclosure : tokens.size.icon.sm}
         color={colors.icon}
       />
     );
@@ -74,6 +74,7 @@ export function EntryRow({
       {...actionState(disabled, loading, props.accessibilityState)}
       style={[
         styles.row,
+        filter && filterRow,
         { opacity: controlOpacity(disabled, loading) },
         style,
       ]}
@@ -96,8 +97,7 @@ export function EntryRow({
         <Text
           style={[
             styles.label,
-            value && tokens.typography.headingSm,
-            labelStyle,
+            filter && tokens.typography.headingSm,
             { color: colors.text },
           ]}
         >

@@ -26,7 +26,7 @@ export function SelectionRow({
     <EntryRow
       label={label}
       icon={icon}
-      labelStyle={icon ? tokens.typography.headingSm : undefined}
+      variant={icon ? "filter" : undefined}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
       onPress={onPress}

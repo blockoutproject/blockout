@@ -6,7 +6,6 @@ import { hashKey } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
 import { Eraser, Search } from "lucide-react-native";
 import { useSearchVisit } from "../forms/search-visit";
-import { reconcileSearchFilters } from "../model/search-filters";
 import { Page } from "@/shared/components/page";
 import { PagedTabs } from "@/shared/components/paged-tabs";
 import { useContentReveal } from "@/shared/components/content-reveal";
@@ -15,7 +14,7 @@ import { hasReadError } from "@/shared/components/read-feedback";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useState } from "react";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { useController, useForm } from "react-hook-form";
 import { StyleSheet, View } from "react-native";
 
 import { searchSchema, type SearchValues } from "../schemas/search-schema";
@@ -70,7 +69,8 @@ export function SearchScreen() {
   });
   const sporting = resource === "club" ? undefined : visit[resource];
   const filters = sporting?.filters;
-  const text = useWatch({ control, name: "q" });
+  const { field, fieldState } = useController({ control, name: "q" });
+  const text = field.value;
   const examples = !/[^\p{White_Space}]/u.test(text);
   const searchable = !examples && searchSchema.safeParse({ q: text }).success;
   // Invalid drafts remain editable; generated request validation receives only a valid inactive input.
@@ -121,20 +121,6 @@ export function SearchScreen() {
         !queries[resource].isFetchNextPageError) ||
     (!!sporting && !filters && hasReadError(sporting.query));
 
-  function hasChangedFilters(target: DiscoveryResource) {
-    if (target === "club") {
-      return false;
-    }
-    const { filters: applied, query } = visit[target];
-    return (
-      !!applied &&
-      (applied.seasonId !== query.data?.seasons[0]?.id ||
-        !!applied.divisionId ||
-        !!applied.format ||
-        !!applied.gender)
-    );
-  }
-
   /** Clearing resets the editable query and validation without altering the selected resource tab. */
   function clearSearch() {
     reset(searchValues());
@@ -144,8 +130,8 @@ export function SearchScreen() {
   function clearCriteria(target: DiscoveryResource) {
     clearSearch();
     const selection = target === "club" ? undefined : visit[target];
-    if (selection?.query.data) {
-      selection.apply(reconcileSearchFilters(undefined, selection.query.data));
+    if (selection?.defaults) {
+      selection.apply(selection.defaults);
     }
   }
 
@@ -166,7 +152,7 @@ export function SearchScreen() {
             id === "club" || selection?.filters ? textKey : undefined,
             selection?.listFilterKey,
           ]);
-          const canClear = !examples || hasChangedFilters(id);
+          const canClear = !examples || selection?.hasChangedFilters;
           let emptyDescription = "Essayez un autre nom.";
           if (examples) {
             emptyDescription = canClear
@@ -213,16 +199,19 @@ export function SearchScreen() {
           };
         })}
         tabBarMinHeight={
-          searchToolbarMinHeight + tokens.touch.minimum + tokens.spacing.md
+          searchToolbarMinHeight +
+          tokens.touch.minimum +
+          tokens.layout.search.gap * 2
         }
         renderTabBar={(tabBar) => (
           <>
             <SearchToolbar
+              style={styles.toolbar}
               filter={
                 resource !== "club" && !failed
                   ? {
                       surface: "search",
-                      active: hasChangedFilters(resource),
+                      active: visit[resource].hasChangedFilters,
                       onPress: () => {
                         visit.setEditing(resource);
                         void visit[resource].query.refetch();
@@ -232,29 +221,23 @@ export function SearchScreen() {
                   : undefined
               }
             >
-              <Controller
-                control={control}
-                name="q"
-                render={({ field, fieldState }) => (
-                  <SearchField
-                    ref={field.ref}
-                    label="Rechercher"
-                    value={field.value}
-                    onChangeText={field.onChange}
-                    onBlur={field.onBlur}
-                    onClear={clearSearch}
-                    surface="matte"
-                    placeholder="Rechercher"
-                    autoCapitalize="none"
-                    error={
-                      fieldState.invalid
-                        ? "La recherche est limitée à 200 caractères."
-                        : undefined
-                    }
-                    returnKeyType="search"
-                    autoCorrect={false}
-                  />
-                )}
+              <SearchField
+                ref={field.ref}
+                label="Rechercher"
+                value={text}
+                onChangeText={field.onChange}
+                onBlur={field.onBlur}
+                onClear={clearSearch}
+                surface="matte"
+                placeholder="Rechercher"
+                autoCapitalize="none"
+                error={
+                  fieldState.invalid
+                    ? "La recherche est limitée à 200 caractères."
+                    : undefined
+                }
+                returnKeyType="search"
+                autoCorrect={false}
               />
             </SearchToolbar>
             <View style={styles.navigation}>{tabBar}</View>
@@ -266,5 +249,9 @@ export function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  navigation: { paddingVertical: tokens.spacing.tight },
+  toolbar: {
+    paddingHorizontal: tokens.layout.search.headerInset,
+    gap: tokens.layout.search.gap,
+  },
+  navigation: { paddingVertical: tokens.layout.search.gap },
 });

@@ -14,6 +14,13 @@ export const compactTarget = {
   justifyContent: "center",
 } satisfies ViewStyle;
 
+/** Keep the same insets and minimum height while filter rows load. */
+export const filterRow = {
+  minHeight: tokens.layout.search.rowMinHeight,
+  paddingHorizontal: tokens.spacing.xs,
+  paddingVertical: tokens.spacing.sm,
+} satisfies ViewStyle;
+
 /** Clip the foreground ripple on Android without clipping iOS glass. */
 export const searchRipple = { borderless: false, foreground: true };
 
@@ -36,13 +43,19 @@ export function buttonPaint(
   switch (variant) {
     case "primary":
     case "inverse":
-      return contextColor
-        ? divisionPaint(contextColor, variant, contextGradient)
+      if (contextColor) {
+        return divisionPaint(contextColor, variant, contextGradient);
+      }
+      return surface === "search"
+        ? {
+            foreground: colors.onAccentPrimary,
+            surface: { backgroundColor: colors.accentPrimary },
+          }
         : {
             foreground: colors.onInverse,
             surface: {
               backgroundColor: colors.inverse,
-              ...(surface !== "search" && colors.action.primary),
+              ...colors.action.primary,
             },
           };
     case "success":

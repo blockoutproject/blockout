@@ -11,7 +11,7 @@ import {
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
 const reference = { white: "#FFFFFF", neutral900: "#171717" };
 const overlayScrim = "#050508AD";
-const border = { thin: 1, subtle: 1.5 };
+const border = { thin: 1, subtle: 1.5, medium: 2 };
 
 /** Sporting owners supply both approved appearances; the theme never derives division colors. */
 export interface ContextColors {
@@ -75,6 +75,7 @@ export const appearanceColors = {
     capsuleShadow: "0px 3px 12px #1424412B",
     text: "#1C1C1E",
     accentPrimary: reference.neutral900,
+    onAccentPrimary: reference.white,
     secondaryText: "#414958",
     icon: "#1C1C1E",
     error: "#B42340",
@@ -138,6 +139,7 @@ export const appearanceColors = {
     capsuleShadow: "0px 3px 12px #00000073",
     text: "#F7F7F8",
     accentPrimary: lightSelection,
+    onAccentPrimary: reference.neutral900,
     secondaryText: "#E1E4EB",
     icon: "#F7F7F8",
     error: "#FFB3C3",
@@ -163,12 +165,12 @@ export const appearanceColors = {
 /** Context Color/Neutral aliases resolved through the current Semantic Color appearance. */
 export const neutralContext: { light: ContextColors; dark: ContextColors } = {
   light: {
-    primary: reference.neutral900,
-    onAction: reference.white,
+    primary: appearanceColors.light.accentPrimary,
+    onAction: appearanceColors.light.onAccentPrimary,
   },
   dark: {
-    primary: lightSelection,
-    onAction: reference.neutral900,
+    primary: appearanceColors.dark.accentPrimary,
+    onAction: appearanceColors.dark.onAccentPrimary,
   },
 };
 
@@ -255,6 +257,11 @@ export const tokens = {
       frameGutter: spacing.xs,
       copyGap: spacing.xs,
     },
+    search: {
+      headerInset: 14,
+      gap: spacing.tight,
+      rowMinHeight: 64,
+    },
     selection: {
       tabRadius: radius.control,
       tabInset: spacing.lg,
@@ -295,10 +302,11 @@ export const tokens = {
   },
   size: {
     control: { default: 48, compact: 36, season: 34 },
-    icon: { sm: 16, md: 20, lg: 24 },
+    icon: { sm: 16, disclosure: 18, md: 20, lg: 24 },
     media: {
       row: 40,
-      filter: 44,
+      filter: 46,
+      division: 34,
       entity: 48,
       match: 32,
       profile: 64,
@@ -307,7 +315,7 @@ export const tokens = {
   },
   touch,
   border,
-  opacity: { disabled: 0.45 },
+  opacity: { disabled: 0.45, searchIcon: 0.78 },
   // Native presets own their tint. The header fallback projects overlay/header-scroll from the UI Library.
   blur: {
     navigation: {
@@ -352,6 +360,7 @@ export const tokens = {
     },
   },
   sporting: {
+    divisionRingAlpha: "B0",
     headerMinHeight: 72,
     teamMinHeight: 64,
     scoreSize: 40,
@@ -388,6 +397,7 @@ export const tokens = {
   } as const,
   // Select the bundled static face explicitly so approved weights stay consistent across platforms.
   typography: {
+    bodyLg: { fontFamily: "Outfit-Regular", fontSize: 16, lineHeight: 24 },
     body: { fontFamily: "Outfit-Regular", fontSize: 14, lineHeight: 20 },
     strong: { fontFamily: "Outfit-SemiBold", fontSize: 14, lineHeight: 20 },
     title: { fontFamily: "Outfit-SemiBold", fontSize: 18, lineHeight: 24 },

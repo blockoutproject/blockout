@@ -28,14 +28,14 @@ export function IconButton({
   children,
   disabled = false,
   loading = false,
-  targetSize = tokens.touch.minimum,
+  targetSize,
   surface,
   selected,
 }: Readonly<IconButtonProps>) {
   const { colors, scheme } = useTheme();
-  const size = Math.max(tokens.touch.minimum, targetSize);
   const search = surface === "search";
-  const diameter = Math.min(size, tokens.size.control.default);
+  const minimum = search ? tokens.size.control.default : tokens.touch.minimum;
+  const size = Math.max(minimum, targetSize ?? minimum);
   const Face = search ? SearchCommandSurface : View;
   return (
     <Pressable
@@ -54,14 +54,10 @@ export function IconButton({
         style={[
           styles.icon,
           search
-            ? {
-                width: diameter,
-                height: diameter,
-                borderRadius: tokens.radius.full,
-                ...(Platform.OS === "android" && {
-                  backgroundColor: colors.subtle,
-                }),
-              }
+            ? [
+                styles.circle,
+                Platform.OS === "android" && { backgroundColor: colors.subtle },
+              ]
             : surface && [styles.header, headerSurface[scheme][surface]],
           { opacity: controlOpacity(disabled, loading) },
         ]}
@@ -123,6 +119,11 @@ const styles = StyleSheet.create({
     height: tokens.size.icon.lg,
     alignItems: "center",
     justifyContent: "center",
+  },
+  circle: {
+    width: tokens.size.control.default,
+    height: tokens.size.control.default,
+    borderRadius: tokens.radius.full,
   },
   header: {
     width: faceSize,

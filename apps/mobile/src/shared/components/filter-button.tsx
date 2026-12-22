@@ -16,7 +16,7 @@ export function FilterButton({
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
   const search = surface === "search";
-  const text = search ? tokens.typography.navigation : tokens.typography.body;
+  const text = search ? tokens.typography.bodyLg : tokens.typography.body;
   const size = Math.max(
     tokens.size.control.default,
     text.lineHeight * fontScale + tokens.spacing.md * 2,
@@ -30,11 +30,14 @@ export function FilterButton({
         styles.indicator,
         search && {
           top: offset,
-          right: offset,
+          right: offset - tokens.border.thin,
           width: tokens.spacing.compact,
           height: tokens.spacing.compact,
         },
-        { backgroundColor: colors.accentPrimary, borderColor: colors.surface },
+        {
+          backgroundColor: colors.accentPrimary,
+          borderColor: search ? colors.searchHeader : colors.surface,
+        },
       ]}
     />
   );
@@ -76,6 +79,6 @@ const styles = StyleSheet.create({
     width: 11,
     height: 11,
     borderRadius: tokens.radius.full,
-    borderWidth: tokens.spacing.optical,
+    borderWidth: tokens.border.medium,
   },
 });
