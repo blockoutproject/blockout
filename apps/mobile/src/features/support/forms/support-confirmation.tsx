@@ -1,4 +1,4 @@
-import { homeHref } from "@/shared/native/home-href";
+import { backOrHome } from "@/shared/native/home-href";
 import { useRouter } from "expo-router";
 import { Text } from "react-native";
 import { Button } from "@/shared/components/button";
@@ -22,13 +22,7 @@ export function SupportConfirmation() {
       <Text style={[tokens.typography.body, { color: colors.text }]}>
         Si nécessaire, nous vous répondrons par e-mail.
       </Text>
-      <Button
-        label="Terminer"
-        fullWidth
-        onPress={() =>
-          router.canGoBack() ? router.back() : router.replace(homeHref)
-        }
-      />
+      <Button label="Terminer" fullWidth onPress={() => backOrHome(router)} />
     </Surface>
   );
 }

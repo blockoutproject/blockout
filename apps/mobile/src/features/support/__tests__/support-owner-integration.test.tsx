@@ -1,4 +1,4 @@
-import { Accelerometer, type AccelerometerMeasurement } from "expo-sensors";
+import { observeMotion } from "@/features/support/test-support/accelerometer";
 import { trackAppState } from "@/shared/native/test-support/app-state";
 import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import type { ComponentType } from "react";
@@ -553,28 +553,6 @@ it("sends a suggestion after actual hosted sign-in failure with only safe failur
   ).toBe(true);
 });
 
-function observeMotion() {
-  AppState.currentState = "active";
-  jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  jest.spyOn(Accelerometer, "isAvailableAsync").mockResolvedValue(true);
-  jest.spyOn(Accelerometer, "setUpdateInterval").mockImplementation(() => {});
-  const listeners = new Set<(sample: AccelerometerMeasurement) => void>();
-  jest.spyOn(Accelerometer, "addListener").mockImplementation((listener) => {
-    listeners.add(listener);
-    return { remove: () => listeners.delete(listener) };
-  });
-  let timestamp = 0;
-  return () =>
-    act(() => {
-      timestamp += 2;
-      for (const listener of listeners) {
-        [3, -3, 3].forEach((x, i) =>
-          listener({ x, y: 0, z: 1, timestamp: timestamp + i * 0.12 }),
-        );
-      }
-    });
-}
-
 it("keeps the profile draft after cancellation and after closing a confirmed report", async () => {
   // Given
   const shake = observeMotion();
@@ -602,7 +580,59 @@ it("keeps the profile draft after cancellation and after closing a confirmed rep
   expect(screen.getByText("Modifier le profil")).toBeOnTheScreen();
   expect(Alert.alert).toHaveBeenCalledTimes(2);
   expect(supportHttp).not.toHaveBeenCalled();
+
+  // When
+  await user.type(screen.getByLabelText("Titre"), "Mon signalement");
   await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await act(() => nativeAlertAction("Continuer la saisie")());
+
+  // Then
+  expect(screen.getByDisplayValue("Mon signalement")).toBeOnTheScreen();
+
+  // When
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await act(() => nativeAlertAction("Abandonner")());
+
+  // Then
+  expect(await screen.findByDisplayValue("Camille")).toBeOnTheScreen();
+  expect(supportHttp).not.toHaveBeenCalled();
+  expect(
+    mockFetch.mock.calls.some(([, request]) => request?.method === "PATCH"),
+  ).toBe(false);
+});
+
+it("ignores a late quit after receipt and returns to the unsaved profile on Done", async () => {
+  // Given
+  const shake = observeMotion();
+  mockAuth0.hasValidCredentials.mockResolvedValue(true);
+  await openRoute("/profile/edit");
+  const user = userEvent.setup();
+  const field = await screen.findByLabelText("Pseudo");
+  await user.clear(field);
+  await user.type(field, "Camille");
+  await shake();
+  await act(() => nativeAlertAction("Ouvrir")());
+  await screen.findByLabelText("Titre");
+  await fillForm();
+  const response = Promise.withResolvers<Response>();
+  supportHttp.mockReturnValueOnce(response.promise);
+  await user.press(screen.getByRole("button", { name: "Envoyer la demande" }));
+  await waitFor(() => expect(supportHttp).toHaveBeenCalledTimes(1));
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  const quit = nativeAlertAction("Quitter");
+
+  // When
+  await act(() =>
+    response.resolve(Response.json({ requestId: targetId }, { status: 201 })),
+  );
+  await screen.findByRole("header", { name: "Demande reçue" });
+  await act(() => quit());
+
+  // Then
+  expect(
+    screen.getByRole("header", { name: "Demande reçue" }),
+  ).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Terminer" }));
   expect(await screen.findByDisplayValue("Camille")).toBeOnTheScreen();
   expect(
     mockFetch.mock.calls.some(([, request]) => request?.method === "PATCH"),

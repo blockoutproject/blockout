@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import type { File } from "expo-file-system";
 import { randomUUID } from "expo-crypto";
 import type { ImagePickerAsset } from "expo-image-picker";
 import { prepareImage } from "@/shared/images/prepare-image";
 import { useImageSelection } from "@/shared/images/use-image-selection";
-import { deleteOwnedImage } from "@/shared/images/delete-owned-image";
+import { useDraftImages } from "@/shared/images/use-draft-images";
 import type { SupportValues } from "../schemas/support-schema";
 
 /** A selected item stays in RHF until explicitly corrected/removed, including failed preparation. */
@@ -23,44 +23,10 @@ export function useSupportImages(
   canSelect: () => boolean,
 ) {
   const images = useWatch({ control: form.control, name: "images" });
-  const active = useRef(false);
-  const owned = useRef(new Set<File>());
-  const upload = useRef<Promise<void> | undefined>(undefined);
+  const files = useDraftImages();
   const nextLabel = useRef(1);
   const [limitError, setLimitError] = useState<string>();
   const { getValues, setValue } = form;
-
-  /** An in-flight multipart send retains its original files even when navigation disposes the editor. */
-  function release(file: File) {
-    owned.current.delete(file);
-    if (upload.current) {
-      void upload.current.then(
-        () => deleteOwnedImage(file),
-        () => deleteOwnedImage(file),
-      );
-    } else {
-      deleteOwnedImage(file);
-    }
-  }
-
-  useEffect(() => {
-    active.current = true;
-    const files = owned.current;
-    return () => {
-      active.current = false;
-      files.forEach((file) => {
-        if (upload.current) {
-          void upload.current.then(
-            () => deleteOwnedImage(file),
-            () => deleteOwnedImage(file),
-          );
-        } else {
-          deleteOwnedImage(file);
-        }
-      });
-      files.clear();
-    };
-  }, []);
 
   const selection = useImageSelection({
     mode: "multiple",
@@ -77,7 +43,7 @@ export function useSupportImages(
       }
       setLimitError(undefined);
       for (const asset of assets) {
-        if (!active.current) {
+        if (!files.isActive()) {
           break;
         }
         const previous = replaceId
@@ -90,7 +56,7 @@ export function useSupportImages(
           status: "preparing",
         };
         if (previous?.file) {
-          release(previous.file);
+          files.release(previous.file);
         }
         update(image, replaceId);
         if (!(await prepareSelectedImage(asset, image))) {
@@ -107,14 +73,12 @@ export function useSupportImages(
   ): Promise<boolean> {
     try {
       const { file } = await prepareImage(asset);
-      if (!active.current) {
-        deleteOwnedImage(file);
+      if (!files.add(file)) {
         return false;
       }
-      owned.current.add(file);
       update({ ...image, status: "ready", uri: file.uri, file }, image.id);
     } catch {
-      if (active.current) {
+      if (files.isActive()) {
         update({ ...image, status: "error" }, image.id);
       }
     }
@@ -141,7 +105,7 @@ export function useSupportImages(
     const current = getValues("images");
     const file = current.find((image) => image.id === id)?.file;
     if (file) {
-      release(file);
+      files.release(file);
     }
     setValue(
       "images",
@@ -173,15 +137,6 @@ export function useSupportImages(
             ", ",
           )} : remplacez ou supprimez chaque image refusée (PNG/JPEG, 5 Mio maximum).`
       : limitError,
-    /** Retains all current native references until this explicit send settles, including after unmount. */
-    retainUntil(promise: Promise<void>) {
-      upload.current = promise;
-      const done = () => {
-        if (upload.current === promise) {
-          upload.current = undefined;
-        }
-      };
-      void promise.then(done, done);
-    },
+    retainUntil: files.retainUntil,
   };
 }

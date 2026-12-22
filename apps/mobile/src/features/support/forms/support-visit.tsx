@@ -5,8 +5,7 @@ import {
   type PropsWithChildren,
 } from "react";
 import { useForm, useFormState, type UseFormReturn } from "react-hook-form";
-import { usePreventRemove } from "expo-router";
-import { useActionConfirmation } from "@/shared/forms/use-action-confirmation";
+import { useDiscardChanges } from "@/shared/forms/use-discard-changes";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { SupportContextRequest } from "../../../../.generated/schemas/index.zod";
 import { supportSchema, type SupportValues } from "../schemas/support-schema";
@@ -37,25 +36,19 @@ export function SupportVisitProvider({
   });
   const { getFieldState, getValues, resetField } = form;
   const { isDirty, isSubmitting } = useFormState({ control: form.control });
-  const confirm = useActionConfirmation();
-  usePreventRemove(isDirty, ({ repeat }) => {
-    void confirm({
-      title: isSubmitting
-        ? "Quitter pendant l’envoi ?"
-        : "Abandonner les modifications ?",
-      message: isSubmitting
-        ? "Votre demande a peut-être été reçue. Quitter ne garantit pas l’annulation de l’envoi."
-        : "Le texte et les images de cette demande seront perdus.",
-      confirmLabel: isSubmitting ? "Quitter" : "Abandonner",
-      cancelLabel: "Continuer la saisie",
-      destructive: true,
-    }).then((accepted) => {
-      if (accepted) {
-        form.reset();
-        repeat();
-      }
-    });
-  });
+  useDiscardChanges(
+    isDirty,
+    form.reset,
+    isSubmitting
+      ? {
+          title: "Quitter pendant l’envoi ?",
+          message:
+            "Votre demande a peut-être été reçue. Quitter ne garantit pas l’annulation de l’envoi.",
+          confirmLabel: "Quitter",
+        }
+      : { message: "Le texte et les images de cette demande seront perdus." },
+  );
+
   useEffect(() => {
     const state = getFieldState("replyEmail");
     if (

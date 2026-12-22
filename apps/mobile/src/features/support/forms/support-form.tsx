@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useSubmitGuard } from "@/shared/forms/use-submit-guard";
 import { Controller, useFormState, useWatch } from "react-hook-form";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -36,8 +36,8 @@ export function SupportForm({ sending, onSubmit }: Readonly<SupportFormProps>) {
   const kind = useWatch({ control, name: "kind" });
   const router = useRouter();
   const feedback = useActionFeedback();
-  const submitting = useRef(false);
-  const attachments = useSupportImages(form, () => !submitting.current);
+  const submission = useSubmitGuard();
+  const attachments = useSupportImages(form, () => !submission.isPending());
   const unready = attachments.images.some((image) => image.status !== "ready");
 
   /** Awaits the preparation consumer once, retaining editable input and ordinary feedback on refusal. */
@@ -60,16 +60,9 @@ export function SupportForm({ sending, onSubmit }: Readonly<SupportFormProps>) {
     }
   }
 
-  /** Serializes native taps before RHF's asynchronous validation can trigger a second send. */
-  async function send() {
-    if (submitting.current || attachments.selection.isPending() || unready) {
-      return;
-    }
-    submitting.current = true;
-    try {
-      await handleSubmit(submit)();
-    } finally {
-      submitting.current = false;
+  function send() {
+    if (!attachments.selection.isPending() && !unready) {
+      void submission.run(handleSubmit(submit));
     }
   }
 
@@ -190,7 +183,7 @@ export function SupportForm({ sending, onSubmit }: Readonly<SupportFormProps>) {
         fullWidth
         loading={sending}
         disabled={isSubmitting || attachments.selection.pending || unready}
-        onPress={() => void send()}
+        onPress={send}
       />
     </View>
   );

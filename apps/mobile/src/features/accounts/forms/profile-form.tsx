@@ -1,9 +1,8 @@
 import { ImageValidationError } from "@/shared/images/image-validation-error";
-import type { File } from "expo-file-system";
-import { deleteOwnedImage } from "@/shared/images/delete-owned-image";
+import { useDraftImages } from "@/shared/images/use-draft-images";
 import { useImageSelection } from "@/shared/images/use-image-selection";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Controller, useForm, useFormState, useWatch } from "react-hook-form";
 import { StyleSheet, View } from "react-native";
 import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
@@ -26,6 +25,7 @@ import { copySelectedImage } from "@/shared/images/copy-selected-image";
 import { profileSchema, type ProfileValues } from "../schemas/profile-schema";
 import { profileValues } from "./profile-values";
 import { toProfileBody } from "../api/profile-request";
+import { useSubmitGuard } from "@/shared/forms/use-submit-guard";
 import { useDiscardChanges } from "@/shared/forms/use-discard-changes";
 
 const PHOTO_TOO_LARGE = "La photo dépasse la limite de 5 Mio.";
@@ -56,21 +56,19 @@ export function ProfileForm({
 }: Readonly<ProfileFormProps>) {
   const feedback = useActionFeedback({ retainSuccessOnUnmount: true });
   const { save } = useProfileEditing(account.accountId);
-  const active = useRef(true);
-  const uploading = useRef<File | undefined>(undefined);
+  const submission = useSubmitGuard();
+  const files = useDraftImages();
   const selection = useImageSelection({
     mode: "crop",
-    canSelect: () => !disabled && !save.isPending,
+    canSelect: () => !disabled && !save.isPending && !submission.isPending(),
     onSelect: async ([selected]) => {
       try {
         const prepared = await copySelectedImage(selected);
-        if (active.current) {
+        if (files.add(prepared)) {
           replacePhoto({ action: "replace", prepared });
-        } else {
-          deleteOwnedImage(prepared);
         }
       } catch (error) {
-        if (!active.current) {
+        if (!files.isActive()) {
           return;
         }
         if (!(error instanceof ImageValidationError)) {
@@ -86,7 +84,7 @@ export function ProfileForm({
       }
     },
   });
-  const busy = selection.pending || save.isPending;
+  const preparingOrSaving = selection.pending || save.isPending;
   const {
     control,
     handleSubmit,
@@ -99,25 +97,18 @@ export function ProfileForm({
     resolver: zodResolver(profileSchema),
     defaultValues: profileValues(account),
     // RHF refreshes clean fields only after native preparation, writes and original-target reads settle.
-    values: busy ? undefined : profileValues(account),
+    values: preparingOrSaving ? undefined : profileValues(account),
     resetOptions: {
       keepDirtyValues: true,
       keepDirty: true,
       keepErrors: true,
     },
   });
-  const { isDirty, dirtyFields } = useFormState({ control });
-  const disablePrevention = useDiscardChanges(isDirty, () => {
-    const photo = getValues("photo");
-    reset(profileValues(account), {
-      keepDirtyValues: false,
-      keepDirty: false,
-      keepErrors: false,
-    });
-    if (photo.action === "replace" && photo.prepared !== uploading.current) {
-      deleteOwnedImage(photo.prepared);
-    }
-  });
+  const { isDirty, dirtyFields, isSubmitting } = useFormState({ control });
+  const busy = preparingOrSaving || isSubmitting;
+  const disablePrevention = useDiscardChanges(isDirty, () =>
+    resetDraft(account),
+  );
   const draft = useWatch({ control, name: "photo" });
   const photo = useProfilePhoto(
     account.accountId,
@@ -135,22 +126,18 @@ export function ProfileForm({
       : { id: "profile-photo", uri: photoUri, label: "Photo de profil" };
   const hasPhoto =
     draft.action === "replace" || (draft.action === "keep" && account.hasPhoto);
-  useEffect(() => {
-    active.current = true;
 
-    /** Unmount releases the draft, while a sent upload keeps its own file until settlement. */
-    function releasePhoto() {
-      const photo = getValues("photo");
-      if (photo.action === "replace" && photo.prepared !== uploading.current) {
-        deleteOwnedImage(photo.prepared);
-      }
+  function resetDraft(baseline: AccountResponse) {
+    const photo = getValues("photo");
+    reset(profileValues(baseline), {
+      keepDirtyValues: false,
+      keepDirty: false,
+      keepErrors: false,
+    });
+    if (photo.action === "replace") {
+      files.release(photo.prepared);
     }
-
-    return () => {
-      active.current = false;
-      releasePhoto();
-    };
-  }, [getValues]);
+  }
 
   /** Transfers a prepared copy to RHF and releases the replaced draft without touching an active upload. */
   function replacePhoto(next: ProfileValues["photo"]) {
@@ -159,10 +146,9 @@ export function ProfileForm({
     setValue("photo", next, { shouldDirty: true, shouldValidate: true });
     if (
       previous.action === "replace" &&
-      (next.action !== "replace" || next.prepared !== previous.prepared) &&
-      previous.prepared !== uploading.current
+      (next.action !== "replace" || next.prepared !== previous.prepared)
     ) {
-      deleteOwnedImage(previous.prepared);
+      files.release(previous.prepared);
     }
   }
 
@@ -171,59 +157,46 @@ export function ProfileForm({
     feedback.error(PHOTO_TOO_LARGE);
   }
 
-  /** Submits the captured profile intent without automatic write retries. */
+  function saveFailed(error: unknown) {
+    switch (error instanceof ApiError ? error.problem?.type : undefined) {
+      case "urn:blockout:problem:username-unavailable":
+        setError("username", { message: "Ce pseudo est déjà utilisé." });
+        break;
+      case "urn:blockout:problem:payload-too-large":
+        showPhotoSizeError();
+        break;
+      case "urn:blockout:problem:invalid-image":
+      case "urn:blockout:problem:unsupported-media-type":
+        setError("photo", {
+          message:
+            "Cette photo ne peut pas être enregistrée. Choisissez une autre image.",
+        });
+        break;
+      default:
+        feedback.error();
+    }
+  }
+
+  /** Only the mounted mutation observer reports an outcome or returns to the overview. */
   async function submit(values: ProfileValues) {
-    if (disabled || selection.isPending() || !active.current) {
+    if (disabled || selection.isPending() || !files.isActive()) {
       return;
     }
-    const file =
-      values.photo.action === "replace" ? values.photo.prepared : undefined;
     feedback.clear();
-    const attempt = save.mutateAsync(toProfileBody(values, dirtyFields));
-    uploading.current = file;
-    try {
-      const accepted = await attempt;
-      if (active.current) {
-        reset(profileValues(accepted), {
-          keepDirtyValues: false,
-          keepDirty: false,
-          keepErrors: false,
-        });
+    const attempt = save.mutateAsync(toProfileBody(values, dirtyFields), {
+      onSuccess(accepted) {
+        resetDraft(accepted);
         disablePrevention();
         feedback.success("Profil enregistré.");
         onSaved();
-      }
-    } catch (error) {
-      if (!active.current) {
-        return;
-      }
-      switch (error instanceof ApiError ? error.problem?.type : undefined) {
-        case "urn:blockout:problem:username-unavailable":
-          setError("username", { message: "Ce pseudo est déjà utilisé." });
-          break;
-        case "urn:blockout:problem:payload-too-large":
-          showPhotoSizeError();
-          break;
-        case "urn:blockout:problem:invalid-image":
-        case "urn:blockout:problem:unsupported-media-type":
-          setError("photo", {
-            message:
-              "Cette photo ne peut pas être enregistrée. Choisissez une autre image.",
-          });
-          break;
-        default:
-          feedback.error();
-      }
-    } finally {
-      uploading.current = undefined;
-      const current = getValues("photo");
-      if (
-        !active.current ||
-        current.action !== "replace" ||
-        current.prepared !== file
-      ) {
-        deleteOwnedImage(file);
-      }
+      },
+      onError: saveFailed,
+    });
+    files.retainUntil(attempt);
+    try {
+      await attempt;
+    } catch {
+      // The mutation observer owns field errors and feedback.
     }
   }
 
@@ -263,7 +236,10 @@ export function ProfileForm({
                 error={fieldState.error?.message}
                 onRemove={
                   hasPhoto
-                    ? () => replacePhoto({ action: "remove" })
+                    ? () =>
+                        replacePhoto({
+                          action: account.hasPhoto ? "remove" : "keep",
+                        })
                     : undefined
                 }
               />
@@ -301,7 +277,7 @@ export function ProfileForm({
             <Button
               label="Enregistrer"
               fullWidth
-              onPress={() => void handleSubmit(submit)()}
+              onPress={() => void submission.run(handleSubmit(submit))}
               disabled={!isDirty || disabled || busy}
               loading={save.isPending}
             />

@@ -201,11 +201,15 @@ it("rejects a failed batch, caps mixed selections at five and releases files whe
   const file = values().images[1].file;
   const upload = Promise.withResolvers<void>();
   retainUntil(upload.promise);
+  const other = values().images[2].file;
+  await user.press(screen.getByRole("button", { name: "Retirer l’image 2" }));
   await cleanup();
 
-  // Then
+  // Then even a queued removal keeps the submitted bytes until the request settles.
   expect(file?.exists).toBe(true);
-  upload.resolve();
-  await upload.promise;
+  expect(other?.exists).toBe(true);
+  upload.reject(new Error("Upload failed"));
+  await expect(upload.promise).rejects.toThrow("Upload failed");
   expect(file?.exists).toBe(false);
+  expect(other?.exists).toBe(false);
 });
