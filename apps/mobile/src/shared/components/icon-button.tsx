@@ -15,7 +15,7 @@ import { SearchCommandSurface } from "./search-command-surface";
 
 /** Named action. Only header commands opt into the shared satin surface. */
 export interface IconButtonProps extends ActionProps, PropsWithChildren {
-  /** Search actions can match a taller field without enlarging the glyph. */
+  /** The touch target can exceed the platform minimum without enlarging the glyph. */
   targetSize?: number;
   surface?: "header" | "announcement" | "search";
   selected?: boolean;

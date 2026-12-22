@@ -1,4 +1,4 @@
-import { Children, type PropsWithChildren } from "react";
+import { Children, useState, type PropsWithChildren } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
 
@@ -7,14 +7,17 @@ export function ActionGroup({
   children,
   adaptive = false,
 }: Readonly<PropsWithChildren<{ adaptive?: boolean | "spaced" }>>) {
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
+  const [fits, setFits] = useState(true);
   const spaced = adaptive === "spaced";
-  const horizontal =
-    adaptive &&
-    fontScale <= 1 &&
-    (!spaced || width >= tokens.layout.width.compact);
+  const horizontal = adaptive && fontScale <= 1 && (!spaced || fits);
   return (
     <View
+      onLayout={
+        spaced
+          ? ({ nativeEvent }) => setFits(nativeEvent.layout.width >= pairWidth)
+          : undefined
+      }
       style={[
         styles.group,
         horizontal && styles.row,
@@ -31,6 +34,9 @@ export function ActionGroup({
     </View>
   );
 }
+
+// A native sheet may be narrower than the window. Only the space between its insets is usable.
+const pairWidth = 2 * tokens.layout.actions.minColumnWidth + tokens.spacing.md;
 
 const styles = StyleSheet.create({
   group: { gap: tokens.layout.actions.gap },

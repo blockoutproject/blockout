@@ -20,7 +20,6 @@ import { StyleSheet, View } from "react-native";
 import { searchSchema, type SearchValues } from "../schemas/search-schema";
 import { searchValues } from "../forms/search-values";
 import { tokens } from "@/shared/theme/tokens";
-import { SearchField } from "@/shared/components/search-field";
 
 import {
   createDiscoveryContext,
@@ -69,8 +68,10 @@ export function SearchScreen() {
   });
   const sporting = resource === "club" ? undefined : visit[resource];
   const filters = sporting?.filters;
-  const { field, fieldState } = useController({ control, name: "q" });
-  const text = field.value;
+  const {
+    field: { ref, value: text, onChange, onBlur },
+    fieldState,
+  } = useController({ control, name: "q" });
   const examples = !/[^\p{White_Space}]/u.test(text);
   const searchable = !examples && searchSchema.safeParse({ q: text }).success;
   // Invalid drafts remain editable; generated request validation receives only a valid inactive input.
@@ -206,11 +207,10 @@ export function SearchScreen() {
         renderTabBar={(tabBar) => (
           <>
             <SearchToolbar
-              style={styles.toolbar}
+              variant="search"
               filter={
                 resource !== "club" && !failed
                   ? {
-                      surface: "search",
                       active: visit[resource].hasChangedFilters,
                       onPress: () => {
                         visit.setEditing(resource);
@@ -220,26 +220,22 @@ export function SearchScreen() {
                     }
                   : undefined
               }
-            >
-              <SearchField
-                ref={field.ref}
-                label="Rechercher"
-                value={text}
-                onChangeText={field.onChange}
-                onBlur={field.onBlur}
-                onClear={clearSearch}
-                surface="matte"
-                placeholder="Rechercher"
-                autoCapitalize="none"
-                error={
-                  fieldState.invalid
-                    ? "La recherche est limitée à 200 caractères."
-                    : undefined
-                }
-                returnKeyType="search"
-                autoCorrect={false}
-              />
-            </SearchToolbar>
+              ref={ref}
+              label="Rechercher"
+              value={text}
+              onChangeText={onChange}
+              onBlur={onBlur}
+              onClear={clearSearch}
+              placeholder="Rechercher"
+              autoCapitalize="none"
+              error={
+                fieldState.invalid
+                  ? "La recherche est limitée à 200 caractères."
+                  : undefined
+              }
+              returnKeyType="search"
+              autoCorrect={false}
+            />
             <View style={styles.navigation}>{tabBar}</View>
           </>
         )}
@@ -249,9 +245,5 @@ export function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  toolbar: {
-    paddingHorizontal: tokens.layout.search.headerInset,
-    gap: tokens.layout.search.gap,
-  },
   navigation: { paddingVertical: tokens.layout.search.gap },
 });
