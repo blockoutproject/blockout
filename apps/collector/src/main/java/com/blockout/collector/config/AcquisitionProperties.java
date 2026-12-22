@@ -1,6 +1,5 @@
 package com.blockout.collector.config;
 
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
@@ -23,7 +22,6 @@ import org.springframework.validation.annotation.Validated;
  * application.yaml; the native transport consumes these limits without a second configuration
  * loader.
  *
- * @param ffvbOrigins exact allowed FFVB origins, including redirect destinations
  * @param lnvOrigins exact allowed LNV page and document-index origins
  * @param ignOrigins exact allowed municipal geocoding origins
  * @param timeout positive maximum wait for connection, pool lease and response
@@ -32,21 +30,16 @@ import org.springframework.validation.annotation.Validated;
  * @param concurrencyPerProvider optional shared connection ceiling
  * @param permitsPerPeriod provider request permits shared across seasons and families
  * @param refreshPeriod optional shared native permit refresh period
- * @param ffvbRefreshPeriod optional override for the FFVB peak permit period
  * @param permitTimeout maximum permit wait; zero requests immediate refusal when exhausted
- * @param ffvbBudget optional ordinary interval and permit wait for FFVB
  * @param lnvBudget optional interval and permit wait for LNV
  * @param ignBudget optional interval and permit wait for IGN
  * @param documentTeamAssociations verified auxiliary document labels; empty leaves them unavailable
- * @param ffvbProxy optional fixed forward proxy for all FFVB reads
  * @param lnvProxy optional fixed forward proxy for all LNV reads
  * @param ignProxy optional fixed forward proxy for all geocoding reads
- * @param ffvbStartsPerMinute optional rolling FFVB cap with gradual refill
  */
 @Validated
 @ConfigurationProperties("blockout.acquisition")
 public record AcquisitionProperties(
-    @NotEmpty List<@NotBlank @URL(regexp = "https?://[^/?#@\\s]+") String> ffvbOrigins,
     @NotEmpty List<@NotBlank @URL(regexp = "https?://[^/?#@\\s]+") String> lnvOrigins,
     @NotEmpty List<@NotBlank @URL(regexp = "https?://[^/?#@\\s]+") String> ignOrigins,
     @NotNull @DurationMin(inclusive = false) Duration timeout,
@@ -55,23 +48,14 @@ public record AcquisitionProperties(
     @Positive Integer concurrencyPerProvider,
     @Positive int permitsPerPeriod,
     @DurationMin(inclusive = false) Duration refreshPeriod,
-    @DurationMin(inclusive = false) Duration ffvbRefreshPeriod,
     @NotNull @DurationMin Duration permitTimeout,
-    @Valid PermitSettings ffvbBudget,
     @Valid PermitSettings lnvBudget,
     @Valid PermitSettings ignBudget,
     @NotNull List<@Valid DocumentTeamAssociation> documentTeamAssociations,
-    String ffvbProxy,
     String lnvProxy,
-    String ignProxy,
-    @Positive Integer ffvbStartsPerMinute) {
+    String ignProxy) {
 
   // Validate a derived boolean so a binding failure never echoes an invalid proxy address.
-  @AssertTrue(message = "FFVB proxy must be an HTTP host with an explicit port")
-  public boolean isFfvbProxyValid() {
-    return validProxy(ffvbProxy);
-  }
-
   @AssertTrue(message = "LNV proxy must be an HTTP host with an explicit port")
   public boolean isLnvProxyValid() {
     return validProxy(lnvProxy);
@@ -105,24 +89,8 @@ public record AcquisitionProperties(
     return concurrencyPerProvider == null ? 2 : concurrencyPerProvider;
   }
 
-  /** Applies a configured connection ceiling up to the FFVB passage's maximum read width. */
-  public int ffvbConnectionLimit() {
-    int maximum =
-        ffvbStartsPerMinute == null
-            ? FfvbPassageActivity.MAX_CONCURRENT_READS
-            : FfvbPassageActivity.BURST_READS;
-    return concurrencyPerProvider == null ? maximum : Math.min(concurrencyPerProvider, maximum);
-  }
-
   public Duration ordinaryRefreshPeriod() {
     return refreshPeriod == null ? Duration.ofSeconds(1) : refreshPeriod;
-  }
-
-  public Duration ffvbPeakRefreshPeriod() {
-    if (ffvbRefreshPeriod != null) {
-      return ffvbRefreshPeriod;
-    }
-    return refreshPeriod == null ? Duration.ofMillis(200) : refreshPeriod;
   }
 
   /** Resolves each omitted provider setting from the common budget. */

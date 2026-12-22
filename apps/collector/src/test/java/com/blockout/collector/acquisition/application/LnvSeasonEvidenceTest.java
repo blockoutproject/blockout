@@ -11,8 +11,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvDetailParser;
 import com.blockout.collector.acquisition.lnv.LnvDocumentReferences;
@@ -149,7 +147,6 @@ class LnvSeasonEvidenceTest {
             new LnvDetailParser(),
             new LnvDocumentReferences(),
             new AcquisitionProperties(
-                List.of("https://www.ffvbbeach.org"),
                 List.of("https://lnv-web.dataproject.com"),
                 List.of("https://ign.example.invalid"),
                 Duration.ofSeconds(3),
@@ -158,26 +155,16 @@ class LnvSeasonEvidenceTest {
                 1,
                 20,
                 Duration.ofMinutes(1),
-                Duration.ofMinutes(1),
                 Duration.ZERO,
                 null,
                 null,
-                null,
                 List.of(),
-                null,
-                null,
                 null,
                 null),
             CLOCK);
     DiscoverSeasonSources discovery =
         new DiscoverSeasonSources(
-            CompetitionSourceFixture.sources(
-                discoveryHttp,
-                mock(FfvbAcquisition.class),
-                reader,
-                lifecycle,
-                CLOCK,
-                new FfvbPassageActivity()),
+            CompetitionSourceFixture.sources(discoveryHttp, reader, lifecycle, CLOCK),
             backend,
             lifecycle,
             CLOCK);

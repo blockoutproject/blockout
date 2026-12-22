@@ -54,7 +54,7 @@ public class CollectPassage {
     return switch (family) {
       case CLUB_SHEETS -> clubs != null;
       case GEOCODING -> geocoder != null;
-      case FFVB, LNV -> sources.values().stream().anyMatch(source -> source.family() == family);
+      default -> sources.values().stream().anyMatch(source -> source.family() == family);
     };
   }
 
@@ -132,13 +132,7 @@ public class CollectPassage {
 
     private void collect() {
       readSelection();
-      boolean periodic = context.getCycle().mode() == CollectionModeEnum.PERIODIC;
-      try {
-        competitionReads.values().forEach(reader -> reader.start(periodic));
-        collectSelected(periodic);
-      } finally {
-        competitionReads.values().forEach(CompetitionPassage::finish);
-      }
+      collectSelected(context.getCycle().mode() == CollectionModeEnum.PERIODIC);
     }
 
     private void readSelection() {

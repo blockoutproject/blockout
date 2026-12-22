@@ -3,23 +3,11 @@ package com.blockout.collector.acquisition.application;
 import static com.blockout.collector.acquisition.application.SportingObservationFixture.ffvbMatch;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisitionException;
-import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
-import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
-import com.blockout.collector.acquisition.ffvb.FfvbPage;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
-import com.blockout.collector.acquisition.ffvb.FfvbScope;
-import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
-import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.acquisition.lnv.LnvAcquisition;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
+import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -27,7 +15,6 @@ import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.Tracer;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.sql.Connection;
@@ -58,7 +45,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpMethod;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -194,15 +180,11 @@ class CollectorPartialSuccessIntegrationTest {
                   .build(),
               null));
     }
-    FfvbAcquisition.Resource source = mock(FfvbAcquisition.Resource.class);
-    when(source.calendar(any()))
-        .thenReturn(
-            new ProviderObservation<>(
-                new SportingObservation.Calendar(!acquisitionFailure, matches, List.of(), failures),
-                NOW));
+    SportingObservation.Calendar calendar =
+        new SportingObservation.Calendar(!acquisitionFailure, matches, List.of(), failures);
 
     // When
-    passage(source).execute(cycle);
+    passage(calendar).execute(cycle);
 
     // Then
     assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Integer.class))
@@ -305,28 +287,31 @@ class CollectorPartialSuccessIntegrationTest {
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
     sporting.calendar(POOL, context(cycle), complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
     sporting.standings(OTHER_POOL, context(cycle), table("Retained official row"));
-    FfvbAcquisition.Resource source = mock(FfvbAcquisition.Resource.class);
-    when(source.calendar(any()))
-        .thenAnswer(
-            call -> {
-              CollectionBackend.Target target = call.getArgument(0);
-              if (target.poolId().equals(POOL)) {
-                throw new FfvbAcquisitionException("Synthetic unreadable calendar");
-              }
-              return new ProviderObservation<>(complete(ffvbMatch("OTHER", ORIGINAL_DATE)), NOW);
-            });
-    when(source.standings(any()))
-        .thenAnswer(
-            call -> {
-              CollectionBackend.Target target = call.getArgument(0);
-              if (target.poolId().equals(OTHER_POOL)) {
-                throw new FfvbAcquisitionException("Synthetic unreadable standings");
-              }
-              return new ProviderObservation<>(table("Official unlinked row"), NOW);
-            });
+    CompetitionSourceFixture.Sample sample =
+        (observations, target, ordinal) -> {
+          if (target.kind() == CollectionTargetKindEnum.CALENDAR) {
+            if (target.poolId().equals(POOL)) {
+              observations.acquisitionFailed(
+                  target, ordinal, new IllegalStateException("Synthetic unavailable calendar"));
+            } else {
+              observations.submitCalendar(
+                  target, ordinal, complete(ffvbMatch("OTHER", ORIGINAL_DATE)), NOW, () -> {});
+            }
+          } else {
+            observations.collectStandings(
+                target,
+                ordinal,
+                pool -> {
+                  if (pool.poolId().equals(OTHER_POOL)) {
+                    throw new IllegalStateException("Synthetic unavailable standings");
+                  }
+                  return new ProviderObservation<>(table("Official unlinked row"), NOW);
+                });
+          }
+        };
 
     // When
-    passage(source).execute(cycle);
+    passage(sample).execute(cycle);
 
     // Then
     assertThat(result(POOL, "CALENDAR", "ACQUISITION")).isEqualTo("FAILED");
@@ -377,18 +362,25 @@ class CollectorPartialSuccessIntegrationTest {
             List.of(
                 new SportingObservation.Standing("New row", null, 2, Map.of("Points", "MAX")),
                 new SportingObservation.Standing("Synthetic refused row", null, 1, Map.of())));
-    FfvbAcquisition.Resource source = mock(FfvbAcquisition.Resource.class);
-    when(source.calendar(any()))
-        .thenReturn(new ProviderObservation<>(complete(ffvbMatch("GOOD", ORIGINAL_DATE)), NOW));
-    when(source.standings(any()))
-        .thenReturn(new ProviderObservation<>(replacement, NOW.plusSeconds(60)));
+    CompetitionSourceFixture.Sample sample =
+        (observations, target, ordinal) -> {
+          if (target.kind() == CollectionTargetKindEnum.CALENDAR) {
+            observations.submitCalendar(
+                target, ordinal, complete(ffvbMatch("GOOD", ORIGINAL_DATE)), NOW, () -> {});
+          } else {
+            observations.collectStandings(
+                target,
+                ordinal,
+                ignored -> new ProviderObservation<>(replacement, NOW.plusSeconds(60)));
+          }
+        };
     try (Connection migration = runtime.migrationConnection();
         Statement fault = migration.createStatement()) {
       fault.execute(
           "ALTER TABLE sporting_standing_row ADD CONSTRAINT qualification_194_row CHECK (source_name <> 'Synthetic refused row')");
       try {
         // When
-        passage(source).execute(cycle);
+        passage(sample).execute(cycle);
 
         // Then
         assertThat(result(POOL, "STANDINGS", "ACQUISITION")).isEqualTo("SUCCESS");
@@ -455,136 +447,26 @@ class CollectorPartialSuccessIntegrationTest {
         .isZero();
   }
 
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "Wrong season",
-        "Wrong pool",
-        "Unreadable structure",
-        "Header only",
-        "Unsupported calendar"
-      })
-  @DisplayName("Unusable or incomplete supplier evidence never withdraws retained matches")
-  void preservesDataAfterUnqualifiedAcquisition(String failure) throws Exception {
+  @Test
+  @DisplayName("An unknown score token stays in the operator reason and preserves the last score")
+  void reportsUnknownNotation(CapturedOutput output) {
     // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    sporting.calendar(POOL, context(cycle), complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
-    String html =
-        new ClassPathResource("acquisition/ffvb/calendar.html")
-            .getContentAsString(StandardCharsets.UTF_8)
-            .replace("ABCCS", "SYNTHETIC")
-            .replace("TST", "POOL");
-    String csv =
-        new ClassPathResource("acquisition/ffvb/calendar.csv")
-            .getContentAsString(StandardCharsets.UTF_8)
-            .replace("ABCCS", "SYNTHETIC")
-            .replace("TST", "POOL");
-    html =
-        switch (failure) {
-          case "Wrong season" -> html.replace("2026/2027", "2025/2026");
-          case "Wrong pool" -> html.replace("value=\"POOL\"", "value=\"OTHER\"");
-          case "Unreadable structure" -> "<html><body>Synthetic error page</body></html>";
-          default -> html;
-        };
-    if (failure.equals("Unsupported calendar")) {
-      String custom =
-          new ClassPathResource("acquisition/ffvb/unsupported-calendar-section.html")
-              .getContentAsString(StandardCharsets.UTF_8)
-              .replace("TST", "POOL");
-      html =
-          html.substring(0, html.indexOf("<table>"))
-              + "<table><tr><td>POOL - Synthetic pool</td></tr></table>"
-              + custom
-              + "</body></html>";
-    }
-    if (failure.equals("Header only") || failure.equals("Unsupported calendar")) {
-      csv = csv.lines().findFirst().orElseThrow() + "\n";
-    }
-    byte[] pageBytes = html.getBytes(Charset.forName("windows-1252"));
-    byte[] exportBytes = csv.getBytes(Charset.forName("windows-1252"));
-    FfvbAcquisition.Resource source = mock(FfvbAcquisition.Resource.class);
-    when(source.calendar(any()))
-        .thenAnswer(
-            call -> {
-              CollectionBackend.Target target = call.getArgument(0);
-              FfvbScope scope =
-                  new FfvbScope(
-                      target.seasonLabel(),
-                      target.organizerReference(),
-                      target.competitionReference(),
-                      target.poolReference(),
-                      target.tourReference(),
-                      target.groupReference());
-              FfvbPage page =
-                  new FfvbPage(
-                      pageBytes,
-                      URI.create(
-                          "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?calend=COMPLET"),
-                      scope);
-              return new ProviderObservation<>(
-                  new FfvbCalendarParser().parse(exportBytes, page), NOW);
-            });
+    sporting.calendar(
+        POOL, context(cycle), complete(scoredMatch("POOL001", JsonNullable.undefined())));
+    SportingObservation.Calendar calendar =
+        new SportingObservation.Calendar(
+            false,
+            List.of(ffvbMatch("POOL002", ORIGINAL_DATE)),
+            List.of(),
+            List.of(
+                SportingObservation.Failure.invalidResult(
+                    "POOL001", SportingObservation.ScoreNotation.parse("X/X"))));
 
     // When
-    passage(source).execute(cycle);
+    passage(calendar).execute(cycle);
 
     // Then
-    assertThat(result(POOL, "CALENDAR", "ACQUISITION"))
-        .isEqualTo(failure.equals("Header only") ? "PARTIAL" : "FAILED");
-    if (failure.equals("Unsupported calendar")) {
-      assertThat(
-              runtime.sql.queryForObject(
-                  "SELECT reason_type FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='ACQUISITION'",
-                  String.class,
-                  POOL))
-          .isEqualTo("urn:blockout:acquisition:ffvb-unsupported-calendar-format");
-    }
-    assertThat(runtime.sql.queryForObject("SELECT present FROM sporting_match", Boolean.class))
-        .isTrue();
-    assertThat(
-            runtime.sql.queryForObject(
-                "SELECT calendar_empty FROM sporting_pool WHERE id=?", Boolean.class, POOL))
-        .isFalse();
-    assertThat(writes.stream().filter(path -> path.endsWith("/calendar-observations")).count())
-        .isEqualTo(failure.equals("Header only") ? 2 : 1);
-    assertThat(
-            runtime.sql.queryForObject(
-                "SELECT completed_read_ordinal FROM sporting_pool WHERE id=?", Long.class, POOL))
-        .isEqualTo(1);
-  }
-
-  @Test
-  @DisplayName("Keeps an unknown FFVB notation in the operator reason and preserves the last score")
-  void reportsUnknownNotation(CapturedOutput output) throws IOException {
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    Charset charset = Charset.forName("windows-1252");
-    byte[] html =
-        new ClassPathResource("acquisition/ffvb/calendar.html")
-            .getContentAsString(StandardCharsets.UTF_8)
-            .replace("ABCCS", "SYNTHETIC")
-            .replace("TST", "POOL")
-            .getBytes(charset);
-    FfvbPage page =
-        new FfvbPage(
-            html,
-            URI.create(
-                "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?calend=COMPLET"),
-            new FfvbScope("2026/2027", "SYNTHETIC", "COMP", "POOL", null, null));
-    String csv =
-        new ClassPathResource("acquisition/ffvb/calendar.csv")
-            .getContentAsString(StandardCharsets.UTF_8)
-            .replace("ABCCS", "SYNTHETIC")
-            .replace("TST", "POOL");
-    FfvbCalendarParser parser = new FfvbCalendarParser();
-    sporting.calendar(POOL, context(cycle), parser.parse(csv.getBytes(charset), page));
-    String updated =
-        csv.replace("3/0;25-22,25-18,25-16;75-56", "X/X;;").replace("2026-10-01", "2026-10-03");
-    FfvbAcquisition.Resource source = mock(FfvbAcquisition.Resource.class);
-    when(source.calendar(any()))
-        .thenReturn(new ProviderObservation<>(parser.parse(updated.getBytes(charset), page), NOW));
-
-    passage(source).execute(cycle);
-
     assertThat(result(POOL, "CALENDAR", "ACQUISITION")).isEqualTo("PARTIAL");
     assertThat(result(POOL, "CALENDAR", "INTEGRATION")).isEqualTo("PARTIAL");
     assertThat(
@@ -599,7 +481,7 @@ class CollectorPartialSuccessIntegrationTest {
                 "SELECT home_sets,away_sets,local_date FROM sporting_match WHERE reference='POOL001'"))
         .containsEntry("home_sets", 3)
         .containsEntry("away_sets", 0)
-        .containsEntry("local_date", java.sql.Date.valueOf("2026-10-03"));
+        .containsEntry("local_date", java.sql.Date.valueOf(ORIGINAL_DATE));
     assertThat(calendarBodies).hasSize(2);
     assertThat(calendarBodies.getLast())
         .contains("urn:blockout:acquisition:invalid-result")
@@ -608,8 +490,8 @@ class CollectorPartialSuccessIntegrationTest {
   }
 
   @Test
-  @DisplayName("Malformed FFVB set points leave calendar coverage intact and acquisition partial")
-  void reconcilesKnownCalendarWithMalformedSetPoints() throws IOException {
+  @DisplayName("Unusable set points leave calendar coverage intact and acquisition partial")
+  void reconcilesKnownCalendarWithMalformedSetPoints() {
     // Given
     runtime.sql.update(
         "UPDATE collection_control SET last_success_at=TIMESTAMPTZ '2026-10-24 11:59:00Z' WHERE id=?",
@@ -619,46 +501,27 @@ class CollectorPartialSuccessIntegrationTest {
         POOL,
         context(cycle),
         complete(ffvbMatch("POOL001", ORIGINAL_DATE), ffvbMatch("RETAINED", ORIGINAL_DATE)));
-    Charset charset = Charset.forName("windows-1252");
-    byte[] page =
-        new ClassPathResource("acquisition/ffvb/calendar.html")
-            .getContentAsString(StandardCharsets.UTF_8)
-            .replace("ABCCS", "SYNTHETIC")
-            .replace("TST", "POOL")
-            .replace("xxxxx", "Home")
-            .getBytes(charset);
-    byte[] export =
-        """
-        Entité;Jo;Match;Date;Heure;EQA_no;EQA_nom;EQB_no;EQB_nom;Set;Score;Total;Salle;Arb1;Arb2;
-        SYNTHETIC;01;POOL001;2026-10-24;20:00;000192;Home;000193;Away;3/0;25-22,invalid,25-16;;;;;
-        SYNTHETIC;02;POOL002;2026-10-25;20:00;000193;Away;000192;Home;3/0;25-22,25-18,25-16;;;;;
-        """
-            .getBytes(charset);
-    URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/");
-    byte[] menu =
-        """
-        <span>PACK</span><select><option value="vbspo_calendrier.php?saison=2026/2027&codent=SYNTHETIC&coddiv=COMP&poule=POOL">Synthetic pool</option></select>
-        """
-            .getBytes(charset);
-    ProviderHttpClient http = mock(ProviderHttpClient.class);
-    when(http.page(any()))
-        .thenAnswer(
-            call -> {
-              URI url = call.getArgument(0);
-              return new ProviderResponse(root.equals(url) ? menu : page, url);
-            });
-    when(http.post(any(), any(), any())).thenReturn(export);
-    FfvbAcquisition provider =
-        new FfvbObservationReader(
-            http, new FfvbCalendarParser(), new FfvbStandingsParser(), Clock.systemUTC());
+    SportingObservation.Calendar calendar =
+        new SportingObservation.Calendar(
+            true,
+            List.of(
+                scoredMatch("POOL001", JsonNullable.undefined()),
+                scoredMatch(
+                    "POOL002",
+                    JsonNullable.of(
+                        List.of(
+                            new SportingObservation.SetScore(25, 22),
+                            new SportingObservation.SetScore(25, 18),
+                            new SportingObservation.SetScore(25, 16))))),
+            List.of(),
+            List.of(
+                new SportingObservation.Failure(
+                    "POOL001", URI.create("urn:blockout:acquisition:invalid-sets"), false)));
 
     // When
-    passage(http, provider).execute(cycle);
+    passage(calendar).execute(cycle);
 
     // Then
-    verify(http).page(root);
-    verify(http, times(2)).page(any());
-    verify(http).post(any(), any(), any());
     assertThat(
             runtime.sql.queryForList(
                 "SELECT reference FROM sporting_match WHERE present=TRUE ORDER BY reference",
@@ -698,8 +561,6 @@ class CollectorPartialSuccessIntegrationTest {
                 POOL))
         .containsEntry("obtained_count", 2L)
         .containsEntry("rejected_count", 0L);
-    assertThat(result(SOURCE, "DISCOVERY", "ACQUISITION")).isEqualTo("SUCCESS");
-    assertThat(result(SOURCE, "DISCOVERY", "INTEGRATION")).isEqualTo("SUCCESS");
     assertThat(
             runtime.sql.queryForObject(
                 "SELECT completed_at IS NOT NULL FROM collection_cycle WHERE id=?",
@@ -721,11 +582,9 @@ class CollectorPartialSuccessIntegrationTest {
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
     sporting.calendar(POOL, context(cycle), complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
     calendarTraceParents.clear();
-    FfvbAcquisition.Resource source = mock(FfvbAcquisition.Resource.class);
-    when(source.calendar(any())).thenReturn(new ProviderObservation<>(complete(), NOW));
 
     // When
-    passage(source).execute(cycle);
+    passage(complete()).execute(cycle);
 
     // Then
     assertThat(result(POOL, "CALENDAR", "ACQUISITION")).isEqualTo("SUCCESS");
@@ -741,7 +600,6 @@ class CollectorPartialSuccessIntegrationTest {
     List<JsonNode> reads = events(output.getOut(), "collection_calendar_read", cycleId);
     assertThat(reads).hasSize(1);
     assertThat(reads.getFirst().path("provider").asText()).isEqualTo("ffvb");
-    assertThat(reads.getFirst().path("collection_fast_window").isBoolean()).isTrue();
     String traceId = reads.getFirst().path("traceId").asText();
     assertThat(traceId).matches("[0-9a-f]{32}").isNotEqualTo("0".repeat(32));
     assertThat(calendarTraceParents)
@@ -958,29 +816,33 @@ class CollectorPartialSuccessIntegrationTest {
         .isEqualTo(1);
   }
 
-  /**
-   * Builds the real passage with synthetic FFVB interpretation and unavailable discovery.
-   *
-   * @param source scenario-owned interpreted resource, never a backend double
-   * @return production orchestration with actual admission, result, sporting and completion clients
-   */
-  private CollectPassage passage(FfvbAcquisition.Resource source) {
-    FfvbAcquisition provider = mock(FfvbAcquisition.class);
-    when(provider.read(any())).thenReturn(source);
-    return passage(CompetitionSourceFixture.unavailableCatalogs(), provider);
+  private SportingObservation.Match scoredMatch(
+      String reference, JsonNullable<List<SportingObservation.SetScore>> sets) {
+    SportingObservation.Match match = ffvbMatch(reference, ORIGINAL_DATE);
+    return new SportingObservation.Match(
+        reference,
+        match.home(),
+        match.away(),
+        SportingObservation.Facts.builder()
+            .localDate(JsonNullable.of(ORIGINAL_DATE))
+            .result(
+                JsonNullable.of(new SportingObservation.Result(ResultStateEnum.FINAL, 3, 0, null)))
+            .sets(sets)
+            .build(),
+        null);
   }
 
-  private CollectPassage passage(ProviderPages pages, FfvbAcquisition provider) {
+  private CollectPassage passage(SportingObservation.Calendar calendar) {
+    return passage(
+        (observations, target, ordinal) ->
+            observations.submitCalendar(target, ordinal, calendar, NOW, () -> {}));
+  }
+
+  private CollectPassage passage(CompetitionSourceFixture.Sample sample) {
     return new CollectPassage(
         backend,
         sporting,
-        CompetitionSourceFixture.sources(
-            pages,
-            provider,
-            mock(LnvAcquisition.class),
-            lifecycle,
-            Clock.systemUTC(),
-            new FfvbPassageActivity()),
+        CompetitionSourceFixture.synthetic(sample),
         mock(ClubSheets.class),
         mock(ClubGeocoder.class),
         lifecycle,

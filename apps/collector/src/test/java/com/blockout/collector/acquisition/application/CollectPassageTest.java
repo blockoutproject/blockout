@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
@@ -24,9 +23,6 @@ import static org.mockito.Mockito.when;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisitionException;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.ign.IgnClubGeocoder;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
@@ -62,18 +58,14 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
-import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -93,24 +85,22 @@ class CollectPassageTest {
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final SportingBackend sporting = mock(SportingBackend.class);
   private static final URI SOURCE =
-      URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?calend=COMPLET");
+      URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=905");
   private final LnvAcquisition lnv = mock(LnvAcquisition.class);
   private final ProviderPages discovery = mock(ProviderPages.class);
-  private final FfvbAcquisition ffvb = mock(FfvbAcquisition.class);
-  private final FfvbAcquisition.Resource resource = mock(FfvbAcquisition.Resource.class);
+  private final LnvAcquisition.Resource resource = mock(LnvAcquisition.Resource.class);
   private final ClubSheets clubs = mock(ClubSheets.class);
   private final ClubGeocoder geocoder = spy(new IgnClubGeocoder(mock(ProviderHttpClient.class)));
   private final CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
   private final MockClock meterClock = new MockClock();
   private final SimpleMeterRegistry meters =
       new SimpleMeterRegistry(SimpleConfig.DEFAULT, meterClock);
-  private final FfvbPassageActivity ffvbActivity = new FfvbPassageActivity();
   private final CollectPassage passage =
       new CollectPassage(
           backend,
           sporting,
           CompetitionSourceFixture.sources(
-              discovery, ffvb, lnv, lifecycle, Clock.fixed(NOW, ZoneOffset.UTC), ffvbActivity),
+              discovery, lnv, lifecycle, Clock.fixed(NOW, ZoneOffset.UTC)),
           clubs,
           geocoder,
           lifecycle,
@@ -280,12 +270,14 @@ class CollectPassageTest {
   class CatalogSelection {
     private final CollectionBackend.Target source =
         CollectionBackend.Target.builder()
-            .url(SOURCE.resolve("menu.htm"))
+            .url(
+                URI.create(
+                    "https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=902"))
             .seasonLabel("2026/2027")
-            .organizerReference("LIRA")
+            .organizerReference("901")
             .scopeId(CONTROL)
             .sourceBindingId(CONTROL)
-            .provider(CollectionProviderEnum.FFVB)
+            .provider(CollectionProviderEnum.LNV)
             .kind(CollectionTargetKindEnum.DISCOVERY)
             .build();
 
@@ -297,18 +289,18 @@ class CollectPassageTest {
       CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
       CollectionBackend.Target calendar =
           target(CollectionTargetKindEnum.CALENDAR).toBuilder().sourceBindingId(CONTROL).build();
-      SportingObservation.Catalog empty = new SportingObservation.Catalog(true, List.of());
       when(backend.targets(admitted.getCycle().id(), 0))
           .thenReturn(new CollectionBackend.TargetPage(List.of(calendar, source), 0, false));
-      String menu = "<input name=saison value='2026/2027'><ul id=menu>Comp&eacute;titions</ul>";
+      String menu =
+          "<title>Alterna VOLSTAR 2026/2027</title><a href='CompetitionMatches.aspx?ID=901&PID=902'>Regular</a><a href='CompetitionStandings.aspx?ID=901'>Table</a><div class=rmpView id=Content_Main_903><span id=g_lbl_title>Group</span></div>";
       when(discovery.page(source.url()))
           .thenReturn(new ProviderResponse(menu.getBytes(StandardCharsets.US_ASCII), source.url()));
-      when(sporting.catalog(eq(CONTROL), any(), eq(empty)))
+      when(sporting.catalog(eq(CONTROL), any(), any()))
           .thenReturn(new SportingObservation.CatalogOutcome(List.of(), absenceReconciled));
-      when(ffvb.read(SOURCE)).thenReturn(resource);
+      when(lnv.read(SOURCE)).thenReturn(resource);
       SportingObservation.Calendar matches =
           new SportingObservation.Calendar(true, List.of(), List.of(), List.of());
-      when(resource.calendar(calendar)).thenReturn(new ProviderObservation<>(matches, NOW));
+      when(resource.calendar(calendar)).thenReturn(new LnvAcquisition.Calendar(matches, NOW, null));
       when(sporting.calendar(eq(POOL), any(), eq(matches)))
           .thenReturn(new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, true));
 
@@ -318,7 +310,7 @@ class CollectPassageTest {
       // Then
       verify(discovery).page(source.url());
       int remainingReads = absenceReconciled ? 0 : 1;
-      verify(ffvb, times(remainingReads)).read(any());
+      verify(lnv, times(remainingReads)).read(any());
       verify(sporting, times(remainingReads)).calendar(eq(POOL), any(), eq(matches));
     }
 
@@ -332,11 +324,11 @@ class CollectPassageTest {
       when(backend.targets(admitted.getCycle().id(), 0))
           .thenReturn(new CollectionBackend.TargetPage(List.of(source, calendar), 0, false));
       when(discovery.page(source.url()))
-          .thenThrow(new FfvbAcquisitionException("Unavailable catalog"));
-      when(ffvb.read(SOURCE)).thenReturn(resource);
+          .thenThrow(new LnvAcquisitionException("Unavailable catalog"));
+      when(lnv.read(SOURCE)).thenReturn(resource);
       SportingObservation.Calendar empty =
           new SportingObservation.Calendar(true, List.of(), List.of(), List.of());
-      when(resource.calendar(calendar)).thenReturn(new ProviderObservation<>(empty, NOW));
+      when(resource.calendar(calendar)).thenReturn(new LnvAcquisition.Calendar(empty, NOW, null));
       when(sporting.calendar(eq(POOL), any(), eq(empty)))
           .thenReturn(new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, true));
 
@@ -347,142 +339,6 @@ class CollectPassageTest {
       verify(discovery).page(source.url());
       verify(sporting).calendar(eq(POOL), any(), eq(empty));
     }
-  }
-
-  @ParameterizedTest
-  @CsvSource({"PERIODIC,true,true", "PERIODIC,false,false", "INITIAL_IMPORT,true,false"})
-  @DisplayName("Only a periodic passage with a fast FFVB calendar keeps peak pace through closure")
-  void keepsSelectedPaceThroughClosure(CollectionModeEnum mode, boolean fastWindow, boolean peak) {
-    // Given
-    CollectorLifecycle.AdmittedCycle admitted = admitControl(mode);
-    CollectionBackend.Target calendar =
-        target(CollectionTargetKindEnum.CALENDAR).toBuilder().fastWindow(fastWindow).build();
-    when(backend.targets(admitted.getCycle().id(), 0))
-        .thenReturn(new CollectionBackend.TargetPage(List.of(calendar), 0, false));
-    when(ffvb.read(SOURCE)).thenThrow(new FfvbAcquisitionException("Unavailable fixture"));
-    doAnswer(
-            call -> {
-              assertThat(ffvbActivity.isFast()).isEqualTo(peak);
-              return null;
-            })
-        .when(backend)
-        .complete(any(), any());
-
-    // When
-    passage.execute(admitted);
-
-    // Then
-    verify(backend).complete(any(), any());
-    assertThat(ffvbActivity.isFast()).isFalse();
-  }
-
-  @Test
-  @DisplayName("The fifth FFVB export starts while the first ready calendar awaits acceptance")
-  void submitsReadyCalendarFirst() {
-    // Given
-    List<CollectionBackend.Target> calendars = fiveFastCalendars();
-    CollectorLifecycle.AdmittedCycle admitted = admit(calendars);
-    CollectionBackend.Target ready = calendars.get(3);
-    CountDownLatch downloading = new CountDownLatch(4);
-    CountDownLatch fifthStarted = new CountDownLatch(1);
-    CountDownLatch accepted = new CountDownLatch(1);
-    when(ffvb.read(any())).thenReturn(resource);
-    doAnswer(
-            call -> {
-              List<CollectionBackend.Target> scopes = call.getArgument(0);
-              if (scopes.contains(calendars.getLast())) {
-                fifthStarted.countDown();
-              } else {
-                downloading.countDown();
-                assertThat(downloading.await(5, TimeUnit.SECONDS)).isTrue();
-              }
-              if (!scopes.contains(ready)) {
-                assertThat(accepted.await(5, TimeUnit.SECONDS)).isTrue();
-              }
-              return null;
-            })
-        .when(resource)
-        .prepareExport(any());
-    SportingObservation.Calendar matches =
-        new SportingObservation.Calendar(true, List.of(), List.of(), List.of());
-    when(resource.calendar(any())).thenReturn(new ProviderObservation<>(matches, NOW));
-    when(sporting.calendar(any(), any(), eq(matches)))
-        .thenAnswer(
-            call -> {
-              if (ready.poolId().equals(call.getArgument(0))) {
-                assertThat(fifthStarted.await(5, TimeUnit.SECONDS)).isTrue();
-                accepted.countDown();
-              }
-              return new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, true);
-            });
-
-    // When
-    passage.execute(admitted);
-
-    // Then
-    for (CollectionBackend.Target calendar : calendars) {
-      verify(sporting).calendar(eq(calendar.poolId()), any(), eq(matches));
-    }
-    verify(backend).complete(eq(admitted.getCycle().id()), any());
-  }
-
-  @Test
-  @DisplayName(
-      "Interrupting a passage waiting for FFVB reads cancels the batch without refilling it")
-  void interruptsWaitingPassage() throws Exception {
-    // Given
-    List<CollectionBackend.Target> calendars = fiveFastCalendars();
-    CollectorLifecycle.AdmittedCycle admitted = admit(calendars);
-    CountDownLatch downloading = new CountDownLatch(4);
-    CountDownLatch release = new CountDownLatch(1);
-    when(ffvb.read(any()))
-        .thenAnswer(
-            call -> {
-              downloading.countDown();
-              release.await();
-              return resource;
-            });
-    FutureTask<Boolean> passageResult =
-        new FutureTask<>(
-            () -> {
-              assertThatThrownBy(() -> passage.execute(admitted))
-                  .isInstanceOf(CancellationException.class)
-                  .hasCauseInstanceOf(InterruptedException.class);
-              return Thread.currentThread().isInterrupted();
-            });
-    Thread coordinator = Thread.ofPlatform().start(passageResult);
-    try {
-      assertThat(downloading.await(5, TimeUnit.SECONDS)).isTrue();
-      assertThat(ffvbActivity.isFast()).isTrue();
-
-      // When
-      coordinator.interrupt();
-
-      // Then
-      assertThat(passageResult.get(5, TimeUnit.SECONDS)).isTrue();
-      assertThat(ffvbActivity.isFast()).isFalse();
-      verify(ffvb, times(4)).read(any());
-      verifyNoInteractions(sporting);
-      verify(backend, never()).record(any(), any());
-      verify(backend, never()).complete(any(), any());
-    } finally {
-      release.countDown();
-    }
-  }
-
-  private List<CollectionBackend.Target> fiveFastCalendars() {
-    return IntStream.rangeClosed(1, 5)
-        .mapToObj(
-            index -> {
-              UUID pool = new UUID(0, index);
-              return target(CollectionTargetKindEnum.CALENDAR).toBuilder()
-                  .scopeId(pool)
-                  .poolId(pool)
-                  .url(URI.create(SOURCE + "&poule=" + index))
-                  .fastWindow(true)
-                  .build();
-            })
-        .toList();
   }
 
   @ParameterizedTest(name = "Another target page available - {0}")
@@ -503,7 +359,7 @@ class CollectPassageTest {
     assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(IllegalStateException.class);
     verify(backend, never()).targets(cycle, 1);
     verify(backend, never()).complete(any(), any());
-    verifyNoInteractions(ffvb, lnv, sporting);
+    verifyNoInteractions(lnv, sporting);
   }
 
   @ParameterizedTest(name = "Only the worker is interrupted - {0}")
@@ -514,11 +370,7 @@ class CollectPassageTest {
     CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
     URI url = URI.create("https://lnv-web.dataproject.com/MatchStatistics.aspx?mID=990&ID=901");
     CollectionBackend.Target detail =
-        target(CollectionTargetKindEnum.DETAILS).toBuilder()
-            .provider(CollectionProviderEnum.LNV)
-            .matchId(POOL)
-            .url(url)
-            .build();
+        target(CollectionTargetKindEnum.DETAILS).toBuilder().matchId(POOL).url(url).build();
     when(backend.targets(admitted.getCycle().id(), 0))
         .thenReturn(new CollectionBackend.TargetPage(List.of(detail), 0, false));
     LnvAcquisition.Resource page = mock(LnvAcquisition.Resource.class);
@@ -549,25 +401,16 @@ class CollectPassageTest {
     verify(backend, never()).complete(any(), any());
   }
 
-  @ParameterizedTest(name = "{0}")
-  @EnumSource(CollectionProviderEnum.class)
+  @Test
   @DisplayName(
       "An interrupted publication reader cannot report a provider failure from another thread")
-  void cancelsInterruptedPublication(CollectionProviderEnum provider) {
+  void cancelsInterruptedPublication() {
     // Given
     CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
-    URI source =
-        provider == CollectionProviderEnum.FFVB
-            ? SOURCE
-            : URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=902");
-    CollectionBackend.Target first =
-        target(CollectionTargetKindEnum.CALENDAR).toBuilder()
-            .provider(provider)
-            .url(source)
-            .build();
+    CollectionBackend.Target first = target(CollectionTargetKindEnum.CALENDAR);
     UUID other = new UUID(0, 2);
     CollectionBackend.Target second =
-        first.toBuilder().scopeId(other).poolId(other).url(URI.create(source + "&group=2")).build();
+        first.toBuilder().scopeId(other).poolId(other).url(URI.create(SOURCE + "&group=2")).build();
     when(backend.targets(admitted.getCycle().id(), 0))
         .thenReturn(new CollectionBackend.TargetPage(List.of(first, second), 0, false));
     Answer<Void> cancelled =
@@ -575,10 +418,7 @@ class CollectPassageTest {
           Thread.currentThread().interrupt();
           throw new CancellationException("Synthetic interruption");
         };
-    switch (provider) {
-      case FFVB -> when(ffvb.read(any())).thenAnswer(cancelled);
-      case LNV -> when(lnv.read(any())).thenAnswer(cancelled);
-    }
+    when(lnv.read(any())).thenAnswer(cancelled);
 
     // When / Then
     assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(CancellationException.class);
@@ -586,76 +426,6 @@ class CollectPassageTest {
     verify(backend, never()).record(any(), any());
     verify(backend, never()).complete(any(), any());
     verifyNoInteractions(sporting);
-  }
-
-  @ParameterizedTest(name = "Concurrent publication readers - {0}")
-  @ValueSource(booleans = {false, true})
-  @DisplayName("Stopping during an HTML read prevents further exports and sporting writes")
-  void stopsBeforeExport(boolean concurrent) {
-    // Given
-    CollectionBackend.Target first = target(CollectionTargetKindEnum.CALENDAR);
-    CollectionBackend.Target other =
-        first.toBuilder().url(SOURCE.resolve("vbspo_calendrier.php?tour=01")).build();
-    CollectorLifecycle.AdmittedCycle admitted =
-        admit(concurrent ? List.of(first, other) : List.of(first));
-    when(ffvb.read(any()))
-        .thenAnswer(
-            call -> {
-              lifecycle.stop();
-              return resource;
-            });
-
-    // When / Then
-    assertThatThrownBy(() -> passage.execute(admitted)).isInstanceOf(CancellationException.class);
-    assertThat(meters.find("collection.passage.duration").timers())
-        .extracting(timer -> timer.getId().getTag("outcome"), Timer::count)
-        .containsExactly(tuple("failed", 1L));
-    verify(resource, never()).prepareExport(any());
-    verifyNoInteractions(sporting);
-    verify(backend, never()).complete(any(), any());
-  }
-
-  @Test
-  @DisplayName("Rapid and ordinary FFVB calendars share one round read")
-  void prioritizesFastCalendarWithinSharedResource() {
-    // Given
-    URI legacyRound = SOURCE.resolve("vbspo_calendrier.php?tour=01");
-    URI round = URI.create(legacyRound + "&calend=COMPLET");
-    UUID ordinaryRoundPool = UUID.fromString("00000000-0000-4000-8000-000000000176");
-    UUID fastRoundPool = UUID.fromString("00000000-0000-4000-8000-000000000177");
-    CollectionBackend.Target ordinary = target(CollectionTargetKindEnum.CALENDAR);
-    CollectionBackend.Target ordinaryRound =
-        ordinary.toBuilder()
-            .url(legacyRound)
-            .scopeId(ordinaryRoundPool)
-            .poolId(ordinaryRoundPool)
-            .build();
-    CollectionBackend.Target fastRound =
-        ordinaryRound.toBuilder()
-            .url(round)
-            .scopeId(fastRoundPool)
-            .poolId(fastRoundPool)
-            .fastWindow(true)
-            .build();
-    CollectorLifecycle.AdmittedCycle admitted = admit(List.of(ordinary, ordinaryRound, fastRound));
-    when(ffvb.read(any())).thenReturn(resource);
-    SportingObservation.Calendar matches =
-        new SportingObservation.Calendar(true, List.of(), List.of(), List.of());
-    when(resource.calendar(any())).thenReturn(new ProviderObservation<>(matches, NOW));
-    when(sporting.calendar(any(), any(), eq(matches)))
-        .thenReturn(new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, true));
-
-    // When
-    passage.execute(admitted);
-
-    // Then
-    InOrder order = inOrder(sporting);
-    order.verify(sporting).calendar(eq(fastRoundPool), any(), eq(matches));
-    order.verify(sporting).calendar(eq(ordinaryRoundPool), any(), eq(matches));
-    verify(sporting).calendar(eq(POOL), any(), eq(matches));
-    verify(ffvb).read(round);
-    verify(ffvb).read(SOURCE);
-    verifyNoMoreInteractions(ffvb);
   }
 
   private CollectorLifecycle.AdmittedCycle admitPeriodicControl() {
@@ -694,7 +464,6 @@ class CollectPassageTest {
     private final UUID detailMatch = UUID.fromString("00000000-0000-4000-8000-000000000202");
     private final CollectionBackend.Target calendar =
         target(CollectionTargetKindEnum.CALENDAR).toBuilder()
-            .provider(CollectionProviderEnum.LNV)
             .groupReference("A")
             .url(
                 URI.create(
@@ -748,8 +517,7 @@ class CollectPassageTest {
                           tuple("cycleId", cycle.getCycle().id()),
                           tuple("outcome", "success"),
                           tuple("collection_observed_at", NOW));
-                  assertThat(event.getKeyValuePairs().toString())
-                      .doesNotContain("https://", "collection_fast_window");
+                  assertThat(event.getKeyValuePairs().toString()).doesNotContain("https://");
                 });
       } finally {
         logger.detachAppender(events);
@@ -913,21 +681,20 @@ class CollectPassageTest {
     @DisplayName("The changed calendar advances its due detail during an independent read")
     void advancesFrozenDetailDuringAnIndependentRead() {
       // Given
-      CollectionBackend.Target due = detail.toBuilder().fastWindow(true).build();
       CollectionBackend.Target otherCalendar =
           calendar.toBuilder()
               .scopeId(CONTROL)
               .poolId(CONTROL)
               .url(calendar.url().resolve("CompetitionMatches.aspx?ID=901&PID=903"))
               .build();
-      CollectorLifecycle.AdmittedCycle cycle = admit(List.of(calendar, otherCalendar, due));
+      CollectorLifecycle.AdmittedCycle cycle = admit(List.of(calendar, otherCalendar, detail));
       SportingObservation.Match match =
           new SportingObservation.Match(
               "2",
               new SportingObservation.Team("Home", "A", null, null),
               new SportingObservation.Team("Away", "B", null, null),
               finalScore(1, 3),
-              due.url());
+              detail.url());
       SportingObservation.Calendar rows =
           new SportingObservation.Calendar(true, List.of(match), List.of(), List.of());
       SportingObservation.Calendar empty =
@@ -942,7 +709,7 @@ class CollectPassageTest {
                 assertThat(pointsAccepted.await(5, TimeUnit.SECONDS)).isTrue();
                 return otherPage;
               });
-      when(lnv.read(due.url())).thenReturn(detailPage);
+      when(lnv.read(detail.url())).thenReturn(detailPage);
       when(calendarPage.calendar(calendar))
           .thenReturn(new LnvAcquisition.Calendar(rows, NOW, null));
       when(otherPage.calendar(otherCalendar))
@@ -950,7 +717,7 @@ class CollectPassageTest {
       when(sporting.calendar(eq(POOL), any(), eq(rows)))
           .thenReturn(
               new SportingObservation.CalendarOutcome(
-                  List.of(followUp(due, false)), 1, 0, 0, 0, true));
+                  List.of(followUp(detail, false)), 1, 0, 0, 0, true));
       when(sporting.calendar(eq(CONTROL), any(), eq(empty)))
           .thenReturn(new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, true));
       SportingObservation.Facts points =
@@ -963,7 +730,7 @@ class CollectPassageTest {
                           new SportingObservation.SetScore(19, 25),
                           new SportingObservation.SetScore(21, 25))))
               .build();
-      when(detailPage.detail(due)).thenReturn(new LnvAcquisition.Detail(points, NOW));
+      when(detailPage.detail(detail)).thenReturn(new LnvAcquisition.Detail(points, NOW));
       when(sporting.detail(eq(detailMatch), any(), eq(points)))
           .thenAnswer(
               invocation -> {
@@ -978,12 +745,12 @@ class CollectPassageTest {
       // Then
       InOrder order = inOrder(sporting, lnv, detailPage);
       order.verify(sporting).calendar(eq(POOL), any(), eq(rows));
-      order.verify(lnv).read(due.url());
-      order.verify(detailPage).detail(due);
+      order.verify(lnv).read(detail.url());
+      order.verify(detailPage).detail(detail);
       order.verify(sporting).detail(eq(detailMatch), any(), eq(points));
       order.verify(sporting).calendar(eq(CONTROL), any(), eq(empty));
       verify(lnv).read(otherCalendar.url());
-      verify(lnv).read(due.url());
+      verify(lnv).read(detail.url());
     }
 
     @Test
@@ -1118,10 +885,7 @@ class CollectPassageTest {
       URI page =
           URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=902");
       CollectionBackend.Target calendarTarget =
-          target(CollectionTargetKindEnum.CALENDAR).toBuilder()
-              .provider(CollectionProviderEnum.LNV)
-              .url(page)
-              .build();
+          target(CollectionTargetKindEnum.CALENDAR).toBuilder().url(page).build();
       CollectionBackend.Target standingsTarget =
           calendarTarget.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
       SportingObservation.Calendar calendar =
@@ -1207,7 +971,6 @@ class CollectPassageTest {
           URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=902");
       CollectionBackend.Target target =
           target(CollectionTargetKindEnum.CALENDAR).toBuilder()
-              .provider(CollectionProviderEnum.LNV)
               .url(page)
               .competitionReference("901")
               .poolReference("902")
@@ -1333,12 +1096,7 @@ class CollectPassageTest {
               backend,
               sporting,
               CompetitionSourceFixture.sources(
-                  http,
-                  ffvb,
-                  lnv,
-                  lifecycle,
-                  Clock.fixed(readAt, ZoneOffset.UTC),
-                  new FfvbPassageActivity()),
+                  http, lnv, lifecycle, Clock.fixed(readAt, ZoneOffset.UTC)),
               clubs,
               geocoder,
               lifecycle,
@@ -1464,10 +1222,7 @@ class CollectPassageTest {
           URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=902");
       URI detailUrl = page.resolve("MatchStatistics.aspx?ID=901&mID=990");
       CollectionBackend.Target calendarTarget =
-          target(CollectionTargetKindEnum.CALENDAR).toBuilder()
-              .provider(CollectionProviderEnum.LNV)
-              .url(page)
-              .build();
+          target(CollectionTargetKindEnum.CALENDAR).toBuilder().url(page).build();
       CollectionBackend.Target detailTarget =
           calendarTarget.toBuilder()
               .kind(CollectionTargetKindEnum.DETAILS)
@@ -1576,109 +1331,12 @@ class CollectPassageTest {
   @DisplayName("Calendar stage execution")
   class CalendarExecution {
 
-    @ParameterizedTest(name = "Table evidence {0}")
-    @EnumSource(
-        value = CollectionBackendFailure.Kind.class,
-        names = {"REJECTED", "UNCONFIRMED"})
-    @NullSource
-    @DisplayName("One FFVB table failure preserves both calendars and needs evidence to close")
-    void isolatesConditionalStandingsInSharedExport(CollectionBackendFailure.Kind lost) {
-      // Given
-      UUID sibling = new UUID(0, 175);
-      CollectionBackend.Target changed = target(CollectionTargetKindEnum.CALENDAR);
-      CollectionBackend.Target unchanged =
-          changed.toBuilder().scopeId(sibling).poolId(sibling).build();
-      CollectionBackend.Target table = target(CollectionTargetKindEnum.STANDINGS);
-      CollectionBackend.Target otherTable =
-          table.toBuilder().scopeId(sibling).poolId(sibling).build();
-      CollectorLifecycle.AdmittedCycle admitted =
-          admit(List.of(changed, unchanged), List.of(table, otherTable));
-      when(ffvb.read(SOURCE)).thenReturn(resource);
-      SportingObservation.Team home = new SportingObservation.Team("Home", "A", null, null);
-      SportingObservation.Team away = new SportingObservation.Team("Away", "B", null, null);
-      List<SportingObservation.Match> matches =
-          List.of(
-              new SportingObservation.Match("1", home, away, finalScore(3, 1), null),
-              new SportingObservation.Match("2", away, home, finalScore(2, 3), null));
-      SportingObservation.Calendar rows =
-          new SportingObservation.Calendar(true, matches, List.of(), List.of());
-      when(resource.calendar(any())).thenReturn(new ProviderObservation<>(rows, NOW));
-      List<SportingObservation.Outcome> changedScores =
-          List.of(
-              acceptedScore("1", new UUID(0, 1), true), acceptedScore("2", new UUID(0, 2), true));
-      List<SportingObservation.Outcome> otherScores =
-          List.of(
-              acceptedScore("1", new UUID(0, 3), false),
-              new SportingObservation.Outcome(
-                  "2", ObservationOutcomeEnum.UNCHANGED, new UUID(0, 4), null, null, null));
-      when(sporting.calendar(eq(POOL), any(), eq(rows)))
-          .thenReturn(new SportingObservation.CalendarOutcome(changedScores, 2, 0, 0, 0, true));
-      when(sporting.calendar(eq(sibling), any(), eq(rows)))
-          .thenReturn(new SportingObservation.CalendarOutcome(otherScores, 1, 1, 0, 0, true));
-      when(resource.standings(table)).thenThrow(new FfvbAcquisitionException("Unreadable table"));
-      if (lost != null) {
-        doThrow(new CollectionBackendFailure(lost, null))
-            .when(backend)
-            .record(
-                eq(admitted.getCycle().id()),
-                argThat(result -> result.stage() == CollectionStageEnum.STANDINGS));
-      }
-
-      // When / Then
-      if (lost == null) {
-        passage.execute(admitted);
-        verify(backend).complete(admitted.getCycle().id(), NOW);
-      } else {
-        assertThatThrownBy(() -> passage.execute(admitted))
-            .isInstanceOfSatisfying(
-                CollectionBackendFailure.class,
-                failure -> assertThat(failure.getKind()).isEqualTo(lost));
-        verify(backend, never()).complete(any(), any());
-      }
-      verify(sporting).calendar(eq(sibling), any(), eq(rows));
-      verify(ffvb).read(SOURCE);
-      verify(resource).standings(table);
-      verify(resource, never()).standings(otherTable);
-      ArgumentCaptor<CollectionBackend.Result> evidence =
-          ArgumentCaptor.forClass(CollectionBackend.Result.class);
-      verify(backend, times(5)).record(eq(admitted.getCycle().id()), evidence.capture());
-      assertThat(evidence.getAllValues())
-          .filteredOn(item -> item.scopeId().equals(POOL))
-          .extracting(
-              CollectionBackend.Result::stage,
-              CollectionBackend.Result::phase,
-              CollectionBackend.Result::outcome)
-          .containsExactly(
-              tuple(
-                  CollectionStageEnum.CALENDAR,
-                  CollectionPhaseEnum.ACQUISITION,
-                  CollectionOutcomeEnum.SUCCESS),
-              tuple(
-                  CollectionStageEnum.STANDINGS,
-                  CollectionPhaseEnum.ACQUISITION,
-                  CollectionOutcomeEnum.FAILED),
-              tuple(
-                  CollectionStageEnum.CALENDAR,
-                  CollectionPhaseEnum.INTEGRATION,
-                  CollectionOutcomeEnum.SUCCESS));
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @EnumSource(CollectionProviderEnum.class)
+    @Test
     @DisplayName("Keeps independent standings when calendar acquisition fails")
-    void continuesIndependentStage(CollectionProviderEnum provider) {
+    void continuesIndependentStage() {
       // Given
       CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
-      URI source =
-          provider == CollectionProviderEnum.FFVB
-              ? SOURCE
-              : URI.create(
-                  "https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=902");
-      CollectionBackend.Target calendar =
-          target(CollectionTargetKindEnum.CALENDAR).toBuilder()
-              .provider(provider)
-              .url(source)
-              .build();
+      CollectionBackend.Target calendar = target(CollectionTargetKindEnum.CALENDAR);
       CollectionBackend.Target table =
           calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
       when(backend.targets(admitted.getCycle().id(), 0))
@@ -1690,20 +1348,9 @@ class CollectPassageTest {
               StandingsPublicationStateEnum.PUBLISHED, List.of(), List.of());
       ProviderObservation<SportingObservation.Standings> publication =
           new ProviderObservation<>(standings, NOW.minusSeconds(1));
-      switch (provider) {
-        case FFVB -> {
-          when(ffvb.read(source)).thenReturn(resource);
-          when(resource.calendar(calendar)).thenThrow(new FfvbAcquisitionException("Wrong season"));
-          when(resource.standings(table)).thenReturn(publication);
-        }
-        case LNV -> {
-          LnvAcquisition.Resource lnvResource = mock(LnvAcquisition.Resource.class);
-          when(lnv.read(source)).thenReturn(lnvResource);
-          when(lnvResource.calendar(calendar))
-              .thenThrow(new LnvAcquisitionException("Wrong season"));
-          when(lnvResource.standings(table)).thenReturn(publication);
-        }
-      }
+      when(lnv.read(SOURCE)).thenReturn(resource);
+      when(resource.calendar(calendar)).thenThrow(new LnvAcquisitionException("Wrong season"));
+      when(resource.standings(table)).thenReturn(publication);
       when(sporting.standings(eq(POOL), any(), eq(standings)))
           .thenReturn(
               new SportingObservation.Outcome(
@@ -1727,10 +1374,7 @@ class CollectPassageTest {
           .containsExactly(1L, 1L, 1L);
       assertThat(results.getAllValues().getFirst().reason()).isEqualTo("Wrong season");
       assertThat(results.getAllValues().get(1).observedAt()).isEqualTo(NOW.minusSeconds(1));
-      switch (provider) {
-        case FFVB -> verify(ffvb).read(source);
-        case LNV -> verify(lnv).read(source);
-      }
+      verify(lnv).read(SOURCE);
       verify(sporting, never()).calendar(any(), any(), any());
       verify(sporting).standings(eq(POOL), any(), eq(standings));
     }
@@ -1740,13 +1384,13 @@ class CollectPassageTest {
         "Reports an uncertain sporting write without replaying it or claiming measured counts")
     void preservesUncertainIntegration() {
       // Given
-      when(ffvb.read(SOURCE)).thenReturn(resource);
+      when(lnv.read(SOURCE)).thenReturn(resource);
       CollectionBackend.Target target = target(CollectionTargetKindEnum.CALENDAR);
       CollectorLifecycle.AdmittedCycle admitted =
           admit(List.of(target), List.of(target(CollectionTargetKindEnum.STANDINGS)));
       SportingObservation.Calendar calendar =
           new SportingObservation.Calendar(true, List.of(), List.of(), List.of());
-      when(resource.calendar(target)).thenReturn(new ProviderObservation<>(calendar, NOW));
+      when(resource.calendar(target)).thenReturn(new LnvAcquisition.Calendar(calendar, NOW, null));
       when(sporting.calendar(eq(POOL), any(), eq(calendar))).thenThrow(uncertain());
 
       // When
@@ -1770,7 +1414,7 @@ class CollectPassageTest {
     @DisplayName("Times the full acknowledged passage with a partial integration result")
     void timesAcknowledgedPartialIntegration() {
       // Given
-      when(ffvb.read(SOURCE)).thenReturn(resource);
+      when(lnv.read(SOURCE)).thenReturn(resource);
       CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
       CollectionBackend.Target target = target(CollectionTargetKindEnum.CALENDAR);
       when(backend.targets(admitted.getCycle().id(), 0))
@@ -1794,8 +1438,10 @@ class CollectPassageTest {
                   "rejected", ObservationOutcomeEnum.REJECTED, null, null, null, null));
       when(resource.calendar(target))
           .thenReturn(
-              new ProviderObservation<>(
-                  new SportingObservation.Calendar(true, matches, List.of(), List.of()), NOW));
+              new LnvAcquisition.Calendar(
+                  new SportingObservation.Calendar(true, matches, List.of(), List.of()),
+                  NOW,
+                  null));
       when(sporting.calendar(eq(POOL), any(), any()))
           .thenAnswer(
               call -> {
@@ -1834,7 +1480,7 @@ class CollectPassageTest {
     @DisplayName("Stops a superseded incarnation before another stage or sporting write")
     void stopsAfterContextRefusal() {
       // Given
-      when(ffvb.read(SOURCE)).thenReturn(resource);
+      when(lnv.read(SOURCE)).thenReturn(resource);
       CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
       CollectionBackend.Target calendar = target(CollectionTargetKindEnum.CALENDAR);
       CollectionBackend.Target standings = target(CollectionTargetKindEnum.STANDINGS);
@@ -1842,8 +1488,10 @@ class CollectPassageTest {
           .thenReturn(new CollectionBackend.TargetPage(List.of(calendar, standings), 0, false));
       when(resource.calendar(calendar))
           .thenReturn(
-              new ProviderObservation<>(
-                  new SportingObservation.Calendar(true, List.of(), List.of(), List.of()), NOW));
+              new LnvAcquisition.Calendar(
+                  new SportingObservation.Calendar(true, List.of(), List.of(), List.of()),
+                  NOW,
+                  null));
       doThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.CONFLICT, null))
           .when(backend)
           .record(eq(admitted.getCycle().id()), any());
@@ -1882,7 +1530,7 @@ class CollectPassageTest {
       // Then
       verify(backend).current(); // Startup only.
       assertThat(lifecycle.isActive()).isTrue();
-      verifyNoInteractions(sporting, ffvb, lnv, clubs, geocoder, discovery);
+      verifyNoInteractions(sporting, lnv, clubs, geocoder, discovery);
       verify(backend, never()).complete(any(), any());
     }
 
@@ -1900,7 +1548,7 @@ class CollectPassageTest {
 
       // Then
       assertThat(lifecycle.isActive()).isTrue();
-      verifyNoInteractions(sporting, ffvb, lnv, clubs, geocoder, discovery);
+      verifyNoInteractions(sporting, lnv, clubs, geocoder, discovery);
       verify(backend, never()).complete(any(), any());
       verify(backend, times(2)).current();
       assertThat(
@@ -1916,7 +1564,7 @@ class CollectPassageTest {
       CollectionBackend.Target target = target(CollectionTargetKindEnum.CALENDAR);
       when(backend.targets(admitted.getCycle().id(), 0))
           .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
-      when(ffvb.read(SOURCE)).thenThrow(new IllegalStateException("PRIVATE_PROVIDER_PAYLOAD"));
+      when(lnv.read(SOURCE)).thenThrow(new IllegalStateException("PRIVATE_PROVIDER_PAYLOAD"));
 
       // When
       passage.execute(admitted);
@@ -1940,11 +1588,13 @@ class CollectPassageTest {
       CollectionBackend.Target standings = target(CollectionTargetKindEnum.STANDINGS);
       when(backend.targets(admitted.getCycle().id(), 0))
           .thenReturn(new CollectionBackend.TargetPage(List.of(calendar, standings), 0, false));
-      when(ffvb.read(SOURCE)).thenReturn(resource);
+      when(lnv.read(SOURCE)).thenReturn(resource);
       when(resource.calendar(calendar))
           .thenReturn(
-              new ProviderObservation<>(
-                  new SportingObservation.Calendar(true, List.of(), List.of(), List.of()), NOW));
+              new LnvAcquisition.Calendar(
+                  new SportingObservation.Calendar(true, List.of(), List.of(), List.of()),
+                  NOW,
+                  null));
       when(sporting.calendar(eq(POOL), any(), any()))
           .thenAnswer(
               call -> {
@@ -1966,23 +1616,15 @@ class CollectPassageTest {
     void timesUnconfirmedClosure() {
       // Given
       CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
-      CollectionBackend.Target fast =
-          target(CollectionTargetKindEnum.CALENDAR).toBuilder().fastWindow(true).build();
+      CollectionBackend.Target target = target(CollectionTargetKindEnum.CALENDAR);
       when(backend.targets(admitted.getCycle().id(), 0))
-          .thenReturn(new CollectionBackend.TargetPage(List.of(fast), 0, false));
-      when(ffvb.read(SOURCE)).thenThrow(new FfvbAcquisitionException("Unavailable fixture"));
+          .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
+      when(lnv.read(SOURCE)).thenThrow(new LnvAcquisitionException("Unavailable fixture"));
       CollectionBackendFailure failure = uncertain();
-      doAnswer(
-              call -> {
-                assertThat(ffvbActivity.isFast()).isTrue();
-                throw failure;
-              })
-          .when(backend)
-          .complete(admitted.getCycle().id(), NOW);
+      doThrow(failure).when(backend).complete(admitted.getCycle().id(), NOW);
 
       // When / Then
       assertThatThrownBy(() -> passage.execute(admitted)).isSameAs(failure);
-      assertThat(ffvbActivity.isFast()).isFalse();
       assertThat(
               meters
                   .get("collection.passage.duration")
@@ -2006,7 +1648,7 @@ class CollectPassageTest {
       passage.execute(admitted);
 
       // Then
-      verifyNoInteractions(ffvb, sporting);
+      verifyNoInteractions(lnv, sporting);
       verify(backend, never()).record(any(), any());
       verify(backend).complete(admitted.getCycle().id(), NOW);
     }
@@ -2036,7 +1678,7 @@ class CollectPassageTest {
         .url(SOURCE)
         .scopeId(POOL)
         .poolId(POOL)
-        .provider(CollectionProviderEnum.FFVB)
+        .provider(CollectionProviderEnum.LNV)
         .kind(kind)
         .build();
   }

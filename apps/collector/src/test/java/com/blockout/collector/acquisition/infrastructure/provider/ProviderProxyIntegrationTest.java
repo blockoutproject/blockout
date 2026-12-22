@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.mockito.Mockito.mock;
 
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
@@ -52,35 +51,20 @@ class ProviderProxyIntegrationTest {
   private final CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
 
   @ParameterizedTest
-  @CsvSource({
-    "direct,direct,direct",
-    "first,direct,direct",
-    "direct,second,direct",
-    "direct,direct,first",
-    "first,second,direct",
-    "first,direct,second",
-    "direct,first,first",
-    "first,first,first"
-  })
+  @CsvSource({"direct,direct", "first,direct", "direct,second", "first,second", "first,first"})
   @DisplayName("Each provider uses its selected route for every request")
-  void routesProviderReads(String ffvbRoute, String lnvRoute, String ignRoute) throws IOException {
+  void routesProviderReads(String lnvRoute, String ignRoute) throws IOException {
     // Given
     try (HttpServer origin = peer("direct", 200);
         HttpServer first = peer("first", 200);
         HttpServer second = peer("second", 200)) {
       Map<String, String> proxies = Map.of("first", url(first), "second", url(second));
       URI base = URI.create(url(origin));
-      AcquisitionProperties settings =
-          settings(base, proxies.get(ffvbRoute), proxies.get(lnvRoute), proxies.get(ignRoute));
-      try (ProviderHttpClient ffvb =
-              configuration.ffvbProviderClient(settings, new FfvbPassageActivity(), lifecycle);
-          ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle);
+      AcquisitionProperties settings = settings(base, proxies.get(lnvRoute), proxies.get(ignRoute));
+      try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle);
           ProviderHttpClient ign = configuration.ignProviderClient(settings, lifecycle)) {
         // When
-        ffvb.currentEntryPage(base.resolve("/menu"));
-        ffvb.post(base.resolve("/export"), List.of(), StandardCharsets.UTF_8);
-        ffvb.page(base.resolve("/clubs"));
-        ffvb.post(base.resolve("/club"), List.of(), StandardCharsets.UTF_8);
+        lnv.page(base.resolve("/menu"));
         lnv.page(base.resolve("/calendar"));
         lnv.postPage(base.resolve("/document"), List.of(), StandardCharsets.UTF_8);
         ign.readStatus(base.resolve("/address"), List.of(), Set.of(200));
@@ -89,10 +73,7 @@ class ProviderProxyIntegrationTest {
         // Then
         assertThat(requests)
             .containsExactly(
-                ffvbRoute + " GET /menu",
-                ffvbRoute + " POST /export",
-                ffvbRoute + " GET /clubs",
-                ffvbRoute + " POST /club",
+                lnvRoute + " GET /menu",
                 lnvRoute + " GET /calendar",
                 lnvRoute + " POST /document",
                 ignRoute + " GET /address",
@@ -120,7 +101,7 @@ class ProviderProxyIntegrationTest {
                   }
                 })) {
       URI base = URI.create(url(origin));
-      AcquisitionProperties settings = settings(base, null, null, url(proxy));
+      AcquisitionProperties settings = settings(base, null, url(proxy));
       try (ProviderHttpClient ign = configuration.ignProviderClient(settings, lifecycle)) {
         // When
         ign.readStatus(base.resolve("/address"), List.of(), Set.of(200));
@@ -148,11 +129,10 @@ class ProviderProxyIntegrationTest {
                   response.setHeader("Location", url(foreign) + "/outside");
                 })) {
       URI base = URI.create(url(origin));
-      AcquisitionProperties settings = settings(base, url(proxy), null, null);
-      try (ProviderHttpClient ffvb =
-          configuration.ffvbProviderClient(settings, new FfvbPassageActivity(), lifecycle)) {
+      AcquisitionProperties settings = settings(base, url(proxy), null);
+      try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle)) {
         // When / Then
-        assertThatThrownBy(() -> ffvb.page(base.resolve("/calendar")))
+        assertThatThrownBy(() -> lnv.page(base.resolve("/calendar")))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessage("Unsupported provider origin");
         assertThat(requests).containsExactly("proxy GET /calendar");
@@ -168,14 +148,10 @@ class ProviderProxyIntegrationTest {
     try (HttpServer proxy = peer("proxy", status);
         HttpServer target = peer("direct", 200)) {
       URI origin = URI.create("https://127.0.0.1:" + target.getLocalPort());
-      AcquisitionProperties settings = settings(origin, url(proxy), url(proxy), url(proxy));
-      try (ProviderHttpClient ffvb =
-              configuration.ffvbProviderClient(settings, new FfvbPassageActivity(), lifecycle);
-          ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle);
+      AcquisitionProperties settings = settings(origin, url(proxy), url(proxy));
+      try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle);
           ProviderHttpClient ign = configuration.ignProviderClient(settings, lifecycle)) {
         // When / Then
-        assertThatThrownBy(() -> ffvb.page(origin.resolve("/calendar")))
-            .isInstanceOf(UncheckedIOException.class);
         assertThatThrownBy(() -> lnv.page(origin.resolve("/standings")))
             .isInstanceOf(UncheckedIOException.class);
         assertThatThrownBy(() -> ign.readStatus(origin.resolve("/address"), List.of(), Set.of(200)))
@@ -185,8 +161,7 @@ class ProviderProxyIntegrationTest {
         }
         String tunnel = "proxy CONNECT " + origin.getAuthority();
         assertThat(requests)
-            .containsExactly(tunnel, tunnel, tunnel, "direct GET /ingestion/collector-runtime");
-        assertConnectionFailure("ffvb", "proxy", "tunnel_refused", Integer.toString(status));
+            .containsExactly(tunnel, tunnel, "direct GET /ingestion/collector-runtime");
         assertConnectionFailure("lnv", "proxy", "tunnel_refused", Integer.toString(status));
         assertConnectionFailure("ign", "proxy", "tunnel_refused", Integer.toString(status));
       }
@@ -224,7 +199,7 @@ class ProviderProxyIntegrationTest {
                   response.setEntity(openBody);
                 })) {
       URI base = URI.create(scheme + "://127.0.0.1:" + origin.getLocalPort());
-      AcquisitionProperties settings = settings(base, null, url(proxy), null);
+      AcquisitionProperties settings = settings(base, url(proxy), null);
       try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle)) {
         // When / Then
         assertTimeout(
@@ -251,7 +226,7 @@ class ProviderProxyIntegrationTest {
     // Given
     try (HttpServer origin = peer("direct", 403)) {
       URI base = URI.create(url(origin));
-      AcquisitionProperties settings = settings(base, null, null, null);
+      AcquisitionProperties settings = settings(base, null, null);
       try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle)) {
         // When / Then
         assertThatThrownBy(() -> lnv.page(base.resolve("/calendar")))
@@ -274,7 +249,7 @@ class ProviderProxyIntegrationTest {
       String endpoint = "http://127.0.0.1:" + reservation.getLocalPort();
       boolean proxied = route.equals("proxy");
       URI base = URI.create(proxied ? url(origin) : endpoint);
-      AcquisitionProperties settings = settings(base, null, proxied ? endpoint : null, null);
+      AcquisitionProperties settings = settings(base, proxied ? endpoint : null, null);
       try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle)) {
         // When / Then
         assertThatThrownBy(() -> lnv.page(base.resolve("/calendar")))
@@ -322,11 +297,9 @@ class ProviderProxyIntegrationTest {
     return "http://127.0.0.1:" + peer.getLocalPort();
   }
 
-  private AcquisitionProperties settings(
-      URI origin, String ffvbProxy, String lnvProxy, String ignProxy) {
+  private AcquisitionProperties settings(URI origin, String lnvProxy, String ignProxy) {
     List<String> origins = List.of(origin.toString());
     return new AcquisitionProperties(
-        origins,
         origins,
         origins,
         Duration.ofSeconds(3),
@@ -335,15 +308,11 @@ class ProviderProxyIntegrationTest {
         null,
         10,
         null,
-        null,
         Duration.ZERO,
         null,
         null,
-        null,
         List.of(),
-        ffvbProxy,
         lnvProxy,
-        ignProxy,
-        null);
+        ignProxy);
   }
 }

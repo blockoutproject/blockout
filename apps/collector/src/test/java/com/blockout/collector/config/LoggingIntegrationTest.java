@@ -25,8 +25,6 @@ import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
 import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.QualifySource;
 import com.blockout.collector.acquisition.application.SportingBackend;
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
@@ -197,19 +195,19 @@ class LoggingIntegrationTest {
             });
     lifecycle.start();
     CollectorLifecycle.AdmittedCycle admitted = lifecycle.admit(control, null, 0, null);
-    URI source = URI.create("https://provider.example.invalid/vbspo_calendrier.php?calend=COMPLET");
+    URI source = URI.create("https://provider.example.invalid/calendar");
     CollectionBackend.Target target =
         CollectionBackend.Target.builder()
             .url(source)
             .scopeId(scope)
             .poolId(scope)
-            .provider(CollectionProviderEnum.FFVB)
+            .provider(CollectionProviderEnum.LNV)
             .kind(CollectionTargetKindEnum.CALENDAR)
             .build();
     when(backend.targets(admitted.getCycle().id(), 0))
         .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
-    FfvbAcquisition ffvb = mock(FfvbAcquisition.class);
-    when(ffvb.read(source)).thenThrow(new IllegalStateException("private-provider-body"));
+    LnvAcquisition lnv = mock(LnvAcquisition.class);
+    when(lnv.read(source)).thenThrow(new IllegalStateException("private-provider-body"));
     CollectionBackendFailure resultFailure =
         new CollectionBackendFailure(kind, new IllegalStateException("harmless-secret"));
     doThrow(resultFailure).when(backend).record(eq(admitted.getCycle().id()), any());
@@ -219,12 +217,7 @@ class LoggingIntegrationTest {
             backend,
             mock(SportingBackend.class),
             CompetitionSourceFixture.sources(
-                mock(ProviderPages.class),
-                ffvb,
-                mock(LnvAcquisition.class),
-                lifecycle,
-                Clock.fixed(now, ZoneOffset.UTC),
-                new FfvbPassageActivity()),
+                mock(ProviderPages.class), lnv, lifecycle, Clock.fixed(now, ZoneOffset.UTC)),
             mock(com.blockout.collector.acquisition.application.ClubSheets.class),
             mock(com.blockout.collector.acquisition.application.ClubGeocoder.class),
             lifecycle,

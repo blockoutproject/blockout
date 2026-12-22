@@ -455,7 +455,7 @@ class AcquisitionSchedulerTest {
         org.mockito.ArgumentCaptor.forClass(Trigger.class);
 
     // When
-    verify(timer, times(4)).schedule(any(Runnable.class), triggers.capture());
+    verify(timer, times(3)).schedule(any(Runnable.class), triggers.capture());
     List<Instant> initial =
         triggers.getAllValues().stream().map(trigger -> trigger.nextExecution(context)).toList();
     context.update(now, now, Instant.parse("2026-10-24T10:40:01Z"));
@@ -466,12 +466,10 @@ class AcquisitionSchedulerTest {
     assertThat(initial)
         .containsExactlyInAnyOrder(
             Instant.parse("2026-10-24T10:30:00Z"),
-            Instant.parse("2026-10-24T10:30:00Z"),
             Instant.parse("2026-10-24T10:05:00Z"),
             Instant.parse("2026-10-24T10:01:00Z"));
     assertThat(afterOverrun)
         .containsExactlyInAnyOrder(
-            Instant.parse("2026-10-24T11:00:00Z"),
             Instant.parse("2026-10-24T11:00:00Z"),
             Instant.parse("2026-10-24T10:45:00Z"),
             Instant.parse("2026-10-24T10:41:00Z"));
@@ -564,7 +562,7 @@ class AcquisitionSchedulerTest {
               task.run();
             },
             collector,
-            CompetitionSourceFixture.discovery(pages, pages, backend, collector, Clock.systemUTC()),
+            CompetitionSourceFixture.discovery(pages, backend, collector, Clock.systemUTC()),
             passages,
             qualification)
         .start();

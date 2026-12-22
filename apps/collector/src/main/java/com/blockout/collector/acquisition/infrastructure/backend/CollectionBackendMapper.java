@@ -123,7 +123,6 @@ public interface CollectionBackendMapper {
    * @param source decoded frozen target
    * @return immutable context with exact provider references
    */
-  @Mapping(target = "fastWindow", expression = "java(source.getFastWindowEndsAt() != null)")
   CollectionBackend.Target toView(CollectionTargetInternalResponse source);
 
   /**

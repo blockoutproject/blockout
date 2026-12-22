@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -33,16 +34,15 @@ import org.springframework.scheduling.Trigger;
 @DisplayName("Provider selection at startup and before admission")
 class ProviderSelectionIntegrationTest {
   @ParameterizedTest
-  @CsvSource({"false,true,true", "true,false,true", "true,true,false", "false,false,false"})
+  @CsvSource({"true,true", "true,false", "false,true", "false,false"})
   @DisplayName("Only enabled providers schedule discovery and request admission")
-  void selectsProviders(boolean ffvb, boolean lnv, boolean ign) {
+  void selectsProviders(boolean lnv, boolean ign) {
     // Given
     ApplicationContextRunner collector =
         new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withUserConfiguration(CollectorApplication.class)
             .withPropertyValues(
-                "BLOCKOUT_ACQUISITION_FFVB_ENABLED=" + ffvb,
                 "BLOCKOUT_ACQUISITION_LNV_ENABLED=" + lnv,
                 "BLOCKOUT_ACQUISITION_IGN_ENABLED=" + ign);
     ControlWork calendar = control(CollectionFamilyEnum.FFVB, true, false);
@@ -79,29 +79,26 @@ class ProviderSelectionIntegrationTest {
           poll(timer, "0 * * * * *").run();
 
           // Then
-          assertThat(context.containsBean("ffvbProviderClient")).isEqualTo(ffvb);
+          assertThat(context.containsBean("ffvbProviderClient")).isFalse();
           assertThat(context.containsBean("lnvProviderClient")).isEqualTo(lnv);
           assertThat(context.containsBean("ignProviderClient")).isEqualTo(ign);
-          assertThat(discovery.getSources().containsKey(CollectionProviderEnum.FFVB))
-              .isEqualTo(ffvb);
+          assertThat(discovery.getSources()).doesNotContainKey(CollectionProviderEnum.FFVB);
           assertThat(discovery.getSources().containsKey(CollectionProviderEnum.LNV)).isEqualTo(lnv);
           MeterRegistry meters = context.getBean(MeterRegistry.class);
-          assertEnabled(meters, CollectionFamilyEnum.FFVB, ffvb);
-          assertEnabled(meters, CollectionFamilyEnum.CLUB_SHEETS, ffvb);
+          assertEnabled(meters, CollectionFamilyEnum.FFVB, false);
+          assertEnabled(meters, CollectionFamilyEnum.CLUB_SHEETS, false);
           assertEnabled(meters, CollectionFamilyEnum.LNV, lnv);
           assertEnabled(meters, CollectionFamilyEnum.GEOCODING, ign);
           verify(lifecycle).runningCycleStartedAt(orphan);
           verify(timer, times(2 + discovery.getSources().size()))
               .schedule(any(Runnable.class), any(Trigger.class));
-          verify(lifecycle, times(ffvb ? 1 : 0))
-              .runCycle(eq(calendar.id()), any(), anyLong(), any(), any());
-          verify(lifecycle, times(ffvb ? 1 : 0))
-              .runCycle(eq(clubs.id()), any(), anyLong(), any(), any());
+          verify(lifecycle, never()).runCycle(eq(calendar.id()), any(), anyLong(), any(), any());
+          verify(lifecycle, never()).runCycle(eq(clubs.id()), any(), anyLong(), any(), any());
           verify(lifecycle, times(ign ? 1 : 0))
               .runCycle(eq(locations.id()), any(), anyLong(), any(), any());
           verify(lifecycle, times(lnv ? 1 : 0))
               .runCycle(eq(manual.id()), any(), anyLong(), any(), any());
-          verify(lifecycle, times(ffvb ? 1 : 0))
+          verify(lifecycle, never())
               .runCycle(any(), eq(first.sourceBindingId()), anyLong(), any(), any());
           verify(lifecycle, times(lnv ? 1 : 0))
               .runCycle(any(), eq(second.sourceBindingId()), anyLong(), any(), any());

@@ -11,7 +11,6 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -542,8 +541,7 @@ class LnvObservationReaderTest {
               null,
               null,
               null);
-      when(observations.submitCalendar(
-              eq(target), eq(1L), any(), eq(Instant.EPOCH), isNull(), any()))
+      when(observations.submitCalendar(eq(target), eq(1L), any(), eq(Instant.EPOCH), any()))
           .thenReturn(
               new SportingObservation.CalendarOutcome(
                   List.of(match), 0, resolved ? 1 : 0, 0, resolved ? 0 : 1, resolved));
@@ -660,21 +658,16 @@ class LnvObservationReaderTest {
         new AcquisitionProperties(
             List.of(),
             List.of(),
-            List.of(),
             Duration.ofSeconds(3),
             1024,
             1,
             1,
             10,
             Duration.ofSeconds(1),
-            Duration.ofSeconds(1),
             Duration.ZERO,
             null,
             null,
-            null,
             associations,
-            null,
-            null,
             null,
             null);
     return new LnvObservationReader(

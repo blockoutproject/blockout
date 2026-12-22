@@ -14,11 +14,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisitionException;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
-import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.Charset;
@@ -51,11 +48,11 @@ class DiscoverSeasonSourcesTest {
   @DisplayName("An unavailable seasonal catalog retains its technical failure category")
   void retainsCatalogTransportFailure() {
     // Given
-    URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_home.php");
+    URI root = URI.create("https://lnv-web.dataproject.com/CompetitionMatches.aspx?ID=901&PID=902");
     UncheckedIOException unavailable =
         new UncheckedIOException(new HttpResponseException(500, "Synthetic unavailable source"));
     doThrow(unavailable).when(http).page(root);
-    CollectionBackend.Target target = ffvbTarget(root, "ABCCS");
+    CollectionBackend.Target target = lnvTarget(root);
 
     // When / Then
     assertThatThrownBy(() -> readCatalog(target))
@@ -64,200 +61,6 @@ class DiscoverSeasonSourcesTest {
             failure ->
                 assertThat(AcquisitionFailure.reasonType(failure))
                     .isEqualTo(URI.create("urn:blockout:acquisition:technical")));
-  }
-
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  @DisplayName("An unavailable frame preserves discovered siblings as a partial catalog")
-  void retainsPartialFrameCatalog(boolean supportedOrigin) {
-    // Given
-    URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/seniors/2026-2027/index.htm");
-    URI selector = root.resolve("pbscript.htm");
-    URI missing =
-        supportedOrigin
-            ? root.resolve("unavailable.htm")
-            : URI.create("http://www.ffvbbeach.org/ffvbapp/resu/unavailable.htm");
-    doReturn(
-            response(
-                root,
-                "<frameset><frame src='pbscript.htm'><frame src='%s'></frameset>"
-                    .formatted(missing)))
-        .when(http)
-        .page(root);
-    doReturn(
-            response(
-                selector,
-                """
-        <form><span>Elite</span><select><option value="https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026/2027&codent=ABCCS&poule=EA">Elite A</option></select></form>
-        """))
-        .when(http)
-        .page(selector);
-    doThrow(
-            supportedOrigin
-                ? new UncheckedIOException(
-                    new HttpResponseException(503, "Synthetic unavailable frame"))
-                : new IllegalArgumentException("Unsupported provider origin"))
-        .when(http)
-        .page(missing);
-    CollectionBackend.Target target = ffvbTarget(root, "ABCCS");
-
-    // When
-    DiscoverSeasonSources.Read read = readCatalog(target);
-
-    // Then
-    assertThat(read.catalog().complete()).isFalse();
-    assertThat(read.catalog().pools())
-        .extracting(SportingObservation.Pool::poolReference)
-        .containsExactly("EA");
-    assertThat(read.observedAt()).isEqualTo(Instant.EPOCH);
-    assertThat(read.reasonType())
-        .isEqualTo(
-            URI.create(
-                supportedOrigin
-                    ? "urn:blockout:acquisition:technical"
-                    : "urn:blockout:acquisition:structure"));
-    assertThat(read.reason()).isEqualTo(supportedOrigin ? "Provider HTTP 503" : null);
-  }
-
-  @Test
-  @DisplayName("A contradictory season cannot turn a menu into a route to a pool calendar")
-  void refusesContradictoryMenu() {
-    // Given
-    URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_home.php?codent=LIRA");
-    URI pool = root.resolve("vbspo_calendrier.php?codent=LIRA&saison=2026/2027&poule=AA");
-    doReturn(
-            response(
-                root,
-                """
-                <select name=saison><option selected value='2025/2026'>Previous season</option></select>
-                <ul id=menu><li><a>Compétitions</a><ul><li><a>Regional</a><ul>
-                  <li><a href='%s'>Pool A</a></li>
-                </ul></li></ul></li></ul>
-                """
-                    .formatted(pool)))
-        .when(http)
-        .page(root);
-
-    // When / Then
-    assertThatThrownBy(() -> readCatalog(ffvbTarget(root, "LIRA")))
-        .isInstanceOf(FfvbAcquisitionException.class);
-    verify(http, never()).page(pool);
-  }
-
-  @Test
-  @DisplayName(
-      "A shared round disputing one menu reference keeps independent pools from both pages")
-  void isolatesConflictingRoundGroup() {
-    // Given
-    URI root = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_home.php?codent=LIRA");
-    URI round =
-        root.resolve(
-            "vbspo_calendrier.php?codent=LIRA&division=YOUTH&saison=2026%2F2027&tour=01&calend=COMPLET");
-    doReturn(
-            response(
-                root,
-                """
-                <ul id=menu><li><a>Compétitions</a><ul><li><a>Youth</a><ul>
-                  <li><a href='vbspo_calendrier.php?codent=LIRA&saison=2026/2027&coddiv=YOUTH&tour=01&poule=AA'>Pool A</a></li>
-                  <li><a href='vbspo_calendrier.php?codent=LIRA&saison=2026/2027&poule=BB'>Pool B</a></li>
-                  <li><a href='vbspo_calendrier.php?codent=LIRA&division=YOUTH&saison=2026/2027&tour=01'>Round 1</a></li>
-                </ul></li></ul></li></ul>
-                """))
-        .when(http)
-        .page(root);
-    doReturn(
-            response(
-                round,
-                """
-                <form action='vbspo_calendrier_export.php'>
-                  <input name=cal_codent value=LIRA><input name=cal_saison value='2026/2027'>
-                  <input name=cal_codpoule value=''><input name=cal_coddiv value=YOUTH><input name=cal_codtour value=01>
-                </form>
-                <table><tr><td><input name=poule value=AA></td></tr></table>
-                <table><tr><td><input name=poule value=CC></td></tr></table>
-                """))
-        .when(http)
-        .page(round);
-
-    // When
-    DiscoverSeasonSources.Read read = readCatalog(ffvbTarget(root, "LIRA"));
-
-    // Then
-    assertThat(read.catalog().complete()).isFalse();
-    assertThat(read.catalog().pools())
-        .extracting(SportingObservation.Pool::poolReference)
-        .containsExactly("BB", "CC");
-    assertThat(read.reason()).isEqualTo("Conflicting FFVB pool references");
-  }
-
-  @Test
-  @DisplayName("A shared round without group references reports why the catalog is partial")
-  void reportsUnmarkedSharedRound() {
-    // Given
-    URI root =
-        URI.create(
-            "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_home.php?codent=PTCE45&saison=2026/2027");
-    URI round =
-        root.resolve(
-            "vbspo_calendrier.php?codent=PTCE45&division=15F&saison=2026%2F2027&tour=02&calend=COMPLET");
-    doReturn(
-            response(
-                root,
-                """
-                <ul id=menu><li><a>Compétitions</a><ul><li><a>M15 Féminin</a><ul>
-                  <li><a href='vbspo_calendrier.php?codent=PTCE45&saison=2026/2027&poule=15D'>Poule D</a></li>
-                  <li><a href='vbspo_calendrier.php?codent=PTCE45&division=15F&saison=2026/2027&tour=02'>Tour 2</a></li>
-                </ul></li></ul></li></ul>
-                """))
-        .when(http)
-        .page(root);
-    doReturn(
-            response(
-                round,
-                """
-                <form action='vbspo_calendrier_export.php'>
-                  <input name=cal_codent value=PTCE45><input name=cal_saison value='2026/2027'>
-                  <input name=cal_codpoule value=''><input name=cal_coddiv value=15F><input name=cal_codtour value=02>
-                </form>
-                <table><tr><td>15F001</td><td>Team A</td><td>Team B</td></tr></table>
-                """))
-        .when(http)
-        .page(round);
-    CollectionBackend.Target target = ffvbTarget(root, "PTCE45");
-
-    // When
-    DiscoverSeasonSources.Read read = readCatalog(target);
-
-    // Then
-    assertThat(read.catalog().complete()).isFalse();
-    assertThat(read.catalog().pools())
-        .extracting(SportingObservation.Pool::poolReference)
-        .containsExactly("15D");
-    assertThat(read.reasonType()).isEqualTo(URI.create("urn:blockout:acquisition:structure"));
-    assertThat(read.reason()).isEqualTo("FFVB shared round has no published group references");
-  }
-
-  @Test
-  @DisplayName("An isolated round cannot establish the whole seasonal catalog")
-  void refusesRoundAsSeasonRoot() throws Exception {
-    // Given
-    URI round =
-        URI.create(
-            "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026/2027&codent=LIIDF&division=YOUTH&tour=01");
-    String html;
-    try (InputStream input = getClass().getResourceAsStream("/acquisition/ffvb/round.html")) {
-      html = new String(input.readAllBytes(), Charset.forName("windows-1252"));
-    }
-    doReturn(response(round, html)).when(http).page(round);
-    CollectionBackend.Target target = ffvbTarget(round, "LIIDF");
-
-    // When / Then
-    assertThatThrownBy(() -> readCatalog(target))
-        .isInstanceOf(FfvbAcquisitionException.class)
-        .satisfies(
-            failure ->
-                assertThat(AcquisitionFailure.reasonType((RuntimeException) failure))
-                    .isEqualTo(URI.create("urn:blockout:acquisition:structure")));
   }
 
   @Test
@@ -421,49 +224,6 @@ class DiscoverSeasonSourcesTest {
         .containsExactly("902");
   }
 
-  @Test
-  @DisplayName("An unavailable current FFVB menu does not prevent an independent neighbor proposal")
-  void continuesNeighborAfterFailure() {
-    // Given
-    URI entry = URI.create("https://www.ffvb.org/120-37-1-Championnats-Regionaux");
-    URI broken = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/broken.htm");
-    URI valid = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/valid.htm");
-    doThrow(new java.io.UncheckedIOException(new IOException("Unavailable fixture")))
-        .when(http)
-        .currentEntryPage(any());
-    doReturn(
-            response(
-                entry,
-                "<a href='"
-                    + broken
-                    + "'>First</a><iframe src='"
-                    + valid
-                    + "'></iframe><a href='"
-                    + valid
-                    + "'>Ligue Auvergne Rhône-Alpes</a>"))
-        .when(http)
-        .currentEntryPage(entry);
-    doReturn(
-            response(
-                valid,
-                "<span>Regional</span><select><option value='vbspo_calendrier.php?saison=2026/2027&codent=LIRA&poule=AA'>Pool</option></select>"))
-        .when(http)
-        .currentEntryPage(valid);
-
-    // When
-    service.currentEntries(CollectionProviderEnum.FFVB);
-
-    // Then
-    ArgumentCaptor<CollectionBackend.SourceProposal> proposal =
-        ArgumentCaptor.forClass(CollectionBackend.SourceProposal.class);
-    verify(backend).observeSource(proposal.capture());
-    assertThat(proposal.getValue().organizerReference()).isEqualTo("LIRA");
-    assertThat(proposal.getValue().startYear()).isEqualTo(2026);
-    assertThat(proposal.getValue().scope()).isEqualTo(CollectionSourceScopeEnum.REGIONAL);
-    assertThat(proposal.getValue().displayName()).isEqualTo("Ligue Auvergne Rhône-Alpes");
-    verify(http).currentEntryPage(valid);
-  }
-
   @ParameterizedTest(name = "{1} uses its published championship and season")
   @CsvSource({
     "saforelle-volstar, Saforelle VOLSTAR, 971, 981",
@@ -585,25 +345,6 @@ class DiscoverSeasonSourcesTest {
       when(backend.register(0, lifecycle.getIncarnationId()))
           .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
       lifecycle.start();
-    }
-
-    @Test
-    @DisplayName("Supersession during a leaf FFVB entry prevents the next root read")
-    void stopsBeforeNextFfvbRoot() {
-      // Given
-      URI entry = URI.create("https://www.ffvb.org/119-37-1-Championnats-Nationaux");
-      when(http.currentEntryPage(entry))
-          .thenAnswer(
-              call -> {
-                lifecycle.stop();
-                return response(entry, "<div>No navigation</div>");
-              });
-
-      // When / Then
-      assertThatThrownBy(() -> registeredService.currentEntries(CollectionProviderEnum.FFVB))
-          .isInstanceOf(IllegalStateException.class);
-      verify(http).currentEntryPage(entry);
-      verifyNoMoreInteractions(http);
     }
 
     @Test
@@ -759,16 +500,7 @@ class DiscoverSeasonSourcesTest {
 
   private DiscoverSeasonSources discovery(CollectorLifecycle lifecycle) {
     return CompetitionSourceFixture.discovery(
-        http, http, backend, lifecycle, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
-  }
-
-  private CollectionBackend.Target ffvbTarget(URI root, String organizer) {
-    return CollectionBackend.Target.builder()
-        .provider(CollectionProviderEnum.FFVB)
-        .url(root)
-        .seasonLabel("2026/2027")
-        .organizerReference(organizer)
-        .build();
+        http, backend, lifecycle, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
   }
 
   private CollectionBackend.Target lnvTarget(URI root) {

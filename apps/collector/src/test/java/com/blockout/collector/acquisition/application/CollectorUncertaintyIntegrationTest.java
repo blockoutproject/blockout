@@ -1,7 +1,6 @@
 package com.blockout.collector.acquisition.application;
 
 import static com.blockout.collector.acquisition.application.CollectionCycleFixture.poll;
-import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -11,15 +10,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
-import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
-import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
-import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
-import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.acquisition.lnv.LnvAcquisition;
-import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
@@ -33,13 +26,13 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.Charset;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -48,9 +41,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -62,16 +55,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openapitools.jackson.nullable.JsonNullable;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.scheduling.TaskScheduler;
 
 /**
  * F01 T050 response loss at a local HTTP peer, with real generated collector clients, a packaged
- * backend and F02 commits on explicitly selected disposable migrated PostgreSQL. Supplier pages are
- * fictional and served only on loopback; no provider, identity service or shared system is
- * contacted.
+ * backend and F02 commits on explicitly selected disposable migrated PostgreSQL. Synthetic
+ * observations enter at the passage boundary. All HTTP peers run on loopback.
  */
 @EnabledIfSystemProperty(named = "blockout.qualify-collector-sporting", matches = "true")
 @DisplayName("Collector uncertainty before and after actual backend commits")
@@ -226,7 +217,7 @@ class CollectorUncertaintyIntegrationTest {
       }
       default -> {}
     }
-    Ticks ticks = ticks(scoredPassage());
+    Ticks ticks = ticks(passage(() -> matchCalendar("M1", true)));
     lose(path -> path.endsWith("/completion"), committed);
 
     (mode == CollectionModeEnum.PERIODIC ? ticks.competition() : ticks.minute()).run();
@@ -486,134 +477,71 @@ class CollectorUncertaintyIntegrationTest {
   void separatesUnconfirmedSportingFromCommit(boolean committed) throws Exception {
     // Given
     grantOperator();
-    HttpServer supplier = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    AtomicInteger providerCalls = new AtomicInteger();
-    AtomicBoolean newPublication = new AtomicBoolean();
-    Charset encoding = Charset.forName("windows-1252");
-    String html =
-        new ClassPathResource("acquisition/ffvb/calendar.html")
-            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
-            .replace("ABCCS", "SYNTHETIC")
-            .replace("TST", "POOL");
-    String csv =
-        new ClassPathResource("acquisition/ffvb/calendar.csv")
-            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
-            .replace("ABCCS", "SYNTHETIC")
-            .replace("TST", "POOL");
-    supplier.createContext(
-        "/",
-        exchange -> {
-          providerCalls.incrementAndGet();
-          byte[] body =
-              (exchange.getRequestMethod().equals("POST") ? csv : html)
-                  .replace("POOL001", newPublication.get() ? "POOL003" : "POOL001")
-                  .getBytes(encoding);
-          try (exchange) {
-            exchange.sendResponseHeaders(200, body.length);
-            exchange.getResponseBody().write(body);
-          }
-        });
-    supplier.start();
-    URI origin = URI.create("http://127.0.0.1:" + supplier.getAddress().getPort());
-    AcquisitionProperties properties =
-        new AcquisitionProperties(
-            List.of(origin.toString()),
-            List.of(origin.toString()),
-            List.of(origin.toString()),
-            Duration.ofSeconds(2),
-            100_000,
-            1,
-            1,
-            10,
-            Duration.ofMinutes(1),
-            Duration.ofMinutes(1),
-            Duration.ZERO,
-            null,
-            null,
-            null,
-            List.of(),
-            null,
-            null,
-            null,
-            null);
-    try (ProviderHttpClient http =
-        acquisitionConfiguration(new SimpleMeterRegistry())
-            .ffvbProviderClient(properties, new FfvbPassageActivity(), lifecycle)) {
-      runtime.sql.update(
-          "UPDATE sporting_pool SET calendar_url=? WHERE id=?",
-          origin.resolve("/calendar").toString(),
-          POOL);
-      CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-      FfvbAcquisition reader =
-          new FfvbObservationReader(
-              http, new FfvbCalendarParser(), new FfvbStandingsParser(), Clock.systemUTC());
-      CollectPassage passage = passage(reader);
-      lose(CALENDAR, committed);
+    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    AtomicReference<String> reference = new AtomicReference<>("POOL001");
+    CollectPassage passage = passage(() -> matchCalendar(reference.get(), false));
+    lose(CALENDAR, committed);
 
-      // When
-      passage.execute(cycle);
+    // When
+    passage.execute(cycle);
 
-      // Then
-      assertLostExchange();
-      assertThat(providerCalls).hasValue(2);
-      assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Integer.class))
-          .isEqualTo(committed ? 1 : 0);
-      assertThat(
-              runtime.sql.queryForObject(
-                  "SELECT outcome FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='INTEGRATION'",
-                  String.class,
-                  POOL))
-          .isEqualTo("UNCONFIRMED");
-      assertThat(
-              runtime.sql.queryForObject(
-                  "SELECT outcome FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='ACQUISITION'",
-                  String.class,
-                  POOL))
-          .isEqualTo("SUCCESS");
-      assertThat(completed(cycle.getCycle().id())).isTrue();
-      assertThat(
-              runtime.sql.queryForObject(
-                  "SELECT last_success_at FROM collection_control WHERE id=?",
-                  Instant.class,
-                  CONTROL))
-          .isNull();
+    // Then
+    assertLostExchange();
+    assertThat(received(CALENDAR)).hasSize(1);
+    assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Integer.class))
+        .isEqualTo(committed ? 1 : 0);
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT outcome FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='INTEGRATION'",
+                String.class,
+                POOL))
+        .isEqualTo("UNCONFIRMED");
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT outcome FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='ACQUISITION'",
+                String.class,
+                POOL))
+        .isEqualTo("SUCCESS");
+    assertThat(completed(cycle.getCycle().id())).isTrue();
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT last_success_at FROM collection_control WHERE id=?",
+                Instant.class,
+                CONTROL))
+        .isNull();
 
-      // An explicit passage without an eligible calendar cannot recover that calendar's evidence.
-      runtime.sql.update(
-          "UPDATE sporting_pool SET setting_division_id=NULL,setting_format=NULL,setting_gender=NULL WHERE id=?",
-          POOL);
-      passage.execute(requestManualPassage());
-      assertThat(providerCalls).hasValue(2);
-      assertThat(
-              runtime.sql.queryForObject(
-                  "SELECT outcome FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='INTEGRATION'",
-                  String.class,
-                  POOL))
-          .isEqualTo("UNCONFIRMED");
+    // An explicit passage without an eligible calendar cannot recover that calendar's evidence.
+    runtime.sql.update(
+        "UPDATE sporting_pool SET setting_division_id=NULL,setting_format=NULL,setting_gender=NULL WHERE id=?",
+        POOL);
+    passage.execute(requestManualPassage());
+    assertThat(received(CALENDAR)).hasSize(1);
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT outcome FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='INTEGRATION'",
+                String.class,
+                POOL))
+        .isEqualTo("UNCONFIRMED");
 
-      // A new admitted manual passage reads only the supplier's current publication.
-      runtime.sql.update(
-          "UPDATE sporting_pool SET setting_division_id='00000000-0000-4000-8000-000000000193',setting_format='_6X6',setting_gender='MALE' WHERE id=?",
-          POOL);
-      newPublication.set(true);
-      passage.execute(requestManualPassage());
-      assertThat(providerCalls).hasValue(4);
-      assertThat(matching()).hasSize(2);
-      assertThat(
-              runtime.sql.queryForList(
-                  "SELECT reference FROM sporting_match WHERE present=TRUE", String.class))
-          .containsExactly("POOL003");
-      assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Integer.class))
-          .isEqualTo(committed ? 2 : 1);
-      assertThat(
-              runtime.sql.queryForMap(
-                  "SELECT outcome,last_success_at IS NOT NULL AS recovered FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='INTEGRATION'",
-                  POOL))
-          .containsEntry("outcome", "SUCCESS")
-          .containsEntry("recovered", true);
-    } finally {
-      supplier.stop(0);
-    }
+    // A new manual passage submits the current facts once.
+    runtime.sql.update(
+        "UPDATE sporting_pool SET setting_division_id='00000000-0000-4000-8000-000000000193',setting_format='_6X6',setting_gender='MALE' WHERE id=?",
+        POOL);
+    reference.set("POOL003");
+    passage.execute(requestManualPassage());
+    assertThat(matching()).hasSize(2);
+    assertThat(
+            runtime.sql.queryForList(
+                "SELECT reference FROM sporting_match WHERE present=TRUE", String.class))
+        .containsExactly("POOL003");
+    assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Integer.class))
+        .isEqualTo(committed ? 2 : 1);
+    assertThat(
+            runtime.sql.queryForMap(
+                "SELECT outcome,last_success_at IS NOT NULL AS recovered FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='INTEGRATION'",
+                POOL))
+        .containsEntry("outcome", "SUCCESS")
+        .containsEntry("recovered", true);
   }
 
   /**
@@ -745,9 +673,8 @@ class CollectorUncertaintyIntegrationTest {
             timer,
             new SyncTaskExecutor(),
             lifecycle,
-            CompetitionSourceFixture.discovery(
-                CompetitionSourceFixture.unavailableCatalogs(),
-                CompetitionSourceFixture.unavailableCatalogs(),
+            new DiscoverSeasonSources(
+                Map.of(CollectionProviderEnum.FFVB, mock(CompetitionSource.class)),
                 backend,
                 lifecycle,
                 clock),
@@ -775,16 +702,6 @@ class CollectorUncertaintyIntegrationTest {
     return passages;
   }
 
-  private CollectPassage scoredPassage() {
-    FfvbAcquisition reader = mock(FfvbAcquisition.class);
-    FfvbAcquisition.Resource resource = mock(FfvbAcquisition.Resource.class);
-    when(reader.read(any())).thenReturn(resource);
-    SportingObservation.Calendar calendar = matchCalendar(true);
-    when(resource.calendar(any()))
-        .thenAnswer(call -> new ProviderObservation<>(calendar, Instant.now()));
-    return passage(reader);
-  }
-
   private void seedScheduledMatch() {
     CollectorLifecycle.AdmittedCycle planned = lifecycle.admit(CONTROL, null, 0, null);
     transport
@@ -793,15 +710,15 @@ class CollectorUncertaintyIntegrationTest {
             POOL,
             new SportingObservation.Context(
                 planned.getCycle().id(), planned.nextReadOrdinal(), Instant.now(), null),
-            matchCalendar(false));
+            matchCalendar("M1", false));
     lifecycle.complete(planned, Instant.now());
     exchanges.clear();
   }
 
-  private SportingObservation.Calendar matchCalendar(boolean finalScore) {
+  private SportingObservation.Calendar matchCalendar(String reference, boolean finalScore) {
     SportingObservation.Match match =
         new SportingObservation.Match(
-            "M1",
+            reference,
             new SportingObservation.Team("Synthetic home", null, "000192", null),
             new SportingObservation.Team("Synthetic away", null, "000193", null),
             SportingObservation.Facts.builder()
@@ -816,17 +733,20 @@ class CollectorUncertaintyIntegrationTest {
     return new SportingObservation.Calendar(true, List.of(match), List.of(), List.of());
   }
 
-  private CollectPassage passage(FfvbAcquisition reader) {
+  private CollectPassage passage(Supplier<SportingObservation.Calendar> calendar) {
     return new CollectPassage(
         backend,
         transport.sportingBackend(),
-        CompetitionSourceFixture.sources(
-            CompetitionSourceFixture.unavailableCatalogs(),
-            reader,
-            mock(LnvAcquisition.class),
-            lifecycle,
-            Clock.systemUTC(),
-            new FfvbPassageActivity()),
+        CompetitionSourceFixture.synthetic(
+            (observations, target, ordinal) -> {
+              if (target.kind() == CollectionTargetKindEnum.CALENDAR) {
+                observations.submitCalendar(
+                    target, ordinal, calendar.get(), Instant.now(), () -> {});
+              } else {
+                observations.acquisitionFailed(
+                    target, ordinal, new IllegalStateException("No synthetic table"));
+              }
+            }),
         mock(ClubSheets.class),
         mock(ClubGeocoder.class),
         lifecycle,

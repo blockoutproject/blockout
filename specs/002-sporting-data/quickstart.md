@@ -39,7 +39,7 @@ From the repository root, bundle contracts and package the backend with `npx nx 
   -Dqualification.migration-password=local-migration-only
 ```
 
-For the public match read after an FFVB reversal, run the same command with `-Dit.test=CollectorSportingReadIntegrationTest`. A second export supplies points in the new order and omits the overall score. Verify the retained winner and the independent observation times.
+For the public match read after an FFVB reversal, run the same command with `-Dit.test=CollectorSportingReadIntegrationTest`. A second synthetic observation supplies points in the new order and omits the overall score. Verify the retained winner and the independent observation times.
 
 ### Result announcement transaction
 

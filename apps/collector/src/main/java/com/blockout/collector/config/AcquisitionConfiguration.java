@@ -2,9 +2,6 @@ package com.blockout.collector.config;
 
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSource;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
-import com.blockout.collector.acquisition.ffvb.FfvbRequestBudget;
-import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderConnection;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvSourceDiscovery;
@@ -16,13 +13,10 @@ import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import io.github.resilience4j.ratelimiter.RateLimiter;
 import io.github.resilience4j.ratelimiter.RateLimiterConfig;
-import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
-import java.util.Collections;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -63,7 +57,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.util.StringUtils;
 
-/** Native, independent FFVB/LNV/IGN budgets shared across seasons and acquisition families. */
+/** Native, independent provider budgets shared across seasons and acquisition families. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({AcquisitionProperties.class, SportsUserAgentProperties.class})
 @RequiredArgsConstructor
@@ -74,30 +68,15 @@ public class AcquisitionConfiguration {
   private final MeterRegistry meters;
   private final SportsUserAgentProperties userAgents;
 
-  @Bean
-  @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
-  FfvbPassageActivity ffvbPassageActivity(AcquisitionProperties properties) {
-    return new FfvbPassageActivity(properties.ffvbConnectionLimit());
-  }
-
   /** One explicit routing table in contract order for discovery, admission evidence and reads. */
   @Bean
   public static Map<CollectionProviderEnum, CompetitionSource> competitionSources(
-      @Nullable FfvbSourceDiscovery ffvb, @Nullable LnvSourceDiscovery lnv) {
-    EnumMap<CollectionProviderEnum, CompetitionSource> sources =
-        new EnumMap<>(CollectionProviderEnum.class);
-    if (ffvb != null) {
-      sources.put(CollectionProviderEnum.FFVB, ffvb);
-    }
-    if (lnv != null) {
-      sources.put(CollectionProviderEnum.LNV, lnv);
-    }
-    return Collections.unmodifiableMap(sources);
+      @Nullable LnvSourceDiscovery lnv) {
+    return lnv == null ? Map.of() : Map.of(CollectionProviderEnum.LNV, lnv);
   }
 
   /**
-   * Schedules both provider entries, competition and current work independently with native
-   * shutdown.
+   * Schedules LNV discovery, competition and current work independently with native shutdown.
    *
    * @param clock application clock, also used by source observation
    * @return managed timer with one thread per callback so a slow provider holds only its own tick
@@ -105,7 +84,7 @@ public class AcquisitionConfiguration {
   @Bean
   ThreadPoolTaskScheduler acquisitionTimer(Clock clock) {
     ThreadPoolTaskScheduler timer = new ThreadPoolTaskScheduler();
-    timer.setPoolSize(4);
+    timer.setPoolSize(3);
     timer.setClock(clock);
     timer.setThreadNamePrefix("acquisition-tick-");
     return timer;
@@ -121,7 +100,7 @@ public class AcquisitionConfiguration {
   @Bean
   ThreadPoolTaskExecutor acquisitionExecutor(AcquisitionProperties properties) {
     ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-    int capacity = properties.ordinaryConcurrency() * 3;
+    int capacity = properties.ordinaryConcurrency() * 2;
     executor.setCorePoolSize(capacity);
     executor.setMaxPoolSize(capacity);
     executor.setQueueCapacity(0);
@@ -173,55 +152,6 @@ public class AcquisitionConfiguration {
   }
 
   /**
-   * Shares FFVB transport across competition and club reads.
-   *
-   * @param properties validated acquisition limits
-   * @param activity fast periodic passages across seasons
-   * @return context-owned FFVB client
-   */
-  @Bean
-  @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
-  public ProviderHttpClient ffvbProviderClient(
-      AcquisitionProperties properties,
-      FfvbPassageActivity activity,
-      CollectorLifecycle lifecycle) {
-    Gauge.builder("collection.ffvb.peak.active", activity, value -> value.isFast() ? 1 : 0)
-        .description("Whether the shared FFVB peak budget is active")
-        .register(meters);
-    String provider = "ffvb";
-    PermitSettings ordinary = properties.resolvePermitSettings(properties.ffvbBudget());
-    FfvbRequestBudget budget =
-        new FfvbRequestBudget(
-            activity,
-            properties.permitsPerPeriod(),
-            properties.ffvbPeakRefreshPeriod(),
-            ordinary,
-            properties.ffvbStartsPerMinute());
-    return client(
-        provider,
-        lifecycle,
-        properties.ffvbOrigins(),
-        properties,
-        budget::start,
-        properties.ffvbConnectionLimit(),
-        providerClientBuilder(provider, properties.ffvbProxy(), userAgents.ffvb())
-            .addResponseInterceptorFirst(budget)
-            .setRetryStrategy(budget)
-            .addExecInterceptorBefore(
-                ChainElement.CONNECT.name(),
-                "ffvb-departure",
-                (request, scope, chain) -> {
-                  try {
-                    awaitPermit(budget::awaitConnection, lifecycle);
-                    return chain.proceed(request, scope);
-                  } finally {
-                    budget.release();
-                  }
-                }),
-        UTC_PAGE_HEADERS);
-  }
-
-  /**
    * Shares LNV transport across its sporting pages and document indexes.
    *
    * @param properties validated acquisition limits
@@ -231,20 +161,35 @@ public class AcquisitionConfiguration {
   @ConditionalOnBooleanProperty("blockout.acquisition.lnv-enabled")
   public ProviderHttpClient lnvProviderClient(
       AcquisitionProperties properties, CollectorLifecycle lifecycle) {
-    String provider = "lnv";
     return client(
-        provider,
+        "lnv",
         lifecycle,
-        properties.lnvOrigins(),
         properties,
-        permits(provider, properties, properties.lnvBudget()),
-        properties.ordinaryConcurrency(),
-        providerClientBuilder(provider, properties.lnvProxy(), userAgents.lnv()),
+        properties.lnvOrigins(),
+        properties.lnvBudget(),
+        properties.lnvProxy(),
+        userAgents.lnv(),
         UTC_PAGE_HEADERS);
   }
 
+  /** Isolates municipal requests from sporting-provider capacity. */
+  @Bean
+  @ConditionalOnBooleanProperty("blockout.acquisition.ign-enabled")
+  public ProviderHttpClient ignProviderClient(
+      AcquisitionProperties properties, CollectorLifecycle lifecycle) {
+    return client(
+        "ign",
+        lifecycle,
+        properties,
+        properties.ignOrigins(),
+        properties.ignBudget(),
+        properties.ignProxy(),
+        null,
+        List.of());
+  }
+
   private HttpClientBuilder providerClientBuilder(
-      String provider, String proxy, @Nullable String userAgent) {
+      String provider, @Nullable String proxy, @Nullable String userAgent) {
     HttpClientBuilder builder =
         HttpClients.custom()
             .setRetryStrategy(new DefaultHttpRequestRetryStrategy(2, TimeValue.ofSeconds(1)))
@@ -285,57 +230,33 @@ public class AcquisitionConfiguration {
     }
   }
 
-  /**
-   * Isolates municipal requests from sporting-provider capacity.
-   *
-   * @param properties validated acquisition limits
-   * @return context-owned IGN client
-   */
-  @Bean
-  @ConditionalOnBooleanProperty("blockout.acquisition.ign-enabled")
-  public ProviderHttpClient ignProviderClient(
-      AcquisitionProperties properties, CollectorLifecycle lifecycle) {
-    return client(
-        "ign",
-        lifecycle,
-        properties.ignOrigins(),
-        properties,
-        permits("ign", properties, properties.ignBudget()),
-        properties.ordinaryConcurrency(),
-        providerClientBuilder("ign", properties.ignProxy(), null),
-        List.of());
-  }
-
-  /**
-   * Wires native bounded connections, finite lease/permit waits and retries; no scheduling or
-   * provider call starts here.
-   *
-   * @param name finite provider budget name
-   * @param lifecycle local authority for each physical exchange after the permit wait
-   * @param allowedOrigins configured exact origins including allowed redirect destinations
-   * @param properties validated budgets
-   * @param awaitStart shared provider budget checked for each physical exchange
-   * @param connections shared connection limit for this provider
-   * @param builder native client with the provider's request policy
-   * @param pageHeaders source conventions for text pages and their form submissions
-   * @return client owning its pooled connections
-   */
+  /** Each client owns a pool and a budget even when two providers share a proxy. */
   private ProviderHttpClient client(
       String name,
       CollectorLifecycle lifecycle,
-      List<String> allowedOrigins,
       AcquisitionProperties properties,
-      Runnable awaitStart,
-      int connections,
-      HttpClientBuilder builder,
+      List<String> allowedOrigins,
+      @Nullable PermitSettings override,
+      @Nullable String proxy,
+      @Nullable String userAgent,
       List<Header> pageHeaders) {
+    int connections = properties.ordinaryConcurrency();
+    PermitSettings settings = properties.resolvePermitSettings(override);
+    RateLimiter limiter =
+        RateLimiter.of(
+            name,
+            RateLimiterConfig.custom()
+                .limitForPeriod(properties.permitsPerPeriod())
+                .limitRefreshPeriod(settings.refreshPeriod())
+                .timeoutDuration(settings.permitTimeout())
+                .build());
     Set<HttpHost> origins =
         allowedOrigins.stream()
             .map(URI::create)
             .map(HttpHost::create)
             .collect(Collectors.toUnmodifiableSet());
     CloseableHttpClient http =
-        builder
+        providerClientBuilder(name, proxy, userAgent)
             .disableCookieManagement()
             .setConnectionManager(
                 PoolingHttpClientConnectionManagerBuilder.create()
@@ -370,15 +291,10 @@ public class AcquisitionConfiguration {
                 ChainElement.MAIN_TRANSPORT.name(),
                 "provider-exchange",
                 (request, scope, chain) -> {
-                  awaitPermit(awaitStart, lifecycle);
+                  awaitPermit(limiter, lifecycle);
                   ProviderConnection.transportStarted(scope);
                   // This runs once per permitted transport exchange, including retries and
                   // redirects, before the logical response reaches the caller.
-                  String operation =
-                      Boolean.TRUE.equals(
-                              scope.clientContext.getAttribute(ProviderHttpClient.CURRENT_ENTRY))
-                          ? "current_entry"
-                          : "ordinary";
                   String status = "no_response";
                   try {
                     ClassicHttpResponse response = chain.proceed(request, scope);
@@ -392,7 +308,7 @@ public class AcquisitionConfiguration {
                               "provider",
                               name,
                               "operation",
-                              operation,
+                              "ordinary",
                               "method",
                               request.getMethod(),
                               "status",
@@ -407,24 +323,11 @@ public class AcquisitionConfiguration {
   }
 
   /** Supersession or cancellation takes precedence over a local permit refusal. */
-  private static void awaitPermit(Runnable awaitStart, CollectorLifecycle lifecycle) {
+  private static void awaitPermit(RateLimiter limiter, CollectorLifecycle lifecycle) {
     try {
-      awaitStart.run();
+      RateLimiter.waitForPermission(limiter);
     } finally {
       lifecycle.requireActive();
     }
-  }
-
-  private Runnable permits(String name, AcquisitionProperties properties, PermitSettings override) {
-    PermitSettings settings = properties.resolvePermitSettings(override);
-    RateLimiter limiter =
-        RateLimiter.of(
-            name,
-            RateLimiterConfig.custom()
-                .limitForPeriod(properties.permitsPerPeriod())
-                .limitRefreshPeriod(settings.refreshPeriod())
-                .timeoutDuration(settings.permitTimeout())
-                .build());
-    return () -> RateLimiter.waitForPermission(limiter);
   }
 }

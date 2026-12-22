@@ -3,20 +3,13 @@ package com.blockout.collector.acquisition.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
-import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
-import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
-import com.blockout.collector.acquisition.ffvb.FfvbPage;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
-import com.blockout.collector.acquisition.ffvb.FfvbScope;
-import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
 import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
 import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
 import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
 import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
-import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.acquisition.lnv.LnvPage;
 import com.blockout.collector.acquisition.lnv.LnvStandingsParser;
@@ -33,9 +26,9 @@ import com.blockout.collector.ingestion.IngestionTestClient;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.tracing.Tracer;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -67,9 +60,9 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * F02 T034 facts and F13 A03 failures through production collector mappers/generated clients, the
- * executable backend's generated interfaces and actual F03 HTTP reads. Provider transport/input and
- * local signing keys are controlled. PDF delivery, native consumers and provider coverage remain
- * with their owners; no generated response DTO substitutes for a read.
+ * executable backend's generated interfaces and actual F03 HTTP reads. FFVB cases start from
+ * synthetic sporting observations. The retention scenario controls the LNV reader at its port. PDF
+ * delivery and live provider behavior need separate verification.
  */
 @EnabledIfSystemProperty(named = "blockout.qualify-collector-sporting", matches = "true")
 @DisplayName("Generated sporting facts through actual public read consumers")
@@ -79,9 +72,12 @@ class CollectorSportingReadIntegrationTest {
   private static final Instant FIRST = Instant.parse("2026-10-24T12:00:00Z");
   private static final Instant PUBLISHED = Instant.parse("2026-10-23T12:00:00Z");
   private static final LocalDate DATE = LocalDate.of(2026, 10, 24);
-  private static final Charset FFVB_CHARSET = Charset.forName("windows-1252");
-  private static final FfvbScope FFVB_SCOPE =
-      new FfvbScope("2026/2027", "SYNTHETIC", "COMP", "POOL", null, null);
+  private static final SportingObservation.Team HOME =
+      new SportingObservation.Team("Home", "HOME", "000192", "Home club");
+  private static final SportingObservation.Team AWAY =
+      new SportingObservation.Team("Away", "AWAY", "000193", "Away club");
+  private static final SportingObservation.Result HOME_WIN =
+      new SportingObservation.Result(ResultStateEnum.FINAL, 3, 0, null);
   private static CollectorSportingRuntime runtime;
   private IngestionTestClient transport;
   private CollectionBackend backend;
@@ -215,11 +211,10 @@ class CollectorSportingReadIntegrationTest {
   @CsvSource({"3/F, 3, 25, 0", "P/2, 2, 0, 25", "F/P, 0, 0, 0"})
   @DisplayName(
       "Official FFVB special notation stays final with an oriented administrative fallback")
-  void preservesSpecialNotation(String notation, int count, int home, int away) throws IOException {
+  void preservesSpecialNotation(String notation, int count, int home, int away) {
     // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    SportingObservation.Calendar collected =
-        specialFfvbCalendar(ffvbPage(ffvbCalendarHtml()), notation, "");
+    SportingObservation.Calendar collected = calendar(specialResult(notation).build());
 
     // When
     UUID id =
@@ -231,7 +226,6 @@ class CollectorSportingReadIntegrationTest {
     JsonNode read = read("/matches/" + id);
 
     // Then
-    assertThat(collected.failures()).isEmpty();
     assertThat(read.at("/match/result/state").asString()).isEqualTo("final");
     assertThat(read.at("/match/result/specialLabel").asString()).isEqualTo(notation);
     assertThat(read.at("/match/result").has("homeSets")).isFalse();
@@ -253,12 +247,17 @@ class CollectorSportingReadIntegrationTest {
   @ParameterizedTest
   @ValueSource(strings = {"2/P", "P/P"})
   @DisplayName("Published set points survive an administrative decision and a later omission")
-  void preservesPublishedSpecialSetPoints(String notation) throws IOException {
+  void preservesPublishedSpecialSetPoints(String notation) {
+    // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    FfvbPage page = ffvbPage(ffvbCalendarHtml());
-    SportingObservation.Calendar omitted = specialFfvbCalendar(page, notation, "");
+    SportingObservation.Calendar omitted = calendar(specialResult(notation).build());
+    List<SportingObservation.SetScore> points =
+        List.of(
+            new SportingObservation.SetScore(26, 24),
+            new SportingObservation.SetScore(21, 25),
+            new SportingObservation.SetScore(15, 8));
     SportingObservation.Calendar withPoints =
-        specialFfvbCalendar(page, notation, "26-24,21-25,15-8");
+        calendar(specialResult(notation).sets(JsonNullable.of(points)).build());
     Instant pointsObserved = FIRST.plusSeconds(60);
     UUID id =
         sporting
@@ -266,6 +265,8 @@ class CollectorSportingReadIntegrationTest {
             .outcomes()
             .getFirst()
             .resourceId();
+
+    // When
     sporting.calendar(
         POOL, context(cycle, cycle.nextReadOrdinal(), pointsObserved, null), withPoints);
     JsonNode withPublishedPoints = read("/matches/" + id);
@@ -276,12 +277,8 @@ class CollectorSportingReadIntegrationTest {
         omitted);
     JsonNode afterOmission = read("/matches/" + id);
 
-    assertThat(withPoints.failures()).isEmpty();
-    assertThat(setPoints(withPublishedPoints))
-        .containsExactly(
-            new SportingObservation.SetScore(26, 24),
-            new SportingObservation.SetScore(21, 25),
-            new SportingObservation.SetScore(15, 8));
+    // Then
+    assertThat(setPoints(withPublishedPoints)).containsExactlyElementsOf(points);
     assertThat(afterOmission.at("/sets")).isEqualTo(withPublishedPoints.at("/sets"));
     assertThat(afterOmission.at("/sets/observedAt").asString())
         .isEqualTo(pointsObserved.toString());
@@ -290,35 +287,28 @@ class CollectorSportingReadIntegrationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "00:00"})
-  @DisplayName(
-      "An interpreted FFVB unknown time invents no result, instant or source publication time")
-  void preservesUnknownFacts(String sourceTime) throws IOException {
+  @ValueSource(booleans = {true, false})
+  @DisplayName("An unknown or omitted kickoff time invents no result, instant or publication time")
+  void preservesUnknownFacts(boolean explicitNull) {
     // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    String csv =
-        """
-        Entité;Jo;Match;Date;Heure;EQA_no;EQA_nom;EQB_no;EQB_nom;Set;Score;Total;Salle;Arb1;Arb2;
-        SYNTHETIC;01;POOL001;2026-10-24;%s;000192;Home;000193;Away;;;;;;;
-        SYNTHETIC;02;POOL002;2026-10-25;00:00;000193;Away;;xxxxx;;;;;;;
-        """
-            .formatted(sourceTime);
-    FfvbPage page = ffvbPage(ffvbCalendarHtml());
-    long ordinal = cycle.nextReadOrdinal();
+    SportingObservation.Facts.FactsBuilder facts =
+        SportingObservation.Facts.builder().localDate(JsonNullable.of(DATE));
+    if (explicitNull) {
+      facts.localTime(JsonNullable.of(null));
+    }
 
     // When
-    SportingObservation.Calendar interpreted =
-        new FfvbCalendarParser().parse(csv.getBytes(FFVB_CHARSET), page);
     UUID id =
         sporting
-            .calendar(POOL, context(cycle, ordinal, FIRST, null), interpreted)
+            .calendar(
+                POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), calendar(facts.build()))
             .outcomes()
             .getFirst()
             .resourceId();
     JsonNode read = read("/matches/" + id);
 
     // Then
-    assertThat(interpreted.failures()).isEmpty();
     assertThat(read.at("/match/schedule/localDate").asString()).isEqualTo(DATE.toString());
     assertThat(read.at("/match/schedule").has("instant")).isFalse();
     assertThat(read.at("/match").has("result")).isFalse();
@@ -334,28 +324,40 @@ class CollectorSportingReadIntegrationTest {
 
   @Test
   @DisplayName("FFVB points in reversed team order enrich the retained result over HTTP")
-  void acceptsReversedFfvbPoints() throws IOException {
+  void acceptsReversedFfvbPoints() {
+    // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    FfvbPage page = ffvbPage(ffvbCalendarHtml());
+    SportingObservation.Facts score =
+        SportingObservation.Facts.builder()
+            .localDate(JsonNullable.of(DATE))
+            .result(
+                JsonNullable.of(new SportingObservation.Result(ResultStateEnum.FINAL, 2, 0, null)))
+            .build();
     SportingObservation.Outcome first =
         sporting
-            .calendar(
-                POOL,
-                context(cycle, cycle.nextReadOrdinal(), FIRST, null),
-                ffvbCalendar(page, "000192;Home;000193;Away", "2/0", ""))
+            .calendar(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), calendar(score))
             .outcomes()
             .getFirst();
-
     Instant later = FIRST.plusSeconds(60);
+    List<SportingObservation.SetScore> points =
+        List.of(new SportingObservation.SetScore(18, 25), new SportingObservation.SetScore(21, 25));
+    SportingObservation.Facts details =
+        SportingObservation.Facts.builder()
+            .localDate(JsonNullable.of(DATE))
+            .sets(JsonNullable.of(points))
+            .build();
+
+    // When
     SportingObservation.Outcome reversed =
         sporting
             .calendar(
                 POOL,
                 context(cycle, cycle.nextReadOrdinal(), later, null),
-                ffvbCalendar(page, "000193;Away;000192;Home", "", "18-25,21-25"))
+                calendar(new SportingObservation.Match("M1", AWAY, HOME, details, null)))
             .outcomes()
             .getFirst();
 
+    // Then
     assertThat(reversed.outcome()).isEqualTo(ObservationOutcomeEnum.ACCEPTED);
     assertThat(reversed.resourceId()).isEqualTo(first.resourceId());
     assertThat(reversed.homeTeamId()).isEqualTo(first.awayTeamId());
@@ -364,31 +366,32 @@ class CollectorSportingReadIntegrationTest {
     JsonNode read = read("/matches/" + first.resourceId());
     assertThat(read.at("/match/result/awaySets").asInt()).isEqualTo(2);
     assertThat(read.at("/match/result/observedAt").asString()).isEqualTo(FIRST.toString());
-    assertThat(setPoints(read))
-        .containsExactly(
-            new SportingObservation.SetScore(18, 25), new SportingObservation.SetScore(21, 25));
+    assertThat(setPoints(read)).containsExactlyElementsOf(points);
     assertThat(read.at("/sets/observedAt").asString()).isEqualTo(later.toString());
   }
 
   @Test
   @DisplayName("FFVB can reschedule, withdraw and restore a match date without losing its result")
-  void updatesFfvbDate() throws IOException {
+  void updatesFfvbDate() {
+    // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    FfvbPage page = ffvbPage(ffvbCalendarHtml().replace("xxxxx", "Home"));
     SportingObservation.Outcome first =
-        submitFfvbDate(cycle, page, "2026-10-24", "3/0").outcomes().getFirst();
+        submitDate(cycle, JsonNullable.of(DATE), HOME_WIN).outcomes().getFirst();
     String path = "/matches/" + first.resourceId();
     assertThat(read(path).at("/match/schedule/localDate").asString()).isEqualTo("2026-10-24");
 
-    submitFfvbDate(cycle, page, "2026-10-26", "");
+    // When
+    submitDate(cycle, JsonNullable.of(DATE.plusDays(2)), null);
+
+    // Then
     JsonNode rescheduled = read(path).at("/match/schedule");
     assertThat(rescheduled.get("localDate").asString()).isEqualTo("2026-10-26");
     assertThat(rescheduled.has("instant")).isTrue();
-    submitFfvbDate(cycle, page, "2026-10-32", "");
+    submitDate(cycle, JsonNullable.undefined(), null);
     assertThat(read(path).at("/match/schedule/localDate").asString()).isEqualTo("2026-10-26");
 
     SportingObservation.CalendarOutcome withdrawn =
-        submitFfvbDate(cycle, page, "0000-00-00", "3/0");
+        submitDate(cycle, JsonNullable.of(null), HOME_WIN);
     assertThat(withdrawn.absenceReconciled()).isTrue();
     assertThat(withdrawn.outcomes().getFirst().finalResultChanged()).isFalse();
     assertThatThrownBy(() -> read(path))
@@ -408,7 +411,7 @@ class CollectorSportingReadIntegrationTest {
         .isEqualTo("2026-10-25");
 
     SportingObservation.Outcome restored =
-        submitFfvbDate(cycle, page, "2026-10-28", "").outcomes().getFirst();
+        submitDate(cycle, JsonNullable.of(DATE.plusDays(4)), null).outcomes().getFirst();
     assertThat(restored.resourceId()).isEqualTo(first.resourceId());
     assertThat(restored.homeTeamId()).isEqualTo(first.homeTeamId());
     assertThat(restored.awayTeamId()).isEqualTo(first.awayTeamId());
@@ -422,40 +425,12 @@ class CollectorSportingReadIntegrationTest {
 
   @Test
   @DisplayName("Publishes the retained FFVB scoresheet only after an official result")
-  void publishesFfvbDocuments() throws IOException {
+  void publishesFfvbDocuments() {
     // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    String html = ffvbCalendarHtml();
-    FfvbPage withDocuments =
-        ffvbPage(
-            html.replace(
-                "<td>Équipe B</td>\n      </tr>",
-                """
-                <td>Équipe B</td>
-                <form method=post action="../adressier/fiche_match_ffvb.php">
-                  <td>
-                    <input type=hidden name=wss_saison value="2026/2027">
-                    <input type=hidden name=codent value=SYNTHETIC>
-                    <input type=hidden name=codmatch value=POOL001>
-                    <input type=image src="../images/fiche.jpg">
-                  </td>
-                </form>
-                <form method=post action="ffvolley_fdme.php?saison=2026/2027&amp;codent=SYNTHETIC&amp;codmatch=POOL001">
-                  <td><input type=image src="../images/ffvolley_fdme_ico.jpg"></td>
-                </form>
-                </tr>
-                """));
-    String csv =
-        """
-        Entité;Jo;Match;Date;Heure;EQA_no;EQA_nom;EQB_no;EQB_nom;Set;Score;Total;Salle;Arb1;Arb2;
-        SYNTHETIC;01;POOL001;2026-10-24;20:00;000192;Home;000193;Away;%s;;;;;;
-        SYNTHETIC;02;POOL002;2026-10-25;00:00;000193;Away;;xxxxx;;;;;;;
-        """;
-    FfvbCalendarParser parser = new FfvbCalendarParser();
+    SportingObservation.Calendar beforeResult = calendar(ffvbDocuments().build());
 
-    // When: first obtain the documents, then the result from a page without document forms.
-    SportingObservation.Calendar beforeResult =
-        parser.parse(csv.formatted("").getBytes(FFVB_CHARSET), withDocuments);
+    // When
     UUID id =
         sporting
             .calendar(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), beforeResult)
@@ -464,7 +439,11 @@ class CollectorSportingReadIntegrationTest {
             .resourceId();
     JsonNode before = read("/matches/" + id);
     SportingObservation.Calendar withResult =
-        parser.parse(csv.formatted("3/0").getBytes(FFVB_CHARSET), ffvbPage(html));
+        calendar(
+            SportingObservation.Facts.builder()
+                .localDate(JsonNullable.of(DATE))
+                .result(JsonNullable.of(HOME_WIN))
+                .build());
     sporting.calendar(
         POOL, context(cycle, cycle.nextReadOrdinal(), FIRST.plusSeconds(30), null), withResult);
     JsonNode after = read("/matches/" + id);
@@ -482,28 +461,11 @@ class CollectorSportingReadIntegrationTest {
 
   @Test
   @DisplayName("Publishes both FFVB documents on the first read of an already completed match")
-  void publishesFfvbDocumentsOnFirstCompletedRead() throws IOException {
+  void publishesFfvbDocumentsOnFirstCompletedRead() {
     // Given
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    FfvbPage page =
-        ffvbPage(
-            ffvbCalendarHtml()
-                .replace(
-                    "<td>Équipe B</td>\n      </tr>",
-                    """
-                    <td>Équipe B</td>
-                    <form method=post action="ffvolley_fdme.php?saison=2026/2027&amp;codent=SYNTHETIC&amp;codmatch=POOL001">
-                      <td><input type=image src="../images/ffvolley_fdme_ico.jpg"></td>
-                    </form>
-                    </tr>
-                    """));
-    String csv =
-        new ClassPathResource("acquisition/ffvb/calendar.csv")
-            .getContentAsString(StandardCharsets.UTF_8)
-            .replace("ABCCS", FFVB_SCOPE.organizerReference())
-            .replace("TST", FFVB_SCOPE.poolReference());
     SportingObservation.Calendar collected =
-        new FfvbCalendarParser().parse(csv.getBytes(FFVB_CHARSET), page);
+        calendar(ffvbDocuments().result(JsonNullable.of(HOME_WIN)).build());
 
     // When
     UUID id =
@@ -891,35 +853,19 @@ class CollectorSportingReadIntegrationTest {
         POOL,
         context(cycle, cycle.nextReadOrdinal(), FIRST, null),
         calendar(SportingObservation.Facts.builder().localDate(JsonNullable.of(DATE)).build()));
-    String html =
-        """
-        <form method='post' action='vbspo_calendrier_export.php'>
-          <input name='cal_saison' value='2026/2027'>
-          <input name='cal_codent' value='SYNTHETIC'>
-          <input name='cal_codpoule' value='POOL'>
-          <input name='cal_coddiv' value=''>
-          <input name='cal_codtour' value=''>
-          <input name='typ_edition' value='E'>
-          <input name='type' value='RES'>
-          <input name='rech_equipe' value=''>
-        </form>
-        <table>
-          <tr><td></td><td></td><td>Points</td><td>Jou.</td><td>Coeff.S</td></tr>
-          <tr><td>2.</td><td>Visitor</td><td>3</td><td></td><td>MAX</td></tr>
-          <tr><td>2.</td><td>Home</td><td>9</td><td>3</td><td></td></tr>
-          <tr><td></td><td>Unranked</td><td></td><td></td><td></td></tr>
-          <tr><td>1.</td><td>Away</td><td>9</td><td>4</td><td></td></tr>
-        </table>
-        """;
-    FfvbPage page =
-        new FfvbPage(
-            html.getBytes(Charset.forName("windows-1252")),
-            URI.create(
-                "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?calend=COMPLET"),
-            new FfvbScope("2026/2027", "SYNTHETIC", "COMP", "POOL", null, null));
+    SportingObservation.Standings table =
+        new SportingObservation.Standings(
+            StandingsPublicationStateEnum.PUBLISHED,
+            List.of("Points", "Jou.", "Coeff.S"),
+            List.of(
+                new SportingObservation.Standing(
+                    "Visitor", null, 2, Map.of("Points", "3", "Coeff.S", "MAX")),
+                new SportingObservation.Standing(
+                    "Home", null, 2, Map.of("Points", "3", "Jou.", "1")),
+                new SportingObservation.Standing("Unranked", null, null, Map.of()),
+                new SportingObservation.Standing("Away", null, 1, Map.of("Points", "6"))));
 
     // When
-    SportingObservation.Standings table = new FfvbStandingsParser().parse(page);
     sporting.standings(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, PUBLISHED), table);
     JsonNode read = read("/pools/" + POOL + "/standings");
     JsonNode participants = read("/pools/" + POOL + "/participants");
@@ -1089,10 +1035,10 @@ class CollectorSportingReadIntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "Ordinary unavailable and unreadable acquisition retains accepted details, calendar and table")
+  @DisplayName("Ordinary LNV acquisition failures preserve accepted details, calendar and table")
   void retainsSportingTruthThroughOrdinaryProviderFailures() {
-    // Given: independently accepted groups have their own observation and publication timestamps.
+    // Given
+    professionalScope();
     CollectorLifecycle.AdmittedCycle initial = lifecycle.admit(CONTROL, null, 0, null);
     UUID match =
         sporting
@@ -1140,24 +1086,16 @@ class CollectorSportingReadIntegrationTest {
     assertThat(table.get("observedAt").asString()).isEqualTo(FIRST.plusSeconds(60).toString());
     assertThat(calendar.isEmpty()).isFalse();
 
-    ProviderHttpClient provider = mock(ProviderHttpClient.class);
+    LnvAcquisition acquisition = mock(LnvAcquisition.class);
     Clock clock = Clock.systemUTC();
-    FfvbAcquisition acquisition =
-        new FfvbObservationReader(
-            provider, new FfvbCalendarParser(), new FfvbStandingsParser(), clock);
     CollectPassage passage =
         new CollectPassage(
             backend,
             sporting,
             CompetitionSourceFixture.sources(
-                CompetitionSourceFixture.unavailableCatalogs(),
-                acquisition,
-                mock(LnvAcquisition.class),
-                lifecycle,
-                clock,
-                new FfvbPassageActivity()),
-            mock(ClubSheets.class),
-            mock(ClubGeocoder.class),
+                CompetitionSourceFixture.unavailableCatalogs(), acquisition, lifecycle, clock),
+            null,
+            null,
             lifecycle,
             clock,
             new CollectionStageMapperImpl(),
@@ -1175,19 +1113,13 @@ class CollectorSportingReadIntegrationTest {
         operator);
     String authorization = "Bearer " + runtime.mobileToken("issue212");
     for (String failure : List.of("technical", "structure")) {
-      // When: the ordinary reader first fails to obtain bytes, then refuses unreadable HTML.
-      org.mockito.Mockito.doAnswer(
-              call -> {
-                if (failure.equals("technical")) {
-                  throw new java.io.UncheckedIOException(
-                      new java.io.IOException("Synthetic unavailable source"));
-                }
-                return new ProviderResponse(
-                    "<html>unreadable synthetic content</html>".getBytes(StandardCharsets.UTF_8),
-                    call.getArgument(0));
-              })
-          .when(provider)
-          .page(any());
+      // When
+      RuntimeException cause =
+          failure.equals("technical")
+              ? new UncheckedIOException(new IOException("Synthetic unavailable source"))
+              : new IllegalArgumentException("Synthetic unsupported publication");
+      doThrow(cause).when(acquisition).read(any());
+
       // Request each ordinary pass through F01 instead of bypassing its failure cadence in SQL.
       publicReads
           .post()
@@ -1204,8 +1136,7 @@ class CollectorSportingReadIntegrationTest {
           lifecycle.admit(CONTROL, null, requested.revision(), requested.requestId());
       passage.execute(cycle);
 
-      // Then: acquisition fails operationally, without any successful integration or inferred
-      // absence.
+      // Then
       List<Map<String, Object>> outcomes =
           runtime.sql.queryForList(
               "SELECT stage,outcome,reason_type FROM collection_result WHERE scope_id=? AND phase='ACQUISITION' ORDER BY stage",
@@ -1382,17 +1313,11 @@ class CollectorSportingReadIntegrationTest {
    * @return complete synthetic observation without a fabricated provider response
    */
   private SportingObservation.Calendar calendar(SportingObservation.Facts facts) {
-    return new SportingObservation.Calendar(
-        true,
-        List.of(
-            new SportingObservation.Match(
-                "M1",
-                new SportingObservation.Team("Home", "HOME", "000192", "Home club"),
-                new SportingObservation.Team("Away", "AWAY", "000193", "Away club"),
-                facts,
-                null)),
-        List.of(),
-        List.of());
+    return calendar(new SportingObservation.Match("M1", HOME, AWAY, facts, null));
+  }
+
+  private SportingObservation.Calendar calendar(SportingObservation.Match... matches) {
+    return new SportingObservation.Calendar(true, List.of(matches), List.of(), List.of());
   }
 
   /**
@@ -1409,55 +1334,43 @@ class CollectorSportingReadIntegrationTest {
     return new SportingObservation.Context(cycle.getCycle().id(), ordinal, observed, published);
   }
 
-  /** Aligns the shared provider fixture with this suite's admitted synthetic pool. */
-  private String ffvbCalendarHtml() throws IOException {
-    return new ClassPathResource("acquisition/ffvb/calendar.html")
-        .getContentAsString(StandardCharsets.UTF_8)
-        .replace("ABCCS", FFVB_SCOPE.organizerReference())
-        .replace("TST", FFVB_SCOPE.poolReference());
+  private SportingObservation.Facts.FactsBuilder ffvbDocuments() {
+    return SportingObservation.Facts.builder()
+        .localDate(JsonNullable.of(DATE))
+        .informationSheet(
+            JsonNullable.of(
+                new SportingObservation.InformationSheet("2026/2027", "SYNTHETIC", "M1")))
+        .scoresheetUrl(JsonNullable.of(URI.create("https://example.invalid/synthetic-sheet.pdf")));
   }
 
-  /** Qualifies the fixture against the ordinary FFVB calendar URL and parser charset. */
-  private FfvbPage ffvbPage(String html) {
-    return new FfvbPage(
-        html.getBytes(FFVB_CHARSET),
-        URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?calend=COMPLET"),
-        FFVB_SCOPE);
+  private SportingObservation.Facts.FactsBuilder specialResult(String notation) {
+    return SportingObservation.Facts.builder()
+        .localDate(JsonNullable.of(DATE))
+        .result(
+            JsonNullable.of(
+                new SportingObservation.Result(ResultStateEnum.FINAL, null, null, notation)));
   }
 
-  /** Submits the next FFVB export with a second match whose date stays fixed. */
-  private SportingObservation.CalendarOutcome submitFfvbDate(
-      CollectorLifecycle.AdmittedCycle cycle, FfvbPage page, String date, String result) {
+  /** A sibling with an unchanged date distinguishes a withdrawal from a whole-pool failure. */
+  private SportingObservation.CalendarOutcome submitDate(
+      CollectorLifecycle.AdmittedCycle cycle,
+      JsonNullable<LocalDate> date,
+      SportingObservation.Result result) {
     long ordinal = cycle.nextReadOrdinal();
-    String csv =
-        """
-        Entité;Jo;Match;Date;Heure;EQA_no;EQA_nom;EQB_no;EQB_nom;Set;Score;Total;Salle;Arb1;Arb2;
-        SYNTHETIC;01;POOL001;%s;20:00;000192;Home;000193;Away;%s;;;;;;
-        SYNTHETIC;02;POOL002;2026-10-25;20:00;000193;Away;000192;Home;;;;;;;
-        """
-            .formatted(date, result);
+    SportingObservation.Facts.FactsBuilder facts =
+        SportingObservation.Facts.builder()
+            .localDate(date)
+            .localTime(JsonNullable.of("20:00"))
+            .timeZone("Europe/Paris");
+    if (result != null) {
+      facts.result(JsonNullable.of(result));
+    }
     return sporting.calendar(
         POOL,
         context(cycle, ordinal, FIRST.plusSeconds(ordinal), null),
-        new FfvbCalendarParser().parse(csv.getBytes(FFVB_CHARSET), page));
-  }
-
-  /** Uses independently qualified calendar context for a synthetic FFVB observation. */
-  private SportingObservation.Calendar specialFfvbCalendar(
-      FfvbPage page, String notation, String points) {
-    return ffvbCalendar(page, "000192;Home;000193;Away", notation, points);
-  }
-
-  private SportingObservation.Calendar ffvbCalendar(
-      FfvbPage page, String teams, String notation, String points) {
-    String csv =
-        """
-        Entité;Jo;Match;Date;Heure;EQA_no;EQA_nom;EQB_no;EQB_nom;Set;Score;Total;Salle;Arb1;Arb2;
-        SYNTHETIC;01;POOL001;2026-10-24;20:00;%s;%s;%s;;;;;
-        SYNTHETIC;02;POOL002;2026-10-25;00:00;000193;Away;;xxxxx;;;;;;;
-        """
-            .formatted(teams, notation, points);
-    return new FfvbCalendarParser().parse(csv.getBytes(FFVB_CHARSET), page);
+        calendar(
+            new SportingObservation.Match("M1", HOME, AWAY, facts.build(), null),
+            SportingObservationFixture.ffvbMatch("M2", DATE.plusDays(1))));
   }
 
   /** Extracts ordered public points without assigning a winner to an administrative result. */

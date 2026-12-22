@@ -108,8 +108,8 @@ public interface CollectionBackend {
       Candidate candidate) {}
 
   /**
-   * Acquisition inputs from the backend-selected target. The frozen fast window orders reads
-   * without changing admission; absent provider fields are never guessed by the passage.
+   * Acquisition inputs from the backend-selected target. The passage never guesses absent provider
+   * fields.
    */
   @Builder(toBuilder = true)
   record Target(
@@ -133,7 +133,6 @@ public interface CollectionBackend {
       String municipality,
       String postalCode,
       String address,
-      boolean fastWindow,
       boolean pointsFollowUp) {}
 
   /** Bounded snapshot page, without a persistent checkpoint or total count. */

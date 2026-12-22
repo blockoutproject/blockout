@@ -10,9 +10,8 @@ import io.micrometer.tracing.Tracer;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -22,7 +21,6 @@ import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.slf4j.spi.LoggingEventBuilder;
 
 /**
  * Submits observations and evidence for a single admitted passage using its original attribution.
@@ -36,17 +34,12 @@ public final class PassageObservations {
   private final Clock clock;
   private final CollectionStageMapper stageMapper;
   private final Tracer tracer;
-  private final Map<UUID, Target> conditionalStandings = new HashMap<>();
+  private final Set<UUID> conditionalStandings = new HashSet<>();
   private CollectionBackendFailure missingEvidence;
 
   /** An unused conditional table legitimately has no evidence at completion. */
   void registerConditionalStandings(Target table) {
-    conditionalStandings.put(table.scopeId(), table);
-  }
-
-  /** Returns the admitted conditional table for this pool, if any. */
-  public Target conditionalStandings(UUID poolId) {
-    return conditionalStandings.get(poolId);
+    conditionalStandings.add(table.scopeId());
   }
 
   /**
@@ -74,7 +67,6 @@ public final class PassageObservations {
    * @param ordinal original read order
    * @param observation interpreted calendar
    * @param observedAt actual source read time
-   * @param fastWindow frozen window when the provider reports cadence, otherwise null
    * @param onFinalChange handles any committed final changes once for the pool, before integration
    *     evidence releases the publication
    * @return confirmed resolved identities, or null after unconfirmed/refused transport
@@ -84,7 +76,6 @@ public final class PassageObservations {
       long ordinal,
       SportingObservation.Calendar observation,
       Instant observedAt,
-      Boolean fastWindow,
       Runnable onFinalChange) {
     CollectionOutcomeEnum acquisition =
         observation.acquisitionSuccessful()
@@ -94,24 +85,20 @@ public final class PassageObservations {
     ScopedSpan submission = tracer.startScopedSpan("collection.calendar.submit");
     try {
       submission.tag("provider", target.provider().getValue());
-      LoggingEventBuilder event =
-          log.atInfo()
-              .addKeyValue("operation", "collection_calendar_read")
-              .addKeyValue("provider", target.provider().getValue())
-              .addKeyValue("stage", CollectionStageEnum.CALENDAR.getValue())
-              .addKeyValue("phase", CollectionPhaseEnum.ACQUISITION.getValue())
-              .addKeyValue("scope", target.scopeId())
-              .addKeyValue("cycleId", context.getCycle().id())
-              .addKeyValue("collection_control", context.getCycle().controlId())
-              .addKeyValue("collection_read_ordinal", ordinal)
-              .addKeyValue("collection_observed_at", observedAt)
-              .addKeyValue("outcome", acquisition.getValue())
-              .addKeyValue("affected_count", observation.matches().size())
-              .addKeyValue("partial_count", observation.failures().size());
-      if (fastWindow != null) {
-        event.addKeyValue("collection_fast_window", fastWindow);
-      }
-      event.log("Calendar observation read");
+      log.atInfo()
+          .addKeyValue("operation", "collection_calendar_read")
+          .addKeyValue("provider", target.provider().getValue())
+          .addKeyValue("stage", CollectionStageEnum.CALENDAR.getValue())
+          .addKeyValue("phase", CollectionPhaseEnum.ACQUISITION.getValue())
+          .addKeyValue("scope", target.scopeId())
+          .addKeyValue("cycleId", context.getCycle().id())
+          .addKeyValue("collection_control", context.getCycle().controlId())
+          .addKeyValue("collection_read_ordinal", ordinal)
+          .addKeyValue("collection_observed_at", observedAt)
+          .addKeyValue("outcome", acquisition.getValue())
+          .addKeyValue("affected_count", observation.matches().size())
+          .addKeyValue("partial_count", observation.failures().size())
+          .log("Calendar observation read");
       record(
           target,
           ordinal,
@@ -480,7 +467,7 @@ public final class PassageObservations {
           };
       if (missingEvidence == null
           && result.stage() == CollectionStageEnum.STANDINGS
-          && conditionalStandings.containsKey(result.scopeId())) {
+          && conditionalStandings.contains(result.scopeId())) {
         missingEvidence = failure;
       }
       log.atError()

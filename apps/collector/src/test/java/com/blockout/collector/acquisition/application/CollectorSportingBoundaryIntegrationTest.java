@@ -19,11 +19,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisitionException;
-import com.blockout.collector.acquisition.ffvb.FfvbDiscovery;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
-import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.acquisition.lnv.LnvDetailParser;
@@ -33,6 +28,7 @@ import com.blockout.collector.acquisition.lnv.LnvStandingsParser;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.DocumentTeamAssociation;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
@@ -86,7 +82,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.stubbing.OngoingStubbing;
@@ -188,44 +183,21 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "Discovers a partial FFVB catalogue and all three LNV championships before activation")
+  @DisplayName("Discovers all three LNV championships before activation")
   void discoversCataloguesBeforeActivation() {
     // Given
-    URI ffvbEntry = URI.create("https://www.ffvb.org/120-37-1-Championnats-Regionaux");
-    URI ffvbSource =
-        URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_home.php?codent=LIRA");
     ProviderPages http = mock(ProviderPages.class);
     doThrow(new UncheckedIOException(new IOException("Unpublished synthetic entry")))
         .when(http)
         .page(any());
-    doThrow(new UncheckedIOException(new IOException("Unpublished synthetic entry")))
-        .when(http)
-        .currentEntryPage(any());
-    doReturn(providerPage(ffvbEntry, "<a href='" + ffvbSource + "'>Ligue</a>"))
-        .when(http)
-        .currentEntryPage(ffvbEntry);
-    ProviderResponse ffvbMenu =
-        providerPage(
-            ffvbSource,
-            """
-        <ul id=menu><li><a>Comp&eacute;titions</a><ul><li><a>Regional</a><ul>
-          <li><a href='vbspo_calendrier.php?saison=2027/2028&codent=LIRA&poule=AA'>Pool AA</a></li>
-          <li><a href='vbspo_calendrier.php?saison=2027/2028&codent=LIRA&division=SERIES'>Series</a></li>
-        </ul></li></ul></li></ul>
-        """);
-    doReturn(ffvbMenu).when(http).currentEntryPage(ffvbSource);
-    doReturn(ffvbMenu).when(http).page(ffvbSource);
     lnvCurrentEntry(http, "saforelle-volstar", "Saforelle VOLSTAR", "901", "911", "921");
     lnvCurrentEntry(http, "alterna-volstar", "Alterna VOLSTAR", "902", "912", "922");
     lnvCurrentEntry(http, "volstar-masculine-2", "VOLSTAR Masculine 2", "903", "913", "923");
     Clock clock = Clock.systemUTC();
-    FfvbAcquisition ffvb = mock(FfvbAcquisition.class);
     LnvAcquisition lnv = mock(LnvAcquisition.class);
     DiscoverSeasonSources discovery =
         new DiscoverSeasonSources(
-            CompetitionSourceFixture.sources(
-                http, ffvb, lnv, lifecycle, clock, new FfvbPassageActivity()),
+            CompetitionSourceFixture.sources(http, lnv, lifecycle, clock),
             backend,
             lifecycle,
             clock);
@@ -243,13 +215,13 @@ class CollectorSportingBoundaryIntegrationTest {
             Tracer.NOOP);
 
     // When
-    discovery.currentEntries(CollectionProviderEnum.FFVB);
     discovery.currentEntries(CollectionProviderEnum.LNV);
     List<CollectionBackend.ControlWork> preparation =
         lifecycle.work().controls().stream()
+            .filter(control -> control.family() == CollectionFamilyEnum.LNV)
             .filter(control -> control.seasonState() == CollectionSeasonStateEnum.PREPARING)
             .toList();
-    assertThat(preparation).hasSize(2).allMatch(CollectionBackend.ControlWork::enabled);
+    assertThat(preparation).singleElement().matches(CollectionBackend.ControlWork::enabled);
     for (CollectionBackend.ControlWork control : preparation) {
       CollectorLifecycle.AdmittedCycle cycle =
           lifecycle.admit(control.id(), null, control.revision(), null);
@@ -267,35 +239,11 @@ class CollectorSportingBoundaryIntegrationTest {
         .isEqualTo("PREPARING");
     assertThat(
             runtime.sql.queryForList(
-                """
-        SELECT p.reference FROM sporting_pool p JOIN sporting_pack k ON k.id=p.pack_id
-        WHERE p.season_id=? AND p.provider='FFVB' AND k.reference='Regional'
-        """,
-                String.class,
-                season))
-        .containsExactly("AA");
-    assertThat(
-            runtime.sql.queryForMap(
-                """
-                SELECT c.complete, c.last_complete_read_at, r.outcome, r.reason
-                FROM collection_source_binding s
-                JOIN sporting_catalog c ON c.source_id=s.id
-                JOIN collection_result r ON r.scope_id=s.id
-                WHERE s.season_id=? AND s.provider='FFVB'
-                  AND r.stage='DISCOVERY' AND r.phase='ACQUISITION'
-                """,
-                season))
-        .containsEntry("complete", false)
-        .containsEntry("last_complete_read_at", null)
-        .containsEntry("outcome", "PARTIAL")
-        .containsEntry("reason", "FFVB calendar link has no pool or shared round");
-    assertThat(
-            runtime.sql.queryForList(
                 "SELECT reference FROM sporting_pool WHERE season_id=? AND provider='LNV'",
                 String.class,
                 season))
         .containsExactlyInAnyOrder("911", "912", "913");
-    verifyNoInteractions(ffvb, lnv);
+    verifyNoInteractions(lnv);
   }
 
   private void lnvCurrentEntry(
@@ -348,13 +296,7 @@ class CollectorSportingBoundaryIntegrationTest {
         new CollectPassage(
             backend,
             sporting,
-            CompetitionSourceFixture.sources(
-                http,
-                mock(FfvbAcquisition.class),
-                reader,
-                lifecycle,
-                clock,
-                new FfvbPassageActivity()),
+            CompetitionSourceFixture.sources(http, reader, lifecycle, clock),
             mock(ClubSheets.class),
             mock(ClubGeocoder.class),
             lifecycle,
@@ -702,7 +644,13 @@ class CollectorSportingBoundaryIntegrationTest {
         .thenThrow(new UncheckedIOException(new IOException("Synthetic unavailable index")));
 
     CollectionBackend.ControlWork control = currentControl();
-    CollectPassage passage = passage(mock(FfvbAcquisition.class), reader);
+    CollectPassage passage =
+        passage(
+            CompetitionSourceFixture.sources(
+                CompetitionSourceFixture.unavailableCatalogs(),
+                reader,
+                lifecycle,
+                Clock.systemUTC()));
     TaskScheduler timer = mock(TaskScheduler.class);
     when(timer.getClock()).thenReturn(clock);
     new AcquisitionScheduler(
@@ -1079,21 +1027,16 @@ class CollectorSportingBoundaryIntegrationTest {
         new AcquisitionProperties(
             origins,
             origins,
-            origins,
             Duration.ofSeconds(15),
             16000,
             0,
             2,
             1,
             null,
-            null,
             Duration.ofSeconds(15),
             null,
             null,
-            null,
             List.of(),
-            null,
-            null,
             null,
             null);
     SimpleMeterRegistry meters = new SimpleMeterRegistry();
@@ -1105,13 +1048,7 @@ class CollectorSportingBoundaryIntegrationTest {
       server.start();
       DiscoverSeasonSources discovery =
           new DiscoverSeasonSources(
-              CompetitionSourceFixture.sources(
-                  http,
-                  mock(FfvbAcquisition.class),
-                  lnvReader(http, clock),
-                  lifecycle,
-                  clock,
-                  new FfvbPassageActivity()),
+              CompetitionSourceFixture.sources(http, lnvReader(http, clock), lifecycle, clock),
               backend,
               lifecycle,
               clock);
@@ -1284,23 +1221,18 @@ class CollectorSportingBoundaryIntegrationTest {
         new AcquisitionProperties(
             List.of(),
             List.of(),
-            List.of(),
             Duration.ofSeconds(3),
             8192,
             1,
             1,
             10,
             Duration.ofSeconds(1),
-            Duration.ofSeconds(1),
             Duration.ZERO,
-            null,
             null,
             null,
             List.of(
                 new DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
                 new DocumentTeamAssociation(2026, "901", "002", "AWAY XML")),
-            null,
-            null,
             null,
             null);
     return new LnvObservationReader(
@@ -1387,54 +1319,27 @@ class CollectorSportingBoundaryIntegrationTest {
     return transport.api().getJsonMapper().readTree(body);
   }
 
-  @ParameterizedTest(name = "Catalog page attempted - {0}")
-  @CsvSource({"false, 2", "true, 3"})
-  @DisplayName("Uses acknowledged admission and allocates the sporting order before the provider")
-  void admitsBeforeReading(boolean pageAttempted, long calendarOrdinal) {
+  @Test
+  @DisplayName("Carries acknowledged admission and read order into the sporting write")
+  void admitsBeforeReading() {
     // Given
     CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
-    FfvbAcquisition provider = mock(FfvbAcquisition.class);
-    ProviderPages pages = CompetitionSourceFixture.unavailableCatalogs();
-    FfvbDiscovery parser = mock(FfvbDiscovery.class);
-    if (!pageAttempted) {
-      doThrow(new FfvbAcquisitionException("Invalid catalog context"))
-          .when(parser)
-          .requireContext(any(), any(), any());
-    }
-    FfvbSourceDiscovery source =
-        new FfvbSourceDiscovery(
-            pages, parser, Clock.systemUTC(), lifecycle, provider, new FfvbPassageActivity());
-    FfvbAcquisition.Resource resource = mock(FfvbAcquisition.Resource.class);
-    when(provider.read(any()))
-        .thenAnswer(
-            call -> {
-              assertThat(context.getCycle().state()).isEqualTo(CollectionCycleStateEnum.RUNNING);
-              assertThat(context.getCycle().cycleOrder()).isPositive();
-              assertThat(
-                      count(
-                          HttpMethod.GET,
-                          "/ingestion/collection-cycles/" + context.getCycle().id()))
-                  .isZero();
-              // The catalog owns ordinal 1. Only a physical page attempt consumes another.
-              assertThat(context.nextReadOrdinal()).isEqualTo(calendarOrdinal + 1);
-              return resource;
-            });
-    when(resource.calendar(any()))
-        .thenReturn(new ProviderObservation<>(calendar("M1", LocalDate.of(2026, 10, 24)), NOW));
+    assertThat(context.getCycle().state()).isEqualTo(CollectionCycleStateEnum.RUNNING);
+    assertThat(context.getCycle().cycleOrder()).isPositive();
 
     // When
-    passage(Map.of(CollectionProviderEnum.FFVB, source)).execute(context);
+    passage(calendar("M1", LocalDate.of(2026, 10, 24))).execute(context);
 
     // Then
-    verify(pages, times(pageAttempted ? 1 : 0)).page(any());
-    verify(provider).read(any());
+    assertThat(count(HttpMethod.GET, "/ingestion/collection-cycles/" + context.getCycle().id()))
+        .isZero();
     assertThat(count(HttpMethod.POST, "/ingestion/collection-cycles")).isEqualTo(1);
     assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Integer.class))
         .isEqualTo(1);
     assertThat(
             runtime.sql.queryForObject(
                 "SELECT accepted_read_ordinal FROM sporting_match", Long.class))
-        .isEqualTo(calendarOrdinal);
+        .isEqualTo(2L);
     assertThat(
             runtime.sql.queryForObject(
                 "SELECT accepted_cycle_order FROM sporting_match", Long.class))
@@ -1451,7 +1356,7 @@ class CollectorSportingBoundaryIntegrationTest {
                         .body())
                 .at("/context/readOrdinal")
                 .asLong())
-        .isEqualTo(calendarOrdinal);
+        .isEqualTo(2L);
   }
 
   @ParameterizedTest
@@ -1535,14 +1440,9 @@ class CollectorSportingBoundaryIntegrationTest {
         SOURCE);
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, request);
     runtime.sql.update("UPDATE sporting_pool SET setting_format='_4X4' WHERE id=?", POOL);
-    FfvbAcquisition provider = mock(FfvbAcquisition.class);
-    FfvbAcquisition.Resource resource = mock(FfvbAcquisition.Resource.class);
-    when(provider.read(any())).thenReturn(resource);
-    when(resource.calendar(any()))
-        .thenReturn(new ProviderObservation<>(calendar("M1", LocalDate.of(2026, 10, 24)), NOW));
 
     // When
-    passage(provider).execute(cycle);
+    passage(calendar("M1", LocalDate.of(2026, 10, 24))).execute(cycle);
 
     // Then
     assertThat(
@@ -1611,11 +1511,6 @@ class CollectorSportingBoundaryIntegrationTest {
         POOL,
         context(context, context.nextReadOrdinal()),
         calendar("RETAINED", LocalDate.of(2026, 10, 24)));
-    FfvbAcquisition provider = mock(FfvbAcquisition.class);
-    FfvbAcquisition.Resource resource = mock(FfvbAcquisition.Resource.class);
-    when(provider.read(any())).thenReturn(resource);
-    when(resource.calendar(any()))
-        .thenReturn(new ProviderObservation<>(calendar("LATE", LocalDate.of(2026, 10, 25)), NOW));
     beforeCalendar =
         () ->
             backend.register(
@@ -1623,7 +1518,7 @@ class CollectorSportingBoundaryIntegrationTest {
                 UUID.fromString("00000000-0000-4000-8000-000000000199"));
 
     // When
-    passage(provider).execute(context);
+    passage(calendar("LATE", LocalDate.of(2026, 10, 25))).execute(context);
 
     // Then
     assertThat(lifecycle.isActive()).isFalse();
@@ -2085,26 +1980,11 @@ class CollectorSportingBoundaryIntegrationTest {
     return blocked.getFirst();
   }
 
-  /**
-   * Builds the real passage with synthetic provider inputs; discovery uses a measured failed read
-   * so the already qualified calendar remains eligible, without inventing provider qualification.
-   *
-   * @param provider controlled supplier boundary for this scenario
-   * @return production passage with real admission, sporting and completion clients
-   */
-  private CollectPassage passage(FfvbAcquisition provider) {
-    return passage(provider, mock(LnvAcquisition.class));
-  }
-
-  private CollectPassage passage(FfvbAcquisition provider, LnvAcquisition lnv) {
+  private CollectPassage passage(SportingObservation.Calendar calendar) {
     return passage(
-        CompetitionSourceFixture.sources(
-            CompetitionSourceFixture.unavailableCatalogs(),
-            provider,
-            lnv,
-            lifecycle,
-            Clock.systemUTC(),
-            new FfvbPassageActivity()));
+        CompetitionSourceFixture.synthetic(
+            (observations, target, ordinal) ->
+                observations.submitCalendar(target, ordinal, calendar, NOW, () -> {})));
   }
 
   private CollectPassage passage(Map<CollectionProviderEnum, CompetitionSource> sources) {

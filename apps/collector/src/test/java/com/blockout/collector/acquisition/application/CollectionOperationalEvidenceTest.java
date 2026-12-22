@@ -11,11 +11,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbCalendarParser;
-import com.blockout.collector.acquisition.ffvb.FfvbObservationReader;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
-import com.blockout.collector.acquisition.ffvb.FfvbStandingsParser;
-import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
@@ -59,21 +54,14 @@ class CollectionOperationalEvidenceTest {
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final SportingBackend sporting = mock(SportingBackend.class);
   private final ClubGeocoder geocoder = mock(ClubGeocoder.class);
-  private final ProviderHttpClient http = mock(ProviderHttpClient.class);
+  private final LnvAcquisition reader = mock(LnvAcquisition.class);
   private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
   private final CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
   private final CollectPassage passage =
       new CollectPassage(
           backend,
           sporting,
-          CompetitionSourceFixture.sources(
-              mock(ProviderPages.class),
-              new FfvbObservationReader(
-                  http, new FfvbCalendarParser(), new FfvbStandingsParser(), clock),
-              mock(LnvAcquisition.class),
-              lifecycle,
-              clock,
-              new FfvbPassageActivity()),
+          CompetitionSourceFixture.sources(mock(ProviderPages.class), reader, lifecycle, clock),
           mock(ClubSheets.class),
           geocoder,
           lifecycle,
@@ -171,24 +159,23 @@ class CollectionOperationalEvidenceTest {
   }
 
   @Test
-  @DisplayName("A wrapped FFVB HTTP failure remains a transport problem")
+  @DisplayName("A wrapped LNV HTTP failure remains a transport problem")
   void reportsWrappedTransportFailure(CapturedOutput output) {
     // Given
-    URI source =
-        URI.create("https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?calend=COMPLET");
+    URI source = URI.create("https://example.invalid/calendar");
     CollectionBackend.Target target =
         CollectionBackend.Target.builder()
             .scopeId(CLUB)
             .poolId(CLUB)
-            .provider(CollectionProviderEnum.FFVB)
+            .provider(CollectionProviderEnum.LNV)
             .kind(CollectionTargetKindEnum.CALENDAR)
             .url(source)
             .build();
     when(backend.targets(cycle.getCycle().id(), 0))
         .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
     doThrow(new UncheckedIOException(new HttpResponseException(503, "private-provider-body")))
-        .when(http)
-        .page(source);
+        .when(reader)
+        .read(source);
 
     // When
     passage.execute(cycle);
@@ -200,7 +187,7 @@ class CollectionOperationalEvidenceTest {
     assertThat(result.getValue().reasonType())
         .isEqualTo(URI.create("urn:blockout:acquisition:technical"));
     assertThat(result.getValue().reason()).isEqualTo("Provider HTTP 503");
-    verify(http).page(source);
+    verify(reader).read(source);
     verifyNoInteractions(sporting);
     assertThat(output.getAll()).doesNotContain("private-provider-body");
   }

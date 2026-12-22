@@ -7,7 +7,6 @@ public final class AcquisitionFixture {
   private AcquisitionFixture() {}
 
   public static AcquisitionConfiguration acquisitionConfiguration(MeterRegistry meters) {
-    return new AcquisitionConfiguration(
-        meters, new SportsUserAgentProperties("collector-test", ""));
+    return new AcquisitionConfiguration(meters, new SportsUserAgentProperties(""));
   }
 }
