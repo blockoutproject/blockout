@@ -71,6 +71,34 @@ it.each([
   },
 );
 
+it("keeps the fallback while a recycled row waits for its new logo", async () => {
+  // Given
+  const slot = (name: string) => (
+    <ThemeProvider>
+      <SportingMedia
+        identity={{ name }}
+        kind="team"
+        presentation="row"
+        uri={`https://api.example.invalid/${name}.png`}
+      />
+    </ThemeProvider>
+  );
+  const view = await render(slot("Rennes"));
+  await fireEvent(screen.getByTestId("sporting-logo-image"), "display");
+  expect(screen.queryByTestId("sporting-logo-fallback")).not.toBeOnTheScreen();
+
+  // When
+  await view.rerender(slot("Tours"));
+
+  // Then
+  expect(
+    screen.getByRole("image", { name: "Logo : Tours", busy: true }),
+  ).toBeVisible();
+  expect(screen.getByTestId("sporting-logo-fallback")).toBeVisible();
+  await fireEvent(screen.getByTestId("sporting-logo-image"), "display");
+  expect(screen.queryByTestId("sporting-logo-fallback")).not.toBeOnTheScreen();
+});
+
 it("shows the ordinary fallback and hides an already loaded halo until the logo is displayed", async () => {
   // Given
   const identity = { name: "Volley des Rives" };

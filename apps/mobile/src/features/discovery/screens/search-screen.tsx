@@ -166,7 +166,7 @@ export function SearchScreen() {
             resetKey: criteria,
             preview:
               searchable || examples ? (
-                <SearchResultsPreview resource={id} examples={examples} />
+                <SearchResultsPreview examples={examples} />
               ) : undefined,
             content: (
               <SearchScene

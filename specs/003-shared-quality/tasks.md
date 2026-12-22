@@ -467,7 +467,7 @@ Local iOS and Android development clients rendered the Home actions and announce
 
 ### Sporting rows
 
-- [ ] T283 [US6] Run the [mobile checks](../../README.md#verification) and [sporting row scenarios in quickstart.md](quickstart.md#sporting-rows) for FR-030, FR-033, FR-045 and SC-007. Check full names, wrapping, contrast and one exact link per row across all six uses on iOS and Android in both themes. Distribute A43 across these runs, including enlarged text on a compact screen, identical rows with different destinations, missing details, delayed or failed logos during recycling and reduced motion. Check the unaffected artwork and record actual coverage and gaps.
+- [x] T283 [US6] Run the [mobile checks](../../README.md#verification) and [sporting row scenarios in quickstart.md](quickstart.md#sporting-rows) for FR-030, FR-033, FR-045 and SC-007. Check full names, wrapping, contrast and one exact link per row across all six uses on iOS and Android in both themes. Distribute A43 across these runs, including enlarged text on a compact screen, identical rows with different destinations, missing details, delayed or failed logos during recycling and reduced motion. Check the unaffected artwork and record actual coverage and gaps.
 
 **Checkpoint**: US6 is complete only when its independent test has actual evidence. Unavailable owner/runtime/provider inputs leave the affected tasks pending; continue unrelated ready work using the dependencies below.
 

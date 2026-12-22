@@ -376,7 +376,7 @@ export const tokens = {
     coverBlur: 20,
     coverOpacity: 0.32,
     coverVeilOpacity: 0.28,
-    clubTeam: { minHeight: 114, railWidth: 66, logoSize: 44 },
+    entityRow: { minHeight: 81, inset: 13, crestSize: 52, ringWidth: 4 },
     standingsRowMinHeight: 68,
     standingsRankWidth: 28,
     standingsRankHeight: 32,
@@ -436,6 +436,17 @@ export const tokens = {
       fontSize: 12,
       lineHeight: 16,
       letterSpacing: 0.24,
+    },
+    sportingRowName: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 18,
+      lineHeight: 21,
+      letterSpacing: -0.52,
+    },
+    sportingRowDetail: {
+      fontFamily: "Outfit-Medium",
+      fontSize: 12.5,
+      lineHeight: 16,
     },
     // Pattern / Set Scores uses dedicated set-number and point typography.
     setNumber: {

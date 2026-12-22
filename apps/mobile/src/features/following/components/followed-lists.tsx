@@ -3,7 +3,6 @@ import { PageList } from "@/shared/components/page-list";
 import { useContentReveal } from "@/shared/components/content-reveal";
 import { useEffect, useState, type ReactNode } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ChevronUp } from "lucide-react-native";
 import { DisclosureChevron } from "@/shared/components/disclosure-chevron";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, {
@@ -29,15 +28,15 @@ import {
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import {
-  SportingEntityCard,
-  SportingEntityCardLoading,
-} from "@/features/sporting/entity-card";
+  SportingEntityRow,
+  SportingEntityRowLoading,
+} from "@/features/sporting/entity-row";
 import {
-  sportingEntityCardKey,
-  sportingPoolCardData,
-  sportingTeamCardData,
-  type SportingEntityCardData,
-} from "@/features/sporting/entity-card-data";
+  sportingEntityRowKey,
+  sportingPoolRowData,
+  sportingTeamRowData,
+  type SportingEntityRowData,
+} from "@/features/sporting/entity-row-data";
 import { useSportingNavigation } from "@/features/sporting/navigation";
 import type { FollowingOwner, FollowingTarget } from "../api/following-keys";
 import {
@@ -50,6 +49,7 @@ export interface FollowedListsProps {
   owner: FollowingOwner;
   request: (signal?: AbortSignal) => Promise<ApiFetchOptions>;
   seasonId?: string;
+  sections: ReturnType<typeof useFollowedSections>;
   active: boolean;
   bypass: boolean;
 }
@@ -65,12 +65,21 @@ type FollowedRow =
       key: string;
       kind: "item";
       resource: FollowingTarget["type"];
-      item: SportingEntityCardData;
+      item: SportingEntityRowData;
     };
 
 const disclosureEasing = Easing.bezier(...tokens.motion.compact.easing);
 const followedResources = ["team", "pool"] as const;
 const followedLabels = { team: "Équipes suivies", pool: "Poules suivies" };
+
+/** Keep each section open or closed across season changes within the same account. */
+export function useFollowedSections() {
+  const { reducedMotion } = useTheme();
+  return {
+    team: useFollowedDisclosure(reducedMotion),
+    pool: useFollowedDisclosure(reducedMotion),
+  };
+}
 
 /** Keeps a closing section in the list until its height reaches zero. */
 function useFollowedDisclosure(reducedMotion: boolean) {
@@ -164,8 +173,7 @@ function FollowedDisclosureRow({
 function useFollowedList<Resource extends FollowingTarget["type"]>(
   props: FollowedListsProps,
   type: Resource,
-  expanded: boolean,
-  toItems: (page: FollowListPage<Resource>) => SportingEntityCardData[],
+  toItems: (page: FollowListPage<Resource>) => SportingEntityRowData[],
 ) {
   const [refreshing, setRefreshing] = useState(false);
   const options = createFollowListOptions(
@@ -175,7 +183,7 @@ function useFollowedList<Resource extends FollowingTarget["type"]>(
     props.seasonId,
     props.bypass,
   );
-  const active = props.active && expanded;
+  const active = props.active && props.sections[type].expanded;
   const query = useInfiniteQuery({
     ...options,
     enabled: (state) => active && state.state.status !== "error",
@@ -198,7 +206,7 @@ function useFollowedList<Resource extends FollowingTarget["type"]>(
     query,
     items: uniquePageRows(
       (query.data?.pages ?? []).flatMap(toItems),
-      sportingEntityCardKey,
+      sportingEntityRowKey,
     ),
     append: () => fetchNextPageIfReady(query, active),
     refresh,
@@ -208,21 +216,16 @@ function useFollowedList<Resource extends FollowingTarget["type"]>(
 
 /** Home sections share one native list and open exact F03 sheets through the existing F11 owner. */
 export function FollowedLists(props: Readonly<FollowedListsProps>) {
-  const { reducedMotion } = useTheme();
-  const teamDisclosure = useFollowedDisclosure(reducedMotion);
-  const poolDisclosure = useFollowedDisclosure(reducedMotion);
-  const disclosure = { team: teamDisclosure, pool: poolDisclosure };
-  const teams = useFollowedList(
-    props,
-    "team",
-    teamDisclosure.expanded,
-    (page) => page.items.map(sportingTeamCardData),
+  const { sections, seasonId } = props;
+  const teams = useFollowedList(props, "team", (page) =>
+    page.items.map((item) =>
+      sportingTeamRowData(item, seasonId ? undefined : item.season.label),
+    ),
   );
-  const pools = useFollowedList(
-    props,
-    "pool",
-    poolDisclosure.expanded,
-    (page) => page.items.map(sportingPoolCardData),
+  const pools = useFollowedList(props, "pool", (page) =>
+    page.items.map((item) =>
+      sportingPoolRowData(item, seasonId ? undefined : item.season.label),
+    ),
   );
   const lists = { team: teams, pool: pools };
   const sporting = useSportingNavigation(props.active);
@@ -230,17 +233,17 @@ export function FollowedLists(props: Readonly<FollowedListsProps>) {
     .filter((type) => {
       const { query, refreshing } = lists[type];
       return (
-        disclosure[type].expanded &&
+        sections[type].expanded &&
         hasReadError(query) &&
         // A pull retains the previous continuation error until this collection's new read settles.
         (!query.data || (!query.isFetchNextPageError && !refreshing))
       );
     })
     .map((type) => lists[type].query);
-  const hasCards =
-    (teamDisclosure.visible && teams.items.length > 0) ||
-    (poolDisclosure.visible && pools.items.length > 0);
-  const presentation = useContentReveal(props.active && hasCards);
+  const hasRows =
+    (sections.team.visible && teams.items.length > 0) ||
+    (sections.pool.visible && pools.items.length > 0);
+  const presentation = useContentReveal(props.active && hasRows);
 
   /** One pull refetches the open collections; their existing queries own both outcomes. */
   async function refresh() {
@@ -276,10 +279,10 @@ export function FollowedLists(props: Readonly<FollowedListsProps>) {
 
   const rows: FollowedRow[] = followedResources.flatMap((resource) => [
     { key: `${resource}-heading`, kind: "heading" as const, resource },
-    ...(disclosure[resource].visible
+    ...(sections[resource].visible
       ? [
           ...lists[resource].items.map((item): FollowedRow => ({
-            key: `${resource}-${sportingEntityCardKey(item)}`,
+            key: `${resource}-${sportingEntityRowKey(item)}`,
             kind: "item",
             resource,
             item,
@@ -299,8 +302,8 @@ export function FollowedLists(props: Readonly<FollowedListsProps>) {
       enabled={props.active}
       onRefresh={refresh}
       fetching={
-        (teamDisclosure.expanded && teams.query.isFetching) ||
-        (poolDisclosure.expanded && pools.query.isFetching)
+        (sections.team.expanded && teams.query.isFetching) ||
+        (sections.pool.expanded && pools.query.isFetching)
       }
     />
   ) : undefined;
@@ -348,7 +351,7 @@ export function FollowedLists(props: Readonly<FollowedListsProps>) {
       ListFooterComponent={<BottomContentSpacer />}
       renderItem={({ item: row }) => {
         const list = lists[row.resource];
-        const section = disclosure[row.resource];
+        const section = sections[row.resource];
         if (row.kind === "heading") {
           return (
             <Pressable
@@ -368,16 +371,14 @@ export function FollowedLists(props: Readonly<FollowedListsProps>) {
         let content: ReactNode;
         if (row.kind === "item") {
           content = (
-            <View style={styles.card}>
-              <SportingEntityCard {...row.item} onOpen={sporting.navigate} />
-            </View>
+            <SportingEntityRow {...row.item} onOpen={sporting.navigate} />
           );
         } else if (!list.query.data) {
           content =
             (list.query.isEnabled || !section.expanded) &&
             list.query.isPending &&
             list.query.isFetching ? (
-              <FollowedCardsLoading resource={row.resource} />
+              <FollowedRowsLoading resource={row.resource} />
             ) : null;
         } else if (!list.items.length && !list.query.hasNextPage) {
           content = (
@@ -408,16 +409,23 @@ export function FollowedLists(props: Readonly<FollowedListsProps>) {
   );
 }
 
-/** The first visit opens both sections; the preview reserves their usual loading geometry. */
-export function FollowedListsPreview() {
+/** Reserve rows only for the sections that will load on selection. */
+export function FollowedListsPreview({
+  sections,
+}: Readonly<Pick<FollowedListsProps, "sections">>) {
   return (
     <View style={styles.content}>
       {followedResources.map((resource) => (
         <View key={resource}>
           <View style={styles.heading}>
-            <FollowedHeading resource={resource} />
+            <FollowedHeading
+              resource={resource}
+              expanded={sections[resource].expanded}
+            />
           </View>
-          <FollowedCardsLoading resource={resource} />
+          {sections[resource].expanded && (
+            <FollowedRowsLoading resource={resource} />
+          )}
         </View>
       ))}
     </View>
@@ -427,7 +435,7 @@ export function FollowedListsPreview() {
 function FollowedHeading({
   resource,
   expanded,
-}: Readonly<{ resource: FollowingTarget["type"]; expanded?: boolean }>) {
+}: Readonly<{ resource: FollowingTarget["type"]; expanded: boolean }>) {
   const { colors } = useTheme();
   return (
     <>
@@ -440,35 +448,22 @@ function FollowedHeading({
       >
         {followedLabels[resource]}
       </Text>
-      {expanded === undefined ? (
-        <ChevronUp
-          accessible={false}
-          size={tokens.size.icon.md}
-          color={colors.icon}
-        />
-      ) : (
-        <DisclosureChevron expanded={expanded} />
-      )}
+      <DisclosureChevron expanded={expanded} />
     </>
   );
 }
 
-function FollowedCardsLoading({
+function FollowedRowsLoading({
   resource,
 }: Readonly<{ resource: FollowingTarget["type"] }>) {
   return (
-    <View style={styles.feedback}>
-      <View style={styles.card}>
-        <SportingEntityCardLoading
-          kind={resource}
-          label={
-            resource === "team"
-              ? "Chargement des équipes suivies"
-              : "Chargement des poules suivies"
-          }
-        />
-      </View>
-    </View>
+    <SportingEntityRowLoading
+      label={
+        resource === "team"
+          ? "Chargement des équipes suivies"
+          : "Chargement des poules suivies"
+      }
+    />
   );
 }
 
@@ -482,6 +477,5 @@ const styles = StyleSheet.create({
   },
   title: { flex: 1, minWidth: 0 },
   disclosureContent: { top: 0, left: 0, right: 0 },
-  card: { paddingBottom: tokens.spacing.md },
   feedback: { paddingBottom: tokens.spacing.xl },
 });

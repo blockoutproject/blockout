@@ -1,4 +1,5 @@
-import { SportingEntityCard, SportingEntityCardLoading } from "../entity-card";
+import { SportingEntityRow, SportingEntityRowLoading } from "../entity-row";
+import { sportingTeamRowData } from "../entity-row-data";
 import { useSportingNavigation } from "../navigation";
 import {
   ClubInformationSkeleton,
@@ -17,7 +18,6 @@ import {
   SectionContentReveal,
   useSectionContentReveal,
 } from "@/shared/components/section-content-reveal";
-import { ListSeparator } from "@/shared/components/list-separator";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
@@ -30,7 +30,7 @@ import {
 import { isAccessDenied } from "@/shared/api/access-denied";
 import { EmptyState } from "@/shared/components/state-card";
 import { hashKey, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { Globe, Mail, Phone } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
@@ -291,12 +291,7 @@ function ClubTabs({
 }
 
 function ClubTeamsLoading() {
-  return (
-    <SportingEntityCardLoading
-      layout="club-team"
-      label="Chargement des équipes du club"
-    />
-  );
+  return <SportingEntityRowLoading label="Chargement des équipes du club" />;
 }
 
 /** One exact Club season owns its teams read, scoped feedback and native list position; the parent supplies season controls. */
@@ -309,7 +304,7 @@ function ClubTeams({
   clubId: string;
   seasonId: string;
   active: boolean;
-  children?: ReactNode;
+  children?: ReactElement;
 }>) {
   const queries = useConsultationQueries();
   const sporting = useSportingNavigation(active);
@@ -383,7 +378,6 @@ function ClubTeams({
         />
       }
       contentContainerStyle={pageContentStyle}
-      ItemSeparatorComponent={ListSeparator}
       ListFooterComponent={BottomContentSpacer}
       ListEmptyComponent={emptyContent}
       loadingFeedback={{
@@ -393,15 +387,12 @@ function ClubTeams({
       data={items}
       keyExtractor={(item) => item.team.id}
       renderItem={({ item }) => (
-        <SportingEntityCard
-          kind="team"
-          layout="club-team"
-          identity={item.team}
-          classification={item.classification}
-          onOpen={(kind, id) => sporting.navigate(kind, id)}
+        <SportingEntityRow
+          {...sportingTeamRowData(item)}
+          onOpen={sporting.navigate}
         />
       )}
-      ListHeaderComponent={<View style={styles.seasonHeader}>{children}</View>}
+      ListHeaderComponent={children}
     />
   );
 }
@@ -413,7 +404,6 @@ const styles = StyleSheet.create({
   },
   informationSection: { gap: tokens.spacing.md },
   listState: { padding: 0 },
-  seasonHeader: { gap: tokens.spacing.lg, marginBottom: tokens.spacing.lg },
   seasonRow: {
     paddingTop: tokens.spacing.sm,
     minHeight: tokens.touch.minimum,

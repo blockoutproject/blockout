@@ -1,13 +1,13 @@
 import {
-  sportingEntityCardKey,
-  sportingPoolCardData,
-  sportingTeamCardData,
-  type SportingEntityCardData,
-} from "@/features/sporting/entity-card-data";
+  sportingEntityRowKey,
+  sportingPoolRowData,
+  sportingTeamRowData,
+  type SportingEntityRowData,
+} from "@/features/sporting/entity-row-data";
 import { uniquePageRows } from "@/shared/query/infinite-pages";
 import type { DiscoveryPage } from "../api/discovery-queries";
 
-function searchResults(page: DiscoveryPage): SportingEntityCardData[] {
+function searchResults(page: DiscoveryPage): SportingEntityRowData[] {
   switch (page.resource) {
     case "club":
       return page.response.clubs.map(({ club, city }) => ({
@@ -16,9 +16,13 @@ function searchResults(page: DiscoveryPage): SportingEntityCardData[] {
         city,
       }));
     case "team":
-      return page.response.teams.map(sportingTeamCardData);
+      return page.response.teams.map((summary) =>
+        sportingTeamRowData(summary, summary.season.label),
+      );
     case "pool":
-      return page.response.pools.map(sportingPoolCardData);
+      return page.response.pools.map((summary) =>
+        sportingPoolRowData(summary, summary.season.label),
+      );
   }
 }
 
@@ -31,6 +35,6 @@ export function uniqueSearchResults(
 ) {
   return uniquePageRows(
     (pages ?? []).flatMap(searchResults),
-    sportingEntityCardKey,
+    sportingEntityRowKey,
   );
 }

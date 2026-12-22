@@ -113,7 +113,6 @@ export function SearchScene({
 
   return (
     <SearchResults
-      resource={resource}
       reveal={reveal}
       onOpen={(kind, id) => {
         Keyboard.dismiss();

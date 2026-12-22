@@ -333,7 +333,7 @@ it("retains the Exemples heading while initial sporting choices and example card
   );
 
   // Then
-  expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(await screen.findByText("Volley")).toBeOnTheScreen();
   expect(screen.getByRole("header", { name: "Exemples" })).toBe(heading);
   expect(screen.queryByRole("progressbar")).not.toBeOnTheScreen();
 });
@@ -364,7 +364,7 @@ it.each([
   }
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley");
   await waitFor(() =>
     expect(session.status).toBe(access === "guest" ? "guest" : "authenticated"),
   );
@@ -571,7 +571,7 @@ it("reloads examples for changed filters within the default season", async () =>
   // Given
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley");
   expect(collectionCalls("teams").map(([url]) => url)).toEqual([
     expect.stringContaining("seasonId=" + season.id),
   ]);
@@ -583,9 +583,13 @@ it("reloads examples for changed filters within the default season", async () =>
   await user.press(
     await screen.findByRole("button", { name: "Appliquer les filtres" }),
   );
-  await screen.findByText("Club public");
 
   // Then
+  const team = await screen.findByRole("link", {
+    name: "Volley, Féminin, 6 × 6, 2026/2027",
+  });
+  expect(team).toHaveTextContent(season.label, { exact: false });
+  expect(team).not.toHaveTextContent(/Club public/);
   const filtered = new URL(collectionCalls("teams").at(-1)![0]);
   expect(filtered.searchParams.get("gender")).toBe("female");
   expect(filtered.searchParams.get("seasonId")).toBe(season.id);
@@ -606,7 +610,7 @@ it("explains empty filtered examples and clears their existing criteria", async 
   });
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley");
   await user.press(screen.getByRole("button", { name: "Filtres" }));
   await user.press(await screen.findByRole("button", { name: "Genre" }));
   await user.press(await screen.findByRole("radio", { name: "Féminin" }));
@@ -624,7 +628,7 @@ it("explains empty filtered examples and clears their existing criteria", async 
   );
 
   // Then
-  expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(await screen.findByText("Volley")).toBeOnTheScreen();
   expect(
     screen.getByRole("tab", { name: "Équipes", selected: true }),
   ).toBeOnTheScreen();
@@ -692,7 +696,7 @@ it("keeps an initial example failure retryable instead of presenting an empty ca
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
 
   // Then
-  expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(await screen.findByText("Volley")).toBeOnTheScreen();
   expect(collectionCalls("teams")).toHaveLength(2);
 });
 
@@ -700,7 +704,7 @@ it("keeps an explicitly reselected default season in the same example mode", asy
   // Given
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley");
   const reads = collectionCalls("teams").length;
 
   // When
@@ -712,7 +716,7 @@ it("keeps an explicitly reselected default season in the same example mode", asy
   );
 
   // Then
-  expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(await screen.findByText("Volley")).toBeOnTheScreen();
   expect(screen.getByRole("header", { name: "Exemples" })).toBeOnTheScreen();
   expect(collectionCalls("teams")).toHaveLength(reads);
 });

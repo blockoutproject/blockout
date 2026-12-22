@@ -1,6 +1,5 @@
 import { PageList } from "@/shared/components/page-list";
 import { pageContentStyle } from "@/shared/components/page";
-import { ListSeparator } from "@/shared/components/list-separator";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { StyleSheet, Text, View } from "react-native";
 import type { ReactElement, ReactNode } from "react";
@@ -8,17 +7,16 @@ import type { ContentReveal } from "@/shared/components/content-reveal";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import {
-  SportingEntityCard,
-  SportingEntityCardLoading,
-} from "@/features/sporting/entity-card";
+  SportingEntityRow,
+  SportingEntityRowLoading,
+} from "@/features/sporting/entity-row";
 import {
-  sportingEntityCardKey,
-  type SportingEntityCardData,
-} from "@/features/sporting/entity-card-data";
+  sportingEntityRowKey,
+  type SportingEntityRowData,
+} from "@/features/sporting/entity-row-data";
 
 export interface SearchResultsProps {
-  resource: SportingEntityCardData["kind"];
-  items: readonly SportingEntityCardData[];
+  items: readonly SportingEntityRowData[];
   loading: boolean;
   reveal: ContentReveal;
   examples?: boolean;
@@ -27,12 +25,11 @@ export interface SearchResultsProps {
   continuation?: ReactNode;
   onEndReached?: () => void;
   /** Routes a selected identity through the scene's existing sporting-opening owner. */
-  onOpen(kind: SportingEntityCardData["kind"], id: string): void;
+  onOpen(kind: SportingEntityRowData["kind"], id: string): void;
 }
 
 /** Keeps results and their structural feedback in the same list viewport. */
 export function SearchResults({
-  resource,
   items,
   loading,
   reveal,
@@ -61,7 +58,7 @@ export function SearchResults({
       ListHeaderComponent={heading}
       loadingFeedback={{
         active: loading,
-        content: <SearchResultsLoading resource={resource} />,
+        content: <SearchResultsLoading />,
       }}
       ListEmptyComponent={emptyComponent}
       ListFooterComponent={
@@ -71,40 +68,29 @@ export function SearchResults({
         </>
       }
       data={items}
-      keyExtractor={sportingEntityCardKey}
+      keyExtractor={sportingEntityRowKey}
       getItemType={(item) => item.kind}
       recycleItems
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       contentContainerStyle={styles.listContent}
-      ItemSeparatorComponent={ListSeparator}
-      renderItem={({ item }) => (
-        <SportingEntityCard {...item} onOpen={onOpen} />
-      )}
+      renderItem={({ item }) => <SportingEntityRow {...item} onOpen={onOpen} />}
     />
   );
 }
 
-function SearchResultsLoading({
-  resource,
-}: Readonly<{ resource: SportingEntityCardData["kind"] }>) {
-  return (
-    <SportingEntityCardLoading
-      kind={resource}
-      label="Chargement des résultats"
-    />
-  );
+function SearchResultsLoading() {
+  return <SportingEntityRowLoading label="Chargement des résultats" />;
 }
 
-/** Reserves the same heading and card geometry before the selected scene starts its read. */
+/** Reserves the same heading and row geometry before the selected scene starts its read. */
 export function SearchResultsPreview({
-  resource,
   examples,
-}: Readonly<{ resource: SportingEntityCardData["kind"]; examples: boolean }>) {
+}: Readonly<{ examples: boolean }>) {
   return (
     <View style={styles.listContent}>
       <SearchHeading examples={examples} />
-      <SearchResultsLoading resource={resource} />
+      <SearchResultsLoading />
     </View>
   );
 }

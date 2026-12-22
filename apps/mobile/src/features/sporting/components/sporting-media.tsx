@@ -27,11 +27,11 @@ export interface SportingMediaProps {
   /** Failure uses the nominal fallback; only its accessible alternative distinguishes absence. */
   error?: boolean;
   kind: "club" | "team" | "division";
-  /** The owning composition sizes the slot; Media/Logo and Entity Card retain their approved shapes. */
+  /** The owning composition sizes the slot. */
   size?: number;
   /** Keep Expo Image's bounds fixed when the same artwork slot is visually resized. */
   nativeSize?: number;
-  presentation?: "logo" | "entity" | "identity";
+  presentation?: "logo" | "entity" | "identity" | "row";
   /** Non-card presentations can retain their active media skeleton. */
   pendingPlaceholder?: "fallback" | "skeleton";
   /** A native map marker snapshots its child after the fallback or decoded image is committed. */
@@ -117,6 +117,7 @@ export function SportingMedia({
       onArtworkSettled?.();
     }
   }, [busy, displayed, onArtworkSettled, uri]);
+  const row = presentation === "row";
   const identityPlate = presentation === "identity";
   const label = available
     ? identityPlate && error
@@ -143,7 +144,11 @@ export function SportingMedia({
           width: size,
           height: size,
           // IdentityCard already clips its artwork slot.
-          borderRadius: identityPlate ? undefined : mediaRadius(size),
+          borderRadius: identityPlate
+            ? undefined
+            : row
+              ? tokens.radius.full
+              : mediaRadius(size),
           backgroundColor: colors.logoSurface,
         },
       ]}
@@ -159,13 +164,15 @@ export function SportingMedia({
             {
               backgroundColor: showSkeleton
                 ? colors.skeleton
-                : colors.logoSurface,
+                : row
+                  ? colors.mediaPlaceholder
+                  : colors.logoSurface,
             },
           ]}
         >
           {!showSkeleton && (
             <ImageFallback
-              color={colors.logoInk}
+              color={row ? colors.icon : colors.logoInk}
               size={
                 presentation === "logo"
                   ? tokens.size.icon.md

@@ -7,7 +7,7 @@ import {
 } from "lucide-react-native";
 import { StyleSheet, View } from "react-native";
 import type { SportingDivisionResponse } from "../../../../.generated/schemas/index.zod";
-import { SportingLogo } from "@/features/sporting/entity-card";
+import { SportingLogo } from "@/features/sporting/entity-row";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 

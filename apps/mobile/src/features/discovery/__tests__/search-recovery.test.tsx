@@ -377,7 +377,7 @@ it("reports only Search and returns to the failed filtered tab with its criteria
 
   // Then
   expect(screen.queryByText("private upstream diagnostic")).toBeNull();
-  expect(screen.queryByText("Club public")).toBeNull();
+  expect(screen.queryByText("Volley")).toBeNull();
   expect(
     screen.queryByRole("header", { name: /Exemples|Résultats|chargé/ }),
   ).toBeNull();
@@ -425,7 +425,7 @@ it("reports only Search and returns to the failed filtered tab with its criteria
   ).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Saisie confidentielle")).toBeOnTheScreen();
   await user.press(await screen.findByRole("button", { name: "Réessayer" }));
-  await screen.findByText("Club public");
+  await screen.findByText("Volley");
   expect(
     screen.getByRole("button", { name: "Filtres actifs", selected: true }),
   ).toBeEnabled();
@@ -436,7 +436,7 @@ it("retains a pending filter after closing Assistance and retrying a failed cata
   const shake = observeMotion();
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley");
   await user.press(screen.getByRole("button", { name: "Filtres" }));
   await user.press(await screen.findByRole("button", { name: "Genre" }));
   await user.press(await screen.findByRole("radio", { name: "Féminin" }));
@@ -480,14 +480,14 @@ it("ignores an old Search confirmation after a different visit starts on the sam
   const user = userEvent.setup();
   await renderSearch();
   await user.paste(screen.getByLabelText("Rechercher"), "Ancienne saisie");
-  await screen.findByText("Club public");
+  await screen.findByText("Volley");
   await shake();
   const confirm = nativeAlertAction("Ouvrir");
   await act(() => router.replace(`/clubs/${secondId}`));
   await screen.findByText("Volley Niort");
   await act(() => router.replace("/search"));
   await layoutNativeTabs();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley");
 
   // When
   await act(() => confirm());
@@ -734,7 +734,7 @@ it("keeps cached choices unavailable to a new visit while its current catalogue 
   // Given: a prior visit leaves valid catalogues in the same principal's Query cache.
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley");
   await act(async () => router.replace(`/clubs/${secondId}`));
   await screen.findByText("Volley Niort");
   await act(async () => onlineManager.setOnline(false));
@@ -798,7 +798,7 @@ it.each(["text", "tab", "filter"])(
         await screen.findByRole("button", { name: "Appliquer les filtres" }),
       );
     }
-    await screen.findByText(change === "tab" ? "Niort" : "Club public");
+    await screen.findByText(change === "tab" ? "Niort" : "Volley");
     await act(async () =>
       pending.resolve(
         Response.json({
@@ -829,7 +829,7 @@ it("preserves applied filters and all accepted pages when the second reread page
   const user = userEvent.setup();
   await renderSearch();
   await user.paste(screen.getByLabelText("Rechercher"), "Volley");
-  await screen.findByText("Club public");
+  await screen.findByText("Volley");
   await user.press(screen.getByRole("button", { name: "Filtres" }));
   await user.press(await screen.findByRole("button", { name: "Genre" }));
   await user.press(await screen.findByRole("radio", { name: "Féminin" }));
@@ -981,9 +981,9 @@ it("cancels a pending append when a reread fails without admitting its late page
 });
 
 it.each([
-  { tab: "Équipes", path: "/teams", content: "Club public", text: "Volley" },
+  { tab: "Équipes", path: "/teams", content: "Volley", text: "Volley" },
   { tab: "Poules", path: "/pools", content: "Poule A", text: "Volley" },
-  { tab: "Équipes", path: "/teams", content: "Club public", text: "" },
+  { tab: "Équipes", path: "/teams", content: "Volley", text: "" },
   { tab: "Poules", path: "/pools", content: "Poule A", text: "" },
   { tab: "Clubs", path: "/clubs", content: "Niort", text: "" },
 ])(
@@ -1072,7 +1072,7 @@ it.each([
   async ({ route, loading }) => {
     // Given: cached options do not initialize the new visit before its own read succeeds.
     await renderSearch();
-    await screen.findByText("Club public");
+    await screen.findByText("Volley");
     await act(async () => router.replace(`/clubs/${secondId}`));
     await screen.findByText("Volley Niort");
     const pending = Promise.withResolvers<void>();
@@ -1110,13 +1110,13 @@ it.each([
         await screen.findByRole("radio", { name: season.label }),
       ).toBeOnTheScreen();
     } else {
-      expect(await screen.findByText("Club public")).toBeOnTheScreen();
+      expect(await screen.findByText("Volley")).toBeOnTheScreen();
     }
   },
 );
 
 it.each([
-  { tab: "Équipes", resource: "team", path: "/teams", content: "Club public" },
+  { tab: "Équipes", resource: "team", path: "/teams", content: "Volley" },
   { tab: "Poules", resource: "pool", path: "/pools", content: "Poule A" },
 ] as const)(
   "retries only $tab's failed continuation while retaining its accepted page",
@@ -1237,7 +1237,7 @@ it("retains the initial catalogue Retry while editing the independent shared tex
   );
 
   // Then: the successful catalogue releases the current edited text, not the original empty context.
-  expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(await screen.findByText("Volley")).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Volley")).toBeOnTheScreen();
   const request = new URL(mockFetch.mock.calls.at(-1)?.[0]);
   expect(request.searchParams.get("q")).toBe("Volley");
