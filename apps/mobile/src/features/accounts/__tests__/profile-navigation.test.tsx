@@ -555,6 +555,10 @@ it("offers sign-in and independent public links to a guest without profile-editi
   const signIn = await screen.findByRole("button", { name: "Se connecter" });
 
   // Then
+  expect(screen.getByRole("header", { name: "Aide" })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  ).toBeEnabled();
   expect(
     screen.getByRole("link", { name: "Politique de confidentialité" }),
   ).toBeEnabled();
@@ -574,6 +578,10 @@ it("offers sign-in and independent public links to a guest without profile-editi
 
   // Then
   expect(await screen.findByText("Original")).toBeOnTheScreen();
+  expect(screen.getByRole("header", { name: "Aide" })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  ).toBeEnabled();
   expect(screen).toHavePathname("/profile");
   expect(mockAuth0.webAuth).toHaveBeenCalledTimes(1);
 });
@@ -745,6 +753,7 @@ it("recovers a whole-page initial account failure without establishing an accoun
 
   // Then
   expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
+  expect(screen.getByRole("header", { name: "Aide" })).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Signaler un problème" }),
   ).toBeEnabled();
@@ -847,11 +856,9 @@ it("keeps help independent while the initial account is pending", async () => {
 
     // Then
     expect(screen.getAllByRole("progressbar")).toHaveLength(1);
-    expect(
-      screen.getByText(
-        "Secouez votre téléphone pour signaler l’écran affiché.",
-      ),
-    ).toBeVisible();
+    expect(screen.queryByText(/secouez/i)).not.toBeOnTheScreen();
+    expect(screen.queryByHintText(/secouez/i)).not.toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Aide" })).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Signaler un problème" }),
     ).toBeEnabled();

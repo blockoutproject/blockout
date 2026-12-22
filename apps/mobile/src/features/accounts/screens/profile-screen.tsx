@@ -61,14 +61,17 @@ export function ProfileScreen({
     }
   }
 
-  const { colors } = useTheme();
   const { saving, refresh } = useProfileRefresh(account);
   const signIn = useContextualSignIn(admitted);
   const showInvitation = admitted && signIn.visible;
   const connected = session.status === "authenticated" && !showInvitation;
   const focused = useIsFocused();
   const announcement = useAnnouncementEntry(admitted && focused);
-  const support = <ProfileSupportAction />;
+  const support = (
+    <ProfileSection title="Aide">
+      <ProfileSupportAction />
+    </ProfileSection>
+  );
   const blockingContent = showInvitation
     ? null
     : profileReadFeedback({
@@ -115,24 +118,10 @@ export function ProfileScreen({
     >
       {support}
       <AdministrationEntry />
-      <View style={styles.group}>
-        <Text
-          accessibilityRole="header"
-          style={[tokens.typography.label, { color: colors.secondaryText }]}
-        >
-          Informations légales
-        </Text>
+      <ProfileSection title="Informations légales">
         <ProfileLegalLinks />
-      </View>
-      <View style={styles.group}>
-        <Text
-          accessibilityRole="header"
-          style={[tokens.typography.label, { color: colors.secondaryText }]}
-        >
-          Mon compte
-        </Text>
-        {proEntry}
-      </View>
+      </ProfileSection>
+      <ProfileSection title="Mon compte">{proEntry}</ProfileSection>
       {connected && (
         <ActionGroup>
           <Button
@@ -153,6 +142,24 @@ export function ProfileScreen({
       )}
       <AppVersionLabel />
     </ProfileContent>
+  );
+}
+
+function ProfileSection({
+  title,
+  children,
+}: Readonly<{ title: string; children: ReactNode }>) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.group}>
+      <Text
+        accessibilityRole="header"
+        style={[tokens.typography.label, { color: colors.secondaryText }]}
+      >
+        {title}
+      </Text>
+      {children}
+    </View>
   );
 }
 
@@ -230,6 +237,6 @@ function ProfileHeader({
 }
 
 const styles = StyleSheet.create({
-  group: { gap: tokens.spacing.md },
+  group: { alignSelf: "stretch", gap: tokens.spacing.md },
   actions: { flexDirection: "row", gap: tokens.layout.actions.gap },
 });
