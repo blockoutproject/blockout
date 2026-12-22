@@ -130,7 +130,7 @@ export function SearchHeading({
 const styles = StyleSheet.create({
   listContent: { ...pageContentStyle, paddingTop: 0 },
   heading: {
-    minHeight: tokens.layout.collection.toolbarMinHeight,
+    minHeight: tokens.layout.search.headingMinHeight,
     justifyContent: "center",
   },
 });

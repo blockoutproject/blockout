@@ -258,6 +258,7 @@ export const tokens = {
     search: {
       headerInset: 14,
       gap: spacing.tight,
+      headingMinHeight: 28,
       rowMinHeight: 64,
     },
     selection: {
@@ -273,7 +274,6 @@ export const tokens = {
     list: { gap: spacing.md },
     section: { gap: spacing["2xl"] },
     surface: { inset: spacing.lg, gap: spacing.md },
-    collection: { toolbarMinHeight: touch.minimum },
     // UI Library Core layout/identity/rail-width and min-height; public card dimensions include its border.
     identity: { railWidth: 84, minHeight: 136 },
   },
