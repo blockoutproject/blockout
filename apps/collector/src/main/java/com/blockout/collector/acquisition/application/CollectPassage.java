@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import lombok.RequiredArgsConstructor;
@@ -61,6 +62,7 @@ public class CollectPassage {
 
   private enum PassageOutcome {
     COMPLETED,
+    CANCELLED,
     REFUSED,
     UNCONFIRMED,
     FAILED;
@@ -83,6 +85,9 @@ public class CollectPassage {
     try {
       new SelectedReads(context).collect();
       outcome = PassageOutcome.COMPLETED;
+    } catch (CancellationException stopped) {
+      outcome = PassageOutcome.CANCELLED;
+      throw stopped;
     } catch (CollectionBackendFailure failure) {
       outcome =
           switch (failure.getKind()) {

@@ -2,16 +2,22 @@ package com.blockout.collector.acquisition.ffvb;
 
 import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.PassageObservations;
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
@@ -48,7 +54,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import org.apache.hc.client5.http.HttpResponseException;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -75,6 +83,60 @@ class FfvbPublicationIntegrationTest {
         target.competitionReference().equals(heldDivision.get()));
   }
 
+  @Test
+  @DisplayName("A long 429 pauses the whole admitted wave without fabricating origin responses")
+  void refusesPendingPagesLocally() throws Exception {
+    // Given
+    InetAddress loopback = InetAddress.getLoopbackAddress();
+    HttpServer peer = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+    URI origin =
+        new URI(
+            "http", null, loopback.getHostAddress(), peer.getAddress().getPort(), null, null, null);
+    peer.createContext(
+        "/",
+        exchange -> {
+          try (exchange) {
+            requests.add(exchange.getRequestMethod());
+            exchange.getResponseHeaders().add("Retry-After", "120");
+            exchange.sendResponseHeaders(429, -1);
+          }
+        });
+    PassageObservations observations = mock(PassageObservations.class);
+    peer.start();
+    try (ProviderHttpClient transport = client(origin)) {
+      FfvbPassage passage =
+          new FfvbPassage(
+              localRoute(transport, origin),
+              observations,
+              new AtomicLong()::incrementAndGet,
+              clock,
+              meters,
+              budget);
+      prepareWave(passage, 4, false, false);
+
+      // When
+      assertThatThrownBy(() -> transport.currentEntryPage(origin.resolve("/entry")))
+          .hasRootCauseInstanceOf(HttpResponseException.class);
+      passage.collect(true, target -> true);
+    } finally {
+      peer.stop(0);
+    }
+
+    // Then
+    assertThat(requests).containsExactly("GET");
+    assertThat(meters.get("collection.ffvb.throttled").counter().count()).isOne();
+    assertThat(
+            meters
+                .get("collection.provider.fetch.duration")
+                .tags("provider", "ffvb", "outcome", "permit_refused")
+                .timer()
+                .count())
+        .isEqualTo(25);
+    verify(observations, times(200))
+        .acquisitionFailed(any(), anyLong(), any(PermitUnavailable.class));
+    verifyNoMoreInteractions(observations);
+  }
+
   @ParameterizedTest(name = "{0} pages, missing clubs {1}, fast window {2}, {3} requests")
   @CsvSource({"25,false,false,25", "25,true,true,50", "100,false,true,100", "100,true,false,200"})
   @DisplayName("One slow response leaves another page free to deliver scores and set points")
@@ -90,7 +152,7 @@ class FfvbPublicationIntegrationTest {
     Map<Read, Instant> tables = new ConcurrentHashMap<>();
     CountDownLatch progress = new CountDownLatch(100 / pages);
     PassageObservations observations = mock(PassageObservations.class);
-    when(observations.submitCalendar(any(), anyLong(), any(), any(), any()))
+    when(observations.submitCalendar(any(), anyLong(), any(), any(), any(), isNull()))
         .thenAnswer(
             call -> {
               Target target = call.getArgument(0);

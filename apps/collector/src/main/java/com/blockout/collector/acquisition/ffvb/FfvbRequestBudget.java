@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.blockout.collector.config.FfvbLimits;
@@ -18,7 +19,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -112,6 +112,13 @@ public final class FfvbRequestBudget {
     }
   }
 
+  /** Discovery served this exact group. Release waiting readers even during a long refill. */
+  synchronized void served(List<FfvbRead> reads, List<Target> group) {
+    if (reads.removeIf(read -> read.targets() == group)) {
+      notifyAll();
+    }
+  }
+
   private void drain(List<FfvbRead> reads) {
     FfvbRead next;
     while ((next = reserve(reads, false)) != null) {
@@ -189,13 +196,12 @@ public final class FfvbRequestBudget {
             continue;
           }
           FfvbRead chosen = select();
-          if (chosen != null && reads.contains(chosen)) {
+          if (chosen != null && reads.remove(chosen)) {
             reserved = worker;
             // Dispatch backlog is visible in the timer but does not spend the HTTP permit timeout.
             long elapsed = System.nanoTime() - since;
             dispatchNanos = physical ? 0 : elapsed;
             permitNanos = physical ? elapsed : 0;
-            reads.remove(chosen);
             return chosen;
           }
         }
@@ -254,11 +260,11 @@ public final class FfvbRequestBudget {
     }
   }
 
-  private RejectedExecutionException refused(long elapsed) {
+  private PermitUnavailable refused(long elapsed) {
     meters
         .timer("collection.ffvb.permit.wait", "outcome", "refused")
         .record(elapsed, TimeUnit.NANOSECONDS);
-    return new RejectedExecutionException("FFVB permit unavailable within configured wait");
+    return new PermitUnavailable(null);
   }
 
   private void await(long nanos) {

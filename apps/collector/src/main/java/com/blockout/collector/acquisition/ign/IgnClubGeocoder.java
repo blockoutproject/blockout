@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.ign;
 
 import com.blockout.collector.acquisition.application.ClubGeocoder;
+import com.blockout.collector.acquisition.application.ProviderException;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.GeocodingOutcomeEnum;
@@ -16,6 +17,7 @@ import org.apache.hc.core5.net.URIBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -116,26 +118,25 @@ public class IgnClubGeocoder implements ClubGeocoder {
    * @param revision original F02 locality revision, never recomputed from provider content
    * @param municipal whether only municipality features are expected
    * @return unique point, ordinary empty or ambiguity; no technical-failure observation is produced
-   * @throws IllegalArgumentException when neither municipal data nor the city-filter error
-   *     qualifies
+   * @throws ProviderException when neither municipal data nor the city-filter error qualifies
    */
   static SportingObservation.Locality parse(
       int status, byte[] body, String revision, boolean municipal) {
     JsonNode response;
     try {
       response = JSON.readTree(body);
-    } catch (RuntimeException malformed) {
-      throw invalid();
+    } catch (JacksonException malformed) {
+      throw new InvalidResponse(malformed);
     }
     if (response == null || !response.isObject()) {
-      throw invalid();
+      throw new InvalidResponse();
     }
     if (status == 400 && response.path("code").asInt() == 400) {
       JsonNode details = response.path("detail");
       if (details.isMissingNode()) {
         details = response.path("details");
       } else if (response.has("details")) {
-        throw invalid();
+        throw new InvalidResponse();
       }
       if (details.isArray()
           && details.size() == 1
@@ -146,7 +147,7 @@ public class IgnClubGeocoder implements ClubGeocoder {
     if (status != 200
         || !response.path("type").asString().equals("FeatureCollection")
         || !response.path("features").isArray()) {
-      throw invalid();
+      throw new InvalidResponse();
     }
     Map<String, SportingObservation.Locality> candidates = new LinkedHashMap<>();
     boolean municipalCandidate = false;
@@ -165,7 +166,7 @@ public class IgnClubGeocoder implements ClubGeocoder {
           || coordinates.size() != 2
           || !coordinates.get(0).isNumber()
           || !coordinates.get(1).isNumber()) {
-        throw invalid();
+        throw new InvalidResponse();
       }
       double longitude = coordinates.get(0).asDouble();
       double latitude = coordinates.get(1).asDouble();
@@ -173,7 +174,7 @@ public class IgnClubGeocoder implements ClubGeocoder {
           || !Double.isFinite(longitude)
           || Math.abs(latitude) > 90
           || Math.abs(longitude) > 180) {
-        throw invalid();
+        throw new InvalidResponse();
       }
       SportingObservation.Locality point =
           new SportingObservation.Locality(
@@ -184,11 +185,11 @@ public class IgnClubGeocoder implements ClubGeocoder {
       }
       String identity = municipal ? code : properties.path("id").asString();
       if (identity.isBlank()) {
-        throw invalid();
+        throw new InvalidResponse();
       }
       SportingObservation.Locality previous = candidates.putIfAbsent(identity, point);
       if (previous != null && !previous.equals(point)) {
-        throw invalid();
+        throw new InvalidResponse();
       }
     }
     if (candidates.isEmpty()) {
@@ -200,8 +201,18 @@ public class IgnClubGeocoder implements ClubGeocoder {
     return new SportingObservation.Locality(revision, GeocodingOutcomeEnum.AMBIGUOUS, null, null);
   }
 
-  /** Returns a fixed safe category rather than the provider body, municipality or request URL. */
   private static IllegalArgumentException invalid() {
     return new IllegalArgumentException("Unqualified IGN geocoding response");
+  }
+
+  /** Only the fixed diagnostic crosses the acquisition boundary. */
+  private static final class InvalidResponse extends ProviderException {
+    private InvalidResponse() {
+      this(null);
+    }
+
+    private InvalidResponse(JacksonException cause) {
+      super("Invalid IGN geocoding response", cause, TECHNICAL);
+    }
   }
 }

@@ -10,6 +10,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import com.blockout.collector.acquisition.application.AcquisitionFailure;
+import com.blockout.collector.acquisition.application.ProviderException;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.GeocodingOutcomeEnum;
@@ -24,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.core.JacksonException;
 
 /** Synthetic IGN responses preserve address and municipality outcomes without contacting IGN. */
 @DisplayName("IGN club address and municipality interpretation")
@@ -164,7 +167,7 @@ class IgnClubGeocoderTest {
 
     // When / Then
     assertThatThrownBy(() -> IgnClubGeocoder.parse(400, response, "7", true))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(ProviderException.class);
   }
 
   @ParameterizedTest
@@ -183,7 +186,14 @@ class IgnClubGeocoderTest {
 
     // When / Then
     assertThatThrownBy(() -> IgnClubGeocoder.parse(200, response, "7", true))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOfSatisfying(
+            ProviderException.class,
+            failure -> {
+              assertThat(AcquisitionFailure.reasonType(failure))
+                  .isEqualTo(URI.create("urn:blockout:acquisition:technical"));
+              assertThat(AcquisitionFailure.reason(failure))
+                  .isEqualTo("Invalid IGN geocoding response");
+            });
   }
 
   @ParameterizedTest
@@ -195,7 +205,7 @@ class IgnClubGeocoderTest {
 
     // When / Then
     assertThatThrownBy(() -> IgnClubGeocoder.parse(status, response, "7", true))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(ProviderException.class);
   }
 
   @Test
@@ -268,14 +278,15 @@ class IgnClubGeocoderTest {
   void rejectsMalformedAddressWithoutFallback() {
     // Given
     ProviderHttpClient http = mock(ProviderHttpClient.class);
-    doReturn(new ProviderHttpClient.StatusResponse(200, bytes("{}")))
+    doReturn(new ProviderHttpClient.StatusResponse(200, bytes("not json")))
         .when(http)
         .readStatus(any(), any(), eq(Set.of(200, 400)));
 
     // When / Then
     assertThatThrownBy(
             () -> new IgnClubGeocoder(http).read("73 Demonstration road", "Paris", "75015", "9"))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(ProviderException.class)
+        .hasCauseInstanceOf(JacksonException.class);
     verify(http).readStatus(any(), any(), eq(Set.of(200, 400)));
   }
 

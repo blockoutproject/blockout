@@ -161,9 +161,13 @@ Check the [observed control counts and calendar reads](../003-shared-quality/con
 
 ### Synthetic FFVB load
 
-Run `FfvbPublicationIntegrationTest` and `FfvbLoadTest` with the collector checks above. The loopback test holds one response and exercises calendar parsing, shared exports and handoff of 100 scores and 100 standings at an accelerated interval. It counts 25 or 100 calendar requests, plus exactly 25 or 100 exports when every page requires one. Its elapsed times stop at collector handoff.
+Run `FfvbPublicationIntegrationTest` and `FfvbLoadTest` with the collector checks above. The loopback test holds one response and exercises calendar parsing, shared exports and handoff of 100 scores and 100 standings at an accelerated interval. It counts 25 or 100 calendar requests, plus exactly 25 or 100 exports when every page requires one. Elapsed time runs from fixture availability to receipt of the required HTML or CSV response. The test verifies handoff separately.
+
+In the long-pause loopback case, the current entry returns one 429 with a two-minute wait. The 25 shared pages that follow produce 25 local permit refusals, no further HTTP exchanges and 200 affected roles (100 calendars and 100 tables). Keep these three counts separate.
 
 The separate 30-minute model uses the production priority and pacing rules with instantaneous transfers. Across two seasons, 100 new scores arrive every four minutes from minute zero. Tables follow four minutes later. Each calendar requires one export for scores. Each delayed page can still supply all previous changes. Four discovery requests join each wave. Start with three credits, 18 starts per rolling minute and a 3.35-second refill. Attempt 90 returns a 429 with a two-minute pause. Recovery permits 15 per minute without a burst.
+
+The model keeps all pending reads eligible through the pause. It omits local permit refusals and backend readmission, so recovery may look faster than in a running collector. In the paired rehearsal, trigger a pause longer than the permit timeout and check when each refused calendar and standings read next becomes eligible and actually starts.
 
 | Pages per wave | Starts (HTML + CSV + discovery + 429) | Scores within 5 min | Tables within 5 min | Pending scores / tables at 30 min |
 | -------------- | ------------------------------------- | ------------------- | ------------------- | --------------------------------- |
@@ -175,6 +179,8 @@ The five-minute columns count the last required request start from each fact's o
 ### Grafana verification
 
 Run `FfvbAdmissionMetricsTest` and check a periodic selection that spans several pages. For each level and role compare available and reserved counts separately. Divide the increase in the due summary sum by the increase in sample count over the same period for mean demand per evaluation. Ten identical observations of one overdue role give a mean of one. Use the timer maximum for the worst observed delay. A group with zero due roles has no new delay sample. A poll without an evaluation supplies neither signal.
+
+Use `ProviderHttpClientIntegrationTest` to check a local refusal on each provider. Expect `permit_refused` on its logical fetch and no extra exchange. Check that a stopped worker reports `cancelled` without submitting a source outage. Verify that a failed export reports the safe reason only for dependent calendars, that unrelated standings remain usable and that malformed IGN data stays distinct from a valid empty result. Check the discovery summary for one safe cause and its removal on recovery.
 
 Compare the age of successful checks and the count with missing timestamps against unresolved standings. A local permit refusal increments the refused timer without an exchange. An HTTP 429 increments the throttling counter and the exchange counter for that status. Compare both series over the same window.
 

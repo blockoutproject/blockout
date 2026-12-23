@@ -2,10 +2,12 @@ package com.blockout.collector.acquisition.application;
 
 import static com.blockout.collector.acquisition.application.CollectionCycleFixture.runningControl;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -28,6 +30,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.stream.Stream;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +60,7 @@ class CollectionOperationalEvidenceTest {
   private final LnvAcquisition reader = mock(LnvAcquisition.class);
   private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
   private final CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final CollectPassage passage =
       new CollectPassage(
           backend,
@@ -67,7 +71,7 @@ class CollectionOperationalEvidenceTest {
           lifecycle,
           clock,
           new CollectionStageMapperImpl(),
-          new SimpleMeterRegistry(),
+          meters,
           Tracer.NOOP);
 
   private CollectorLifecycle.AdmittedCycle cycle;
@@ -159,6 +163,77 @@ class CollectionOperationalEvidenceTest {
   }
 
   @Test
+  @DisplayName("A failed export reports the transport cause and preserves the HTML handoff")
+  void separatesSupplementFailure(CapturedOutput output) {
+    // Given
+    PassageObservations observations =
+        new PassageObservations(
+            backend, sporting, cycle, clock, new CollectionStageMapperImpl(), Tracer.NOOP);
+    CollectionBackend.Target target =
+        CollectionBackend.Target.builder()
+            .scopeId(CLUB)
+            .poolId(CLUB)
+            .kind(CollectionTargetKindEnum.CALENDAR)
+            .provider(CollectionProviderEnum.FFVB)
+            .build();
+    SportingObservation.Calendar partial =
+        new SportingObservation.Calendar(
+            false,
+            List.of(),
+            List.of(),
+            List.of(
+                new SportingObservation.Failure(
+                    "M1", URI.create("urn:blockout:acquisition:missing-match"))));
+    when(sporting.calendar(eq(CLUB), any(), eq(partial)))
+        .thenReturn(new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, false));
+    RuntimeException refused =
+        new UncheckedIOException(new HttpResponseException(429, "private-provider-body"));
+
+    // When
+    observations.submitCalendar(target, 1, partial, NOW, () -> {}, refused);
+
+    // Then
+    ArgumentCaptor<CollectionBackend.Result> evidence = ArgumentCaptor.captor();
+    verify(backend, times(2)).record(eq(cycle.getCycle().id()), evidence.capture());
+    CollectionBackend.Result acquisition = evidence.getAllValues().getFirst();
+    assertThat(acquisition.outcome()).isEqualTo(CollectionOutcomeEnum.PARTIAL);
+    assertThat(acquisition.reasonType())
+        .isEqualTo(URI.create("urn:blockout:acquisition:technical"));
+    assertThat(acquisition.reason()).isEqualTo("Provider HTTP 429");
+    assertThat(acquisition.rejectedCount()).isOne();
+    assertThat(evidence.getValue().phase()).isEqualTo(CollectionPhaseEnum.INTEGRATION);
+    verify(sporting).calendar(eq(CLUB), any(), eq(partial));
+    assertThat(output.getAll()).doesNotContain("private-provider-body");
+  }
+
+  @Test
+  @DisplayName("A cancelled read stops the passage without reporting an outage or a success")
+  void propagatesCancellation() {
+    // Given
+    CollectionBackend.Target target =
+        CollectionBackend.Target.builder()
+            .scopeId(CLUB)
+            .clubId(CLUB)
+            .kind(CollectionTargetKindEnum.GEOCODING)
+            .municipality("Synthetic municipality")
+            .localityRevision("9")
+            .build();
+    when(backend.targets(cycle.getCycle().id(), 0))
+        .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
+    CancellationException stopped = new CancellationException();
+    when(geocoder.read(null, "Synthetic municipality", null, "9")).thenThrow(stopped);
+
+    // When / Then
+    assertThatThrownBy(() -> passage.execute(cycle)).isSameAs(stopped);
+    verify(backend, never()).record(any(), any());
+    verify(backend, never()).complete(any(), any());
+    verifyNoInteractions(sporting);
+    assertThat(
+            meters.get("collection.passage.duration").tag("outcome", "cancelled").timer().count())
+        .isOne();
+  }
+
+  @Test
   @DisplayName("A wrapped LNV HTTP failure remains a transport problem")
   void reportsWrappedTransportFailure(CapturedOutput output) {
     // Given
@@ -201,6 +276,11 @@ class CollectionOperationalEvidenceTest {
     return Stream.of(
         Arguments.of(new IllegalArgumentException("private-provider-body"), "structure", null),
         Arguments.of(new IllegalStateException("private-provider-body"), "technical", null),
+        Arguments.of(
+            new ProviderException.PermitUnavailable(
+                new IllegalStateException("private-provider-body")),
+            "technical",
+            "Provider request permit unavailable"),
         Arguments.of(
             new UncheckedIOException(new HttpResponseException(503, "private-provider-body")),
             "technical",

@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -166,6 +167,8 @@ final class LnvPassage implements CompetitionPassage {
     LnvAcquisition.Resource resource;
     try {
       resource = lnv.read(url);
+    } catch (CancellationException stopped) {
+      throw stopped;
     } catch (RuntimeException failure) {
       return () ->
           scopes.forEach(target -> observations.acquisitionFailed(target, ordinal, failure));

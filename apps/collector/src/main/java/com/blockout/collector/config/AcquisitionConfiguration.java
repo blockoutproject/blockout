@@ -2,6 +2,7 @@ package com.blockout.collector.config;
 
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSource;
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.ffvb.FfvbRequestBudget;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderConnection;
@@ -15,6 +16,7 @@ import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import io.github.resilience4j.ratelimiter.RateLimiter;
 import io.github.resilience4j.ratelimiter.RateLimiterConfig;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.URI;
@@ -416,6 +418,8 @@ public class AcquisitionConfiguration {
   private static void awaitPermit(RateLimiter limiter, CollectorLifecycle lifecycle) {
     try {
       RateLimiter.waitForPermission(limiter);
+    } catch (RequestNotPermitted refused) {
+      throw new PermitUnavailable(refused);
     } finally {
       lifecycle.requireActive();
     }

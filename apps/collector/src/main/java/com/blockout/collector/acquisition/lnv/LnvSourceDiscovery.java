@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import org.jsoup.nodes.Document;
@@ -229,7 +230,7 @@ public final class LnvSourceDiscovery implements CompetitionSource {
         if (seasonVerified) {
           consume.accept(read);
         }
-      } catch (CollectionBackendFailure failure) {
+      } catch (CollectionBackendFailure | CancellationException failure) {
         throw failure;
       } catch (RuntimeException failure) {
         observedAt = clock.instant();

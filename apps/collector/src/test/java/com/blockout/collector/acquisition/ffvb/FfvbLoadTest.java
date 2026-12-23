@@ -108,8 +108,10 @@ class FfvbLoadTest {
     System.out.printf(
         "FFVB model pages=%d total=%d html=%d csv=%d menus=%d refused=1%n",
         pages, starts, calendars, exports, menus);
-    report("scores", scores, width, 8);
-    report("tables", tables, width, 7);
+    assertThat(reportWithinFiveMinutes("scores", scores, width, 8))
+        .isGreaterThanOrEqualTo(pages == 25 ? 692 : 227);
+    assertThat(reportWithinFiveMinutes("tables", tables, width, 7))
+        .isGreaterThanOrEqualTo(pages == 25 ? 592 : 192);
   }
 
   private Target target(int first, boolean active, Instant due) {
@@ -127,7 +129,8 @@ class FfvbLoadTest {
         .build();
   }
 
-  private void report(String role, List<Sample> samples, int width, int waves) {
+  private long reportWithinFiveMinutes(String role, List<Sample> samples, int width, int waves) {
+    long total = 0;
     for (String level : List.of("NAT", "REG", "DEP")) {
       long[] delays =
           samples.stream()
@@ -148,6 +151,7 @@ class FfvbLoadTest {
                   .count()
               * width;
       assertThat(within).isLessThanOrEqualTo(mature);
+      total += within;
       System.out.printf(
           "FFVB model %s %s reached=%d outstanding=%d within5=%d/%d p50=%dms p95=%dms%n",
           role,
@@ -159,5 +163,6 @@ class FfvbLoadTest {
           delays[(delays.length - 1) / 2],
           delays[(int) Math.ceil(delays.length * 0.95) - 1]);
     }
+    return total;
   }
 }

@@ -2,11 +2,13 @@ package com.blockout.collector.acquisition.ffvb;
 
 import static com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture.group;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyList;
 import static org.mockito.Mockito.anyLong;
 import static org.mockito.Mockito.argThat;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -17,6 +19,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Publicat
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.PassageObservations;
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
@@ -24,8 +27,10 @@ import com.blockout.collector.acquisition.application.SportingObservation.Standi
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -38,6 +43,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import org.apache.hc.client5.http.HttpResponseException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -58,6 +64,77 @@ class FfvbPassageTest {
   private final FfvbRequestBudget budget = FfvbBudgetFixture.budget(clock, meters);
   private final FfvbPassage passage =
       new FfvbPassage(http, observations, () -> 10L, clock, meters, budget);
+
+  @Test
+  @DisplayName("Discovery closes after serving the last page without waiting for another start")
+  void releasesConsumedPage() throws Exception {
+    // Given
+    FfvbRequestBudget slow =
+        FfvbBudgetFixture.budget(clock, meters, Duration.ofMinutes(1), Duration.ofMinutes(2));
+    FfvbPassage reader = new FfvbPassage(http, observations, () -> 1L, clock, meters, slow);
+    UUID binding = new UUID(1, 1);
+    URI url = publication("TEST");
+    Target pool = target(url, "AX").toBuilder().sourceBindingId(binding).build();
+    Target menu =
+        pool.toBuilder().kind(CollectionTargetKindEnum.DISCOVERY).url(ROOT.resolve("menu")).build();
+    reader.add(pool);
+    reader.discover(
+        menu,
+        () -> {
+          slow.beforeConnect("/calendar", "ordinary");
+          slow.beforeStart(() -> {});
+          reader.reuse(
+              new PageRead(
+                  FfvbPage.parse(group("AX", "M1").getBytes(FfvbPage.CHARSET), url), url, HTML, 1));
+        });
+
+    // When
+    try (ExecutorService worker = Executors.newVirtualThreadPerTaskExecutor()) {
+      Future<?> collection = worker.submit(() -> reader.collect(true, target -> true));
+      try {
+        collection.get(5, TimeUnit.SECONDS);
+      } finally {
+        collection.cancel(true);
+      }
+    }
+
+    // Then
+    verify(observations)
+        .submitCalendar(eq(pool), eq(1L), argThat(Calendar::complete), eq(HTML), any(), isNull());
+    verifyNoMoreInteractions(http, observations);
+  }
+
+  @Test
+  @DisplayName("Only the last fast passage restores ordinary pacing")
+  void holdsFastPaceThroughClosure() {
+    // Given
+    FfvbRequestBudget shared =
+        FfvbBudgetFixture.budget(clock, meters, Duration.ofMinutes(1), Duration.ofSeconds(2));
+    FfvbPassage first = new FfvbPassage(http, observations, () -> 1L, clock, meters, shared);
+    FfvbPassage second = new FfvbPassage(http, observations, () -> 2L, clock, meters, shared);
+    Target fast =
+        target(publication("TEST"), "AX").toBuilder()
+            .fastWindowEndsAt(HTML.plusSeconds(60))
+            .build();
+    first.add(fast);
+    second.add(fast.toBuilder().url(publication("NEXT")).build());
+    first.collect(true, target -> false);
+    second.collect(true, target -> false);
+
+    // When
+    shared.beforeConnect("/entry", "current_entry");
+    shared.beforeStart(() -> {});
+    first.finish();
+    shared.beforeConnect("/entry", "current_entry");
+    shared.beforeStart(() -> {});
+    second.finish();
+
+    // Then
+    assertThatThrownBy(() -> shared.beforeConnect("/entry", "current_entry"))
+        .isInstanceOf(PermitUnavailable.class);
+    assertThat(meters.get("collection.ffvb.permit.wait").tag("outcome", "started").timer().count())
+        .isEqualTo(2);
+  }
 
   @Test
   @DisplayName("Discovery holds only its own binding and shares a page read during traversal")
@@ -91,7 +168,7 @@ class FfvbPassageTest {
     when(http.page(ready.url()))
         .thenReturn(
             new ProviderResponse(group("BX", "M2").getBytes(FfvbPage.CHARSET), ready.url()));
-    when(observations.submitCalendar(eq(ready), anyLong(), any(), any(), any()))
+    when(observations.submitCalendar(eq(ready), anyLong(), any(), any(), any(), isNull()))
         .thenAnswer(
             call -> {
               delivered.countDown();
@@ -110,7 +187,8 @@ class FfvbPassageTest {
         assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(delivered.await(5, TimeUnit.SECONDS)).isTrue();
         verify(observations)
-            .submitCalendar(eq(ready), anyLong(), argThat(Calendar::complete), any(), any());
+            .submitCalendar(
+                eq(ready), anyLong(), argThat(Calendar::complete), any(), any(), isNull());
         verifyNoMoreInteractions(observations);
       } finally {
         release.countDown();
@@ -120,7 +198,8 @@ class FfvbPassageTest {
 
     // Then
     verify(observations)
-        .submitCalendar(eq(held), eq(7L), argThat(Calendar::complete), eq(clock.instant()), any());
+        .submitCalendar(
+            eq(held), eq(7L), argThat(Calendar::complete), eq(clock.instant()), any(), isNull());
     verify(http).page(held.url());
     verify(http).page(ready.url());
     verifyNoMoreInteractions(http, observations);
@@ -160,7 +239,12 @@ class FfvbPassageTest {
     ArgumentCaptor<Calendar> calendars = ArgumentCaptor.forClass(Calendar.class);
     verify(observations, times(admitted))
         .submitCalendar(
-            any(), eq(7L), calendars.capture(), eq(missing ? HTML.plusSeconds(5) : HTML), any());
+            any(),
+            eq(7L),
+            calendars.capture(),
+            eq(missing ? HTML.plusSeconds(5) : HTML),
+            any(),
+            isNull());
     assertThat(calendars.getAllValues())
         .allMatch(Calendar::complete)
         .extracting(calendar -> calendar.matches().getFirst().nativeMatchReference())
@@ -224,7 +308,7 @@ class FfvbPassageTest {
     }
     verify(http).page(individual);
     verifyNoMoreInteractions(http);
-    verify(observations).submitCalendar(eq(target), eq(10L), any(), any(), any());
+    verify(observations).submitCalendar(eq(target), eq(10L), any(), any(), any(), isNull());
     verify(observations).collectStandings(eq(table), eq(10L), any());
   }
 
@@ -293,7 +377,7 @@ class FfvbPassageTest {
     verify(http).postExport(eq(EXPORT), anyList(), any());
     verifyNoMoreInteractions(http);
     verify(observations)
-        .submitCalendar(eq(target), eq(10L), argThat(Calendar::complete), any(), any());
+        .submitCalendar(eq(target), eq(10L), argThat(Calendar::complete), any(), any(), isNull());
     verifyNoMoreInteractions(observations);
   }
 
@@ -322,7 +406,8 @@ class FfvbPassageTest {
             anyLong(),
             argThat(value -> value.complete() && value.matches().size() == 1),
             any(),
-            any());
+            any(),
+            isNull());
     verify(http).page(url);
     verify(http).postExport(eq(EXPORT), anyList(), any());
     verifyNoMoreInteractions(http);
@@ -335,8 +420,9 @@ class FfvbPassageTest {
     URI url = publication("TEST");
     String page = FORM + withoutClubs(group("AX", "M1") + group("BX", "M2"));
     when(http.page(url)).thenReturn(new ProviderResponse(page.getBytes(FfvbPage.CHARSET), url));
-    when(http.postExport(eq(EXPORT), anyList(), any()))
-        .thenThrow(new IllegalStateException("Unavailable"));
+    RuntimeException unavailable =
+        new UncheckedIOException(new HttpResponseException(429, "private-provider-body"));
+    when(http.postExport(eq(EXPORT), anyList(), any())).thenThrow(unavailable);
     Target calendar = target(url, "AX");
     Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
     passage.add(calendar);
@@ -355,7 +441,8 @@ class FfvbPassageTest {
             eq(10L),
             argThat(value -> !value.complete() && value.matches().isEmpty()),
             any(),
-            any());
+            any(),
+            eq(unavailable));
     ArgumentCaptor<Function<Target, ProviderObservation<Standings>>> capture =
         ArgumentCaptor.captor();
     verify(observations).collectStandings(eq(table), eq(10L), capture.capture());
@@ -390,7 +477,13 @@ class FfvbPassageTest {
     verify(http).page(url);
     verifyNoMoreInteractions(http);
     verify(observations)
-        .submitCalendar(any(), anyLong(), argThat(value -> !value.complete()), any(), any());
+        .submitCalendar(
+            any(),
+            anyLong(),
+            argThat(value -> !value.complete()),
+            any(),
+            any(),
+            any(FfvbAcquisitionException.class));
   }
 
   @Test
@@ -418,7 +511,14 @@ class FfvbPassageTest {
     verify(http).page(url);
     verifyNoMoreInteractions(http);
     ArgumentCaptor<Calendar> capture = ArgumentCaptor.forClass(Calendar.class);
-    verify(observations).submitCalendar(eq(calendar), anyLong(), capture.capture(), any(), any());
+    verify(observations)
+        .submitCalendar(
+            eq(calendar),
+            anyLong(),
+            capture.capture(),
+            any(),
+            any(),
+            any(FfvbAcquisitionException.class));
     assertThat(capture.getValue().complete()).isFalse();
     assertThat(capture.getValue().matches())
         .extracting(match -> match.nativeMatchReference())
@@ -452,7 +552,8 @@ class FfvbPassageTest {
     passage.reuse(read);
     ArgumentCaptor<Runnable> confirmed = ArgumentCaptor.forClass(Runnable.class);
     verify(observations)
-        .submitCalendar(eq(calendar), eq(7L), any(), eq(HTML.plusSeconds(5)), confirmed.capture());
+        .submitCalendar(
+            eq(calendar), eq(7L), any(), eq(HTML.plusSeconds(5)), confirmed.capture(), isNull());
     verify(observations, times(0)).collectStandings(any(), anyLong(), any());
     confirmed.getValue().run();
 

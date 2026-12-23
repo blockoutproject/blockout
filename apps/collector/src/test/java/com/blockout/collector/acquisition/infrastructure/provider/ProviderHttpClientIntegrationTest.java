@@ -7,8 +7,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.application.AcquisitionFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
@@ -18,7 +20,6 @@ import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
-import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MockClock;
 import io.micrometer.core.instrument.Tag;
@@ -45,7 +46,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -255,9 +255,15 @@ class ProviderHttpClientIntegrationTest {
     try (ProviderHttpClient client = client(32, Duration.ofSeconds(3), permits)) {
       // When / Then
       assertThatThrownBy(() -> client.page(origin.resolve("/source")))
-          .isInstanceOf(stop ? CancellationException.class : RequestNotPermitted.class);
+          .isInstanceOf(stop ? CancellationException.class : PermitUnavailable.class);
       assertThat(requests).hasValue(1);
-      assertThat(meters.get(FETCH_DURATION).tag("outcome", "failed").timer().count()).isEqualTo(1);
+      assertThat(
+              meters
+                  .get(FETCH_DURATION)
+                  .tag("outcome", stop ? "cancelled" : "permit_refused")
+                  .timer()
+                  .count())
+          .isEqualTo(1);
       assertThat(meters.find(EXCHANGE).counters()).hasSize(1);
       assertThat(
               meters
@@ -355,12 +361,24 @@ class ProviderHttpClientIntegrationTest {
       ProviderHttpClient inheritedClient = limitLnv ? ign : lnv;
       limitedClient.page(page);
       assertThatThrownBy(() -> limitedClient.page(page))
-          .isInstanceOf(RequestNotPermitted.class)
-          .hasMessageContaining(limitLnv ? "'lnv'" : "'ign'");
+          .isInstanceOfSatisfying(PermitUnavailable.class, this::assertLocalRefusal);
+      assertThat(
+              meters
+                  .get(FETCH_DURATION)
+                  .tags("provider", limitLnv ? "lnv" : "ign", "outcome", "permit_refused")
+                  .timer()
+                  .count())
+          .isOne();
       inheritedClient.page(page);
       inheritedClient.page(page);
       assertThat(reads).hasValue(3);
     }
+  }
+
+  private void assertLocalRefusal(RuntimeException failure) {
+    assertThat(AcquisitionFailure.reasonType(failure))
+        .isEqualTo(URI.create("urn:blockout:acquisition:technical"));
+    assertThat(AcquisitionFailure.reason(failure)).isEqualTo("Provider request permit unavailable");
   }
 
   @Test
@@ -453,14 +471,21 @@ class ProviderHttpClientIntegrationTest {
               () -> ffvb.postExport(origin.resolve("/export"), List.of(), StandardCharsets.UTF_8))
           .hasRootCauseInstanceOf(HttpResponseException.class);
       assertThatThrownBy(() -> ffvb.currentEntryPage(origin.resolve("/entry")))
-          .isInstanceOf(RejectedExecutionException.class);
+          .isInstanceOfSatisfying(PermitUnavailable.class, this::assertLocalRefusal);
       assertThatThrownBy(
               () -> ffvb.postPage(origin.resolve("/club"), List.of(), StandardCharsets.UTF_8))
-          .isInstanceOf(RejectedExecutionException.class);
+          .isInstanceOfSatisfying(PermitUnavailable.class, this::assertLocalRefusal);
       lnv.page(origin.resolve("/match"));
 
       // Then
       assertThat(requests).containsExactly("/export", "/match");
+      assertThat(
+              meters
+                  .get(FETCH_DURATION)
+                  .tags("provider", "ffvb", "outcome", "permit_refused")
+                  .timer()
+                  .count())
+          .isEqualTo(2);
       assertThat(meters.get("collection.ffvb.throttled").counter().count()).isEqualTo(1);
       assertThat(
               meters.get("collection.ffvb.permit.wait").tag("outcome", "refused").timer().count())
@@ -504,7 +529,7 @@ class ProviderHttpClientIntegrationTest {
               () -> ffvb.postExport(origin.resolve("/export"), List.of(), StandardCharsets.UTF_8))
           .hasRootCauseInstanceOf(HttpResponseException.class);
       assertThatThrownBy(() -> ffvb.page(origin.resolve("/export")))
-          .isInstanceOf(RejectedExecutionException.class);
+          .isInstanceOfSatisfying(PermitUnavailable.class, this::assertLocalRefusal);
 
       // Then
       assertThat(starts).hasSize(3);
@@ -537,7 +562,7 @@ class ProviderHttpClientIntegrationTest {
         configuration.ffvbProviderClient(limits, lifecycle, ffvbBudget(limits, meters))) {
       // When / Then
       assertThatThrownBy(() -> ffvb.page(origin.resolve("/source")))
-          .isInstanceOf(RejectedExecutionException.class);
+          .isInstanceOfSatisfying(PermitUnavailable.class, this::assertLocalRefusal);
       assertThat(starts).hasValue(1);
       assertThat(meters.get(EXCHANGE).tags("provider", "ffvb", "status", "302").counter().count())
           .isEqualTo(1);

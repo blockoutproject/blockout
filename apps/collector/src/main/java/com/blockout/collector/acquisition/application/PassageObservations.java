@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.application;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
@@ -24,6 +25,7 @@ import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Submits observations and evidence for a single admitted passage using its original attribution.
@@ -77,11 +79,22 @@ public final class PassageObservations {
   public SportingObservation.CalendarOutcome submitCalendar(
       Target target,
       long ordinal,
-      SportingObservation.Calendar observation,
+      Calendar observation,
       Instant observedAt,
       Runnable onFinalChange) {
+    return submitCalendar(target, ordinal, observation, observedAt, onFinalChange, null);
+  }
+
+  /** A failed supplement affects acquisition evidence only. Keep independently verified rows. */
+  public SportingObservation.CalendarOutcome submitCalendar(
+      Target target,
+      long ordinal,
+      Calendar observation,
+      Instant observedAt,
+      Runnable onFinalChange,
+      @Nullable RuntimeException supplementFailure) {
     CollectionOutcomeEnum acquisition =
-        observation.acquisitionSuccessful()
+        supplementFailure == null && observation.acquisitionSuccessful()
             ? CollectionOutcomeEnum.SUCCESS
             : CollectionOutcomeEnum.PARTIAL;
     // The internal submission scope starts only after the supplier read.
@@ -102,15 +115,19 @@ public final class PassageObservations {
           .addKeyValue("affected_count", observation.matches().size())
           .addKeyValue("partial_count", observation.failures().size())
           .log("Calendar observation read");
-      record(
-          target,
-          ordinal,
-          CollectionPhaseEnum.ACQUISITION,
-          acquisition,
-          (long) observation.matches().size(),
-          (long) observation.failures().size(),
-          observedAt,
-          AcquisitionFailure.calendarReason(observation.failures()));
+      if (supplementFailure == null) {
+        record(
+            target,
+            ordinal,
+            CollectionPhaseEnum.ACQUISITION,
+            acquisition,
+            (long) observation.matches().size(),
+            (long) observation.failures().size(),
+            observedAt,
+            AcquisitionFailure.calendarReason(observation.failures()));
+      } else {
+        recordFailure(target, ordinal, observedAt, supplementFailure, observation);
+      }
       CollectionStageEnum stage = stageMapper.toStage(target.kind());
       SportingObservation.CalendarOutcome outcome =
           submitOnce(
@@ -326,18 +343,27 @@ public final class PassageObservations {
    * @param failure absorbed failure; raw messages and causes are never logged
    */
   public void acquisitionFailed(Target target, long ordinal, RuntimeException failure) {
+    recordFailure(target, ordinal, clock.instant(), failure, null);
+  }
+
+  private void recordFailure(
+      Target target,
+      long ordinal,
+      Instant observedAt,
+      RuntimeException failure,
+      @Nullable Calendar partial) {
     record(
         new CollectionBackend.Result(
             target.scopeId(),
             stageMapper.toStage(target.kind()),
             CollectionPhaseEnum.ACQUISITION,
             ordinal,
-            clock.instant(),
-            CollectionOutcomeEnum.FAILED,
+            observedAt,
+            partial == null ? CollectionOutcomeEnum.FAILED : CollectionOutcomeEnum.PARTIAL,
             AcquisitionFailure.reasonType(failure),
             AcquisitionFailure.reason(failure),
-            null,
-            null),
+            partial == null ? null : (long) partial.matches().size(),
+            partial == null ? null : (long) partial.failures().size()),
         failure);
   }
 

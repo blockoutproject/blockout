@@ -133,6 +133,7 @@ public class DiscoverSeasonSources {
   @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
   public final class Entries {
     private final CollectionProviderEnum provider;
+    private String firstFailure;
 
     /** Submits one actually evidenced year. Changed IDs alone never create a season. */
     public boolean propose(Source source, URI entry, CollectionSourceScopeEnum scope) {
@@ -169,6 +170,10 @@ public class DiscoverSeasonSources {
         lifecycle.inspectConflict(refused);
       }
       lifecycle.requireActive();
+      String reason = AcquisitionFailure.diagnostic(failure);
+      if (firstFailure == null) {
+        firstFailure = reason;
+      }
     }
 
     /**
@@ -181,12 +186,15 @@ public class DiscoverSeasonSources {
      * @param usable whether the whole attempted entry yielded usable evidence
      */
     public void report(String scope, boolean usable) {
+      String reason = firstFailure;
+      firstFailure = null;
       log.atLevel(usable ? Level.INFO : Level.WARN)
           .addKeyValue("operation", "source_discovery")
           .addKeyValue("provider", provider.getValue())
           .addKeyValue("scope", scope)
           .addKeyValue("stage", "discovery")
           .addKeyValue("outcome", usable ? "success" : "failed")
+          .addKeyValue("reason", usable ? null : reason)
           .addKeyValue("collection_entry_usable", usable ? 1 : 0)
           .log("Current official entry observation");
     }

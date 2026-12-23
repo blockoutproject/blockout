@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
@@ -13,7 +14,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.RejectedExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -73,7 +73,7 @@ class FfvbRequestBudgetTest {
     // When / Then
     assertThat(budget.canRetry()).isFalse();
     assertThatThrownBy(() -> budget.beforeConnect("/calendar", "ordinary"))
-        .isInstanceOf(RejectedExecutionException.class);
+        .isInstanceOf(PermitUnavailable.class);
     assertThat(meters.get("collection.ffvb.throttled").counter().count()).isEqualTo(2);
     assertThat(meters.get("collection.ffvb.permit.wait").tag("outcome", "refused").timer().count())
         .isOne();

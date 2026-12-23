@@ -1,11 +1,13 @@
 package com.blockout.collector.acquisition.application;
 
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.apache.hc.client5.http.HttpResponseException;
@@ -45,7 +47,7 @@ public final class AcquisitionFailure {
    * @return finite technical or structural URI used by current backend evidence
    */
   public static URI reasonType(RuntimeException failure) {
-    Throwable cause = unwrap(failure);
+    Throwable cause = causeOfFailure(failure);
     if (cause instanceof ProviderException provider) {
       return provider.getReasonType();
     }
@@ -56,12 +58,12 @@ public final class AcquisitionFailure {
 
   /** Safe observed reason, or null when the parser or transport supplies no factual explanation. */
   public static String reason(RuntimeException failure) {
-    return factualReason(unwrap(failure));
+    return factualReason(causeOfFailure(failure));
   }
 
   /** Adds a safe type or exchange category when a factual provider reason is unavailable. */
   public static String diagnostic(RuntimeException failure) {
-    Throwable cause = unwrap(failure);
+    Throwable cause = causeOfFailure(failure);
     String reason = factualReason(cause);
     if (reason != null) {
       return reason;
@@ -72,7 +74,11 @@ public final class AcquisitionFailure {
     return cause.getClass().getSimpleName();
   }
 
-  private static Throwable unwrap(RuntimeException failure) {
+  /** Cancellation ends the worker. It must never become provider evidence. */
+  private static Throwable causeOfFailure(RuntimeException failure) {
+    if (failure instanceof CancellationException stopped) {
+      throw stopped;
+    }
     return failure instanceof UncheckedIOException io ? io.getCause() : failure;
   }
 
@@ -85,6 +91,9 @@ public final class AcquisitionFailure {
     }
     if (cause instanceof SocketTimeoutException) {
       return "Provider read timed out";
+    }
+    if (cause instanceof IOException) {
+      return "Provider I/O failure";
     }
     return null;
   }

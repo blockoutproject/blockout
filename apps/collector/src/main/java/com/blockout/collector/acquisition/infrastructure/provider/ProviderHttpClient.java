@@ -1,8 +1,8 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.ProviderResponse;
-import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.io.IOException;
@@ -14,6 +14,7 @@ import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import lombok.RequiredArgsConstructor;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -63,6 +64,8 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
 
   private enum FetchOutcome {
     SUCCESS,
+    PERMIT_REFUSED,
+    CANCELLED,
     HTTP_ERROR,
     IO_ERROR,
     FAILED;
@@ -97,7 +100,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return actual status and bounded body
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when a native provider permit wait is exhausted
+   * @throws PermitUnavailable when the provider budget refuses a request
    */
   public StatusResponse readStatus(URI uri, List<Header> headers, Set<Integer> acceptedStatuses) {
     requireOrigin(uri, origins);
@@ -123,7 +126,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @return final allowed response context, or a direct acquisition failure
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when a native provider permit wait is exhausted
+   * @throws PermitUnavailable when the provider budget refuses a request
    */
   public ProviderResponse postPage(URI uri, List<? extends NameValuePair> fields, Charset charset) {
     return pageResponse(form(uri, fields, charset), Operation.ORDINARY);
@@ -199,6 +202,12 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
       T result = http.execute(request, context, read);
       outcome = FetchOutcome.SUCCESS;
       return result;
+    } catch (PermitUnavailable refused) {
+      outcome = FetchOutcome.PERMIT_REFUSED;
+      throw refused;
+    } catch (CancellationException stopped) {
+      outcome = FetchOutcome.CANCELLED;
+      throw stopped;
     } catch (IOException failure) {
       outcome =
           failure instanceof HttpResponseException

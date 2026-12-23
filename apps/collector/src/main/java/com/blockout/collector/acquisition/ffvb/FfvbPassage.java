@@ -6,6 +6,7 @@ import com.blockout.collector.acquisition.application.CompetitionPassage;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderObservation;
+import com.blockout.collector.acquisition.application.ProviderReadAttempt;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
 import com.blockout.collector.acquisition.ffvb.FfvbPage.ExportForm;
@@ -40,7 +41,7 @@ final class FfvbPassage implements CompetitionPassage {
   private final Clock clock;
   private final MeterRegistry meters;
   private final FfvbRequestBudget budget;
-  private final List<FfvbRead> catalogs = new ArrayList<>();
+  private final List<FfvbRead> work = new ArrayList<>();
   private final Set<UUID> discovering = ConcurrentHashMap.newKeySet();
   private boolean fast;
   private final Map<URI, List<Target>> pending = Collections.synchronizedMap(new LinkedHashMap<>());
@@ -76,7 +77,7 @@ final class FfvbPassage implements CompetitionPassage {
 
   @Override
   public void reuse(PageRead page) {
-    List<Target> targets = pending.remove(page.url());
+    List<Target> targets = claim(page.url());
     FfvbCalendar calendar = publish(page, targets == null ? List.of() : targets);
     if (calendar == null) {
       return;
@@ -107,6 +108,15 @@ final class FfvbPassage implements CompetitionPassage {
     }
   }
 
+  /** Remove a page used during discovery before dispatch waits for its next turn. */
+  private @Nullable List<Target> claim(URI url) {
+    List<Target> group = pending.remove(url);
+    if (group != null) {
+      budget.served(work, group);
+    }
+    return group;
+  }
+
   @Override
   public Optional<Publication> verifyPublication(UUID poolId, URI individual, URI shared) {
     SharedGroup key = new SharedGroup(shared, FfvbPage.fields(individual).get("poule"));
@@ -122,7 +132,7 @@ final class FfvbPassage implements CompetitionPassage {
       return Optional.empty();
     }
     // Consume the already admitted read now. The ordinary pass cannot fetch or publish it again.
-    pending.remove(individual);
+    claim(individual);
     FfvbCalendar calendar = budget.forPage(individual, targets, () -> read(individual, targets));
     if (calendar == null || !group.get().equals(calendar.content(targets.getFirst()))) {
       return Optional.empty();
@@ -133,7 +143,7 @@ final class FfvbPassage implements CompetitionPassage {
   @Override
   public void discover(Target target, Runnable read) {
     discovering.add(target.sourceBindingId());
-    catalogs.add(
+    work.add(
         new FfvbRead(
             target.url(),
             List.of(target),
@@ -147,11 +157,10 @@ final class FfvbPassage implements CompetitionPassage {
   @Override
   public void collect(boolean periodic, Predicate<Target> present) {
     if (!periodic) {
-      catalogs.forEach(job -> job.fetch().run());
+      work.forEach(job -> job.fetch().run());
       pending.forEach((url, targets) -> collect(url, targets, present));
       return;
     }
-    List<FfvbRead> work = new ArrayList<>(catalogs);
     pending.forEach(
         (url, targets) -> {
           UUID binding = targets.getFirst().sourceBindingId();
@@ -246,9 +255,10 @@ final class FfvbPassage implements CompetitionPassage {
       }
     }
     if (!deferred.isEmpty()) {
-      ProviderObservation<FfvbExport> export =
-          budget.forPage(page.url(), deferred, () -> export(calendar));
-      deferred.forEach(target -> submit(target, page, calendar, export));
+      ProviderReadAttempt<ProviderObservation<FfvbExport>> attempt =
+          ProviderReadAttempt.capture(
+              () -> budget.forPage(page.url(), deferred, () -> export(calendar)));
+      deferred.forEach(target -> submit(target, page, calendar, attempt));
     }
     return calendar;
   }
@@ -257,7 +267,10 @@ final class FfvbPassage implements CompetitionPassage {
       Target target,
       PageRead page,
       FfvbCalendar calendar,
-      @Nullable ProviderObservation<FfvbExport> export) {
+      @Nullable ProviderReadAttempt<ProviderObservation<FfvbExport>> supplement) {
+    RuntimeException supplementFailure = supplement == null ? null : supplement.getFailure();
+    ProviderObservation<FfvbExport> export =
+        supplement == null || supplementFailure != null ? null : supplement.value();
     Calendar facts;
     try {
       facts = calendar.calendar(target, export == null ? null : export.observation());
@@ -275,7 +288,8 @@ final class FfvbPassage implements CompetitionPassage {
           if (table != null) {
             standings(table, page, calendar);
           }
-        });
+        },
+        supplementFailure);
   }
 
   private void standings(Target target, PageRead page, FfvbCalendar calendar) {
@@ -286,12 +300,12 @@ final class FfvbPassage implements CompetitionPassage {
   }
 
   /** One shared attempt. Missing support must not discard independently attributable HTML rows. */
-  private @Nullable ProviderObservation<FfvbExport> export(FfvbCalendar calendar) {
+  private ProviderObservation<FfvbExport> export(FfvbCalendar calendar) {
     String outcome = "unavailable";
     try {
       ExportForm form = calendar.exportForm();
       if (form == null) {
-        return null;
+        throw new FfvbAcquisitionException("No qualified FFVB results export form");
       }
       outcome = "failed";
       ProviderResponse response = http.postExport(form.action(), form.fields(), FfvbPage.CHARSET);
@@ -303,9 +317,8 @@ final class FfvbPassage implements CompetitionPassage {
       outcome = "success";
       return new ProviderObservation<>(export, received);
     } catch (CancellationException stopped) {
+      outcome = "cancelled";
       throw stopped;
-    } catch (RuntimeException failure) {
-      return null;
     } finally {
       meters.counter("collection.ffvb.export", "outcome", outcome).increment();
     }

@@ -12,8 +12,12 @@ public final class FfvbBudgetFixture {
   private FfvbBudgetFixture() {}
 
   public static FfvbRequestBudget budget(Clock clock, MeterRegistry meters) {
+    return budget(clock, meters, Duration.ofMillis(1), Duration.ofSeconds(5));
+  }
+
+  static FfvbRequestBudget budget(
+      Clock clock, MeterRegistry meters, Duration ordinary, Duration timeout) {
     List<String> origins = List.of("https://example.org");
-    Duration period = Duration.ofMillis(1);
     AcquisitionProperties properties =
         new AcquisitionProperties(
             origins,
@@ -24,8 +28,8 @@ public final class FfvbBudgetFixture {
             1,
             4,
             1,
-            period,
-            Duration.ofSeconds(5),
+            ordinary,
+            timeout,
             null,
             null,
             null,
@@ -33,6 +37,7 @@ public final class FfvbBudgetFixture {
             null,
             null,
             null);
-    return new FfvbRequestBudget(properties, new FfvbLimits(period, null, null), clock, meters);
+    return new FfvbRequestBudget(
+        properties, new FfvbLimits(Duration.ofMillis(1), null, null), clock, meters);
   }
 }
