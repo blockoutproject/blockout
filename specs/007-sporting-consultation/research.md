@@ -32,13 +32,13 @@ FR-008 consumes [F13’s shared-route/anchored-Stack composition](../003-shared-
 
 **Evidence**: The [native infinite-query guidance](https://tanstack.com/query/latest/docs/framework/react/guides/infinite-queries), installed Query source and [Expo Image documentation](https://docs.expo.dev/versions/latest/sdk/image/) support these APIs. Use controlled generated-transport/provider checks for JavaScript/cache behavior. Native image loading and device-zone transitions require actual iOS/Android runtime checks; Jest does not establish those outcomes.
 
-## Pool identity
+## Club, Team and Pool identities
 
-**Decision**: Let [native text](https://reactnative.dev/docs/0.88/text#numberoflines) and wrapping badge rows size the expanded identity.
+**Decision**: Compose one `SportingIdentity` and one `SportingPageHeader` per page from its admitted detail. Keep the existing [Expo Router stack](https://docs.expo.dev/router/basics/navigation/) and exact resource links. Use the existing tab reset key for Club Teams and both calendars when their season changes.
 
-**Rationale**: The last word can distinguish two pools. The [pager](../003-shared-quality/research.md#native-paging-and-navigation) already measures the resulting height.
+**Rationale**: [Native text](https://reactnative.dev/docs/0.88/text#numberoflines) and wrapping rows size the column for the [shared pager](../003-shared-quality/research.md#native-paging-and-navigation). The club and its information remain the same when the season changes. [React keys](https://react.dev/learn/preserving-and-resetting-state#option-2-resetting-state-with-a-key) let only the three dependent scenes start fresh.
 
-**Alternatives considered**: A fixed card clips long names. Measuring strings separately duplicates native layout.
+**Alternatives considered**: A fixed card clips distinguishing words. Replacing the whole pager also discards the position in Infos. Three screen wrappers would duplicate the same layout without simplifying the reads.
 
 ## Sporting list rows
 

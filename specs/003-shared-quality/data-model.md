@@ -44,6 +44,8 @@ Admission state is transient under [F12](../013-administration-app-configuration
 
 For announcement history, route position and the availability of a previous destination come from the current Router stacks. A first route in the announcement stack can still have a parent destination. The account-scoped history query and its pagination remain with [F15](../015-in-app-announcements/spec.md). This change adds no navigation record or persisted state.
 
+The [sporting pager](plan.md#native-paging-and-scroll-composition) retains a vertical offset per mounted scene. Measured height and the current offsets determine the collapse and compact header. Nothing is persisted or copied into query data.
+
 ## Schema lifecycle
 
 Schema authoring and migration execution follow the [plan](plan.md#runtime-data-and-consistency). This logical model introduces no additional persistence or migration mechanism.

@@ -15,6 +15,8 @@
 | Match detail       | Date precision, participants, pool, accepted result/sets, permitted venue/referees, current usable links                       | A missing usable date or current restriction hides the resource; no invented instant, score or winner.                                                                                                                                                     |
 | Document reference | Owning match, document kind and qualified source locator                                                                       | Information is result-independent; scoresheet/statistics delivery also requires a definitive result. No PDF body retained.                                                                                                                                 |
 
+Expanded and compact identities use the same detail. Club locality comes from the permitted `contacts.city` and `contacts.postalCode`, independently of the map label. Count `ClubTeamsResponse.items` only when `ClubTeamsResponse.seasonId` matches the selection. A missing `team.club` removes the club destination. Use `participation.pool.id` for the exact pool even when two participation labels match.
+
 ## Sporting list rows
 
 The existing mobile projection uses resource kind and public identity (UUID, name and optional effective logo URL). [Team and pool summaries](../../contracts/http/mobile/consultation/schemas.yaml) supply a season and classification. Division, gender and format can each be absent. Use the division’s logo for a pool and the effective team crest for a team. The pool ID remains the destination. A [club summary](../../contracts/http/mobile/discovery/schemas.yaml) supplies its own crest and optional authorized city.
