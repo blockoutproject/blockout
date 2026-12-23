@@ -228,6 +228,7 @@ The existing application tasks own this proof: T015/T016 verify schema validatio
 - [x] T064 [P] [US6] Write failing appearance behavior tests in `apps/mobile/src/shared/theme/__tests__/theme-provider.test.tsx`: initial light/dark, native scheme changes with a mounted form/sheet, absent-scheme fallback and preserved input/navigation. Exercise independent sporting inputs and caller-supplied Pro presentation changes without importing F09 internals or duplicating its session logic. In `apps/mobile/src/shared/theme/__tests__/theme-motion.test.tsx`, cover the motion startup value, first native result, event precedence and subscription cleanup.
 - [x] T065 Implement the approved control interaction coverage in `apps/mobile/src/shared/components/__tests__/button.test.tsx`, `icon-button.test.tsx`, and `text-field.test.tsx`: names/roles/states, disabled/busy activation and input/errors. Exercise contextual sheet choices, ordinary forms and native confirmations at their actual feature or shared behavior owner instead of a demonstration form or sheet. T066/T069 own native geometry, focus, keyboard and system-dialog evidence.
 - [x] T066 [P] [US6] Prepare A19–A21/A23–A24 cases in `specs/003-shared-quality/quickstart.md#native-ui-and-approved-design`, selecting exact UI Library and owning Product Design references for controls, short sheets, ordinary forms and native confirmations. Include library publication/instance synchronization, live system-theme changes, both themes, narrow width, enlarged text, reduced motion, ordinary form focus, keyboard/back/safe areas, image denial and current-account Pro accent removal. Use Home, Search and a sporting detail for the shared canvas and raised-card comparison. This task prepares cases, not their execution or design approval; browser/Jest checks remain distinct from device evidence.
+- [ ] T284 [P] [US6] Extend `apps/mobile/src/shared/components/__tests__/paged-tabs.test.tsx` and `apps/mobile/src/shared/components/__tests__/control-styles.test.ts` for Pool’s measured reveal, reduced motion, solid follow action and tinted selection. Keep the existing Search and Team cases.
 
 ### Implementation and qualification for User Story 6
 
@@ -469,6 +470,12 @@ Local iOS and Android development clients rendered the Home actions and announce
 
 - [x] T283 [US6] Run the [mobile checks](../../README.md#verification) and [sporting row scenarios in quickstart.md](quickstart.md#sporting-rows) for FR-030, FR-033, FR-045 and SC-007. Check full names, wrapping, contrast and one exact link per row across all six uses on iOS and Android in both themes. Distribute A43 across these runs, including enlarged text on a compact screen, identical rows with different destinations, missing details, delayed or failed logos during recycling and reduced motion. Check the unaffected artwork and record actual coverage and gaps.
 
+### Pool header
+
+- [ ] T285 [P] [US6] Derive Pool colors in `apps/mobile/src/shared/theme/finishes.ts` from the division and theme (FR-034, FR-035). Reuse the inclined indicator in `apps/mobile/src/shared/components/navigation-tab-bar.tsx`. Check contrast in both themes and the neutral fallback.
+- [ ] T286 [P] [US6] Apply [FR-039’s measured collapse](plan.md#native-paging-and-scroll-composition) in `apps/mobile/src/shared/components/paged-tabs.tsx`. Pass normalized progress through `paged-tab-context.ts` to `page-header.tsx` in the same directory. Reuse the circular platform controls from `icon-button.tsx`. Keep the Pool surface opaque through `page.tsx` and `navigation-backdrop.tsx`, including sticky dates and recovery. Preserve Team, Club and Match reveal distances.
+- [ ] T287 [US6] After [F03 T260–T262](../007-sporting-consultation/tasks.md#phase-dependencies), run the [mobile checks](../../README.md#verification) and [Pool scenarios](quickstart.md#paging-chrome-and-navigation) on iOS and Android for SC-009 and F03 SC-001. Check both themes, enlarged text, tab retention after follow changes, partial collapse, sticky dates, cancelled swipes, Map gestures and reachable Retry. Record observed limits.
+
 **Checkpoint**: US6 is complete only when its independent test has actual evidence. Unavailable owner/runtime/provider inputs leave the affected tasks pending; continue unrelated ready work using the dependencies below.
 
 ---
@@ -525,6 +532,8 @@ Local iOS and Android development clients rendered the Home actions and announce
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
+
+- **Pool**: Run T285 and T286 in parallel after the [shared test prerequisites](../007-sporting-consultation/tasks.md#phase-dependencies). T287 covers the integrated screen once.
 
 - **Sporting rows**: Run T283 once [Club T257](../007-sporting-consultation/tasks.md), [Search T081](../008-search-discovery/tasks.md) and [Following T061](../009-following-personal-feed/tasks.md) are integrated. The two platforms can be checked independently.
 

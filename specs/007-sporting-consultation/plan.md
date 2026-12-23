@@ -4,7 +4,7 @@
 
 **Input**: [spec.md](spec.md), [F02 sporting data](../002-sporting-data/plan.md) and [F09 entitlements](../006-pro-subscriptions/plan.md).
 
-**Status**: Pool identity revision under review. [Tasks](tasks.md) own implementation and qualification for sporting reads, the document reader, optional media and the shared navigation composition.
+**Status**: Pool identity plan approved. [Tasks](tasks.md) own implementation and qualification for sporting reads, the document reader, optional media and the shared navigation composition.
 
 ## Summary
 
