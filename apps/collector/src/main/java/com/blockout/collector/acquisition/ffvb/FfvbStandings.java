@@ -14,7 +14,7 @@ final class FfvbStandings {
   private FfvbStandings() {}
 
   static Standings read(List<Element> rows) {
-    List<Element> header = rows.getFirst().children();
+    List<Element> header = FfvbPage.cells(rows.getFirst());
     Map<String, Integer> columns = new LinkedHashMap<>();
     for (int index = 2; index < header.size(); index++) {
       String label = header.get(index).text();
@@ -30,7 +30,7 @@ final class FfvbStandings {
       if (!row.hasText()) {
         continue;
       }
-      List<Element> cells = row.children();
+      List<Element> cells = FfvbPage.cells(row);
       if (cells.size() != header.size() || !cells.get(1).hasText() || merged(row)) {
         throw new FfvbAcquisitionException("Unreadable FFVB standings row");
       }

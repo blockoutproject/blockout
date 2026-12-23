@@ -22,6 +22,12 @@ import org.jspecify.annotations.Nullable;
 
 /** One complete HTML response. Only explicit boundaries may partition a shared publication. */
 final class FfvbCalendar {
+  private enum Section {
+    NONE,
+    SUPPORTED,
+    UNSUPPORTED
+  }
+
   /** Detached HTML evidence only. A comparison never requests an export for missing club codes. */
   record Content(List<Row> fixtures, Standings table) {}
 
@@ -62,7 +68,7 @@ final class FfvbCalendar {
       if (rows.isEmpty()) {
         continue;
       }
-      List<String> heading = rows.getFirst().children().eachText();
+      List<String> heading = FfvbPage.cells(rows.getFirst()).eachText();
       if (heading.contains("Points") && heading.contains("Jou.")) {
         // A shared page prints the table before the group's fixtures. Never borrow the next
         // group's standings or matches when its marker disappears.
@@ -114,25 +120,28 @@ final class FfvbCalendar {
 
   /** Keep references from discarded groups and unsupported sections in the uniqueness check. */
   private Group index(List<Element> rows, Group group, boolean shared) {
-    boolean recognized = false;
+    Section section = Section.NONE;
     for (Element row : rows) {
-      if (row.childrenSize() == 0) {
+      List<Element> cells = FfvbPage.cells(row);
+      if (cells.isEmpty()) {
         continue;
       }
-      Element first = row.child(0);
+      Element first = cells.getFirst();
       String text = first.text();
       boolean heading = supported(text);
       if (heading || first.is("td.lienblanc_pt[colspan=12]")) {
-        recognized = heading;
-        if (shared && recognized && !group.days.add(text)) {
+        section = heading ? Section.SUPPORTED : Section.UNSUPPORTED;
+        if (shared && heading && !group.days.add(text)) {
           // A restarted schedule can be the only trace of a missing group boundary.
           group.ambiguous = true;
           group = unattributed;
         }
       } else if (first.is("td:not([colspan])")
           && row.hasText()
-          && (recognized || first.hasClass("lienquestion_pt") || row.childrenSize() >= 6)) {
-        group.unsupported |= !recognized;
+          && (section != Section.NONE
+              || first.hasClass("lienquestion_pt")
+              || resemblesFixture(cells))) {
+        group.unsupported |= section != Section.SUPPORTED;
         group.fixtures.add(row);
         if (!text.isBlank()) {
           references.merge(text, group, (left, right) -> left == right ? left : unattributed);
@@ -140,6 +149,13 @@ final class FfvbCalendar {
       }
     }
     return group;
+  }
+
+  private static boolean resemblesFixture(List<Element> cells) {
+    // Before any heading, wide layout rows can repeat links without either team.
+    return cells.size() >= 6 && cells.size() <= 12
+        || cells.size() > 3 && cells.get(3).hasText()
+        || cells.size() > 5 && cells.get(5).hasText();
   }
 
   private static boolean supported(String heading) {
@@ -273,11 +289,12 @@ final class FfvbCalendar {
       if (rows == null) {
         List<Row> parsed = new ArrayList<>();
         for (Element fixture : fixtures) {
-          String reference = fixture.child(0).text();
+          Row row = FfvbFacts.read(fixture, target.seasonLabel(), target.organizerReference());
+          String reference = row.reference();
           if (!reference.isBlank() && references.get(reference) != this) {
             failures.add(FfvbFacts.failure(reference, "contradictory-match"));
           } else {
-            parsed.add(FfvbFacts.read(fixture, target.seasonLabel(), target.organizerReference()));
+            parsed.add(row);
           }
         }
         rows = parsed;
