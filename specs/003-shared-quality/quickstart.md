@@ -78,7 +78,7 @@ Exercise loading, missing content, partial failure and Retry on the owning scree
 
 Check native scrolling, pagination, return context and tab or header behavior in the screens affected by the change.
 
-For [Pool](../007-sporting-consultation/quickstart.md#compact-sporting-headers), compare the expanded, partial and compact states under [SC-009](spec.md#success-criteria). Check the colored gradient down to the curve, light expanded badge, tinted compact badge, softer selected tab and neutral standings selector. Switch appearance in place. Compare Back and authorized Edit together on iOS with and without glass and on Android. Check system departure and the same minimum targets during loading, failure and ordinary use. Record device, OS, settings, justified adaptations and gaps under the [native qualification limits](#native-qualification-limits).
+Follow the [Pool scenarios](../007-sporting-consultation/quickstart.md#compact-sporting-headers). Compare Back and authorized Edit on Android and on iOS with and without glass. Check system Back and touch targets during loading, failure and normal use. Record [native qualification limits](#native-qualification-limits).
 
 For announcement history, use the [local mobile setup](../../README.md#mobile), a synthetic operator with `manageAnnouncements` and the [F15 history fixtures](../015-in-app-announcements/quickstart.md#editorial-workflow). Run `npx nx run mobile:test` and start Metro with `npx nx run mobile:serve` for compatible iOS and Android development builds.
 

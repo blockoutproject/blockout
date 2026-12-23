@@ -12,7 +12,7 @@ Follow the [local development setup](../../README.md#local-development) and [ver
 
 ### Native map cases
 
-Test no location, partial locations and colocated teams on a compatible local client. Verify selectable teams, reachable controls and available attribution.
+Test missing, partial and shared locations. Check marker selection, team cards, missing records, participant Retry and reachable attribution. Only an interactive map captures horizontal gestures.
 
 ## Validation scope
 
@@ -49,12 +49,12 @@ Check that selecting a marker links to the intended team and preserves the curre
 
 ### Compact sporting headers
 
-Run `npx nx run mobile:test` from the repository root. Start the compatible development client with `npx nx run mobile:serve`. On iOS and Android in both themes, use the [shared native checks](../003-shared-quality/quickstart.md#paging-chrome-and-navigation). Scroll Team, Club and Match to check their existing compact headers. For Pool, exercise [A02](spec.md#user-scenarios--testing) and [SC-009](../003-shared-quality/spec.md#success-criteria).
+Check the existing compact headers on Team, Club and Match. For Pool, run [SC-009](../003-shared-quality/spec.md#success-criteria) on iOS and Android in both themes.
 
-1. At compact width (include 320 logical points) and enlarged text, compare two names differing only in the last word. Check the full centered title, aligned logo and wrapping badges. Try “Prénationale”, a season and “Masculin” without a format, then a long division. Verify one division line, full accessible names, supporting context and no layout shift on a failed logo. Repeat without a division.
-2. Open as a guest, a member and an authorized editor. Check Back, the permitted edit action and the existing guest invitation. As a member on “À venir”, follow and unfollow. Verify each confirmed label, icon and count, the unchanged selected tab, solid action and neutral count within the curve. Repeat with the count unavailable.
-3. Switch List and Cards on “Classement”. Leave one list partly collapsed and another at a sticky date. Drag over the identity, reverse and cancel a swipe, then jump directly to “Carte” and back. Check a single centered identity, uninterrupted background, opaque folded header, retained offsets and date clearance. Only the interactive map keeps horizontal gestures. Repeat with reduced motion and return to the top.
-4. Follow an old link to a hidden pool, then simulate a network failure on an available pool. Check distinct feedback, no disclosure, Back and scoped recovery. Fail a standings or calendar read separately. Keep the identity and other tabs usable. At enlarged text, scroll to “Réessayer” above the bottom controls and verify that only the affected read retries.
+1. At 320 logical points with enlarged text, compare names differing only in the last word. Check full names, wrapped badges and accessible division text with [A02](spec.md#user-scenarios--testing). Repeat with missing artwork and classification.
+2. Check the guest invitation and edit permissions. On “À venir”, follow and unfollow as a member. Confirm that “À venir” stays selected and the icon, label and count update after each change. Repeat with the count unavailable.
+3. Leave one list partly collapsed and another at a sticky date. Start a drag over the identity, cancel a swipe, jump to “Carte” and return. Check the centered identity, seamless background, opaque folded header, restored positions and date clearance. Repeat with reduced motion.
+4. Compare a hidden pool with a network error (A05). Check distinct feedback and safe Back. Fail a tab read separately. With enlarged text, reach “Réessayer” above the bottom controls and retry only that tab.
 
 ### Match recap and missing facts
 

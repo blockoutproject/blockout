@@ -13,8 +13,6 @@ The [mobile root](../../../contracts/http/mobile/openapi.yaml) supplies public r
 
 ## Interaction choices
 
-The [Pool detail](../spec.md#consultation-relationships-and-seasons) binds both header states to the same admitted pool. Its passive labels and logo add no navigation. Preserve the authorized edit target and the single [F06 relationship and count](../../009-following-personal-feed/plan.md#mobile-state-and-failure-handling) for that pool. Changing tabs or collapsing the identity issues no additional detail or follow request.
-
 The mobile sporting feature supplies [one row](../plan.md#sporting-list-rows) for each admitted summary. [Search](../../008-search-discovery/spec.md#functional-requirements) supplies the season label for every team and pool. [Following](../../009-following-personal-feed/spec.md#personal-lists-and-hiding) supplies it only for All seasons. [Club](../spec.md#consultation-relationships-and-seasons) identifies the season in its selector. The scene receives the resource kind and exact UUID on activation. The logo, badge and disclosure add no actions. No HTTP schema or permission changes.
 
 Resource summaries include labels, identities and effective image links needed by rows, cards and relationships, avoiding a request per row. Public division presentation preserves the administrative `color` and three-color `gradient`; a null gradient keeps the ordinary color-derived treatment. Available documents provide links to the backend-owned document subresources; provider fetch parameters remain private. These resource links support the actual mobile transitions without introducing a hypermedia framework or claiming full REST conformance from URL naming alone.
