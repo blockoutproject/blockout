@@ -19,6 +19,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.ffvb.FfvbBudgetFixture;
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
@@ -2107,7 +2108,11 @@ class CollectorSportingBoundaryIntegrationTest {
               return new ProviderResponse(page.getBytes(StandardCharsets.ISO_8859_1), address);
             });
     return new FfvbSourceDiscovery(
-        pages, lifecycle, Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
+        pages,
+        lifecycle,
+        Clock.fixed(NOW, ZoneOffset.UTC),
+        new SimpleMeterRegistry(),
+        FfvbBudgetFixture.budget(Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry()));
   }
 
   private CollectPassage passage(SportingObservation.Calendar calendar) {

@@ -1683,7 +1683,8 @@ class CollectPassageTest {
       verify(resource, never()).standings(any());
       verify(backend, times(1)).record(eq(admitted.getCycle().id()), any());
       verify(backend, never()).complete(any(), any());
-      assertThat(meters.get("collection.passage.duration").tag("outcome", "failed").timer().count())
+      assertThat(
+              meters.get("collection.passage.duration").tag("outcome", "cancelled").timer().count())
           .isEqualTo(1);
     }
 

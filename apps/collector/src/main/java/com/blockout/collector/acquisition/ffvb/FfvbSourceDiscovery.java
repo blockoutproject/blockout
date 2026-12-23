@@ -64,16 +64,19 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
   private final CollectorLifecycle lifecycle;
   private final Clock clock;
   private final MeterRegistry meters;
+  private final FfvbRequestBudget budget;
 
   public FfvbSourceDiscovery(
       @Qualifier("ffvbProviderClient") ProviderHttpClient http,
       CollectorLifecycle lifecycle,
       Clock clock,
-      MeterRegistry meters) {
+      MeterRegistry meters,
+      FfvbRequestBudget budget) {
     this.http = http;
     this.lifecycle = lifecycle;
     this.clock = clock;
     this.meters = meters;
+    this.budget = budget;
   }
 
   @Override
@@ -83,7 +86,7 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
 
   @Override
   public CompetitionPassage passage(PassageObservations observations, LongSupplier nextOrdinal) {
-    return new FfvbPassage(http, observations, nextOrdinal, clock, meters);
+    return new FfvbPassage(http, observations, nextOrdinal, clock, meters, budget);
   }
 
   @Override

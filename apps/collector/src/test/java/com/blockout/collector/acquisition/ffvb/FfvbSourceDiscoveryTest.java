@@ -48,7 +48,12 @@ class FfvbSourceDiscoveryTest {
   private final CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
   private final Clock clock = Clock.systemUTC();
   private final FfvbSourceDiscovery source =
-      new FfvbSourceDiscovery(http, lifecycle, clock, new SimpleMeterRegistry());
+      new FfvbSourceDiscovery(
+          http,
+          lifecycle,
+          clock,
+          new SimpleMeterRegistry(),
+          FfvbBudgetFixture.budget(clock, new SimpleMeterRegistry()));
   private final Target target =
       Target.builder().url(MENU).seasonLabel("2026/2027").organizerReference("ORG").build();
 
@@ -129,7 +134,12 @@ class FfvbSourceDiscoveryTest {
     Clock time = mock(Clock.class);
     CollectionBackend backend = mock(CollectionBackend.class);
     FfvbSourceDiscovery reader =
-        new FfvbSourceDiscovery(http, lifecycle, time, new SimpleMeterRegistry());
+        new FfvbSourceDiscovery(
+            http,
+            lifecycle,
+            time,
+            new SimpleMeterRegistry(),
+            FfvbBudgetFixture.budget(time, new SimpleMeterRegistry()));
     DiscoverSeasonSources discovery =
         new DiscoverSeasonSources(
             Map.of(CollectionProviderEnum.FFVB, reader), backend, lifecycle, time);

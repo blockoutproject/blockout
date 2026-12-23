@@ -4,6 +4,18 @@ package com.blockout.collector.acquisition.ffvb;
 public final class FfvbCalendarFixture {
   private FfvbCalendarFixture() {}
 
+  static String form(String organizer, String division) {
+    return """
+      <form method=post action=vbspo_calendrier_export.php>
+        <input name=cal_codent value=%s><input name=cal_saison value='2026/2027'>
+        <input name=cal_coddiv value=%s><input name=cal_codtour value=''>
+        <input name=cal_codpoule value=''><input name=typ_edition value=E>
+        <input name=type value=RES><input name=rech_equipe value=''>
+      </form>
+      """
+        .formatted(organizer, division);
+  }
+
   public static String group(String pool, String match) {
     return marker(pool) + standings() + fixtures(match);
   }

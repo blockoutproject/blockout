@@ -8,6 +8,7 @@ import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.DistributionSummary;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import java.util.Map;
@@ -77,6 +78,57 @@ class FfvbAdmissionMetricsTest {
   }
 
   @Test
+  @DisplayName("Eligible roles retain acquisition age independently of demand and missing evidence")
+  void measuresAcquisitionAge() {
+    // Given
+    FfvbAdmissionMetrics demand = new FfvbAdmissionMetrics(meters, NOW, SOURCES);
+    Target calendar =
+        Target.builder().organizerReference("A").kind(CollectionTargetKindEnum.CALENDAR).build();
+
+    // When
+    demand.acquisition(calendar);
+    demand.acquisition(calendar.toBuilder().lastSuccessAt(NOW).build());
+    demand.acquisition(
+        calendar.toBuilder()
+            .organizerReference("B")
+            .lastAttemptAt(NOW)
+            .lastSuccessAt(NOW.minusSeconds(90))
+            .build());
+    demand.acquisition(
+        calendar.toBuilder()
+            .kind(CollectionTargetKindEnum.STANDINGS)
+            .lastSuccessAt(NOW.minusSeconds(360))
+            .build());
+    demand.acquisition(
+        calendar.toBuilder().organizerReference("C").lastSuccessAt(NOW.plusSeconds(1)).build());
+    demand.record();
+
+    // Then
+    String[] tags = {"level", "regional", "role", "calendar"};
+    Timer calendars = meters.get("collection.ffvb.acquisition.age").tags(tags).timer();
+    assertThat(calendars.count()).isEqualTo(2);
+    assertThat(calendars.totalTime(TimeUnit.SECONDS)).isEqualTo(90);
+    assertThat(meters.get("collection.ffvb.acquisition.missing").tags(tags).summary().totalAmount())
+        .isOne();
+    assertThat(
+            meters
+                .get("collection.ffvb.acquisition.age")
+                .tags("level", "regional", "role", "standings")
+                .timer()
+                .totalTime(TimeUnit.SECONDS))
+        .isEqualTo(360);
+    assertThat(meters.find("collection.ffvb.acquisition.age").tag("level", "national").timer())
+        .isNull();
+    assertThat(
+            meters
+                .get("collection.ffvb.acquisition.missing")
+                .tags("level", "national", "role", "calendar")
+                .summary()
+                .totalAmount())
+        .isOne();
+  }
+
+  @Test
   @DisplayName("An evaluated level with zero demand has no artificial delay sample")
   void reportsZeroOnlyForEvaluatedLevels() {
     // Given
@@ -107,8 +159,15 @@ class FfvbAdmissionMetricsTest {
               throw new IllegalStateException();
             });
     FfvbAdmissionMetrics demand = new FfvbAdmissionMetrics(meters, NOW, SOURCES);
+    Target target =
+        Target.builder()
+            .organizerReference("A")
+            .kind(CollectionTargetKindEnum.CALENDAR)
+            .lastSuccessAt(NOW)
+            .build();
 
     // When / Then
+    assertThatCode(() -> demand.acquisition(target)).doesNotThrowAnyException();
     assertThatCode(demand::record).doesNotThrowAnyException();
   }
 }

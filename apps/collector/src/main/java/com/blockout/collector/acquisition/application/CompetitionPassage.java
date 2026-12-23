@@ -16,6 +16,14 @@ public interface CompetitionPassage {
   /** Includes a conditional table in read ordering when it can use a separate publication. */
   default void groupConditionalStandings(Target target) {}
 
+  /** Providers may defer discovery until their independent groups are ready. */
+  default void discover(Target target, Runnable read) {
+    read.run();
+  }
+
+  /** Releases a provider's active passage after closure, refusal or interruption. */
+  default void finish() {}
+
   /** Consumes an already qualified discovery page without repeating the supplier read. */
   void reuse(PageRead page);
 

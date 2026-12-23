@@ -70,6 +70,9 @@ class CurrentEntryOperationalEvidenceIntegrationTest {
     assertThat(entry(output, "lnv-men-first"))
         .extracting(log -> log.path("collection_entry_usable").asInt(-1))
         .containsExactly(0, 1);
+    assertThat(entry(output, "lnv-men-first"))
+        .extracting(log -> log.path("reason").asText(""))
+        .containsExactly("Provider I/O failure", "");
     assertThat(entry(output, "lnv-women-first"))
         .extracting(log -> log.path("collection_entry_usable").asInt(-1))
         .containsExactly(0, 0);
