@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
-import com.blockout.backend.collection.application.service.CompetitionScheduleProperties;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
@@ -25,7 +24,6 @@ import com.blockout.backend.sporting.api.SportingObservationMapper;
 import com.blockout.backend.sporting.application.ConsultationViews;
 import com.blockout.backend.sporting.application.ReadSportingResources;
 import com.blockout.backend.sporting.application.exception.SportingResourceNotFoundException;
-import com.blockout.backend.sporting.application.model.AcquisitionReference;
 import com.blockout.backend.sporting.application.model.CalendarObservation;
 import com.blockout.backend.sporting.application.model.MatchDetails;
 import com.blockout.backend.sporting.application.model.MatchObservation;
@@ -45,13 +43,11 @@ import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.net.URI;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -88,8 +84,6 @@ class MatchDetailsAndStandingsIntegrationTest {
   @Autowired private AdmitCollectionCycle cycles;
   @Autowired private RegisterCollectorRuntime runtimes;
   @Autowired private ReadCollectionWork collectionWork;
-  @Autowired private ReadSportingAcquisition acquisitionReads;
-  @Autowired private CompetitionScheduleProperties schedules;
   @Autowired private AcceptCalendar calendars;
   @Autowired private SportingIngestion ingestion;
   @Autowired private SportingStore store;
@@ -155,24 +149,18 @@ class MatchDetailsAndStandingsIntegrationTest {
   }
 
   @Test
-  @DisplayName("Rereading an identical score does not extend the 24 hours after a result change")
-  void limitsRecentResultProtection() {
+  @DisplayName("Rereading an identical score keeps the time of the last sporting change")
+  void preservesResultChangeTime() {
     // Given
     MatchFactsInternalRequest score = new MatchFactsInternalRequest().result(result(3, 0));
     ingestion.detail(detail(2, score));
-    Instant expiry = context(2).observedAt().plus(Duration.ofHours(24));
 
     // When
     ObservationOutcome repeated = ingestion.detail(detail(3, score));
 
     // Then
     assertThat(repeated.outcome()).isEqualTo(ObservationOutcomeEnum.UNCHANGED);
-    assertThat(referencesAt(expiry.minusSeconds(1)))
-        .extracting(AcquisitionReference::quietWindowEligible)
-        .containsExactly(false, false);
-    assertThat(referencesAt(expiry))
-        .extracting(AcquisitionReference::quietWindowEligible)
-        .containsExactly(true, true);
+    assertThat(lastSportingChange(scope.pool())).isEqualTo(context(2).observedAt());
   }
 
   @Test
@@ -961,18 +949,6 @@ class MatchDetailsAndStandingsIntegrationTest {
         ordinal,
         FIRST.plusMinutes(ordinal).toInstant(),
         ordinal == 2 ? FIRST.toInstant() : null);
-  }
-
-  private List<AcquisitionReference> referencesAt(Instant now) {
-    return acquisitionReads.acquisitionPools(
-        scope.season(),
-        CollectionProviderEnum.FFVB,
-        Set.of("SYNTHETIC"),
-        false,
-        schedules.ffvb().window(now),
-        null,
-        null,
-        null);
   }
 
   private Instant lastSportingChange(UUID pool) {

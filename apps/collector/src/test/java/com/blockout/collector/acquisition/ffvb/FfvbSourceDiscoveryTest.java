@@ -25,6 +25,7 @@ import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnu
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -118,6 +119,52 @@ class FfvbSourceDiscoveryTest {
         .extracting(SourceProposal::displayName)
         .containsExactly("Championnats nationaux", "Ligue exemple", "Comité exemple");
     assertThat(proposals.getAllValues()).extracting(SourceProposal::startYear).containsOnly(2026L);
+  }
+
+  @Test
+  @DisplayName("FFVB discovers all three directories immediately then spreads them over six hours")
+  void spreadsDirectoryRefreshes() {
+    // Given
+    Clock time = mock(Clock.class);
+    CollectionBackend backend = mock(CollectionBackend.class);
+    FfvbSourceDiscovery reader =
+        new FfvbSourceDiscovery(http, lifecycle, time, new SimpleMeterRegistry());
+    DiscoverSeasonSources discovery =
+        new DiscoverSeasonSources(
+            Map.of(CollectionProviderEnum.FFVB, reader), backend, lifecycle, time);
+    URI national = FfvbSourceDiscovery.ENTRIES.get(0).url();
+    URI regional = FfvbSourceDiscovery.ENTRIES.get(1).url();
+    URI departmental = FfvbSourceDiscovery.ENTRIES.get(2).url();
+    List<URI> directories = new ArrayList<>();
+    when(http.currentEntryPage(any()))
+        .thenAnswer(
+            call -> {
+              URI address = call.getArgument(0);
+              if (address.equals(MENU)) {
+                return page(MENU, selector(OPTION));
+              }
+              directories.add(address);
+              return page(address, "<iframe src='" + MENU + "'></iframe>");
+            });
+
+    // When
+    List<List<URI>> visits = new ArrayList<>();
+    for (int hour : List.of(0, 1, 2, 4, 6, 8)) {
+      directories.clear();
+      when(time.instant()).thenReturn(Instant.EPOCH.plusSeconds(hour * 3600L));
+      discovery.currentEntries(CollectionProviderEnum.FFVB);
+      visits.add(List.copyOf(directories));
+    }
+
+    // Then
+    assertThat(visits)
+        .containsExactly(
+            List.of(national, regional, departmental),
+            List.of(),
+            List.of(national),
+            List.of(regional),
+            List.of(departmental),
+            List.of(national));
   }
 
   @Test

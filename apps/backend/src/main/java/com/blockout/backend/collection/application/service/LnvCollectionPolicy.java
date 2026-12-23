@@ -86,7 +86,7 @@ final class LnvCollectionPolicy extends CompetitionPolicy {
         if (target.kind() == CollectionTargetKindEnum.STANDINGS) {
           detailPools.remove(target.poolId());
         }
-      } else if (passage.due(target, false)) {
+      } else if (passage.due(target)) {
         due.add(target);
         if (target.kind() == CollectionTargetKindEnum.CALENDAR) {
           dueCalendars.add(target.poolId());
@@ -136,7 +136,7 @@ final class LnvCollectionPolicy extends CompetitionPolicy {
       if (passage.overlapping() && !points) {
         continue;
       }
-      if (passage.due(target, false)) {
+      if (passage.due(target)) {
         selected.add(target);
       } else if (points) {
         selected.add(target.toBuilder().pointsFollowUp(true).build());

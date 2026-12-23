@@ -4,6 +4,7 @@ import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,6 +23,7 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.support.CronTrigger;
+import org.springframework.scheduling.support.PeriodicTrigger;
 import org.springframework.stereotype.Component;
 
 /** Native skip-on-overrun ticks; the backend alone admits and freezes due targets. */
@@ -95,9 +97,12 @@ public class AcquisitionScheduler {
    * Starts only after successful startup registration; native scheduler shutdown owns cancellation.
    */
   public void start() {
-    CronTrigger currentEntries = CronTrigger.forLenientExecution("0 */30 * * * *");
     for (CollectionProviderEnum provider : discovery.getSources().keySet()) {
-      timer.schedule(() -> safely(() -> discovery.currentEntries(provider)), currentEntries);
+      timer.schedule(
+          () -> safely(() -> discovery.currentEntries(provider)),
+          provider == CollectionProviderEnum.FFVB
+              ? new PeriodicTrigger(Duration.ofMinutes(30))
+              : CronTrigger.forLenientExecution("0 */30 * * * *"));
     }
     timer.schedule(
         () -> safely(() -> poll(false)), CronTrigger.forLenientExecution("0 */5 * * * *"));
@@ -107,19 +112,19 @@ public class AcquisitionScheduler {
   /**
    * Reads fresh intent on each tick; overrun cycles and ineligible work are skipped, never queued.
    *
-   * @param requests minute tick for manual, validation and seasonless work; otherwise competition
-   *     tick
+   * @param minute true for FFVB, requests, validation and seasonless work. The five-minute tick
+   *     admits periodic LNV work and reports backend demand for both providers.
    */
-  private void poll(boolean requests) {
+  private void poll(boolean minute) {
     CollectionBackend.Work work = lifecycle.work();
     int slot =
-        requests
+        minute
             ? COMPETITION_SLOTS
             : Math.floorMod(
                 Math.floorDiv(timer.getClock().instant().getEpochSecond(), 5 * 60),
                 COMPETITION_SLOTS);
     List<Opportunity> opportunities = new ArrayList<>();
-    if (requests) {
+    if (minute) {
       for (CollectionBackend.ValidationWork candidate : work.validations()) {
         if (discovery.getSources().containsKey(candidate.provider())) {
           opportunities.add(new Opportunity(candidate));
@@ -128,16 +133,16 @@ public class AcquisitionScheduler {
     }
     Map<CollectionFamilyEnum, Integer> active = new EnumMap<>(CollectionFamilyEnum.class);
     for (CollectionBackend.ControlWork control : work.controls()) {
-      if (!requests
+      if (!minute
           && control.enabled()
           && control.seasonState() == CollectionSeasonStateEnum.ACTIVE) {
         active.merge(control.family(), 1, Integer::sum);
       }
-      if (passages.supports(control.family()) && eligible(control, requests)) {
+      if (passages.supports(control.family()) && eligible(control, minute)) {
         opportunities.add(new Opportunity(control));
       }
     }
-    if (!requests) {
+    if (!minute) {
       // Backend demand remains observable even when a provider is disabled locally.
       for (CollectionProviderEnum provider : CollectionProviderEnum.values()) {
         CollectionFamilyEnum family = CollectionFamilyEnum.fromValue(provider.getValue());
@@ -145,7 +150,7 @@ public class AcquisitionScheduler {
       }
     }
     submit(opportunities, slot);
-    if (requests) {
+    if (minute) {
       reconcile(work);
     }
   }
@@ -159,21 +164,22 @@ public class AcquisitionScheduler {
         .log("Enabled competition controls in active seasons");
   }
 
-  private boolean eligible(CollectionBackend.ControlWork control, boolean requests) {
+  private boolean eligible(CollectionBackend.ControlWork control, boolean minute) {
     boolean initial =
         control.requestedMode() == CollectionModeEnum.INITIAL_IMPORT && control.requestId() != null;
-    boolean minuteWork = control.requestId() != null || control.seasonId() == null;
-    if (minuteWork != requests
+    boolean periodicCompetition = control.requestId() == null && control.seasonId() != null;
+    boolean minuteWork = !periodicCompetition || control.family() == CollectionFamilyEnum.FFVB;
+    if (minuteWork != minute
         || control.seasonState() == CollectionSeasonStateEnum.CLOSED
         || (!initial && !control.enabled())) {
       return false;
     }
     UUID fast = control.runningFastCycleId();
     UUID primary = control.runningCycleId();
-    if (fast == null && (primary == null || eligibleForFollowUp(control, requests))) {
+    if (fast == null && (primary == null || periodicCompetition && eligibleForFollowUp(control))) {
       return true;
     }
-    if (!requests) {
+    if (periodicCompetition) {
       log.atInfo()
           .addKeyValue("operation", "collection_schedule")
           .addKeyValue("outcome", "skipped")
@@ -233,10 +239,8 @@ public class AcquisitionScheduler {
     }
   }
 
-  private boolean eligibleForFollowUp(CollectionBackend.ControlWork control, boolean requests) {
-    // The competition tick already selects season-scoped controls.
-    return !requests
-        && control.seasonState() == CollectionSeasonStateEnum.ACTIVE
+  private boolean eligibleForFollowUp(CollectionBackend.ControlWork control) {
+    return control.seasonState() == CollectionSeasonStateEnum.ACTIVE
         && lifecycle.ownsCycle(control.runningCycleId());
   }
 

@@ -385,9 +385,9 @@ class CollectionAdmissionIntegrationTest {
     UUID fastSibling = classifiedPool("SIBLING", fastUrl);
     UUID routine = classifiedPool("ROUTINE", routineUrl);
     UUID blockedCandidate = classifiedPool("BLOCKED", routineUrl.replace("COMPLET", "RECENT"));
-    reliableStart(fast, NOW.plusSeconds(600));
-    reliableStart(fastSibling, NOW.plusSeconds(3900));
-    reliableStart(blockedCandidate, NOW.plusSeconds(3900));
+    reliableStart(fast, NOW.minusSeconds(3600));
+    reliableStart(fastSibling, NOW.minusSeconds(2400));
+    reliableStart(blockedCandidate, NOW.minusSeconds(2400));
     previousAttempt(blockedCandidate, CollectionStageEnum.CALENDAR);
 
     cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
@@ -465,7 +465,7 @@ class CollectionAdmissionIntegrationTest {
         .extracting(CollectionState.Target::scopeId)
         .containsExactlyInAnyOrder(SOURCE, mixed.fast(), mixed.fastSibling(), mixed.routine());
     assertThat(activeFfvbCycles(STARTUP)).containsExactly(CYCLE);
-    reliableStart(mixed.routine(), NOW.plusSeconds(3900));
+    reliableStart(mixed.routine(), NOW.minusSeconds(2400));
     sql.update(
         "UPDATE sporting_pool SET calendar_url = ? WHERE id = ?",
         "https://www.ffvb.org/synthetic/moved?calend=COMPLET",
@@ -923,7 +923,7 @@ class CollectionAdmissionIntegrationTest {
     UUID removed = classifiedPool("OTHER", "REMOVED", "https://www.ffvb.org/synthetic/removed");
     UUID reclassified = classifiedPool("OTHER", "RECLASSIFIED", reclassifiedUrl);
     for (UUID pool : List.of(sameBinding, independent, shared, removed, reclassified)) {
-      reliableStart(pool, NOW.plusSeconds(3900));
+      reliableStart(pool, NOW.minusSeconds(2400));
       previousAttempt(pool, CollectionStageEnum.CALENDAR);
     }
 
@@ -990,7 +990,7 @@ class CollectionAdmissionIntegrationTest {
   void admitsNewlyDueOrdinaryFfvbPublication() throws Exception {
     // Given
     createSyntheticDivision();
-    // Both complete-calendar URLs have their ordinary phase at 10:05, one tick after NOW.
+    // An acquisition without verified integration stays on hourly monitoring.
     String heldUrl = "https://www.ffvb.org/synthetic/held-a?calend=COMPLET";
     String laterUrl = "https://www.ffvb.org/synthetic/late-pool?calend=COMPLET";
     UUID held = classifiedPool("HELD", heldUrl.replace("COMPLET", "RECENT"));
@@ -1004,7 +1004,7 @@ class CollectionAdmissionIntegrationTest {
         firstGroup,
         secondGroup);
     for (UUID pool : List.of(blocked, firstGroup, secondGroup)) {
-      previousAttempt(pool, CollectionStageEnum.CALENDAR);
+      previousAttempt(pool, CollectionStageEnum.CALENDAR, NOW.minus(Duration.ofMinutes(55)));
     }
 
     assertThat(cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null)).created())
@@ -1036,7 +1036,7 @@ class CollectionAdmissionIntegrationTest {
               assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR);
               assertThat(target.url()).isEqualTo(laterUrl);
               assertThat(target.fastWindowEndsAt()).isNull();
-              assertThat(target.lastAttemptAt()).isEqualTo(NOW);
+              assertThat(target.lastAttemptAt()).isEqualTo(NOW.minus(Duration.ofMinutes(55)));
             })
         .extracting(CollectionState.Target::scopeId, CollectionState.Target::groupReference)
         .containsExactlyInAnyOrder(tuple(firstGroup, "LATE_A"), tuple(secondGroup, "LATE_B"));
@@ -1712,123 +1712,91 @@ class CollectionAdmissionIntegrationTest {
                     .authorities(new SimpleGrantedAuthority("SCOPE_sporting:ingest"))));
   }
 
-  @ParameterizedTest(name = "standings acquisition {0}, integration {1}, ordinal {2}")
-  @CsvSource({
-    "SUCCESS,SUCCESS,1,false",
-    "SUCCESS,,1,true",
-    "SUCCESS,SUCCESS,2,true",
-    "SUCCESS,FAILED,1,true",
-    "SUCCESS,PARTIAL,1,true",
-    "PARTIAL,SUCCESS,1,true",
-    "FAILED,,1,true"
-  })
-  @DisplayName("Both FFVB roles require complete evidence of the same read before slowing down")
-  void schedulesQuietPoolAfterCompleteReads(
-      CollectionOutcomeEnum acquisition,
-      CollectionOutcomeEnum integration,
-      long ordinal,
-      boolean dueAfterQuarterHour) {
-    // Given the shared publication is due at :15 and :45, or only at :45 when stable.
+  @Test
+  @DisplayName("An empty FFVB calendar is checked daily and its independent standings hourly")
+  void separatesEmptyCalendarFromTable() {
+    // Given
     UUID pool = classifiedPool();
-    sql.update("UPDATE sporting_pool SET standings_url = calendar_url WHERE id = ?", pool);
+    sql.update("UPDATE sporting_pool SET standings_url=calendar_url WHERE id=?", pool);
     UUID seed = admitFfvbAt(0);
     recordObserved(seed, pool, CollectionStageEnum.CALENDAR, 1, NOW);
-    recordPhase(
-        seed,
-        pool,
-        CollectionStageEnum.STANDINGS,
-        CollectionPhaseEnum.ACQUISITION,
-        1,
-        NOW,
-        acquisition);
-    if (integration != null) {
-      recordPhase(
-          seed,
-          pool,
-          CollectionStageEnum.STANDINGS,
-          CollectionPhaseEnum.INTEGRATION,
-          ordinal,
-          NOW,
-          integration);
-    }
+    recordObserved(seed, pool, CollectionStageEnum.STANDINGS, 1, NOW);
     results.complete(seed, NOW);
 
     // When
-    UUID ordinary = admitFfvbAt(15);
-    List<CollectionTargetKindEnum> selected =
-        targets(ordinary).stream()
-            .filter(target -> pool.equals(target.poolId()))
-            .map(CollectionState.Target::kind)
-            .toList();
-    results.complete(ordinary, clock.instant());
-    UUID hourly = admitFfvbAt(45);
+    UUID hourly = admitFfvbAt(60);
+    List<CollectionState.Target> selected = targets(hourly);
+    results.complete(hourly, clock.instant());
+    UUID daily = admitFfvbAt(1440);
 
     // Then
-    if (dueAfterQuarterHour) {
-      assertThat(selected)
-          .containsExactlyInAnyOrder(
-              CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
-    } else {
-      assertThat(selected).isEmpty();
-    }
-    assertThat(targets(hourly))
+    assertThat(selected)
         .filteredOn(target -> pool.equals(target.poolId()))
         .extracting(CollectionState.Target::kind)
-        .containsExactlyInAnyOrder(
-            CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
+        .containsExactly(CollectionTargetKindEnum.STANDINGS);
+    assertThat(calendarWindows(daily, pool)).containsExactly((Instant) null);
   }
 
   @Test
-  @DisplayName("A free calendar keeps its active interval while new standings are reserved")
-  void includesReservedRoleInStability() {
+  @DisplayName(
+      "The first fast check is at kickoff plus 45 minutes and the next uses the observed minute")
+  void selectsMinuteDeadlines() {
     // Given
     UUID pool = classifiedPool();
-    UUID first = admitFfvbAt(0);
-    recordObserved(first, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
-    recordObserved(first, pool, CollectionStageEnum.CALENDAR, 2, NOW);
-    results.complete(first, NOW);
-    sql.update(
-        "UPDATE sporting_pool SET standings_url = 'https://www.ffvb.org/table' WHERE id = ?", pool);
-    UUID primary = admitFfvbAt(5);
-    assertThat(targets(primary))
-        .extracting(CollectionState.Target::kind)
-        .containsExactly(CollectionTargetKindEnum.STANDINGS);
+    reliableStart(pool, NOW.minusSeconds(44 * 60));
+    previousAttempt(pool, CollectionStageEnum.CALENDAR, NOW.minusSeconds(60));
+    UUID before = admitFfvbAt(0);
+    assertThat(calendarWindows(before, pool)).isEmpty();
+    results.complete(before, NOW);
 
-    // When the calendar is due only at the active interval.
-    UUID overlapping = admitFfvbAt(15);
+    // When
+    UUID first = admitFfvbAt(1);
+    assertThat(calendarWindows(first, pool)).containsExactly(NOW.plusSeconds(136 * 60));
+    recordObserved(first, pool, CollectionStageEnum.CALENDAR, 1, NOW.plusSeconds(62));
+    results.complete(first, NOW.plusSeconds(63));
+    UUID early = admitFfvbAt(4);
+    assertThat(calendarWindows(early, pool)).isEmpty();
+    results.complete(early, clock.instant());
+    UUID due = admitFfvbAt(5);
 
     // Then
-    assertThat(targets(overlapping))
-        .extracting(CollectionState.Target::kind)
-        .containsExactly(CollectionTargetKindEnum.CALENDAR);
+    assertThat(calendarWindows(due, pool)).containsExactly(NOW.plusSeconds(136 * 60));
   }
 
   @Test
-  @DisplayName("An older integration cannot complete a later calendar read with the same ordinal")
-  void keepsHalfHourlyReadsAcrossCycles() {
-    // Given a pool with just one calendar, due at :45 when stable.
+  @DisplayName("A successful acquisition alone cannot suppress the pre-match control")
+  void checksUnconfirmedCalendarBeforeKickoff() {
+    // Given
     UUID pool = classifiedPool();
+    reliableStart(pool, NOW.plusSeconds(45 * 60));
     UUID first = admitFfvbAt(0);
-    recordObserved(first, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    recordPhase(first, pool, CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION, 1, NOW);
     results.complete(first, NOW);
-    UUID stable = admitFfvbAt(15);
-    assertThat(calendarWindows(stable, pool)).isEmpty();
-    results.complete(stable, clock.instant());
-    UUID next = admitFfvbAt(45);
-    recordPhase(
-        next,
-        pool,
-        CollectionStageEnum.CALENDAR,
-        CollectionPhaseEnum.ACQUISITION,
-        1,
-        clock.instant());
-    results.complete(next, clock.instant());
 
     // When
-    UUID resumed = admitFfvbAt(75);
+    UUID preMatch = admitFfvbAt(15);
 
     // Then
-    assertThat(calendarWindows(resumed, pool)).containsExactly((Instant) null);
+    assertThat(calendarWindows(preMatch, pool)).containsExactly((Instant) null);
+  }
+
+  @Test
+  @DisplayName("An incomplete menu is checked again after thirty minutes")
+  void retriesIncompleteMenu() {
+    // Given
+    UUID first = admitFfvbAt(0);
+    recordPhase(
+        first, SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION, 1, NOW);
+    results.complete(first, NOW);
+
+    // When
+    UUID early = admitFfvbAt(29);
+    assertThat(targets(early)).isEmpty();
+    results.complete(early, clock.instant());
+    UUID retry = admitFfvbAt(30);
+
+    // Then
+    assertThat(targets(retry)).extracting(CollectionState.Target::scopeId).containsExactly(SOURCE);
   }
 
   @Test
@@ -1857,15 +1825,15 @@ class CollectionAdmissionIntegrationTest {
   void schedulesPoolForPresentMatchStarts() {
     // Given
     UUID pool = classifiedPool();
-    CalendarObservation.Match first = calendarMatch("M1", "12:10");
-    CalendarObservation.Match second = calendarMatch("M2", "12:00");
+    CalendarObservation.Match first = calendarMatch("M1", "11:10");
+    CalendarObservation.Match second = calendarMatch("M2", "11:00");
     CalendarObservation.Match unknown = calendarMatch("M3", null);
-    Instant firstWindowEnd = NOW.plus(Duration.ofHours(4)).plusSeconds(600);
-    Instant secondWindowEnd = NOW.plus(Duration.ofHours(4));
+    Instant firstWindowEnd = NOW.plus(Duration.ofMinutes(130));
+    Instant secondWindowEnd = NOW.plus(Duration.ofMinutes(120));
     UUID seed = admitFfvbAt(0);
     ObservationOutcome.Calendar accepted = acceptCalendar(seed, pool, 1, true, first);
     assertThat(accepted.absenceReconciled()).isTrue();
-    assertThat(accepted.outcomes().getFirst().finalResultChanged()).isTrue();
+    assertThat(accepted.outcomes().getFirst().finalResultChanged()).isFalse();
     UUID firstId = accepted.outcomes().getFirst().resourceId();
 
     // When / Then
@@ -1882,7 +1850,7 @@ class CollectionAdmissionIntegrationTest {
                 "SELECT reliable_start FROM sporting_match WHERE id=? AND NOT present",
                 Timestamp.class,
                 firstId))
-        .isEqualTo(Timestamp.from(firstWindowEnd.minus(Duration.ofHours(4))));
+        .isEqualTo(Timestamp.from(firstWindowEnd.minus(Duration.ofHours(3))));
     recordObserved(fast, pool, CollectionStageEnum.CALENDAR, 1, clock.instant());
     results.complete(fast, clock.instant());
 
@@ -1891,25 +1859,25 @@ class CollectionAdmissionIntegrationTest {
     assertThat(calendarWindows(quiet, pool)).isEmpty();
     results.complete(quiet, clock.instant());
 
-    // The qualified calendar URL's ordinary phase is at minute 15.
-    UUID ordinary = admitFfvbAt(15);
+    // An unknown start leaves the calendar on hourly monitoring.
+    UUID ordinary = admitFfvbAt(65);
     assertThat(calendarWindows(ordinary, pool)).containsExactly((Instant) null);
     ObservationOutcome.Calendar restored =
         acceptCalendar(ordinary, pool, 1, true, first, second, unknown);
     assertThat(restored.absenceReconciled()).isTrue();
     assertThat(restored.outcomes().getFirst().resourceId()).isEqualTo(firstId);
-    assertThat(restored.outcomes().get(1).finalResultChanged()).isTrue();
+    assertThat(restored.outcomes().get(1).finalResultChanged()).isFalse();
     recordObserved(ordinary, pool, CollectionStageEnum.CALENDAR, 1, clock.instant());
     results.complete(ordinary, clock.instant());
 
-    UUID reopened = admitFfvbAt(20);
+    UUID reopened = admitFfvbAt(69);
     assertThat(calendarWindows(reopened, pool)).containsExactly(firstWindowEnd);
     assertThat(acceptCalendar(reopened, pool, 1, true, second, unknown).absenceReconciled())
         .isTrue();
     recordObserved(reopened, pool, CollectionStageEnum.CALENDAR, 1, clock.instant());
     results.complete(reopened, clock.instant());
 
-    UUID sibling = admitFfvbAt(25);
+    UUID sibling = admitFfvbAt(73);
     assertThat(calendarWindows(sibling, pool)).containsExactly(secondWindowEnd);
   }
 
@@ -1949,9 +1917,7 @@ class CollectionAdmissionIntegrationTest {
             JsonNullable.of(LocalDate.of(2026, 10, 19)),
             localTime == null ? JsonNullable.undefined() : JsonNullable.of(localTime),
             "Europe/Paris",
-            localTime == null
-                ? JsonNullable.undefined()
-                : JsonNullable.of(new MatchObservation.Result(ResultStateEnum.FINAL, 3, 0, null)),
+            JsonNullable.undefined(),
             JsonNullable.undefined(),
             JsonNullable.undefined(),
             JsonNullable.undefined(),
@@ -1990,7 +1956,7 @@ class CollectionAdmissionIntegrationTest {
     // Given
     UUID pool = classifiedPool();
     sql.update("UPDATE sporting_pool SET standings_url = calendar_url WHERE id = ?", pool);
-    reliableStart(pool, NOW);
+    reliableStart(pool, NOW.minusSeconds(3600));
     previousAttempt(pool, CollectionStageEnum.STANDINGS);
     admitFfvb(CYCLE);
     URI replacement = URI.create("https://www.ffvb.org/synthetic/replacement");
@@ -2009,14 +1975,16 @@ class CollectionAdmissionIntegrationTest {
 
     // When / Then
     assertThatThrownBy(() -> admitFfvb(FOLLOW_UP)).isInstanceOf(CollectionConflictException.class);
-    Mockito.verify(persistence, Mockito.never()).attempts(Mockito.any(), Mockito.anyList());
+    Mockito.verify(persistence).attempts(CONTROL, List.of(pool));
     recordObserved(CYCLE, pool, CollectionStageEnum.CALENDAR, 2, observedAt);
     assertThat(admitFfvb(FOLLOW_UP).created()).isTrue();
-    Mockito.verify(persistence).attempts(CONTROL, List.of(pool));
+    Mockito.verify(persistence, Mockito.times(2)).attempts(CONTROL, List.of(pool));
     assertThat(targets(FOLLOW_UP))
         .extracting(CollectionState.Target::kind)
-        .containsExactlyInAnyOrder(
-            CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
+        .containsExactly(CollectionTargetKindEnum.CALENDAR);
+    assertThat(collectionWork.targets(FOLLOW_UP, 0, 50).afterFinalScoreStandings())
+        .extracting(item -> item.target().poolId())
+        .containsExactly(pool);
   }
 
   @ParameterizedTest(name = "{0} finished pools")
@@ -2029,7 +1997,7 @@ class CollectionAdmissionIntegrationTest {
         "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
     List<UUID> pools =
         List.of("2MA", "2MB", "2MC", "2MD").stream()
-            .map(code -> classifiedPool(code, base + "&poule=" + code))
+            .map(code -> classifiedPool(code, base + "&division=N2M"))
             .toList();
     sql.update("UPDATE sporting_pool SET standings_url=calendar_url");
     UUID other = classifiedPool("3MA", base + "&poule=3MA");
@@ -2066,13 +2034,13 @@ class CollectionAdmissionIntegrationTest {
             base + "&poule=3MB&tour=01&calend=COMPLET");
     assertThat(
             sql.queryForObject(
-                "SELECT count(*) FROM sporting_pool WHERE calendar_url LIKE '%poule=%' AND standings_url=calendar_url",
+                "SELECT count(*) FROM sporting_pool WHERE calendar_url LIKE '%division=N2M' AND standings_url=calendar_url",
                 Integer.class))
         .isEqualTo(4);
 
     recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW.plusSeconds(1));
     for (UUID pool : pools.subList(0, finished)) {
-      reliableStart(pool, NOW);
+      reliableStart(pool, NOW.minusSeconds(3600));
       recordObserved(CYCLE, pool, CollectionStageEnum.CALENDAR, 2, NOW.plusSeconds(2));
       recordObserved(CYCLE, pool, CollectionStageEnum.STANDINGS, 2, NOW.plusSeconds(2));
     }
@@ -2108,7 +2076,8 @@ class CollectionAdmissionIntegrationTest {
         .filteredOn(target -> target.poolId() != null && eligible.contains(target.poolId()))
         .hasSize(8)
         .extracting(CollectionState.Target::url)
-        .containsOnly(base + "&division=N3M&calend=COMPLET");
+        .doesNotHaveDuplicates()
+        .allMatch(url -> url.contains("&poule="));
     assertThat(selected)
         .filteredOn(target -> target.poolId() != null && !eligible.contains(target.poolId()))
         .extracting(CollectionState.Target::url)
@@ -2126,8 +2095,8 @@ class CollectionAdmissionIntegrationTest {
     createSyntheticDivision();
     String base =
         "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
-    UUID first = classifiedPool("2MA", base + "&poule=2MA");
-    UUID second = classifiedPool("2MB", base + "&poule=2MB");
+    UUID first = classifiedPool("2MA", base + "&division=N2M");
+    UUID second = classifiedPool("2MB", base + "&division=N2M");
     UUID initial = admitFfvbAt(0);
     UUID match =
         acceptCalendar(initial, first, 1, true, calendarMatch("M1", "12:10"))
@@ -2588,6 +2557,43 @@ class CollectionAdmissionIntegrationTest {
     results.complete(complete, nextPoll);
   }
 
+  @ParameterizedTest(name = "release {0}s, first poll {1} min, due {2}")
+  @CsvSource({"30,6,false", "30,10,true", "1230,21,true", "1230,30,false"})
+  @DisplayName("Only the first replacement can recover FFVB set points after a blocked window")
+  void checksFfvbPointsAfterRelease(long release, long poll, boolean due) {
+    // Given
+    UUID pool = classifiedPool();
+    UUID primary = admitFfvbAt(0);
+    TeamCandidate home = new TeamCandidate(null, "Synthetic home", "99990", null);
+    TeamCandidate away = new TeamCandidate(null, "Synthetic away", "99991", null);
+    MatchObservation.Result score = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 0, null);
+    List<SetScore> sets = List.of(new SetScore(25, 20), new SetScore(25, 22), new SetScore(25, 23));
+    assertThat(
+            acceptCalendar(
+                    primary,
+                    pool,
+                    1,
+                    true,
+                    new CalendarObservation.Match("M1", home, away, resultFacts(score, sets), null),
+                    new CalendarObservation.Match("M2", home, away, resultFacts(score, null), null))
+                .acceptedCount())
+        .isEqualTo(2);
+    recordObserved(primary, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    results.complete(primary, NOW.plusSeconds(release));
+
+    // When
+    UUID replacement = admitFfvbAt(poll);
+
+    // Then
+    assertThat(targets(replacement))
+        .filteredOn(target -> pool.equals(target.poolId()))
+        .extracting(CollectionState.Target::pointsFollowUp)
+        .containsExactlyElementsOf(due ? List.of(true) : List.of());
+    results.complete(replacement, clock.instant());
+    UUID later = admitFfvbAt(25 + poll);
+    assertThat(targets(later)).noneMatch(CollectionState.Target::pointsFollowUp);
+  }
+
   @Test
   @DisplayName("A withdrawn FFVB result leaves a qualified publication on ordinary cadence")
   void excludesWithdrawnFfvbMatchFromSetPointsFollowUp() {
@@ -2631,7 +2637,7 @@ class CollectionAdmissionIntegrationTest {
     UUID next = admitFfvbAt(5);
     assertThat(calendarWindows(next, pool)).isEmpty();
     results.complete(next, clock.instant());
-    UUID ordinary = admitFfvbAt(15);
+    UUID ordinary = admitFfvbAt(60);
     assertThat(targets(ordinary))
         .filteredOn(target -> pool.equals(target.scopeId()))
         .extracting(CollectionState.Target::kind, CollectionState.Target::pointsFollowUp)
@@ -2982,7 +2988,7 @@ class CollectionAdmissionIntegrationTest {
   }
 
   @Test
-  @DisplayName("An FFVB overrun skips the missed resource phase and retains the actual observation")
+  @DisplayName("An FFVB overrun keeps hourly monitoring anchored to the observed minute")
   void retainsObservedReadAfterOverrun() {
     // Given
     UUID pool = classifiedPool();
@@ -2991,13 +2997,7 @@ class CollectionAdmissionIntegrationTest {
     Mockito.when(clock.instant()).thenReturn(observedAt);
     recordPhase(
         CYCLE, pool, CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION, 1, observedAt);
-    recordPhase(
-        CYCLE,
-        SOURCE,
-        CollectionStageEnum.DISCOVERY,
-        CollectionPhaseEnum.ACQUISITION,
-        2,
-        observedAt);
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 2, observedAt);
     Instant completedAt = Instant.parse("2026-10-19T10:15:01Z");
     Mockito.when(clock.instant()).thenReturn(completedAt);
     results.complete(CYCLE, completedAt);
@@ -3010,7 +3010,7 @@ class CollectionAdmissionIntegrationTest {
     Instant skippedCompletedAt = skippedPollAt.plusSeconds(1);
     Mockito.when(clock.instant()).thenReturn(skippedCompletedAt);
     results.complete(skippedCycle, skippedCompletedAt);
-    Mockito.when(clock.instant()).thenReturn(Instant.parse("2026-10-19T10:45:01Z"));
+    Mockito.when(clock.instant()).thenReturn(Instant.parse("2026-10-19T11:00:01Z"));
     UUID nextCycle = UUID.fromString("00000000-0000-4000-8000-000000000182");
     revision = collectionWork.work(STARTUP).controls().getFirst().revision();
 
@@ -3213,7 +3213,7 @@ class CollectionAdmissionIntegrationTest {
   @DisplayName("Division changes preserve pool identities and bindings across organizer pages")
   void preservesPoolsAcrossDivisionActivity(boolean activate) {
     // Given
-    addOtherFfvbSource();
+    UUID otherSource = addOtherFfvbSource();
     UUID changingDivision = UUID.fromString("00000000-0000-4000-8000-000000000176");
     createSyntheticDivision();
     sql.update(
@@ -3246,11 +3246,11 @@ class CollectionAdmissionIntegrationTest {
     String base =
         "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
     sql.update(
-        "UPDATE sporting_pool SET reference='2MA', calendar_url=? WHERE reference='1000'",
-        base + "&poule=2MA");
+        "UPDATE sporting_pool SET reference='2MA', calendar_url=?, division_id=setting_division_id, format=setting_format, gender=setting_gender WHERE reference='1000'",
+        base + "&division=N2M");
     sql.update(
         "UPDATE sporting_pool SET reference='2MB', calendar_url=? WHERE reference='1200'",
-        base + "&poule=2MB");
+        base + "&division=N2M");
     List<Map<String, Object>> initialPools =
         sql.queryForList(
             """
@@ -3310,6 +3310,21 @@ class CollectionAdmissionIntegrationTest {
                 Boolean.class,
                 changingDivision))
         .isEqualTo(activate);
+
+    // One finished role on page one cannot release the page still owned on page two.
+    UUID first = UUID.fromString("00000000-0000-4000-8000-000000001000");
+    UUID last = UUID.fromString("00000000-0000-4000-8000-000000001200");
+    reliableStart(first, NOW.minusSeconds(3600));
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    recordObserved(CYCLE, otherSource, CollectionStageEnum.DISCOVERY, 2, NOW);
+    recordObserved(CYCLE, first, CollectionStageEnum.CALENDAR, 3, NOW);
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(240));
+    assertThatThrownBy(() -> admitFfvb(FOLLOW_UP)).isInstanceOf(CollectionConflictException.class);
+    recordObserved(CYCLE, last, CollectionStageEnum.CALENDAR, 3, NOW);
+    assertThat(admitFfvb(FOLLOW_UP).created()).isTrue();
+    assertThat(targets(FOLLOW_UP))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactly(first);
   }
 
   @Test

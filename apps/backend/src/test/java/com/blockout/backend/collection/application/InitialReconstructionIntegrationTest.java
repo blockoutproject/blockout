@@ -908,8 +908,8 @@ class InitialReconstructionIntegrationTest {
     controls.setActivity(OPERATOR, current.id(), true);
     current = configuration.control(OPERATOR, initial.id()).control();
 
-    // The fixture's FFVB calendar is assigned to the :10 and :40 opportunities.
-    Instant periodicTick = Instant.parse("2026-10-27T10:40:00Z");
+    // A failed initial read keeps this calendar on hourly monitoring.
+    Instant periodicTick = NOW.plusSeconds(3600);
     when(clock.instant()).thenReturn(periodicTick);
 
     // When

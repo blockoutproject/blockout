@@ -20,16 +20,20 @@ import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.Trigger;
+import org.springframework.scheduling.support.SimpleTriggerContext;
 
 @DisplayName("Provider selection at startup and before admission")
 class ProviderSelectionIntegrationTest {
@@ -67,7 +71,8 @@ class ProviderSelectionIntegrationTest {
                 List.of(ffvbValidation, lnvValidation),
                 List.of(orphan)));
     TaskScheduler timer = mock(TaskScheduler.class);
-    when(timer.getClock()).thenReturn(Clock.systemUTC());
+    Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+    when(timer.getClock()).thenReturn(clock);
 
     collector.run(
         context -> {
@@ -96,8 +101,13 @@ class ProviderSelectionIntegrationTest {
           assertEnabled(meters, CollectionFamilyEnum.LNV, lnv);
           assertEnabled(meters, CollectionFamilyEnum.GEOCODING, ign);
           verify(lifecycle).runningCycleStartedAt(orphan);
+          ArgumentCaptor<Trigger> triggers = ArgumentCaptor.captor();
           verify(timer, times(2 + discovery.getSources().size()))
-              .schedule(any(Runnable.class), any(Trigger.class));
+              .schedule(any(Runnable.class), triggers.capture());
+          SimpleTriggerContext start = new SimpleTriggerContext(clock);
+          assertThat(triggers.getAllValues())
+              .filteredOn(trigger -> Instant.EPOCH.equals(trigger.nextExecution(start)))
+              .hasSize(ffvb ? 1 : 0);
           verify(lifecycle, times(ffvb ? 1 : 0))
               .runCycle(eq(calendar.id()), any(), anyLong(), any(), any());
           verify(lifecycle, times(ffvb ? 1 : 0))

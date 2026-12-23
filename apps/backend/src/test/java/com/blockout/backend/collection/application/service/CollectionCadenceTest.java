@@ -7,6 +7,7 @@ import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,12 +23,8 @@ class CollectionCadenceTest {
   @Autowired private CollectionCadence cadence;
 
   private boolean due(Target target, Instant now) {
-    return cadence.due(target, now, false);
+    return cadence.due(target, now);
   }
-
-  private static final String FFVB_CALENDAR =
-      "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027"
-          + "&codent=ABCD&poule=001&calend=COMPLET";
 
   private static final UUID LNV_MATCH_AT_HOUR =
       UUID.fromString("00000000-0000-4000-8000-000000000004");
@@ -45,69 +42,120 @@ class CollectionCadenceTest {
   void followsDaylightSaving(
       Instant now, boolean quiet, @Autowired CompetitionScheduleProperties schedules) {
     // Given
-    Target table =
-        Target.builder().kind(CollectionTargetKindEnum.STANDINGS).url(FFVB_CALENDAR).build();
+    Target table = Target.builder().kind(CollectionTargetKindEnum.STANDINGS).build();
 
     // When / Then
-    assertThat(schedules.ffvb().opportunity(table, now, true).interval())
-        .isEqualTo(Duration.ofHours(quiet ? 2 : 1));
-    assertThat(schedules.lnv().opportunity(table, now, false).interval())
+    assertThat(schedules.lnv().opportunity(table, now).interval())
         .isEqualTo(Duration.ofMinutes(quiet ? 60 : 30));
   }
 
-  @Test
-  @DisplayName(
-      "An ordinary FFVB resource spreads the existing schedule without splitting its calendar and standings")
-  void phasesSharedFfvbResource() {
+  @ParameterizedTest(name = "H+{0} after H+{1}, due = {2}")
+  @CsvSource({
+    "-31,-61,false",
+    "-30,-61,true",
+    "-30,-60,false",
+    "-30,-59,false",
+    "-29,-59,false",
+    "44,0,false",
+    "45,44,true",
+    "48,45,false",
+    "49,45,true",
+    "179,175,true",
+    "180,179,true",
+    "189,180,false",
+    "190,180,true",
+    "299,290,false",
+    "300,290,false",
+    "349,290,false",
+    "350,290,true"
+  })
+  @DisplayName("An FFVB pending match follows elapsed time, including entry to each fast interval")
+  void schedulesPendingMatch(int minute, int previous, boolean due) {
     // Given
-    Instant alignedTick = Instant.parse("2026-10-24T09:00:00Z");
-    Target calendar =
+    Instant start = Instant.parse("2026-10-24T14:00:00Z");
+    Instant now = start.plusSeconds(60L * minute);
+    Instant observed = start.plusSeconds(60L * previous + 2);
+    Target target =
         Target.builder()
             .kind(CollectionTargetKindEnum.CALENDAR)
-            .provider(CollectionProviderEnum.FFVB)
-            .url(FFVB_CALENDAR)
-            .lastAttemptAt(alignedTick.minusSeconds(1800))
+            .lastAttemptAt(observed)
+            .lastSuccessAt(observed)
             .build();
-    Target standings = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
-    Target legacy = calendar.toBuilder().url(FFVB_CALENDAR.replace("COMPLET", "RECENT")).build();
-    Target differentResource =
-        calendar.toBuilder().url(FFVB_CALENDAR.replace("poule=001", "poule=002")).build();
 
-    // When / Then
-    assertThat(due(calendar, alignedTick)).isFalse();
-    assertThat(due(legacy, alignedTick.plusSeconds(300))).isTrue();
-    assertThat(due(legacy, alignedTick.plusSeconds(600))).isFalse();
-    assertThat(due(calendar, alignedTick.plusSeconds(600))).isTrue();
-    assertThat(due(standings, alignedTick.plusSeconds(600))).isTrue();
-    assertThat(due(differentResource, alignedTick.plusSeconds(600))).isFalse();
-    assertThat(due(differentResource, alignedTick.plusSeconds(1500))).isTrue();
+    // When
+    FfvbDeadline deadline = cadence.ffvb().calendar(target, now, true, List.of(start), true);
+
+    // Then
+    assertThat(deadline.due(now)).isEqualTo(due);
   }
 
   @Test
-  @DisplayName("A rapid FFVB attempt transitions back to the next ordinary resource opportunity")
-  void respectsFastWindowTransition() {
+  @DisplayName("A later kickoff cannot hide the earlier due check")
+  void keepsEarliestDeadline() {
     // Given
-    Instant ordinaryTick = Instant.parse("2026-10-24T09:10:00Z");
-    Target calendar =
+    Instant now = Instant.parse("2026-10-24T14:49:00Z");
+    Instant observed = now.minusSeconds(238);
+    Target target =
         Target.builder()
             .kind(CollectionTargetKindEnum.CALENDAR)
-            .provider(CollectionProviderEnum.FFVB)
-            .url(FFVB_CALENDAR)
-            .lastAttemptAt(ordinaryTick.minusSeconds(600))
-            .fastWindowEndsAt(ordinaryTick.plusSeconds(20))
+            .lastAttemptAt(observed)
+            .lastSuccessAt(observed)
             .build();
 
-    // When / Then
-    assertThat(due(calendar, ordinaryTick.minusSeconds(300))).isTrue();
-    Target backToOrdinary =
-        calendar.toBuilder()
-            .lastAttemptAt(ordinaryTick.plusSeconds(1))
-            .fastWindowEndsAt(null)
+    // When
+    FfvbDeadline deadline =
+        cadence
+            .ffvb()
+            .calendar(
+                target,
+                now,
+                true,
+                List.of(now.minusSeconds(49 * 60), now.minusSeconds(10 * 60)),
+                true);
+
+    // Then
+    assertThat(deadline.at()).isEqualTo(now);
+    assertThat(deadline.fastUntil()).isEqualTo(now.plus(Duration.ofMinutes(131)));
+  }
+
+  @Test
+  @DisplayName("A late hourly check keeps the active window of a pending score")
+  void keepsActiveWindowOnOverdueCalendar() {
+    // Given
+    Instant now = Instant.parse("2026-10-24T15:00:00Z");
+    Instant last = now.minus(Duration.ofHours(2));
+    Target target = Target.builder().lastAttemptAt(last).lastSuccessAt(last).build();
+
+    // When
+    FfvbDeadline due =
+        cadence.ffvb().calendar(target, now, true, List.of(now.minusSeconds(3600)), true);
+
+    // Then
+    assertThat(due.at()).isEqualTo(last.plus(Duration.ofHours(1)));
+    assertThat(due.fastUntil()).isEqualTo(now.plus(Duration.ofHours(2)));
+  }
+
+  @Test
+  @DisplayName("FFVB menus run immediately then on distinct minutes of the six-hour sweep")
+  void distributesMenus() {
+    // Given
+    Instant start = Instant.parse("2026-10-24T12:00:00Z");
+    Target first =
+        Target.builder()
+            .kind(CollectionTargetKindEnum.DISCOVERY)
+            .provider(CollectionProviderEnum.FFVB)
+            .scopeId(new UUID(0, 0))
             .build();
-    assertThat(due(backToOrdinary, ordinaryTick.plusSeconds(2))).isFalse();
-    assertThat(due(backToOrdinary, ordinaryTick.plusSeconds(300))).isFalse();
-    assertThat(due(backToOrdinary, ordinaryTick.plusSeconds(1801))).isTrue();
-    assertThat(due(backToOrdinary, ordinaryTick.plusSeconds(2100))).isFalse();
+    Target read = first.toBuilder().lastAttemptAt(start.plusSeconds(5)).build();
+    Target other = read.toBuilder().scopeId(new UUID(0, 120)).build();
+
+    // When / Then
+    assertThat(due(first, start)).isTrue();
+    assertThat(due(other, start.plusSeconds(119 * 60))).isFalse();
+    assertThat(due(other, start.plusSeconds(120 * 60))).isTrue();
+    assertThat(due(read, start.plusSeconds(359 * 60))).isFalse();
+    assertThat(due(read, start.plusSeconds(360 * 60))).isTrue();
+    assertThat(due(read, start.plusSeconds(361 * 60))).isTrue();
   }
 
   @ParameterizedTest(name = "{0} fast={1} becomes due after {2} seconds")
@@ -168,28 +216,6 @@ class CollectionCadenceTest {
     // Then
     assertThat(delayedPoll).isFalse();
     assertThat(nextOpportunity).isTrue();
-  }
-
-  @Test
-  @DisplayName("An overrun waits for the next scheduled period without replaying missed periods")
-  void skipsMissedPeriodsAfterOverrun() {
-    // Given
-    Target target =
-        Target.builder()
-            .kind(CollectionTargetKindEnum.CALENDAR)
-            .provider(CollectionProviderEnum.FFVB)
-            .url(FFVB_CALENDAR)
-            .lastAttemptAt(Instant.parse("2026-10-24T09:11:00Z"))
-            .fastWindowEndsAt(Instant.parse("2026-10-24T13:00:00Z"))
-            .build();
-
-    // When
-    boolean samePeriod = due(target, Instant.parse("2026-10-24T09:14:59Z"));
-    boolean nextPeriod = due(target, Instant.parse("2026-10-24T09:15:00Z"));
-
-    // Then
-    assertThat(samePeriod).isFalse();
-    assertThat(nextPeriod).isTrue();
   }
 
   @ParameterizedTest(name = "{0} retains its exact {1}-second delay")

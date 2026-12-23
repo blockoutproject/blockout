@@ -52,8 +52,6 @@ FFVB calendar and standings targets expose the complete publication URL in the e
 
 The seven sporting writes retain F02 atomicity, byte/item bounds, partial outcomes and `(cycleOrder, readOrdinal)` order. The sporting ingestion entry point holds the current runtime and admitted-scope fence for each transaction until commit. A calendar checks the fence on opening, on each match and during final absence reconciliation. A stale process cannot commit after replacement. An uncertain or failed write is reported, never replayed automatically. Acquisition success cannot stand in for integration success.
 
-[Issue #189](https://github.com/blockoutproject/blockout/issues/189) preserves these contracts. Before PR 4 changes scheduling, demonstrate how F01 can establish the first table doubt, verified shared scope and the priority of admitted work using existing evidence. The latest attempt or success alone cannot establish a changed final or an unchanged table. If a necessary fact cannot cross this boundary, isolate that decision for review. Do not repurpose reason codes, timestamps, points flags or sporting acknowledgements.
-
 The calendar outcome's optional `created` property identifies a match first resolved by that accepted item. F02 supplies it; the collector never infers creation from `accepted` versus `unchanged`. Only `created: true` enables an extra first detail read outside the frozen detail selection. Omission remains compatible with older responses and does not authorize that extra read. Backend and collector use the same generated ingestion revision. In admitted LNV passages, optional document and index reads follow the due sporting observations, including conditional standings. Independent evidence keeps its existing scope, stage and phase. A supplier response reused within the passage retains its original read token.
 
 Historical candidate data keeps `candidateUrl`. The retained cycle uses `completedAt` for an explicitly recorded terminal time. Paged collection reads reuse the shared page parameters and keep their current scope and ordering.
@@ -65,6 +63,16 @@ Current result POST records one attributable scope/stage/phase observation. `sco
 Automatic seasonal-entry discovery submits one qualified season/source proposal at a time. It reuses canonical start-year identity and preserves old accepted bindings at provider rollover. The existing control-admission and discovery target path reads eligible catalogues before source mapping or season activation, then continues on its ordinary cadence.
 
 The existing environment-specific M2M credential and `sporting:ingest` scope authorize the collector surface; they grant no mobile administration right. Current incarnation, cycle purpose and resource conditions remain mandatory. Source allowlists and redirects are checked before acquisition; internal URLs/diagnostics contain no credentials or personal payloads.
+
+### FFVB scheduling evidence
+
+[Issue #189](https://github.com/blockoutproject/blockout/issues/189) preserves the seven F02 writes. The current boundary supports independent role deadlines, exact normalized publication URLs and conditional access to the same pool's table. Keep the following decisions isolated before extending F01.
+
+- An unchanged score or table can refresh its observation time. An attempt can succeed even when a score stays unchanged. An acknowledgement can be lost after commit. The collector cannot reconstruct the first or corrected final or the first unresolved table check on restart. A23 and A60 require committed evidence of actual changes and an F01 anchor that identical reads cannot renew. A table read before the score cannot resolve that doubt.
+- A catalogue role carries one URL. Normalizing the complete view preserves the qualified scope. Two different URLs need an explicit, revocable coverage relationship within that season and binding. A pool code or a hard-coded list of divisions provides no such proof.
+- The admitted target lacks the due instant, applicable interval and priority of each need. Two equally recent attempts can be due for different reasons. Dispatch cannot infer relative delay from the latest attempt, success or window end. Preserve these inputs at admission before applying FR-037.
+
+Do not repurpose reason codes, timestamps, points flags or sporting acknowledgements.
 
 ## Backend-only initial reconstruction
 

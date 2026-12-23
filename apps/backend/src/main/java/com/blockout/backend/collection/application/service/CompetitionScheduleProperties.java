@@ -10,6 +10,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
@@ -38,34 +40,73 @@ public record CompetitionScheduleProperties(@Valid @NotNull Ffvb ffvb, @Valid @N
   }
 
   public record Ffvb(
-      @NotNull @Valid Hours hours,
+      @NotNull Duration preMatch,
+      @NotNull Duration fastFrom,
+      @NotNull Duration fastUntil,
+      @NotNull Duration activeUntil,
       @NotNull Duration fast,
       @NotNull Duration active,
-      @NotNull Duration stable,
-      @NotNull Duration quiet,
-      @NotNull @DurationMin(inclusive = false) Duration proximity,
-      @NotNull @DurationMin(inclusive = false) Duration recent)
+      @NotNull Duration monitoring,
+      @NotNull Duration empty,
+      @NotNull Duration discovery)
       implements CompetitionSchedule {
-    @AssertTrue(message = "FFVB intervals must nest on the five-minute grid within two hours")
+    @AssertTrue(message = "FFVB windows must be ordered and use positive whole minutes")
     public boolean isScheduleValid() {
-      return aligned(fast, active, stable, quiet);
+      for (Duration interval :
+          new Duration[] {
+            preMatch, fastFrom, fastUntil, activeUntil, fast, active, monitoring, empty, discovery
+          }) {
+        if (interval == null
+            || !interval.isPositive()
+            || !interval.equals(interval.truncatedTo(ChronoUnit.MINUTES))) {
+          return false;
+        }
+      }
+      return fastFrom.compareTo(fastUntil) < 0 && fastUntil.compareTo(activeUntil) < 0;
     }
 
     @Override
     public AcquisitionWindow window(Instant now) {
-      return hours.window(now, proximity, recent);
+      return new AcquisitionWindow(now, preMatch, activeUntil);
     }
 
-    @Override
-    public Opportunity opportunity(Target target, Instant now, boolean stablePool) {
-      Duration interval = active;
-      if (target.fastWindowEndsAt() != null) {
-        interval = fast;
-      } else if (stablePool) {
-        interval = hours.quietAt(now) ? quiet : stable;
+    /**
+     * Fixed boundaries follow the verified kickoff. Only periodic checks follow the read minute.
+     */
+    FfvbDeadline calendar(
+        Target target,
+        Instant now,
+        boolean hasFixtures,
+        List<Instant> pendingStarts,
+        boolean verified) {
+      FfvbDeadline next =
+          FfvbDeadline.periodic(target, now, hasFixtures || !verified ? monitoring : empty);
+      for (Instant start : pendingStarts) {
+        Instant first = start.plus(fastFrom);
+        Instant transition = start.plus(fastUntil);
+        Instant end = start.plus(activeUntil);
+        if (now.isBefore(first)) {
+          Instant check = start.minus(preMatch);
+          Instant success = verified ? target.lastSuccessAt() : null;
+          if (!now.isBefore(check)
+              && (success == null || !success.isAfter(check.minus(preMatch)))
+              && (target.lastAttemptAt() == null || target.lastAttemptAt().isBefore(check))) {
+            next = next.include(check, null);
+          }
+        } else if (now.isBefore(end)) {
+          boolean rapid = now.isBefore(transition);
+          Instant entry = rapid ? first : transition;
+          Duration interval = rapid ? fast : active;
+          Instant attempt = target.lastAttemptAt();
+          Instant due =
+              attempt == null || attempt.isBefore(entry)
+                  ? entry
+                  : attempt.truncatedTo(ChronoUnit.MINUTES).plus(interval);
+          Instant windowEnd = rapid ? transition : end;
+          next = next.include(due, now.isBefore(due) ? null : windowEnd);
+        }
       }
-      // Calendar and standings keep the phase of the stored URL, even for legacy references.
-      return new Opportunity(interval, target.url().hashCode());
+      return next;
     }
   }
 
@@ -83,11 +124,10 @@ public record CompetitionScheduleProperties(@Valid @NotNull Ffvb ffvb, @Valid @N
 
     @Override
     public AcquisitionWindow window(Instant now) {
-      return hours.window(now, Duration.ZERO, Duration.ZERO);
+      return new AcquisitionWindow(now, hours.before(), hours.after());
     }
 
-    @Override
-    public Opportunity opportunity(Target target, Instant now, boolean stablePool) {
+    Opportunity opportunity(Target target, Instant now) {
       boolean accelerated = target.fastWindowEndsAt() != null;
       if (target.kind() == CollectionTargetKindEnum.DETAILS) {
         return new Opportunity(accelerated ? fast : details, target.scopeId().hashCode());
@@ -117,10 +157,6 @@ public record CompetitionScheduleProperties(@Valid @NotNull Ffvb ffvb, @Valid @N
       boolean started = !time.isBefore(quietStart);
       boolean beforeEnd = time.isBefore(quietEnd);
       return quietStart.isBefore(quietEnd) ? started && beforeEnd : started || beforeEnd;
-    }
-
-    AcquisitionWindow window(Instant now, Duration proximity, Duration recent) {
-      return new AcquisitionWindow(now, zone, before, after, proximity, recent);
     }
   }
 }

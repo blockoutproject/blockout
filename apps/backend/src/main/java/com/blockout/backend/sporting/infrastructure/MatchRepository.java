@@ -2,7 +2,6 @@ package com.blockout.backend.sporting.infrastructure;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -56,34 +55,20 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
       Pageable page);
 
   /**
-   * Finds nearby present matches and their latest fast kickoff in one bounded pool query.
-   *
-   * @param poolIds bounded selected pool identities
-   * @param earliest inclusive lower bound covering proximity and fast kickoffs
-   * @param latest inclusive upper bound covering proximity and fast kickoffs
-   * @param today provider-local date for untimed FFVB matches
-   * @param fastFrom earliest reliable kickoff still in its fast window
-   * @param fastThrough latest kickoff already in its fast window
-   * @return one row per nearby pool, with a null start outside its fast window
+   * Keeps each distinct eligible start and at most one null row per populated pool. An untimed,
+   * out-of-window or final match still distinguishes its calendar from an empty one.
    */
   @Query(
       """
-      SELECT m.pool.id AS poolId,
-        MAX(CASE WHEN m.reliableStart BETWEEN :fastFrom AND :fastThrough
-          THEN m.reliableStart END) AS latestStart
+      SELECT DISTINCT m.pool.id AS poolId,
+        CASE WHEN m.reliableStart BETWEEN :fastFrom AND :fastThrough
+          AND (m.resultState IS NULL OR m.resultState <> ResultStateEnum.FINAL)
+          THEN m.reliableStart END AS kickoff
       FROM MatchEntity m
       WHERE m.pool.id IN :poolIds AND m.present = TRUE
-        AND (m.reliableStart BETWEEN :earliest AND :latest
-          OR (m.reliableStart IS NULL AND m.localDate = :today))
-      GROUP BY m.pool.id
       """)
-  List<PoolMatchStart> findPoolMatchWindows(
-      List<UUID> poolIds,
-      Instant earliest,
-      Instant latest,
-      LocalDate today,
-      Instant fastFrom,
-      Instant fastThrough);
+  List<PoolMatchStart> findFfvbPoolStarts(
+      List<UUID> poolIds, Instant fastFrom, Instant fastThrough);
 
   /**
    * Projects at most one fast start per selected LNV group. A phase shares its calendar and
@@ -92,7 +77,7 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
    */
   @Query(
       """
-      SELECT target.id AS poolId, MAX(m.reliableStart) AS latestStart
+      SELECT target.id AS poolId, MAX(m.reliableStart) AS kickoff
       FROM MatchEntity m JOIN m.pool p JOIN p.pack pack
       JOIN PoolEntity target ON target.pack = pack AND target.reference = p.reference
       JOIN DivisionEntity d ON d.id = COALESCE(p.setting.settingDivisionId, pack.setting.settingDivisionId)
