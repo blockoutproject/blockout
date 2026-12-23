@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -89,6 +90,32 @@ class FfvbRequestBudgetTest {
         .isGreaterThanOrEqualTo(Duration.ofMillis(200));
     assertThat(meters.get("collection.ffvb.permit.wait").tag("outcome", "started").timer().count())
         .isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("An interrupted reader leaves the queue without starting a blocked page")
+  void cancelsBlockedReader() {
+    // Given
+    FfvbRead blocked =
+        new FfvbRead(
+            URI.create("/blocked"),
+            List.of(target(5, 4, true)),
+            () -> false,
+            () -> starts.add("blocked"));
+    List<FfvbRead> work = new ArrayList<>(List.of(blocked));
+
+    // When / Then
+    Thread.currentThread().interrupt();
+    try {
+      assertThatThrownBy(() -> budget.dispatch(work, 1))
+          .isInstanceOf(CancellationException.class)
+          .hasCauseInstanceOf(InterruptedException.class);
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    } finally {
+      Thread.interrupted();
+    }
+    assertThat(work).containsExactly(blocked);
+    assertThat(starts).isEmpty();
   }
 
   @Test
