@@ -31,6 +31,6 @@
 
 ## Notes
 
-A01 and FR-001/FR-006 cover guest and member access after dismissal and exclude announcement data from automatic context.
+A01, A05, A29 and A30 distinguish general Profile help, a confirmed screen report, cancellation and access before sign-in. FR-001, FR-006, FR-007 and FR-032 bound automatic context and prevent capture or submission by gesture. SC-001 checks both entry paths and the access restrictions.
 
-The current F10 requirements integrate complete private sending, explicit retry without receipt lookup, ordinary manual GitHub handling and provider-owned support storage. F11 privacy and F13 diagnostic/retry consumers are reconciled. F12 global gates still suppress support routes, while ordinary sign-in/loading failures retain access. The implementation-independence items remain unchecked because the accepted private GitHub storage and mounted RHF ownership are explicit constraints. This checklist assesses requirement quality; [plan.md](../plan.md) records the scoped design approvals and future qualification limits.
+The current F10 requirements integrate complete private sending, explicit retry without receipt lookup, ordinary manual GitHub handling and provider-owned support storage. F11 privacy and F13 diagnostic/retry consumers are reconciled. F12 global gates still suppress support routes, while ordinary sign-in/loading failures retain access. The implementation-independence items remain unchecked because FR-025 specifies a private Discord alert and FR-027 requires a dedicated private GitHub repository. This checklist assesses requirement quality; [plan.md](../plan.md) records the scoped design approvals and future qualification limits.

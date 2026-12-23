@@ -1,32 +1,42 @@
 # Feature Specification: Reports and feature suggestions
 
+**Feature Branch**: `docs/profile-access`
+
 **Created**: 2026-09-22
 
-**Status**: Accepted functional baseline. [Plan.md](plan.md) owns technical decisions, [tasks.md](tasks.md) implementation state and [quickstart.md](quickstart.md) validation scenarios and prerequisites.
+**Status**: Draft
 
-**Input**: F10, Reports and suggestions in the [specification navigation](../../README.md#specifications). Enable a signed-in person or guest to send a complete, private request to support, without in-app conversation or resolution tracking.
+**Input**: F10, [Reports and suggestions](../../README.md#specifications). Guests and members can request help from Profile or identify the screen they are using when something goes wrong. Both paths lead to a private request with a reply address and optional images.
 
-The actors are the person preparing a request and the staff authorized to handle it. Complete sending means that the content and all selected images are transmitted and attached to the same case accessible to authorized staff. Intermediate ticket creation does not constitute complete acceptance. V1 technical choices are historical evidence, not the V2 architecture.
+The actors are the person preparing a request and the staff authorized to handle it. Complete sending means that the content and all selected images are transmitted and attached to the same case accessible to authorized staff. Intermediate ticket creation does not constitute complete acceptance.
+
+## Clarifications
+
+### Session 2026-12-21
+
+- Q: What happens to unsaved work when someone confirms a screen report while editing a form? → A: Support opens over the current screen. Leaving support returns the person to their work with all unsaved changes intact.
 
 ## User Scenarios & Testing
 
 ### User Story 1 — Explain a problem or an improvement (Priority: P1)
 
-The person uses a shared form, accessible even when sign-in or loading a detail sheet fails.
+As a guest or member, I want to describe a problem or suggest an improvement. If I report the screen in front of me, I want support to know which item I tried to open even when it failed to load.
 
 **Why this priority**: Support must remain usable precisely when another journey does not work.
 
-**Independent Test**: Describe a guest request and a signed-in person’s request, their mandatory fields and their context despite a loading failure.
+**Independent Test**: From an inaccessible match, compare a report started by shaking the phone with one started later from Profile. Check the target in each request. With unsaved edits, test dismissing the prompt, completing a report and leaving support without sending. Open help after a failed sign-in.
 
 **Acceptance Scenarios**:
 
-1. **A01** — **Given** a guest or signed-in person, **when** they access support, **then** the same form allows a problem or suggestion; a sign-in or loading failure does not remove the relevant entry point. F12 global maintenance, unavailable-access and mandatory-update gates take precedence and temporarily suppress in-app support entry points and direct routes; ordinary authentication/loading failures outside these gates retain support access. After dismissing an announcement, guests can open general support from Search and members from Home without following the announcement link. The form carries no announcement context. (FR-001, FR-002, FR-006)
+1. **A01** — **Given** a guest or member, **when** they choose “Signaler un problème” in Profile, **then** they can report a problem or suggest an improvement even if account details failed to load. They describe the issue themselves. The form carries no target from a previous screen. (FR-001, FR-002, FR-006)
 2. **A02** — **Given** a chosen request type, **when** the person prepares a request, **then** the subject may remain absent; a context-based suggestion remains editable. A logo problem belongs to sporting data. (FR-002, FR-003)
 3. **A03** — **Given** a problem or suggestion, **when** the title or description is missing or contains only whitespace, **then** sending is refused with an explanation without losing the other fields. A suggestion uses the same form with guidance adapted to the need and desired improvement. (FR-004, FR-017)
 4. **A04** — **Given** a known or absent address, **when** the person prepares to send, **then** they can change the prefilled address; an absent or invalidly formatted address prevents sending, without ownership verification or a deliverability promise. (FR-005)
-5. **A05** — **Given** an inaccessible match detail sheet but a known navigation target, **when** the request is prepared, **then** the target type and identifier are attached with reliable context; no unknown name is invented. (FR-006)
-6. **A06** — **Given** a failed sign-in, **when** context is attached, **then** the method, stage and safe reason or useful reference may be transmitted; no password, token, payment proof, raw log or raw provider content is attached automatically. (FR-006, FR-007)
+5. **A05** — **Given** a match that failed to load and a known match identifier, **when** the person shakes the phone and confirms that they want to report the current screen, **then** the form includes the match type and identifier. The name remains absent if unknown. Opening the form sends nothing. (FR-006, FR-032)
+6. **A06** — **Given** a failed sign-in, **when** context is attached, **then** the method, stage and safe reason or useful reference may be transmitted. Automatic context excludes passwords, tokens, payment proof, raw errors, raw logs and raw provider content. (FR-006, FR-007)
 7. **A07** — **Given** an account or Pro recovery request, **when** the declared address and identifiers are received, **then** they support handling without establishing ownership; decisions remain subject to F05/F09 evidence. (FR-008, FR-028)
+8. **A29** — **Given** unsaved edits on a Blockout form, **when** the person shakes the phone, **then** dismissing the prompt leaves the form intact. Confirming opens support over the form without asking to discard those edits. After submitting the report and closing the confirmation, or leaving support without sending, the person resumes the same form with their edits intact. (FR-014, FR-024, FR-032)
+9. **A30** — **Given** an ordinary sign-in failure, **when** the person asks for help before signing in, **then** they can open the form. When F12 blocks ordinary access, shaking the phone offers no prompt and a direct link cannot open support. This also applies to an operator using maintenance controls without a personal bypass. (FR-001, FR-006, FR-032)
 
 ### User Story 2 — Prepare images and retain input (Priority: P2)
 
@@ -88,6 +98,7 @@ Actual provider qualification retains one complete maximum-content/five-image re
 
 ### Edge Cases
 
+- When a person cannot shake the phone, they can describe the affected screen in Profile. They may lack the identifier of an item that failed to load.
 - An absent subject is not an error; a missing required type, title, description or email address prevents sending.
 - Explicitly removing an image before a new attempt after confirmed failure differs from silently omitting it or modifying an accepted ticket.
 - Intermediate creation, complete acceptance and sending the operator alert are three distinct facts.
@@ -100,14 +111,15 @@ Actual provider qualification retains one complete maximum-content/five-image re
 
 #### Access, request type and context
 
-- **FR-001**: Support MUST be accessible to guests and signed-in users, before sign-in and after authentication or loading failure; the relevant entry point does not depend on the problematic journey succeeding. F12 global maintenance, unavailable-access and mandatory-update gates suppress in-app support entry points and direct-route bypasses. Outside these gates, ordinary authentication/loading failures retain support access. An operator already admitted through F12 personal maintenance bypass may use support under the same current permission checks; no support-specific gate exception is added. Complete-receipt requirements remain unchanged. The existing general support entries on guest Search and member Home MUST remain available after dismissal of any [F15 announcement](../015-in-app-announcements/spec.md#functional-requirements), including sponsored content. Opening the form requires no active account or context read; passive known-contact prefill cannot become a blocking dependency.
+- **FR-001**: The Profile tab MUST offer “Signaler un problème” to guests and members, including during account loading or failure and regardless of Pro status. It is the general support entry within the main tabs. Screens MUST NOT add a support flag or a separate shortcut for reporting the current screen. Help MUST also be available before sign-in and after an ordinary sign-in failure. Opening the form MUST NOT require a successful account, contact or context lookup. Every entry, including direct links and gestures, MUST require current ordinary access under [F12](../013-administration-app-configuration/spec.md#maintenance-and-access-control). During maintenance, only an operator with an active personal bypass has ordinary access.
 - **FR-002**: The shared form MUST require a type: “Report a problem” or “Suggest an improvement”. Both follow the same contact, privacy, attachment and delivery rules.
 - **FR-003**: The subject MUST be optional, suggested only from reliable context and editable: application behavior, sporting data, account and sign-in, Pro subscription, stream links, other. Logos belong to sporting data; absence of classification MUST NOT block sending.
 - **FR-004**: Title and description MUST be mandatory and not consist solely of whitespace, with limits of 200 and 10,000 characters respectively. All F10 text limits use UTF-16 code units: a supplementary emoji counts as two. Normalize outer title/reply-address whitespace before checking their constraints. Reject excess with ordinary form feedback and preserve the input. No visible character counter is added; input MUST NOT be silently truncated. Guidance MUST invite a description of the problem or need and desired improvement, without additional mandatory fields for suggestions.
 - **FR-005**: Every request MUST include an editable reply email address, prefilled if available. Its format and 254-character maximum MUST be checked without verifying possession or guaranteeing deliverability. Its purpose remains handling and replying, in accordance with F11. Use only already-known contact passively; missing, pending or failed account data does not prevent editing.
-- **FR-006**: Available reliable context MUST be attached automatically: screen, action, type and identifier of the navigation target even if inaccessible, application version, useful operating-system and model information. An announcement is never a support target. Automatic context MUST exclude its type, identifier and viewing history. Unknown data remains absent. A sign-in failure may include the method, stage and safe reason or useful reference.
-- **FR-007**: Automatic context MUST NOT contain any password, token, payment proof, raw log or raw provider content. Voluntarily chosen attachments remain subject to F11 minimization.
+- **FR-006**: Each request MUST include the originating screen, application version and useful system and device model information when available, subject to [F11](../004-advertising-privacy-legal/spec.md#support-privacy-and-agreement-with-f10). A general request from Profile MUST NOT infer a subject from browsing history. Only a confirmed screen report may identify a resource automatically. It MUST include the relevant action and the known type and identifier of the sporting resource under F11, even if loading failed. A sign-in failure may include the method, step and safe reason or diagnostic reference. Omit unknown details. An announcement is never a support target. Exclude its type, identifier and viewing history.
+- **FR-007**: Automatic context MUST exclude passwords, tokens, payment proof, raw errors, raw logs, raw provider content, search text and filters. Only images chosen by the person may accompany the request, subject to F11 minimization.
 - **FR-008**: A declared address, name or identifier MUST NOT prove ownership of an account or purchase. Support applies F05/F09; case access authorizes no linking, merging, deletion or granting of rights through a mere declaration.
+- **FR-032**: While F12 permits ordinary access, shaking the phone on any Blockout screen MUST offer to report that screen, including during loading or failure. Dismissing the prompt MUST preserve the screen and input. Only confirmation opens the shared support form over the current screen. Opening support MUST leave the underlying work in progress without saving it or asking the person to abandon it. On leaving support, with or without sending, the person MUST resume the same screen with their input intact while the session and access remain valid. The gesture MUST NOT capture an image or send a request. It MUST NOT interrupt an announcement, an open support form or a pending support confirmation. Blockout provides no setting to disable the gesture. People MUST be able to learn about the gesture and use general support without shaking the phone.
 
 #### Images and input
 
@@ -116,7 +128,7 @@ Actual provider qualification retains one complete maximum-content/five-image re
 - **FR-011**: The person MUST be able to review and remove chosen images before sending.
 - **FR-012**: Exceeded limits, rejected formats, denied permissions or failed preparation MUST be explained without losing text or other valid attachments. A selected but unready attachment MUST be corrected or explicitly removed before sending.
 - **FR-013**: Input MUST remain available during the journey after failure or temporary navigation away and back. This rule does not create a persistent draft after restart. The same mounted visit owns text and applicable prepared files under [F13 FR-038](../003-shared-quality/spec.md#functional-requirements); ordinary write, preparation and validation errors keep their form/action feedback.
-- **FR-014**: Voluntary closing of a populated form MUST request confirmation of abandonment. Abandoning input MUST NOT be equated with cancelling an already transmitted operation.
+- **FR-014**: Closing a populated support form voluntarily MUST require confirmation. This decision applies only to the support draft. Abandoning input MUST NOT be equated with cancelling an already transmitted operation.
 - **FR-015**: Account changes MUST apply F05 isolation: no exposure of previous input or silent reassignment of the request or its retries to the new account.
 
 #### Complete sending and retries
@@ -135,7 +147,7 @@ Actual provider qualification retains one complete maximum-content/five-image re
 #### Handling and responsibilities
 
 - **FR-026**: The ticket, contact details and all attachments, even if stored separately, MUST remain accessible only to staff authorized for this purpose. A public space or file URL without access control does not satisfy this requirement; intermediate errors retain these protections.
-- **FR-027**: A dedicated private V2 GitHub repository MUST remain the sole durable storage of requests and their native attachments, and the operator handling tool and history. Repository access determines authorized handlers; application administration grants no implicit repository access. Staff close the issue after handling and use email for any replies. Ordinary closure deletes neither the case nor its images. No in-app dialogue, receipt lookup, resolution tracking, automatic email acknowledgement, guaranteed response time or promise to implement a suggestion is added.
+- **FR-027**: A dedicated private GitHub repository MUST remain the sole durable storage of requests and their native attachments, and the operator handling tool and history. Repository access determines authorized handlers; application administration grants no implicit repository access. Staff close the issue after handling and use email for any replies. Ordinary closure deletes neither the case nor its images. No in-app dialogue, receipt lookup, resolution tracking, automatic email acknowledgement, guaranteed response time or promise to implement a suggestion is added.
 - **FR-028**: F10 MUST remain distinct from F08 moderation reporting: a support ticket does not count toward its thresholds or hide any link. Sporting, identity and Pro interventions remain subject to F02/F05/F09 decisions and permissions; the case does not bypass F02/F03 sporting visibility. F12 assigns permissions without implicit general moderator authorization.
 - **FR-029**: F11 MUST govern purposes, minimization, retention and requests to delete personal data in the ticket and files. No periodic purge or automatic post-closure deletion is required; this does not authorize unlimited personal-data retention. Blockout organizes no independent backup of support cases or images: recovery depends on GitHub capabilities. These records are not copied into PostgreSQL.
 - **FR-030**: The form and its states MUST apply F13: French language, accessibility, understandable errors, safe diagnostics and offline limits. Lack of network means neither success nor a commitment to deferred sending; no new offline action queue is required.
@@ -153,7 +165,7 @@ Actual provider qualification retains one complete maximum-content/five-image re
 
 ### Measurable Outcomes
 
-- **SC-001**: A01–A07 allow both request types without an account, mandatory classification or invented data. All accepted cases have a valid title, description and email address; no contact declaration constitutes identity evidence.
+- **SC-001**: Both guests and members can complete either request type without selecting a subject. In A01 and A05, only the confirmed screen report carries the attempted match identifier. In A29, all original edits survive dismissal of the prompt, completed reporting and cancellation. Across A01–A07 and A29–A30, no prompt captures an image or sends a request, no blocked entry opens support, and every accepted request has a valid title, description and email address. A contact declaration never establishes identity.
 - **SC-002**: A08–A13 respect five images and 5 MiB per image, without a mandatory screenshot or text loss after refusal. No account change exposes or reassigns previous input.
 - **SC-003**: A14–A19 and A22 produce no false complete confirmation with a missing selected image and no false result after response loss. Ordinary duplicate submissions are prevented; rare incident-related duplicate private issues can be closed manually. Intermediate effects never make an incomplete issue a finalized request.
 - **SC-004**: A20–A21 fully distinguish the received request from the secondary alert; no alert failure requires a new submission, and no editing journey after confirmation is required.
@@ -168,20 +180,16 @@ Actual provider qualification retains one complete maximum-content/five-image re
 - General quality and abuse-protection limits remain those of F13; no additional product quota, mandatory authentication or new email-verification journey is introduced.
 - Design prerequisites follow the [constitution](../../.specify/memory/constitution.md). Existing approvals apply only to their recorded scope; specification acceptance is not runtime qualification.
 
-## V1 evidence
-
-Reporting and the approved extension to suggestions use the [shared form and complete-send decisions](plan.md#design-and-qualification): optional subject, up to five images, retained input during the journey and no subsequent editing. Historical attachment handling supplies no complete-delivery guarantee; FR-018 and the other requirements above own that behavior. [F14](../014-v1-v2-transition/spec.md#v1-evidence) owns transition limits, without creating a support conversation or ticket-history feature.
-
 ## Coverage and dependencies
 
-| Domain                                               | Requirements  | Scenarios         | Criteria       |
-| ---------------------------------------------------- | ------------- | ----------------- | -------------- |
-| access, fields, context, declared identity           | FR-001–FR-008 | A01–A07           | SC-001         |
-| Images, input, abandonment and isolation             | FR-009–FR-015 | A08–A13, A19      | SC-002, SC-003 |
-| Complete sending, uncertainty, concurrency and retry | FR-016–FR-023 | A14–A19, A22      | SC-003         |
-| Confirmation and independent alert                   | FR-024–FR-025 | A14, A20–A21, A23 | SC-004, SC-005 |
-| Private handling and business boundaries             | FR-026–FR-029 | A07, A16, A23–A27 | SC-005         |
-| Quality and overall design                           | FR-030–FR-031 | A22, A28          | SC-006         |
+| Domain                                               | Requirements          | Scenarios         | Criteria       |
+| ---------------------------------------------------- | --------------------- | ----------------- | -------------- |
+| Access, fields, context, declared identity           | FR-001–FR-008, FR-032 | A01–A07, A29–A30  | SC-001         |
+| Images, input, abandonment and isolation             | FR-009–FR-015         | A08–A13, A19      | SC-002, SC-003 |
+| Complete sending, uncertainty, concurrency and retry | FR-016–FR-023         | A14–A19, A22      | SC-003         |
+| Confirmation and independent alert                   | FR-024–FR-025         | A14, A20–A21, A23 | SC-004, SC-005 |
+| Private handling and business boundaries             | FR-026–FR-029         | A07, A16, A23–A27 | SC-005         |
+| Quality and overall design                           | FR-030–FR-031         | A22, A28          | SC-006         |
 
 | Scope                                                                                                     | Responsibility                                                                                                                          |
 | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -194,4 +202,4 @@ Reporting and the approved extension to suggestions use the [shared form and com
 
 ## Applicable design evidence
 
-The support experience and its Figma support reconciliation have explicit owner approval: complete confirmation or ordinary error with retained editable input and explicit retry, without receipt lookup or recovery on return. [The plan](plan.md#design-and-qualification) identifies the affected screens. Unchanged interactions retain their existing approvals. These approvals establish the reviewed experience, not native or provider qualification.
+The [form review](plan.md#design-and-qualification) covers complete submission, confirmation and ordinary errors with retained input and explicit retry. The scope of each design approval is recorded in the plan under the [constitution](../../.specify/memory/constitution.md#iii-design-review).

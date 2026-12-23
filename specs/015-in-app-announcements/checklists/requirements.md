@@ -32,6 +32,6 @@
 ## Notes
 
 - Stories 1 and 2 cover title-only publication, optional supporting text, editable button labels, inert preview and dismissal alongside gallery navigation and scrolling. Story 4 checks the three publication totals.
-- Story 2, scenario 5 and FR-005 cover disclosure and dismissal. General support remains on the underlying screen for all announcements.
+- Story 2, scenarios 2 and 5, FR-005, FR-013 and SC-002 cover voluntary reopening in Profile, including after reading, and independent access to general help after dismissal.
 
 - This review covers the requirements and acceptance scenarios. It does not certify design approval, store compliance or runtime behavior.
