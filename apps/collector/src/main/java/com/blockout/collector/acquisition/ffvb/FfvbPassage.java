@@ -10,6 +10,7 @@ import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.ProviderReadAttempt;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
+import com.blockout.collector.acquisition.ffvb.FfvbCalendar.Content;
 import com.blockout.collector.acquisition.ffvb.FfvbPage.ExportForm;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
@@ -49,13 +50,15 @@ final class FfvbPassage implements CompetitionPassage {
   private final Map<URI, List<Target>> pending = Collections.synchronizedMap(new LinkedHashMap<>());
   private final Map<UUID, Target> conditional = new ConcurrentHashMap<>();
   private final Map<Scope, Target> scopes = new HashMap<>();
-  private final Map<SharedGroup, Optional<FfvbCalendar.Content>> sharedGroups =
-      new ConcurrentHashMap<>();
+  private final Map<SharedGroup, SharedEvidence> sharedGroups = new ConcurrentHashMap<>();
 
   private record Scope(
       String organizer, String season, String division, String tour, String group) {}
 
   private record SharedGroup(URI url, String group) {}
+
+  /** A group seen on the shared page has comparable content only when admitted. */
+  private record SharedEvidence(@Nullable Content content) {}
 
   @Override
   public void add(Target target) {
@@ -97,15 +100,15 @@ final class FfvbPassage implements CompetitionPassage {
       Target admitted = scopes.get(scope);
       if (admitted == null) {
         if (calendar.hasBothRoles(group)) {
-          sharedGroups.put(key, Optional.empty());
+          sharedGroups.put(key, new SharedEvidence(null));
         }
         continue;
       }
       // This URL is for comparison only. Publication still requires its own frozen target.
       Target view = admitted.toBuilder().url(page.url()).build();
-      FfvbCalendar.Content content = calendar.content(view);
+      Content content = calendar.content(view);
       if (content != null) {
-        sharedGroups.put(key, Optional.of(content));
+        sharedGroups.put(key, new SharedEvidence(content));
       }
     }
   }
@@ -122,7 +125,7 @@ final class FfvbPassage implements CompetitionPassage {
   @Override
   public Optional<Publication> verifyPublication(UUID poolId, URI individual, URI shared) {
     SharedGroup key = new SharedGroup(shared, FfvbPage.fields(individual).get("poule"));
-    Optional<FfvbCalendar.Content> group = sharedGroups.remove(key);
+    SharedEvidence group = sharedGroups.remove(key);
     if (group == null) {
       return Optional.empty();
     }
@@ -130,13 +133,14 @@ final class FfvbPassage implements CompetitionPassage {
     if (targets == null) {
       return Optional.of(new Publication(poolId, individual, shared, false));
     }
-    if (group.isEmpty() || targets.stream().anyMatch(target -> !poolId.equals(target.poolId()))) {
+    Content content = group.content();
+    if (content == null || targets.stream().anyMatch(target -> !poolId.equals(target.poolId()))) {
       return Optional.empty();
     }
     // Consume the already admitted read now. The ordinary pass cannot fetch or publish it again.
     claim(individual);
     FfvbCalendar calendar = budget.forPage(individual, targets, () -> read(individual, targets));
-    if (calendar == null || !group.get().equals(calendar.content(targets.getFirst()))) {
+    if (calendar == null || !content.equals(calendar.content(targets.getFirst()))) {
       return Optional.empty();
     }
     return Optional.of(new Publication(poolId, individual, shared, true));
