@@ -52,8 +52,6 @@ FFVB calendar and standings targets expose the complete publication URL in the e
 
 The seven sporting writes retain F02 atomicity, byte/item bounds, partial outcomes and `(cycleOrder, readOrdinal)` order. The sporting ingestion entry point holds the current runtime and admitted-scope fence for each transaction until commit. A calendar checks the fence on opening, on each match and during final absence reconciliation. A stale process cannot commit after replacement. An uncertain or failed write is reported, never replayed automatically. Acquisition success cannot stand in for integration success.
 
-[Issue #189](https://github.com/blockoutproject/blockout/issues/189) preserves these contracts. Before PR 4 changes scheduling, demonstrate how F01 can establish the first table doubt, verified shared scope and the priority of admitted work using existing evidence. The latest attempt or success alone cannot establish a changed final or an unchanged table. If a necessary fact cannot cross this boundary, isolate that decision for review. Do not repurpose reason codes, timestamps, points flags or sporting acknowledgements.
-
 The calendar outcome's optional `created` property identifies a match first resolved by that accepted item. F02 supplies it; the collector never infers creation from `accepted` versus `unchanged`. Only `created: true` enables an extra first detail read outside the frozen detail selection. Omission remains compatible with older responses and does not authorize that extra read. Backend and collector use the same generated ingestion revision. In admitted LNV passages, optional document and index reads follow the due sporting observations, including conditional standings. Independent evidence keeps its existing scope, stage and phase. A supplier response reused within the passage retains its original read token.
 
 Historical candidate data keeps `candidateUrl`. The retained cycle uses `completedAt` for an explicitly recorded terminal time. Paged collection reads reuse the shared page parameters and keep their current scope and ordering.
@@ -65,6 +63,18 @@ Current result POST records one attributable scope/stage/phase observation. `sco
 Automatic seasonal-entry discovery submits one qualified season/source proposal at a time. It reuses canonical start-year identity and preserves old accepted bindings at provider rollover. The existing control-admission and discovery target path reads eligible catalogues before source mapping or season activation, then continues on its ordinary cadence.
 
 The existing environment-specific M2M credential and `sporting:ingest` scope authorize the collector surface; they grant no mobile administration right. Current incarnation, cycle purpose and resource conditions remain mandatory. Source allowlists and redirects are checked before acquisition; internal URLs/diagnostics contain no credentials or personal payloads.
+
+### FFVB scheduling evidence
+
+[Issue #189](https://github.com/blockoutproject/blockout/issues/189) preserves the seven F02 writes. The backend publishes internal changes in the accepting transaction. F01 retains the post-result checks and the first table doubt. A repeated observation can refresh verification time without moving these deadlines. A table read before a final cannot resolve its doubt.
+
+For scheduled FFVB work, freeze `dueAt`, `intervalMinutes` and `active` on the existing collection target. The collector can read older snapshots without these fields. Relative delay uses the elapsed time since the deadline divided by the period. Conditional grants and manual selections carry no independent deadline.
+
+The collector may send `sharedPublications` with successful discovery integration. Require a successful acquisition for the same binding, cycle and read ordinal. Check the accepted pool IDs against the current season, organizer, individual link and division. The two complete links must agree on the round. The admitted `url` remains the only link authorized for a sporting read.
+
+Set `compared` to true only after matching group boundaries, fixtures, ordered participants and official tables on two already scheduled reads. When the shared HTML lacks required club codes, require a matching export form before accepting this comparison. With no individual read, false may retain an identical verified pair. It cannot grant or restore sharing. An omitted pair, failed discovery or contradicted shared read removes the corresponding coverage. A successful discovery acquisition alone does not replace the previous set. The integration result replaces it for that binding.
+
+Deploy the additive schema before the backend and update the collector last. Old collectors send no proofs. A collector sending the new request field requires a compatible backend. Revert the collector first during rollback.
 
 ## Backend-only initial reconstruction
 

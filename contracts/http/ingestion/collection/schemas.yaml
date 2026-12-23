@@ -344,6 +344,17 @@ CollectionTargetInternalResponse:
       type: string
       description: Actual previous usable observation; absent when none.
       format: date-time
+    dueAt:
+      type: string
+      format: date-time
+      description: Deadline of the scheduled FFVB need with the greatest relative delay at admission. Absent for older grants and unscheduled work.
+    intervalMinutes:
+      type: integer
+      minimum: 1
+      description: Positive period in minutes for comparing delay at admission. Present with dueAt.
+    active:
+      type: boolean
+      description: True for an active score or post-result check, false for background work. Present with dueAt.
     fastWindowEndsAt:
       type: string
       description:
@@ -400,6 +411,32 @@ CollectionTargetPageInternalResponse:
     - items
     - page
     - hasNext
+CollectionPublicationInternalRequest:
+  title: CollectionPublicationInternalRequest
+  type: object
+  additionalProperties: false
+  description: Two qualified calendar links for one accepted FFVB pool in the current catalogue.
+  properties:
+    poolId:
+      type: string
+      format: uuid
+      description: Identity accepted for the corresponding catalogue entry.
+    individualUrl:
+      type: string
+      format: uri
+      description: Qualified complete individual calendar from the menu.
+    sharedUrl:
+      type: string
+      format: uri
+      description: Qualified complete division or round page that explicitly identifies the same group.
+    compared:
+      type: boolean
+      description: True after matching both calendars, ordered participants and tables. False can only retain an identical previously verified pair. Omit contradicted pairs.
+  required:
+    - poolId
+    - individualUrl
+    - sharedUrl
+    - compared
 RecordCollectionResultInternalRequest:
   title: RecordCollectionResultInternalRequest
   type: object
@@ -423,6 +460,14 @@ RecordCollectionResultInternalRequest:
       type: string
       description: Actual observation completion time.
       format: date-time
+    sharedPublications:
+      type: array
+      description: >
+        At most one pair per accepted pool, only for successful integration of a complete
+        FFVB discovery. This list replaces prior coverage for the binding. Omitted pairs lose
+        coverage. An absent or empty list grants none.
+      items:
+        $ref: "#/CollectionPublicationInternalRequest"
     sportingDetailAttemptedAt:
       type: string
       description: Actual sporting attempt for an LNV detail acquisition, when attempted separately from optional documents.

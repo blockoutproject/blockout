@@ -55,7 +55,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openapitools.jackson.nullable.JsonNullable;
-import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.scheduling.TaskScheduler;
 
@@ -91,6 +91,7 @@ class CollectorUncertaintyIntegrationTest {
   private volatile Predicate<String> lostPath = path -> false;
   private volatile Predicate<String> unavailable = path -> false;
   private volatile boolean afterCommit;
+  private volatile boolean workersAvailable = true;
 
   /** Starts the existing suite-owned executable and local signing endpoint. */
   @BeforeAll
@@ -165,10 +166,10 @@ class CollectorUncertaintyIntegrationTest {
   @DisplayName("The next minute closes only a committed unconfirmed admission")
   void separatesUnconfirmedAdmissionFromCommit(boolean committed) throws Exception {
     CollectPassage passages = completingPassages();
-    Ticks ticks = ticks(passages);
+    Runnable minute = minutePoll(passages);
     lose(ADMISSION, committed);
 
-    ticks.competition().run();
+    minute.run();
 
     assertLostExchange();
     UUID attempted = cycleId(matching().getFirst());
@@ -177,15 +178,14 @@ class CollectorUncertaintyIntegrationTest {
         .isEqualTo(committed ? 1 : 0);
     assertThat(exchanges).noneMatch(exchange -> exchange.path().startsWith(ADMISSION + "/"));
 
-    ticks.minute().run();
-
-    assertThat(received(interruption(attempted))).hasSize(committed ? 1 : 0);
     if (committed) {
+      minute.run();
       assertInterrupted(attempted);
     }
+    assertThat(received(interruption(attempted))).hasSize(committed ? 1 : 0);
     verify(passages, never()).execute(any());
     assertThat(currentControl().runningCycleId()).isNull();
-    ticks.competition().run();
+    minute.run();
     assertThat(received(ADMISSION)).hasSize(2);
     UUID later = cycleId(received(ADMISSION).getLast());
     assertThat(later).isNotEqualTo(attempted);
@@ -217,10 +217,10 @@ class CollectorUncertaintyIntegrationTest {
       }
       default -> {}
     }
-    Ticks ticks = ticks(passage(() -> matchCalendar("M1", true)));
+    Runnable minute = minutePoll(passage(() -> matchCalendar("M1", true)));
     lose(path -> path.endsWith("/completion"), committed);
 
-    (mode == CollectionModeEnum.PERIODIC ? ticks.competition() : ticks.minute()).run();
+    minute.run();
 
     assertLostExchange();
     UUID cycle = cycleId(received(ADMISSION).getFirst());
@@ -232,8 +232,10 @@ class CollectorUncertaintyIntegrationTest {
     assertThat(received(interruption(cycle))).isEmpty();
     assertThat(exchanges).noneMatch(exchange -> exchange.path().equals(ADMISSION + "/" + cycle));
 
-    ticks.minute().run();
-    ticks.minute().run();
+    // Keep recovery observable across two polls without starting another periodic passage.
+    workersAvailable = false;
+    minute.run();
+    minute.run();
 
     assertThat(received(interruption(cycle))).hasSize(committed ? 0 : 1);
     if (committed) {
@@ -285,10 +287,10 @@ class CollectorUncertaintyIntegrationTest {
                   SourceValidationStateEnum.QUALIFIED, candidate.seasonLabel(), null, null);
             });
     QualifySource qualification = new QualifySource(discovery, lifecycle, Clock.systemUTC());
-    Ticks ticks = ticks(enabledPassages(), qualification);
+    Runnable minute = minutePoll(mock(CollectPassage.class), qualification);
     lose(VALIDATION, committed);
 
-    ticks.minute().run();
+    minute.run();
 
     assertLostExchange();
     UUID cycle = cycleId(received(ADMISSION).getFirst());
@@ -296,8 +298,8 @@ class CollectorUncertaintyIntegrationTest {
     assertThat(validationState()).isEqualTo(committed ? "QUALIFIED" : "PENDING");
     assertThat(received(interruption(cycle))).isEmpty();
 
-    ticks.minute().run();
-    ticks.minute().run();
+    minute.run();
+    minute.run();
 
     assertThat(received(ADMISSION)).hasSize(1);
     assertThat(received(VALIDATION)).hasSize(1);
@@ -316,15 +318,15 @@ class CollectorUncertaintyIntegrationTest {
   void reconcilesUnconfirmedCandidateAdmission() throws Exception {
     prepareCandidate();
     QualifySource qualification = mock(QualifySource.class);
-    Ticks ticks = ticks(enabledPassages(), qualification);
+    Runnable minute = minutePoll(mock(CollectPassage.class), qualification);
     lose(ADMISSION, true);
 
-    ticks.minute().run();
+    minute.run();
     assertLostExchange();
     UUID cycle = cycleId(matching().getFirst());
     assertThat(completed(cycle)).isFalse();
-    ticks.minute().run();
-    ticks.minute().run();
+    minute.run();
+    minute.run();
 
     assertInterrupted(cycle);
     assertThat(validationState()).isEqualTo("UNVALIDATED");
@@ -337,12 +339,13 @@ class CollectorUncertaintyIntegrationTest {
   @DisplayName("A normal minute poll catches an admission that committed after a prior poll")
   void reconcilesLateAdmission() throws Exception {
     CollectPassage passages = enabledPassages();
-    Ticks ticks = ticks(passages);
+    Runnable minute = minutePoll(passages);
     LateAdmission delayed = new LateAdmission(new CountDownLatch(1), new CountDownLatch(1));
     lateAdmission.set(delayed);
     try {
-      ticks.competition().run();
-      ticks.minute().run();
+      minute.run();
+      workersAvailable = false;
+      minute.run();
       assertThat(currentControl().runningCycleId()).isNull();
       assertThat(exchanges).noneMatch(exchange -> exchange.path().endsWith("/interruption"));
     } finally {
@@ -352,7 +355,8 @@ class CollectorUncertaintyIntegrationTest {
     UUID late = cycleId(received(ADMISSION).getFirst());
     assertThat(currentControl().runningCycleId()).isEqualTo(late);
 
-    ticks.minute().run();
+    workersAvailable = true;
+    minute.run();
 
     assertInterrupted(late);
     verify(passages, never()).execute(any());
@@ -374,23 +378,24 @@ class CollectorUncertaintyIntegrationTest {
             })
         .when(passages)
         .execute(any());
-    Ticks ticks = ticks(passages);
+    Runnable minute = minutePoll(passages);
     HeldAcknowledgement acknowledgement =
         new HeldAcknowledgement(new CountDownLatch(1), new CountDownLatch(1));
     heldAcknowledgement.set(acknowledgement);
 
     try (ExecutorService ticker = Executors.newSingleThreadExecutor()) {
-      Future<?> active = ticker.submit(ticks.competition());
+      Future<?> active = ticker.submit(minute);
       try {
         assertThat(acknowledgement.received().await(10, TimeUnit.SECONDS)).isTrue();
         UUID cycle = cycleId(received(ADMISSION).getFirst());
-        ticks.minute().run();
+        workersAvailable = false;
+        minute.run();
         assertThat(completed(cycle)).isFalse();
         assertThat(received(interruption(cycle))).isEmpty();
 
         acknowledgement.release().countDown();
         assertThat(passageStarted.await(10, TimeUnit.SECONDS)).isTrue();
-        ticks.minute().run();
+        minute.run();
         assertThat(completed(cycle)).isFalse();
         assertThat(received(interruption(cycle))).isEmpty();
 
@@ -410,13 +415,13 @@ class CollectorUncertaintyIntegrationTest {
   @DisplayName(
       "A backend outage leaves the exact interruption retryable and other work independent")
   void reconcilesAfterBackendOutage() throws Exception {
-    Ticks ticks =
-        ticks(
+    Runnable minute =
+        minutePoll(
             completingPassages(),
             mock(QualifySource.class),
             Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     lose(ADMISSION, true);
-    ticks.competition().run();
+    minute.run();
     UUID abandoned = cycleId(received(ADMISSION).getFirst());
     String cyclePath = ADMISSION + "/" + abandoned;
     String interruption = interruption(abandoned);
@@ -426,14 +431,14 @@ class CollectorUncertaintyIntegrationTest {
     runtime.sql.update(
         "INSERT INTO collection_control(id,family,enabled) VALUES (?,'CLUB_SHEETS',TRUE)", CLUBS);
     unavailable = WORK::equals;
-    ticks.minute().run();
+    minute.run();
     assertThat(received(interruption)).isEmpty();
     assertThat(received(cyclePath)).isEmpty();
     assertThat(completed(abandoned)).isFalse();
     assertThat(received(ADMISSION)).hasSize(1);
     unavailable = interruption::equals;
 
-    ticks.minute().run();
+    minute.run();
 
     assertThat(completed(abandoned)).isFalse();
     assertThat(received(interruption)).singleElement().extracting(Exchange::status).isEqualTo(503);
@@ -445,17 +450,18 @@ class CollectorUncertaintyIntegrationTest {
         .isEqualTo(1);
     unavailable = path -> false;
     lose(interruption, true);
-    ticks.minute().run();
+    minute.run();
     assertInterrupted(abandoned);
-    ticks.minute().run();
-
-    assertThat(received(cyclePath)).singleElement().extracting(Exchange::status).isEqualTo(200);
+    // The next ordinary FFVB admission can replace the retained cycle.
     assertThat(
             runtime.sql.queryForObject(
                 "SELECT completed_at = started_at FROM collection_cycle WHERE id=?",
                 Boolean.class,
                 abandoned))
         .isTrue();
+    minute.run();
+
+    assertThat(received(cyclePath)).singleElement().extracting(Exchange::status).isEqualTo(200);
     List<Exchange> interruptions = received(interruption);
     assertThat(interruptions).hasSize(2);
     Exchange committed = interruptions.getLast();
@@ -658,20 +664,25 @@ class CollectorUncertaintyIntegrationTest {
         "SELECT validation_state FROM collection_source_binding WHERE id=?", String.class, SOURCE);
   }
 
-  private Ticks ticks(CollectPassage passages) {
-    return ticks(passages, mock(QualifySource.class));
+  private Runnable minutePoll(CollectPassage passages) {
+    return minutePoll(passages, mock(QualifySource.class));
   }
 
-  private Ticks ticks(CollectPassage passages, QualifySource qualification) {
-    return ticks(passages, qualification, Clock.systemUTC());
+  private Runnable minutePoll(CollectPassage passages, QualifySource qualification) {
+    return minutePoll(passages, qualification, Clock.systemUTC());
   }
 
-  private Ticks ticks(CollectPassage passages, QualifySource qualification, Clock clock) {
+  private Runnable minutePoll(CollectPassage passages, QualifySource qualification, Clock clock) {
     TaskScheduler timer = mock(TaskScheduler.class);
     when(timer.getClock()).thenReturn(clock);
     new AcquisitionScheduler(
             timer,
-            new SyncTaskExecutor(),
+            task -> {
+              if (!workersAvailable) {
+                throw new TaskRejectedException("All passage workers are busy");
+              }
+              task.run();
+            },
             lifecycle,
             new DiscoverSeasonSources(
                 Map.of(CollectionProviderEnum.FFVB, mock(CompetitionSource.class)),
@@ -681,7 +692,7 @@ class CollectorUncertaintyIntegrationTest {
             passages,
             qualification)
         .start();
-    return new Ticks(poll(timer, "0 */5 * * * *"), poll(timer, "0 * * * * *"));
+    return poll(timer, "0 * * * * *");
   }
 
   private static CollectPassage enabledPassages() {
@@ -840,8 +851,6 @@ class CollectorUncertaintyIntegrationTest {
       throw new IOException("Controlled admission gate interrupted", failure);
     }
   }
-
-  private record Ticks(Runnable competition, Runnable minute) {}
 
   private record LateAdmission(CountDownLatch forward, CountDownLatch committed) {}
 

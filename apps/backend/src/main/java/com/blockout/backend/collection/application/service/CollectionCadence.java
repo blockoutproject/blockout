@@ -83,17 +83,33 @@ class CollectionCadence {
                 && competitionOpportunity(now) > competitionOpportunity(lastAttempt)));
   }
 
-  /**
-   * Selects attempted competition work only at its scheduled cadence opportunity, allowing
-   * admission delay within the current five-minute poll. Read duration never shifts that schedule,
-   * and missed opportunities are skipped. Seasonless work retains its full actual-attempt delay.
-   *
-   * @param target qualified target with actual prior attempt
-   * @param now current admission instant
-   * @param stablePool provider assessment for a reduced cadence
-   * @return whether its current cadence is due; a never-attempted target is immediately eligible
-   */
-  boolean due(Target target, Instant now, boolean stablePool) {
+  /** A delayed replacement gets one chance on release, even between five-minute polls. */
+  static boolean ffvbPointsOpportunity(Instant missingSince, Instant now) {
+    return !missingSince.isAfter(missingPointsAfter(now))
+        || Math.floorMod(now.getEpochSecond() / 60, TICK.toMinutes()) == 0;
+  }
+
+  CompetitionScheduleProperties.Ffvb ffvb() {
+    return schedules.ffvb();
+  }
+
+  /** An incomplete FFVB menu retries independently of the ordinary sweep. */
+  Target discovery(Target menu, Instant now, boolean complete) {
+    if (menu.provider() != CollectionProviderEnum.FFVB) {
+      return due(menu, now) ? menu : null;
+    }
+    FfvbDeadline deadline =
+        complete && menu.lastAttemptAt() != null
+            ? new FfvbDeadline(nextMenu(menu), ffvb().discovery(), false, null, false)
+            : FfvbDeadline.periodic(
+                menu,
+                now,
+                menu.lastAttemptAt() == null ? ffvb().discovery() : DISCOVERY.interval());
+    return deadline.due(now) ? deadline.freeze(menu) : null;
+  }
+
+  /** FFVB roles use their own per-match deadlines. Only LNV uses the five-minute phase grid. */
+  boolean due(Target target, Instant now) {
     if (target.lastAttemptAt() == null) {
       return true;
     }
@@ -102,13 +118,16 @@ class CollectionCadence {
       case GEOCODING -> !now.isBefore(target.lastAttemptAt().plus(Duration.ofHours(1)));
       case DISCOVERY -> scheduled(target, now, DISCOVERY);
       case CALENDAR, STANDINGS, DETAILS ->
-          scheduled(
-              target,
-              now,
-              CompetitionPolicy.forProvider(target.provider())
-                  .schedule(schedules)
-                  .opportunity(target, now, stablePool));
+          scheduled(target, now, schedules.lnv().opportunity(target, now));
     };
+  }
+
+  /** Spread menus across the sweep and keep one overdue need after a missed minute. */
+  private Instant nextMenu(Target target) {
+    long minutes = ffvb().discovery().toMinutes();
+    long last = Math.floorDiv(target.lastAttemptAt().getEpochSecond(), 60);
+    long delay = Math.floorMod(target.scopeId().hashCode() - last - 1, minutes) + 1;
+    return Instant.ofEpochSecond((last + delay) * 60);
   }
 
   private boolean scheduled(Target target, Instant now, Opportunity schedule) {

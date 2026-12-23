@@ -4,7 +4,11 @@
 
 Follow the [local development setup](../../README.md#local-development). Use synthetic supplier responses and a controlled clock. The [specification](spec.md) owns the expected behavior. The [#189](https://github.com/blockoutproject/blockout/issues/189) scenarios below describe acceptance checks for the corresponding implementation increments. Keep live qualification separate.
 
-**PR 3 checkpoint.** Run the FFVB reader against synthetic responses only. It defaults to disabled. Do not deploy this revision for live collection. F01 deadline and grouping changes follow in PR 4. The global FFVB pause, prioritization and load qualification follow in PR 5.
+**PR 4 checkpoint.** Keep FFVB disabled outside controlled tests. Use synthetic responses. The global FFVB pause, prioritization and load qualification follow in PR 5.
+
+Apply the two additive Liquibase changes before starting the new backend. Allow a short schema lock on `collection_target` and locks for the new foreign keys. Check that existing target URLs survive with null scheduling fields. No backfill is required. Start the compatible collector last. Review the FFVB schedule overrides against the backend configuration example. For rollback, revert the collector first, then the backend and keep the additive schema.
+
+Give two synthetic pools separate links and a common division link. Verify that a menu alone cannot establish sharing. Admit each individual calendar alongside discovery and compare both groups, including the official standings. On the next admission only two or more due pools can use the verified common link. Alter one group and check the return to individual reads. Count the HTTP calls to rule out extra comparison requests.
 
 ## Boundary evidence
 
@@ -137,6 +141,8 @@ The pause lives in the collector process. Let it expire before restarting. Resto
 
 ### Provider schedules and rollback
 
+Review any FFVB overrides against [the example configuration](../../apps/backend/.env.example). Remove the old FFVB hours, stable, quiet, proximity and recent overrides when switching versions. Retain the previous settings with the previous version for rollback.
+
 Use the [backend schedule settings](../../apps/backend/src/main/resources/application.yaml) with a controlled clock. Check A23 at the first opportunity, window edges, a correction, a withdrawal, an unknown start and overlapping matches. An eligible check immediately before H−30 can cover it. For an observation at 14:45:02 verify the next four-minute slot is 14:49. A one-off deadline at 14:49:02 is first eligible at 14:50. Count the extra delay and verify missed ticks do not accumulate. At a minute divisible by five, FFVB receives one evaluation and F13 one normal report per provider. Exercise independent scheduling while the other provider is paused.
 
 LNV keeps its existing five-minute grid, phase windows, individual detail reads and local quiet hours. Include a zone with a clock change, a quiet interval crossing midnight and an explicit manual request. Preserve prior configuration for rollback. Rehearse restoring a compatible collector and backend pair with the existing rollout procedure.
@@ -152,6 +158,8 @@ For [SC-011](spec.md#measurable-outcomes), timestamp each fixture change at its 
 Check the [observed control counts and calendar reads](../003-shared-quality/contracts/README.md#sporting-diagnostics) separately. Use the deployed backend settings to verify intervals and time zones. Compare collector `collection_schedule` skips and saturation with backend `collection.admission.duration` and collector `collection.provider.exchange` counts. Match the provider and window before interpreting totals. Exchanges include retries and redirects.
 
 ### Grafana verification
+
+Run `FfvbAdmissionMetricsTest` and check a periodic selection that spans several pages. For each level and role compare available and reserved counts separately. Divide the increase in the due summary sum by the increase in sample count over the same period for mean demand per evaluation. Ten identical observations of one overdue role give a mean of one. Use the timer maximum for the worst observed delay. A group with zero due roles has no new delay sample. A poll without an evaluation supplies neither signal.
 
 Use the existing collection dashboards and registry. Check a synthetic wave, a missing table and a 429 against the [measurement definitions](plan.md#grafana-measurements). Reconcile counts with the loopback peer and accepted observations. During a 429 pause, verify that one overdue table across ten polls remains one pending need with increasing age while LNV continues. An operator pause blocks new admission. A successful identical table check refreshes verification age only. A timeout does not. Confirm that disabled work, zero demand and missing telemetry remain distinguishable. Use existing series and logs before adding a measurement. Keep dashboard references and operational samples private.
 

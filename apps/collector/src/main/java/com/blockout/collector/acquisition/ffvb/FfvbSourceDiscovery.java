@@ -21,11 +21,14 @@ import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnu
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
@@ -54,6 +57,9 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
               URI.create("https://www.ffvb.org/122-37-1-Championnats-Departementaux")));
 
   private static final int MAX_PAGES = 512;
+  private static final Duration SWEEP = Duration.ofHours(6);
+  // One non-overlapping callback per provider. Failed directories remain due at the next poll.
+  private final Map<Entry, Instant> nextRefresh = new HashMap<>();
   private final ProviderHttpClient http;
   private final CollectorLifecycle lifecycle;
   private final Clock clock;
@@ -82,12 +88,24 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
 
   @Override
   public void currentEntries(Entries entries) {
-    for (Entry entry : ENTRIES) {
+    Instant now = clock.instant();
+    for (int i = 0; i < ENTRIES.size(); i++) {
+      Entry entry = ENTRIES.get(i);
+      Instant due = nextRefresh.get(entry);
+      if (due != null && due.isAfter(now)) {
+        continue;
+      }
       boolean usable = false;
       try {
         usable = current(entry, entries);
       } catch (RuntimeException failure) {
         entries.failed(failure);
+      }
+      if (usable) {
+        // Discover every directory at startup, then distribute the first recurring sweep.
+        Duration interval =
+            due == null ? SWEEP.dividedBy(ENTRIES.size()).multipliedBy(i + 1) : SWEEP;
+        nextRefresh.put(entry, now.plus(interval));
       }
       entries.report("ffvb-" + entry.scope().getValue(), usable);
     }
@@ -252,6 +270,7 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
     return new Read(
         new SportingObservation.Catalog(firstFailure == null, catalog.pools()),
         observedAt,
-        firstFailure);
+        firstFailure,
+        catalog.sharedPages());
   }
 }

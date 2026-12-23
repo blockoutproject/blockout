@@ -36,7 +36,7 @@ interface CollectionTargetRepository
   @Query(
       """
       SELECT NEW com.blockout.backend.collection.infrastructure.persistence.CollectionTargetRepository$UnfinishedPublicationRole(
-        t.scopeId, t.kind, t.url)
+        t.scopeId, t.kind, t.url, t.aliasUrl)
       FROM CollectionTargetEntity t
       WHERE t.cycleId = :cycleId
         AND t.kind IN :kinds
@@ -54,7 +54,8 @@ interface CollectionTargetRepository
       UUID cycleId, UUID controlId, long cycleOrder, Set<CollectionTargetEntity.Kind> kinds);
 
   /** Narrow projection for publication exclusion during a follow-up admission. */
-  record UnfinishedPublicationRole(UUID scopeId, CollectionTargetEntity.Kind kind, String url) {}
+  record UnfinishedPublicationRole(
+      UUID scopeId, CollectionTargetEntity.Kind kind, String url, String aliasUrl) {}
 
   @Query(
       """

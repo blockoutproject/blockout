@@ -31,6 +31,7 @@ public class RecordCollectionResults {
   private final CollectionStore store;
   private final CollectionCycleAccess cycleAccess;
   private final ApplicationEventPublisher events;
+  private final FfvbPublicationEvidence publications;
 
   /**
    * Accepts scoped evidence for the current projection and the exact passage's completion.
@@ -69,6 +70,7 @@ public class RecordCollectionResults {
       store.retainCompletionEvidence(cycle, command);
       return cycle;
     }
+    publications.record(cycle, control.seasonId(), target, command);
     Instant lastSportingAttempt =
         sportingAttempt != null
             ? sportingAttempt

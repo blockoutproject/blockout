@@ -467,9 +467,11 @@ Serialize edits to `collection.xml`, `CollectionStore.java`, `AdmitCollectionCyc
 
 ### PR 4 - US5 FFVB admission and deadlines
 
-- [ ] T322 [US5] Prove the [F01 boundary](contracts/README.md) in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java` with PostgreSQL. Cover minute granularity, priority evidence, shared reservations across pages, independent bindings, A60, interruption and closure. Isolate any missing signal before changing an interface.
-- [ ] T323 [US5] Verify A23, A52 and A54 with a controlled clock in `apps/backend/src/test/java/com/blockout/backend/collection/application/service/CollectionCadenceTest.java` and minute polling in `apps/collector/src/test/java/com/blockout/collector/acquisition/application/AcquisitionSchedulerTest.java`.
-- [ ] T324 [US5] After T322–T323, replace fixed FFVB groups and the nested FFVB grid in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/FfvbCollectionPolicy.java` and `CompetitionScheduleProperties.java`. Apply [F01 scheduling state](data-model.md#ffvb-scheduling) at admission. Use the existing minute wake-up in `apps/collector/src/main/java/com/blockout/collector/acquisition/application/AcquisitionScheduler.java`. Verify LNV and the five-minute control counts. Measure due roles and oldest delay by level at admission.
+The [F01 evidence review](contracts/README.md#ffvb-scheduling-evidence) covers the internal change signals, priority fields and verified URL pairs used at admission. The seven F02 sporting writes are unchanged.
+
+- [x] T322 [US5] Prove the [F01 boundary](contracts/README.md) in `apps/backend/src/test/java/com/blockout/backend/collection/infrastructure/persistence/CollectionAdmissionIntegrationTest.java` with PostgreSQL. Cover minute granularity, priority evidence, shared reservations across pages, independent bindings, A60, interruption and closure. Isolate any missing signal before changing an interface.
+- [x] T323 [US5] Verify A23, A52 and A54 with a controlled clock in `apps/backend/src/test/java/com/blockout/backend/collection/application/service/CollectionCadenceTest.java` and minute polling in `apps/collector/src/test/java/com/blockout/collector/acquisition/application/AcquisitionSchedulerTest.java`.
+- [x] T324 [US5] After T322–T323, replace fixed FFVB groups and the nested FFVB grid in `apps/backend/src/main/java/com/blockout/backend/collection/application/service/FfvbCollectionPolicy.java` and `CompetitionScheduleProperties.java`. Apply [F01 scheduling state](data-model.md#ffvb-scheduling) at admission. Use the existing minute wake-up in `apps/collector/src/main/java/com/blockout/collector/acquisition/application/AcquisitionScheduler.java`. Verify LNV and the five-minute control counts. Measure due roles and oldest delay by level at admission.
 
 ### PR 5 - US5 and US6 dispatch and qualification
 

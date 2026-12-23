@@ -8,6 +8,7 @@ import com.blockout.backend.collection.application.service.CompetitionSchedulePr
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
 import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
 import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException;
@@ -143,81 +144,26 @@ class SportingIdentityIntegrationTest {
   }
 
   @Test
-  @DisplayName("Uses the latest reliable match start inside the pool's current fast window")
-  void selectsLatestStartWithinWindow() {
+  @DisplayName("FFVB retains each distinct pending start including both window boundaries")
+  void readsPendingStarts() {
     // Given
     SeasonView season = seasons.getOrCreate(2026L);
-    PoolView pool = pool(season, "A", null, CollectionProviderEnum.FFVB);
+    PoolView pool = ffvbPool(season);
     Instant now = Instant.parse("2026-10-19T10:00:00Z");
-    sql.update(
-        "UPDATE sporting_pool SET setting_division_id = ?, setting_format = '_6X6', setting_gender = 'MIXED', calendar_url = 'https://www.ffvb.org/calendar' WHERE id = ?",
-        DIVISION,
-        pool.id());
+    Instant earliest = Instant.parse("2026-10-19T05:00:00Z");
+    Instant latest = Instant.parse("2026-10-19T10:30:00Z");
     Map<String, Instant> starts =
-        Map.of(
-            "earlier", Instant.parse("2026-10-19T08:00:00Z"),
-            "latest", Instant.parse("2026-10-19T10:30:00Z"),
-            "outside", Instant.parse("2026-10-19T12:00:00Z"));
+        Map.of("earliest", earliest, "pending", now, "duplicate", now, "latest", latest);
     for (Map.Entry<String, Instant> start : starts.entrySet()) {
       MatchView match =
           identities.identifyMatch(
               pool.id(), start.getKey(), ffvb("Home", "0001"), ffvb("Away", "0002"));
       sql.update(
-          "UPDATE sporting_match SET reliable_start = ? WHERE id = ?",
+          "UPDATE sporting_match SET reliable_start = ?, result_state = ? WHERE id = ?",
           Timestamp.from(start.getValue()),
+          start.getValue().equals(now) ? ResultStateEnum.PROVISIONAL.name() : null,
           match.id());
     }
-
-    // When
-    List<AcquisitionReference> references = ffvbReferences(season.id(), now);
-
-    // Then
-    assertThat(references)
-        .singleElement()
-        .satisfies(
-            reference -> {
-              assertThat(reference.poolId()).isEqualTo(pool.id());
-              assertThat(reference.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR);
-              assertThat(reference.quietWindowEligible()).isFalse();
-              assertThat(reference.fastWindowEndsAt())
-                  .isEqualTo(Instant.parse("2026-10-19T14:30:00Z"));
-            });
-  }
-
-  @ParameterizedTest(name = "start offset {0}s, date {1}, present {2}, quiet {3}")
-  @CsvSource({
-    "-86401,,true,true",
-    "-86400,,true,false",
-    "86400,,true,false",
-    "86401,,true,true",
-    "0,,false,true",
-    ",2026-10-24,true,true",
-    ",2026-10-25,true,false",
-    ",2026-10-26,true,true",
-    ",2026-10-25,false,true"
-  })
-  @DisplayName("Only nearby present FFVB matches or a Paris date today protect both pool reads")
-  void checksPoolProximity(Long offset, LocalDate date, boolean present, boolean quiet) {
-    // Given Paris has already crossed midnight on the day the clocks change.
-    Instant now = Instant.parse("2026-10-24T22:30:00Z");
-    SeasonView season = seasons.getOrCreate(2026L);
-    PoolView pool = pool(season, "A", null, CollectionProviderEnum.FFVB);
-    sql.update(
-        """
-        UPDATE sporting_pool SET setting_division_id = ?, setting_format = '_6X6',
-          setting_gender = 'MIXED', calendar_url = 'https://www.ffvb.org/calendar',
-          standings_url = 'https://www.ffvb.org/standings' WHERE id = ?
-        """,
-        DIVISION,
-        pool.id());
-    MatchView match =
-        identities.identifyMatch(pool.id(), "M1", ffvb("Home", "0001"), ffvb("Away", "0002"));
-    sql.update(
-        "UPDATE sporting_match SET reliable_start = ?, local_date = ?, present = ? WHERE id = ?",
-        offset == null ? null : Timestamp.from(now.plusSeconds(offset)),
-        date,
-        present,
-        match.id());
 
     // When
     List<AcquisitionReference> references = ffvbReferences(season.id(), now);
@@ -229,9 +175,58 @@ class SportingIdentityIntegrationTest {
     assertThat(references)
         .allSatisfy(
             reference -> {
-              assertThat(reference.quietWindowEligible()).isEqualTo(quiet);
+              assertThat(reference.hasFixtures()).isTrue();
+              assertThat(reference.pendingStarts())
+                  .containsExactlyInAnyOrder(earliest, now, latest);
               assertThat(reference.fastWindowEndsAt()).isNull();
             });
+  }
+
+  @ParameterizedTest(name = "start offset {0}s, present {1}, result {2}")
+  @CsvSource({"-18001,true,", "1801,true,", ",true,", "0,true,FINAL", "0,false,"})
+  @DisplayName("A present FFVB fixture can keep the calendar populated without a pending start")
+  void distinguishesEmptyCalendars(Long offset, boolean present, ResultStateEnum result) {
+    // Given
+    Instant now = Instant.parse("2026-10-19T10:00:00Z");
+    SeasonView season = seasons.getOrCreate(2026L);
+    PoolView pool = ffvbPool(season);
+    MatchView match =
+        identities.identifyMatch(pool.id(), "M1", ffvb("Home", "0001"), ffvb("Away", "0002"));
+    sql.update(
+        """
+        UPDATE sporting_match SET reliable_start = ?, local_date = DATE '2026-10-19',
+          present = ?, result_state = ? WHERE id = ?
+        """,
+        offset == null ? null : Timestamp.from(now.plusSeconds(offset)),
+        present,
+        result == null ? null : result.name(),
+        match.id());
+
+    // When
+    List<AcquisitionReference> references = ffvbReferences(season.id(), now);
+
+    // Then
+    assertThat(references)
+        .hasSize(2)
+        .allSatisfy(
+            reference -> {
+              assertThat(reference.hasFixtures()).isEqualTo(present);
+              assertThat(reference.pendingStarts()).isEmpty();
+              assertThat(reference.fastWindowEndsAt()).isNull();
+            });
+  }
+
+  private PoolView ffvbPool(SeasonView season) {
+    PoolView pool = pool(season, "A", null, CollectionProviderEnum.FFVB);
+    sql.update(
+        """
+        UPDATE sporting_pool SET setting_division_id = ?, setting_format = '_6X6',
+          setting_gender = 'MIXED', calendar_url = 'https://www.ffvb.org/calendar',
+          standings_url = 'https://www.ffvb.org/standings' WHERE id = ?
+        """,
+        DIVISION,
+        pool.id());
+    return pool;
   }
 
   private List<AcquisitionReference> ffvbReferences(UUID season, Instant now) {
@@ -243,7 +238,8 @@ class SportingIdentityIntegrationTest {
         schedules.ffvb().window(now),
         null,
         null,
-        null);
+        null,
+        Set.of());
   }
 
   @Test

@@ -3,6 +3,7 @@ package com.blockout.collector.acquisition.ffvb;
 import com.blockout.collector.acquisition.application.SportingObservation.Pool;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +36,10 @@ final class FfvbCatalog {
 
   private final Map<Key, Pool> pools = new LinkedHashMap<>();
   private final Set<Key> conflicts = new HashSet<>();
+  private final Map<URI, String> sharedPacks = new HashMap<>();
+
+  @Getter(AccessLevel.PACKAGE)
+  private final Map<URI, URI> sharedPages = new HashMap<>();
 
   @Getter(AccessLevel.PACKAGE)
   private String organizer;
@@ -191,6 +196,12 @@ final class FfvbCatalog {
         String tour = value(fields.get("tour"));
         String pack = pack(link);
         if (pool == null) {
+          // A repeated URL is read only once, so check every published heading here.
+          String heading = Objects.requireNonNullElse(pack, "");
+          String previous = sharedPacks.putIfAbsent(complete, heading);
+          if (previous != null && !previous.equals(heading)) {
+            throw invalid();
+          }
           shared.add(
               new Link(
                   complete, Objects.requireNonNullElse(pack, fields.get("division")), code, year));
@@ -249,6 +260,7 @@ final class FfvbCatalog {
       boolean individual = isIndividual(pool);
       if (individual != isIndividual(previous)
           && pool.packReference().equals(previous.packReference())) {
+        retainSharedPage(individual ? pool : previous, individual ? previous : pool);
         if (individual) {
           pools.put(key, pool);
         }
@@ -258,6 +270,21 @@ final class FfvbCatalog {
       conflicts.add(key);
     }
     pageComplete = false;
+  }
+
+  /** A fallback heading can identify a pool, but cannot prove a second acquisition route. */
+  private void retainSharedPage(Pool individual, Pool shared) {
+    URI page = shared.calendarUrl();
+    String division = shared.competitionReference();
+    if (!individual.packReference().equals(sharedPacks.get(page))
+        || !division.equals(FfvbPage.fields(individual.calendarUrl()).get("coddiv"))
+        || !division.equals(FfvbPage.fields(page).getOrDefault("coddiv", division))) {
+      return;
+    }
+    URI previous = sharedPages.putIfAbsent(individual.calendarUrl(), page);
+    if (previous != null && !previous.equals(page)) {
+      pageComplete = false;
+    }
   }
 
   private static boolean isIndividual(Pool pool) {

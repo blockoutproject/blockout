@@ -18,6 +18,7 @@ import com.blockout.backend.sporting.application.model.MatchSchedule;
 import com.blockout.backend.sporting.application.model.ObservationOrder;
 import com.blockout.backend.sporting.application.model.ObservationOutcome;
 import com.blockout.backend.sporting.application.model.SportingClassification;
+import com.blockout.backend.sporting.application.model.SportingPublicationChange;
 import com.blockout.backend.sporting.application.model.SportingViews;
 import com.blockout.backend.sporting.application.port.SportingStore;
 import com.blockout.backend.sporting.application.service.EstablishMatchIdentity.IdentifiedMatch;
@@ -515,6 +516,12 @@ public class AcceptMatchObservation {
               clock.instant()));
     }
     if (finalResultChanged && !reconstruction) {
+      events.publishEvent(
+          new SportingPublicationChange(
+              scope.provider(),
+              match.poolId(),
+              context,
+              SportingPublicationChange.Kind.FINAL_RESULT));
       MatchDescription description = describeResult(match, calendar, result);
       events.publishEvent(
           new FinalResultCommitted(

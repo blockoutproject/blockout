@@ -400,6 +400,15 @@ public interface CollectionStore {
   List<CollectionState.UnfinishedPublicationTarget> unfinishedPublicationTargets(
       Cycle cycle, Set<CollectionTargetKindEnum> kinds);
 
+  /** Loads current link evidence for the authorized bindings in one read. */
+  List<CollectionState.FfvbPublication> ffvbPublications(List<UUID> bindings);
+
+  /** Replaces a single binding's proof under the existing collection control lock. */
+  void replaceFfvbPublications(UUID binding, Set<CollectionState.FfvbPublication> proofs);
+
+  /** A failed shared read only revokes the mapping it used for that pool. */
+  void revokeFfvbPublication(UUID binding, UUID pool, String url);
+
   /** Reads the frozen pools and exact publication URLs for the primary passage. */
   List<CollectionState.PoolReservation> poolReservations(UUID cycleId);
 

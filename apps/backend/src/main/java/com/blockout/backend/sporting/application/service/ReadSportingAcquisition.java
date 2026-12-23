@@ -12,6 +12,7 @@ import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.application.model.SportingViews.SourceCatalogueEntries;
 import com.blockout.backend.sporting.application.model.SportingViews.TeamView;
 import com.blockout.backend.sporting.application.port.SportingStore;
+import com.blockout.backend.sporting.application.port.SportingStore.FfvbPool;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -122,6 +123,20 @@ public class ReadSportingAcquisition {
   }
 
   /**
+   * Reads FFVB publication evidence without requiring a current classification.
+   *
+   * @param seasonId canonical seasonal scope
+   * @param organizerReferences selected source bindings
+   * @param poolIds identities named in the submitted or retained proofs
+   * @param sharedUrls common links to include direct groups at admission, empty for submissions
+   * @return current catalogue entries matching a selected pool or URL within the given scope
+   */
+  public Map<UUID, FfvbPool> ffvbPools(
+      UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds, Set<String> sharedUrls) {
+    return store.ffvbPools(seasonId, organizerReferences, poolIds, sharedUrls);
+  }
+
+  /**
    * Reads a bounded pool page with optional missing-points evidence for FFVB calendars.
    *
    * @param seasonId canonical season held by the admission transaction
@@ -132,6 +147,7 @@ public class ReadSportingAcquisition {
    * @param afterId exclusive last visited pool identity, or null for the first batch
    * @param missingSetPointsAfter exclusive lower bound, or null to omit this evidence
    * @param missingSetPointsThrough inclusive upper bound, or null to omit this evidence
+   * @param sharedWithPoints FFVB pools with verified set points on the same shared publication
    * @return bounded pool references with observations in the requested interval
    */
   public List<AcquisitionReference> acquisitionPools(
@@ -142,7 +158,8 @@ public class ReadSportingAcquisition {
       AcquisitionWindow window,
       UUID afterId,
       Instant missingSetPointsAfter,
-      Instant missingSetPointsThrough) {
+      Instant missingSetPointsThrough,
+      Set<UUID> sharedWithPoints) {
     return store.acquisitionPools(
         seasonId,
         provider,
@@ -151,7 +168,8 @@ public class ReadSportingAcquisition {
         window,
         afterId,
         missingSetPointsAfter,
-        missingSetPointsThrough);
+        missingSetPointsThrough,
+        sharedWithPoints);
   }
 
   /**

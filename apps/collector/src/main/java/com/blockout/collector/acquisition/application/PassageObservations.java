@@ -1,8 +1,10 @@
 package com.blockout.collector.acquisition.application;
 
+import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import io.micrometer.tracing.ScopedSpan;
@@ -10,6 +12,7 @@ import io.micrometer.tracing.Tracer;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -192,7 +195,8 @@ public final class PassageObservations {
   }
 
   /** Submits the qualified catalog and returns pools only after F02 reconciles absence. */
-  Set<UUID> submitCatalog(Target target, long ordinal, DiscoverSeasonSources.Read read) {
+  Set<UUID> submitCatalog(
+      Target target, long ordinal, DiscoverSeasonSources.Read read, CompetitionPassage reader) {
     record(
         new CollectionBackend.Result(
             target.scopeId(),
@@ -222,6 +226,12 @@ public final class PassageObservations {
     }
     long accepted = outcome.outcomes().stream().filter(PassageObservations::accepted).count();
     long rejected = outcome.outcomes().size() - accepted;
+    Set<UUID> pools =
+        outcome.outcomes().stream()
+            .filter(PassageObservations::accepted)
+            .map(SportingObservation.Outcome::resourceId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toUnmodifiableSet());
     recordIntegration(
         target.scopeId(),
         CollectionStageEnum.DISCOVERY,
@@ -230,15 +240,44 @@ public final class PassageObservations {
         measuredOutcome(accepted, rejected),
         accepted,
         rejected,
-        firstRefusal(outcome.outcomes()));
-    if (!outcome.absenceReconciled()) {
-      return null;
+        firstRefusal(outcome.outcomes()),
+        sharedPublications(target, read, outcome, pools, reader));
+    return outcome.absenceReconciled() ? pools : null;
+  }
+
+  /** A pool code can recur in other rounds. Correlate a complete acknowledgement by position. */
+  private static List<Publication> sharedPublications(
+      Target target,
+      DiscoverSeasonSources.Read read,
+      SportingObservation.CatalogOutcome outcome,
+      Set<UUID> acceptedPools,
+      CompetitionPassage reader) {
+    List<SportingObservation.Pool> pools = read.catalog().pools();
+    if (target.provider() != CollectionProviderEnum.FFVB
+        || read.sharedPages().isEmpty()
+        || !outcome.absenceReconciled()
+        || outcome.outcomes().size() != pools.size()
+        || acceptedPools.size() != pools.size()) {
+      return List.of();
     }
-    return outcome.outcomes().stream()
-        .filter(PassageObservations::accepted)
-        .map(SportingObservation.Outcome::resourceId)
-        .filter(Objects::nonNull)
-        .collect(Collectors.toUnmodifiableSet());
+    List<Publication> publications = new ArrayList<>();
+    for (int i = 0; i < pools.size(); i++) {
+      SportingObservation.Pool pool = pools.get(i);
+      SportingObservation.Outcome item = outcome.outcomes().get(i);
+      if (!pool.poolReference().equals(item.sourceReference())) {
+        return List.of();
+      }
+    }
+    for (int i = 0; i < pools.size(); i++) {
+      URI individual = pools.get(i).calendarUrl();
+      URI shared = read.sharedPages().get(individual);
+      if (shared != null) {
+        reader
+            .verifyPublication(outcome.outcomes().get(i).resourceId(), individual, shared)
+            .ifPresent(publications::add);
+      }
+    }
+    return publications;
   }
 
   private static URI firstRefusal(List<SportingObservation.Outcome> outcomes) {
@@ -359,6 +398,20 @@ public final class PassageObservations {
       Long obtained,
       Long rejected,
       URI reasonType) {
+    recordIntegration(
+        scope, stage, ordinal, integratedAt, outcome, obtained, rejected, reasonType, null);
+  }
+
+  private void recordIntegration(
+      UUID scope,
+      CollectionStageEnum stage,
+      long ordinal,
+      Instant integratedAt,
+      CollectionOutcomeEnum outcome,
+      Long obtained,
+      Long rejected,
+      URI reasonType,
+      List<Publication> sharedPublications) {
     record(
         new CollectionBackend.Result(
             scope,
@@ -370,7 +423,9 @@ public final class PassageObservations {
             reasonType,
             reasonType == null ? null : reasonType.toString(),
             obtained,
-            rejected));
+            rejected,
+            null,
+            sharedPublications));
   }
 
   /**

@@ -34,6 +34,7 @@ import com.blockout.backend.sporting.application.model.SportingMapping.MappingPo
 import com.blockout.backend.sporting.application.model.SportingMapping.PackMappingDetail;
 import com.blockout.backend.sporting.application.model.SportingPresentation;
 import com.blockout.backend.sporting.application.model.SportingPresentation.LogoObject;
+import com.blockout.backend.sporting.application.model.SportingPublicationChange;
 import com.blockout.backend.sporting.application.model.SportingViews;
 import com.blockout.backend.sporting.application.model.SportingViews.CataloguePack;
 import com.blockout.backend.sporting.application.model.SportingViews.CataloguePhase;
@@ -55,6 +56,7 @@ import com.blockout.backend.sporting.application.port.SportingStore;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,6 +69,7 @@ import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
@@ -95,6 +98,7 @@ public class JpaSportingStore implements SportingStore {
   private final MatchRepository matches;
   private final SportingPersistenceMapper mapper;
   private final SportingProjectionChanges changes;
+  private final ApplicationEventPublisher events;
 
   /** {@inheritDoc} */
   @Override
@@ -195,6 +199,17 @@ public class JpaSportingStore implements SportingStore {
 
   /** {@inheritDoc} */
   @Override
+  public Map<UUID, FfvbPool> ffvbPools(
+      UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds, Set<String> sharedUrls) {
+    if (organizerReferences.isEmpty() || (poolIds.isEmpty() && sharedUrls.isEmpty())) {
+      return Map.of();
+    }
+    return pools.ffvbPools(seasonId, organizerReferences, poolIds, sharedUrls).stream()
+        .collect(Collectors.toMap(FfvbPool::poolId, pool -> pool));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public List<AcquisitionReference> acquisitionPools(
       UUID seasonId,
       CollectionProviderEnum provider,
@@ -203,7 +218,8 @@ public class JpaSportingStore implements SportingStore {
       AcquisitionWindow window,
       UUID afterId,
       Instant missingSetPointsAfter,
-      Instant missingSetPointsThrough) {
+      Instant missingSetPointsThrough,
+      Set<UUID> sharedWithPoints) {
     List<PoolEntity> selected =
         pools.acquisitionPools(
             seasonId,
@@ -216,20 +232,25 @@ public class JpaSportingStore implements SportingStore {
       return List.of();
     }
     List<UUID> poolIds = selected.stream().map(PoolEntity::getId).toList();
-    List<PoolMatchStart> starts =
-        switch (provider) {
-          case FFVB ->
-              matches.findPoolMatchWindows(
-                  poolIds,
-                  window.earliestStart(),
-                  window.latestStart(),
-                  window.protectedDate(),
-                  window.fastFrom(),
-                  window.fastThrough());
-          case LNV -> matches.findLnvPhaseStarts(poolIds, window.fastFrom(), window.fastThrough());
-        };
-    Map<UUID, PoolMatchStart> nearby =
-        starts.stream().collect(Collectors.toMap(PoolMatchStart::getPoolId, match -> match));
+    Map<UUID, List<Instant>> ffvbStarts = new HashMap<>();
+    Map<UUID, Instant> lnvStarts = Map.of();
+    switch (provider) {
+      case FFVB -> {
+        for (PoolMatchStart match :
+            matches.findFfvbPoolStarts(poolIds, window.fastFrom(), window.fastThrough())) {
+          List<Instant> starts =
+              ffvbStarts.computeIfAbsent(match.getPoolId(), ignored -> new ArrayList<>());
+          Instant kickoff = match.getKickoff();
+          if (kickoff != null) {
+            starts.add(kickoff);
+          }
+        }
+      }
+      case LNV ->
+          lnvStarts =
+              matches.findLnvPhaseStarts(poolIds, window.fastFrom(), window.fastThrough()).stream()
+                  .collect(Collectors.toMap(PoolMatchStart::getPoolId, PoolMatchStart::getKickoff));
+    }
     Map<UUID, Instant> missingSetPoints = Map.of();
     if (provider == CollectionProviderEnum.FFVB
         && !initialImport
@@ -237,7 +258,11 @@ public class JpaSportingStore implements SportingStore {
         && missingSetPointsThrough != null) {
       missingSetPoints =
           matches
-              .findMissingSetPoints(poolIds, missingSetPointsAfter, missingSetPointsThrough)
+              .findMissingSetPoints(
+                  poolIds,
+                  missingSetPointsAfter,
+                  missingSetPointsThrough,
+                  poolIds.stream().filter(sharedWithPoints::contains).toList())
               .stream()
               .collect(
                   Collectors.toMap(
@@ -246,9 +271,9 @@ public class JpaSportingStore implements SportingStore {
     }
     List<AcquisitionReference> references = new ArrayList<>();
     for (PoolEntity pool : selected) {
-      PoolMatchStart match = nearby.get(pool.getId());
-      Instant fastEnd = window.fastWindowEndsAt(match == null ? null : match.getLatestStart());
-      boolean quiet = window.quietWindowEligible(match != null, pool.getLastSportingChangeAt());
+      Instant fastEnd = window.fastWindowEndsAt(lnvStarts.get(pool.getId()));
+      boolean hasFixtures = ffvbStarts.containsKey(pool.getId());
+      List<Instant> pendingStarts = ffvbStarts.getOrDefault(pool.getId(), List.of());
       if (pool.getCalendarUrl() != null) {
         references.add(
             acquisitionReference(
@@ -260,7 +285,8 @@ public class JpaSportingStore implements SportingStore {
                 pool.getCalendarUrl(),
                 fastEnd,
                 missingSetPoints.get(pool.getId()),
-                quiet));
+                hasFixtures,
+                pendingStarts));
       }
       if (pool.getStandingsUrl() != null) {
         references.add(
@@ -273,7 +299,8 @@ public class JpaSportingStore implements SportingStore {
                 pool.getStandingsUrl(),
                 fastEnd,
                 null,
-                quiet));
+                hasFixtures,
+                pendingStarts));
       }
     }
     return references;
@@ -309,7 +336,8 @@ public class JpaSportingStore implements SportingStore {
                     match.getDetailUrl(),
                     match.isPresent() ? window.fastWindowEndsAt(match.getReliableStart()) : null,
                     match.isPresent() ? match.getMissingSetPointsSince() : null,
-                    false))
+                    false,
+                    List.of()))
         .toList();
   }
 
@@ -340,7 +368,8 @@ public class JpaSportingStore implements SportingStore {
    * @param url current qualified read URL
    * @param windowEnd current reliable fast window end, otherwise absent
    * @param missingSetPointsSince eligible observation of a changed final missing set points
-   * @param quietWindowEligible whether FFVB sporting facts allow less frequent routine reads
+   * @param hasFixtures whether any present fixture exists in the FFVB pool
+   * @param pendingStarts distinct reliable FFVB starts in the window without a final result
    * @return detached nonpersonal acquisition context
    */
   private AcquisitionReference acquisitionReference(
@@ -352,7 +381,8 @@ public class JpaSportingStore implements SportingStore {
       String url,
       Instant windowEnd,
       Instant missingSetPointsSince,
-      boolean quietWindowEligible) {
+      boolean hasFixtures,
+      List<Instant> pendingStarts) {
     SportingClassification setting =
         SportingClassification.effective(
             mapper.toClassification(pool.getSetting()),
@@ -370,7 +400,8 @@ public class JpaSportingStore implements SportingStore {
         pool.getProvider(),
         reference,
         missingSetPointsSince,
-        quietWindowEligible);
+        hasFixtures,
+        pendingStarts);
   }
 
   /** {@inheritDoc} */
@@ -1014,6 +1045,12 @@ public class JpaSportingStore implements SportingStore {
         if (!presentIds.contains(pool.getId())) {
           pool.setCatalogEligible(false);
           changes.submit(Kind.POOL, pool.getId());
+          events.publishEvent(
+              new SportingPublicationChange(
+                  source.provider(),
+                  pool.getId(),
+                  observation.context(),
+                  SportingPublicationChange.Kind.POOL_WITHDRAWN));
         }
       }
     }

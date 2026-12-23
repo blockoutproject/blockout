@@ -5,6 +5,7 @@ import com.blockout.backend.collection.application.model.CollectionAttempt;
 import com.blockout.backend.collection.application.model.CollectionStageMapper;
 import com.blockout.backend.collection.application.model.CollectionState.Control;
 import com.blockout.backend.collection.application.model.CollectionState.Cycle;
+import com.blockout.backend.collection.application.model.CollectionState.FfvbPublication;
 import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.model.CollectionWorkMapper;
@@ -19,6 +20,7 @@ import com.blockout.backend.sporting.application.model.AcquisitionReference;
 import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import com.blockout.backend.sporting.application.model.SportingViews.CollectionSeasonView;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -48,6 +50,8 @@ public class FreezeCollectionTargets {
   private final ReadClubAcquisition clubs;
   private final CollectionStageMapper stages;
   private final CollectionCadence cadence;
+  private final FfvbChecks checks;
+  private final MeterRegistry meters;
 
   /**
    * Persists the due or explicitly requested scope inside the admission transaction. Mutable club
@@ -162,12 +166,21 @@ public class FreezeCollectionTargets {
               .toList();
       Map<AttemptKey, CollectionAttempt> attempts =
           readAttempts(control, discovery.stream().map(Target::scopeId).toList());
-      retainDue(
-          cycle,
-          discovery.stream()
-              .filter(target -> requested(control, target))
-              .map(target -> withAttempt(target, attempt(target, attempts)))
-              .toList());
+      List<Target> selected = new ArrayList<>();
+      for (Target target : discovery) {
+        if (requested(control, target)) {
+          CollectionAttempt evidence = attempt(target, attempts);
+          Target menu = withAttempt(target, evidence);
+          if (cycle.mode() == CollectionModeEnum.PERIODIC) {
+            menu =
+                cadence.discovery(menu, cycle.startedAt(), evidence != null && evidence.complete());
+          }
+          if (menu != null) {
+            selected.add(menu);
+          }
+        }
+      }
+      persist(cycle, selected);
     }
     if (bindings.isEmpty() || (!initialImport && !CollectionLifecycle.activeOrSeasonless(season))) {
       return 0;
@@ -207,12 +220,44 @@ public class FreezeCollectionTargets {
       return followUp == null || followUp.free().test(target);
     }
 
-    boolean due(Target target, boolean stablePool) {
-      return !periodic() || cadence.due(target, cycle.startedAt(), stablePool);
+    boolean due(Target target) {
+      return !periodic() || cadence.due(target, cycle.startedAt());
+    }
+
+    Instant now() {
+      return cycle.startedAt();
+    }
+
+    CompetitionScheduleProperties.Ffvb ffvb() {
+      return cadence.ffvb();
+    }
+
+    Map<UUID, FfvbChecks.Pending> checks(List<AcquisitionReference> references) {
+      return periodic()
+          ? checks.pending(
+              references.stream().map(AcquisitionReference::poolId).distinct().toList())
+          : Map.of();
+    }
+
+    FfvbSharing ffvbSharing() {
+      List<FfvbPublication> proofs =
+          store.ffvbPublications(bindings.values().stream().map(Source::id).toList());
+      Set<UUID> pools = proofs.stream().map(FfvbPublication::poolId).collect(Collectors.toSet());
+      Set<String> sharedUrls =
+          proofs.stream().map(FfvbPublication::sharedUrl).collect(Collectors.toSet());
+      return new FfvbSharing(
+          proofs,
+          pools.isEmpty()
+              ? Map.of()
+              : acquisitionReads.ffvbPools(season.id(), bindings.keySet(), pools, sharedUrls));
+    }
+
+    FfvbAdmissionMetrics ffvbDemand() {
+      return new FfvbAdmissionMetrics(meters, now(), bindings);
     }
 
     /** Advances by the last visited pool even when the policy selects no work on a page. */
-    void pools(Consumer<List<AcquisitionReference>> select) {
+    void pools(Set<UUID> sharedWithPoints, Consumer<List<AcquisitionReference>> select) {
       UUID afterPool = null;
       while (true) {
         List<AcquisitionReference> references =
@@ -224,7 +269,8 @@ public class FreezeCollectionTargets {
                 window,
                 afterPool,
                 points.after(),
-                points.through());
+                points.through(),
+                sharedWithPoints);
         if (references.isEmpty()) {
           return;
         }
@@ -242,7 +288,7 @@ public class FreezeCollectionTargets {
           lastAttempt, missingSince, points.after(), cycle.startedAt());
     }
 
-    /** A free role needs evidence for the entire scope, including a reserved sibling. */
+    /** FFVB also needs attempt evidence to distinguish overdue reservations from future work. */
     List<Candidate> candidates(List<AcquisitionReference> references) {
       List<Candidate> candidates = new ArrayList<>();
       Set<UUID> scopes = new LinkedHashSet<>();
@@ -253,7 +299,7 @@ public class FreezeCollectionTargets {
         if (requested(control, target)) {
           boolean free = free(target);
           candidates.add(new Candidate(target, reference, free, null));
-          if (free) {
+          if (free || target.provider() == CollectionProviderEnum.FFVB) {
             scopes.add(target.scopeId());
           }
         }
@@ -335,7 +381,7 @@ public class FreezeCollectionTargets {
             .filter(
                 target ->
                     cycle.mode() != CollectionModeEnum.PERIODIC
-                        || cadence.due(target, cycle.startedAt(), false))
+                        || cadence.due(target, cycle.startedAt()))
             .toList());
   }
 

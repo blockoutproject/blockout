@@ -523,7 +523,8 @@ final class LnvPassage implements CompetitionPassage {
                 total.reason,
                 total.obtained,
                 total.rejected,
-                total.sportingDetailAttemptedAt));
+                total.sportingDetailAttemptedAt,
+                null));
       }
     }
   }

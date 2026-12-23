@@ -6,7 +6,7 @@ import java.time.ZoneOffset;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
-/** Represents absolute instants in transport requests. */
+/** Converts absolute instants at the transport boundary. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TemporalMapping {
   /**
@@ -17,5 +17,15 @@ public final class TemporalMapping {
    */
   public static OffsetDateTime toDate(Instant source) {
     return source == null ? null : source.atOffset(ZoneOffset.UTC);
+  }
+
+  /**
+   * Preserves an admitted deadline independently of the transport offset.
+   *
+   * @param source transport timestamp or null
+   * @return absolute instant or null
+   */
+  public static Instant toInstant(OffsetDateTime source) {
+    return source == null ? null : source.toInstant();
   }
 }

@@ -3,9 +3,9 @@ package com.blockout.backend.sporting.infrastructure;
 import java.time.Instant;
 import java.util.UUID;
 
-/** A nearby match exists in the FFVB pool or LNV phase. The maximum covers only fast starts. */
+/** A pending FFVB start, a null marker for presence alone, or the latest active LNV start. */
 interface PoolMatchStart {
   UUID getPoolId();
 
-  Instant getLatestStart();
+  Instant getKickoff();
 }

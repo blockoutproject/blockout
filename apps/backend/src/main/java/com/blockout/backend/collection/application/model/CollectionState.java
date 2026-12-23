@@ -288,7 +288,11 @@ public final class CollectionState {
 
   /** The frozen identity and publication of an unfinished calendar or catalogue role. */
   public record UnfinishedPublicationTarget(
-      UUID scopeId, CollectionTargetKindEnum kind, String url) {}
+      UUID scopeId, CollectionTargetKindEnum kind, String url, String aliasUrl) {}
+
+  /** Latest verified links for one pool in a seasonal catalogue. */
+  public record FfvbPublication(
+      UUID sourceBindingId, UUID poolId, String individualUrl, String sharedUrl) {}
 
   /** The owning pool and supplier URL of a retained work item. */
   public record PoolReservation(UUID poolId, String url) {}
@@ -330,6 +334,10 @@ public final class CollectionState {
       Instant lastAttemptAt,
       Instant lastSuccessAt,
       Instant fastWindowEndsAt,
+      Instant dueAt,
+      Integer intervalMinutes,
+      Boolean active,
+      String aliasUrl,
       CollectionProviderEnum provider,
       String organizerReference,
       String nativeMatchReference,

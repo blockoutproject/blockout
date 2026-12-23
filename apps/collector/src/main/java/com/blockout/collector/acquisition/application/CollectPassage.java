@@ -171,8 +171,9 @@ public class CollectPassage {
     private void collectCatalog(CollectionBackend.Target target) {
       long ordinal = context.nextReadOrdinal();
       DiscoverSeasonSources.Read read;
+      CompetitionPassage reader;
       try {
-        CompetitionPassage reader = competition(target);
+        reader = competition(target);
         read =
             sources
                 .get(target.provider())
@@ -187,7 +188,7 @@ public class CollectPassage {
         observations.acquisitionFailed(target, ordinal, failure);
         return;
       }
-      Set<UUID> present = observations.submitCatalog(target, ordinal, read);
+      Set<UUID> present = observations.submitCatalog(target, ordinal, read, reader);
       if (present != null) {
         reconciledPools.put(target.sourceBindingId(), present);
       }

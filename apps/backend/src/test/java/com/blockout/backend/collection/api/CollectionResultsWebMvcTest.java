@@ -320,6 +320,29 @@ class CollectionResultsWebMvcTest {
   }
 
   @Test
+  @DisplayName("A publication proof cannot contain an unrecognized property")
+  void rejectsUnknownPublicationField() throws Exception {
+    // Given
+    String body =
+        """
+        {"scopeId":"%1$s","stage":"discovery","phase":"integration","readOrdinal":1,
+         "observedAt":"2026-10-19T12:00:00Z","outcome":"success","obtainedCount":1,
+         "sharedPublications":[{"poolId":"%1$s","individualUrl":"https://example.invalid/single",
+          "sharedUrl":"https://example.invalid/group","compared":true,"extra":true}]}
+        """
+            .formatted(ID);
+
+    // When / Then
+    mvc.perform(
+            post("/ingestion/collection-cycles/{id}/results", ID)
+                .with(collector())
+                .contentType("application/json")
+                .content(body))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(results);
+  }
+
+  @Test
   @DisplayName("Returns the safe canonical conflict for an incompatible terminal write")
   void refusesConflictingCompletion() throws Exception {
     // Given

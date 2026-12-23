@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.PassageObservations;
@@ -29,6 +30,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
@@ -117,6 +119,117 @@ class FfvbPassageTest {
     verifyNoMoreInteractions(http);
     assertThat(meters.get("collection.ffvb.publication").tag("grouped", "true").counter().count())
         .isEqualTo(1);
+  }
+
+  @ParameterizedTest(name = "individual {0} → {1}, agrees {2}")
+  @CsvSource({
+    "M1, M1, true",
+    "M1, M2, false",
+    "Home<input, Away<input, false",
+    ">3</td><td>1, >2</td><td>1, false",
+    "25-21, 25-22, false"
+  })
+  @DisplayName("An admitted individual read proves sharing only with identical fixtures and table")
+  void comparesDuringTheAdmittedRead(String original, String replacement, boolean agrees) {
+    // Given
+    URI shared = publication("TEST");
+    URI individual = URI.create(shared.toString().replace("division=DIV", "poule=AX&coddiv=DIV"));
+    String html = group("AX", "M1");
+    PageRead read =
+        new PageRead(FfvbPage.parse(html.getBytes(FfvbPage.CHARSET), shared), shared, HTML, 7);
+    Target target = target(individual, "AX");
+    passage.add(target);
+    Target table = target.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
+    passage.add(table);
+    when(http.page(individual))
+        .thenReturn(
+            new ProviderResponse(
+                html.replace(original, replacement).getBytes(FfvbPage.CHARSET), individual));
+
+    // When
+    passage.reuse(read);
+    Optional<Publication> result = passage.verifyPublication(target.poolId(), individual, shared);
+    passage.collect(true, ignored -> true);
+
+    // Then
+    if (agrees) {
+      assertThat(result).contains(new Publication(target.poolId(), individual, shared, true));
+    } else {
+      assertThat(result).isEmpty();
+    }
+    verify(http).page(individual);
+    verifyNoMoreInteractions(http);
+    verify(observations).submitCalendar(eq(target), eq(10L), any(), any(), any());
+    verify(observations).collectStandings(eq(table), eq(10L), any());
+  }
+
+  @ParameterizedTest(name = "both roles displayed {0}")
+  @ValueSource(booleans = {true, false})
+  @DisplayName("Without a grant, only a complete group may preserve a prior comparison")
+  void skipsUnadmittedComparison(boolean complete) {
+    // Given
+    URI shared = publication("TEST");
+    URI individual = URI.create(shared.toString().replace("division=DIV", "poule=AX&coddiv=DIV"));
+    UUID pool = UUID.fromString("00000000-0000-4000-8000-000000000176");
+    String html = complete ? group("AX", "M1") : FfvbCalendarFixture.marker("AX");
+    PageRead read =
+        new PageRead(FfvbPage.parse(html.getBytes(FfvbPage.CHARSET), shared), shared, HTML, 7);
+
+    // When
+    passage.reuse(read);
+    Optional<Publication> result = passage.verifyPublication(pool, individual, shared);
+
+    // Then
+    if (complete) {
+      assertThat(result).contains(new Publication(pool, individual, shared, false));
+    } else {
+      assertThat(result).isEmpty();
+    }
+    verifyNoMoreInteractions(http, observations);
+  }
+
+  @ParameterizedTest(name = "shared form division ''{0}'', eligible {1}")
+  @CsvSource({"'', false", "OTHER, false", "DIV, true"})
+  @DisplayName("Missing club codes require a matching shared form without a second export")
+  void checksSharedFormBeforeClubEnrichment(String division, boolean eligible) {
+    // Given
+    URI shared = publication("TEST");
+    URI individual = URI.create(shared.toString().replace("division=DIV", "poule=AX&coddiv=DIV"));
+    String html = withoutClubs(group("AX", "M1"));
+    String sharedForm = division.isEmpty() ? "" : FORM.replace("value=DIV", "value=" + division);
+    PageRead read =
+        new PageRead(
+            FfvbPage.parse((sharedForm + html).getBytes(FfvbPage.CHARSET), shared),
+            shared,
+            HTML,
+            7);
+    String form =
+        FORM.replace("value=DIV", "value=''")
+            .replace("name=cal_codpoule value=''", "name=cal_codpoule value=AX");
+    Target target = target(individual, "AX");
+    passage.add(target);
+    when(http.page(individual))
+        .thenReturn(new ProviderResponse((form + html).getBytes(FfvbPage.CHARSET), individual));
+    when(http.postExport(eq(EXPORT), anyList(), any()))
+        .thenReturn(new ProviderResponse(FfvbCalendarFixture.export("TEST", "M1"), EXPORT));
+
+    // When
+    passage.reuse(read);
+    Optional<Publication> result = passage.verifyPublication(target.poolId(), individual, shared);
+    passage.collect(true, ignored -> true);
+
+    // Then
+    if (eligible) {
+      assertThat(result).contains(new Publication(target.poolId(), individual, shared, true));
+    } else {
+      assertThat(result).isEmpty();
+    }
+    verify(http).page(individual);
+    verify(http).postExport(eq(EXPORT), anyList(), any());
+    verifyNoMoreInteractions(http);
+    verify(observations)
+        .submitCalendar(eq(target), eq(10L), argThat(Calendar::complete), any(), any());
+    verifyNoMoreInteractions(observations);
   }
 
   @Test

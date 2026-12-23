@@ -182,7 +182,7 @@ class AcquisitionSchedulerTest {
   void admitsCurrentRevisionAfterRunningWork(
       CollectionSeasonStateEnum seasonState, CapturedOutput output) {
     // Given
-    Runnable tick = poll(timer, "0 */5 * * * *");
+    Runnable tick = poll(timer, "0 * * * * *");
     CollectionBackend.ControlWork running = periodicControl(3, seasonState, REQUEST, null);
     CollectionBackend.ControlWork eligible = periodicControl(4, seasonState, null, null);
     when(backend.work(lifecycle.getIncarnationId()))
@@ -253,7 +253,7 @@ class AcquisitionSchedulerTest {
       "A committed completion whose response is lost permits a later backend-admitted opportunity")
   void pollsAfterLostCompletion() {
     // Given
-    Runnable poll = poll(timer, "0 */5 * * * *");
+    Runnable poll = poll(timer, "0 * * * * *");
     when(backend.work(lifecycle.getIncarnationId()))
         .thenReturn(
             new CollectionBackend.Work(
@@ -270,6 +270,92 @@ class AcquisitionSchedulerTest {
     // Then: backend work, not client acknowledgement memory, owns eligibility.
     verify(backend, times(2)).admit(any());
     verify(passages, times(2)).execute(any());
+  }
+
+  @Test
+  @DisplayName("FFVB runs once per minute even when LNV and the five-minute report are due")
+  void separatesPeriodicPolls() {
+    // Given
+    Runnable minute = poll(timer, "0 * * * * *");
+    Runnable competition = poll(timer, "0 */5 * * * *");
+    CollectionBackend.ControlWork ffvb = competition(1, CollectionFamilyEnum.FFVB);
+    CollectionBackend.ControlWork lnv = competition(2);
+    when(backend.work(lifecycle.getIncarnationId()))
+        .thenReturn(new CollectionBackend.Work(List.of(ffvb, lnv), List.of()));
+
+    // When
+    for (int time : List.of(4, 5, 6)) {
+      when(timer.getClock()).thenReturn(atMinute(time));
+      minute.run();
+      if (time == 5) {
+        competition.run();
+      }
+    }
+
+    // Then
+    verify(backend, times(4)).work(lifecycle.getIncarnationId());
+    assertThat(admissions)
+        .extracting(CollectionBackend.StartCycle::controlId)
+        .containsExactly(ffvb.id(), ffvb.id(), lnv.id(), ffvb.id());
+  }
+
+  @Test
+  @DisplayName(
+      "Minute work rotates across FFVB seasons and a manual request without claiming it twice")
+  void rotatesFfvbOnConsecutiveMinutes() {
+    // Given
+    Runnable minute = poll(timer, "0 * * * * *");
+    Runnable competition = poll(timer, "0 */5 * * * *");
+    CollectionBackend.ControlWork first = competition(1, CollectionFamilyEnum.FFVB);
+    CollectionBackend.ControlWork second = competition(2, CollectionFamilyEnum.FFVB);
+    CollectionBackend.ControlWork manual = manualControl(new UUID(0, 3), 7);
+    when(backend.work(lifecycle.getIncarnationId()))
+        .thenReturn(new CollectionBackend.Work(List.of(manual, second, first), List.of()));
+
+    // When
+    for (int time : List.of(3, 4, 5)) {
+      when(timer.getClock()).thenReturn(atMinute(time));
+      availableWorkers = 1;
+      minute.run();
+    }
+    availableWorkers = 1;
+    competition.run();
+
+    // Then
+    assertThat(admissions)
+        .extracting(CollectionBackend.StartCycle::controlId)
+        .containsExactly(first.id(), second.id(), manual.id());
+    assertThat(admissions.getLast().requestId()).isEqualTo(REQUEST);
+  }
+
+  @Test
+  @DisplayName("An owned periodic FFVB passage permits one follow-up on the minute poll")
+  void evaluatesFfvbFollowUp() {
+    // Given
+    Runnable minute = poll(timer, "0 * * * * *");
+    when(timer.getClock()).thenReturn(atMinute(4));
+
+    // When
+    lifecycle.runCycle(
+        CONTROL,
+        null,
+        2,
+        null,
+        primary -> {
+          UUID cycle = primary.getCycle().id();
+          CollectionBackend.ControlWork free =
+              periodicControl(2, CollectionSeasonStateEnum.ACTIVE, cycle, null);
+          when(backend.work(lifecycle.getIncarnationId()))
+              .thenReturn(new CollectionBackend.Work(List.of(free), List.of()));
+          minute.run();
+        });
+
+    // Then
+    assertThat(admissions)
+        .extracting(CollectionBackend.StartCycle::controlId)
+        .containsExactly(CONTROL, CONTROL);
+    verify(passages).execute(any());
+    verify(backend, never()).runningCycleStartedAt(any(), any());
   }
 
   @Test
@@ -477,9 +563,13 @@ class AcquisitionSchedulerTest {
   }
 
   private CollectionBackend.ControlWork competition(long id) {
+    return competition(id, CollectionFamilyEnum.LNV);
+  }
+
+  private CollectionBackend.ControlWork competition(long id, CollectionFamilyEnum family) {
     return new CollectionBackend.ControlWork(
         new UUID(0, id),
-        CollectionFamilyEnum.FFVB,
+        family,
         new UUID(1, id),
         0,
         true,

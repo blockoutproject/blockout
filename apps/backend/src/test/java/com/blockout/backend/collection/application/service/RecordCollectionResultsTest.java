@@ -52,11 +52,12 @@ class RecordCollectionResultsTest {
   @Mock private CollectionStore store;
   @Mock private CollectionCycleAccess cycleAccess;
   @Mock private ApplicationEventPublisher events;
+  @Mock private FfvbPublicationEvidence publications;
   private RecordCollectionResults service;
 
   @BeforeEach
   void createService() {
-    service = new RecordCollectionResults(store, cycleAccess, events);
+    service = new RecordCollectionResults(store, cycleAccess, events, publications);
   }
 
   @ParameterizedTest
