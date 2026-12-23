@@ -107,7 +107,13 @@ public final class FfvbClubSheets implements ClubSheets {
   }
 
   private static void readLabels(Document sheet, String reference, Map<String, String> values) {
-    for (Element row : sheet.select("tr:not(:has(table))")) {
+    List<Element> tables =
+        sheet.select(
+            "table:not(:has(table)):has(tr > :first-child:matchesOwn((?i)^code club\\s*:?$))");
+    if (tables.size() != 1) {
+      throw invalid();
+    }
+    for (Element row : tables.getFirst().select("tr")) {
       if (row.childrenSize() != 2) {
         continue;
       }

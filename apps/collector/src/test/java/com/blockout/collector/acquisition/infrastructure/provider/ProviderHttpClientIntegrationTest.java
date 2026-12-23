@@ -594,6 +594,13 @@ class ProviderHttpClientIntegrationTest {
       // When / Then
       assertThatThrownBy(() -> client.postPage(url, List.of(), StandardCharsets.UTF_8))
           .hasRootCauseMessage("Binary document bodies are not collection pages");
+      if (contentType.equals("application/pdf")) {
+        assertThatThrownBy(() -> client.postExport(url, List.of(), StandardCharsets.UTF_8))
+            .hasRootCauseMessage("Binary document bodies are not collection pages");
+      } else {
+        assertThat(client.postExport(url, List.of(), StandardCharsets.UTF_8).body())
+            .containsExactly(1);
+      }
     }
   }
 

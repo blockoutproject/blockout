@@ -85,13 +85,15 @@ class FfvbClubSheetsTest {
     sheet(
         "<table><tr><td>Code club :</td><td>"
             + reference
-            + "</td></tr><tr><td>Nom du club:</td><td>Club exemple</td></tr><tr><td>Ville</td><td></td></tr></table>");
+            + "</td></tr><tr><td>Nom du club:</td><td>Club exemple</td></tr><tr><td>Ville</td><td></td></tr></table>"
+            + "<table><tr><td>Comité</td></tr><tr><td>Email</td><td>Unrelated</td></tr></table>");
 
     // When / Then
     if ("0001".equals(reference)) {
       Club club = clubs.read("0001");
       assertThat(club.city()).isEqualTo(JsonNullable.of(null));
       assertThat(club.address().isPresent()).isFalse();
+      assertThat(club.email().isPresent()).isFalse();
     } else {
       assertThatThrownBy(() -> clubs.read("0001")).isInstanceOf(FfvbAcquisitionException.class);
     }

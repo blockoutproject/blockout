@@ -99,11 +99,12 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
     if (!entry.url().equals(root.url())) {
       throw FfvbCatalog.invalid();
     }
+    FfvbCatalog directory = new FfvbCatalog(null, null);
     ArrayDeque<Link> pending =
-        new ArrayDeque<>(FfvbCatalog.navigation(FfvbPage.parse(root.body(), root.url())));
+        new ArrayDeque<>(directory.navigation(FfvbPage.parse(root.body(), root.url())));
     Set<URI> visited = new HashSet<>();
     boolean accepted = false;
-    boolean complete = true;
+    boolean complete = directory.pageComplete();
     while (!pending.isEmpty()) {
       Link link = pending.remove();
       if (!visited.add(link.url())) {
@@ -114,17 +115,17 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
       }
       lifecycle.requireActive();
       try {
-        FfvbCatalog catalog = new FfvbCatalog(null, null);
+        FfvbCatalog catalog = new FfvbCatalog(link.organizer(), link.season());
         catalog.check(link.url());
         ProviderResponse response = http.currentEntryPage(link.url());
         catalog.check(response.url());
         Document page = FfvbPage.parse(response.body(), response.url());
         List<Link> children = catalog.readMenu(page);
+        complete &= catalog.pageComplete();
         if (!catalog.menuFound()) {
           pending.addAll(children);
           continue;
         }
-        complete &= catalog.pageComplete();
         if (catalog.pageComplete() || !catalog.pools().isEmpty()) {
           Source source =
               new Source(
@@ -200,12 +201,13 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
     }
     FfvbCatalog catalog = new FfvbCatalog(organizer, season);
     ArrayDeque<Link> pending = new ArrayDeque<>();
-    pending.add(new Link(root, ""));
+    pending.add(new Link(root, "", organizer, season));
     Set<URI> visited = new HashSet<>();
     RuntimeException firstFailure = null;
     Instant observedAt = clock.instant();
     while (!pending.isEmpty()) {
-      URI url = pending.remove().url();
+      Link link = pending.remove();
+      URI url = link.url();
       if (!visited.add(url)) {
         continue;
       }
@@ -225,7 +227,7 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
           FfvbCalendar calendar = new FfvbCalendar(read.document(), read.url());
           // A verified, previously admitted pool can remain readable on a partial group page.
           consume.accept(read);
-          catalog.readShared(read.url(), calendar.groups());
+          catalog.readShared(link, calendar.groups());
         } else {
           pending.addAll(catalog.readMenu(read.document()));
         }

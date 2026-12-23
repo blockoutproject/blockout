@@ -29,7 +29,7 @@ final class FfvbCatalog {
       Pattern.compile(
           "COUPE|CDF|BEACH|TEST|\\bS2\\s*-\\s*(?:250|500|750|1000)\\b", Pattern.CASE_INSENSITIVE);
 
-  record Link(URI url, String label) {}
+  record Link(URI url, String label, String organizer, String season) {}
 
   private record Key(String competition, String tour, String pool) {}
 
@@ -81,7 +81,8 @@ final class FfvbCatalog {
   }
 
   /** Follow only published navigation. Calendar links need the owning menu and pack. */
-  static List<Link> navigation(Document page) {
+  List<Link> navigation(Document page) {
+    pageComplete = true;
     Map<URI, String> links = new LinkedHashMap<>();
     for (Element link :
         page.select("frame[src], iframe[src], a[href], select:not([name=saison]) option[value]")) {
@@ -91,25 +92,23 @@ final class FfvbCatalog {
         continue;
       }
       String absolute = link.absUrl(attribute);
-      URI url;
       try {
-        url = URI.create(absolute);
-      } catch (IllegalArgumentException failure) {
-        if (absolute.contains(RESULTS)) {
-          throw invalid();
+        URI url = URI.create(absolute);
+        if (!official(url) || FfvbPage.CALENDAR.equals(url.getRawPath())) {
+          continue;
         }
-        continue;
-      }
-      if (!official(url) || FfvbPage.CALENDAR.equals(url.getRawPath())) {
-        continue;
-      }
-      String code = FfvbPage.fields(url).get("codent");
-      if (code == null || !EXCLUDED.contains(code)) {
-        links.merge(url, link.text(), (first, next) -> first.equals(next) ? first : "");
+        String code = FfvbPage.fields(url).get("codent");
+        if (code == null || !EXCLUDED.contains(code)) {
+          links.merge(url, link.text(), (first, next) -> first.equals(next) ? first : "");
+        }
+      } catch (IllegalArgumentException | FfvbAcquisitionException failure) {
+        if (absolute.contains(RESULTS)) {
+          pageComplete = false;
+        }
       }
     }
     return links.entrySet().stream()
-        .map(entry -> new Link(entry.getKey(), entry.getValue()))
+        .map(entry -> new Link(entry.getKey(), entry.getValue(), organizer, season))
         .toList();
   }
 
@@ -133,12 +132,15 @@ final class FfvbCatalog {
     if (FfvbPage.CALENDAR.equals(location.getRawPath())) {
       throw invalid();
     }
+    String selectedOrganizer = selected(page, "codent");
+    String selectedSeason = selected(page, "saison");
+    check(selectedOrganizer, selectedSeason);
     Element menu = page.selectFirst("#menu");
     List<Element> links =
         menu == null
             ? page.select("select:has(option[value*=vbspo_calendrier.php]) option[value]")
             : menu.select(
-                "li:has(> a:matchesOwn(^Compétitions$)) li:not(:has(ul)) > a[href], a[href*=vbspo_calendrier.php]");
+                "li:has(> a:matchesOwn(^Compétitions$)) li:not(:has(ul)) > a, a[href*=vbspo_calendrier.php]");
     if (menu == null ? links.isEmpty() : !menu.text().contains("Compétitions")) {
       List<Link> navigation = navigation(page);
       if (navigation.isEmpty()) {
@@ -146,9 +148,6 @@ final class FfvbCatalog {
       }
       return navigation;
     }
-    String selectedOrganizer = selected(page, "codent");
-    String selectedSeason = selected(page, "saison");
-    check(selectedOrganizer, selectedSeason);
     boolean publishedSeason = selectedSeason != null;
     boolean publishedOrganizer =
         selectedOrganizer != null || value(FfvbPage.fields(location).get("codent")) != null;
@@ -159,7 +158,13 @@ final class FfvbCatalog {
     for (Element link : links) {
       String attribute = menu == null ? "value" : "href";
       String raw = link.attr(attribute).strip();
-      if (raw.isEmpty() || raw.startsWith("#") || excluded(link)) {
+      if (excluded(link) || raw.startsWith("#")) {
+        continue;
+      }
+      if (raw.isEmpty()) {
+        if (menu != null && !link.text().isBlank()) {
+          pageComplete = false;
+        }
         continue;
       }
       try {
@@ -184,10 +189,12 @@ final class FfvbCatalog {
         }
         String pool = value(fields.get("poule"));
         String tour = value(fields.get("tour"));
+        String pack = pack(link);
         if (pool == null) {
-          shared.add(new Link(complete, link.text()));
+          shared.add(
+              new Link(
+                  complete, Objects.requireNonNullElse(pack, fields.get("division")), code, year));
         } else {
-          String pack = pack(link);
           if (pack == null || link.text().isBlank()) {
             throw invalid();
           }
@@ -218,13 +225,16 @@ final class FfvbCatalog {
     return shared;
   }
 
-  void readShared(URI url, Set<String> groups) {
+  void readShared(Link link, Set<String> groups) {
+    URI url = link.url();
     pageComplete = true;
     Map<String, String> fields = FfvbPage.fields(url);
     String division = value(fields.get("division"));
     String tour = value(fields.get("tour"));
     for (String group : groups) {
-      add(new Pool(division, division, group, tour, tour == null ? null : group, url, url, group));
+      add(
+          new Pool(
+              link.label(), division, group, tour, tour == null ? null : group, url, url, group));
     }
   }
 
@@ -237,7 +247,8 @@ final class FfvbCatalog {
       }
       // The exact individual selection remains the consultation link for this same native group.
       boolean individual = isIndividual(pool);
-      if (individual != isIndividual(previous)) {
+      if (individual != isIndividual(previous)
+          && pool.packReference().equals(previous.packReference())) {
         if (individual) {
           pools.put(key, pool);
         }

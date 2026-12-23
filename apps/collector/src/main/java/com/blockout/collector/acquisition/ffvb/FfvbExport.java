@@ -1,8 +1,10 @@
 package com.blockout.collector.acquisition.ffvb;
 
+import com.blockout.collector.acquisition.application.SportingObservation.Failure;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,20 +33,27 @@ final class FfvbExport {
           .get();
 
   private final Map<String, Optional<CSVRecord>> rows = new LinkedHashMap<>();
+  private final List<Failure> unattributed = new ArrayList<>();
 
   private FfvbExport() {}
 
-  static FfvbExport read(byte[] csv, String organizer) {
+  static FfvbExport read(byte[] csv, String organizer, Set<String> references) {
     FfvbExport export = new FfvbExport();
     try (CSVParser parser = FORMAT.parse(new StringReader(new String(csv, FfvbPage.CHARSET)))) {
       if (!HEADER.equals(parser.getHeaderNames())) {
         throw new FfvbAcquisitionException("Unsupported FFVB results columns");
       }
       for (CSVRecord row : parser) {
-        if (row.size() < 3 || !organizer.equals(row.get("Entité")) || row.get("Match").isBlank()) {
+        if (row.size() < 3 || !organizer.equals(row.get("Entité"))) {
           throw new FfvbAcquisitionException("Unattributable FFVB export row");
         }
         String reference = row.get("Match").strip();
+        if (reference.isBlank() || !references.contains(reference)) {
+          export.unattributed.add(
+              FfvbFacts.failure(
+                  reference.isBlank() ? "row" : reference, "unqualified-match-context"));
+          continue;
+        }
         if (!row.isConsistent() || !row.get(HEADER.size() - 1).isEmpty()) {
           export.rows.put(reference, Optional.empty());
         } else {
@@ -60,6 +69,10 @@ final class FfvbExport {
     } catch (IOException | UncheckedIOException | IllegalArgumentException invalid) {
       throw new FfvbAcquisitionException("Unreadable FFVB results export");
     }
+  }
+
+  List<Failure> unattributed() {
+    return unattributed;
   }
 
   Set<String> references() {

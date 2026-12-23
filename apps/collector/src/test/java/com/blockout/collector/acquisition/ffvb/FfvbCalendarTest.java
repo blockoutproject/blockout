@@ -20,6 +20,8 @@ import java.util.List;
 import org.jsoup.Jsoup;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("FFVB complete page attribution")
 class FfvbCalendarTest {
@@ -143,14 +145,16 @@ class FfvbCalendarTest {
     assertThat(page.standings(pool("AX")).rows()).hasSize(2);
   }
 
-  @Test
-  @DisplayName("An export cannot add a row without an HTML group or establish full coverage")
-  void rejectsUnattributedExportRows() {
+  @ParameterizedTest
+  @ValueSource(strings = {"M003", ""})
+  @DisplayName(
+      "An unassigned export row preserves identified neighbors without establishing coverage")
+  void rejectsUnattributedExportRows(String reference) {
     // Given
     FfvbCalendar page =
         page(
             ROUND, group("AX", "M001").replace("name=id_club", "name=other") + group("BX", "M002"));
-    FfvbExport csv = FfvbExport.read(export("TEST", "M001", "M002", "M003"), "TEST");
+    FfvbExport csv = page.readExport(export("TEST", "M001", "M002", reference));
 
     // When
     Calendar calendar = page.calendar(pool("AX"), csv);
@@ -160,7 +164,10 @@ class FfvbCalendarTest {
     assertThat(calendar.matches()).extracting(Match::nativeMatchReference).containsExactly("M001");
     assertThat(calendar.failures())
         .singleElement()
-        .satisfies(failure -> assertThat(failure.sourceReference()).isEqualTo("M003"));
+        .satisfies(
+            failure ->
+                assertThat(failure.sourceReference())
+                    .isEqualTo(reference.isEmpty() ? "row" : reference));
   }
 
   @Test
@@ -192,7 +199,8 @@ class FfvbCalendarTest {
                     .replace("1.", "5.")
                     .replace("2.", "")
                     .replace(">3<", ">-1<")
-                    .replace(">0<", "><"));
+                    .replace(">0<", "><")
+                    .replace("<td>1</td>", "<td></td>"));
 
     // When
     Standings table = page.standings(single());
@@ -202,7 +210,7 @@ class FfvbCalendarTest {
     assertThat(table.rows()).extracting(Standing::sourceName).containsExactly("Home", "Away");
     assertThat(table.rows()).extracting(Standing::position).containsExactly(5, null);
     assertThat(table.rows().getFirst().statistics()).containsEntry("Points", "-1");
-    assertThat(table.rows().getLast().statistics()).doesNotContainKey("Points");
+    assertThat(table.rows().getLast().statistics()).doesNotContainKeys("Points", "Jou.");
   }
 
   @Test
@@ -211,11 +219,14 @@ class FfvbCalendarTest {
     // Given
     String truncated = standings().replace("<td>0</td><td>1</td>", "");
     String shifted = standings().replace("<td>0</td>", "<td colspan=2>0</td>");
+    String missingCell = standings().replace("Jou.</td>", "Jou.</td><td>G</td>");
+    String mergedHeader = standings().replace("<td>Points", "<td colspan=2>Points");
     String malformed = standings().replace(">Away<", "><");
     String conflicting = standings() + standings().replace(">Home<", ">Other<");
 
     // When / Then
-    for (String table : new String[] {"", malformed, conflicting, truncated, shifted}) {
+    for (String table :
+        new String[] {"", malformed, conflicting, truncated, shifted, missingCell, mergedHeader}) {
       FfvbCalendar page = page(SINGLE, marker("AX") + table + fixtures("M001"));
       assertThatThrownBy(() -> page.standings(single()))
           .isInstanceOf(FfvbAcquisitionException.class);
@@ -275,6 +286,30 @@ class FfvbCalendarTest {
     assertThatThrownBy(() -> page.calendar(target, null))
         .isInstanceOf(FfvbAcquisitionException.class);
     assertThatThrownBy(() -> page.standings(target)).isInstanceOf(FfvbAcquisitionException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"poule", "division", "tour"})
+  @DisplayName("An explicit selection for another scope contradicts the admitted calendar")
+  void refusesContradictorySelection(String name) {
+    // Given
+    URI url = name.equals("poule") ? SINGLE : ROUND;
+    String html =
+        "<select name=" + name + "><option selected value=OTHER></select>" + group("AX", "M1");
+
+    // When / Then
+    assertThatThrownBy(() -> page(url, html)).isInstanceOf(FfvbAcquisitionException.class);
+  }
+
+  @Test
+  @DisplayName("An isolated export field cannot identify a pool on an otherwise unmarked page")
+  void rejectsUnboundPoolCode() {
+    // Given
+    FfvbCalendar page = page(SINGLE, "<input name=cal_codpoule value=AX>" + fixtures("M1"));
+
+    // When / Then
+    assertThatThrownBy(() -> page.calendar(single(), null))
+        .isInstanceOf(FfvbAcquisitionException.class);
   }
 
   private static FfvbCalendar page(URI url, String html) {

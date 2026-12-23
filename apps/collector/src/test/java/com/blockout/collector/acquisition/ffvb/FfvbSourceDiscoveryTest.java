@@ -147,20 +147,26 @@ class FfvbSourceDiscoveryTest {
     verify(backend, times(0)).observeSource(any());
   }
 
-  @Test
-  @DisplayName("An undated selector cannot choose a season by option order")
-  void rejectsAmbiguousSeason() {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"selector.htm", "selector.htm?codent=OTHER", "selector.htm?saison=2025/2026"})
+  @DisplayName(
+      "A frame cannot switch its organizer or season, or resolve ambiguity by option order")
+  void rejectsAmbiguousSeason(String frame) {
     // Given
     URI national = ROOT.resolve("selector.htm");
+    URI parent = ROOT.resolve(frame);
+    String options =
+        parent.equals(national) ? OPTION + OPTION.replace("2026/2027", "2025/2026") : OPTION;
     when(http.currentEntryPage(any()))
         .thenAnswer(
             call -> {
               URI url = call.getArgument(0);
+              if (url.equals(national)) {
+                return page(url, selector(options));
+              }
               return page(
-                  url,
-                  url.equals(national)
-                      ? selector(OPTION + OPTION.replace("2026/2027", "2025/2026"))
-                      : "<iframe src='" + national + "'></iframe>");
+                  url, "<iframe src='" + (url.equals(parent) ? national : parent) + "'></iframe>");
             });
     CollectionBackend backend = mock(CollectionBackend.class);
     DiscoverSeasonSources discovery =
@@ -212,6 +218,7 @@ class FfvbSourceDiscoveryTest {
     assertThat(read.catalog().complete()).isTrue();
     assertThat(read.catalog().pools()).extracting(Pool::poolReference).containsExactly("AX", "AY");
     assertThat(read.catalog().pools()).extracting(Pool::tourReference).containsOnly("01");
+    assertThat(read.catalog().pools()).extracting(Pool::packReference).containsOnly("Elite");
     assertThat(read.catalog().pools())
         .extracting(Pool::calendarUrl)
         .containsExactly(FfvbPage.complete(ROOT.resolve(individual)), complete);
@@ -367,15 +374,40 @@ class FfvbSourceDiscoveryTest {
     when(http.page(MENU))
         .thenReturn(
             page(MENU, menu.replace("vbspo_calendrier.php", "other.php")),
+            page(MENU, menu.replace(POOL, "")),
+            page(MENU, menu.replace(" href='" + POOL + "'", "")),
             page(MENU, menu.replace("</li></ul></li>", "</li>" + unknown + "</ul></li>")),
             page(MENU, selector(OPTION + "<option value='other.php?poule=02'>B</option>")));
 
     // When / Then
-    for (int count : List.of(0, 1, 1)) {
+    for (int count : List.of(0, 0, 0, 1, 1)) {
       Read read = source.catalog(target, false, () -> 1, ignored -> {});
       assertThat(read.catalog().complete()).isFalse();
       assertThat(read.catalog().pools()).hasSize(count);
     }
+  }
+
+  @Test
+  @DisplayName(
+      "A contradictory frame cannot discard an independent menu or prove complete coverage")
+  void isolatesBrokenNavigation() {
+    // Given
+    URI root = ROOT.resolve("root.php");
+    when(http.page(root))
+        .thenReturn(
+            page(
+                root,
+                "<iframe src='bad.php?codent=ORG&codent=OTHER'></iframe>"
+                    + "<iframe src='menu.php?codent=ORG'></iframe>"));
+    when(http.page(MENU)).thenReturn(page(MENU, selector(OPTION)));
+
+    // When
+    Read read = source.catalog(target.toBuilder().url(root).build(), false, () -> 1, ignored -> {});
+
+    // Then
+    assertThat(read.catalog().complete()).isFalse();
+    assertThat(read.catalog().pools()).extracting(Pool::poolReference).containsExactly("01");
+    verify(http, times(2)).page(any());
   }
 
   private static String selector(String options) {

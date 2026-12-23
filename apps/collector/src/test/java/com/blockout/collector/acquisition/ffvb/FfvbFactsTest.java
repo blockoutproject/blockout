@@ -15,6 +15,7 @@ import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.DisplayName;
@@ -318,6 +319,44 @@ class FfvbFactsTest {
         .isEqualTo(LocalDate.of(1999, 12, 20));
   }
 
+  @Test
+  @DisplayName("An export naming two teams in a pending slot cannot authorize withdrawals")
+  void withholdsDisputedSlot() {
+    // Given
+    Row pending = read(NO_CODE.replace("Home", "A déterminer").replace("25-20,25-19,25-21", ""));
+    Row neighbor = read(NO_CODE.replace("M01", "M02"));
+
+    // When
+    Calendar calendar = calendar(parse(export("M01", "M02")), pending, neighbor);
+
+    // Then
+    assertThat(pending.needsPoints()).isFalse();
+    assertThat(calendar.complete()).isFalse();
+    assertThat(calendar.matches()).extracting(Match::nativeMatchReference).containsExactly("M02");
+    assertThat(calendar.contextSlots()).isEmpty();
+    assertThat(calendar.failures())
+        .singleElement()
+        .satisfies(failure -> assertThat(failure.sourceReference()).isEqualTo("M01"));
+  }
+
+  @Test
+  @DisplayName("A rescheduled export cannot supply a start time on the original day")
+  void avoidsMixingSchedules() {
+    // Given
+    Row row = read(NO_CODE.replace("14:30", ""));
+    FfvbExport csv = parse(export("M01").replace("2026-12-20", "2026-12-21"));
+
+    // When
+    Calendar calendar = calendar(csv, row);
+
+    // Then
+    assertThat(calendar.acquisitionSuccessful()).isFalse();
+    Facts facts = calendar.matches().getFirst().facts();
+    assertThat(facts.localDate()).isNull();
+    assertThat(facts.localTime()).isNull();
+    assertThat(facts.result().get().homeSets()).isEqualTo(3);
+  }
+
   private static Row read(String html) {
     Element row = Jsoup.parse(html, "https://www.ffvbbeach.org/").select("tr").last();
     return FfvbFacts.read(row, "2026/2027", "TEST");
@@ -332,6 +371,6 @@ class FfvbFactsTest {
   }
 
   private static FfvbExport parse(String csv) {
-    return FfvbExport.read(csv.getBytes(FfvbPage.CHARSET), "TEST");
+    return FfvbExport.read(csv.getBytes(FfvbPage.CHARSET), "TEST", Set.of("M01", "M02", "M03"));
   }
 }

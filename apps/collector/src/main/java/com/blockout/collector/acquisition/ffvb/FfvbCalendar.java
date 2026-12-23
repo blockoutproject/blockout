@@ -5,6 +5,7 @@ import com.blockout.collector.acquisition.application.SportingObservation.Calend
 import com.blockout.collector.acquisition.application.SportingObservation.Failure;
 import com.blockout.collector.acquisition.application.SportingObservation.Standings;
 import com.blockout.collector.acquisition.ffvb.FfvbFacts.Row;
+import com.blockout.collector.acquisition.ffvb.FfvbPage.ExportForm;
 import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
 import java.net.URI;
 import java.util.ArrayList;
@@ -21,13 +22,18 @@ import org.jspecify.annotations.Nullable;
 
 /** One complete HTML response. Only explicit boundaries may partition a shared publication. */
 final class FfvbCalendar {
+  private final Document document;
+  private final URI url;
   private final Map<String, String> selection;
   private final Map<String, Group> groups = new LinkedHashMap<>();
   private final Map<String, Group> references = new HashMap<>();
   private final Group unattributed = new Group();
   private boolean uncertainGroups;
+  private @Nullable ExportForm form;
 
   FfvbCalendar(Document document, URI url) {
+    this.document = document;
+    this.url = url;
     selection = FfvbPage.requireContext(document, url);
     String pool = selection.getOrDefault("poule", "");
     Group current =
@@ -73,17 +79,14 @@ final class FfvbCalendar {
       uncertainGroups |= current == unattributed;
     }
     if (!pool.isBlank()) {
-      qualifyIndividual(document, pool, current);
+      qualifyIndividual(pool, current);
     }
   }
 
   /** The empty cell and the named pool must belong to the same published container. */
-  private void qualifyIndividual(Document document, String pool, Group group) {
+  private void qualifyIndividual(String pool, Group group) {
     boolean identified =
-        document
-            .select(
-                "input[name=poule],input[name=cal_codpoule],select[name=poule] option[selected]")
-            .stream()
+        document.select("input[name=poule],select[name=poule] option[selected]").stream()
             .anyMatch(control -> pool.equals(control.val()));
     if (identified && (!group.fixtures.isEmpty() || !group.tables.isEmpty())) {
       return;
@@ -101,7 +104,7 @@ final class FfvbCalendar {
                   .anyMatch(blank -> blank.closest("table") == container);
       return;
     }
-    if (!identified) {
+    if (!identified && exportForm() == null) {
       groups.clear();
     }
   }
@@ -148,7 +151,7 @@ final class FfvbCalendar {
   }
 
   private Group group(Target target) {
-    FfvbPage.requireSelection(selection, target);
+    FfvbPage.requireSelection(url, selection, target);
     String selected =
         target.groupReference() == null ? target.poolReference() : target.groupReference();
     Group group = groups.get(selected);
@@ -163,16 +166,24 @@ final class FfvbCalendar {
         .anyMatch(row -> row.needsExport() || target.pointsFollowUp() && row.needsPoints());
   }
 
+  /** A form used to identify an individual page also authorizes the same scoped export. */
+  @Nullable ExportForm exportForm() {
+    if (form == null) {
+      form = FfvbPage.export(document, selection);
+    }
+    return form;
+  }
+
+  FfvbExport readExport(byte[] body) {
+    return FfvbExport.read(body, selection.get("codent"), references.keySet());
+  }
+
   Calendar calendar(Target target, @Nullable FfvbExport export) {
     Group group = group(target);
     List<Row> rows = group.rows(target);
     List<Failure> failures = new ArrayList<>(group.failures);
     if (export != null) {
-      for (String reference : export.references()) {
-        if (!references.containsKey(reference)) {
-          failures.add(FfvbFacts.failure(reference, "unqualified-match-context"));
-        }
-      }
+      failures.addAll(export.unattributed());
     }
     if (target.pointsFollowUp()) {
       for (Row row : rows) {

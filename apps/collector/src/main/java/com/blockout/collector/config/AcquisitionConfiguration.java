@@ -336,11 +336,7 @@ public class AcquisitionConfiguration {
                               "provider",
                               name,
                               "operation",
-                              Boolean.TRUE.equals(
-                                      scope.clientContext.getAttribute(
-                                          ProviderHttpClient.CURRENT_ENTRY))
-                                  ? "current_entry"
-                                  : "ordinary",
+                              ProviderHttpClient.operation(scope.clientContext),
                               "method",
                               request.getMethod(),
                               "status",

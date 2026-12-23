@@ -39,7 +39,21 @@ import org.apache.hc.core5.http.message.StatusLine.StatusClass;
  */
 @RequiredArgsConstructor
 public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
-  public static final String CURRENT_ENTRY = "blockout.current-entry";
+  private enum Operation {
+    ORDINARY,
+    CURRENT_ENTRY,
+    EXPORT;
+
+    private final String tag = name().toLowerCase(Locale.ROOT);
+  }
+
+  /** Carries the logical operation through every physical redirect and retry. */
+  public static String operation(HttpClientContext context) {
+    return context.getAttribute(Operation.class.getName()) instanceof Operation operation
+        ? operation.tag
+        : Operation.ORDINARY.tag;
+  }
+
   private final CloseableHttpClient http;
   private final Set<HttpHost> origins;
   private final int maxResponseBytes;
@@ -60,7 +74,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
   @Override
   public ProviderResponse page(URI uri) {
     requireOrigin(uri, origins);
-    return pageResponse(new HttpGet(uri), HttpClientContext.create(), false);
+    return pageResponse(new HttpGet(uri), Operation.ORDINARY);
   }
 
   /**
@@ -68,9 +82,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    */
   public ProviderResponse currentEntryPage(URI uri) {
     requireOrigin(uri, origins);
-    HttpClientContext context = HttpClientContext.create();
-    context.setAttribute(CURRENT_ENTRY, true);
-    return pageResponse(new HttpGet(uri), context, false);
+    return pageResponse(new HttpGet(uri), Operation.CURRENT_ENTRY);
   }
 
   /** Status and bounded body for responses the source accepts for interpretation. */
@@ -114,13 +126,13 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @throws RequestNotPermitted when a native provider permit wait is exhausted
    */
   public ProviderResponse postPage(URI uri, List<? extends NameValuePair> fields, Charset charset) {
-    return pageResponse(form(uri, fields, charset), HttpClientContext.create(), false);
+    return pageResponse(form(uri, fields, charset), Operation.ORDINARY);
   }
 
   /** Bounded file export that may be served as octet-stream. Keep the final URL for attribution. */
   public ProviderResponse postExport(
       URI uri, List<? extends NameValuePair> fields, Charset charset) {
-    return pageResponse(form(uri, fields, charset), HttpClientContext.create(), true);
+    return pageResponse(form(uri, fields, charset), Operation.EXPORT);
   }
 
   private HttpPost form(URI uri, List<? extends NameValuePair> fields, Charset charset) {
@@ -130,17 +142,19 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
     return request;
   }
 
-  private ProviderResponse pageResponse(
-      HttpUriRequestBase request, HttpClientContext context, boolean export) {
+  private ProviderResponse pageResponse(HttpUriRequestBase request, Operation operation) {
+    HttpClientContext context = HttpClientContext.create();
+    context.setAttribute(Operation.class.getName(), operation);
     request.setHeader("Cache-Control", "no-store");
-    if (!export) {
+    boolean page = operation != Operation.EXPORT;
+    if (page) {
       pageHeaders.forEach(request::setHeader);
     }
     return execute(
         request,
         context,
         response -> {
-          byte[] body = boundedBody(request, response, isSuccessful(response), !export);
+          byte[] body = boundedBody(request, response, isSuccessful(response), page);
           RedirectLocations redirects = context.getRedirectLocations();
           URI actual =
               redirects == null || redirects.size() == 0

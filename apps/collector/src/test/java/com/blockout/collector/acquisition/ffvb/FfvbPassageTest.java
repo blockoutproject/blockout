@@ -27,11 +27,14 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
@@ -57,26 +60,27 @@ class FfvbPassageTest {
           http, observations, () -> 10L, Clock.fixed(HTML.plusSeconds(5), ZoneOffset.UTC), meters);
 
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  @DisplayName(
-      "Four admitted pools reuse one discovery page and only missing club identities require the export")
-  void reusesOnePage(boolean missing) {
+  @CsvSource({"4,false", "4,true", "100,true"})
+  @DisplayName("Admitted pools reuse one page and only missing identities require a shared export")
+  void reusesOnePage(int admitted, boolean missing) {
     // Given
     URI url = publication("TEST");
     StringBuilder body = new StringBuilder(FORM.replace("value=E", "value=P")).append(FORM);
-    for (int i = 1; i <= 5; i++) {
+    List<String> matches = new ArrayList<>();
+    for (int i = 1; i <= admitted; i++) {
       body.append(group("P" + i, "M" + i));
-      if (i <= 4) {
-        passage.add(target(url, "P" + i));
-      }
+      matches.add("M" + i);
+      passage.add(target(url, "P" + i));
     }
+    body.append(group("OTHER", "UNSELECTED"));
+    matches.add("UNSELECTED");
     String html = body.toString();
     if (missing) {
       html = withoutClubs(html);
       when(http.postExport(eq(EXPORT), anyList(), eq(FfvbPage.CHARSET)))
           .thenReturn(
               new ProviderResponse(
-                  FfvbCalendarFixture.export("TEST", "M1", "M2", "M3", "M4", "M5"), EXPORT));
+                  FfvbCalendarFixture.export("TEST", matches.toArray(String[]::new)), EXPORT));
     }
     PageRead read =
         new PageRead(FfvbPage.parse(html.getBytes(FfvbPage.CHARSET), url), url, HTML, 7);
@@ -87,13 +91,13 @@ class FfvbPassageTest {
 
     // Then
     ArgumentCaptor<Calendar> calendars = ArgumentCaptor.forClass(Calendar.class);
-    verify(observations, times(4))
+    verify(observations, times(admitted))
         .submitCalendar(
             any(), eq(7L), calendars.capture(), eq(missing ? HTML.plusSeconds(5) : HTML), any());
     assertThat(calendars.getAllValues())
         .allMatch(Calendar::complete)
         .extracting(calendar -> calendar.matches().getFirst().nativeMatchReference())
-        .containsExactly("M1", "M2", "M3", "M4");
+        .containsExactlyElementsOf(matches.subList(0, admitted));
     if (missing) {
       verify(http)
           .postExport(
@@ -113,6 +117,37 @@ class FfvbPassageTest {
     verifyNoMoreInteractions(http);
     assertThat(meters.get("collection.ffvb.publication").tag("grouped", "true").counter().count())
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "A complete individual results form can identify the pool and supply its missing codes")
+  void qualifiesIndividualForm() {
+    // Given
+    URI url = URI.create(publication("TEST").toString().replace("division=DIV", "poule=AX"));
+    String form =
+        FORM.replace("value=DIV", "value=''")
+            .replace("name=cal_codpoule value=''", "name=cal_codpoule value=AX");
+    String html = form + withoutClubs(FfvbCalendarFixture.fixtures("M1"));
+    when(http.page(url)).thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url));
+    when(http.postExport(eq(EXPORT), anyList(), eq(FfvbPage.CHARSET)))
+        .thenReturn(new ProviderResponse(FfvbCalendarFixture.export("TEST", "M1"), EXPORT));
+    passage.add(target(url, "AX"));
+
+    // When
+    passage.collect(true, ignored -> true);
+
+    // Then
+    verify(observations)
+        .submitCalendar(
+            any(),
+            anyLong(),
+            argThat(value -> value.complete() && value.matches().size() == 1),
+            any(),
+            any());
+    verify(http).page(url);
+    verify(http).postExport(eq(EXPORT), anyList(), any());
+    verifyNoMoreInteractions(http);
   }
 
   @Test

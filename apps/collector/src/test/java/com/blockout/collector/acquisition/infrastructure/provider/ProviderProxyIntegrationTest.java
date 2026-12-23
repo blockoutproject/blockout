@@ -115,14 +115,22 @@ class ProviderProxyIntegrationTest {
                     .tags("provider", "ffvb", "operation", "ordinary", "method", "POST")
                     .counter()
                     .count())
-            .isEqualTo(2);
+            .isEqualTo(1);
+        assertThat(
+                meters
+                    .get(EXCHANGE)
+                    .tags("provider", "ffvb", "operation", "export", "method", "POST")
+                    .counter()
+                    .count())
+            .isEqualTo(1);
       }
     }
   }
 
-  @Test
-  @DisplayName("An allowed redirect and a retry stay on the selected IGN proxy")
-  void keepsIgnRoute() throws IOException {
+  @ParameterizedTest
+  @CsvSource({"ign,ordinary", "ffvb,current_entry"})
+  @DisplayName("An allowed redirect and a retry retain the provider's proxy and operation")
+  void keepsRoute(String provider, String operation) throws IOException {
     // Given
     try (HttpServer origin = peer("direct", 200);
         HttpServer proxy =
@@ -139,16 +147,26 @@ class ProviderProxyIntegrationTest {
                   }
                 })) {
       URI base = URI.create(url(origin));
-      AcquisitionProperties settings = settings(base, null, null, url(proxy));
-      try (ProviderHttpClient ign = configuration.ignProviderClient(settings, lifecycle)) {
+      boolean discovery = provider.equals("ffvb");
+      AcquisitionProperties settings = settings(base, url(proxy), null, url(proxy));
+      try (ProviderHttpClient client =
+          discovery
+              ? configuration.ffvbProviderClient(settings, lifecycle)
+              : configuration.ignProviderClient(settings, lifecycle)) {
         // When
-        ign.readStatus(base.resolve("/address"), List.of(), Set.of(200));
+        if (discovery) {
+          client.currentEntryPage(base.resolve("/address"));
+        } else {
+          client.readStatus(base.resolve("/address"), List.of(), Set.of(200));
+        }
 
         // Then
         assertThat(requests)
             .containsExactly("proxy GET /address", "proxy GET /city", "proxy GET /city");
-        assertThat(meters.get(EXCHANGE).tags("provider", "ign", "status", "503").counter().count())
-            .isEqualTo(1);
+        assertThat(
+                meters.get(EXCHANGE).tags("provider", provider, "operation", operation).counters())
+            .extracting(counter -> counter.getId().getTag("status"))
+            .containsExactlyInAnyOrder("302", "503", "200");
       }
     }
   }

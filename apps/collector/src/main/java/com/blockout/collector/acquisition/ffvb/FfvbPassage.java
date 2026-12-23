@@ -112,7 +112,7 @@ final class FfvbPassage implements CompetitionPassage {
       }
     }
     if (!deferred.isEmpty()) {
-      ProviderObservation<FfvbExport> export = export(page);
+      ProviderObservation<FfvbExport> export = export(calendar);
       deferred.forEach(target -> submit(target, page, calendar, export));
     }
   }
@@ -150,18 +150,20 @@ final class FfvbPassage implements CompetitionPassage {
   }
 
   /** One shared attempt. Missing support must not discard independently attributable HTML rows. */
-  private @Nullable ProviderObservation<FfvbExport> export(PageRead page) {
+  private @Nullable ProviderObservation<FfvbExport> export(FfvbCalendar calendar) {
     String outcome = "unavailable";
     try {
-      ExportForm form = FfvbPage.export(page.document(), page.url());
+      ExportForm form = calendar.exportForm();
+      if (form == null) {
+        return null;
+      }
       outcome = "failed";
       ProviderResponse response = http.postExport(form.action(), form.fields(), FfvbPage.CHARSET);
       Instant received = clock.instant();
       if (!form.action().equals(response.url())) {
         throw new FfvbAcquisitionException("Unexpected FFVB export destination");
       }
-      FfvbExport export =
-          FfvbExport.read(response.body(), FfvbPage.fields(page.url()).get("codent"));
+      FfvbExport export = calendar.readExport(response.body());
       outcome = "success";
       return new ProviderObservation<>(export, received);
     } catch (CancellationException stopped) {

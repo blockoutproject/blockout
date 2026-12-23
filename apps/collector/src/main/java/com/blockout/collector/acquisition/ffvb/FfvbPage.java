@@ -25,7 +25,8 @@ final class FfvbPage {
   static final Charset CHARSET = Charset.forName("windows-1252");
   static final String CALENDAR = "/ffvbapp/resu/vbspo_calendrier.php";
   static final String SCORESHEET = "/ffvbapp/resu/ffvolley_fdme.php";
-  static final String EXPORT = "/ffvbapp/resu/vbspo_calendrier_export.php";
+  private static final String EXPORT_FILE = "vbspo_calendrier_export.php";
+  static final String EXPORT = "/ffvbapp/resu/" + EXPORT_FILE;
   private static final Set<String> CALENDAR_FIELDS =
       Set.of(
           "saison",
@@ -84,17 +85,18 @@ final class FfvbPage {
   static Map<String, String> requireContext(Document document, URI url) {
     Map<String, String> query = calendarFields(url);
     // A menu control can contradict the URL. Export fields qualify only their own POST.
-    for (String name : List.of("saison", "codent")) {
-      for (Element option : document.select("select[name=" + name + "] option[selected]")) {
-        if (!query.get(name).equals(option.val())) {
-          throw invalid();
-        }
+    for (Element control : document.select("select[name]")) {
+      String name = control.attr("name");
+      if (CALENDAR_FIELDS.contains(name)
+          && control.select("option[selected]").stream()
+              .anyMatch(option -> !query.getOrDefault(name, "").equals(option.val()))) {
+        throw invalid();
       }
     }
     return query;
   }
 
-  static void requireSelection(Map<String, String> query, Target target) {
+  static void requireSelection(URI url, Map<String, String> query, Target target) {
     String tour = target.tourReference();
     String competition = query.getOrDefault("coddiv", "");
     String pool = query.getOrDefault("poule", "");
@@ -106,16 +108,15 @@ final class FfvbPage {
         || pool.isEmpty()
             && tour != null
             && !Objects.equals(query.get("division"), target.competitionReference())
-        || !query.equals(fields(complete(target.url())))) {
+        || !url.equals(target.url()) && !url.equals(complete(target.url()))) {
       throw invalid();
     }
   }
 
   /** Only the exact results form on the verified page authorizes a supplemental POST. */
-  static ExportForm export(Document document, URI url) {
-    Map<String, String> query = fields(url);
+  static @Nullable ExportForm export(Document document, Map<String, String> query) {
     if (!query.getOrDefault("poule", "").isEmpty() && !query.getOrDefault("tour", "").isEmpty()) {
-      throw invalid();
+      return null;
     }
     Map<String, String> expected =
         Map.of(
@@ -136,7 +137,7 @@ final class FfvbPage {
             "rech_equipe",
             "");
     ExportForm selected = null;
-    for (Element element : document.select("form[method=post][action]")) {
+    for (Element element : document.select("form[method=post][action$=" + EXPORT_FILE + "]")) {
       if (!(element instanceof FormElement form)) {
         continue;
       }
@@ -147,7 +148,7 @@ final class FfvbPage {
       Map<String, String> values = new LinkedHashMap<>();
       for (Connection.KeyVal field : form.formData()) {
         if (values.putIfAbsent(field.key(), field.value()) != null) {
-          throw invalid();
+          return null;
         }
       }
       if (!values.equals(expected)) {
@@ -161,12 +162,9 @@ final class FfvbPage {
                       field -> new BasicNameValuePair(field.getKey(), field.getValue()))
                   .toList());
       if (selected != null && !selected.equals(candidate)) {
-        throw invalid();
+        return null;
       }
       selected = candidate;
-    }
-    if (selected == null) {
-      throw new FfvbAcquisitionException("No matching FFVB results form");
     }
     return selected;
   }

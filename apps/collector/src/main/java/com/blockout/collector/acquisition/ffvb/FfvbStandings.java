@@ -22,8 +22,7 @@ final class FfvbStandings {
         throw new FfvbAcquisitionException("Ambiguous FFVB statistic columns");
       }
     }
-    Integer played = columns.get("Jou.");
-    if (played == null || !columns.containsKey("Points")) {
+    if (!columns.containsKey("Jou.") || !columns.containsKey("Points") || merged(rows.getFirst())) {
       throw new FfvbAcquisitionException("Missing FFVB statistic columns");
     }
     List<Standing> standings = new ArrayList<>();
@@ -32,17 +31,13 @@ final class FfvbStandings {
         continue;
       }
       List<Element> cells = row.children();
-      if (cells.size() <= played
-          || !cells.get(1).hasText()
-          || !cells.get(played).text().matches("[0-9]+")
-          || row.selectFirst("td[colspan]:not([colspan=1]), td[rowspan]:not([rowspan=1])")
-              != null) {
+      if (cells.size() != header.size() || !cells.get(1).hasText() || merged(row)) {
         throw new FfvbAcquisitionException("Unreadable FFVB standings row");
       }
       Map<String, String> statistics = new LinkedHashMap<>();
       columns.forEach(
           (name, index) -> {
-            if (index < cells.size() && cells.get(index).hasText()) {
+            if (cells.get(index).hasText()) {
               statistics.put(name, cells.get(index).text());
             }
           });
@@ -54,6 +49,10 @@ final class FfvbStandings {
     }
     return new Standings(
         StandingsPublicationStateEnum.PUBLISHED, List.copyOf(columns.keySet()), standings);
+  }
+
+  private static boolean merged(Element row) {
+    return row.selectFirst("> [colspan]:not([colspan=1]), > [rowspan]:not([rowspan=1])") != null;
   }
 
   private static Integer rank(String printed) {
