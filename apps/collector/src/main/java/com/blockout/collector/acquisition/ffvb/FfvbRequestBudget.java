@@ -102,8 +102,7 @@ public final class FfvbRequestBudget {
         workers.shutdownNow();
       }
     } catch (InterruptedException stopped) {
-      Thread.currentThread().interrupt();
-      throw new CancellationException("FFVB dispatch interrupted");
+      throw interrupted("FFVB dispatch interrupted", stopped);
     } catch (ExecutionException failed) {
       if (failed.getCause() instanceof RuntimeException failure) {
         throw failure;
@@ -195,7 +194,7 @@ public final class FfvbRequestBudget {
           // different: never hold a reader beyond the permit deadline for a 429.
           boolean scheduled = !physical && timeout > 0 && pace.pauseRemainingNanos(now) == 0;
           if (delay > 0 && (scheduled || delay <= remaining)) {
-            await(delay);
+            TimeUnit.NANOSECONDS.timedWait(this, delay);
             continue;
           }
           FfvbRead chosen = select();
@@ -213,12 +212,14 @@ public final class FfvbRequestBudget {
           if (remaining <= 0) {
             throw refused(System.nanoTime() - since);
           }
-          await(remaining);
+          TimeUnit.NANOSECONDS.timedWait(this, remaining);
         } else {
-          await(0);
+          wait();
         }
       }
       return null;
+    } catch (InterruptedException stopped) {
+      throw interrupted("FFVB permit wait interrupted", stopped);
     } finally {
       waiting.remove(worker);
       if (reserved == null) {
@@ -248,7 +249,7 @@ public final class FfvbRequestBudget {
     return best;
   }
 
-  private void awaitPace() {
+  private synchronized void awaitPace() {
     while (true) {
       long now = System.nanoTime();
       long delay = pace.delayNanos(now, fastPassages > 0);
@@ -258,7 +259,11 @@ public final class FfvbRequestBudget {
       if (delay > timeout - permitNanos) {
         throw refused(dispatchNanos + permitNanos);
       }
-      await(delay);
+      try {
+        TimeUnit.NANOSECONDS.timedWait(this, delay);
+      } catch (InterruptedException stopped) {
+        throw interrupted("FFVB permit wait interrupted", stopped);
+      }
       permitNanos += System.nanoTime() - now;
     }
   }
@@ -270,16 +275,10 @@ public final class FfvbRequestBudget {
     return new PermitUnavailable(null);
   }
 
-  private void await(long nanos) {
-    try {
-      if (nanos == 0) {
-        wait();
-      } else {
-        TimeUnit.NANOSECONDS.timedWait(this, nanos);
-      }
-    } catch (InterruptedException stopped) {
-      Thread.currentThread().interrupt();
-      throw new CancellationException("FFVB permit wait interrupted");
-    }
+  private static CancellationException interrupted(String message, InterruptedException stopped) {
+    Thread.currentThread().interrupt();
+    CancellationException cancelled = new CancellationException(message);
+    cancelled.initCause(stopped);
+    return cancelled;
   }
 }
