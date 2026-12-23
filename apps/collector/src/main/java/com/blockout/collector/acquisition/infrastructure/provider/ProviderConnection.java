@@ -16,6 +16,7 @@ import org.apache.hc.core5.http.HttpException;
 /** Separates connection failures and proxy replies from provider exchanges. */
 public record ProviderConnection(String provider, MeterRegistry meters)
     implements ExecChainHandler {
+  static final String EXCHANGE_STARTED = "blockout.provider-exchange-started";
   private static final String CONNECTING = "blockout.provider-connecting";
 
   /**
@@ -63,6 +64,7 @@ public record ProviderConnection(String provider, MeterRegistry meters)
 
   public static void transportStarted(ExecChain.Scope scope) {
     scope.clientContext.removeAttribute(CONNECTING);
+    scope.clientContext.setAttribute(EXCHANGE_STARTED, true);
   }
 
   /** Only a forward proxy's authentication challenge is unambiguous over plain HTTP. */

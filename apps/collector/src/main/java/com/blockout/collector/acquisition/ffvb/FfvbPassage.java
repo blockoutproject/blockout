@@ -5,6 +5,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CompetitionPassage;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.PassageObservations;
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.ProviderReadAttempt;
 import com.blockout.collector.acquisition.application.ProviderResponse;
@@ -43,6 +44,7 @@ final class FfvbPassage implements CompetitionPassage {
   private final FfvbRequestBudget budget;
   private final List<FfvbRead> work = new ArrayList<>();
   private final Set<UUID> discovering = ConcurrentHashMap.newKeySet();
+  private boolean periodic;
   private boolean fast;
   private final Map<URI, List<Target>> pending = Collections.synchronizedMap(new LinkedHashMap<>());
   private final Map<UUID, Target> conditional = new ConcurrentHashMap<>();
@@ -156,6 +158,7 @@ final class FfvbPassage implements CompetitionPassage {
 
   @Override
   public void collect(boolean periodic, Predicate<Target> present) {
+    this.periodic = periodic;
     if (!periodic) {
       work.forEach(job -> job.fetch().run());
       pending.forEach((url, targets) -> collect(url, targets, present));
@@ -214,6 +217,13 @@ final class FfvbPassage implements CompetitionPassage {
     } catch (CancellationException stopped) {
       throw stopped;
     } catch (RuntimeException failure) {
+      // The transport counted the refusal. Only an attempted read can consume a periodic
+      // deadline or invalidate the evidence for a shared page.
+      if (periodic
+          && failure instanceof PermitUnavailable refused
+          && !refused.isExchangeStarted()) {
+        return null;
+      }
       targets.forEach(target -> observations.acquisitionFailed(target, ordinal, failure));
       return null;
     }

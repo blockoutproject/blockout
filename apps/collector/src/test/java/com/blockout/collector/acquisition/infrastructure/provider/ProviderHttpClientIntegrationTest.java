@@ -360,8 +360,14 @@ class ProviderHttpClientIntegrationTest {
       ProviderHttpClient limitedClient = limitLnv ? lnv : ign;
       ProviderHttpClient inheritedClient = limitLnv ? ign : lnv;
       limitedClient.page(page);
-      assertThatThrownBy(() -> limitedClient.page(page))
-          .isInstanceOfSatisfying(PermitUnavailable.class, this::assertLocalRefusal);
+      assertThatThrownBy(
+              limitLnv ? () -> lnv.page(page) : () -> ign.readStatus(page, List.of(), Set.of(200)))
+          .isInstanceOfSatisfying(
+              PermitUnavailable.class,
+              refused -> {
+                assertLocalRefusal(refused);
+                assertThat(refused.isExchangeStarted()).isFalse();
+              });
       assertThat(
               meters
                   .get(FETCH_DURATION)
@@ -562,7 +568,12 @@ class ProviderHttpClientIntegrationTest {
         configuration.ffvbProviderClient(limits, lifecycle, ffvbBudget(limits, meters))) {
       // When / Then
       assertThatThrownBy(() -> ffvb.page(origin.resolve("/source")))
-          .isInstanceOfSatisfying(PermitUnavailable.class, this::assertLocalRefusal);
+          .isInstanceOfSatisfying(
+              PermitUnavailable.class,
+              refused -> {
+                assertLocalRefusal(refused);
+                assertThat(refused.isExchangeStarted()).isTrue();
+              });
       assertThat(starts).hasValue(1);
       assertThat(meters.get(EXCHANGE).tags("provider", "ffvb", "status", "302").counter().count())
           .isEqualTo(1);

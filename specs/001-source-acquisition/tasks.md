@@ -477,6 +477,8 @@ The [F01 evidence review](contracts/README.md#ffvb-scheduling-evidence) covers t
 
 - [x] T325 [US5] Exercise A50, A53, A55 and A58 in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/FfvbRequestBudgetTest.java` and a new publication integration suite. Verify the fifth start, held reads, global 429 pauses, finite waits and independent LNV progress.
 - [x] T326 [US5] After T325, implement priority and rate limits in the new FFVB adapter. Remove the unrelated discovery barrier in `acquisition/application/CollectPassage.java`. Keep one physical budget and existing admission fences. Measure permit waits and throttling using existing instrumentation. Distinguish cancellation, local refusal, transport and content failure consistently across adapters. Preserve scoped partial evidence when a required supplement fails.
+- [x] T326a [US5] Separate planned pacing from local refusal and verify the next admission after a refused periodic page without losing the previous observation or shared coverage.
 - [ ] T327 [US6] Run A62 and the [Grafana verification](quickstart.md#grafana-verification) from `specs/001-source-acquisition/quickstart.md`. Reconcile coverage, request counts, outstanding work, score and table delays, recovery and LNV regression. Separate local evidence from authorized live qualification.
   - [x] Record [local loopback counts and sustained dispatch results](quickstart.md#synthetic-ffvb-load), registry checks and provider isolation.
-  - [ ] Reconcile the load scenarios through public reads and verify the hosted metrics and authorized provider behavior before promotion.
+  - [x] Reconcile synthetic waves through F01 admission, F02 acceptance and public reads. Check the first eligible read after a local refusal and replay telemetry through a local Grafana data source.
+  - [ ] Verify hosted metrics and authorized provider behavior before promotion.

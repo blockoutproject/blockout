@@ -64,6 +64,34 @@ class FfvbRequestBudgetTest {
   }
 
   @Test
+  @DisplayName("A scheduled page waits for a normal refill longer than its permit timeout")
+  void waitsForScheduledStart() {
+    // Given
+    FfvbRequestBudget paced =
+        FfvbBudgetFixture.budget(
+            Clock.systemUTC(), meters, Duration.ofMillis(200), Duration.ofMillis(5));
+    Runnable read =
+        () -> {
+          paced.beforeConnect("/calendar", "ordinary");
+          paced.beforeStart(() -> {});
+        };
+    FfvbRead first =
+        new FfvbRead(URI.create("/first"), List.of(target(5, 4, true)), () -> true, read);
+    FfvbRead second =
+        new FfvbRead(URI.create("/second"), List.of(target(4, 4, true)), () -> true, read);
+
+    // When
+    long start = System.nanoTime();
+    paced.dispatch(new ArrayList<>(List.of(first, second)), 1);
+
+    // Then
+    assertThat(Duration.ofNanos(System.nanoTime() - start))
+        .isGreaterThanOrEqualTo(Duration.ofMillis(200));
+    assertThat(meters.get("collection.ffvb.permit.wait").tag("outcome", "started").timer().count())
+        .isEqualTo(2);
+  }
+
+  @Test
   @DisplayName("A shorter second 429 cannot reopen the budget before the first pause")
   void refusesExcessiveWait() {
     // Given

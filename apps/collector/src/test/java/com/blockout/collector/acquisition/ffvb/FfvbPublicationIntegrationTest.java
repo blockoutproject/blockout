@@ -11,7 +11,7 @@ import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
@@ -56,9 +56,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Real HTTP, scheduling and parsing. The handoff records observations before backend acceptance.
@@ -83,9 +83,10 @@ class FfvbPublicationIntegrationTest {
         target.competitionReference().equals(heldDivision.get()));
   }
 
-  @Test
-  @DisplayName("A long 429 pauses the whole admitted wave without fabricating origin responses")
-  void refusesPendingPagesLocally() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("A long 429 leaves periodic pages due and preserves explicit import failures")
+  void refusesPendingPagesLocally(boolean periodic) throws Exception {
     // Given
     InetAddress loopback = InetAddress.getLoopbackAddress();
     HttpServer peer = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
@@ -117,7 +118,7 @@ class FfvbPublicationIntegrationTest {
       // When
       assertThatThrownBy(() -> transport.currentEntryPage(origin.resolve("/entry")))
           .hasRootCauseInstanceOf(HttpResponseException.class);
-      passage.collect(true, target -> true);
+      passage.collect(periodic, target -> true);
     } finally {
       peer.stop(0);
     }
@@ -132,9 +133,12 @@ class FfvbPublicationIntegrationTest {
                 .timer()
                 .count())
         .isEqualTo(25);
-    verify(observations, times(200))
-        .acquisitionFailed(any(), anyLong(), any(PermitUnavailable.class));
-    verifyNoMoreInteractions(observations);
+    if (periodic) {
+      verifyNoInteractions(observations);
+    } else {
+      verify(observations, times(200))
+          .acquisitionFailed(any(), anyLong(), any(PermitUnavailable.class));
+    }
   }
 
   @ParameterizedTest(name = "{0} pages, missing clubs {1}, fast window {2}, {3} requests")

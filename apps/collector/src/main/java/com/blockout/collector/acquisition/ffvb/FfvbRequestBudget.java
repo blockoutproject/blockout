@@ -191,7 +191,10 @@ public final class FfvbRequestBudget {
           long remaining = physical ? timeout - (now - since) : timeout;
           long delay = pace.delayNanos(now, fastPassages > 0);
           // Keep the choice open while capacity refills. A newly due fifth turn can still win.
-          if (delay > 0 && delay <= remaining) {
+          // Scheduled work waits in the queue for its normal slot. A provider pause is
+          // different: never hold a reader beyond the permit deadline for a 429.
+          boolean scheduled = !physical && timeout > 0 && pace.pauseRemainingNanos(now) == 0;
+          if (delay > 0 && (scheduled || delay <= remaining)) {
             await(delay);
             continue;
           }

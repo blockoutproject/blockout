@@ -11,8 +11,16 @@ public abstract class ProviderException extends RuntimeException {
 
   /** A local request budget refused this attempt before transport. */
   public static final class PermitUnavailable extends ProviderException {
+    @Getter private final boolean exchangeStarted;
+
     public PermitUnavailable(@Nullable Throwable cause) {
+      this(cause, false);
+    }
+
+    /** A permit refused on a redirect or retry cannot undo the initial exchange. */
+    public PermitUnavailable(@Nullable Throwable cause, boolean exchangeStarted) {
       super("Provider request permit unavailable", cause, TECHNICAL);
+      this.exchangeStarted = exchangeStarted;
     }
   }
 

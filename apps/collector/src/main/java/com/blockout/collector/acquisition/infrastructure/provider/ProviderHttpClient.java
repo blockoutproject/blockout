@@ -108,7 +108,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
     headers.forEach(request::setHeader);
     return execute(
         request,
-        null,
+        HttpClientContext.create(),
         response -> {
           int status = response.getCode();
           return new StatusResponse(
@@ -204,6 +204,9 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
       return result;
     } catch (PermitUnavailable refused) {
       outcome = FetchOutcome.PERMIT_REFUSED;
+      if (context.getAttribute(ProviderConnection.EXCHANGE_STARTED) != null) {
+        throw new PermitUnavailable(refused, true);
+      }
       throw refused;
     } catch (CancellationException stopped) {
       outcome = FetchOutcome.CANCELLED;
