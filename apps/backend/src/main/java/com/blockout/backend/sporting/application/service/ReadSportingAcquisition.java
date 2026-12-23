@@ -128,11 +128,12 @@ public class ReadSportingAcquisition {
    * @param seasonId canonical seasonal scope
    * @param organizerReferences selected source bindings
    * @param poolIds identities named in the submitted or retained proofs
-   * @return current catalogue entries matching all three constraints
+   * @param sharedUrls common links to include direct groups at admission, empty for submissions
+   * @return current catalogue entries matching a selected pool or URL within the given scope
    */
   public Map<UUID, FfvbPool> ffvbPools(
-      UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds) {
-    return store.ffvbPools(seasonId, organizerReferences, poolIds);
+      UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds, Set<String> sharedUrls) {
+    return store.ffvbPools(seasonId, organizerReferences, poolIds, sharedUrls);
   }
 
   /**

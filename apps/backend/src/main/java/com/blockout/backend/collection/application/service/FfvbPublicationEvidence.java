@@ -78,7 +78,8 @@ class FfvbPublicationEvidence {
         throw CollectionConflictException.invalidContext();
       }
     }
-    Map<UUID, FfvbPool> pools = reads.ffvbPools(season, Set.of(target.organizerReference()), ids);
+    Map<UUID, FfvbPool> pools =
+        reads.ffvbPools(season, Set.of(target.organizerReference()), ids, Set.of());
     Set<FfvbPublication> previous = Set.copyOf(store.ffvbPublications(List.of(binding)));
     Set<FfvbPublication> current = new HashSet<>();
     for (Publication pair : submitted) {

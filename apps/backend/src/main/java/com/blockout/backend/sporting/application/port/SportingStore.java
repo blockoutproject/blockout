@@ -76,9 +76,11 @@ public interface SportingStore {
    * @param seasonId canonical seasonal scope
    * @param organizerReferences selected source bindings
    * @param poolIds identities named in the submitted or retained proofs
+   * @param sharedUrls common links to include direct groups at admission, empty for submissions
    * @return matching catalogue entries by pool, including unclassified entries
    */
-  Map<UUID, FfvbPool> ffvbPools(UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds);
+  Map<UUID, FfvbPool> ffvbPools(
+      UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds, Set<String> sharedUrls);
 
   /**
    * Reads eligible pool references in bounded owner pages.

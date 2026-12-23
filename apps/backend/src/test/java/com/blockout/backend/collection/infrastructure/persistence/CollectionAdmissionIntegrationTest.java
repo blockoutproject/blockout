@@ -2918,28 +2918,30 @@ class CollectionAdmissionIntegrationTest {
     results.complete(complete, nextPoll);
   }
 
-  @ParameterizedTest(name = "verified shared publication = {0}")
-  @ValueSource(booleans = {true, false})
+  @ParameterizedTest(name = "direct group = {0}, verified sharing = {1}")
+  @CsvSource({"none,true", "none,false", "A,true", "A,false", "B,true", "B,false"})
   @DisplayName("A sibling's points qualify a follow-up only through a proven shared publication")
-  void sharesPointsEvidenceAcrossVerifiedIndividualCalendars(boolean shared) {
+  void sharesPointsEvidenceAcrossVerifiedIndividualCalendars(String direct, boolean shared) {
     // Given
     createSyntheticDivision();
     String base =
         "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
     String a = base + "&coddiv=N2&poule=A&calend=COMPLET";
     String b = base + "&coddiv=N2&poule=B&calend=COMPLET";
-    UUID first = classifiedPool("A", a);
-    UUID second = classifiedPool("B", b);
+    String division = base + "&division=N2&calend=COMPLET";
+    UUID first = classifiedPool("A", direct.equals("A") ? division : a);
+    UUID second = classifiedPool("B", direct.equals("B") ? division : b);
     if (shared) {
       sql.update(
           """
           INSERT INTO collection_ffvb_publication(source_binding_id, pool_id, individual_url, shared_url)
-          SELECT ?, id, calendar_url, ? FROM sporting_pool WHERE id IN (?, ?)
+          SELECT ?, id, calendar_url, ? FROM sporting_pool WHERE id IN (?, ?) AND calendar_url <> ?
           """,
           SOURCE,
-          base + "&division=N2&calend=COMPLET",
+          division,
           first,
-          second);
+          second,
+          division);
     }
     UUID seed = admitFfvbAt(0);
     CalendarObservation.Match scored = finalWithPoints();

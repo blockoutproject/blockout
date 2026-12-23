@@ -18,28 +18,38 @@ import java.util.UUID;
 final class FfvbSharing {
   private record Pool(UUID binding, UUID pool) {}
 
+  private record Page(String organizer, String url) {}
+
   private final Map<Pool, FfvbPublication> proofs = new HashMap<>();
-  private final Map<String, List<Target>> groups = new HashMap<>();
+  private final Map<Page, List<Target>> groups = new HashMap<>();
   private final Set<UUID> sharedWithPoints = new HashSet<>();
 
   FfvbSharing(List<FfvbPublication> publications, Map<UUID, FfvbPool> current) {
-    Set<String> withPoints = new HashSet<>();
+    Map<Page, List<FfvbPool>> members = new HashMap<>();
     for (FfvbPublication proof : publications) {
       FfvbPool pool = current.get(proof.poolId());
       if (pool == null || !proof.individualUrl().equals(pool.calendarUrl())) {
         continue;
       }
-      if (pool.hasSetPoints()) {
-        withPoints.add(proof.sharedUrl());
-      }
       proofs.put(new Pool(proof.sourceBindingId(), proof.poolId()), proof);
-      groups.computeIfAbsent(proof.sharedUrl(), ignored -> new ArrayList<>());
+      Page page = new Page(pool.key().organizerReference(), proof.sharedUrl());
+      members.computeIfAbsent(page, ignored -> new ArrayList<>()).add(pool);
     }
-    for (FfvbPublication proof : proofs.values()) {
-      if (withPoints.contains(proof.sharedUrl())) {
-        sharedWithPoints.add(proof.poolId());
+    // A group listed directly on the common page needs no alternative link.
+    for (FfvbPool pool : current.values()) {
+      List<FfvbPool> siblings =
+          members.get(new Page(pool.key().organizerReference(), pool.calendarUrl()));
+      if (siblings != null) {
+        siblings.add(pool);
       }
     }
+    members.forEach(
+        (page, pools) -> {
+          groups.put(page, new ArrayList<>());
+          if (pools.stream().anyMatch(FfvbPool::hasSetPoints)) {
+            pools.forEach(pool -> sharedWithPoints.add(pool.poolId()));
+          }
+        });
   }
 
   Set<UUID> sharedWithPoints() {
@@ -63,7 +73,8 @@ final class FfvbSharing {
     }
     List<Target> individual = new ArrayList<>();
     for (Target target : selected) {
-      List<Target> group = groups.get(target.aliasUrl() == null ? target.url() : target.aliasUrl());
+      String url = target.aliasUrl() == null ? target.url() : target.aliasUrl();
+      List<Target> group = groups.get(new Page(target.organizerReference(), url));
       if (group == null) {
         individual.add(target);
       } else {

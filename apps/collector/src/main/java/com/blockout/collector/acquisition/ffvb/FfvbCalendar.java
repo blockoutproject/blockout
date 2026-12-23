@@ -182,9 +182,13 @@ final class FfvbCalendar {
       if (uncertainGroups || !group.failures.isEmpty() || rows.isEmpty()) {
         return null;
       }
+      // The shared page must also be able to supply any club codes missing from its HTML.
+      boolean shared = selection.getOrDefault("poule", "").isBlank();
       Set<String> seen = new HashSet<>();
       for (Row row : rows) {
-        if (row.facts() == null || !seen.add(row.reference())) {
+        if (row.facts() == null
+            || !seen.add(row.reference())
+            || shared && row.needsExport() && exportForm() == null) {
           return null;
         }
       }

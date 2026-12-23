@@ -200,11 +200,11 @@ public class JpaSportingStore implements SportingStore {
   /** {@inheritDoc} */
   @Override
   public Map<UUID, FfvbPool> ffvbPools(
-      UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds) {
-    if (organizerReferences.isEmpty() || poolIds.isEmpty()) {
+      UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds, Set<String> sharedUrls) {
+    if (organizerReferences.isEmpty() || (poolIds.isEmpty() && sharedUrls.isEmpty())) {
       return Map.of();
     }
-    return pools.ffvbPools(seasonId, organizerReferences, poolIds).stream()
+    return pools.ffvbPools(seasonId, organizerReferences, poolIds, sharedUrls).stream()
         .collect(Collectors.toMap(FfvbPool::poolId, pool -> pool));
   }
 

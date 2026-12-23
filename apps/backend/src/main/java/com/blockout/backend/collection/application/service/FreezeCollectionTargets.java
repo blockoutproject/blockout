@@ -243,11 +243,13 @@ public class FreezeCollectionTargets {
       List<FfvbPublication> proofs =
           store.ffvbPublications(bindings.values().stream().map(Source::id).toList());
       Set<UUID> pools = proofs.stream().map(FfvbPublication::poolId).collect(Collectors.toSet());
+      Set<String> sharedUrls =
+          proofs.stream().map(FfvbPublication::sharedUrl).collect(Collectors.toSet());
       return new FfvbSharing(
           proofs,
           pools.isEmpty()
               ? Map.of()
-              : acquisitionReads.ffvbPools(season.id(), bindings.keySet(), pools));
+              : acquisitionReads.ffvbPools(season.id(), bindings.keySet(), pools, sharedUrls));
     }
 
     FfvbAdmissionMetrics ffvbDemand() {

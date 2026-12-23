@@ -50,6 +50,7 @@ class CollectionBackendMapperTest {
             .groupReference("04")
             .poolId(poolId)
             .provider(CollectionProviderEnum.FFVB)
+            .fastWindowEndsAt(OffsetDateTime.parse("2026-10-24T21:00:00+02:00"))
             .dueAt(OffsetDateTime.parse("2026-10-24T20:01:00+02:00"))
             .intervalMinutes(1)
             .active(true)
@@ -75,6 +76,7 @@ class CollectionBackendMapperTest {
     assertThat(target.groupReference()).isEqualTo("04");
     assertThat(target.poolId()).isEqualTo(poolId);
     assertThat(target.provider()).isEqualTo(CollectionProviderEnum.FFVB);
+    assertThat(target.fastWindowEndsAt()).isEqualTo(Instant.parse("2026-10-24T19:00:00Z"));
     assertThat(target.dueAt()).isEqualTo(Instant.parse("2026-10-24T18:01:00Z"));
     assertThat(target.intervalMinutes()).isOne();
     assertThat(target.active()).isTrue();
@@ -102,6 +104,7 @@ class CollectionBackendMapperTest {
     // Then
     assertThat(target.scopeId()).isEqualTo(clubId);
     assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.GEOCODING);
+    assertThat(target.fastWindowEndsAt()).isNull();
     assertThat(target.dueAt()).isNull();
     assertThat(target.intervalMinutes()).isNull();
     assertThat(target.active()).isNull();

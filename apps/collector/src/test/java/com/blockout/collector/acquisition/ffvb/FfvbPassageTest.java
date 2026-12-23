@@ -188,15 +188,21 @@ class FfvbPassageTest {
     verifyNoMoreInteractions(http, observations);
   }
 
-  @Test
-  @DisplayName("Comparing the HTML never requests a second export for missing club codes")
-  void comparesBeforeClubEnrichment() {
+  @ParameterizedTest(name = "shared form division ''{0}'', eligible {1}")
+  @CsvSource({"'', false", "OTHER, false", "DIV, true"})
+  @DisplayName("Missing club codes require a matching shared form without a second export")
+  void checksSharedFormBeforeClubEnrichment(String division, boolean eligible) {
     // Given
     URI shared = publication("TEST");
     URI individual = URI.create(shared.toString().replace("division=DIV", "poule=AX&coddiv=DIV"));
     String html = withoutClubs(group("AX", "M1"));
+    String sharedForm = division.isEmpty() ? "" : FORM.replace("value=DIV", "value=" + division);
     PageRead read =
-        new PageRead(FfvbPage.parse(html.getBytes(FfvbPage.CHARSET), shared), shared, HTML, 7);
+        new PageRead(
+            FfvbPage.parse((sharedForm + html).getBytes(FfvbPage.CHARSET), shared),
+            shared,
+            HTML,
+            7);
     String form =
         FORM.replace("value=DIV", "value=''")
             .replace("name=cal_codpoule value=''", "name=cal_codpoule value=AX");
@@ -213,7 +219,11 @@ class FfvbPassageTest {
     passage.collect(true, ignored -> true);
 
     // Then
-    assertThat(result).contains(new Publication(target.poolId(), individual, shared, true));
+    if (eligible) {
+      assertThat(result).contains(new Publication(target.poolId(), individual, shared, true));
+    } else {
+      assertThat(result).isEmpty();
+    }
     verify(http).page(individual);
     verify(http).postExport(eq(EXPORT), anyList(), any());
     verifyNoMoreInteractions(http);

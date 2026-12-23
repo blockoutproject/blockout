@@ -134,6 +134,7 @@ public interface CollectionBackend {
       String postalCode,
       String address,
       boolean pointsFollowUp,
+      Instant fastWindowEndsAt,
       Instant dueAt,
       Integer intervalMinutes,
       Boolean active) {}

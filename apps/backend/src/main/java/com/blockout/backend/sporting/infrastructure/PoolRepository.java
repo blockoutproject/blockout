@@ -51,9 +51,10 @@ interface PoolRepository extends JpaRepository<PoolEntity, UUID> {
       FROM PoolEntity p
       WHERE p.provider = CollectionProviderEnum.FFVB AND p.catalogEligible = TRUE
         AND p.season.id = :seasonId AND p.organizerReference IN :organizerReferences
-        AND p.id IN :poolIds
+        AND (p.id IN :poolIds OR p.calendarUrl IN :sharedUrls)
       """)
-  List<FfvbPool> ffvbPools(UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds);
+  List<FfvbPool> ffvbPools(
+      UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds, Set<String> sharedUrls);
 
   /**
    * Projects names-only presentation without inventing a pool artwork concept.

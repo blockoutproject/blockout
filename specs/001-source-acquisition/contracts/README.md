@@ -72,7 +72,7 @@ For scheduled FFVB work, freeze `dueAt`, `intervalMinutes` and `active` on the e
 
 The collector may send `sharedPublications` with successful discovery integration. Require a successful acquisition for the same binding, cycle and read ordinal. Check the accepted pool IDs against the current season, organizer, individual link and division. The two complete links must agree on the round. The admitted `url` remains the only link authorized for a sporting read.
 
-Set `compared` to true only after matching group boundaries, fixtures, ordered participants and official tables on two already scheduled reads. With no individual read, false may retain an identical verified pair. It cannot grant or restore sharing. An omitted pair, failed discovery or contradicted shared read removes the corresponding coverage. A successful discovery acquisition alone does not replace the previous set. The integration result replaces it for that binding.
+Set `compared` to true only after matching group boundaries, fixtures, ordered participants and official tables on two already scheduled reads. When the shared HTML lacks required club codes, require a matching export form before accepting this comparison. With no individual read, false may retain an identical verified pair. It cannot grant or restore sharing. An omitted pair, failed discovery or contradicted shared read removes the corresponding coverage. A successful discovery acquisition alone does not replace the previous set. The integration result replaces it for that binding.
 
 Deploy the additive schema before the backend and update the collector last. Old collectors send no proofs. A collector sending the new request field requires a compatible backend. Revert the collector first during rollback.
 
