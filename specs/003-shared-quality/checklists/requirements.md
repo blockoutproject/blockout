@@ -31,7 +31,7 @@
 
 ## Notes
 
-- A23, A28, A31, A33, A37 and SC-009 cover the single Pool identity, distinct follow and tab colors in both themes, a neutral standings selector, continuous background below the tabs, opaque folded header and independent tab positions. FR-033–FR-035 and FR-039 distinguish Pool from other sporting pages. F03 FR-004 and FR-024 govern the full name and Map.
+- A23, A28, A31, A33, A37 and SC-009 cover the shared Club, Team and Pool identity, opaque collapse and independent tab positions. FR-033–FR-035 and FR-039 distinguish the passive Club locality from the Team link and preserve the separate follow action and count on Team and Pool. F03 FR-024 governs Map.
 - A43, FR-030, FR-033, FR-045 and SC-007 cover full names, text enlargement, missing artwork and exact links across the three Search lists, two Following lists and Club teams. FR-043 keeps each visible row as one unit.
 
 - A23, A28, A36, A37, FR-034, FR-039 and SC-009 distinguish the fixed Search header from the administrative headers. A26 and FR-037 preserve confirmation for modified forms. A30, FR-040 and SC-010 cover legible choices, selected states and the last action on a long list. Device comparisons and final design approval remain open.
