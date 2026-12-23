@@ -16,10 +16,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ProviderOriginTest {
   @ParameterizedTest
   @CsvSource({
-    "https://www.ffvb.org, https://www.ffvb.org:443/source",
-    "https://www.ffvb.org:443, https://www.ffvb.org/source",
-    "http://www.ffvb.org, http://www.ffvb.org:80/source",
-    "http://www.ffvb.org:80, http://www.ffvb.org/source"
+    "https://provider.example.invalid, https://provider.example.invalid:443/source",
+    "https://provider.example.invalid:443, https://provider.example.invalid/source",
+    "http://provider.example.invalid, http://provider.example.invalid:80/source",
+    "http://provider.example.invalid:80, http://provider.example.invalid/source"
   })
   @DisplayName("Accepts the same origin with an omitted or explicit default port")
   void acceptsEquivalentOrigin(String allowed, String requested) {
@@ -34,14 +34,14 @@ class ProviderOriginTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "https://www.ffvb.org:444/source",
-        "http://www.ffvb.org/source",
+        "https://provider.example.invalid:444/source",
+        "http://provider.example.invalid/source",
         "https://foreign.example/source"
       })
   @DisplayName("Keeps different ports, schemes and hosts outside the allowed origin")
   void refusesDifferentOrigin(String requested) {
     // Given
-    Set<HttpHost> origins = Set.of(HttpHost.create(URI.create("https://www.ffvb.org")));
+    Set<HttpHost> origins = Set.of(HttpHost.create(URI.create("https://provider.example.invalid")));
 
     // When / Then
     assertThatThrownBy(() -> ProviderHttpClient.requireOrigin(URI.create(requested), origins))

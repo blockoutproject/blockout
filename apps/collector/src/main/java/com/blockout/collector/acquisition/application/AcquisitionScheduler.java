@@ -120,7 +120,11 @@ public class AcquisitionScheduler {
                 COMPETITION_SLOTS);
     List<Opportunity> opportunities = new ArrayList<>();
     if (requests) {
-      work.validations().forEach(candidate -> opportunities.add(new Opportunity(candidate)));
+      for (CollectionBackend.ValidationWork candidate : work.validations()) {
+        if (discovery.getSources().containsKey(candidate.provider())) {
+          opportunities.add(new Opportunity(candidate));
+        }
+      }
     }
     Map<CollectionFamilyEnum, Integer> active = new EnumMap<>(CollectionFamilyEnum.class);
     for (CollectionBackend.ControlWork control : work.controls()) {
@@ -129,16 +133,16 @@ public class AcquisitionScheduler {
           && control.seasonState() == CollectionSeasonStateEnum.ACTIVE) {
         active.merge(control.family(), 1, Integer::sum);
       }
-      if (eligible(control, requests)) {
+      if (passages.supports(control.family()) && eligible(control, requests)) {
         opportunities.add(new Opportunity(control));
       }
     }
     if (!requests) {
-      discovery
-          .getSources()
-          .forEach(
-              (provider, source) ->
-                  reportActiveControls(provider, active.getOrDefault(source.family(), 0)));
+      // Backend demand remains observable even when a provider is disabled locally.
+      for (CollectionProviderEnum provider : CollectionProviderEnum.values()) {
+        CollectionFamilyEnum family = CollectionFamilyEnum.fromValue(provider.getValue());
+        reportActiveControls(provider, active.getOrDefault(family, 0));
+      }
     }
     submit(opportunities, slot);
     if (requests) {

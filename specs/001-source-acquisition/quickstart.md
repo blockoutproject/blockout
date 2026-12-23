@@ -4,6 +4,8 @@
 
 Follow the [local development setup](../../README.md#local-development). Use synthetic supplier responses and a controlled clock. The [specification](spec.md) owns the expected behavior. The [#189](https://github.com/blockoutproject/blockout/issues/189) scenarios below describe acceptance checks for the corresponding implementation increments. Keep live qualification separate.
 
+**PR 2 checkpoint.** This collector intentionally has no FFVB acquisition. Do not deploy it for live collection. Run the provider, routing, LNV, IGN and backend boundary checks below. FFVB cases that submit synthetic observations verify ingestion and retained data. Defer tests requiring real FFVB readers, exports, cadence or traffic to the replacement increments.
+
 ## Boundary evidence
 
 Run `npx nx run collector:test` from the repository root. Use the [disposable integration suite](../002-sporting-data/quickstart.md#collector-to-sporting-boundary) for the collector, generated HTTP client, backend and PostgreSQL boundary.
@@ -29,7 +31,7 @@ Use fixtures with a valid seasonal root, an unrelated round and contradictory co
 
 Check admission before provider reads and preserve observation order across repeated reads of a shared resource. Verify that each applicable scope gets its own outcome.
 
-Use `FfvbPublicationLatencyIntegrationTest` and `CollectorSportingBoundaryIntegrationTest` in the [disposable integration suite](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). Count one self-contained FFVB page and no export for a changed result with a qualified table outside its ordinary schedule. Repeat with a necessary export and check the table's earlier time. Check the public result, points and standings. For LNV, verify that match-specific attempts precede the final standings refresh and optional documents.
+With the replacement adapter, use a timed publication replay and `CollectorSportingBoundaryIntegrationTest` in the [disposable integration suite](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). Count one self-contained FFVB page and no export for a changed result with a qualified table outside its ordinary schedule. Repeat with a necessary export and check the table's earlier time. Check the public result, points and standings. For LNV, verify that match-specific attempts precede the final standings refresh and optional documents.
 
 Older collectors can reject FFVB conditional standings or division publications without a round. Release the backend and collector together. Stop the old collector before the new backend admits work, following the [coordinated rollout procedure](../../MAINTAINING.md#verify-the-rollout). The [deployment workflow](../../.github/workflows/deploy.yml) updates the backend first and does not stop the old collector beforehand.
 
@@ -49,7 +51,7 @@ Complete distinct and overlapping scopes. Verify that partial work cannot be pre
 
 Verify reuse in a single passage and a fresh read on a later passage. Cover a failed shared read with retained facts.
 
-Run A07a and A59 in `CollectionAdmissionIntegrationTest` and `FfvbObservationReaderIntegrationTest` with synthetic national, regional and departmental pages. Compare one due pool with four across two admission pages. Check original links, reservations across roles, explicit rounds, team order, leading zeros and each document form. A self-contained page needs no CSV. Remove both club references and require one additional request for a shared matching form. Verify a known fixture with unchanged labels but changed codes, a wrong season, an ambiguous selection and a missing form. Never infer identity from labels or silently request a larger export.
+Run A07a and A59 in `CollectionAdmissionIntegrationTest` and the new FFVB reader suite with synthetic national, regional and departmental pages. Compare one due pool with four across two admission pages. Check original links, reservations across roles, explicit rounds, team order, leading zeros and each document form. A self-contained page needs no CSV. Remove both club references and require one additional request for a shared matching form. Verify a known fixture with unchanged labels but changed codes, a wrong season, an ambiguous selection and a missing form. Never infer identity from labels or silently request a larger export.
 
 Remove a group marker, redirect to an empty individual calendar, repeat a reference in an unsupported section and truncate an export. Verify that unaffected groups remain usable, partial calendars cannot cause withdrawals and an independently due table survives a calendar failure. Check a correction against the original identity. Resolve conflicting tables and missing tables independently. Do not equate an unreadable table with a qualified empty table. Requalify sharing only after proving the affected boundaries again.
 
@@ -109,32 +111,29 @@ Interrupt a synthetic run and verify that completed facts survive while further 
 
 Review synthetic diagnostic states through the app or test suite. Keep hosted records in private operating documentation.
 
-### Sports provider routes
+### Provider selection and routes
 
-Capture requests on loopback with the [collector settings](../../apps/collector/.env.example). Expect one `User-Agent` per request. Check `blockout` on FFVB discovery, pages and export POSTs, and the native client value on LNV pages and document POSTs. Override the identities independently and verify that IGN and backend requests remain unchanged. Reject empty FFVB identification, control characters and outer spaces at startup.
+Set `BLOCKOUT_ACQUISITION_LNV_ENABLED` or `BLOCKOUT_ACQUISITION_IGN_ENABLED` to `false` and restart the collector. Both default to `true`. Each corresponding `_PROXY` accepts a fixed HTTP endpoint or stays empty for direct access. Re-enable a provider at startup to resume from current backend work.
 
-Use synthetic origins and a loopback proxy in `ProviderProxyIntegrationTest`. Exercise all four direct/proxy combinations of FFVB and LNV, then toggle IGN independently. Include a shared gateway, separate gateways and one disabled provider at a time. Verify current entries, menus, forms, redirects, retries, club sheets, documents and both geocoding lookups. Test an unreachable proxy and check the origin sees no direct fallback. Internal requests retain their own routes. Loopback establishes client behavior. Actual Gluetun routing requires a separately authorized check at the gateway.
+Run `ProviderSelectionIntegrationTest` for all four activation combinations. Check that FFVB competition, validation and club work remains unclaimed and that recovery still sees earlier cycles. Check `collection.family.enabled` for each family. FFVB and club sheets stay at zero. In `LoggingIntegrationTest`, verify the five-minute `collection_schedule` events still report demand from the backend, including FFVB.
+
+Use synthetic origins and loopback proxies in `ProviderProxyIntegrationTest`. Exercise all four direct/proxy combinations of LNV and IGN. Include shared and separate gateways, document forms, both geocoding lookups, redirects, retries and failures without direct fallback. A refused tunnel must leave the generated ingestion client able to reach its local server directly. Check that LNV identification remains independent of IGN and backend traffic. Loopback establishes client behavior. Actual Gluetun routing requires a separate check at the gateway.
+
+On restoring FFVB, repeat A61 with eight route combinations. Include discovery, historical validation, exports and club sheets on the shared transport. Verify the FFVB identity and headers independently.
 
 Compare an origin refusal with a tunnel refusal and a connection failure. Only the origin refusal supplies an origin HTTP status. Have the proxy refuse CONNECT with a 403 or 407 and leave its response body open. Confirm that the client reports the refusal status and releases the connection without waiting for the body. Keep all diagnostics independent of the endpoint names.
 
 ### FFVB request budget and rollback
 
-Use one collector with loopback origins only. Leave the shared permit count, LNV and IGN settings alone. The following [FFVB overrides](../../apps/collector/.env.example) reproduce the trial. Neither rate is a provider guarantee.
-
-```sh
-BLOCKOUT_ACQUISITION_FFVB_STARTS_PER_MINUTE=18
-BLOCKOUT_ACQUISITION_FFVB_ORDINARY_REFRESH_PERIOD=3350ms
-BLOCKOUT_ACQUISITION_FFVB_REFRESH_PERIOD=3350ms
-BLOCKOUT_ACQUISITION_FFVB_PERMIT_TIMEOUT=45s
-```
+When the new FFVB budget is available, replay the following trial with a controlled clock and loopback origins. Compare 18 and 15 starts per minute without changing LNV or IGN. These are test inputs, not provider guarantees.
 
 With a full reserve, three independent readers can start together. Then a start returns every 3.35 seconds. At most 18 physical requests may start in any rolling minute. The 19th must still wait when saved starts would exceed this cap. Compare with 15 per minute using four-second intervals. With three background requests ready and active work winning all other turns, the third reserved turn can be 15 starts away. With no saved credits this can take 50.25 seconds at 3.35 seconds per start or 60 seconds at four seconds per start. Exercise the 45-second permit expiry separately from a run with sufficient wait. Count these refusals separately from origin responses.
 
-Run `./mvnw -o -B -ntp -pl apps/collector verify` with the local prerequisites. Check `FfvbRequestBudgetTest` and `ProviderHttpClientIntegrationTest`. Replay identical calendar GETs and export POSTs alongside discovery and club reads, once with ordinary calendars and once with fast calendars. Compare the time to the first accepted result and the last background read at equal coverage. Measure the incremental cost of each required export. Count each redirect and retry in `collection.provider.exchange`. Compare logical reads in `collection.provider.fetch.duration` and measure [integration and public freshness](#compare-coverage-requests-and-freshness) separately.
+Run `./mvnw -o -B -ntp -pl apps/collector verify` with the local prerequisites. Check the new FFVB budget suite and `ProviderHttpClientIntegrationTest`. Replay identical calendar GETs and export POSTs alongside discovery and club reads, once with ordinary calendars and once with fast calendars. Compare the time to the first accepted result and the last background read at equal coverage. Measure the incremental cost of each required export. Count each redirect and retry in `collection.provider.exchange`. Compare logical reads in `collection.provider.fetch.duration` and measure [integration and public freshness](#compare-coverage-requests-and-freshness) separately.
 
 Return a 429 with a short `Retry-After` on one export. Expect no new FFVB start before expiry, paced recovery at no more than 15 per rolling minute until restart, with no catch-up burst, and independent LNV progress. Repeat with an absolute date and verify a shorter second refusal cannot shorten the pause. Without a usable delay expect a one-minute shared pause and a local refusal without another exchange if the remaining pause exceeds the permit wait.
 
-The pause lives in the collector process. Let it expire before restarting. Restore the four previous FFVB settings, removing overrides previously absent, and restart the collector. To roll back the code, restore the previous collector image. No schema or schedule change is needed.
+The pause lives in the collector process. Let it expire before restarting. Restore the previously qualified collector and its settings together.
 
 ### Provider schedules and rollback
 
@@ -146,7 +145,7 @@ LNV keeps its existing five-minute grid, phase windows, individual detail reads 
 
 Run `CompetitionSchedulePropertiesTest` and `CollectionCadenceTest` with the backend suite. Compare identical fixtures and admission opportunities. Exercise the six-hour FFVB discovery sweep, an empty link, an eligible pool without a reliable start, concurrent seasons, manual work and repeated worker saturation. Verify independent LNV behavior.
 
-Replay A62 on loopback with `FfvbPublicationLatencyIntegrationTest` and `FfvbUrgentOverlapIntegrationTest` in the [paired rehearsal](#paired-collector-and-backend-rehearsal). Compare a single wave immediately after a scan with sustained demand. For 100 results, 25 self-contained shared pages cost 25 initial requests. If every page needs a distinct export the count is 50. For separate pages the counts are 100 and 200. Add any separate table reads, rechecks, discovery, club traffic, redirects and retries. Count physical requests once at the peer and reconcile failures separately. Verify equal eligible coverage before comparing costs.
+Replay A62 on loopback with the new publication and concurrency tests in the [paired rehearsal](#paired-collector-and-backend-rehearsal). Compare a single wave immediately after a scan with sustained demand. For 100 results, 25 self-contained shared pages cost 25 initial requests. If every page needs a distinct export the count is 50. For separate pages the counts are 100 and 200. Add any separate table reads, rechecks, discovery, club traffic, redirects and retries. Count physical requests once at the peer and reconcile failures separately. Verify equal eligible coverage before comparing costs.
 
 For [SC-011](spec.md#measurable-outcomes), timestamp each fixture change at its source, first verified read, backend acceptance and first public read. Time scores and official tables independently, including corrections. Count changes accepted within five minutes over all eligible published changes whose five-minute window elapsed. Include misses, list still-open windows separately and show the sample size. Report the median and 95th percentile of observed delays alongside outstanding work. For a live source with no publication clock, report the last negative to first positive observation interval and leave exact source latency unknown. Track notification delivery only where independently observed.
 

@@ -11,12 +11,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.function.LongSupplier;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /** Reads admitted club sheets and locality revisions through their independent ports. */
 @RequiredArgsConstructor
 final class SeasonlessAcquisition {
-  private final ClubSheets clubs;
-  private final ClubGeocoder geocoder;
+  private final @Nullable ClubSheets clubs;
+  private final @Nullable ClubGeocoder geocoder;
   private final SportingBackend sporting;
   private final Clock clock;
   private final CollectionStageMapper stageMapper;
@@ -39,10 +40,10 @@ final class SeasonlessAcquisition {
     SportingObservation.Club sheet;
     SportingObservation.Locality point;
     try {
-      if (target.kind() == CollectionTargetKindEnum.CLUB_SHEET) {
+      if (target.kind() == CollectionTargetKindEnum.CLUB_SHEET && clubs != null) {
         sheet = clubs.read(target.clubReference());
         point = null;
-      } else {
+      } else if (target.kind() == CollectionTargetKindEnum.GEOCODING && geocoder != null) {
         sheet = null;
         point =
             geocoder.read(
@@ -50,6 +51,8 @@ final class SeasonlessAcquisition {
                 target.municipality(),
                 target.postalCode(),
                 target.localityRevision());
+      } else {
+        throw new IllegalArgumentException("Unsupported seasonless target");
       }
     } catch (RuntimeException failure) {
       observations.acquisitionFailed(target, ordinal, failure);

@@ -22,7 +22,6 @@ public final class PublicationReads {
    * @param publications ordered provider publications
    * @param width maximum concurrent reads for this selection
    * @param prepareRead allocates any dispatch-time context and returns the supplier read
-   * @param refillBeforeSubmitting whether another read can start before applying a ready result
    * @param requireActive guard checked on the reader and passage threads before submission
    * @param <T> provider publication work
    */
@@ -30,7 +29,6 @@ public final class PublicationReads {
       List<T> publications,
       int width,
       Function<T, Supplier<Runnable>> prepareRead,
-      boolean refillBeforeSubmitting,
       Runnable requireActive) {
     if (width == 1 || publications.size() <= 1) {
       publications.forEach(publication -> prepareRead.apply(publication).get().run());
@@ -46,11 +44,8 @@ public final class PublicationReads {
         for (int i = 0; i < publications.size(); i++) {
           Runnable submit = completed.take().get();
           requireActive.run();
-          if (refillBeforeSubmitting && pending.hasNext()) {
-            dispatch(completed, pending.next(), requireActive);
-          }
           submit.run();
-          if (!refillBeforeSubmitting && pending.hasNext()) {
+          if (pending.hasNext()) {
             dispatch(completed, pending.next(), requireActive);
           }
         }

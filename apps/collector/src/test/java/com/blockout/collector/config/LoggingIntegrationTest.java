@@ -21,11 +21,10 @@ import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectionStageMapperImpl;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSourceFixture;
+import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
 import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.QualifySource;
 import com.blockout.collector.acquisition.application.SportingBackend;
-import com.blockout.collector.acquisition.ffvb.FfvbAcquisition;
-import com.blockout.collector.acquisition.ffvb.FfvbPassageActivity;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
@@ -43,6 +42,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
@@ -94,7 +94,7 @@ class LoggingIntegrationTest {
   }
 
   @Test
-  @DisplayName("Only successful competition polls report active controls, including zero")
+  @DisplayName("Successful competition polls report backend demand even with no local providers")
   void reportsActiveControls(CapturedOutput output) throws IOException {
     // Given
     TaskScheduler timer = mock(TaskScheduler.class);
@@ -114,14 +114,12 @@ class LoggingIntegrationTest {
             new Work(List.of(busy, manual, paused, preparing), List.of()),
             new Work(List.of(enabled), List.of()))
         .thenThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null));
-    ProviderPages ffvb = mock(ProviderPages.class);
-    ProviderPages lnv = mock(ProviderPages.class);
+    CollectionBackend backend = mock(CollectionBackend.class);
     new AcquisitionScheduler(
             timer,
             mock(TaskExecutor.class),
             lifecycle,
-            CompetitionSourceFixture.discovery(
-                ffvb, lnv, mock(CollectionBackend.class), lifecycle, Clock.systemUTC()),
+            new DiscoverSeasonSources(Map.of(), backend, lifecycle, Clock.systemUTC()),
             mock(CollectPassage.class),
             mock(QualifySource.class))
         .start();
@@ -135,7 +133,7 @@ class LoggingIntegrationTest {
 
     // Then
     verify(lifecycle, times(4)).work();
-    verifyNoInteractions(ffvb, lnv);
+    verifyNoInteractions(backend);
     List<String> lines = output.getOut().lines().toList();
     assertThat(Files.readAllLines(logFile)).isEqualTo(lines);
     JsonMapper json = JsonMapper.builder().build();
@@ -197,19 +195,19 @@ class LoggingIntegrationTest {
             });
     lifecycle.start();
     CollectorLifecycle.AdmittedCycle admitted = lifecycle.admit(control, null, 0, null);
-    URI source = URI.create("https://provider.example.invalid/vbspo_calendrier.php?calend=COMPLET");
+    URI source = URI.create("https://provider.example.invalid/calendar");
     CollectionBackend.Target target =
         CollectionBackend.Target.builder()
             .url(source)
             .scopeId(scope)
             .poolId(scope)
-            .provider(CollectionProviderEnum.FFVB)
+            .provider(CollectionProviderEnum.LNV)
             .kind(CollectionTargetKindEnum.CALENDAR)
             .build();
     when(backend.targets(admitted.getCycle().id(), 0))
         .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
-    FfvbAcquisition ffvb = mock(FfvbAcquisition.class);
-    when(ffvb.read(source)).thenThrow(new IllegalStateException("private-provider-body"));
+    LnvAcquisition lnv = mock(LnvAcquisition.class);
+    when(lnv.read(source)).thenThrow(new IllegalStateException("private-provider-body"));
     CollectionBackendFailure resultFailure =
         new CollectionBackendFailure(kind, new IllegalStateException("harmless-secret"));
     doThrow(resultFailure).when(backend).record(eq(admitted.getCycle().id()), any());
@@ -219,12 +217,7 @@ class LoggingIntegrationTest {
             backend,
             mock(SportingBackend.class),
             CompetitionSourceFixture.sources(
-                mock(ProviderPages.class),
-                ffvb,
-                mock(LnvAcquisition.class),
-                lifecycle,
-                Clock.fixed(now, ZoneOffset.UTC),
-                new FfvbPassageActivity()),
+                mock(ProviderPages.class), lnv, lifecycle, Clock.fixed(now, ZoneOffset.UTC)),
             mock(com.blockout.collector.acquisition.application.ClubSheets.class),
             mock(com.blockout.collector.acquisition.application.ClubGeocoder.class),
             lifecycle,

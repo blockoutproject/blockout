@@ -1,6 +1,5 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
-import com.blockout.collector.acquisition.application.ProviderException;
 import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
@@ -40,9 +39,6 @@ import org.apache.hc.core5.http.message.StatusLine.StatusClass;
  */
 @RequiredArgsConstructor
 public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
-  /** Native execution context attribution follows each retry and redirect of the logical read. */
-  public static final String CURRENT_ENTRY = "blockout.current-entry";
-
   private final CloseableHttpClient http;
   private final Set<HttpHost> origins;
   private final int maxResponseBytes;
@@ -62,20 +58,8 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
   /** {@inheritDoc} */
   @Override
   public ProviderResponse page(URI uri) {
-    return page(uri, HttpClientContext.create());
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public ProviderResponse currentEntryPage(URI uri) {
-    HttpClientContext context = HttpClientContext.create();
-    context.setAttribute(CURRENT_ENTRY, true);
-    return page(uri, context);
-  }
-
-  private ProviderResponse page(URI uri, HttpClientContext context) {
     requireOrigin(uri, origins);
-    return pageResponse(new HttpGet(uri), context);
+    return pageResponse(new HttpGet(uri));
   }
 
   /** Status and bounded body for responses the source accepts for interpretation. */
@@ -91,7 +75,6 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
    * @throws RequestNotPermitted when a native provider permit wait is exhausted
-   * @throws ProviderException for a provider-specific refusal, including a shared FFVB pause
    */
   public StatusResponse readStatus(URI uri, List<Header> headers, Set<Integer> acceptedStatuses) {
     requireOrigin(uri, origins);
@@ -108,24 +91,6 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
   }
 
   /**
-   * Sends a repeatable ordinary form POST; Apache retains its native method/retry rules.
-   *
-   * @param uri official form action
-   * @param fields qualified source form fields, never copied to diagnostics
-   * @param charset native form encoding
-   * @return complete decompressed response, or a direct acquisition failure
-   * @throws IllegalArgumentException for an unsupported origin or embedded credentials
-   * @throws UncheckedIOException for transport, status or complete-body failure
-   * @throws RequestNotPermitted when a native provider permit wait is exhausted
-   * @throws ProviderException for a provider-specific refusal, including a shared FFVB pause
-   */
-  public byte[] post(URI uri, List<? extends NameValuePair> fields, Charset charset) {
-    HttpPost request = form(uri, fields, charset);
-    return execute(
-        request, null, response -> boundedBody(request, response, isSuccessful(response), false));
-  }
-
-  /**
    * Reads a native document form response, refusing declared PDF or octet-stream entities before
    * body consumption.
    *
@@ -136,13 +101,16 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @throws IllegalArgumentException for an unsupported origin or embedded credentials
    * @throws UncheckedIOException for transport, status or complete-body failure
    * @throws RequestNotPermitted when a native provider permit wait is exhausted
-   * @throws ProviderException for a provider-specific refusal, including a shared FFVB pause
    */
   public ProviderResponse postPage(URI uri, List<? extends NameValuePair> fields, Charset charset) {
-    return pageResponse(form(uri, fields, charset), HttpClientContext.create());
+    requireOrigin(uri, origins);
+    HttpPost request = new HttpPost(uri);
+    request.setEntity(new UrlEncodedFormEntity(fields, charset));
+    return pageResponse(request);
   }
 
-  private ProviderResponse pageResponse(HttpUriRequestBase request, HttpClientContext context) {
+  private ProviderResponse pageResponse(HttpUriRequestBase request) {
+    HttpClientContext context = HttpClientContext.create();
     request.setHeader("Cache-Control", "no-store");
     pageHeaders.forEach(request::setHeader);
     return execute(
@@ -157,13 +125,6 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
                   : redirects.get(redirects.size() - 1);
           return new ProviderResponse(body, actual);
         });
-  }
-
-  private HttpPost form(URI uri, List<? extends NameValuePair> fields, Charset charset) {
-    requireOrigin(uri, origins);
-    HttpPost request = new HttpPost(uri);
-    request.setEntity(new UrlEncodedFormEntity(fields, charset));
-    return request;
   }
 
   /**

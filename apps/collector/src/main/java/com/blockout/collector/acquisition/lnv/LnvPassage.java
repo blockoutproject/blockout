@@ -123,7 +123,7 @@ final class LnvPassage implements CompetitionPassage {
     }
     int readers = periodic && independentPools(calendars) ? 2 : 1;
     // Consuming an LNV calendar may immediately need the available connection for a detail.
-    PublicationReads.collect(calendars, readers, this::prepareRead, false, requireActive);
+    PublicationReads.collect(calendars, readers, this::prepareRead, requireActive);
   }
 
   /** Keeps a table shared with another calendar page in that pool's existing read order. */
@@ -222,7 +222,6 @@ final class LnvPassage implements CompetitionPassage {
             ordinal,
             read.observation(),
             read.observedAt(),
-            null,
             () -> standingsAfter.put(target.poolId(), ordinal));
     if (outcome == null) {
       return;

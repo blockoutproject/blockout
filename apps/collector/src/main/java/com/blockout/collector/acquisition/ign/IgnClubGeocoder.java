@@ -14,6 +14,7 @@ import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.message.BasicHeader;
 import org.apache.hc.core5.net.URIBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -23,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
  * rules.
  */
 @Component
+@ConditionalOnBooleanProperty("blockout.acquisition.ign-enabled")
 public class IgnClubGeocoder implements ClubGeocoder {
   private static final URI SEARCH = URI.create("https://data.geopf.fr/geocodage/search");
   private static final List<Header> SEARCH_HEADERS =

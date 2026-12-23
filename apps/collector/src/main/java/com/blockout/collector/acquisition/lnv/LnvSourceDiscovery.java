@@ -32,10 +32,12 @@ import java.util.function.LongSupplier;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Component;
 
 /** Follows LNV's published championships and phases and qualifies their seasonal evidence. */
 @Component
+@ConditionalOnBooleanProperty("blockout.acquisition.lnv-enabled")
 public final class LnvSourceDiscovery implements CompetitionSource {
   /** Official competition page and the championship it must identify. */
   public record Entry(String scope, URI url, Championship championship, String displayName) {}

@@ -50,8 +50,7 @@ class CollectionBackendMapperTest {
             .format(SportFormatEnum._6X6)
             .gender(SportGenderEnum.FEMALE)
             .lastAttemptAt(OffsetDateTime.parse("2026-10-24T20:00:00Z"))
-            .lastSuccessAt(OffsetDateTime.parse("2026-10-24T19:00:00Z"))
-            .fastWindowEndsAt(OffsetDateTime.parse("2026-10-25T01:00:00Z"));
+            .lastSuccessAt(OffsetDateTime.parse("2026-10-24T19:00:00Z"));
 
     // When
     CollectionBackend.Target target = mapper.toView(source);
@@ -69,7 +68,6 @@ class CollectionBackendMapperTest {
     assertThat(target.poolId()).isEqualTo(poolId);
     assertThat(target.provider()).isEqualTo(CollectionProviderEnum.FFVB);
     assertThat(target.organizerReference()).isEqualTo("ABCD");
-    assertThat(target.fastWindow()).isTrue();
   }
 
   @Test

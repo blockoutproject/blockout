@@ -450,19 +450,20 @@ Serialize edits to `collection.xml`, `CollectionStore.java`, `AdmitCollectionCyc
 
 ## FFVB freshness and provider isolation (#189)
 
-[PR 1 scope](https://github.com/blockoutproject/blockout/issues/189) aligns the specifications. Earlier completed tasks record their original implementation. The increments below replace affected behavior in order. Start each with the named tests, remove the superseded path in the same change and check the [measurements](plan.md#grafana-measurements) that it owns. Keep F02 and the ingestion contracts unchanged.
+[PR 1 scope](https://github.com/blockoutproject/blockout/issues/189) aligns the specifications. Earlier completed tasks record their original implementation. The increments below replace affected behavior in order. Remove the legacy FFVB collector before writing its replacement. Start each increment with the named tests and check the [measurements](plan.md#grafana-measurements) that it owns. Keep F02 and the ingestion contracts unchanged.
 
-### PR 2 - US5 independent provider controls
+### PR 2 - US5 provider isolation and FFVB removal
 
-- [ ] T316 [US5] Cover disabled providers, independent configuration, shared routes and failed tunnels in `apps/collector/src/test/java/com/blockout/collector/config/AcquisitionPropertiesIntegrationTest.java` and `acquisition/infrastructure/provider/ProviderProxyIntegrationTest.java`. Check A61 including IGN and internal traffic.
-- [ ] T317 [US5] After T316, use existing typed settings and provider clients in `apps/collector/src/main/java/com/blockout/collector/config/AcquisitionConfiguration.java`. Remove unconditional registration and direct-only geocoding. Verify startup, no calls for disabled providers and unchanged LNV behavior.
+- [x] T316 [US5] Cover disabled providers, independent configuration, shared routes and failed tunnels in `apps/collector/src/test/java/com/blockout/collector/config/AcquisitionPropertiesIntegrationTest.java`, `acquisition/application/ProviderSelectionIntegrationTest.java` and `acquisition/infrastructure/provider/ProviderProxyIntegrationTest.java`. Check A61 for the installed LNV and IGN adapters, internal traffic and the distinction between local reader availability and backend demand in `config/LoggingIntegrationTest.java`.
+- [x] T317 [US5] After T316, use existing typed settings and provider clients in `apps/collector/src/main/java/com/blockout/collector/config/AcquisitionConfiguration.java`. Remove unconditional registration and direct-only geocoding. Verify startup, no calls for disabled providers and unchanged LNV behavior.
+- [x] T317a [US5] Prove absence of FFVB discovery, club sheets, validation and admission even with pending backend work. Remove the old collector package, provider-only scheduling hooks, settings, obsolete tests and samples. Keep shared evidence, F02 ingestion and recovery under test. Document this intermediate revision as unsuitable for live collection.
 
 ### PR 3 - US1 and US2 FFVB sources and observations
 
-- [ ] T318 [P] [US1] Cover A07a and A59 in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/FfvbObservationReaderIntegrationTest.java`. Count requests for self-contained, ambiguous and export-dependent calendars across all three levels.
+- [ ] T318 [P] [US1] Write new tests in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/` for discovery, club sheets, historical and current sources, A07a, A59 and A61. Count reads across all three levels and check independent routing with LNV and IGN.
 - [ ] T319 [P] [US2] Exercise A51 and A59 through `apps/collector/src/test/java/com/blockout/collector/acquisition/application/CollectorSportingBoundaryIntegrationTest.java`. Verify identities, per-pool completeness, document attribution, original times, independent tables and lost acknowledgements.
-- [ ] T320 [US1] After T318, replace mandatory export preparation in `apps/collector/src/main/java/com/blockout/collector/acquisition/ffvb/FfvbPage.java` and `FfvbAcquisition.java`. Use one interpretation of HTML and the exact form for fresh and reused reads.
-- [ ] T321 [US2] After T319–T320, update `apps/collector/src/main/java/com/blockout/collector/acquisition/ffvb/FfvbObservationReader.java`, `FfvbCalendarParser.java` and `FfvbStandingsParser.java`. Send each qualified scope through the existing handoff. Remove redundant exports and preserve the original order of official rows. Count required CSV reads at the FFVB reader separately from physical exchanges.
+- [ ] T320 [US1] After T318, build the new adapter in `apps/collector/src/main/java/com/blockout/collector/acquisition/ffvb/`. Use the shared transport for discovery, competition and club requests. Verify identities and coverage before reusing HTML or following an exact export form.
+- [ ] T321 [US2] After T319–T320, implement calendar and independent official standings reads in the new adapter. Send each qualified scope through the existing handoff. Remove redundant exports and preserve the original order of official rows. Count required CSV reads at the FFVB reader separately from physical exchanges.
 
 ### PR 4 - US5 FFVB admission and deadlines
 
@@ -472,6 +473,6 @@ Serialize edits to `collection.xml`, `CollectionStore.java`, `AdmitCollectionCyc
 
 ### PR 5 - US5 and US6 dispatch and qualification
 
-- [ ] T325 [US5] Exercise A50, A53, A55 and A58 in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/FfvbRequestBudgetTest.java` and the existing publication integration suite. Verify the fifth start, held reads, global 429 pauses, finite waits and independent LNV progress.
-- [ ] T326 [US5] After T325, replace fixed priority in `apps/collector/src/main/java/com/blockout/collector/acquisition/ffvb/FfvbPublications.java` and `FfvbRequestBudget.java`. Remove the unrelated discovery barrier in `acquisition/application/CollectPassage.java`. Keep one physical budget and existing admission fences. Measure permit waits and throttling using existing instrumentation.
+- [ ] T325 [US5] Exercise A50, A53, A55 and A58 in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/FfvbRequestBudgetTest.java` and a new publication integration suite. Verify the fifth start, held reads, global 429 pauses, finite waits and independent LNV progress.
+- [ ] T326 [US5] After T325, implement priority and rate limits in the new FFVB adapter. Remove the unrelated discovery barrier in `acquisition/application/CollectPassage.java`. Keep one physical budget and existing admission fences. Measure permit waits and throttling using existing instrumentation.
 - [ ] T327 [US6] Run A62 and the [Grafana verification](quickstart.md#grafana-verification) from `specs/001-source-acquisition/quickstart.md`. Reconcile coverage, request counts, outstanding work, score and table delays, recovery and LNV regression. Separate local evidence from authorized live qualification.

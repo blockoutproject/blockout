@@ -13,9 +13,10 @@ import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ConnectionRequestTimeoutException;
 import org.apache.hc.core5.http.HttpException;
 
-/** Separates sports connection failures and proxy replies from provider exchanges. */
-public record SportsConnection(String provider, MeterRegistry meters) implements ExecChainHandler {
-  private static final String CONNECTING = "blockout.sports-connecting";
+/** Separates connection failures and proxy replies from provider exchanges. */
+public record ProviderConnection(String provider, MeterRegistry meters)
+    implements ExecChainHandler {
+  private static final String CONNECTING = "blockout.provider-connecting";
 
   /**
    * Apache can return a refused CONNECT directly, before entering the origin transport. Reset the

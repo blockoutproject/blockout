@@ -10,6 +10,8 @@
 
 **Input**: The product owner approved collection of FFVB and LNV competitions, club sheets, geocoding, reliable observations and operational commands. [Issue #189](https://github.com/blockoutproject/blockout/issues/189) covers provider isolation and FFVB acquisition, including F01 scheduling and admission. Sporting decisions and ingestion remain with F02.
 
+**Delivery sequence.** Remove the old FFVB collector before implementing its replacement. The [intermediate revision](tasks.md#pr-2---us5-provider-isolation-and-ffvb-removal) must leave FFVB competition and club work unclaimed, retain existing observations and keep LNV and IGN operational. It is for local verification only. The FFVB acceptance criteria below apply to the replacement.
+
 <a id="user-scenarios--testing-mandatory"></a>
 
 ## User Scenarios & Testing

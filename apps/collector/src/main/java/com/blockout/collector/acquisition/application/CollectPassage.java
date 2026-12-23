@@ -1,10 +1,13 @@
 package com.blockout.collector.acquisition.application;
 
+import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.tracing.Tracer;
+import jakarta.annotation.PostConstruct;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -16,6 +19,7 @@ import java.util.UUID;
 import java.util.function.LongSupplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 /**
@@ -28,13 +32,31 @@ public class CollectPassage {
   private final CollectionBackend backend;
   private final SportingBackend sporting;
   private final Map<CollectionProviderEnum, CompetitionSource> sources;
-  private final ClubSheets clubs;
-  private final ClubGeocoder geocoder;
+  private final @Nullable ClubSheets clubs;
+  private final @Nullable ClubGeocoder geocoder;
   private final CollectorLifecycle lifecycle;
   private final Clock clock;
   private final CollectionStageMapper stageMapper;
   private final MeterRegistry meters;
   private final Tracer tracer;
+
+  @PostConstruct
+  void registerEnabledFamilies() {
+    for (CollectionFamilyEnum family : CollectionFamilyEnum.values()) {
+      Gauge.builder("collection.family.enabled", this, passage -> passage.supports(family) ? 1 : 0)
+          .description("Whether this collector has a reader for the collection family")
+          .tag("family", family.getValue())
+          .register(meters);
+    }
+  }
+
+  boolean supports(CollectionFamilyEnum family) {
+    return switch (family) {
+      case CLUB_SHEETS -> clubs != null;
+      case GEOCODING -> geocoder != null;
+      default -> sources.values().stream().anyMatch(source -> source.family() == family);
+    };
+  }
 
   private enum PassageOutcome {
     COMPLETED,
@@ -111,12 +133,12 @@ public class CollectPassage {
     private void collect() {
       readSelection();
       boolean periodic = context.getCycle().mode() == CollectionModeEnum.PERIODIC;
-      try {
-        competitionReads.values().forEach(reader -> reader.start(periodic));
-        collectSelected(periodic);
-      } finally {
-        competitionReads.values().forEach(CompetitionPassage::finish);
-      }
+      catalogs.forEach(this::collectCatalog);
+      competitionReads.values().forEach(reader -> reader.collect(periodic, this::stillPresent));
+      clubsAndLocations.stream().filter(this::stillPresent).forEach(seasonless::collect);
+      competitionReads.values().forEach(CompetitionPassage::flushEvidence);
+      observations.requireConditionalEvidence();
+      lifecycle.complete(context, clock.instant());
     }
 
     private void readSelection() {
@@ -144,15 +166,6 @@ public class CollectPassage {
         throw new IllegalArgumentException("Unsupported publication provider");
       }
       return reader;
-    }
-
-    private void collectSelected(boolean periodic) {
-      catalogs.forEach(this::collectCatalog);
-      competitionReads.values().forEach(reader -> reader.collect(periodic, this::stillPresent));
-      clubsAndLocations.stream().filter(this::stillPresent).forEach(seasonless::collect);
-      competitionReads.values().forEach(CompetitionPassage::flushEvidence);
-      observations.requireConditionalEvidence();
-      lifecycle.complete(context, clock.instant());
     }
 
     private void collectCatalog(CollectionBackend.Target target) {

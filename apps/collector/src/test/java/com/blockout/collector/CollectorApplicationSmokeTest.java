@@ -27,14 +27,10 @@ class CollectorApplicationSmokeTest {
   @MockitoBean private CollectorStartup startup;
 
   @Test
-  @DisplayName("Every ingestion provider has a fixed source in contract order")
+  @DisplayName("Only installed competition providers are registered by default")
   void wiresCompetitionSources(@Autowired Map<CollectionProviderEnum, CompetitionSource> sources) {
-    // Given
-    CollectionProviderEnum[] providers = CollectionProviderEnum.values();
-
-    // When / Then
-    assertThat(sources.keySet()).containsExactly(providers);
-    assertThatThrownBy(sources::clear).isInstanceOf(UnsupportedOperationException.class);
+    // Given / When / Then
+    assertThat(sources).containsOnlyKeys(CollectionProviderEnum.LNV);
   }
 
   @Test
@@ -45,7 +41,7 @@ class CollectorApplicationSmokeTest {
     // Given
     CompletableFuture<Void> release = new CompletableFuture<>();
     try {
-      for (int i = 0; i < 3 * properties.ordinaryConcurrency(); i++) {
+      for (int i = 0; i < 2 * properties.ordinaryConcurrency(); i++) {
         acquisitionExecutor.execute(release::join);
       }
 

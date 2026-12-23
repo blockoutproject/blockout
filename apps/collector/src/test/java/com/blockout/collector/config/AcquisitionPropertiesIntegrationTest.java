@@ -37,27 +37,22 @@ class AcquisitionPropertiesIntegrationTest {
           // Then
           assertThat(context).hasNotFailed();
           AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
-          assertThat(properties.ffvbOrigins())
-              .containsExactly("https://www.ffvb.org", "https://www.ffvbbeach.org");
           assertThat(properties.lnvOrigins())
               .containsExactly("https://www.lnv.fr", "https://lnv-web.dataproject.com");
           assertThat(properties.ignOrigins()).containsExactly("https://data.geopf.fr");
-          assertThat(properties.ffvbProxy()).isNullOrEmpty();
           assertThat(properties.lnvProxy()).isNullOrEmpty();
+          assertThat(properties.ignProxy()).isNullOrEmpty();
           assertThat(context.getBean(SportsUserAgentProperties.class))
-              .isEqualTo(new SportsUserAgentProperties("blockout", ""));
+              .isEqualTo(new SportsUserAgentProperties(""));
           assertThat(properties.timeout()).isEqualTo(Duration.ofSeconds(15));
           assertThat(properties.maxResponseBytes()).isEqualTo(8 * 1024 * 1024);
           assertThat(properties.maxRedirects()).isEqualTo(3);
           assertThat(properties.ordinaryConcurrency()).isEqualTo(2);
-          assertThat(properties.ffvbConnectionLimit()).isEqualTo(4);
           assertThat(properties.permitsPerPeriod()).isEqualTo(1);
           assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofSeconds(1));
-          assertThat(properties.ffvbPeakRefreshPeriod()).isEqualTo(Duration.ofMillis(200));
           assertThat(properties.permitTimeout()).isEqualTo(Duration.ofSeconds(5));
           assertThat(
                   List.of(
-                      properties.resolvePermitSettings(properties.ffvbBudget()),
                       properties.resolvePermitSettings(properties.lnvBudget()),
                       properties.resolvePermitSettings(properties.ignBudget())))
               .containsOnly(new PermitSettings(Duration.ofSeconds(1), Duration.ofSeconds(5)));
@@ -75,12 +70,9 @@ class AcquisitionPropertiesIntegrationTest {
                 "BLOCKOUT_ACQUISITION_TIMEOUT", "250ms",
                 "BLOCKOUT_ACQUISITION_CONCURRENCY", "1",
                 "BLOCKOUT_ACQUISITION_REFRESH_PERIOD", "1500ms",
-                "BLOCKOUT_ACQUISITION_FFVB_ORDINARY_REFRESH_PERIOD", "800ms",
-                "BLOCKOUT_ACQUISITION_FFVB_REFRESH_PERIOD", "500ms",
-                "BLOCKOUT_ACQUISITION_FFVB_PERMIT_TIMEOUT", "10s",
-                "BLOCKOUT_ACQUISITION_FFVB_PROXY", "http://ffvb.example.invalid:3128",
-                "BLOCKOUT_ACQUISITION_LNV_PROXY", "http://127.0.0.1:8080",
-                "BLOCKOUT_ACQUISITION_FFVB_ORIGINS", "https://source.example.invalid"));
+                "BLOCKOUT_ACQUISITION_LNV_PROXY", "http://lnv.example.invalid:8080",
+                "BLOCKOUT_ACQUISITION_IGN_PROXY", "http://ign.example.invalid:3128",
+                "BLOCKOUT_ACQUISITION_LNV_ORIGINS", "https://source.example.invalid"));
 
     // When
     configured.run(
@@ -90,39 +82,16 @@ class AcquisitionPropertiesIntegrationTest {
           AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
           assertThat(properties.timeout()).isEqualTo(Duration.ofMillis(250));
           assertThat(properties.ordinaryConcurrency()).isEqualTo(1);
-          assertThat(properties.ffvbConnectionLimit()).isEqualTo(1);
           assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofMillis(1500));
-          assertThat(properties.ffvbPeakRefreshPeriod()).isEqualTo(Duration.ofMillis(500));
           assertThat(properties.permitTimeout()).isEqualTo(Duration.ofSeconds(5));
-          assertThat(properties.resolvePermitSettings(properties.ffvbBudget()))
-              .isEqualTo(new PermitSettings(Duration.ofMillis(800), Duration.ofSeconds(10)));
-          assertThat(properties.ffvbOrigins()).containsExactly("https://source.example.invalid");
-          assertThat(properties.ffvbProxy()).isEqualTo("http://ffvb.example.invalid:3128");
-          assertThat(properties.lnvProxy()).isEqualTo("http://127.0.0.1:8080");
+          assertThat(properties.lnvOrigins()).containsExactly("https://source.example.invalid");
+          assertThat(properties.ignProxy()).isEqualTo("http://ign.example.invalid:3128");
+          assertThat(properties.lnvProxy()).isEqualTo("http://lnv.example.invalid:8080");
         });
   }
 
   @Test
-  @DisplayName("The optional FFVB minute limit leaves other providers unchanged")
-  void limitsOnlyFfvb() {
-    // Given
-    ApplicationContextRunner configured =
-        application(Map.of("BLOCKOUT_ACQUISITION_FFVB_STARTS_PER_MINUTE", "18"));
-
-    // When
-    configured.run(
-        context -> {
-          // Then
-          AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
-          assertThat(properties.ffvbStartsPerMinute()).isEqualTo(18);
-          assertThat(properties.ffvbConnectionLimit()).isEqualTo(3);
-          assertThat(properties.ordinaryConcurrency()).isEqualTo(2);
-          assertThat(properties.permitsPerPeriod()).isEqualTo(1);
-        });
-  }
-
-  @Test
-  @DisplayName("Inherits native shared overrides without raising the FFVB connection ceiling")
+  @DisplayName("Shares overrides across providers unless the provider sets its own value")
   void inheritsSharedSpringProperties() {
     // Given
     ApplicationContextRunner configured =
@@ -140,11 +109,7 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(context).hasNotFailed();
           AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
           assertThat(properties.ordinaryConcurrency()).isEqualTo(8);
-          assertThat(properties.ffvbConnectionLimit()).isEqualTo(4);
           assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofSeconds(2));
-          assertThat(properties.ffvbPeakRefreshPeriod()).isEqualTo(Duration.ofSeconds(2));
-          assertThat(properties.resolvePermitSettings(properties.ffvbBudget()))
-              .isEqualTo(new PermitSettings(Duration.ofSeconds(2), Duration.ofSeconds(8)));
           assertThat(properties.resolvePermitSettings(properties.lnvBudget()))
               .isEqualTo(new PermitSettings(Duration.ofSeconds(3), Duration.ofSeconds(8)));
           assertThat(properties.resolvePermitSettings(properties.ignBudget()))
@@ -161,19 +126,16 @@ class AcquisitionPropertiesIntegrationTest {
     "max-redirects=-1, maxRedirects",
     "concurrency-per-provider=0, concurrencyPerProvider",
     "permits-per-period=0, permitsPerPeriod",
-    "ffvb-starts-per-minute=0, ffvbStartsPerMinute",
     "refresh-period=0s, refreshPeriod",
-    "ffvb-budget.refresh-period=0s, ffvbBudget.refreshPeriod",
     "lnv-budget.refresh-period=0s, lnvBudget.refreshPeriod",
     "ign-budget.refresh-period=0s, ignBudget.refreshPeriod",
-    "ffvb-refresh-period=0s, ffvbRefreshPeriod",
-    "ffvb-budget.permit-timeout=-1s, ffvbBudget.permitTimeout",
     "lnv-budget.permit-timeout=-1s, lnvBudget.permitTimeout",
     "ign-budget.permit-timeout=-1s, ignBudget.permitTimeout",
     "permit-timeout=-1s, permitTimeout",
-    "ffvb-origins=, ffvbOrigins",
-    "ffvb-origins=ftp://source.example.invalid, ffvbOrigins",
+    "lnv-origins=, lnvOrigins",
+    "ign-origins=ftp://source.example.invalid, ignOrigins",
     "lnv-proxy=http://proxy.invalid:9090/path, lnvProxyValid",
+    "ign-proxy=http://proxy.invalid:9090/path, ignProxyValid",
     "lnv-origins=https://source.example.invalid/path, lnvOrigins",
     "ign-origins=https://user@source.example.invalid, ignOrigins"
   })
@@ -211,14 +173,12 @@ class AcquisitionPropertiesIntegrationTest {
   }
 
   @Test
-  @DisplayName("Binds independent permit settings for the three providers")
+  @DisplayName("Binds independent permit settings for LNV and IGN")
   void bindsProviderOverrides() {
     // Given
     ApplicationContextRunner configured =
         application(
             Map.of(
-                "BLOCKOUT_ACQUISITION_FFVB_ORDINARY_REFRESH_PERIOD", "2s",
-                "BLOCKOUT_ACQUISITION_FFVB_PERMIT_TIMEOUT", "0s",
                 "BLOCKOUT_ACQUISITION_LNV_REFRESH_PERIOD", "3s",
                 "BLOCKOUT_ACQUISITION_LNV_PERMIT_TIMEOUT", "6s",
                 "BLOCKOUT_ACQUISITION_IGN_REFRESH_PERIOD", "4s",
@@ -230,9 +190,6 @@ class AcquisitionPropertiesIntegrationTest {
           // Then
           assertThat(context).hasNotFailed();
           AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
-          assertThat(properties.ffvbPeakRefreshPeriod()).isEqualTo(Duration.ofMillis(200));
-          assertThat(properties.resolvePermitSettings(properties.ffvbBudget()))
-              .isEqualTo(new PermitSettings(Duration.ofSeconds(2), Duration.ZERO));
           assertThat(properties.resolvePermitSettings(properties.lnvBudget()))
               .isEqualTo(new PermitSettings(Duration.ofSeconds(3), Duration.ofSeconds(6)));
           assertThat(properties.resolvePermitSettings(properties.ignBudget()))
@@ -240,20 +197,6 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofSeconds(1));
           assertThat(properties.permitTimeout()).isEqualTo(Duration.ofSeconds(5));
         });
-  }
-
-  @Test
-  @DisplayName("The legacy FFVB peak override does not set the ordinary interval")
-  void bindsLegacyPeakOverride() {
-    application(Map.of("BLOCKOUT_ACQUISITION_FFVB_REFRESH_PERIOD", "500ms"))
-        .run(
-            context -> {
-              assertThat(context).hasNotFailed();
-              AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
-              assertThat(properties.ffvbPeakRefreshPeriod()).isEqualTo(Duration.ofMillis(500));
-              assertThat(properties.resolvePermitSettings(properties.ffvbBudget()).refreshPeriod())
-                  .isEqualTo(Duration.ofSeconds(1));
-            });
   }
 
   @Test
@@ -300,42 +243,36 @@ class AcquisitionPropertiesIntegrationTest {
         });
   }
 
-  @ParameterizedTest(name = "{0}")
-  @CsvSource({
-    "FFVB, ffvb-test/1.0 (collector), ffvb-test/1.0 (collector), ''",
-    "LNV, lnv-test/2.0, blockout, lnv-test/2.0"
-  })
-  @DisplayName("An environment override only changes its sports client's identity")
-  void bindsSportsUserAgent(String provider, String identity, String ffvb, String lnv) {
+  @Test
+  @DisplayName("Binds the LNV user agent from the environment")
+  void bindsSportsUserAgent() {
     // Given
     ApplicationContextRunner configured =
-        application(Map.of("BLOCKOUT_ACQUISITION_" + provider + "_USER_AGENT", identity));
+        application(Map.of("BLOCKOUT_ACQUISITION_LNV_USER_AGENT", "lnv-test/2.0"));
 
     // When / Then
     configured.run(
         context ->
             assertThat(context.getBean(SportsUserAgentProperties.class))
-                .isEqualTo(new SportsUserAgentProperties(ffvb, lnv)));
+                .isEqualTo(new SportsUserAgentProperties("lnv-test/2.0")));
   }
 
-  @ParameterizedTest(name = "{index} - {0}")
-  @CsvSource({
-    "FFVB, ''",
-    "FFVB, ' '",
-    "FFVB, ' collector-test'",
-    "FFVB, 'collector-test '",
-    "FFVB, 'collector-test\tvalue'",
-    "FFVB, 'collector-test\u007f'",
-    "FFVB, 'collector-test\r\nInjected: value'",
-    "FFVB, 'collector-testé'",
-    "LNV, 'collector-test '",
-    "LNV, 'collector-test\nInjected: value'"
-  })
-  @DisplayName("Rejects invalid sports user agents at startup without echoing the header")
-  void rejectsInvalidUserAgent(String provider, String value) {
+  @ParameterizedTest(name = "{index}")
+  @ValueSource(
+      strings = {
+        " ",
+        " collector-test",
+        "collector-test ",
+        "collector-test\tvalue",
+        "collector-test\u007f",
+        "collector-test\r\nInjected: value",
+        "collector-testé"
+      })
+  @DisplayName("Rejects an invalid user agent at startup without echoing the header")
+  void rejectsInvalidUserAgent(String value) {
     // Given
     ApplicationContextRunner configured =
-        application(Map.of("BLOCKOUT_ACQUISITION_" + provider + "_USER_AGENT", value));
+        application(Map.of("BLOCKOUT_ACQUISITION_LNV_USER_AGENT", value));
 
     // When
     configured.run(
@@ -344,7 +281,7 @@ class AcquisitionPropertiesIntegrationTest {
           Throwable failure = context.getStartupFailure();
           assertThat(failure).hasRootCauseInstanceOf(BindValidationException.class);
           assertThat(Throwables.getStackTrace(failure))
-              .contains(provider)
+              .contains("LNV")
               .doesNotContain("collector-test");
         });
   }
@@ -366,7 +303,7 @@ class AcquisitionPropertiesIntegrationTest {
   void rejectsInvalidProxy(String endpoint) {
     // Given
     ApplicationContextRunner configured =
-        application(Map.of("BLOCKOUT_ACQUISITION_FFVB_PROXY", endpoint));
+        application(Map.of("BLOCKOUT_ACQUISITION_IGN_PROXY", endpoint));
 
     // When
     configured.run(
@@ -375,7 +312,7 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(context).hasFailed();
           assertThat(context.getStartupFailure())
               .hasRootCauseInstanceOf(BindValidationException.class)
-              .hasStackTraceContaining("ffvbProxyValid");
+              .hasStackTraceContaining("ignProxyValid");
           assertThat(Throwables.getStackTrace(context.getStartupFailure()))
               .doesNotContain(endpoint);
         });
