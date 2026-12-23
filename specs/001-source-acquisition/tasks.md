@@ -460,10 +460,10 @@ Serialize edits to `collection.xml`, `CollectionStore.java`, `AdmitCollectionCyc
 
 ### PR 3 - US1 and US2 FFVB sources and observations
 
-- [ ] T318 [P] [US1] Write new tests in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/` for discovery, club sheets, historical and current sources, A07a, A59 and A61. Count reads across all three levels and check independent routing with LNV and IGN.
-- [ ] T319 [P] [US2] Exercise A51 and A59 through `apps/collector/src/test/java/com/blockout/collector/acquisition/application/CollectorSportingBoundaryIntegrationTest.java`. Verify identities, per-pool completeness, document attribution, original times, independent tables and lost acknowledgements.
-- [ ] T320 [US1] After T318, build the new adapter in `apps/collector/src/main/java/com/blockout/collector/acquisition/ffvb/`. Use the shared transport for discovery, competition and club requests. Verify identities and coverage before reusing HTML or following an exact export form.
-- [ ] T321 [US2] After T319–T320, implement calendar and independent official standings reads in the new adapter. Send each qualified scope through the existing handoff. Remove redundant exports and preserve the original order of official rows. Count required CSV reads at the FFVB reader separately from physical exchanges.
+- [x] T318 [P] [US1] Write new tests in `apps/collector/src/test/java/com/blockout/collector/acquisition/ffvb/` for discovery, club sheets, historical and current sources, A07a, A59 and A61. Count reads across all three levels and check independent routing with LNV and IGN.
+- [x] T319 [P] [US2] Exercise A51 and A59 through `apps/collector/src/test/java/com/blockout/collector/acquisition/application/CollectorSportingBoundaryIntegrationTest.java`. Verify identities, per-pool completeness, document attribution, original times, independent tables and lost acknowledgements.
+- [x] T320 [US1] After T318, build the new adapter in `apps/collector/src/main/java/com/blockout/collector/acquisition/ffvb/`. Use the shared transport for discovery, competition and club requests. Verify identities and coverage before reusing HTML or following an exact export form.
+- [x] T321 [US2] After T319–T320, implement calendar and independent official standings reads in the new adapter. Send each qualified scope through the existing handoff. Remove redundant exports and preserve the original order of official rows. Count required CSV reads at the FFVB reader separately from physical exchanges.
 
 ### PR 4 - US5 FFVB admission and deadlines
 

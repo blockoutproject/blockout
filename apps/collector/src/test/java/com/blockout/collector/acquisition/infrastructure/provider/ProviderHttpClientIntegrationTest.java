@@ -125,7 +125,8 @@ class ProviderHttpClientIntegrationTest {
 
   @ParameterizedTest(name = "{index}")
   @ValueSource(strings = {"", "lnv-test/2.0"})
-  @DisplayName("Scopes sport identification to LNV pages and document requests")
+  @DisplayName(
+      "Scopes sport identification to each provider across pages, exports and document requests")
   void scopesUserAgent(String lnvAgent) throws Exception {
     // Given
     Map<String, Headers> requests = new ConcurrentHashMap<>();
@@ -140,11 +141,14 @@ class ProviderHttpClientIntegrationTest {
         });
     AcquisitionProperties limits = providerLimits(null, null);
     AcquisitionConfiguration configuredClients =
-        new AcquisitionConfiguration(meters, new SportsUserAgentProperties(lnvAgent));
-    try (ProviderHttpClient lnv = configuredClients.lnvProviderClient(limits, lifecycle);
+        new AcquisitionConfiguration(meters, new SportsUserAgentProperties("blockout", lnvAgent));
+    try (ProviderHttpClient ffvb = configuredClients.ffvbProviderClient(limits, lifecycle);
+        ProviderHttpClient lnv = configuredClients.lnvProviderClient(limits, lifecycle);
         ProviderHttpClient ign = configuredClients.ignProviderClient(limits, lifecycle);
         IngestionTestClient ingestion = IngestionTestClient.connect(origin.toString())) {
       // When
+      ffvb.currentEntryPage(origin.resolve("/entry"));
+      ffvb.postExport(origin.resolve("/export"), List.of(), StandardCharsets.UTF_8);
       lnv.page(origin.resolve("/match"));
       lnv.postPage(origin.resolve("/match"), List.of(), StandardCharsets.UTF_8);
       ign.readStatus(origin.resolve("/city"), List.of(), Set.of(200));
@@ -160,6 +164,10 @@ class ProviderHttpClientIntegrationTest {
             .as(request)
             .singleElement()
             .satisfies(agent -> assertThat(agent).isNotBlank().isNotEqualTo(lnvAgent));
+      }
+      for (String request : List.of("GET /entry", "POST /export")) {
+        assertThat(requests.get(request).getFirst("User-Agent")).isEqualTo("blockout");
+        assertThat(requests.get(request)).doesNotContainKey("Cookie");
       }
       List<String> expectedLnv =
           lnvAgent.isEmpty() ? requests.get("GET /city").get("User-Agent") : List.of(lnvAgent);
@@ -677,6 +685,7 @@ class ProviderHttpClientIntegrationTest {
     return new AcquisitionProperties(
         origins,
         origins,
+        origins,
         Duration.ofSeconds(3),
         32,
         0,
@@ -684,9 +693,11 @@ class ProviderHttpClientIntegrationTest {
         1,
         Duration.ofNanos(1),
         Duration.ofSeconds(4),
+        null,
         lnv,
         ign,
         List.of(),
+        null,
         null,
         null);
   }
@@ -695,6 +706,7 @@ class ProviderHttpClientIntegrationTest {
     List<String> origins = List.of(origin.toString());
     AcquisitionProperties properties =
         new AcquisitionProperties(
+            origins,
             origins,
             origins,
             timeout,
@@ -706,7 +718,9 @@ class ProviderHttpClientIntegrationTest {
             Duration.ZERO,
             null,
             null,
+            null,
             List.of(),
+            null,
             null,
             null);
     return configuration.lnvProviderClient(properties, lifecycle);

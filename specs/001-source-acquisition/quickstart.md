@@ -4,7 +4,7 @@
 
 Follow the [local development setup](../../README.md#local-development). Use synthetic supplier responses and a controlled clock. The [specification](spec.md) owns the expected behavior. The [#189](https://github.com/blockoutproject/blockout/issues/189) scenarios below describe acceptance checks for the corresponding implementation increments. Keep live qualification separate.
 
-**PR 2 checkpoint.** This collector intentionally has no FFVB acquisition. Do not deploy it for live collection. Run the provider, routing, LNV, IGN and backend boundary checks below. FFVB cases that submit synthetic observations verify ingestion and retained data. Defer tests requiring real FFVB readers, exports, cadence or traffic to the replacement increments.
+**PR 3 checkpoint.** Run the FFVB reader against synthetic responses only. It defaults to disabled. Do not deploy this revision for live collection. F01 deadline and grouping changes follow in PR 4. The global FFVB pause, prioritization and load qualification follow in PR 5.
 
 ## Boundary evidence
 
@@ -31,7 +31,7 @@ Use fixtures with a valid seasonal root, an unrelated round and contradictory co
 
 Check admission before provider reads and preserve observation order across repeated reads of a shared resource. Verify that each applicable scope gets its own outcome.
 
-With the replacement adapter, use a timed publication replay and `CollectorSportingBoundaryIntegrationTest` in the [disposable integration suite](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). Count one self-contained FFVB page and no export for a changed result with a qualified table outside its ordinary schedule. Repeat with a necessary export and check the table's earlier time. Check the public result, points and standings. For LNV, verify that match-specific attempts precede the final standings refresh and optional documents.
+Run `FfvbPassageTest` and `CollectorSportingBoundaryIntegrationTest` in the [disposable integration suite](../002-sporting-data/quickstart.md#collector-to-sporting-boundary). Verify one page and no export when all identities are present. Remove the club codes and check one exact results export for all affected groups. Preserve the earlier HTML time for the conditional standings. Verify that a lost acknowledgement cannot cause a second calendar write and that a corrected score keeps the match identity without hiding an unresolved neighbor. For LNV, verify that match-specific attempts precede the final standings refresh and optional documents.
 
 Older collectors can reject FFVB conditional standings or division publications without a round. Release the backend and collector together. Stop the old collector before the new backend admits work, following the [coordinated rollout procedure](../../MAINTAINING.md#verify-the-rollout). The [deployment workflow](../../.github/workflows/deploy.yml) updates the backend first and does not stop the old collector beforehand.
 
@@ -113,13 +113,13 @@ Review synthetic diagnostic states through the app or test suite. Keep hosted re
 
 ### Provider selection and routes
 
-Set `BLOCKOUT_ACQUISITION_LNV_ENABLED` or `BLOCKOUT_ACQUISITION_IGN_ENABLED` to `false` and restart the collector. Both default to `true`. Each corresponding `_PROXY` accepts a fixed HTTP endpoint or stays empty for direct access. Re-enable a provider at startup to resume from current backend work.
+Use the [startup settings](../../apps/collector/.env.example). `BLOCKOUT_ACQUISITION_FFVB_ENABLED` defaults to `false` and controls discovery, candidate validation, competitions and club sheets together. LNV and IGN default to enabled. Each corresponding `_PROXY` accepts a fixed HTTP endpoint or stays empty for direct access. Re-enable a provider at startup to resume from current backend work.
 
-Run `ProviderSelectionIntegrationTest` for all four activation combinations. Check that FFVB competition, validation and club work remains unclaimed and that recovery still sees earlier cycles. Check `collection.family.enabled` for each family. FFVB and club sheets stay at zero. In `LoggingIntegrationTest`, verify the five-minute `collection_schedule` events still report demand from the backend, including FFVB.
+Run `ProviderSelectionIntegrationTest` for all eight activation combinations. Check the client count and `collection.family.enabled` for each family. Disabled controls and validation candidates stay unclaimed while recovery sees earlier cycles. In `LoggingIntegrationTest`, verify the five-minute `collection_schedule` events still report demand from the backend, including FFVB.
 
-Use synthetic origins and loopback proxies in `ProviderProxyIntegrationTest`. Exercise all four direct/proxy combinations of LNV and IGN. Include shared and separate gateways, document forms, both geocoding lookups, redirects, retries and failures without direct fallback. A refused tunnel must leave the generated ingestion client able to reach its local server directly. Check that LNV identification remains independent of IGN and backend traffic. Loopback establishes client behavior. Actual Gluetun routing requires a separate check at the gateway.
+Use synthetic origins and loopback proxies in `ProviderProxyIntegrationTest`. Exercise all eight direct or proxy combinations for FFVB, LNV and IGN. Include shared and separate gateways, discovery, candidate, calendar, export, club and document requests, both geocoding lookups, redirects, retries and failures without direct fallback. A refused tunnel must leave the generated ingestion client able to reach its local server directly. Verify both sports clients’ headers in `ProviderHttpClientIntegrationTest`. Loopback establishes client behavior. Actual Gluetun routing requires a separate check at the gateway.
 
-On restoring FFVB, repeat A61 with eight route combinations. Include discovery, historical validation, exports and club sheets on the shared transport. Verify the FFVB identity and headers independently.
+In the [Grafana measurements](plan.md#grafana-measurements), reconcile the logical export counter with `collection.provider.exchange` for FFVB. A scoped POST shared by four pools counts once. A missing form increments only the unavailable outcome. A club lookup POST does not count as a CSV. Independent entry reads use `operation=current_entry` across redirects and retries.
 
 Compare an origin refusal with a tunnel refusal and a connection failure. Only the origin refusal supplies an origin HTTP status. Have the proxy refuse CONNECT with a 403 or 407 and leave its response body open. Confirm that the client reports the refusal status and releases the connection without waiting for the body. Keep all diagnostics independent of the endpoint names.
 

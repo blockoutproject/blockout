@@ -2,6 +2,7 @@ package com.blockout.collector.config;
 
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSource;
+import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderConnection;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvSourceDiscovery;
@@ -17,6 +18,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -71,12 +74,21 @@ public class AcquisitionConfiguration {
   /** One explicit routing table in contract order for discovery, admission evidence and reads. */
   @Bean
   public static Map<CollectionProviderEnum, CompetitionSource> competitionSources(
-      @Nullable LnvSourceDiscovery lnv) {
-    return lnv == null ? Map.of() : Map.of(CollectionProviderEnum.LNV, lnv);
+      @Nullable FfvbSourceDiscovery ffvb, @Nullable LnvSourceDiscovery lnv) {
+    Map<CollectionProviderEnum, CompetitionSource> providers =
+        new EnumMap<>(CollectionProviderEnum.class);
+    if (ffvb != null) {
+      providers.put(CollectionProviderEnum.FFVB, ffvb);
+    }
+    if (lnv != null) {
+      providers.put(CollectionProviderEnum.LNV, lnv);
+    }
+    return Collections.unmodifiableMap(providers);
   }
 
   /**
-   * Schedules LNV discovery, competition and current work independently with native shutdown.
+   * Schedules both sports providers' discovery, competition and current work independently with
+   * native shutdown.
    *
    * @param clock application clock, also used by source observation
    * @return managed timer with one thread per callback so a slow provider holds only its own tick
@@ -84,7 +96,7 @@ public class AcquisitionConfiguration {
   @Bean
   ThreadPoolTaskScheduler acquisitionTimer(Clock clock) {
     ThreadPoolTaskScheduler timer = new ThreadPoolTaskScheduler();
-    timer.setPoolSize(3);
+    timer.setPoolSize(4);
     timer.setClock(clock);
     timer.setThreadNamePrefix("acquisition-tick-");
     return timer;
@@ -149,6 +161,22 @@ public class AcquisitionConfiguration {
   @Bean
   CollectorOperationsApi collectorOperationsApi(ApiClient client) {
     return new CollectorOperationsApi(client);
+  }
+
+  /** One transport for FFVB discovery, club sheets and competition reads across all seasons. */
+  @Bean
+  @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
+  public ProviderHttpClient ffvbProviderClient(
+      AcquisitionProperties properties, CollectorLifecycle lifecycle) {
+    return client(
+        "ffvb",
+        lifecycle,
+        properties,
+        properties.ffvbOrigins(),
+        properties.ffvbBudget(),
+        properties.ffvbProxy(),
+        userAgents.ffvb(),
+        List.of());
   }
 
   /**
@@ -308,7 +336,11 @@ public class AcquisitionConfiguration {
                               "provider",
                               name,
                               "operation",
-                              "ordinary",
+                              Boolean.TRUE.equals(
+                                      scope.clientContext.getAttribute(
+                                          ProviderHttpClient.CURRENT_ENTRY))
+                                  ? "current_entry"
+                                  : "ordinary",
                               "method",
                               request.getMethod(),
                               "status",

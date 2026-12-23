@@ -19,6 +19,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture;
+import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.acquisition.lnv.LnvDetailParser;
@@ -55,6 +57,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -104,6 +108,8 @@ import tools.jackson.databind.JsonNode;
 @EnabledIfSystemProperty(named = "blockout.qualify-collector-sporting", matches = "true")
 @DisplayName("Real collector-to-sporting admission, publication and fencing")
 class CollectorSportingBoundaryIntegrationTest {
+  private static final String FFVB_POOL =
+      "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026/2027&codent=SYNTHETIC&poule=POOL";
   private static final UUID SEASON = UUID.fromString("00000000-0000-4000-8000-000000000192");
   private static final UUID POOL = UUID.fromString("00000000-0000-4000-8000-000000000195");
   private static final UUID SOURCE = UUID.fromString("00000000-0000-4000-8000-000000000196");
@@ -112,6 +118,7 @@ class CollectorSportingBoundaryIntegrationTest {
   private static CollectorSportingRuntime runtime;
   private final List<Request> requests = new CopyOnWriteArrayList<>();
   private final List<HttpStatusCode> admissionResponses = new CopyOnWriteArrayList<>();
+  private boolean loseCalendarAcknowledgement;
   private Runnable beforeCalendar = () -> {};
   private IngestionTestClient transport;
   private CollectionBackend backend;
@@ -158,6 +165,13 @@ class CollectorSportingBoundaryIntegrationTest {
                 beforeCalendar.run();
               }
               ClientHttpResponse response = execution.execute(request, body);
+              if (loseCalendarAcknowledgement
+                  && path.endsWith("/calendar-observations")
+                  && response.getStatusCode().is2xxSuccessful()) {
+                response.close();
+                loseCalendarAcknowledgement = false;
+                throw new IOException("Synthetic lost acknowledgement");
+              }
               if (request.getMethod() == HttpMethod.POST
                   && path.equals("/ingestion/collection-cycles")) {
                 admissionResponses.add(response.getStatusCode());
@@ -1027,6 +1041,7 @@ class CollectorSportingBoundaryIntegrationTest {
         new AcquisitionProperties(
             origins,
             origins,
+            origins,
             Duration.ofSeconds(15),
             16000,
             0,
@@ -1036,7 +1051,9 @@ class CollectorSportingBoundaryIntegrationTest {
             Duration.ofSeconds(15),
             null,
             null,
+            null,
             List.of(),
+            null,
             null,
             null);
     SimpleMeterRegistry meters = new SimpleMeterRegistry();
@@ -1221,6 +1238,7 @@ class CollectorSportingBoundaryIntegrationTest {
         new AcquisitionProperties(
             List.of(),
             List.of(),
+            List.of(),
             Duration.ofSeconds(3),
             8192,
             1,
@@ -1230,9 +1248,11 @@ class CollectorSportingBoundaryIntegrationTest {
             Duration.ZERO,
             null,
             null,
+            null,
             List.of(
                 new DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
                 new DocumentTeamAssociation(2026, "901", "002", "AWAY XML")),
+            null,
             null,
             null);
     return new LnvObservationReader(
@@ -1317,6 +1337,101 @@ class CollectorSportingBoundaryIntegrationTest {
     String body =
         RestClient.create(runtime.baseUrl()).get().uri(path).retrieve().body(String.class);
     return transport.api().getJsonMapper().readTree(body);
+  }
+
+  @Test
+  @DisplayName(
+      "A lost FFVB calendar acknowledgement preserves the official table without replaying the write")
+  void preservesIndependentFfvbStandings() {
+    // Given
+
+    runtime.sql.update(
+        "UPDATE sporting_pool SET calendar_url=?,standings_url=? WHERE id=?",
+        FFVB_POOL,
+        FFVB_POOL,
+        POOL);
+    String page =
+        FfvbCalendarFixture.group("POOL", "M1")
+            .replace(
+                "25-21",
+                """
+      25-21<form method=post action="/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=SYNTHETIC&codmatch=M1"></form>""");
+    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    CompetitionSource reader = ffvbReader(page);
+    loseCalendarAcknowledgement = true;
+
+    // When
+    passage(Map.of(CollectionProviderEnum.FFVB, reader)).execute(cycle);
+
+    // Then
+    assertThat(loseCalendarAcknowledgement).isFalse();
+    assertThat(requests.stream().filter(r -> r.path().endsWith("/calendar-observations")))
+        .hasSize(1);
+    assertThat(
+            runtime.sql.queryForList(
+                "SELECT reference FROM sporting_match WHERE home_sets=3 AND away_sets=0 AND document_match_code=reference AND scoresheet_url IS NOT NULL",
+                String.class))
+        .containsExactly("M1");
+    assertThat(
+            runtime.sql.queryForList(
+                "SELECT source_name FROM sporting_standing_row ORDER BY row_index", String.class))
+        .containsExactly("Home", "Away");
+    assertThat(
+            runtime
+                .sql
+                .queryForObject(
+                    "SELECT table_observed_at FROM sporting_standings WHERE pool_id=?",
+                    OffsetDateTime.class,
+                    POOL)
+                .toInstant())
+        .isEqualTo(NOW);
+  }
+
+  @Test
+  @DisplayName(
+      "A partial FFVB correction updates the original match without withdrawing a neighbor")
+  void correctsOnlyVerifiedFfvbFixtures() {
+    // Given
+
+    runtime.sql.update("UPDATE sporting_pool SET calendar_url=? WHERE id=?", FFVB_POOL, POOL);
+    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    SportingObservation.Match previous =
+        new SportingObservation.Match(
+            "M1",
+            team("Home", "001"),
+            team("Away", "002"),
+            SportingObservation.Facts.builder()
+                .localDate(JsonNullable.of(LocalDate.of(2026, 12, 20)))
+                .result(
+                    JsonNullable.of(
+                        new SportingObservation.Result(ResultStateEnum.FINAL, 3, 1, null)))
+                .build(),
+            null);
+    SportingObservation.Match retained = ffvbMatch("M2", LocalDate.of(2026, 12, 21));
+    SportingObservation.CalendarOutcome first =
+        sporting.calendar(
+            POOL,
+            context(cycle, cycle.nextReadOrdinal()),
+            new SportingObservation.Calendar(
+                true, List.of(previous, retained), List.of(), List.of()));
+    String html =
+        FfvbCalendarFixture.group("POOL", "M1")
+            + "<table><tr><td colspan=12>Journée 02</td></tr><tr><td>M2</td><td>missing</td></tr></table>";
+
+    // When
+    passage(Map.of(CollectionProviderEnum.FFVB, ffvbReader(html))).execute(cycle);
+
+    // Then
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT id FROM sporting_match WHERE reference='M1' AND home_sets=3 AND away_sets=0",
+                UUID.class))
+        .isEqualTo(first.outcomes().getFirst().resourceId());
+    assertThat(
+            runtime.sql.queryForList(
+                "SELECT reference FROM sporting_match WHERE present ORDER BY reference",
+                String.class))
+        .containsExactly("M1", "M2");
   }
 
   @Test
@@ -1978,6 +2093,21 @@ class CollectorSportingBoundaryIntegrationTest {
                 pids -> !pids.isEmpty());
     assertThat(blocked).hasSize(1);
     return blocked.getFirst();
+  }
+
+  private CompetitionSource ffvbReader(String page) {
+    ProviderHttpClient pages = mock(ProviderHttpClient.class);
+    when(pages.page(any()))
+        .thenAnswer(
+            call -> {
+              URI address = call.getArgument(0);
+              if (!address.getPath().endsWith("vbspo_calendrier.php")) {
+                throw new IllegalStateException("Synthetic unavailable discovery");
+              }
+              return new ProviderResponse(page.getBytes(StandardCharsets.ISO_8859_1), address);
+            });
+    return new FfvbSourceDiscovery(
+        pages, lifecycle, Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
   }
 
   private CollectPassage passage(SportingObservation.Calendar calendar) {

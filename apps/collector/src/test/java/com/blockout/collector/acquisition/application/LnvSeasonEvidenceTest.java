@@ -147,6 +147,7 @@ class LnvSeasonEvidenceTest {
             new LnvDetailParser(),
             new LnvDocumentReferences(),
             new AcquisitionProperties(
+                List.of(),
                 List.of("https://lnv-web.dataproject.com"),
                 List.of("https://ign.example.invalid"),
                 Duration.ofSeconds(3),
@@ -158,7 +159,9 @@ class LnvSeasonEvidenceTest {
                 Duration.ZERO,
                 null,
                 null,
+                null,
                 List.of(),
+                null,
                 null,
                 null),
             CLOCK);

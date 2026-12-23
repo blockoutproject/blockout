@@ -1,0 +1,237 @@
+package com.blockout.collector.acquisition.ffvb;
+
+import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
+import com.blockout.collector.acquisition.application.SportingObservation.Failure;
+import com.blockout.collector.acquisition.application.SportingObservation.Standings;
+import com.blockout.collector.acquisition.ffvb.FfvbFacts.Row;
+import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jspecify.annotations.Nullable;
+
+/** One complete HTML response. Only explicit boundaries may partition a shared publication. */
+final class FfvbCalendar {
+  private final Map<String, String> selection;
+  private final Map<String, Group> groups = new LinkedHashMap<>();
+  private final Map<String, Group> references = new HashMap<>();
+  private final Group unattributed = new Group();
+  private boolean uncertainGroups;
+
+  FfvbCalendar(Document document, URI url) {
+    selection = FfvbPage.requireContext(document, url);
+    String pool = selection.getOrDefault("poule", "");
+    Group current =
+        pool.isBlank() ? unattributed : groups.computeIfAbsent(pool, key -> new Group());
+    for (Element table : document.select("table:not(:has(table))")) {
+      List<String> markers =
+          table.select("input[name=poule]").stream()
+              .map(input -> input.attr("value").strip())
+              .distinct()
+              .toList();
+      if (!markers.isEmpty()) {
+        if (!pool.isBlank() && !markers.equals(List.of(pool))) {
+          throw new FfvbAcquisitionException("Contradictory FFVB pool selection");
+        }
+        if (markers.size() != 1 || markers.getFirst().isEmpty()) {
+          current = unattributed;
+          uncertainGroups = true;
+        } else {
+          current = groups.computeIfAbsent(markers.getFirst(), key -> new Group());
+        }
+      }
+      List<Element> rows = table.select("tr");
+      if (rows.isEmpty()) {
+        continue;
+      }
+      List<String> heading = rows.getFirst().children().eachText();
+      if (heading.contains("Points") && heading.contains("Jou.")) {
+        // A shared page prints the table before the group's fixtures. Never borrow the next
+        // group's standings or matches when its marker disappears.
+        if (pool.isBlank() && markers.isEmpty() && !current.fixtures.isEmpty()) {
+          current = unattributed;
+        }
+        current.tables.add(rows);
+        if (pool.isBlank() && current.tables.size() > 1) {
+          current = unattributed;
+        }
+      } else if (heading.stream().anyMatch(FfvbCalendar::supported)
+          || table.selectFirst("td.lienquestion_pt, td.lienblanc_pt[colspan=12]") != null) {
+        current = index(rows, current, pool.isBlank());
+      } else {
+        continue;
+      }
+      uncertainGroups |= current == unattributed;
+    }
+    if (!pool.isBlank()) {
+      qualifyIndividual(document, pool, current);
+    }
+  }
+
+  /** The empty cell and the named pool must belong to the same published container. */
+  private void qualifyIndividual(Document document, String pool, Group group) {
+    boolean identified =
+        document
+            .select(
+                "input[name=poule],input[name=cal_codpoule],select[name=poule] option[selected]")
+            .stream()
+            .anyMatch(control -> pool.equals(control.val()));
+    if (identified && (!group.fixtures.isEmpty() || !group.tables.isEmpty())) {
+      return;
+    }
+    for (Element cell : document.select("td")) {
+      if (!cell.ownText().startsWith(pool + " - ")) {
+        continue;
+      }
+      Element container = cell.closest("table");
+      group.empty =
+          group.fixtures.isEmpty()
+              && group.tables.isEmpty()
+              && container != null
+              && container.select("td[colspan=11]:empty").stream()
+                  .anyMatch(blank -> blank.closest("table") == container);
+      return;
+    }
+    if (!identified) {
+      groups.clear();
+    }
+  }
+
+  /** Keep references from discarded groups and unsupported sections in the uniqueness check. */
+  private Group index(List<Element> rows, Group group, boolean shared) {
+    boolean recognized = false;
+    for (Element row : rows) {
+      if (row.childrenSize() == 0) {
+        continue;
+      }
+      Element first = row.child(0);
+      String text = first.text();
+      boolean heading = supported(text);
+      if (heading || first.is("td.lienblanc_pt[colspan=12]")) {
+        recognized = heading;
+        if (shared && recognized && !group.days.add(text)) {
+          // A restarted schedule can be the only trace of a missing group boundary.
+          group.ambiguous = true;
+          group = unattributed;
+        }
+      } else if (first.is("td:not([colspan])")
+          && row.hasText()
+          && (recognized || first.hasClass("lienquestion_pt") || row.childrenSize() >= 6)) {
+        group.unsupported |= !recognized;
+        group.fixtures.add(row);
+        if (!text.isBlank()) {
+          references.merge(text, group, (left, right) -> left == right ? left : unattributed);
+        }
+      }
+    }
+    return group;
+  }
+
+  private static boolean supported(String heading) {
+    return heading.startsWith("Journée ") || heading.startsWith("Tour ");
+  }
+
+  Set<String> groups() {
+    if (uncertainGroups || groups.isEmpty()) {
+      throw new FfvbAcquisitionException("Incomplete FFVB group boundaries");
+    }
+    return Collections.unmodifiableSet(groups.keySet());
+  }
+
+  private Group group(Target target) {
+    FfvbPage.requireSelection(selection, target);
+    String selected =
+        target.groupReference() == null ? target.poolReference() : target.groupReference();
+    Group group = groups.get(selected);
+    if (group == null) {
+      throw new FfvbAcquisitionException("Missing FFVB group");
+    }
+    return group;
+  }
+
+  boolean needsExport(Target target) {
+    return group(target).rows(target).stream()
+        .anyMatch(row -> row.needsExport() || target.pointsFollowUp() && row.needsPoints());
+  }
+
+  Calendar calendar(Target target, @Nullable FfvbExport export) {
+    Group group = group(target);
+    List<Row> rows = group.rows(target);
+    List<Failure> failures = new ArrayList<>(group.failures);
+    if (export != null) {
+      for (String reference : export.references()) {
+        if (!references.containsKey(reference)) {
+          failures.add(FfvbFacts.failure(reference, "unqualified-match-context"));
+        }
+      }
+    }
+    if (target.pointsFollowUp()) {
+      for (Row row : rows) {
+        if (row.needsPoints()
+            && !row.needsExport()
+            && (export == null || !export.references().contains(row.reference()))) {
+          failures.add(
+              new Failure(
+                  row.reference(), URI.create("urn:blockout:acquisition:missing-match"), false));
+        }
+      }
+    }
+    return FfvbFacts.calendar(rows, export, failures);
+  }
+
+  Standings standings(Target target) {
+    Group group = group(target);
+    if (group.empty) {
+      return new Standings(StandingsPublicationStateEnum.NOT_PUBLISHED, List.of(), List.of());
+    }
+    if (group.tables.size() != 1) {
+      throw new FfvbAcquisitionException("Missing or ambiguous FFVB standings");
+    }
+    return FfvbStandings.read(group.tables.getFirst());
+  }
+
+  private final class Group {
+    private final Set<String> days = new HashSet<>();
+    private final List<List<Element>> tables = new ArrayList<>();
+    private final List<Element> fixtures = new ArrayList<>();
+    private final List<Failure> failures = new ArrayList<>();
+    private List<Row> rows;
+    private boolean unsupported;
+    private boolean ambiguous;
+    private boolean empty;
+
+    /**
+     * Discovery and standings alone do not require interpreting fixture facts or document forms.
+     */
+    private List<Row> rows(Target target) {
+      if (unsupported) {
+        throw FfvbAcquisitionException.unsupportedCalendar();
+      }
+      if (ambiguous || fixtures.isEmpty() && !empty) {
+        throw new FfvbAcquisitionException("Missing or ambiguous FFVB calendar");
+      }
+      if (rows == null) {
+        List<Row> parsed = new ArrayList<>();
+        for (Element fixture : fixtures) {
+          String reference = fixture.child(0).text();
+          if (!reference.isBlank() && references.get(reference) != this) {
+            failures.add(FfvbFacts.failure(reference, "contradictory-match"));
+          } else {
+            parsed.add(FfvbFacts.read(fixture, target.seasonLabel(), target.organizerReference()));
+          }
+        }
+        rows = parsed;
+      }
+      return rows;
+    }
+  }
+}
