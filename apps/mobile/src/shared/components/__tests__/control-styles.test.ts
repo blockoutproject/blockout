@@ -79,6 +79,19 @@ it("keeps secondary actions neutral in a division", () => {
   );
 });
 
+it("keeps a soft division tint on both tab surfaces", () => {
+  // Given
+  const division = "#C74750";
+
+  // When
+  const light = sportingIdentityFinish("light", division);
+  const dark = sportingIdentityFinish("dark", division);
+
+  // Then
+  expect(light.tabFill).toBe("#e8ccce");
+  expect(dark.tabFill).toBe("#4d3135");
+});
+
 it.each(["#00E687", "#9C1A7D", "#FFFFFF", "#181819"])(
   "adapts the identity and selected tab to each theme while keeping %s solid for following",
   (primary) => {

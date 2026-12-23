@@ -97,7 +97,6 @@ export function NavigationTabBar({
     <SelectionIndicator
       radius={tokens.layout.selection.tabRadius}
       inclined={!!variant}
-      borderColor={sporting ? colors.fieldBorder : undefined}
       style={
         target
           ? indicator
@@ -152,6 +151,7 @@ export function NavigationTabBar({
             index={index}
             page={reducedMotion ? selected : position}
             focused={selected === index}
+            sporting={!!sporting}
             activeColor={selection.content}
             inactiveColor={colors.secondaryText}
           >
@@ -167,6 +167,7 @@ function NavigationTabLabel({
   index,
   page,
   focused,
+  sporting,
   activeColor,
   inactiveColor,
   children,
@@ -174,6 +175,7 @@ function NavigationTabLabel({
   index: number;
   page: number | SharedValue<number>;
   focused: boolean;
+  sporting: boolean;
   activeColor: string;
   inactiveColor: string;
   children: string;
@@ -192,7 +194,13 @@ function NavigationTabLabel({
     <Animated.Text
       style={[
         tokens.typography.label,
-        { fontWeight: focused ? "600" : "400" },
+        sporting
+          ? {
+              fontFamily: focused
+                ? tokens.typography.heading.fontFamily
+                : tokens.typography.body.fontFamily,
+            }
+          : { fontWeight: focused ? "600" : "400" },
         appearance,
       ]}
     >

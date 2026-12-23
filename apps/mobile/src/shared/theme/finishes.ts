@@ -35,7 +35,7 @@ export function sportingIdentityFinish(
   const top = mixHex(base, primary, dark ? 0.06 : 0.08);
   const middle = mixHex(base, primary, dark ? 0.2 : 0.12);
   const edge = mixHex(base, primary, deepTint ? 0.5 : 0.36);
-  const tabFill = mixHex(selection, primary, deepTint ? 0.4 : 0.18);
+  const tabFill = mixHex(selection, primary, 0.22);
   return {
     gradient: `linear-gradient(180deg, ${top} 10%, ${middle} 58%, ${edge} 93%)`,
     tabFill,
