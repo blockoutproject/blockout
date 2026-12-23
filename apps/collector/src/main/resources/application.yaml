@@ -23,13 +23,18 @@ blockout:
   acquisition:
     # Conservative starting limits, shared per provider across all seasons and families.
     # Live provider qualification remains separate from the bounded transport tests.
+    ffvb-origins: ${BLOCKOUT_ACQUISITION_FFVB_ORIGINS:https://www.ffvb.org,https://www.ffvbbeach.org}
     lnv-origins: ${BLOCKOUT_ACQUISITION_LNV_ORIGINS:https://www.lnv.fr,https://lnv-web.dataproject.com}
     ign-origins: ${BLOCKOUT_ACQUISITION_IGN_ORIGINS:https://data.geopf.fr}
+    # Enable FFVB only for controlled tests until admission and request limits are qualified.
+    ffvb-enabled: ${BLOCKOUT_ACQUISITION_FFVB_ENABLED:false}
     lnv-enabled: ${BLOCKOUT_ACQUISITION_LNV_ENABLED:true}
     ign-enabled: ${BLOCKOUT_ACQUISITION_IGN_ENABLED:true}
+    ffvb-proxy: ${BLOCKOUT_ACQUISITION_FFVB_PROXY:}
     lnv-proxy: ${BLOCKOUT_ACQUISITION_LNV_PROXY:}
     ign-proxy: ${BLOCKOUT_ACQUISITION_IGN_PROXY:}
     user-agent:
+      ffvb: ${BLOCKOUT_ACQUISITION_FFVB_USER_AGENT:blockout}
       lnv: ${BLOCKOUT_ACQUISITION_LNV_USER_AGENT:}
     timeout: ${BLOCKOUT_ACQUISITION_TIMEOUT:15s}
     max-response-bytes: ${BLOCKOUT_ACQUISITION_MAX_RESPONSE_BYTES:8388608}
@@ -38,6 +43,9 @@ blockout:
     permits-per-period: ${BLOCKOUT_ACQUISITION_PERMITS_PER_PERIOD:1}
     refresh-period: ${BLOCKOUT_ACQUISITION_REFRESH_PERIOD:}
     permit-timeout: ${BLOCKOUT_ACQUISITION_PERMIT_TIMEOUT:5s}
+    ffvb-budget:
+      refresh-period: ${BLOCKOUT_ACQUISITION_FFVB_REFRESH_PERIOD:}
+      permit-timeout: ${BLOCKOUT_ACQUISITION_FFVB_PERMIT_TIMEOUT:}
     lnv-budget:
       refresh-period: ${BLOCKOUT_ACQUISITION_LNV_REFRESH_PERIOD:}
       permit-timeout: ${BLOCKOUT_ACQUISITION_LNV_PERMIT_TIMEOUT:}

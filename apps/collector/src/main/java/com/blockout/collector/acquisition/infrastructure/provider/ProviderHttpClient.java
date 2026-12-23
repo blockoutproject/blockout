@@ -39,6 +39,21 @@ import org.apache.hc.core5.http.message.StatusLine.StatusClass;
  */
 @RequiredArgsConstructor
 public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
+  private enum Operation {
+    ORDINARY,
+    CURRENT_ENTRY,
+    EXPORT;
+
+    private final String tag = name().toLowerCase(Locale.ROOT);
+  }
+
+  /** Carries the logical operation through every physical redirect and retry. */
+  public static String operation(HttpClientContext context) {
+    return context.getAttribute(Operation.class.getName()) instanceof Operation operation
+        ? operation.tag
+        : Operation.ORDINARY.tag;
+  }
+
   private final CloseableHttpClient http;
   private final Set<HttpHost> origins;
   private final int maxResponseBytes;
@@ -59,7 +74,15 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
   @Override
   public ProviderResponse page(URI uri) {
     requireOrigin(uri, origins);
-    return pageResponse(new HttpGet(uri));
+    return pageResponse(new HttpGet(uri), Operation.ORDINARY);
+  }
+
+  /**
+   * Identifies discovery exchanges, including redirects and retries, on the same connection pool.
+   */
+  public ProviderResponse currentEntryPage(URI uri) {
+    requireOrigin(uri, origins);
+    return pageResponse(new HttpGet(uri), Operation.CURRENT_ENTRY);
   }
 
   /** Status and bounded body for responses the source accepts for interpretation. */
@@ -103,21 +126,35 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
    * @throws RequestNotPermitted when a native provider permit wait is exhausted
    */
   public ProviderResponse postPage(URI uri, List<? extends NameValuePair> fields, Charset charset) {
+    return pageResponse(form(uri, fields, charset), Operation.ORDINARY);
+  }
+
+  /** Bounded file export that may be served as octet-stream. Keep the final URL for attribution. */
+  public ProviderResponse postExport(
+      URI uri, List<? extends NameValuePair> fields, Charset charset) {
+    return pageResponse(form(uri, fields, charset), Operation.EXPORT);
+  }
+
+  private HttpPost form(URI uri, List<? extends NameValuePair> fields, Charset charset) {
     requireOrigin(uri, origins);
     HttpPost request = new HttpPost(uri);
     request.setEntity(new UrlEncodedFormEntity(fields, charset));
-    return pageResponse(request);
+    return request;
   }
 
-  private ProviderResponse pageResponse(HttpUriRequestBase request) {
+  private ProviderResponse pageResponse(HttpUriRequestBase request, Operation operation) {
     HttpClientContext context = HttpClientContext.create();
+    context.setAttribute(Operation.class.getName(), operation);
     request.setHeader("Cache-Control", "no-store");
-    pageHeaders.forEach(request::setHeader);
+    boolean page = operation != Operation.EXPORT;
+    if (page) {
+      pageHeaders.forEach(request::setHeader);
+    }
     return execute(
         request,
         context,
         response -> {
-          byte[] body = boundedBody(request, response, isSuccessful(response), true);
+          byte[] body = boundedBody(request, response, isSuccessful(response), page);
           RedirectLocations redirects = context.getRedirectLocations();
           URI actual =
               redirects == null || redirects.size() == 0
@@ -214,10 +251,10 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
       return new byte[0];
     }
     String type = entity.getContentType();
-    if (page && type != null) {
+    if (type != null) {
       String normalized = type.toLowerCase(Locale.ROOT);
       if (normalized.startsWith("application/pdf")
-          || normalized.startsWith("application/octet-stream")) {
+          || (page && normalized.startsWith("application/octet-stream"))) {
         request.cancel();
         throw new IOException("Binary document bodies are not collection pages");
       }

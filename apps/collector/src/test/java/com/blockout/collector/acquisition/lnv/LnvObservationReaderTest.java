@@ -658,6 +658,7 @@ class LnvObservationReaderTest {
         new AcquisitionProperties(
             List.of(),
             List.of(),
+            List.of(),
             Duration.ofSeconds(3),
             1024,
             1,
@@ -667,7 +668,9 @@ class LnvObservationReaderTest {
             Duration.ZERO,
             null,
             null,
+            null,
             associations,
+            null,
             null,
             null);
     return new LnvObservationReader(

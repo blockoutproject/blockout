@@ -33,7 +33,7 @@ public final class CompetitionSourceFixture {
   public static Map<CollectionProviderEnum, CompetitionSource> sources(
       ProviderPages pages, LnvAcquisition lnv, CollectorLifecycle lifecycle, Clock clock) {
     return AcquisitionConfiguration.competitionSources(
-        new LnvSourceDiscovery(pages, new LnvDiscovery(), clock, lifecycle, lnv));
+        null, new LnvSourceDiscovery(pages, new LnvDiscovery(), clock, lifecycle, lnv));
   }
 
   /** Supplies normalized facts to the real passage for backend tests with synthetic FFVB scopes. */

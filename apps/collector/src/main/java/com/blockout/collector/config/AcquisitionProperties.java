@@ -22,6 +22,7 @@ import org.springframework.validation.annotation.Validated;
  * application.yaml; the native transport consumes these limits without a second configuration
  * loader.
  *
+ * @param ffvbOrigins exact allowed FFVB page and form origins
  * @param lnvOrigins exact allowed LNV page and document-index origins
  * @param ignOrigins exact allowed municipal geocoding origins
  * @param timeout positive maximum wait for connection, pool lease and response
@@ -31,15 +32,18 @@ import org.springframework.validation.annotation.Validated;
  * @param permitsPerPeriod provider request permits shared across seasons and families
  * @param refreshPeriod optional shared native permit refresh period
  * @param permitTimeout maximum permit wait; zero requests immediate refusal when exhausted
+ * @param ffvbBudget optional interval and permit wait for FFVB
  * @param lnvBudget optional interval and permit wait for LNV
  * @param ignBudget optional interval and permit wait for IGN
  * @param documentTeamAssociations verified auxiliary document labels; empty leaves them unavailable
+ * @param ffvbProxy optional fixed forward proxy for all FFVB reads
  * @param lnvProxy optional fixed forward proxy for all LNV reads
  * @param ignProxy optional fixed forward proxy for all geocoding reads
  */
 @Validated
 @ConfigurationProperties("blockout.acquisition")
 public record AcquisitionProperties(
+    @NotEmpty List<@NotBlank @URL(regexp = "https?://[^/?#@\\s]+") String> ffvbOrigins,
     @NotEmpty List<@NotBlank @URL(regexp = "https?://[^/?#@\\s]+") String> lnvOrigins,
     @NotEmpty List<@NotBlank @URL(regexp = "https?://[^/?#@\\s]+") String> ignOrigins,
     @NotNull @DurationMin(inclusive = false) Duration timeout,
@@ -49,13 +53,20 @@ public record AcquisitionProperties(
     @Positive int permitsPerPeriod,
     @DurationMin(inclusive = false) Duration refreshPeriod,
     @NotNull @DurationMin Duration permitTimeout,
+    @Valid PermitSettings ffvbBudget,
     @Valid PermitSettings lnvBudget,
     @Valid PermitSettings ignBudget,
     @NotNull List<@Valid DocumentTeamAssociation> documentTeamAssociations,
+    String ffvbProxy,
     String lnvProxy,
     String ignProxy) {
 
   // Validate a derived boolean so a binding failure never echoes an invalid proxy address.
+  @AssertTrue(message = "FFVB proxy must be an HTTP host with an explicit port")
+  public boolean isFfvbProxyValid() {
+    return validProxy(ffvbProxy);
+  }
+
   @AssertTrue(message = "LNV proxy must be an HTTP host with an explicit port")
   public boolean isLnvProxyValid() {
     return validProxy(lnvProxy);

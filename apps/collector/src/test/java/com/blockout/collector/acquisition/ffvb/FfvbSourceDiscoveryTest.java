@@ -1,0 +1,426 @@
+package com.blockout.collector.acquisition.ffvb;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.SourceProposal;
+import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.CollectorLifecycle;
+import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
+import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
+import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Read;
+import com.blockout.collector.acquisition.application.ProviderResponse;
+import com.blockout.collector.acquisition.application.SportingObservation.Pool;
+import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
+import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.net.URI;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+
+@DisplayName("FFVB seasonal entry and catalogue discovery")
+class FfvbSourceDiscoveryTest {
+  private static final URI ROOT = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/");
+  private static final URI MENU = ROOT.resolve("menu.php?codent=ORG");
+  private static final String POOL = "vbspo_calendrier.php?saison=2026/2027&codent=ORG&poule=01";
+  private static final String OPTION = "<option value='" + POOL + "'>Groupe 01</option>";
+  private final ProviderHttpClient http = mock(ProviderHttpClient.class);
+  private final CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
+  private final Clock clock = Clock.systemUTC();
+  private final FfvbSourceDiscovery source =
+      new FfvbSourceDiscovery(http, lifecycle, clock, new SimpleMeterRegistry());
+  private final Target target =
+      Target.builder().url(MENU).seasonLabel("2026/2027").organizerReference("ORG").build();
+
+  @Test
+  @DisplayName("Three directories lead to distinct current menus without fetching every calendar")
+  void followsPublishedDirectories() {
+    // Given
+    URI frame = ROOT.resolve("season.htm");
+    URI national = ROOT.resolve("selector.htm");
+    URI regional = ROOT.resolve("menu.php?codent=REG");
+    URI departmental = ROOT.resolve("menu.php?codent=DEP");
+    URI first = FfvbSourceDiscovery.ENTRIES.get(0).url();
+    URI second = FfvbSourceDiscovery.ENTRIES.get(1).url();
+    URI third = FfvbSourceDiscovery.ENTRIES.get(2).url();
+    Map<URI, String> pages =
+        Map.of(
+            first,
+            "<select><option value='" + frame + "'>National</option></select>",
+            frame,
+            "<frameset><frame src='selector.htm'></frameset>",
+            national,
+            selector(OPTION),
+            second,
+            "<a href='"
+                + regional
+                + "'>Ligue exemple</a><a href='"
+                + ROOT.resolve("menu.php?codent=LIRE")
+                + "'>Excluded</a>",
+            regional,
+            menu("REG"),
+            third,
+            "<a href='" + departmental + "'>Comité exemple</a>",
+            departmental,
+            menu("DEP")
+                .replace(
+                    "</ul>",
+                    "<li><a href='vbspo_calendrier.php?poule=bad'>Unusable</a></li></ul>"));
+    List<URI> requests = new ArrayList<>();
+    when(http.currentEntryPage(any()))
+        .thenAnswer(
+            call -> {
+              URI url = call.getArgument(0);
+              requests.add(url);
+              return page(url, pages.get(url));
+            });
+    CollectionBackend backend = mock(CollectionBackend.class);
+    DiscoverSeasonSources discovery =
+        new DiscoverSeasonSources(
+            Map.of(CollectionProviderEnum.FFVB, source), backend, lifecycle, clock);
+
+    // When
+    discovery.currentEntries(CollectionProviderEnum.FFVB);
+
+    // Then
+    assertThat(requests)
+        .containsExactly(first, frame, national, second, regional, third, departmental);
+    ArgumentCaptor<SourceProposal> proposals = ArgumentCaptor.captor();
+    verify(backend, times(3)).observeSource(proposals.capture());
+    assertThat(proposals.getAllValues())
+        .extracting(SourceProposal::candidateUrl)
+        .containsExactly(national, regional, departmental);
+    assertThat(proposals.getAllValues())
+        .extracting(SourceProposal::scope)
+        .containsExactly(
+            CollectionSourceScopeEnum.NATIONAL,
+            CollectionSourceScopeEnum.REGIONAL,
+            CollectionSourceScopeEnum.DEPARTMENTAL);
+    assertThat(proposals.getAllValues())
+        .extracting(SourceProposal::displayName)
+        .containsExactly("Championnats nationaux", "Ligue exemple", "Comité exemple");
+    assertThat(proposals.getAllValues()).extracting(SourceProposal::startYear).containsOnly(2026L);
+  }
+
+  @Test
+  @DisplayName("A redirected directory cannot attach another level to the requested entry")
+  void refusesCrossLevelRedirects() {
+    // Given
+    URI other = FfvbSourceDiscovery.ENTRIES.get(1).url();
+    when(http.currentEntryPage(any()))
+        .thenAnswer(
+            call -> {
+              URI address = call.getArgument(0);
+              if (address.equals(FfvbSourceDiscovery.ENTRIES.getFirst().url())) {
+                return page(other, "<a href='" + MENU + "'>Wrong level</a>");
+              }
+              return page(address, address.equals(MENU) ? selector(OPTION) : "");
+            });
+    CollectionBackend backend = mock(CollectionBackend.class);
+    DiscoverSeasonSources discovery =
+        new DiscoverSeasonSources(
+            Map.of(CollectionProviderEnum.FFVB, source), backend, lifecycle, clock);
+
+    // When
+    discovery.currentEntries(CollectionProviderEnum.FFVB);
+
+    // Then
+    verify(http, times(3)).currentEntryPage(any());
+    verify(backend, times(0)).observeSource(any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"selector.htm", "selector.htm?codent=OTHER", "selector.htm?saison=2025/2026"})
+  @DisplayName(
+      "A frame cannot switch its organizer or season, or resolve ambiguity by option order")
+  void rejectsAmbiguousSeason(String frame) {
+    // Given
+    URI national = ROOT.resolve("selector.htm");
+    URI parent = ROOT.resolve(frame);
+    String options =
+        parent.equals(national) ? OPTION + OPTION.replace("2026/2027", "2025/2026") : OPTION;
+    when(http.currentEntryPage(any()))
+        .thenAnswer(
+            call -> {
+              URI url = call.getArgument(0);
+              if (url.equals(national)) {
+                return page(url, selector(options));
+              }
+              return page(
+                  url, "<iframe src='" + (url.equals(parent) ? national : parent) + "'></iframe>");
+            });
+    CollectionBackend backend = mock(CollectionBackend.class);
+    DiscoverSeasonSources discovery =
+        new DiscoverSeasonSources(
+            Map.of(CollectionProviderEnum.FFVB, source), backend, lifecycle, clock);
+
+    // When
+    discovery.currentEntries(CollectionProviderEnum.FFVB);
+
+    // Then
+    verifyNoMoreInteractions(backend);
+  }
+
+  @Test
+  @DisplayName(
+      "A bound round supplies distinct groups and one reusable page under the original token")
+  void discoversSharedRound() {
+    // Given
+    String round = "vbspo_calendrier.php?saison=2026/2027&codent=ORG&division=U18&tour=01";
+    String link = "<option value='" + round + "'>Tour 01</option>";
+    URI complete = FfvbPage.complete(ROOT.resolve(round));
+    String individual = round.replace("division=U18", "poule=AX&coddiv=U18");
+    when(http.page(MENU))
+        .thenReturn(
+            page(
+                MENU,
+                selector(link + link + "<option value='" + individual + "'>Groupe AX</option>")));
+    when(http.page(complete))
+        .thenReturn(
+            page(
+                complete,
+                """
+        <form method='post' action='vbspo_calendrier_export.php'>
+          <input name=cal_codent value=ORG><input name=cal_saison value='2026/2027'>
+          <input name=cal_coddiv value=U18><input name=cal_codtour value=01>
+          <input name=cal_codpoule value=''><input name=typ_edition value=E>
+          <input name=type value=RES><input name=rech_equipe value=''>
+        </form>
+        <table><tr><td><input name=poule value=AX></td></tr></table>
+        <table><tr><td><input name=poule value=AY></td></tr></table>
+        """));
+    List<PageRead> reads = new ArrayList<>();
+    AtomicLong ordinal = new AtomicLong();
+
+    // When
+    Read read = source.catalog(target, false, ordinal::incrementAndGet, reads::add);
+
+    // Then
+    assertThat(read.catalog().complete()).isTrue();
+    assertThat(read.catalog().pools()).extracting(Pool::poolReference).containsExactly("AX", "AY");
+    assertThat(read.catalog().pools()).extracting(Pool::tourReference).containsOnly("01");
+    assertThat(read.catalog().pools()).extracting(Pool::packReference).containsOnly("Elite");
+    assertThat(read.catalog().pools())
+        .extracting(Pool::calendarUrl)
+        .containsExactly(FfvbPage.complete(ROOT.resolve(individual)), complete);
+    assertThat(reads)
+        .singleElement()
+        .satisfies(
+            page -> {
+              assertThat(page.ordinal()).isEqualTo(2);
+              assertThat(page.observedAt()).isEqualTo(read.observedAt());
+              assertThat(page.url()).isEqualTo(complete);
+            });
+    verify(http).page(MENU);
+    verify(http).page(complete);
+    verifyNoMoreInteractions(http);
+  }
+
+  @Test
+  @DisplayName("An interrupted shared read cannot finish the catalogue as a partial success")
+  void stopsDuringSharedRead() {
+    // Given
+    String shared = POOL.replace("poule=01", "division=U18&tour=01");
+    when(http.page(MENU)).thenReturn(page(MENU, selector(OPTION.replace(POOL, shared))));
+    when(http.page(FfvbPage.complete(ROOT.resolve(shared)))).thenThrow(new CancellationException());
+
+    // When / Then
+    assertThatThrownBy(() -> source.catalog(target, false, () -> 1, ignored -> {}))
+        .isInstanceOf(CancellationException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Only a complete redirected menu covers a later explicit link to the same URL")
+  void reusesCompleteRedirect(boolean partial) {
+    // Given
+    URI root = ROOT.resolve("root.php");
+    URI alias = ROOT.resolve("alias.php");
+    when(http.page(root))
+        .thenReturn(
+            page(
+                root,
+                """
+        <a href='#results'>Here</a><a href='saisie_resu.php'>Enter</a>
+        <a href='vbspo_calendrier_export.php'>Export</a><a href='ffvolley_fdme.php'>Document</a>
+        <iframe src='alias.php'></iframe><a href='menu.php?codent=ORG'>Menu</a>
+        """));
+    String extra =
+        partial ? "<option value='" + POOL.replace("ORG", "OTHER") + "'>Foreign</option>" : "";
+    when(http.page(alias)).thenReturn(page(MENU, selector(OPTION + extra)));
+    if (partial) {
+      when(http.page(MENU)).thenReturn(page(MENU, selector(OPTION)));
+    }
+
+    // When
+    Read read = source.catalog(target.toBuilder().url(root).build(), false, () -> 1, ignored -> {});
+
+    // Then
+    assertThat(read.catalog().complete()).isEqualTo(!partial);
+    assertThat(read.catalog().pools())
+        .singleElement()
+        .satisfies(
+            pool -> {
+              assertThat(pool.poolReference()).isEqualTo("01");
+              assertThat(pool.packReference()).isEqualTo("Elite");
+              assertThat(FfvbPage.fields(pool.calendarUrl())).containsEntry("calend", "COMPLET");
+            });
+    verify(http, times(partial ? 1 : 0)).page(MENU);
+    verify(http, times(partial ? 3 : 2)).page(any());
+  }
+
+  @Test
+  @DisplayName("Conflicting identities are withheld without losing other pools or mixing rounds")
+  void isolatesConflicts() {
+    // Given
+    String next = OPTION.replace("&poule=01", "&poule=02&tour=1");
+    String links =
+        OPTION
+            + OPTION.replace("Groupe 01", "Other name")
+            + next
+            + next.replace("tour=1", "tour=2")
+            + OPTION.replace("Groupe 01", "CDF").replace("poule=01", "poule=03");
+    when(http.page(MENU)).thenReturn(page(MENU, selector(links)));
+
+    // When
+    Read read = source.catalog(target, false, () -> 1, ignored -> {});
+
+    // Then
+    assertThat(read.catalog().complete()).isFalse();
+    assertThat(read.catalog().pools()).extracting(Pool::tourReference).containsExactly("1", "2");
+    assertThat(read.catalog().pools()).extracting(Pool::groupReference).containsOnly("02");
+  }
+
+  @Test
+  @DisplayName(
+      "Historical qualification requires a complete menu for the requested organizer and season")
+  void requiresQualifiedHistory() {
+    // Given
+    CollectionBackend.Candidate candidate =
+        new CollectionBackend.Candidate(MENU, "2026/2027", CollectionProviderEnum.FFVB, "ORG");
+    when(http.page(MENU))
+        .thenReturn(
+            page(MENU, selector(OPTION + "<option value='vbspo_calendrier.php'>Broken</option>")),
+            page(MENU, selector(OPTION)),
+            page(MENU, "<input name=codent value=OTHER>" + selector(OPTION)),
+            page(MENU, selector(OPTION.replace("2026/2027", "2025/2026"))));
+
+    // When / Then
+    assertThat(source.qualify(candidate).state()).isEqualTo(SourceValidationStateEnum.INVALID);
+    assertThat(source.qualify(candidate).state()).isEqualTo(SourceValidationStateEnum.QUALIFIED);
+    assertThat(source.qualify(candidate).state()).isEqualTo(SourceValidationStateEnum.INVALID);
+    assertThat(source.qualify(candidate).state()).isEqualTo(SourceValidationStateEnum.INVALID);
+  }
+
+  @Test
+  @DisplayName("A redirected or foreign candidate cannot change the approved source")
+  void rejectsForeignMenu() {
+    // Given
+    URI foreign = URI.create("https://example.invalid/ffvbapp/resu/menu.php");
+    when(http.page(MENU)).thenReturn(page(foreign, selector(OPTION)));
+
+    // When / Then
+    assertThatThrownBy(() -> source.catalog(target, false, () -> 1, ignored -> {}))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    assertThatThrownBy(
+            () ->
+                source.catalog(
+                    target.toBuilder().url(foreign).build(), true, () -> 2, ignored -> {}))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    verify(http).page(MENU);
+    verifyNoMoreInteractions(http);
+  }
+
+  @Test
+  @DisplayName("Only an identified empty menu can establish catalogue absence")
+  void qualifiesEmptyMenu() {
+    // Given
+    String season = "<input name=saison value='2026/2027'>";
+    when(http.page(MENU))
+        .thenReturn(
+            page(MENU, season + "<ul id=menu><li>Compétitions</li></ul>"), page(MENU, season));
+
+    // When / Then
+    assertThat(source.catalog(target, false, () -> 1, ignored -> {}).catalog().complete()).isTrue();
+    assertThatThrownBy(() -> source.catalog(target, false, () -> 1, ignored -> {}))
+        .isInstanceOf(FfvbAcquisitionException.class);
+  }
+
+  @Test
+  @DisplayName("An unknown competition leaf cannot turn retained pools into confirmed absences")
+  void keepsUnknownCompetitionLinksPartial() {
+    // Given
+    String menu = "<input name=saison value='2026/2027'>" + menu("ORG");
+    String unknown = "<li><a href='other.php?poule=02'>B</a></li>";
+    when(http.page(MENU))
+        .thenReturn(
+            page(MENU, menu.replace("vbspo_calendrier.php", "other.php")),
+            page(MENU, menu.replace(POOL, "")),
+            page(MENU, menu.replace(" href='" + POOL + "'", "")),
+            page(MENU, menu.replace("</li></ul></li>", "</li>" + unknown + "</ul></li>")),
+            page(MENU, selector(OPTION + "<option value='other.php?poule=02'>B</option>")));
+
+    // When / Then
+    for (int count : List.of(0, 0, 0, 1, 1)) {
+      Read read = source.catalog(target, false, () -> 1, ignored -> {});
+      assertThat(read.catalog().complete()).isFalse();
+      assertThat(read.catalog().pools()).hasSize(count);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "A contradictory frame cannot discard an independent menu or prove complete coverage")
+  void isolatesBrokenNavigation() {
+    // Given
+    URI root = ROOT.resolve("root.php");
+    when(http.page(root))
+        .thenReturn(
+            page(
+                root,
+                "<iframe src='bad.php?codent=ORG&codent=OTHER'></iframe>"
+                    + "<iframe src='menu.php?codent=ORG'></iframe>"));
+    when(http.page(MENU)).thenReturn(page(MENU, selector(OPTION)));
+
+    // When
+    Read read = source.catalog(target.toBuilder().url(root).build(), false, () -> 1, ignored -> {});
+
+    // Then
+    assertThat(read.catalog().complete()).isFalse();
+    assertThat(read.catalog().pools()).extracting(Pool::poolReference).containsExactly("01");
+    verify(http, times(2)).page(any());
+  }
+
+  private static String selector(String options) {
+    return "<form><span>Elite</span><select>" + options + "</select></form>";
+  }
+
+  private static String menu(String organizer) {
+    return "<ul id=menu><li><a>Compétitions</a><ul><li><a>M18</a><ul><li><a href='"
+        + POOL.replace("ORG", organizer)
+        + "'>A</a></li></ul></li></ul></li></ul>";
+  }
+
+  private static ProviderResponse page(URI url, String html) {
+    return new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url);
+  }
+}

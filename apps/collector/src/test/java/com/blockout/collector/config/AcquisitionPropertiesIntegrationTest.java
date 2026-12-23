@@ -37,13 +37,15 @@ class AcquisitionPropertiesIntegrationTest {
           // Then
           assertThat(context).hasNotFailed();
           AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
+          assertThat(properties.ffvbOrigins())
+              .containsExactly("https://www.ffvb.org", "https://www.ffvbbeach.org");
           assertThat(properties.lnvOrigins())
               .containsExactly("https://www.lnv.fr", "https://lnv-web.dataproject.com");
           assertThat(properties.ignOrigins()).containsExactly("https://data.geopf.fr");
           assertThat(properties.lnvProxy()).isNullOrEmpty();
           assertThat(properties.ignProxy()).isNullOrEmpty();
           assertThat(context.getBean(SportsUserAgentProperties.class))
-              .isEqualTo(new SportsUserAgentProperties(""));
+              .isEqualTo(new SportsUserAgentProperties("blockout", ""));
           assertThat(properties.timeout()).isEqualTo(Duration.ofSeconds(15));
           assertThat(properties.maxResponseBytes()).isEqualTo(8 * 1024 * 1024);
           assertThat(properties.maxRedirects()).isEqualTo(3);
@@ -70,6 +72,7 @@ class AcquisitionPropertiesIntegrationTest {
                 "BLOCKOUT_ACQUISITION_TIMEOUT", "250ms",
                 "BLOCKOUT_ACQUISITION_CONCURRENCY", "1",
                 "BLOCKOUT_ACQUISITION_REFRESH_PERIOD", "1500ms",
+                "BLOCKOUT_ACQUISITION_FFVB_PROXY", "http://ffvb.example.invalid:3128",
                 "BLOCKOUT_ACQUISITION_LNV_PROXY", "http://lnv.example.invalid:8080",
                 "BLOCKOUT_ACQUISITION_IGN_PROXY", "http://ign.example.invalid:3128",
                 "BLOCKOUT_ACQUISITION_LNV_ORIGINS", "https://source.example.invalid"));
@@ -85,6 +88,7 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofMillis(1500));
           assertThat(properties.permitTimeout()).isEqualTo(Duration.ofSeconds(5));
           assertThat(properties.lnvOrigins()).containsExactly("https://source.example.invalid");
+          assertThat(properties.ffvbProxy()).isEqualTo("http://ffvb.example.invalid:3128");
           assertThat(properties.ignProxy()).isEqualTo("http://ign.example.invalid:3128");
           assertThat(properties.lnvProxy()).isEqualTo("http://lnv.example.invalid:8080");
         });
@@ -134,6 +138,7 @@ class AcquisitionPropertiesIntegrationTest {
     "permit-timeout=-1s, permitTimeout",
     "lnv-origins=, lnvOrigins",
     "ign-origins=ftp://source.example.invalid, ignOrigins",
+    "ffvb-proxy=http://proxy.invalid:9090/path, ffvbProxyValid",
     "lnv-proxy=http://proxy.invalid:9090/path, lnvProxyValid",
     "ign-proxy=http://proxy.invalid:9090/path, ignProxyValid",
     "lnv-origins=https://source.example.invalid/path, lnvOrigins",
@@ -244,17 +249,22 @@ class AcquisitionPropertiesIntegrationTest {
   }
 
   @Test
-  @DisplayName("Binds the LNV user agent from the environment")
+  @DisplayName("Binds the sports user agents from the environment")
   void bindsSportsUserAgent() {
     // Given
     ApplicationContextRunner configured =
-        application(Map.of("BLOCKOUT_ACQUISITION_LNV_USER_AGENT", "lnv-test/2.0"));
+        application(
+            Map.of(
+                "BLOCKOUT_ACQUISITION_LNV_USER_AGENT",
+                "lnv-test/2.0",
+                "BLOCKOUT_ACQUISITION_FFVB_USER_AGENT",
+                "ffvb-test/1.0"));
 
     // When / Then
     configured.run(
         context ->
             assertThat(context.getBean(SportsUserAgentProperties.class))
-                .isEqualTo(new SportsUserAgentProperties("lnv-test/2.0")));
+                .isEqualTo(new SportsUserAgentProperties("ffvb-test/1.0", "lnv-test/2.0")));
   }
 
   @ParameterizedTest(name = "{index}")
@@ -272,7 +282,12 @@ class AcquisitionPropertiesIntegrationTest {
   void rejectsInvalidUserAgent(String value) {
     // Given
     ApplicationContextRunner configured =
-        application(Map.of("BLOCKOUT_ACQUISITION_LNV_USER_AGENT", value));
+        application(
+            Map.of(
+                "BLOCKOUT_ACQUISITION_LNV_USER_AGENT",
+                value,
+                "BLOCKOUT_ACQUISITION_FFVB_USER_AGENT",
+                value));
 
     // When
     configured.run(
@@ -281,7 +296,7 @@ class AcquisitionPropertiesIntegrationTest {
           Throwable failure = context.getStartupFailure();
           assertThat(failure).hasRootCauseInstanceOf(BindValidationException.class);
           assertThat(Throwables.getStackTrace(failure))
-              .contains("LNV")
+              .contains("LNV", "FFVB")
               .doesNotContain("collector-test");
         });
   }
