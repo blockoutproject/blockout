@@ -26,7 +26,12 @@ A pending request contains its identity, target control and requested mode. Init
 
 ## FFVB scheduling
 
-F01 owns the next eligible read for each season, binding, pool and role. A verified shared page groups reads without changing the pool's catalogue link or F02 identity. Use current accepted evidence. Keep only the first unresolved table check time for an affected pool. Derive remaining deadlines from that anchor and [FR-030](spec.md#cadence-and-controls). Multiple changes cannot extend the series. A resolved table, exhausted checks or loss of eligibility ends the series. Ordinary monitoring continues for eligible pools.
+F01 owns the next eligible read for each season, binding, pool and role. A synchronous internal event records a first or corrected final or an official table change in the accepting transaction. Identical values, local reassociations and reconstruction do not signal a change. A confirmed pool withdrawal clears its checks. An incomplete catalogue leaves them intact.
+
+- `collection_ffvb_check` keeps the first unresolved table time per pool. Derive checks at +4, +12 and +30 minutes from this anchor. A later score cannot postpone them. An earlier table cannot settle a later score. After the last attempt the doubt stays measurable during ordinary monitoring.
+- `collection_ffvb_calendar_check` retains distinct final observation times per pool for the +4 minute confirmations. The last actual calendar attempt covers elapsed deadlines. Each new final removes times already covered by its read. This keeps simultaneous changes together and preserves different deadlines for successive finals.
+- `collection_ffvb_publication` holds one verified pair of links per binding and pool. Consult [the proof rules](contracts/README.md#ffvb-scheduling-evidence) before widening a read. Keep the individual catalogue link and all F02 identities.
+- `collection_target` freezes the selected URL, its reserved alternative when relevant and the scheduled role's deadline, period and active flag. Only the selected URL reaches the reader. A single due pool keeps its individual link where available.
 
 A deadline grants no access. Each new read requires admission and respects the publication reservation. Reassess current state after interruption. Never reconstruct a change from the last read timestamp, renew a check from identical content or turn an uncertain acknowledgement into success. Keep F02 observations, match presence, points and standings unchanged.
 

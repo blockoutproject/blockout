@@ -287,7 +287,8 @@ class SportingVisibilityIntegrationTest {
                 schedules.ffvb().window(NOW.toInstant()),
                 null,
                 null,
-                null))
+                null,
+                Set.of()))
         .extracting(reference -> reference.scopeId())
         .contains(pool);
   }

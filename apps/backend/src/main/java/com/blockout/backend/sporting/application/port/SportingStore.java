@@ -67,6 +67,19 @@ public interface SportingStore {
    */
   SourceCatalogueEntries sourceCatalogueEntries(Source source);
 
+  /** Current catalogue evidence independent of classification and publication visibility. */
+  record FfvbPool(UUID poolId, PoolKey key, String calendarUrl, boolean hasSetPoints) {}
+
+  /**
+   * Reads the current FFVB catalogue subset for verifying shared publications.
+   *
+   * @param seasonId canonical seasonal scope
+   * @param organizerReferences selected source bindings
+   * @param poolIds identities named in the submitted or retained proofs
+   * @return matching catalogue entries by pool, including unclassified entries
+   */
+  Map<UUID, FfvbPool> ffvbPools(UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds);
+
   /**
    * Reads eligible pool references in bounded owner pages.
    *
@@ -78,6 +91,7 @@ public interface SportingStore {
    * @param afterId exclusive last visited pool identity, or null for the first batch
    * @param missingSetPointsAfter exclusive lower bound, or null to omit this evidence
    * @param missingSetPointsThrough inclusive upper bound, or null to omit this evidence
+   * @param sharedWithPoints FFVB pools with verified set points on the same shared publication
    * @return qualified calendar/standings references for at most 200 selected pools
    */
   List<AcquisitionReference> acquisitionPools(
@@ -88,7 +102,8 @@ public interface SportingStore {
       AcquisitionWindow window,
       UUID afterId,
       Instant missingSetPointsAfter,
-      Instant missingSetPointsThrough);
+      Instant missingSetPointsThrough,
+      Set<UUID> sharedWithPoints);
 
   /**
    * Reads qualified detail references in bounded owner pages.

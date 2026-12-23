@@ -5,6 +5,7 @@ import com.blockout.backend.collection.application.model.CollectionAttempt;
 import com.blockout.backend.collection.application.model.CollectionStageMapper;
 import com.blockout.backend.collection.application.model.CollectionState.Control;
 import com.blockout.backend.collection.application.model.CollectionState.Cycle;
+import com.blockout.backend.collection.application.model.CollectionState.FfvbPublication;
 import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.model.CollectionWorkMapper;
@@ -49,6 +50,7 @@ public class FreezeCollectionTargets {
   private final ReadClubAcquisition clubs;
   private final CollectionStageMapper stages;
   private final CollectionCadence cadence;
+  private final FfvbChecks checks;
   private final MeterRegistry meters;
 
   /**
@@ -169,9 +171,11 @@ public class FreezeCollectionTargets {
         if (requested(control, target)) {
           CollectionAttempt evidence = attempt(target, attempts);
           Target menu = withAttempt(target, evidence);
-          if (cycle.mode() != CollectionModeEnum.PERIODIC
-              || cadence.discoveryDue(
-                  menu, cycle.startedAt(), evidence != null && evidence.complete())) {
+          if (cycle.mode() == CollectionModeEnum.PERIODIC) {
+            menu =
+                cadence.discovery(menu, cycle.startedAt(), evidence != null && evidence.complete());
+          }
+          if (menu != null) {
             selected.add(menu);
           }
         }
@@ -228,12 +232,30 @@ public class FreezeCollectionTargets {
       return cadence.ffvb();
     }
 
+    Map<UUID, FfvbChecks.Pending> checks(List<AcquisitionReference> references) {
+      return periodic()
+          ? checks.pending(
+              references.stream().map(AcquisitionReference::poolId).distinct().toList())
+          : Map.of();
+    }
+
+    FfvbSharing ffvbSharing() {
+      List<FfvbPublication> proofs =
+          store.ffvbPublications(bindings.values().stream().map(Source::id).toList());
+      Set<UUID> pools = proofs.stream().map(FfvbPublication::poolId).collect(Collectors.toSet());
+      return new FfvbSharing(
+          proofs,
+          pools.isEmpty()
+              ? Map.of()
+              : acquisitionReads.ffvbPools(season.id(), bindings.keySet(), pools));
+    }
+
     FfvbAdmissionMetrics ffvbDemand() {
       return new FfvbAdmissionMetrics(meters, now(), bindings);
     }
 
     /** Advances by the last visited pool even when the policy selects no work on a page. */
-    void pools(Consumer<List<AcquisitionReference>> select) {
+    void pools(Set<UUID> sharedWithPoints, Consumer<List<AcquisitionReference>> select) {
       UUID afterPool = null;
       while (true) {
         List<AcquisitionReference> references =
@@ -245,7 +267,8 @@ public class FreezeCollectionTargets {
                 window,
                 afterPool,
                 points.after(),
-                points.through());
+                points.through(),
+                sharedWithPoints);
         if (references.isEmpty()) {
           return;
         }

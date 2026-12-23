@@ -786,7 +786,15 @@ class CollectionControlIntegrationTest {
 
   private List<AcquisitionReference> lnvPools(AcquisitionWindow window, UUID afterPool) {
     return acquisitionReads.acquisitionPools(
-        season, CollectionProviderEnum.LNV, Set.of("LNV"), false, window, afterPool, null, null);
+        season,
+        CollectionProviderEnum.LNV,
+        Set.of("LNV"),
+        false,
+        window,
+        afterPool,
+        null,
+        null,
+        Set.of());
   }
 
   private List<AcquisitionReference> lnvDetails(UUID pool, AcquisitionWindow window) {

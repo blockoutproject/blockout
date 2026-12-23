@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
@@ -269,6 +270,8 @@ class FfvbSourceDiscoveryTest {
     assertThat(read.catalog().pools())
         .extracting(Pool::calendarUrl)
         .containsExactly(FfvbPage.complete(ROOT.resolve(individual)), complete);
+    assertThat(read.sharedPages())
+        .containsOnly(Map.entry(FfvbPage.complete(ROOT.resolve(individual)), complete));
     assertThat(reads)
         .singleElement()
         .satisfies(
@@ -280,6 +283,74 @@ class FfvbSourceDiscoveryTest {
     verify(http).page(MENU);
     verify(http).page(complete);
     verifyNoMoreInteractions(http);
+  }
+
+  @ParameterizedTest(name = "individual {0}, group {1}, packs {2}/{3}")
+  @CsvSource({
+    "poule=AX&coddiv=U18&tour=02, AX, Elite, Elite",
+    "poule=AX&coddiv=U19&tour=01, AX, Elite, Elite",
+    "poule=AX&coddiv=U18&tour=01, AY, Elite, Elite",
+    "poule=AX&coddiv=U18&tour=01, AX, Other, Elite",
+    "poule=AX&tour=01, AX, U18, U18"
+  })
+  @DisplayName("A similar reference or heading cannot establish sharing")
+  void requiresExplicitSharedContext(
+      String individual, String group, String pack, String sharedPack) {
+    // Given
+    String round = POOL.replace("poule=01", "division=U18&tour=01");
+    URI shared = FfvbPage.complete(ROOT.resolve(round));
+    String individualLink = OPTION.replace("poule=01", individual);
+    String sharedLink = OPTION.replace(POOL, round);
+    when(http.page(MENU))
+        .thenReturn(
+            page(
+                MENU,
+                selector(individualLink).replace("Elite", pack)
+                    + selector(sharedLink).replace("Elite", sharedPack)));
+    when(http.page(shared))
+        .thenReturn(
+            page(
+                shared, "<table><tr><td><input name=poule value=" + group + "></td></tr></table>"));
+
+    // When
+    Read read = source.catalog(target, false, () -> 1, ignored -> {});
+
+    // Then
+    assertThat(read.sharedPages()).isEmpty();
+    verify(http).page(shared);
+  }
+
+  @Test
+  @DisplayName("Competing division links cannot silently select the first shared calendar")
+  void rejectsAmbiguousSharedPages() {
+    // Given
+    String individual = POOL.replace("poule=01", "poule=AX&coddiv=U18&tour=01");
+    String round = POOL.replace("poule=01", "division=U18&tour=01");
+    String alternate = round + "&equipe=";
+    when(http.page(MENU))
+        .thenReturn(
+            page(
+                MENU,
+                selector(
+                    OPTION.replace(POOL, individual)
+                        + OPTION.replace(POOL, round)
+                        + OPTION.replace(POOL, alternate))));
+    for (String link : List.of(round, alternate)) {
+      URI address = FfvbPage.complete(ROOT.resolve(link));
+      when(http.page(address))
+          .thenReturn(
+              page(address, "<table><tr><td><input name=poule value=AX></td></tr></table>"));
+    }
+
+    // When
+    Read read = source.catalog(target, false, () -> 1, ignored -> {});
+
+    // Then
+    assertThat(read.sharedPages()).isEmpty();
+    assertThat(read.catalog().pools())
+        .singleElement()
+        .extracting(Pool::calendarUrl)
+        .isEqualTo(FfvbPage.complete(ROOT.resolve(individual)));
   }
 
   @Test

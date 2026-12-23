@@ -22,6 +22,11 @@ final class FfvbAdmissionMetrics {
   private final Instant now;
   private final Map<String, Source> bindings;
   private final Map<Bucket, Demand> demand = new HashMap<>();
+  private final Map<CollectionSourceScopeEnum, Integer> unresolved = new HashMap<>();
+
+  void unresolved(Target table) {
+    unresolved.merge(bindings.get(table.organizerReference()).scope(), 1, Integer::sum);
+  }
 
   void due(Target target, boolean free, Instant deadline) {
     CollectionSourceScopeEnum level = bindings.get(target.organizerReference()).scope();
@@ -38,6 +43,12 @@ final class FfvbAdmissionMetrics {
     try {
       for (CollectionSourceScopeEnum level :
           bindings.values().stream().map(Source::scope).distinct().toList()) {
+        meters
+            .summary(
+                "collection.ffvb.standings.unresolved",
+                "level",
+                level == null ? "unknown" : level.getValue())
+            .record(unresolved.getOrDefault(level, 0));
         for (CollectionTargetKindEnum role :
             List.of(CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS)) {
           record(new Bucket(level, role, true));

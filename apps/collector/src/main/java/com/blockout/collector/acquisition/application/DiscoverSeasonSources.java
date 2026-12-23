@@ -34,20 +34,40 @@ public class DiscoverSeasonSources {
 
   /** Contextual catalog with actual read completion time and optional incomplete-read evidence. */
   public record Read(
-      SportingObservation.Catalog catalog, Instant observedAt, URI reasonType, String reason) {
+      SportingObservation.Catalog catalog,
+      Instant observedAt,
+      URI reasonType,
+      String reason,
+      Map<URI, URI> sharedPages) {
+    /** A partial catalogue cannot establish a shared acquisition route. */
+    public Read {
+      sharedPages = catalog.complete() ? Map.copyOf(sharedPages) : Map.of();
+    }
+
+    /** A catalogue without separate acquisition links. */
+    public Read(SportingObservation.Catalog catalog, Instant observedAt, RuntimeException failure) {
+      this(catalog, observedAt, failure, Map.of());
+    }
+
     /**
      * Records the first incomplete read with its safe operational reason.
      *
      * @param catalog discovered, contextual pools
      * @param observedAt actual end of the last discovery read
      * @param failure first failure, or null for a complete traversal
+     * @param sharedPages individual calendar URL to verified shared page, outside sporting data
      */
-    public Read(SportingObservation.Catalog catalog, Instant observedAt, RuntimeException failure) {
+    public Read(
+        SportingObservation.Catalog catalog,
+        Instant observedAt,
+        RuntimeException failure,
+        Map<URI, URI> sharedPages) {
       this(
           catalog,
           observedAt,
           failure == null ? null : AcquisitionFailure.reasonType(failure),
-          failure == null ? null : AcquisitionFailure.reason(failure));
+          failure == null ? null : AcquisitionFailure.reason(failure),
+          sharedPages);
     }
   }
 

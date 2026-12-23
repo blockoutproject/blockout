@@ -238,7 +238,8 @@ class SportingIdentityIntegrationTest {
         schedules.ffvb().window(now),
         null,
         null,
-        null);
+        null,
+        Set.of());
   }
 
   @Test

@@ -6,6 +6,7 @@ import com.blockout.backend.sporting.application.model.ObservationOrder;
 import com.blockout.backend.sporting.application.model.ObservationOutcome;
 import com.blockout.backend.sporting.application.model.SportingClassification;
 import com.blockout.backend.sporting.application.model.SportingModelMapper;
+import com.blockout.backend.sporting.application.model.SportingPublicationChange;
 import com.blockout.backend.sporting.application.model.SportingViews;
 import com.blockout.backend.sporting.application.model.StandingsObservation;
 import com.blockout.backend.sporting.application.model.StandingsView;
@@ -15,6 +16,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +31,7 @@ public class AcceptStandings {
   private final SportingStore store;
   private final SportingModelMapper mapper;
   private final CheckAcquisitionClassification acquisitionClassification;
+  private final ApplicationEventPublisher events;
 
   /**
    * Accepts the authorized publication in read order against its frozen classification. Empty
@@ -75,6 +78,7 @@ public class AcceptStandings {
         .publicationState(observation.publicationState())
         .observedAt(observed)
         .providerPublishedAt(published);
+    boolean officialTableChanged = false;
     boolean changed =
         previous == null || observation.publicationState() != previous.publicationState();
     if (observation.publicationState() == StandingsPublicationStateEnum.PUBLISHED
@@ -84,11 +88,18 @@ public class AcceptStandings {
           observation.rows().stream()
               .map(row -> mapper.toRow(row, associate(row, participants)))
               .toList();
-      changed |=
+      boolean structureChanged =
           previous == null
               || !previous.tableAvailable()
               || !previous.columns().equals(observation.columns())
-              || !previous.rows().equals(rows);
+              || previous.rows().size() != rows.size();
+      boolean tableChanged = structureChanged || !previous.rows().equals(rows);
+      changed |= tableChanged;
+      officialTableChanged =
+          tableChanged
+              && !reconstruction
+              && !rows.isEmpty()
+              && (structureChanged || officialRowsChanged(previous.rows(), rows));
       next.columns(observation.columns())
           .rows(rows)
           .tableObservedAt(observed)
@@ -98,7 +109,27 @@ public class AcceptStandings {
     if (changed) {
       store.recordSportingChange(poolId, observed);
     }
+    if (officialTableChanged) {
+      events.publishEvent(
+          new SportingPublicationChange(
+              pool.key().provider(),
+              poolId,
+              observation.context(),
+              SportingPublicationChange.Kind.OFFICIAL_STANDINGS));
+    }
     return outcome(pool, changed);
+  }
+
+  /** Compare source values in publication order, ignoring local changes of team association. */
+  private boolean officialRowsChanged(
+      List<StandingsView.Row> previous, List<StandingsView.Row> rows) {
+    for (int index = 0; index < rows.size(); index++) {
+      StandingsView.Row current = rows.get(index);
+      if (!current.equals(mapper.toRow(previous.get(index), current.teamId()))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

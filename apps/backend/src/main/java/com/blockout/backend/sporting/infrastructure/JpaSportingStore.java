@@ -34,6 +34,7 @@ import com.blockout.backend.sporting.application.model.SportingMapping.MappingPo
 import com.blockout.backend.sporting.application.model.SportingMapping.PackMappingDetail;
 import com.blockout.backend.sporting.application.model.SportingPresentation;
 import com.blockout.backend.sporting.application.model.SportingPresentation.LogoObject;
+import com.blockout.backend.sporting.application.model.SportingPublicationChange;
 import com.blockout.backend.sporting.application.model.SportingViews;
 import com.blockout.backend.sporting.application.model.SportingViews.CataloguePack;
 import com.blockout.backend.sporting.application.model.SportingViews.CataloguePhase;
@@ -68,6 +69,7 @@ import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
@@ -96,6 +98,7 @@ public class JpaSportingStore implements SportingStore {
   private final MatchRepository matches;
   private final SportingPersistenceMapper mapper;
   private final SportingProjectionChanges changes;
+  private final ApplicationEventPublisher events;
 
   /** {@inheritDoc} */
   @Override
@@ -196,6 +199,17 @@ public class JpaSportingStore implements SportingStore {
 
   /** {@inheritDoc} */
   @Override
+  public Map<UUID, FfvbPool> ffvbPools(
+      UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds) {
+    if (organizerReferences.isEmpty() || poolIds.isEmpty()) {
+      return Map.of();
+    }
+    return pools.ffvbPools(seasonId, organizerReferences, poolIds).stream()
+        .collect(Collectors.toMap(FfvbPool::poolId, pool -> pool));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public List<AcquisitionReference> acquisitionPools(
       UUID seasonId,
       CollectionProviderEnum provider,
@@ -204,7 +218,8 @@ public class JpaSportingStore implements SportingStore {
       AcquisitionWindow window,
       UUID afterId,
       Instant missingSetPointsAfter,
-      Instant missingSetPointsThrough) {
+      Instant missingSetPointsThrough,
+      Set<UUID> sharedWithPoints) {
     List<PoolEntity> selected =
         pools.acquisitionPools(
             seasonId,
@@ -243,7 +258,11 @@ public class JpaSportingStore implements SportingStore {
         && missingSetPointsThrough != null) {
       missingSetPoints =
           matches
-              .findMissingSetPoints(poolIds, missingSetPointsAfter, missingSetPointsThrough)
+              .findMissingSetPoints(
+                  poolIds,
+                  missingSetPointsAfter,
+                  missingSetPointsThrough,
+                  poolIds.stream().filter(sharedWithPoints::contains).toList())
               .stream()
               .collect(
                   Collectors.toMap(
@@ -1026,6 +1045,12 @@ public class JpaSportingStore implements SportingStore {
         if (!presentIds.contains(pool.getId())) {
           pool.setCatalogEligible(false);
           changes.submit(Kind.POOL, pool.getId());
+          events.publishEvent(
+              new SportingPublicationChange(
+                  source.provider(),
+                  pool.getId(),
+                  observation.context(),
+                  SportingPublicationChange.Kind.POOL_WITHDRAWN));
         }
       }
     }

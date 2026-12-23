@@ -57,6 +57,10 @@ class CollectionTargetEntity {
   @Setter private Instant lastAttemptAt;
   @Setter private Instant lastSuccessAt;
   @Setter private Instant fastWindowEndsAt;
+  @Setter private Instant dueAt;
+  @Setter private Integer intervalMinutes;
+  @Setter private Boolean active;
+  @Setter private String aliasUrl;
   @Setter private boolean pointsFollowUp;
 
   @Setter

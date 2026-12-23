@@ -281,6 +281,82 @@ class CollectPassageTest {
             .kind(CollectionTargetKindEnum.DISCOVERY)
             .build();
 
+    @ParameterizedTest(name = "complete {0}, reconciled {1}, second reference {2}, outcome {3}")
+    @CsvSource({
+      "true, true, AX, UNCHANGED, true",
+      "false, true, AX, ACCEPTED, false",
+      "true, false, AX, ACCEPTED, false",
+      "true, true, AY, ACCEPTED, false",
+      "true, true, AX, STALE, false"
+    })
+    @DisplayName("Only a complete, reconciled FFVB catalogue ties a shared page to its exact pool")
+    void tiesSharedPagesByPosition(
+        boolean complete,
+        boolean reconciled,
+        String reference,
+        ObservationOutcomeEnum secondOutcome,
+        boolean expected) {
+      // Given
+      CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+      PassageObservations observations =
+          new PassageObservations(
+              backend,
+              sporting,
+              admitted,
+              Clock.fixed(NOW, ZoneOffset.UTC),
+              new CollectionStageMapperImpl(),
+              Tracer.NOOP);
+      URI first = URI.create("https://example.org/calendar?poule=AX&tour=1");
+      URI second = URI.create("https://example.org/calendar?poule=AX&tour=2");
+      URI shared = URI.create("https://example.org/calendar?division=DIV&tour=2");
+      SportingObservation.Catalog catalog =
+          new SportingObservation.Catalog(
+              complete,
+              List.of(
+                  new SportingObservation.Pool("Elite", "DIV", "AX", "1", "AX", first, first, "A"),
+                  new SportingObservation.Pool(
+                      "Elite", "DIV", "AX", "2", "AX", second, second, "A")));
+      DiscoverSeasonSources.Read read =
+          new DiscoverSeasonSources.Read(catalog, NOW, null, Map.of(second, shared));
+      UUID otherPool = UUID.fromString("00000000-0000-4000-8000-000000000155");
+      when(sporting.catalog(eq(CONTROL), any(), eq(catalog)))
+          .thenReturn(
+              new SportingObservation.CatalogOutcome(
+                  List.of(
+                      new SportingObservation.Outcome(
+                          "AX", ObservationOutcomeEnum.ACCEPTED, otherPool, null, null, null),
+                      new SportingObservation.Outcome(
+                          reference, secondOutcome, POOL, null, null, null)),
+                  reconciled));
+      CollectionBackend.Target ffvb =
+          source.toBuilder().provider(CollectionProviderEnum.FFVB).build();
+
+      CompetitionPassage reader = mock(CompetitionPassage.class);
+      CollectionBackend.Publication pair =
+          new CollectionBackend.Publication(POOL, second, shared, true);
+      if (expected) {
+        when(reader.verifyPublication(POOL, second, shared))
+            .thenReturn(java.util.Optional.of(pair));
+      }
+
+      // When
+      observations.submitCatalog(ffvb, 1, read, reader);
+
+      // Then
+      ArgumentCaptor<CollectionBackend.Result> result = ArgumentCaptor.captor();
+      verify(backend, times(2)).record(eq(admitted.getCycle().id()), result.capture());
+      assertThat(result.getAllValues().getFirst().sharedPublications()).isNull();
+      CollectionBackend.Result integration = result.getValue();
+      assertThat(integration.stage()).isEqualTo(CollectionStageEnum.DISCOVERY);
+      assertThat(integration.phase()).isEqualTo(CollectionPhaseEnum.INTEGRATION);
+      if (expected) {
+        assertThat(integration.sharedPublications()).containsExactly(pair);
+      } else {
+        assertThat(integration.sharedPublications()).isNull();
+        verify(reader, times(0)).verifyPublication(any(), any(), any());
+      }
+    }
+
     @ParameterizedTest(name = "Backend reconciled absence: {0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("Only backend-confirmed catalog absence excludes a frozen pool")

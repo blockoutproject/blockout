@@ -66,13 +66,15 @@ The existing environment-specific M2M credential and `sporting:ingest` scope aut
 
 ### FFVB scheduling evidence
 
-[Issue #189](https://github.com/blockoutproject/blockout/issues/189) preserves the seven F02 writes. The current boundary supports independent role deadlines, exact normalized publication URLs and conditional access to the same pool's table. Keep the following decisions isolated before extending F01.
+[Issue #189](https://github.com/blockoutproject/blockout/issues/189) preserves the seven F02 writes. The backend publishes internal changes in the accepting transaction. F01 retains the post-result checks and the first table doubt. A repeated observation can refresh verification time without moving these deadlines. A table read before a final cannot resolve its doubt.
 
-- An unchanged score or table can refresh its observation time. An attempt can succeed even when a score stays unchanged. An acknowledgement can be lost after commit. The collector cannot reconstruct the first or corrected final or the first unresolved table check on restart. A23 and A60 require committed evidence of actual changes and an F01 anchor that identical reads cannot renew. A table read before the score cannot resolve that doubt.
-- A catalogue role carries one URL. Normalizing the complete view preserves the qualified scope. Two different URLs need an explicit, revocable coverage relationship within that season and binding. A pool code or a hard-coded list of divisions provides no such proof.
-- The admitted target lacks the due instant, applicable interval and priority of each need. Two equally recent attempts can be due for different reasons. Dispatch cannot infer relative delay from the latest attempt, success or window end. Preserve these inputs at admission before applying FR-037.
+For scheduled FFVB work, freeze `dueAt`, `intervalMinutes` and `active` on the existing collection target. The collector can read older snapshots without these fields. Relative delay uses the elapsed time since the deadline divided by the period. Conditional grants and manual selections carry no independent deadline.
 
-Do not repurpose reason codes, timestamps, points flags or sporting acknowledgements.
+The collector may send `sharedPublications` with successful discovery integration. Require a successful acquisition for the same binding, cycle and read ordinal. Check the accepted pool IDs against the current season, organizer, individual link and division. The two complete links must agree on the round. The admitted `url` remains the only link authorized for a sporting read.
+
+Set `compared` to true only after matching group boundaries, fixtures, ordered participants and official tables on two already scheduled reads. With no individual read, false may retain an identical verified pair. It cannot grant or restore sharing. An omitted pair, failed discovery or contradicted shared read removes the corresponding coverage. A successful discovery acquisition alone does not replace the previous set. The integration result replaces it for that binding.
+
+Deploy the additive schema before the backend and update the collector last. Old collectors send no proofs. A collector sending the new request field requires a compatible backend. Revert the collector first during rollback.
 
 ## Backend-only initial reconstruction
 

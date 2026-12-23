@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.ffvb;
 
+import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CompetitionPassage;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
@@ -19,6 +20,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.function.LongSupplier;
@@ -36,9 +38,24 @@ final class FfvbPassage implements CompetitionPassage {
   private final MeterRegistry meters;
   private final Map<URI, List<Target>> pending = new LinkedHashMap<>();
   private final Map<UUID, Target> conditional = new HashMap<>();
+  private final Map<Scope, Target> scopes = new HashMap<>();
+  private final Map<SharedGroup, Optional<FfvbCalendar.Content>> sharedGroups = new HashMap<>();
+
+  private record Scope(
+      String organizer, String season, String division, String tour, String group) {}
+
+  private record SharedGroup(URI url, String group) {}
 
   @Override
   public void add(Target target) {
+    scopes.put(
+        new Scope(
+            target.organizerReference(),
+            target.seasonLabel(),
+            target.competitionReference(),
+            target.tourReference() == null ? "" : target.tourReference(),
+            target.poolReference()),
+        target);
     pending
         .computeIfAbsent(FfvbPage.complete(target.url()), ignored -> new ArrayList<>())
         .add(target);
@@ -52,41 +69,96 @@ final class FfvbPassage implements CompetitionPassage {
   @Override
   public void reuse(PageRead page) {
     List<Target> targets = pending.remove(page.url());
-    if (targets != null) {
-      publish(page, targets);
+    FfvbCalendar calendar = publish(page, targets == null ? List.of() : targets);
+    if (calendar == null) {
+      return;
+    }
+    Map<String, String> fields = FfvbPage.fields(page.url());
+    for (String group : calendar.groups()) {
+      Scope scope =
+          new Scope(
+              fields.get("codent"),
+              fields.get("saison"),
+              fields.get("division"),
+              fields.getOrDefault("tour", ""),
+              group);
+      SharedGroup key = new SharedGroup(page.url(), group);
+      Target admitted = scopes.get(scope);
+      if (admitted == null) {
+        if (calendar.hasBothRoles(group)) {
+          sharedGroups.put(key, Optional.empty());
+        }
+        continue;
+      }
+      // This URL is for comparison only. Publication still requires its own frozen target.
+      Target view = admitted.toBuilder().url(page.url()).build();
+      FfvbCalendar.Content content = calendar.content(view);
+      if (content != null) {
+        sharedGroups.put(key, Optional.of(content));
+      }
     }
   }
 
   @Override
+  public Optional<Publication> verifyPublication(UUID poolId, URI individual, URI shared) {
+    SharedGroup key = new SharedGroup(shared, FfvbPage.fields(individual).get("poule"));
+    Optional<FfvbCalendar.Content> group = sharedGroups.remove(key);
+    if (group == null) {
+      return Optional.empty();
+    }
+    List<Target> targets = pending.get(individual);
+    if (targets == null) {
+      return Optional.of(new Publication(poolId, individual, shared, false));
+    }
+    if (group.isEmpty() || targets.stream().anyMatch(target -> !poolId.equals(target.poolId()))) {
+      return Optional.empty();
+    }
+    // Consume the already admitted read now. The ordinary pass cannot fetch or publish it again.
+    pending.remove(individual);
+    FfvbCalendar calendar = read(individual, targets);
+    if (calendar == null || !group.get().equals(calendar.content(targets.getFirst()))) {
+      return Optional.empty();
+    }
+    return Optional.of(new Publication(poolId, individual, shared, true));
+  }
+
+  @Override
   public void collect(boolean periodic, Predicate<Target> present) {
+    sharedGroups.clear();
+    scopes.clear();
     for (Map.Entry<URI, List<Target>> entry : pending.entrySet()) {
       List<Target> targets = entry.getValue().stream().filter(present).toList();
-      if (targets.isEmpty()) {
-        continue;
+      if (!targets.isEmpty()) {
+        read(entry.getKey(), targets);
       }
-      URI url = entry.getKey();
-      long ordinal = nextOrdinal.getAsLong();
-      PageRead page;
-      try {
-        FfvbPage.calendarFields(url);
-        page = PageRead.read(http, url, () -> ordinal, clock, FfvbPage::parse);
-      } catch (CancellationException stopped) {
-        throw stopped;
-      } catch (RuntimeException failure) {
-        targets.forEach(target -> observations.acquisitionFailed(target, ordinal, failure));
-        continue;
-      }
-      publish(page, targets);
     }
   }
 
-  private void publish(PageRead page, List<Target> targets) {
+  private @Nullable FfvbCalendar read(URI url, List<Target> targets) {
+    long ordinal = nextOrdinal.getAsLong();
+    PageRead page;
+    try {
+      FfvbPage.calendarFields(url);
+      page = PageRead.read(http, url, () -> ordinal, clock, FfvbPage::parse);
+    } catch (CancellationException stopped) {
+      throw stopped;
+    } catch (RuntimeException failure) {
+      targets.forEach(target -> observations.acquisitionFailed(target, ordinal, failure));
+      return null;
+    }
+    return publish(page, targets);
+  }
+
+  private @Nullable FfvbCalendar publish(PageRead page, List<Target> targets) {
     FfvbCalendar calendar;
     try {
       calendar = new FfvbCalendar(page.document(), page.url());
     } catch (RuntimeException failure) {
       targets.forEach(target -> observations.acquisitionFailed(target, page.ordinal(), failure));
-      return;
+      return null;
+    }
+    if (targets.isEmpty()) {
+      return calendar;
     }
     boolean grouped = targets.stream().map(Target::poolId).distinct().limit(2).count() > 1;
     meters.counter("collection.ffvb.publication", "grouped", Boolean.toString(grouped)).increment();
@@ -115,6 +187,7 @@ final class FfvbPassage implements CompetitionPassage {
       ProviderObservation<FfvbExport> export = export(calendar);
       deferred.forEach(target -> submit(target, page, calendar, export));
     }
+    return calendar;
   }
 
   private void submit(

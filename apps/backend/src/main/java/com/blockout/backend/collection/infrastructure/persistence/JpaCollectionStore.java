@@ -662,8 +662,49 @@ class JpaCollectionStore implements CollectionStore {
         .map(
             target ->
                 new CollectionState.UnfinishedPublicationTarget(
-                    target.scopeId(), mapper.activeKind(target.kind()), target.url()))
+                    target.scopeId(),
+                    mapper.activeKind(target.kind()),
+                    target.url(),
+                    target.aliasUrl()))
         .toList();
+  }
+
+  @Override
+  public List<CollectionState.FfvbPublication> ffvbPublications(List<UUID> bindings) {
+    return entityManager
+        .createQuery(
+            """
+        SELECT p.sourceBindingId, p.poolId, p.individualUrl, p.sharedUrl
+        FROM FfvbPublicationEntity p WHERE p.sourceBindingId IN :bindings
+        """,
+            CollectionState.FfvbPublication.class)
+        .setParameter("bindings", bindings)
+        .getResultList();
+  }
+
+  @Override
+  public void replaceFfvbPublications(UUID binding, Set<CollectionState.FfvbPublication> proofs) {
+    entityManager
+        .createQuery("DELETE FROM FfvbPublicationEntity p WHERE p.sourceBindingId = :binding")
+        .setParameter("binding", binding)
+        .executeUpdate();
+    for (CollectionState.FfvbPublication proof : proofs) {
+      entityManager.persist(new FfvbPublicationEntity(proof));
+    }
+  }
+
+  @Override
+  public void revokeFfvbPublication(UUID binding, UUID pool, String url) {
+    entityManager
+        .createQuery(
+            """
+        DELETE FROM FfvbPublicationEntity p
+        WHERE p.sourceBindingId = :binding AND p.poolId = :pool AND p.sharedUrl = :url
+        """)
+        .setParameter("binding", binding)
+        .setParameter("pool", pool)
+        .setParameter("url", url)
+        .executeUpdate();
   }
 
   /** {@inheritDoc} */

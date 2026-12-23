@@ -89,25 +89,32 @@ interface MatchRepository extends JpaRepository<MatchEntity, UUID> {
   List<PoolMatchStart> findLnvPhaseStarts(
       List<UUID> poolIds, Instant fastFrom, Instant fastThrough);
 
-  /** Returns recent missing-points evidence where the qualified FFVB export supplies points. */
+  /** A played score with accepted set points establishes this publication's coverage. */
+  String WITH_SET_POINTS =
+      """
+      SELECT scored.id FROM MatchEntity scored
+      WHERE scored.setsAvailable = TRUE AND (scored.homeSets > 0 OR scored.awaySets > 0)
+      """;
+
+  /** Returns recent missing-points evidence for an individual or verified shared FFVB export. */
   @Query(
       """
       SELECT m.pool.id AS poolId, MAX(m.missingSetPointsSince) AS observedAt
       FROM MatchEntity m
       WHERE m.pool.id IN :poolIds AND m.present = TRUE
         AND m.missingSetPointsSince > :after AND m.missingSetPointsSince <= :through
-        AND EXISTS (
-          SELECT scored.id FROM MatchEntity scored
-          WHERE scored.pool.season.id = m.pool.season.id
+        AND (m.pool.id IN :sharedWithPoints OR EXISTS (
+      """
+          + WITH_SET_POINTS
+          + """
+            AND scored.pool.season.id = m.pool.season.id
             AND scored.pool.provider = m.pool.provider
             AND scored.pool.organizerReference = m.pool.organizerReference
-            AND scored.pool.calendarUrl = m.pool.calendarUrl
-            AND scored.setsAvailable = TRUE
-            AND (scored.homeSets > 0 OR scored.awaySets > 0))
+            AND scored.pool.calendarUrl = m.pool.calendarUrl))
       GROUP BY m.pool.id
       """)
   List<PoolMissingSetPoints> findMissingSetPoints(
-      List<UUID> poolIds, Instant after, Instant through);
+      List<UUID> poolIds, Instant after, Instant through, List<UUID> sharedWithPoints);
 
   interface PoolMissingSetPoints {
     UUID getPoolId();

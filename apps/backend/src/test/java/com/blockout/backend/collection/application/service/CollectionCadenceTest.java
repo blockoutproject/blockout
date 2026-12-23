@@ -23,7 +23,9 @@ class CollectionCadenceTest {
   @Autowired private CollectionCadence cadence;
 
   private boolean due(Target target, Instant now) {
-    return cadence.due(target, now);
+    return target.kind() == CollectionTargetKindEnum.DISCOVERY
+        ? cadence.discovery(target, now, true) != null
+        : cadence.due(target, now);
   }
 
   private static final UUID LNV_MATCH_AT_HOUR =
@@ -131,7 +133,8 @@ class CollectionCadenceTest {
         cadence.ffvb().calendar(target, now, true, List.of(now.minusSeconds(3600)), true);
 
     // Then
-    assertThat(due.at()).isEqualTo(last.plus(Duration.ofHours(1)));
+    assertThat(due.at()).isEqualTo(now.minus(Duration.ofMinutes(15)));
+    assertThat(due.interval()).isEqualTo(Duration.ofMinutes(4));
     assertThat(due.fastUntil()).isEqualTo(now.plus(Duration.ofHours(2)));
   }
 

@@ -13,4 +13,6 @@
   <include file="notifications.xml" relativeToChangelogFile="true"/>
   <include file="announcements.xml" relativeToChangelogFile="true"/>
   <include file="sporting-pool-freshness.xml" relativeToChangelogFile="true"/>
+  <include file="collection-ffvb-checks.xml" relativeToChangelogFile="true"/>
+  <include file="collection-ffvb-admission.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

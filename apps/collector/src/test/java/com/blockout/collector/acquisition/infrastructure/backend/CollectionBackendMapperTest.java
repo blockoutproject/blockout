@@ -3,16 +3,21 @@ package com.blockout.collector.acquisition.infrastructure.backend;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.CompleteCollectionCycleInternalRequest;
+import com.blockout.collector.generated.ingestion.model.RecordCollectionResultInternalRequest;
 import com.blockout.collector.generated.ingestion.model.SportFormatEnum;
 import com.blockout.collector.generated.ingestion.model.SportGenderEnum;
 import java.net.URI;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +50,9 @@ class CollectionBackendMapperTest {
             .groupReference("04")
             .poolId(poolId)
             .provider(CollectionProviderEnum.FFVB)
+            .dueAt(OffsetDateTime.parse("2026-10-24T20:01:00+02:00"))
+            .intervalMinutes(1)
+            .active(true)
             .organizerReference("ABCD")
             .divisionId(UUID.fromString("00000000-0000-4000-8000-000000000523"))
             .format(SportFormatEnum._6X6)
@@ -67,6 +75,9 @@ class CollectionBackendMapperTest {
     assertThat(target.groupReference()).isEqualTo("04");
     assertThat(target.poolId()).isEqualTo(poolId);
     assertThat(target.provider()).isEqualTo(CollectionProviderEnum.FFVB);
+    assertThat(target.dueAt()).isEqualTo(Instant.parse("2026-10-24T18:01:00Z"));
+    assertThat(target.intervalMinutes()).isOne();
+    assertThat(target.active()).isTrue();
     assertThat(target.organizerReference()).isEqualTo("ABCD");
   }
 
@@ -91,11 +102,66 @@ class CollectionBackendMapperTest {
     // Then
     assertThat(target.scopeId()).isEqualTo(clubId);
     assertThat(target.kind()).isEqualTo(CollectionTargetKindEnum.GEOCODING);
+    assertThat(target.dueAt()).isNull();
+    assertThat(target.intervalMinutes()).isNull();
+    assertThat(target.active()).isNull();
     assertThat(target.clubId()).isEqualTo(clubId);
     assertThat(target.clubReference()).isEqualTo("00042");
     assertThat(target.localityRevision()).isEqualTo("revision-0003");
     assertThat(target.municipality()).isEqualTo("Saint-Étienne");
     assertThat(target.postalCode()).isEqualTo("01000");
+  }
+
+  @Test
+  @DisplayName("Only the integration result carries the verified pair to the acquisition backend")
+  void mapsVerifiedPublication() {
+    // Given
+    UUID scope = UUID.fromString("00000000-0000-4000-8000-000000000522");
+    UUID pool = UUID.fromString("00000000-0000-4000-8000-000000000521");
+    URI individual = URI.create("https://example.org/calendar?poule=A");
+    URI shared = URI.create("https://example.org/calendar?division=DIV");
+    CollectionBackend.Result acquisition =
+        new CollectionBackend.Result(
+            scope,
+            CollectionStageEnum.DISCOVERY,
+            CollectionPhaseEnum.ACQUISITION,
+            1,
+            Instant.EPOCH,
+            CollectionOutcomeEnum.SUCCESS,
+            null,
+            null,
+            1L,
+            null);
+    CollectionBackend.Result integration =
+        new CollectionBackend.Result(
+            scope,
+            CollectionStageEnum.DISCOVERY,
+            CollectionPhaseEnum.INTEGRATION,
+            1,
+            Instant.EPOCH,
+            CollectionOutcomeEnum.SUCCESS,
+            null,
+            null,
+            1L,
+            0L,
+            null,
+            List.of(new CollectionBackend.Publication(pool, individual, shared, true)));
+
+    // When
+    RecordCollectionResultInternalRequest read = mapper.toDto(acquisition);
+    RecordCollectionResultInternalRequest accepted = mapper.toDto(integration);
+
+    // Then
+    assertThat(read.getSharedPublications()).isNull();
+    assertThat(accepted.getSharedPublications())
+        .singleElement()
+        .satisfies(
+            pair -> {
+              assertThat(pair.getPoolId()).isEqualTo(pool);
+              assertThat(pair.getIndividualUrl()).isEqualTo(individual);
+              assertThat(pair.getSharedUrl()).isEqualTo(shared);
+              assertThat(pair.getCompared()).isTrue();
+            });
   }
 
   @Test

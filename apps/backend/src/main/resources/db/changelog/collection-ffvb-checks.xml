@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="collection-ffvb-checks" author="blockout">
+    <createTable tableName="collection_ffvb_check">
+      <column name="pool_id" type="UUID">
+        <constraints nullable="false" primaryKey="true" primaryKeyName="pk_collection_ffvb_check"/>
+      </column>
+      <column name="doubt_since" type="TIMESTAMP WITH TIME ZONE"/>
+    </createTable>
+    <addForeignKeyConstraint baseTableName="collection_ffvb_check" baseColumnNames="pool_id" referencedTableName="sporting_pool" referencedColumnNames="id" constraintName="fk_collection_ffvb_check_pool" onDelete="CASCADE"/>
+    <createTable tableName="collection_ffvb_calendar_check">
+      <column name="pool_id" type="UUID">
+        <constraints nullable="false"/>
+      </column>
+      <column name="changed_at" type="TIMESTAMP WITH TIME ZONE">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+    <addPrimaryKey tableName="collection_ffvb_calendar_check" columnNames="pool_id,changed_at" constraintName="pk_collection_ffvb_calendar_check"/>
+    <addForeignKeyConstraint baseTableName="collection_ffvb_calendar_check" baseColumnNames="pool_id" referencedTableName="collection_ffvb_check" referencedColumnNames="pool_id" constraintName="fk_collection_ffvb_calendar_check_pool" onDelete="CASCADE"/>
+  </changeSet>
+</databaseChangeLog>

@@ -94,13 +94,18 @@ class CollectionCadence {
   }
 
   /** An incomplete FFVB menu retries independently of the ordinary sweep. */
-  boolean discoveryDue(Target target, Instant now, boolean complete) {
-    if (target.provider() == CollectionProviderEnum.FFVB
-        && !complete
-        && target.lastAttemptAt() != null) {
-      return FfvbDeadline.periodic(target, now, DISCOVERY.interval()).due(now);
+  Target discovery(Target menu, Instant now, boolean complete) {
+    if (menu.provider() != CollectionProviderEnum.FFVB) {
+      return due(menu, now) ? menu : null;
     }
-    return due(target, now);
+    FfvbDeadline deadline =
+        complete && menu.lastAttemptAt() != null
+            ? new FfvbDeadline(nextMenu(menu), ffvb().discovery(), false, null, false)
+            : FfvbDeadline.periodic(
+                menu,
+                now,
+                menu.lastAttemptAt() == null ? ffvb().discovery() : DISCOVERY.interval());
+    return deadline.due(now) ? deadline.freeze(menu) : null;
   }
 
   /** FFVB roles use their own per-match deadlines. Only LNV uses the five-minute phase grid. */
@@ -111,10 +116,7 @@ class CollectionCadence {
     return switch (target.kind()) {
       case CLUB_SHEET -> !now.isBefore(target.lastAttemptAt().plus(Duration.ofDays(1)));
       case GEOCODING -> !now.isBefore(target.lastAttemptAt().plus(Duration.ofHours(1)));
-      case DISCOVERY ->
-          target.provider() == CollectionProviderEnum.FFVB
-              ? !now.isBefore(nextMenu(target))
-              : scheduled(target, now, DISCOVERY);
+      case DISCOVERY -> scheduled(target, now, DISCOVERY);
       case CALENDAR, STANDINGS, DETAILS ->
           scheduled(target, now, schedules.lnv().opportunity(target, now));
     };

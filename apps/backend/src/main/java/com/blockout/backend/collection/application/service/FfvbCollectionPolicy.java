@@ -75,13 +75,18 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
       if (target.kind() != CollectionTargetKindEnum.DISCOVERY) {
         roles.add(new Role(target.scopeId(), target.kind()));
         publications.add(publication(target.url()));
+        if (target.aliasUrl() != null) {
+          publications.add(publication(target.aliasUrl()));
+        }
       }
     }
     return new FollowUpReservations(
         unfinished,
         target ->
             !roles.contains(new Role(target.scopeId(), target.kind()))
-                && !publications.contains(publication(target.url())));
+                && !publications.contains(publication(target.url()))
+                && (target.aliasUrl() == null
+                    || !publications.contains(publication(target.aliasUrl()))));
   }
 
   private record Role(UUID scopeId, CollectionTargetKindEnum kind) {}
@@ -89,7 +94,11 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
   @Override
   void select(Passage passage) {
     FfvbAdmissionMetrics demand = passage.ffvbDemand();
-    passage.pools(references -> selectPools(passage, references, demand));
+    FfvbSharing sharing = passage.ffvbSharing();
+    passage.pools(
+        sharing.sharedWithPoints(),
+        references -> selectPools(passage, references, demand, sharing));
+    sharing.finish(passage);
     if (passage.periodic()) {
       demand.record();
     }
@@ -97,34 +106,39 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
 
   /** A shared URL is already a publication key across all pages of the frozen selection. */
   private void selectPools(
-      Passage passage, List<AcquisitionReference> references, FfvbAdmissionMetrics demand) {
+      Passage passage,
+      List<AcquisitionReference> references,
+      FfvbAdmissionMetrics demand,
+      FfvbSharing sharing) {
+    Map<UUID, FfvbChecks.Pending> checks = passage.checks(references);
     List<Target> selected = new ArrayList<>();
     Map<UUID, Target> calendars = new HashMap<>();
     List<Target> pendingTables = new ArrayList<>();
     for (Candidate candidate : passage.candidates(references)) {
-      Target target = candidate.target();
+      Target target = sharing.withAlias(candidate.target());
+      boolean free = target.aliasUrl() == null ? candidate.free() : passage.free(target);
       if (!passage.periodic()) {
         selected.add(target);
         continue;
       }
       boolean calendar = target.kind() == CollectionTargetKindEnum.CALENDAR;
-      FfvbDeadline deadline = deadline(passage, candidate);
+      FfvbChecks.Pending pending = checks.get(target.poolId());
+      if (!calendar && pending != null && pending.doubtSince() != null) {
+        demand.unresolved(target);
+      }
+      FfvbDeadline deadline = deadline(passage, candidate, pending);
       if (!deadline.due(passage.now())) {
-        if (!calendar && candidate.free()) {
+        if (!calendar && free) {
           pendingTables.add(target);
         }
         continue;
       }
-      demand.due(target, candidate.free(), deadline.at());
-      if (!candidate.free()) {
+      demand.due(target, free, deadline.at());
+      if (!free) {
         continue;
       }
+      target = deadline.freeze(target);
       if (calendar) {
-        target =
-            target.toBuilder()
-                .fastWindowEndsAt(deadline.fastUntil())
-                .pointsFollowUp(deadline.pointsOnly())
-                .build();
         calendars.put(target.poolId(), target);
       }
       selected.add(target);
@@ -135,27 +149,34 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
         selected.add(table.toBuilder().afterFinalScoreOnly(true).build());
       }
     }
-    passage.retain(selected);
+    sharing.retain(passage, selected);
   }
 
   /** A regular calendar read already covers any eligible missing set points. */
-  private FfvbDeadline deadline(Passage passage, Candidate candidate) {
+  private FfvbDeadline deadline(Passage passage, Candidate candidate, FfvbChecks.Pending pending) {
     Target target = candidate.target();
     CompetitionScheduleProperties.Ffvb schedule = passage.ffvb();
-    if (target.kind() == CollectionTargetKindEnum.STANDINGS) {
-      return FfvbDeadline.periodic(target, passage.now(), schedule.monitoring());
-    }
+    Instant now = passage.now();
     AcquisitionReference pool = candidate.reference();
+    boolean calendar = target.kind() == CollectionTargetKindEnum.CALENDAR;
     boolean verified = candidate.attempt() != null && candidate.attempt().complete();
-    FfvbDeadline calendar =
-        schedule.calendar(
-            target, passage.now(), pool.hasFixtures(), pool.pendingStarts(), verified);
+    FfvbDeadline deadline =
+        calendar
+            ? schedule.calendar(target, now, pool.hasFixtures(), pool.pendingStarts(), verified)
+            : FfvbDeadline.periodic(target, now, schedule.monitoring());
+    if (pending != null) {
+      FfvbChecks.Check check = pending.next(target.kind(), target.lastAttemptAt());
+      if (check != null) {
+        deadline = deadline.include(now, check.at(), check.interval(), true, null);
+      }
+    }
     Instant missing = pool.missingSetPointsSince();
-    if (!calendar.due(passage.now())
+    if (calendar
+        && !deadline.due(now)
         && passage.missingPointsDue(missing, target.lastAttemptAt())
-        && CollectionCadence.ffvbPointsOpportunity(missing, passage.now())) {
+        && CollectionCadence.ffvbPointsOpportunity(missing, now)) {
       return FfvbDeadline.points(missing);
     }
-    return calendar;
+    return deadline;
   }
 }

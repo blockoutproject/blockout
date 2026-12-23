@@ -91,7 +91,7 @@ public record CompetitionScheduleProperties(@Valid @NotNull Ffvb ffvb, @Valid @N
           if (!now.isBefore(check)
               && (success == null || !success.isAfter(check.minus(preMatch)))
               && (target.lastAttemptAt() == null || target.lastAttemptAt().isBefore(check))) {
-            next = next.include(check, null);
+            next = next.include(now, check, monitoring, false, null);
           }
         } else if (now.isBefore(end)) {
           boolean rapid = now.isBefore(transition);
@@ -103,7 +103,7 @@ public record CompetitionScheduleProperties(@Valid @NotNull Ffvb ffvb, @Valid @N
                   ? entry
                   : attempt.truncatedTo(ChronoUnit.MINUTES).plus(interval);
           Instant windowEnd = rapid ? transition : end;
-          next = next.include(due, now.isBefore(due) ? null : windowEnd);
+          next = next.include(now, due, interval, true, windowEnd);
         }
       }
       return next;

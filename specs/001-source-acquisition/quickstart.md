@@ -4,7 +4,11 @@
 
 Follow the [local development setup](../../README.md#local-development). Use synthetic supplier responses and a controlled clock. The [specification](spec.md) owns the expected behavior. The [#189](https://github.com/blockoutproject/blockout/issues/189) scenarios below describe acceptance checks for the corresponding implementation increments. Keep live qualification separate.
 
-**PR 3 checkpoint.** Run the FFVB reader against synthetic responses only. It defaults to disabled. Do not deploy this revision for live collection. F01 deadline and grouping changes follow in PR 4. The global FFVB pause, prioritization and load qualification follow in PR 5.
+**PR 4 checkpoint.** Keep FFVB disabled outside controlled tests. Use synthetic responses. The global FFVB pause, prioritization and load qualification follow in PR 5.
+
+Apply the two additive Liquibase changes before starting the new backend. Allow a short schema lock on `collection_target` and locks for the new foreign keys. Check that existing target URLs survive with null scheduling fields. No backfill is required. Start the compatible collector last. Review the FFVB schedule overrides against the backend configuration example. For rollback, revert the collector first, then the backend and keep the additive schema.
+
+Give two synthetic pools separate links and a common division link. Verify that a menu alone cannot establish sharing. Admit each individual calendar alongside discovery and compare both groups, including the official standings. On the next admission only two or more due pools can use the verified common link. Alter one group and check the return to individual reads. Count the HTTP calls to rule out extra comparison requests.
 
 ## Boundary evidence
 

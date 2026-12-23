@@ -37,6 +37,7 @@ class FfvbAdmissionMetricsTest {
     demand.due(calendar, false, NOW.minusSeconds(180));
     demand.due(calendar.toBuilder().organizerReference("B").build(), false, NOW.minusSeconds(60));
     demand.due(table, true, NOW);
+    demand.unresolved(table);
 
     // When
     demand.record();
@@ -54,6 +55,20 @@ class FfvbAdmissionMetricsTest {
                 .timer()
                 .max(TimeUnit.SECONDS))
         .isEqualTo(180);
+    assertThat(
+            meters
+                .get("collection.ffvb.standings.unresolved")
+                .tag("level", "national")
+                .summary()
+                .totalAmount())
+        .isEqualTo(1);
+    assertThat(
+            meters
+                .get("collection.ffvb.standings.unresolved")
+                .tag("level", "regional")
+                .summary()
+                .totalAmount())
+        .isZero();
     String[] available = {"level", "national", "role", "standings", "outcome", "available"};
     assertThat(meters.get("collection.ffvb.admission.due").tags(available).summary().totalAmount())
         .isEqualTo(1);

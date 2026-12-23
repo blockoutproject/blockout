@@ -66,7 +66,7 @@ final class LnvCollectionPolicy extends CompetitionPolicy {
 
   @Override
   void select(Passage passage) {
-    passage.pools(references -> selectPhases(passage, references));
+    passage.pools(Set.of(), references -> selectPhases(passage, references));
   }
 
   private void selectPhases(Passage passage, List<AcquisitionReference> references) {

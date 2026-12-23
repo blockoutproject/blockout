@@ -3,6 +3,7 @@ package com.blockout.backend.sporting.infrastructure;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.sporting.application.model.PoolKey;
 import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
+import com.blockout.backend.sporting.application.port.SportingStore.FfvbPool;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -32,6 +33,27 @@ interface PoolRepository extends JpaRepository<PoolEntity, UUID> {
       FROM PoolEntity p WHERE p.id IN :ids
       """)
   List<PoolView> findViews(Set<UUID> ids);
+
+  /** Proofs require exact current catalogue membership even before classification. */
+  @Query(
+      """
+      SELECT NEW com.blockout.backend.sporting.application.port.SportingStore$FfvbPool(
+        p.id,
+        NEW com.blockout.backend.sporting.application.model.PoolKey(
+          p.provider, p.season.id, p.organizerReference, p.competitionReference,
+          p.tourReference, p.groupReference, p.reference),
+        p.calendarUrl,
+        EXISTS (
+      """
+          + MatchRepository.WITH_SET_POINTS
+          + """
+          AND scored.pool = p))
+      FROM PoolEntity p
+      WHERE p.provider = CollectionProviderEnum.FFVB AND p.catalogEligible = TRUE
+        AND p.season.id = :seasonId AND p.organizerReference IN :organizerReferences
+        AND p.id IN :poolIds
+      """)
+  List<FfvbPool> ffvbPools(UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds);
 
   /**
    * Projects names-only presentation without inventing a pool artwork concept.

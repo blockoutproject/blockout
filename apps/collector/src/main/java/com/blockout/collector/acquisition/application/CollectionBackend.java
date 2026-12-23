@@ -133,7 +133,10 @@ public interface CollectionBackend {
       String municipality,
       String postalCode,
       String address,
-      boolean pointsFollowUp) {}
+      boolean pointsFollowUp,
+      Instant dueAt,
+      Integer intervalMinutes,
+      Boolean active) {}
 
   /** Bounded snapshot page, without a persistent checkpoint or total count. */
   record TargetPage(
@@ -158,6 +161,9 @@ public interface CollectionBackend {
     }
   }
 
+  /** A qualified pair can retain a prior comparison. Only matching contents establish a new one. */
+  record Publication(UUID poolId, URI individualUrl, URI sharedUrl, boolean compared) {}
+
   /** Independent actual evidence; null counts mean unmeasured. */
   record Result(
       UUID scopeId,
@@ -170,8 +176,17 @@ public interface CollectionBackend {
       String reason,
       Long obtainedCount,
       Long rejectedCount,
-      Instant sportingDetailAttemptedAt) {
-    /** Records evidence without a separate sporting detail attempt. */
+      Instant sportingDetailAttemptedAt,
+      List<Publication> sharedPublications) {
+    /** Keep optional discovery evidence off all other requests. */
+    public Result {
+      sharedPublications =
+          sharedPublications == null || sharedPublications.isEmpty()
+              ? null
+              : List.copyOf(sharedPublications);
+    }
+
+    /** Records evidence without a separate sporting detail attempt or publication links. */
     public Result(
         UUID scopeId,
         CollectionStageEnum stage,
@@ -194,6 +209,7 @@ public interface CollectionBackend {
           reason,
           obtainedCount,
           rejectedCount,
+          null,
           null);
     }
   }

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="collection-ffvb-admission" author="blockout">
+    <addColumn tableName="collection_target">
+      <column name="due_at" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="interval_minutes" type="INTEGER"/>
+      <column name="active" type="BOOLEAN"/>
+      <column name="alias_url" type="TEXT"/>
+    </addColumn>
+    <createTable tableName="collection_ffvb_publication">
+      <column name="source_binding_id" type="UUID"><constraints nullable="false"/></column>
+      <column name="pool_id" type="UUID"><constraints nullable="false"/></column>
+      <column name="individual_url" type="TEXT"><constraints nullable="false"/></column>
+      <column name="shared_url" type="TEXT"><constraints nullable="false"/></column>
+    </createTable>
+    <addPrimaryKey tableName="collection_ffvb_publication" columnNames="source_binding_id,pool_id" constraintName="pk_collection_ffvb_publication"/>
+    <addForeignKeyConstraint baseTableName="collection_ffvb_publication" baseColumnNames="source_binding_id" referencedTableName="collection_source_binding" referencedColumnNames="id" constraintName="fk_ffvb_publication_source" onDelete="CASCADE"/>
+    <addForeignKeyConstraint baseTableName="collection_ffvb_publication" baseColumnNames="pool_id" referencedTableName="sporting_pool" referencedColumnNames="id" constraintName="fk_ffvb_publication_pool" onDelete="CASCADE"/>
+  </changeSet>
+</databaseChangeLog>

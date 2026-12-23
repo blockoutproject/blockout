@@ -270,6 +270,7 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
     return new Read(
         new SportingObservation.Catalog(firstFailure == null, catalog.pools()),
         observedAt,
-        firstFailure);
+        firstFailure,
+        catalog.sharedPages());
   }
 }
