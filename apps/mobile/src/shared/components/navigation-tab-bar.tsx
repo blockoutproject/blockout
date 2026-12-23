@@ -14,7 +14,7 @@ import Animated, {
 import { SelectionIndicator } from "./selection-indicator";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { solidForeground } from "@/shared/theme/solid-foreground";
+import { sportingIdentityFinish } from "@/shared/theme/finishes";
 
 interface NavigationTabBarProps {
   tabs: readonly { id: string; label: string }[];
@@ -22,7 +22,7 @@ interface NavigationTabBarProps {
   position: SharedValue<number>;
   onTabPress: (index: number) => void;
   contextColor?: string;
-  search: boolean;
+  variant?: "search" | "sporting";
 }
 
 /** The indicator and ink follow the same native offset; accessible selection follows settlement. */
@@ -32,19 +32,23 @@ export function NavigationTabBar({
   position,
   onTabPress,
   contextColor,
-  search,
+  variant,
 }: Readonly<NavigationTabBarProps>) {
-  const { colors, membership, reducedMotion } = useTheme();
+  const { colors, membership, reducedMotion, scheme } = useTheme();
+  const search = variant === "search";
+  const sporting =
+    variant === "sporting" && sportingIdentityFinish(scheme, contextColor);
   const selection = search
     ? { fill: colors.accentPrimary, content: colors.onAccentPrimary }
-    : contextColor
-      ? { fill: contextColor, content: solidForeground(contextColor) }
+    : sporting
+      ? { fill: sporting.tabFill, content: sporting.tabContent }
       : membership;
   const rail = useRef<ScrollViewInstance>(null);
   const [layouts, setLayouts] = useState<Record<string, LayoutRectangle>>({});
   const [width, setWidth] = useState(0);
   // Use the available rail width: a season picker or header actions can share this row.
-  const compact = width > 0 && width <= tokens.layout.width.compact;
+  const compact =
+    !!sporting || (width > 0 && width <= tokens.layout.width.compact);
   // Home's three labels need about 256 points with the usual compact padding.
   const compactInset =
     width < tokens.layout.width.narrow
@@ -70,7 +74,7 @@ export function NavigationTabBar({
   }, [reducedMotion, target, width]);
 
   const inset = tokens.layout.selection.tabVerticalInset;
-  const sideInset = search ? tokens.spacing.optical : 0;
+  const sideInset = variant ? tokens.spacing.optical : 0;
   const indicator = useAnimatedStyle(() => {
     const page = reducedMotion ? selected : position.get();
     const index = Math.floor(page);
@@ -92,7 +96,8 @@ export function NavigationTabBar({
   const selectionIndicator = (
     <SelectionIndicator
       radius={tokens.layout.selection.tabRadius}
-      inclined={search}
+      inclined={!!variant}
+      borderColor={sporting ? colors.fieldBorder : undefined}
       style={
         target
           ? indicator
@@ -108,7 +113,11 @@ export function NavigationTabBar({
       ref={rail}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.rail, search && styles.searchRail]}
+      contentContainerStyle={[
+        styles.rail,
+        search && styles.searchRail,
+        sporting && styles.grow,
+      ]}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
       {target && selectionIndicator}
@@ -133,6 +142,7 @@ export function NavigationTabBar({
           }}
           style={[
             styles.tab,
+            sporting && styles.grow,
             { minWidth },
             compact && { paddingHorizontal: compactInset },
           ]}
@@ -199,6 +209,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.spacing.screen,
   },
   searchRail: { gap: 0, paddingHorizontal: tokens.layout.search.headerInset },
+  grow: { flexGrow: 1 },
   initialIndicator: {
     ...StyleSheet.absoluteFill,
     top: tokens.layout.selection.tabVerticalInset,

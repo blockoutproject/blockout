@@ -1,39 +1,27 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 
-/** Common identity geometry; feature owners supply accepted media, decoration, metadata and permitted actions. */
 export interface IdentityCardProps {
   artwork: ReactNode;
   atmosphere?: ReactNode;
-  divisionColor?: string;
   borderColor?: string;
   artworkBackgroundColor?: string;
-  style?: ComponentProps<typeof Animated.View>["style"];
   children: ReactNode;
 }
 
-/** Presents the shared profile/team/pool/club card without owning image reads or feature state. */
+/** Profile keeps its photo rail and optional membership outline. */
 export function IdentityCard({
   artwork,
   atmosphere,
-  divisionColor,
   borderColor,
   artworkBackgroundColor,
-  style,
   children,
 }: Readonly<IdentityCardProps>) {
   const { colors } = useTheme();
   return (
-    <Animated.View
-      style={[
-        styles.card,
-        colors.card.identity(divisionColor, borderColor),
-        style,
-      ]}
-    >
+    <View style={[styles.card, colors.card.identity(borderColor)]}>
       {atmosphere}
       <View style={styles.rail}>
         <View
@@ -43,7 +31,7 @@ export function IdentityCard({
         </View>
       </View>
       <View style={styles.content}>{children}</View>
-    </Animated.View>
+    </View>
   );
 }
 

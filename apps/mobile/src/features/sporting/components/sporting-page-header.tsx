@@ -1,41 +1,43 @@
-import type {
-  SportingDivisionResponse,
-  SportingIdentityResponse,
-} from "../../../../.generated/schemas/index.zod";
 import { PageHeader } from "@/shared/components/page-header";
-import { SportingLogo } from "./sporting-identity";
+import {
+  IdentityBadge,
+  IdentityLogo,
+  type SportingIdentityProps,
+} from "./sporting-identity";
 import { PresentationEntry } from "@/features/sporting-administration/entry";
-import { usePagedTabHeaderOffset } from "@/shared/components/paged-tab-context";
-
-/** Pinned navigation presents the sporting identity as the pager scrolls. */
-export interface SportingPageHeaderProps {
-  identity: SportingIdentityResponse;
-  kind: "team" | "pool" | "club";
-  division?: SportingDivisionResponse;
-}
+import { usePagedTabCollapseProgress } from "@/shared/components/paged-tab-context";
 
 /** Native collapse reveals the logo and available division with authorized editing still reachable. */
 export function SportingPageHeader({
   identity,
   kind,
-  division,
-}: Readonly<SportingPageHeaderProps>) {
-  const offset = usePagedTabHeaderOffset();
+  classification,
+}: Readonly<SportingIdentityProps>) {
+  const division = classification?.division;
+  const progress = usePagedTabCollapseProgress();
   return (
     <PageHeader
+      sportingIdentity
       title={identity.name}
-      subtitle={division?.name}
-      revealOffset={offset}
+      subtitle={
+        division && {
+          label: division.name,
+          content: (
+            <IdentityBadge
+              label={division.name}
+              variant="compact"
+              color={division.color}
+            />
+          ),
+        }
+      }
+      revealProgress={progress}
       titleArtwork={
-        <SportingLogo
-          pendingPlaceholder="skeleton"
-          identity={
-            kind === "pool"
-              ? (division ?? { ...identity, logoUrl: undefined })
-              : identity
-          }
-          kind={kind === "pool" ? "division" : kind}
-          size={28}
+        <IdentityLogo
+          identity={identity}
+          kind={kind}
+          division={division}
+          compact
         />
       }
       action={<PresentationEntry target={{ kind, id: identity.id }} />}

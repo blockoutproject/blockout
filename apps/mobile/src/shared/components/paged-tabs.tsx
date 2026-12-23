@@ -35,7 +35,8 @@ import {
 } from "./navigation-backdrop";
 import { NavigationTabBar } from "./navigation-tab-bar";
 import { PageScrollContext } from "./page-scroll-binding";
-import { PagedTabHeaderOffsetContext } from "./paged-tab-context";
+import { PagedTabCollapseContext } from "./paged-tab-context";
+import { sportingIdentityFinish } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 
@@ -63,7 +64,7 @@ export interface PagedTabsProps {
   header?: ReactNode;
   collapsibleHeader?: ReactNode;
   tabBarMinHeight?: number;
-  /** The Home brand fades while it folds; sporting cards clip below fixed navigation. */
+  /** The Home brand fades while it folds; sporting identities clip below fixed navigation. */
   fadeHeaderOnScroll?: boolean;
   renderTabBar?: (tabBar: ReactNode) => ReactNode;
 }
@@ -78,7 +79,7 @@ interface SceneOffset {
 interface TabCommand {
   target: number;
   instant: boolean;
-  jump?: { start: number; collapse: number; material: number; header: number };
+  jump?: { start: number; collapse: number; material: number };
 }
 
 /** Settled selection admits each scene context, which owns its reading position. */
@@ -96,9 +97,10 @@ export function PagedTabs({
 }: Readonly<PagedTabsProps>) {
   const horizontal = useRef<ScrollViewInstance>(null);
   const blurTarget = useRef<ViewInstance>(null);
-  const { reducedMotion } = useTheme();
-  const search = variant === "search";
-  const PagerHost = search ? View : BlurTargetView;
+  const { colors, reducedMotion, scheme } = useTheme();
+  const hasSportingIdentity = Boolean(header && collapsibleHeader);
+  const solid = hasSportingIdentity || variant === "search";
+  const PagerHost = solid ? View : BlurTargetView;
   const topInset = useContext(NavigationSafeAreaContext);
   const window = useWindowDimensions();
   const [{ width, height }, setViewport] = useState({
@@ -130,7 +132,6 @@ export function PagedTabs({
   const position = useSharedValue(selectedIndex);
   const command = useSharedValue<TabCommand | null>(null);
   const lastIndex = Math.max(0, tabs.length - 1);
-  const hasSportingIdentity = Boolean(header && collapsibleHeader);
   const headerHeight = collapsibleHeader
     ? (collapsibleHeight ?? tokens.layout.header)
     : 0;
@@ -138,10 +139,7 @@ export function PagedTabs({
   const sceneLayoutReady =
     !hasSportingIdentity ||
     (chromeHeight !== undefined && collapsibleHeight !== undefined);
-  const minScrollDistance = hasSportingIdentity
-    ? Math.max(headerHeight, tokens.motion.navigation.headerRevealDistance)
-    : headerHeight;
-  const minContentHeight = height ? height + minScrollDistance : 0;
+  const minContentHeight = height ? height + headerHeight : 0;
   const contentInset =
     topInset +
     (chromeHeight ??
@@ -182,16 +180,10 @@ export function PagedTabs({
       "collapse",
     ),
   );
-  const headerOffset = useDerivedValue(() =>
-    projectedOffset(
-      scenes,
-      position.get(),
-      command.get(),
-      tokens.motion.navigation.headerRevealDistance,
-      "header",
-    ),
-  );
   const materialOffset = useDerivedValue(() => {
+    if (solid) {
+      return 0;
+    }
     const page = position.get();
     const request = command.get();
     const limit = tokens.layout.header;
@@ -213,6 +205,9 @@ export function PagedTabs({
   }));
   const chromeStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: -chromeOffset.get() }],
+  }));
+  const navigationSurface = useAnimatedStyle(() => ({
+    opacity: collapseProgress.get(),
   }));
   const brandStyle = useAnimatedStyle(() => {
     const progress = collapseProgress.get();
@@ -284,7 +279,6 @@ export function PagedTabs({
                 start: from,
                 collapse: chromeOffset.get(),
                 material: materialOffset.get(),
-                header: headerOffset.get(),
               }
             : undefined,
       });
@@ -302,7 +296,6 @@ export function PagedTabs({
       position,
       chromeOffset,
       materialOffset,
-      headerOffset,
       commit,
     ],
   );
@@ -386,7 +379,7 @@ export function PagedTabs({
       position={position}
       onTabPress={goTo}
       contextColor={contextColor}
-      search={search}
+      variant={hasSportingIdentity ? "sporting" : variant}
     />
   );
 
@@ -446,7 +439,7 @@ export function PagedTabs({
           </Animated.ScrollView>
         </NavigationScrollMarker>
       </PagerHost>
-      {!search && (
+      {!solid && (
         <NavigationBackdrop
           target={blurTarget}
           scrollOffset={materialOffset}
@@ -455,16 +448,43 @@ export function PagedTabs({
       )}
       <View
         pointerEvents="box-none"
-        style={[styles.top, { paddingTop: topInset }]}
+        style={styles.top}
         onLayout={({ nativeEvent }) =>
           setChromeHeight(nativeEvent.layout.height - topInset)
         }
       >
-        {header && (
-          <PagedTabHeaderOffsetContext value={headerOffset}>
-            {header}
-          </PagedTabHeaderOffsetContext>
+        {hasSportingIdentity && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              chromeStyle,
+              {
+                bottom: tabBarMinHeight,
+                backgroundColor: colors.solidCanvas,
+                backgroundImage: sportingIdentityFinish(scheme, contextColor)
+                  .gradient,
+              },
+            ]}
+          />
         )}
+        <View style={{ paddingTop: topInset }}>
+          {hasSportingIdentity && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: colors.solidCanvas },
+                navigationSurface,
+              ]}
+            />
+          )}
+          {header && (
+            <PagedTabCollapseContext value={collapseProgress}>
+              {header}
+            </PagedTabCollapseContext>
+          )}
+        </View>
         <View
           pointerEvents="box-none"
           style={!!collapsibleHeader && !fadeHeaderOnScroll && styles.clip}
@@ -482,7 +502,14 @@ export function PagedTabs({
                 {collapsibleHeader}
               </Animated.View>
             )}
-            <View style={{ minHeight: tabBarMinHeight }}>
+            <View
+              style={{
+                minHeight: tabBarMinHeight,
+                backgroundColor: hasSportingIdentity
+                  ? colors.solidCanvas
+                  : undefined,
+              }}
+            >
               {renderTabBar ? renderTabBar(rail) : rail}
             </View>
           </Animated.View>
@@ -626,7 +653,7 @@ function projectedOffset(
   page: number,
   command: TabCommand | null,
   limit: number,
-  source: "collapse" | "header" | "material",
+  source: "collapse" | "material",
 ) {
   "worklet";
   if (!command?.jump) {

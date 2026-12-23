@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { Skeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
-import { mixHex, solidForeground } from "@/shared/theme/solid-foreground";
+import { mixHex } from "@/shared/theme/solid-foreground";
+import { divisionInk } from "@/shared/theme/finishes";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { formatLabel, genderLabel } from "../classification-presentation";
@@ -122,11 +123,7 @@ export function SportingEntityRow({
 function divisionBadge(color: string) {
   return {
     backgroundColor: mixHex(color, "#FFFFFF", 0.85),
-    color: mixHex(
-      color,
-      "#000000",
-      solidForeground(color) === "#000000" ? 0.56 : 0.15,
-    ),
+    color: divisionInk(color),
   };
 }
 

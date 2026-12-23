@@ -1,5 +1,4 @@
 import { Platform, type ViewStyle } from "react-native";
-import { accentGradient } from "@/shared/theme/finishes";
 import {
   actionColorStops,
   readableGradient,
@@ -44,7 +43,7 @@ export function buttonPaint(
     case "primary":
     case "inverse":
       if (contextColor) {
-        return divisionPaint(contextColor, variant, contextGradient);
+        return divisionPaint(contextColor, contextGradient);
       }
       return surface === "search"
         ? {
@@ -77,19 +76,9 @@ export function buttonPaint(
 }
 
 /** Bounds interpolated opaque colors so the primary ink remains readable across the gradient. */
-function divisionPaint(
-  color: string,
-  variant: "primary" | "inverse",
-  gradient?: readonly string[] | null,
-) {
+function divisionPaint(color: string, gradient?: readonly string[] | null) {
   const foreground = solidForeground(color);
   const surface = { backgroundColor: color };
-  if (variant === "inverse") {
-    return {
-      foreground,
-      surface: { ...surface, backgroundImage: accentGradient(color) },
-    };
-  }
   const stops = gradient ?? actionColorStops(color);
   const uniform = stops.every(
     (stop) => stop.toLowerCase() === color.toLowerCase(),

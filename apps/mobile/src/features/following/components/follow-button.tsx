@@ -12,45 +12,31 @@ import { useFollowMutation } from "../api/follow-mutations";
 import type { FollowingTarget } from "../api/following-keys";
 
 /** The supplied read belongs to this exact target; the route retains its one relationship observer. */
-export interface FollowControlProps {
+export interface FollowActionProps {
   target: FollowingTarget;
   season: SportingSeasonResponse;
   read: FollowStateRead;
   contextColor?: string;
+}
+
+export interface FollowControlProps extends FollowActionProps {
   /** Appears beside the compact action and never becomes a private-read prerequisite. */
   audience?: ReactNode;
 }
 
 /** Keeps the independent audience mounted; the sporting page owns required relationship-read feedback. */
 export function FollowControl({
-  target,
-  season,
-  read,
-  contextColor,
   audience,
+  ...action
 }: Readonly<FollowControlProps>) {
-  const privateKey = hashKey(read.options.queryKey);
-
   return (
-    <View style={styles.row}>
-      <FollowAction
-        key={privateKey}
-        target={target}
-        season={season}
-        read={read}
-        contextColor={contextColor}
-      />
+    <View pointerEvents="box-none" style={styles.row}>
+      <View pointerEvents="box-none" style={styles.action}>
+        <FollowAction key={hashKey(action.read.options.queryKey)} {...action} />
+      </View>
       {audience}
     </View>
   );
-}
-
-/** Confirmed presentation accompanies the original target/read; replacing its owner cannot retain a prior command's pending state. */
-interface FollowActionProps {
-  target: FollowingTarget;
-  season: SportingSeasonResponse;
-  read: FollowStateRead;
-  contextColor?: string;
 }
 
 /** Owns one explicit mutation and guest invitation without remounting the adjacent public audience. */
@@ -73,8 +59,7 @@ function FollowAction({
     query.isPending &&
     query.isFetching;
   const unavailable = !guest && following === undefined && !initialLoading;
-  const followColor =
-    following || unavailable || initialLoading ? undefined : contextColor;
+  const followColor = unavailable || initialLoading ? undefined : contextColor;
   const followIcon = following ? Check : Plus;
   let label = "Suivre";
   if (unavailable) {
@@ -87,8 +72,9 @@ function FollowAction({
     <Button
       label={label}
       size="compact"
-      variant={following ? "secondary" : "inverse"}
+      fullWidth
       contextColor={followColor}
+      contextGradient={followColor ? [followColor, followColor] : undefined}
       leadingIcon={unavailable ? undefined : followIcon}
       selected={following}
       accessibilityHint={
@@ -119,7 +105,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    columnGap: tokens.spacing.md,
-    rowGap: tokens.spacing.sm,
+    justifyContent: "center",
+    rowGap: tokens.spacing.xs,
   },
+  action: { minWidth: 94, maxWidth: "100%" },
 });

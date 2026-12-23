@@ -12,9 +12,10 @@ interface SelectionIndicatorProps {
   /** The control owns the geometry and supplies it once its bounds are available. */
   style: ComponentProps<typeof Animated.View>["style"];
   fill: string;
+  borderColor?: string;
   /** The capsule animates the fill. Its destination determines the sheen. */
   animatedFill?: DerivedValue<string>;
-  /** The Search rail uses an inclined solid fill. */
+  /** Search and sporting details use an inclined solid fill. */
   inclined?: boolean;
   radius?: number;
 }
@@ -23,6 +24,7 @@ interface SelectionIndicatorProps {
 export function SelectionIndicator({
   style,
   fill,
+  borderColor,
   animatedFill,
   inclined,
   radius = tokens.layout.selection.capsuleRadius,
@@ -35,6 +37,7 @@ export function SelectionIndicator({
       style={[
         styles.indicator,
         { backgroundColor: animatedFill ?? fill, borderRadius: radius },
+        borderColor && { borderColor, borderWidth: tokens.border.thin },
         inclined && styles.inclined,
         !animatedFill && { backgroundImage },
         style,

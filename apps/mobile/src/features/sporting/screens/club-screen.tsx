@@ -27,7 +27,6 @@ import {
   PageScrollView,
   pageContentStyle,
 } from "@/shared/components/page";
-import { isAccessDenied } from "@/shared/api/access-denied";
 import { EmptyState } from "@/shared/components/state-card";
 import { hashKey, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useRef, useState, type ReactElement } from "react";
@@ -74,7 +73,7 @@ function ClubPage({ clubId }: Readonly<ClubScreenProps>) {
     <SportingInitialComposition
       detail={club}
       initialSceneSelected={tab === "info"}
-      header={<PageHeader title="Le club" />}
+      header={<PageHeader sportingIdentity title="Le club" />}
       loading={<SportingClubLoading />}
     >
       <ClubTabs clubId={clubId} club={club} tab={tab} onSelect={setTab} />
@@ -82,7 +81,7 @@ function ClubPage({ clubId }: Readonly<ClubScreenProps>) {
   );
 }
 
-/** The Info entrance lasts for the club visit. A season change replaces the pager and its scroll positions. */
+/** Infos belongs to the club visit. Only Teams and the calendars reset when the season changes. */
 function ClubTabs({
   clubId,
   club,
@@ -103,6 +102,9 @@ function ClubTabs({
   if (!data) {
     return null;
   }
+  const { city, postalCode } = data.contacts;
+  const locality =
+    city && postalCode ? `${city} (${postalCode})` : city || postalCode;
   const seasons = data.seasons;
   const season =
     seasons.find((item) => item.id === selectedSeason) ?? seasons[0];
@@ -122,25 +124,24 @@ function ClubTabs({
     { id: "upcoming", label: "À venir" },
     { id: "completed", label: "Terminés" },
   ] as const;
-  const seasonControls = season ? (
-    <View style={styles.seasonRow}>
-      <SeasonSelector
-        label={season.label}
-        accessibilityLabel={clubSeasonTitle}
-        onPress={() => {
-          if (!picker) {
-            return;
-          }
-          picker.setRequest({
-            clubId,
-            seasonId: season.id,
-            onSelect: setSelectedSeason,
-          });
-          router.navigate("/club-season");
-        }}
-      />
-    </View>
-  ) : undefined;
+  const selector = season && (
+    <SeasonSelector
+      label={season.label}
+      accessibilityLabel={clubSeasonTitle}
+      onPress={() => {
+        if (!picker) {
+          return;
+        }
+        picker.setRequest({
+          clubId,
+          seasonId: season.id,
+          onSelect: setSelectedSeason,
+        });
+        router.navigate("/club-season");
+      }}
+    />
+  );
+  const seasonControls = <View style={styles.seasonRow}>{selector}</View>;
   const information = (
     <PageScrollView
       onLayout={informationReveal.onViewportLayout}
@@ -204,20 +205,15 @@ function ClubTabs({
 
   return (
     <PagedTabs
-      key={season?.id}
       selected={tab}
       onSelect={onSelect}
       header={<SportingPageHeader identity={data.club} kind="club" />}
       collapsibleHeader={
-        <PageContent>
-          <SportingIdentity
-            identity={data.club}
-            kind="club"
-            subtitle={[data.contacts.city, data.contacts.postalCode]
-              .filter(Boolean)
-              .join(" ")}
-          />
-        </PageContent>
+        <SportingIdentity
+          identity={data.club}
+          kind="club"
+          subtitle={locality}
+        />
       }
       tabs={tabs.map(({ id: value, label }) => {
         /** Chooses the retained Info, season-owned Teams or calendar scene without joining their read lifetimes. */
@@ -254,7 +250,7 @@ function ClubTabs({
                 seasonId={season.id}
                 active={tab === value}
               >
-                {seasonControls}
+                {selector}
               </ClubTeams>
             );
           }
@@ -264,6 +260,7 @@ function ClubTabs({
         return {
           id: value,
           label,
+          resetKey: value === "info" ? undefined : season?.id,
           content: renderTabContent(),
           preview:
             value === "info" ? (
@@ -306,6 +303,7 @@ function ClubTeams({
   active: boolean;
   children?: ReactElement;
 }>) {
+  const { colors } = useTheme();
   const queries = useConsultationQueries();
   const sporting = useSportingNavigation(active);
   const teams = useQuery({
@@ -314,7 +312,7 @@ function ClubTeams({
     staleTime: Infinity,
   });
   const data =
-    !isAccessDenied(teams.error) && teams.data?.seasonId === seasonId
+    teams.isSuccess && teams.data.seasonId === seasonId
       ? teams.data
       : undefined;
   const items = data?.items ?? [];
@@ -392,7 +390,19 @@ function ClubTeams({
           onOpen={sporting.navigate}
         />
       )}
-      ListHeaderComponent={children}
+      ListHeaderComponent={
+        <View style={styles.seasonRow}>
+          {data && (
+            <Text
+              accessibilityRole="header"
+              style={[styles.teamsHeading, { color: colors.text }]}
+            >
+              {`Équipes (${items.length})`}
+            </Text>
+          )}
+          {children}
+        </View>
+      }
     />
   );
 }
@@ -404,10 +414,12 @@ const styles = StyleSheet.create({
   },
   informationSection: { gap: tokens.spacing.md },
   listState: { padding: 0 },
+  teamsHeading: { ...tokens.typography.headingSm, marginRight: "auto" },
   seasonRow: {
     paddingTop: tokens.spacing.sm,
     minHeight: tokens.touch.minimum,
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "flex-end",
     gap: tokens.spacing.sm,

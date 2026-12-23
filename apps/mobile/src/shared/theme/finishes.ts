@@ -5,6 +5,44 @@ export const neutralSurface = { light: "#FFFFFF", dark: "#181819" };
 
 export const raisedDark = neutralSurface.dark + "F5";
 
+export const identityFact = { light: "#FFFFFFC0", dark: "#00000042" };
+
+/** Division text on light badges, including bright division colors. */
+export function divisionInk(color: string) {
+  return mixHex(
+    color,
+    "#000000",
+    solidForeground(color) === "#000000" ? 0.56 : 0.15,
+  );
+}
+
+/** Keep the same label polarity throughout a swipe, even for a white division in dark mode. */
+export function sportingIdentityFinish(
+  scheme: "light" | "dark",
+  primary?: string,
+) {
+  const dark = scheme === "dark";
+  const selection = dark ? "#2B2B2D" : lightSelection;
+  if (!primary) {
+    return {
+      gradient: undefined,
+      tabFill: selection,
+      tabContent: solidForeground(selection),
+    };
+  }
+  const deepTint = dark && solidForeground(primary) === "#FFFFFF";
+  const base = neutralSurface[scheme];
+  const top = mixHex(base, primary, dark ? 0.06 : 0.08);
+  const middle = mixHex(base, primary, dark ? 0.2 : 0.12);
+  const edge = mixHex(base, primary, deepTint ? 0.5 : 0.36);
+  const tabFill = mixHex(selection, primary, deepTint ? 0.4 : 0.18);
+  return {
+    gradient: `linear-gradient(180deg, ${top} 10%, ${middle} 58%, ${edge} 93%)`,
+    tabFill,
+    tabContent: solidForeground(tabFill),
+  };
+}
+
 /** The announcement rim replaces the ordinary edge. The face and its shadow stay identical. */
 function commandSurface(
   dark: boolean,

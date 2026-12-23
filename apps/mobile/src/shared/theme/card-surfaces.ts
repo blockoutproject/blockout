@@ -66,8 +66,8 @@ export function cardSurfaces(dark: boolean, borderWidth: number) {
     contextBorder(tone: string) {
       return tone + (dark ? "6B" : "4D");
     },
-    identity(tone = dark ? neutral : fallback, borderColor?: string) {
-      return panel(tone, identity, 137, borderColor);
+    identity(borderColor?: string) {
+      return panel(dark ? neutral : fallback, identity, 137, borderColor);
     },
     // Multiple virtual cells share a horizontal reflection. Only the first has a tinted heading.
     pool(tone = fallback, first: boolean, last: boolean) {

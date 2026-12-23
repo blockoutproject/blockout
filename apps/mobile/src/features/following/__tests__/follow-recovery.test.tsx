@@ -20,10 +20,8 @@ import { TeamScreen } from "@/features/sporting/screens/team-screen";
 import { PoolScreen } from "@/features/sporting/screens/pool-screen";
 import TeamRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/teams/[teamId]";
 import { FollowTarget } from "../test-support/follow-target";
-import {
-  SportingActions,
-  type SportingActionsProps,
-} from "@/features/sporting/components/sporting-actions";
+import { SportingActions } from "@/features/sporting/components/sporting-actions";
+import type { FollowActionProps } from "../components/follow-button";
 import { useFollowStateQuery } from "../api/use-follow-state-query";
 import type { InfiniteData } from "@tanstack/react-query";
 import type { ListTeamFollows200 } from "../../../../.generated/schemas/index.zod";
@@ -116,7 +114,7 @@ async function transport(url: string, request?: RequestInit) {
 
 /** Supplies the same real F06 reader that production sporting routes pass to their action row. */
 function SportingFollowTarget(
-  props: Readonly<Omit<SportingActionsProps, "read">>,
+  props: Readonly<Omit<FollowActionProps, "read">>,
 ) {
   const read = useFollowStateQuery(props.target);
   return <SportingActions {...props} read={read} />;

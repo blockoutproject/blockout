@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { IdentityCardSkeleton } from "@/shared/components/identity-card-loading";
+import { Skeleton } from "@/shared/components/skeleton";
 import { EntryGroup } from "@/shared/components/entry-group";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { tokens } from "@/shared/theme/tokens";
@@ -8,13 +8,32 @@ import { ContactLinkSkeleton } from "./contact-link";
 import { StandingsSkeleton } from "./standings-loading";
 import { CalendarSkeleton } from "./calendar-loading";
 
+function IdentitySkeleton({ club }: Readonly<{ club?: boolean }>) {
+  const size = tokens.size.media.sportingIdentity;
+  return (
+    <View style={styles.identity}>
+      <Skeleton width={size} height={size} radius={tokens.radius.full} />
+      {!club && <Skeleton width="30%" height={tokens.size.icon.lg} />}
+      <TextSkeleton role="headingLarge" width="70%" />
+      <Skeleton width={club ? "30%" : "55%"} height={tokens.size.icon.lg} />
+      {!club && (
+        <Skeleton
+          width="50%"
+          height={tokens.size.control.compact}
+          radius={tokens.radius.full}
+        />
+      )}
+    </View>
+  );
+}
+
 /** One initial announcement combines the team's identity with its first applicable content. */
 export function SportingTeamLoading({
   calendar = false,
 }: Readonly<{ calendar?: boolean }>) {
   return (
     <LoadingGroup label="Chargement de l’équipe" style={styles.body}>
-      <IdentityCardSkeleton />
+      <IdentitySkeleton />
       {calendar ? <CalendarSkeleton /> : <StandingsSkeleton />}
     </LoadingGroup>
   );
@@ -24,7 +43,7 @@ export function SportingTeamLoading({
 export function SportingPoolLoading() {
   return (
     <LoadingGroup label="Chargement de la poule" style={styles.body}>
-      <IdentityCardSkeleton />
+      <IdentitySkeleton />
       <StandingsSkeleton />
     </LoadingGroup>
   );
@@ -34,7 +53,7 @@ export function SportingPoolLoading() {
 export function SportingClubLoading() {
   return (
     <LoadingGroup label="Chargement du club" style={styles.body}>
-      <IdentityCardSkeleton club />
+      <IdentitySkeleton club />
       <ClubInformationSkeleton />
     </LoadingGroup>
   );
@@ -55,5 +74,6 @@ export function ClubInformationSkeleton() {
 
 const styles = StyleSheet.create({
   body: { gap: tokens.spacing.lg },
+  identity: { alignItems: "center", gap: tokens.spacing.sm },
   information: { gap: tokens.spacing.md },
 });

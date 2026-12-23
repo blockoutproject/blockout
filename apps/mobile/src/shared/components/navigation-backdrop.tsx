@@ -112,11 +112,15 @@ export function PageViewport({
   header,
   children,
   headerMinHeight = tokens.layout.header,
+  solid = false,
 }: Readonly<{
   header: ReactNode;
   children: ReactNode;
   headerMinHeight?: number;
+  solid?: boolean;
 }>) {
+  const { colors } = useTheme();
+  const Host = solid ? View : BlurTargetView;
   const target = useRef<ViewInstance>(null);
   const top = useContext(NavigationSafeAreaContext);
   const scrollOffset = useSharedValue(0);
@@ -124,21 +128,27 @@ export function PageViewport({
   return (
     <View style={styles.fill}>
       <PageScrollContext
-        value={{ offset: scrollOffset, contentInset: top + height }}
+        value={{
+          offset: solid ? undefined : scrollOffset,
+          contentInset: top + height,
+        }}
       >
-        <BlurTargetView ref={target} style={styles.fill}>
+        <Host ref={target} style={styles.fill}>
           {children}
-        </BlurTargetView>
+        </Host>
         <View
           style={[
             styles.header,
             { paddingTop: top, minHeight: top + headerMinHeight },
+            solid && { backgroundColor: colors.solidCanvas },
           ]}
           onLayout={({ nativeEvent }) =>
             setHeight(nativeEvent.layout.height - top)
           }
         >
-          <NavigationBackdrop target={target} scrollOffset={scrollOffset} />
+          {!solid && (
+            <NavigationBackdrop target={target} scrollOffset={scrollOffset} />
+          )}
           {header}
         </View>
       </PageScrollContext>

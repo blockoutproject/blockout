@@ -38,15 +38,12 @@ export interface SportingMediaProps {
   onArtworkSettled?: () => void;
   /** The owner places both layers. A failed sharp source withdraws its decoration as well. */
   renderWithAtmosphere?: (logo: ReactNode, atmosphere: ReactNode) => ReactNode;
-  /** False keeps the foreground composition mounted with no decorative image. */
-  atmosphere?:
-    | false
-    | Readonly<{
-        treatment?: ArtworkHaloTreatment;
-        testID?: string;
-        /** Standings retain their paired fallback if either native image fails. */
-        withdrawLogoOnError?: boolean;
-      }>;
+  atmosphere?: Readonly<{
+    treatment?: ArtworkHaloTreatment;
+    testID?: string;
+    /** Standings retain their paired fallback if either native image fails. */
+    withdrawLogoOnError?: boolean;
+  }>;
 }
 
 /** Keeps the readable plate in place until the native foreground has drawn. */
@@ -68,7 +65,8 @@ export function SportingMedia({
   /** Expo Image reloads when its bounds change. Resize the display with the wrapping view. */
   function renderArtwork() {
     const fixedSize = nativeSize !== undefined;
-    const radius = artworkScale < 1 ? mediaRadius(size * artworkScale) : 0;
+    const radius =
+      !identityPlate && artworkScale < 1 ? mediaRadius(size * artworkScale) : 0;
     const artwork = (
       <Image
         key={image.attemptKey}
@@ -128,7 +126,12 @@ export function SportingMedia({
       : error || failed
         ? "Logo indisponible"
         : "Logo absent";
-  const artworkScale = kind === "division" || identityPlate ? 1 : 5 / 6;
+  // Fit even a square mark inside the circular identity plate without cropping its corners.
+  const artworkScale = identityPlate
+    ? Math.SQRT1_2
+    : kind === "division"
+      ? 1
+      : 5 / 6;
   const nativeImageSize = (nativeSize ?? size) * artworkScale;
   const showSkeleton = busy && pendingPlaceholder === "skeleton";
   // Updating the slot's accessibility state keeps Expo Image's native props stable after display.
@@ -143,12 +146,8 @@ export function SportingMedia({
         {
           width: size,
           height: size,
-          // IdentityCard already clips its artwork slot.
-          borderRadius: identityPlate
-            ? undefined
-            : row
-              ? tokens.radius.full
-              : mediaRadius(size),
+          borderRadius:
+            identityPlate || row ? tokens.radius.full : mediaRadius(size),
           backgroundColor: colors.logoSurface,
         },
       ]}
@@ -187,16 +186,15 @@ export function SportingMedia({
   if (!renderWithAtmosphere) {
     return logo;
   }
-  const halo =
-    available && atmosphere !== false ? (
-      <ArtworkHalo
-        treatment={atmosphere?.treatment}
-        testID={atmosphere?.testID}
-        uri={uri}
-        visible={displayed}
-        onError={atmosphere?.withdrawLogoOnError ? image.onError : undefined}
-      />
-    ) : null;
+  const halo = available ? (
+    <ArtworkHalo
+      treatment={atmosphere?.treatment}
+      testID={atmosphere?.testID}
+      uri={uri}
+      visible={displayed}
+      onError={atmosphere?.withdrawLogoOnError ? image.onError : undefined}
+    />
+  ) : null;
   return renderWithAtmosphere(logo, halo);
 }
 

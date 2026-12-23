@@ -9,7 +9,11 @@ import {
 } from "./finishes";
 
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
-const reference = { white: "#FFFFFF", neutral900: "#171717" };
+const reference = {
+  white: "#FFFFFF",
+  darkCanvas: "#0D0D0E",
+  neutral900: "#171717",
+};
 const overlayScrim = "#050508AD";
 const border = { thin: 1, subtle: 1.5, medium: 2 };
 
@@ -34,6 +38,7 @@ export const appearanceColors = {
     capsule: capsuleFinish.light,
     card: cardSurfaces(false, border.thin),
     canvas: "#FCFCFD",
+    solidCanvas: reference.white,
     canvasHighlight: "#7E8FB2",
     canvasHighlightStart: 0.025,
     canvasTintStart: 0.01,
@@ -102,7 +107,8 @@ export const appearanceColors = {
     action: actionFinish.dark,
     capsule: capsuleFinish.dark,
     card: cardSurfaces(true, border.thin),
-    canvas: "#0D0D0E",
+    canvas: reference.darkCanvas,
+    solidCanvas: reference.darkCanvas,
     canvasHighlight: "#7885A5",
     canvasHighlightStart: 0.05,
     canvasTintStart: 0.01,
@@ -308,6 +314,8 @@ export const tokens = {
       entity: 48,
       match: 32,
       profile: 64,
+      sportingIdentity: 96,
+      sportingCompact: 32,
       mapMarker: 52,
     },
   },
