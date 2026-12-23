@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.blockout.collector.CollectorApplication;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.ValidationWork;
+import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
@@ -49,8 +50,10 @@ class ProviderSelectionIntegrationTest {
     ControlWork manual = control(CollectionFamilyEnum.LNV, true, true);
     ControlWork clubs = control(CollectionFamilyEnum.CLUB_SHEETS, false, false);
     ControlWork locations = control(CollectionFamilyEnum.GEOCODING, false, false);
-    ValidationWork first = new ValidationWork(new UUID(0, 5), 1, CollectionProviderEnum.FFVB);
-    ValidationWork second = new ValidationWork(new UUID(0, 6), 2, CollectionProviderEnum.LNV);
+    ValidationWork ffvbValidation =
+        new ValidationWork(new UUID(0, 5), 1, CollectionProviderEnum.FFVB);
+    ValidationWork lnvValidation =
+        new ValidationWork(new UUID(0, 6), 2, CollectionProviderEnum.LNV);
     UUID orphan = new UUID(0, 7);
     CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
     when(lifecycle.isActive()).thenReturn(true);
@@ -58,7 +61,7 @@ class ProviderSelectionIntegrationTest {
         .thenReturn(
             new CollectionBackend.Work(
                 List.of(calendar, manual, clubs, locations),
-                List.of(first, second),
+                List.of(ffvbValidation, lnvValidation),
                 List.of(orphan)));
     TaskScheduler timer = mock(TaskScheduler.class);
     when(timer.getClock()).thenReturn(Clock.systemUTC());
@@ -79,9 +82,8 @@ class ProviderSelectionIntegrationTest {
           poll(timer, "0 * * * * *").run();
 
           // Then
-          assertThat(context.containsBean("ffvbProviderClient")).isFalse();
-          assertThat(context.containsBean("lnvProviderClient")).isEqualTo(lnv);
-          assertThat(context.containsBean("ignProviderClient")).isEqualTo(ign);
+          assertThat(context.getBeansOfType(ProviderHttpClient.class))
+              .hasSize((lnv ? 1 : 0) + (ign ? 1 : 0));
           assertThat(discovery.getSources()).doesNotContainKey(CollectionProviderEnum.FFVB);
           assertThat(discovery.getSources().containsKey(CollectionProviderEnum.LNV)).isEqualTo(lnv);
           MeterRegistry meters = context.getBean(MeterRegistry.class);
@@ -99,9 +101,9 @@ class ProviderSelectionIntegrationTest {
           verify(lifecycle, times(lnv ? 1 : 0))
               .runCycle(eq(manual.id()), any(), anyLong(), any(), any());
           verify(lifecycle, never())
-              .runCycle(any(), eq(first.sourceBindingId()), anyLong(), any(), any());
+              .runCycle(any(), eq(ffvbValidation.sourceBindingId()), anyLong(), any(), any());
           verify(lifecycle, times(lnv ? 1 : 0))
-              .runCycle(any(), eq(second.sourceBindingId()), anyLong(), any(), any());
+              .runCycle(any(), eq(lnvValidation.sourceBindingId()), anyLong(), any(), any());
         });
   }
 

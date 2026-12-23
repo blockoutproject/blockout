@@ -418,10 +418,11 @@ class AcquisitionSchedulerTest {
   }
 
   @Test
-  @DisplayName("A saturated minute poll still reconciles both cycles of its FFVB control")
+  @DisplayName("A saturated minute poll reconciles both cycles even when the provider is absent")
   void reconcilesPrimaryAndFastCycles() {
     // Given
     availableWorkers = 0;
+    when(passages.supports(CollectionFamilyEnum.FFVB)).thenReturn(false);
     UUID fast = UUID.fromString("00000000-0000-4000-8000-000000000186");
     Instant now = Instant.parse("2026-12-05T16:05:00Z");
     UUID incarnation = lifecycle.getIncarnationId();

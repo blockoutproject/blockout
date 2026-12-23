@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import com.blockout.collector.acquisition.infrastructure.CollectorStartup;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -174,6 +175,7 @@ class CollectorLifecycleIntegrationTest {
         .singleElement()
         .satisfies(
             candidate -> {
+              assertThat(candidate.provider()).isEqualTo(CollectionProviderEnum.FFVB);
               assertThat(candidate.revision()).isEqualTo(3);
               assertThat(candidate.sourceBindingId())
                   .isEqualTo(UUID.fromString("00000000-0000-4000-8000-000000000186"));
@@ -240,7 +242,7 @@ class CollectorLifecycleIntegrationTest {
             new CollectionBackend.Candidate(
                 URI.create("https://lnv-web.dataproject.com/CompetitionHome.aspx?ID=901"),
                 "2026/2027",
-                com.blockout.collector.generated.ingestion.model.CollectionProviderEnum.LNV,
+                CollectionProviderEnum.LNV,
                 "901"));
     assertThat(calls.subList(2, calls.size())).containsExactly("POST /ingestion/collection-cycles");
     assertThat(context.nextReadOrdinal()).isEqualTo(1);

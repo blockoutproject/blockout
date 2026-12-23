@@ -132,7 +132,13 @@ public class CollectPassage {
 
     private void collect() {
       readSelection();
-      collectSelected(context.getCycle().mode() == CollectionModeEnum.PERIODIC);
+      boolean periodic = context.getCycle().mode() == CollectionModeEnum.PERIODIC;
+      catalogs.forEach(this::collectCatalog);
+      competitionReads.values().forEach(reader -> reader.collect(periodic, this::stillPresent));
+      clubsAndLocations.stream().filter(this::stillPresent).forEach(seasonless::collect);
+      competitionReads.values().forEach(CompetitionPassage::flushEvidence);
+      observations.requireConditionalEvidence();
+      lifecycle.complete(context, clock.instant());
     }
 
     private void readSelection() {
@@ -160,15 +166,6 @@ public class CollectPassage {
         throw new IllegalArgumentException("Unsupported publication provider");
       }
       return reader;
-    }
-
-    private void collectSelected(boolean periodic) {
-      catalogs.forEach(this::collectCatalog);
-      competitionReads.values().forEach(reader -> reader.collect(periodic, this::stillPresent));
-      clubsAndLocations.stream().filter(this::stillPresent).forEach(seasonless::collect);
-      competitionReads.values().forEach(CompetitionPassage::flushEvidence);
-      observations.requireConditionalEvidence();
-      lifecycle.complete(context, clock.instant());
     }
 
     private void collectCatalog(CollectionBackend.Target target) {

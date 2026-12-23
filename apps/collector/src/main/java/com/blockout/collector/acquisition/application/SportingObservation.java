@@ -73,14 +73,6 @@ public final class SportingObservation {
     private static final Pattern TOKEN = Pattern.compile("[A-Z](?:/[1-3A-Z])?|[1-3]/[A-Z]");
     @ToString.Exclude String value;
 
-    /** Tests the provider's alphabet after the shape and numeric side have been validated. */
-    public boolean usesOnlyLetters(String alphabet) {
-      return value
-          .chars()
-          .filter(Character::isLetter)
-          .allMatch(letter -> alphabet.indexOf(letter) >= 0);
-    }
-
     /** Returns null for free text, malformed scores and purely numeric results. */
     public static ScoreNotation parse(String value) {
       return value != null && TOKEN.matcher(value).matches() ? new ScoreNotation(value) : null;

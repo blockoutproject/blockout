@@ -17,8 +17,10 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
+import java.nio.channels.ServerSocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -146,8 +148,20 @@ class ProviderProxyIntegrationTest {
   void recordsTunnelRefusal(int status) throws Exception {
     // Given
     try (HttpServer proxy = peer("proxy", status);
-        HttpServer target = peer("direct", 200)) {
-      URI origin = URI.create("https://127.0.0.1:" + target.getLocalPort());
+        HttpServer internalServer = peer("direct", 200);
+        ServerSocketChannel target = ServerSocketChannel.open()) {
+      // A direct TLS handshake would leave a TCP connection even without a decoded request.
+      target.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+      target.configureBlocking(false);
+      URI origin =
+          new URI(
+              "https",
+              null,
+              target.socket().getInetAddress().getHostAddress(),
+              target.socket().getLocalPort(),
+              null,
+              null,
+              null);
       AcquisitionProperties settings = settings(origin, url(proxy), url(proxy));
       try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle);
           ProviderHttpClient ign = configuration.ignProviderClient(settings, lifecycle)) {
@@ -156,7 +170,8 @@ class ProviderProxyIntegrationTest {
             .isInstanceOf(UncheckedIOException.class);
         assertThatThrownBy(() -> ign.readStatus(origin.resolve("/address"), List.of(), Set.of(200)))
             .isInstanceOf(UncheckedIOException.class);
-        try (IngestionTestClient internal = IngestionTestClient.connect(url(target))) {
+        assertThat(target.accept()).isNull();
+        try (IngestionTestClient internal = IngestionTestClient.connect(url(internalServer))) {
           new CollectorOperationsApi(internal.api()).getCollectorRuntime();
         }
         String tunnel = "proxy CONNECT " + origin.getAuthority();

@@ -4,7 +4,9 @@ import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfig
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.config.AcquisitionConfiguration;
@@ -34,6 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -63,7 +66,8 @@ class ProviderHttpClientIntegrationTest {
   private static final String EXCHANGE = "collection.provider.exchange";
   private static final String CONNECTION_FAILURES = "collection.provider.connection.failures";
 
-  private final CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
+  private final CollectionBackend backend = mock(CollectionBackend.class);
+  private final CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
   private final MockClock meterClock = new MockClock();
   private final SimpleMeterRegistry meters =
       new SimpleMeterRegistry(SimpleConfig.DEFAULT, meterClock);
@@ -75,6 +79,10 @@ class ProviderHttpClientIntegrationTest {
   /** Starts an isolated origin that can accept two simultaneous connections. */
   @BeforeEach
   void startPeer() throws Exception {
+    when(backend.current()).thenReturn(new CollectionBackend.Runtime(0, null));
+    when(backend.register(0, lifecycle.getIncarnationId()))
+        .thenReturn(new CollectionBackend.Runtime(1, lifecycle.getIncarnationId()));
+    lifecycle.start();
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     peers = Executors.newFixedThreadPool(2);
     server.setExecutor(peers);
@@ -214,24 +222,27 @@ class ProviderHttpClientIntegrationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {302, 503})
-  @DisplayName("Requires a new provider permit for each retry or redirect exchange")
-  void budgetsEveryActualExchange(int status) throws Exception {
+  @CsvSource({"302, 1, false", "503, 1, false", "302, 2, true", "503, 1, true"})
+  @DisplayName("Retries and redirects require a live collector and a fresh permit")
+  void budgetsEveryActualExchange(int status, int permits, boolean stop) throws Exception {
     // Given
     AtomicInteger requests = new AtomicInteger();
     server.createContext(
         "/source",
         exchange -> {
           requests.incrementAndGet();
+          if (stop) {
+            lifecycle.stop();
+          }
           exchange.getResponseHeaders().add("Location", "/source");
           exchange.getResponseHeaders().add("Retry-After", "1");
           exchange.sendResponseHeaders(status, -1);
           exchange.close();
         });
-    try (ProviderHttpClient client = client(32, Duration.ofSeconds(3), 1)) {
+    try (ProviderHttpClient client = client(32, Duration.ofSeconds(3), permits)) {
       // When / Then
       assertThatThrownBy(() -> client.page(origin.resolve("/source")))
-          .isInstanceOf(RequestNotPermitted.class);
+          .isInstanceOf(stop ? CancellationException.class : RequestNotPermitted.class);
       assertThat(requests).hasValue(1);
       assertThat(meters.get(FETCH_DURATION).tag("outcome", "failed").timer().count()).isEqualTo(1);
       assertThat(meters.find(EXCHANGE).counters()).hasSize(1);

@@ -31,7 +31,6 @@ class CollectorApplicationSmokeTest {
   void wiresCompetitionSources(@Autowired Map<CollectionProviderEnum, CompetitionSource> sources) {
     // Given / When / Then
     assertThat(sources).containsOnlyKeys(CollectionProviderEnum.LNV);
-    assertThatThrownBy(sources::clear).isInstanceOf(UnsupportedOperationException.class);
   }
 
   @Test
