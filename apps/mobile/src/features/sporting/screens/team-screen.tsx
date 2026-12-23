@@ -58,7 +58,8 @@ function TeamPage({
   const team = useQuery(queries.team(teamId));
   const [selected, setSelected] = useState<string>(calendarTabs[0].id);
   const data = team.data;
-  const divisionColor = data?.team.classification.division?.color;
+  const teamDetail = data?.team;
+  const divisionColor = teamDetail?.classification.division?.color;
   const tabs = [
     ...calendarTabs,
     ...(data?.participations ?? []).map((participation) => ({
@@ -73,38 +74,36 @@ function TeamPage({
       initialSceneSelected={tab.id === calendarTabs[0].id}
       detail={team}
       follow={initialFollow}
-      canvasTint={divisionColor}
-      header={<PageHeader title="L’équipe" />}
+      navigationAccent={divisionColor}
+      header={<PageHeader sportingIdentity title="L’équipe" />}
       loading={<SportingTeamLoading calendar={tab.id === "upcoming"} />}
     >
-      {data && (
+      {teamDetail && (
         <PagedTabs
           selected={tab.id}
           onSelect={setSelected}
           contextColor={divisionColor}
           header={
             <SportingPageHeader
-              identity={data.team.team}
-              division={data.team.classification.division}
+              identity={teamDetail.team}
+              classification={teamDetail.classification}
               kind="team"
             />
           }
           collapsibleHeader={
-            <PageContent>
-              <SportingIdentity
-                identity={data.team.team}
-                kind="team"
-                classification={data.team.classification}
-                season={data.team.season}
-                clubId={data.team.club?.id}
-              >
-                {renderFollow?.(
-                  data.team.team,
-                  data.team.season,
-                  divisionColor,
-                )}
-              </SportingIdentity>
-            </PageContent>
+            <SportingIdentity
+              identity={teamDetail.team}
+              kind="team"
+              classification={teamDetail.classification}
+              season={teamDetail.season}
+              clubId={teamDetail.club?.id}
+            >
+              {renderFollow?.(
+                teamDetail.team,
+                teamDetail.season,
+                divisionColor,
+              )}
+            </SportingIdentity>
           }
           tabs={tabs.map((item) => {
             const active = tab.id === item.id;

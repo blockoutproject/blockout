@@ -1,4 +1,8 @@
-import { accentGradient } from "@/shared/theme/finishes";
+import {
+  accentGradient,
+  sportingIdentityFinish,
+} from "@/shared/theme/finishes";
+import { solidForeground } from "@/shared/theme/solid-foreground";
 import {
   appearanceColors,
   neutralContext,
@@ -52,49 +56,94 @@ it("keeps progress legible even when the owner also disables submission", () => 
 });
 
 it.each(["#00E687", "#9C1A7D", "#FAA000"])(
-  "shares one vertical fade between the follow action and all indicators on %s",
+  "keeps the capsule fade on %s",
   (accent) => {
-    // Given
-    const colors = appearanceColors.light;
-
     // When
-    const { surface } = buttonPaint("inverse", colors, accent);
     const gradient = accentGradient(accent);
 
     // Then
     expect(gradient).toMatch(
       /^linear-gradient\(180deg, #[\da-f]{6}, #[\da-f]{6}\)$/i,
     );
-    expect(surface).toHaveProperty("backgroundImage", gradient);
   },
 );
 
-it("uses the division gradient only for the available follow action", () => {
+it("keeps secondary actions neutral in a division", () => {
   // Given
   const colors = appearanceColors.light;
   const primary = "#808080";
 
   // When / Then
-  expect(buttonPaint("inverse", colors, primary)).toEqual({
-    foreground: "#000000",
-    surface: {
-      backgroundColor: primary,
-      backgroundImage: "linear-gradient(180deg, #8a8a8a, #7b7b7b)",
-    },
-  });
   expect(buttonPaint("secondary", colors, primary)).toEqual(
     buttonPaint("secondary", colors),
   );
 });
 
-it.each(["#FFFFFF", "#ffffff", "#000000"])(
-  "keeps a uniform division fill solid for %s",
-  (color) => {
+it("keeps a soft division tint on both tab surfaces", () => {
+  // Given
+  const division = "#C74750";
+
+  // When
+  const light = sportingIdentityFinish("light", division);
+  const dark = sportingIdentityFinish("dark", division);
+
+  // Then
+  expect(light.tabFill).toBe("#e8ccce");
+  expect(dark.tabFill).toBe("#4d3135");
+});
+
+it.each(["#00E687", "#9C1A7D", "#FFFFFF", "#181819"])(
+  "adapts the identity and selected tab to each theme while keeping %s solid for following",
+  (primary) => {
+    // Given
+    const light = sportingIdentityFinish("light", primary);
+    const dark = sportingIdentityFinish("dark", primary);
+
     // When
-    const { surface } = buttonPaint("inverse", appearanceColors.light, color);
+    const follow = buttonPaint("primary", appearanceColors.light, primary, [
+      primary,
+      primary,
+    ]);
+    const following = buttonPaint("primary", appearanceColors.dark, primary, [
+      primary,
+      primary,
+    ]);
 
     // Then
-    expect(surface).toEqual({ backgroundColor: color });
+    expect(following).toEqual(follow);
+    expect(follow).toEqual({
+      foreground: solidForeground(primary),
+      surface: { backgroundColor: primary },
+    });
+    expect(dark.gradient).not.toEqual(light.gradient);
+    expect(dark.tabFill).not.toEqual(light.tabFill);
+    expect(dark.tabFill).not.toEqual(appearanceColors.dark.solidCanvas);
+    expect(light.tabFill).not.toEqual(appearanceColors.light.solidCanvas);
+    // Both ends of the label transition must stay readable over the moving tab.
+    expect(dark.tabContent).toBe("#FFFFFF");
+    expect(light.tabContent).toBe("#000000");
+    for (const finish of [light, dark]) {
+      expect(finish.tabFill).not.toEqual(primary);
+      expect(solidForeground(finish.tabFill)).not.toEqual(
+        solidForeground(finish.tabContent),
+      );
+    }
+  },
+);
+
+it.each(["light", "dark"] as const)(
+  "keeps the plain page surface and a neutral tab without a division color in %s",
+  (scheme) => {
+    // Given
+    const text = appearanceColors[scheme].text;
+
+    // When
+    const finish = sportingIdentityFinish(scheme);
+
+    // Then
+    expect(finish.gradient).toBeUndefined();
+    expect(solidForeground(finish.tabContent)).toEqual(solidForeground(text));
+    expect(solidForeground(finish.tabFill)).not.toEqual(solidForeground(text));
   },
 );
 
@@ -146,8 +195,8 @@ it.each([
   },
 );
 
-it.each(["#707070", "#777777", "#2021240F"])(
-  "keeps a flat fill on translucent or contrast-sensitive accents like %s",
+it.each(["#FFFFFF", "#ffffff", "#000000", "#707070", "#777777", "#2021240F"])(
+  "keeps the capsule flat for uniform, translucent or contrast-sensitive fills like %s",
   (accent) => {
     // When
     const gradient = accentGradient(accent);

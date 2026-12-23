@@ -64,13 +64,13 @@ function PoolPage({
       mapVisited: visit.mapVisited || id === "map",
     }));
   }, []);
-  const data = pool.data;
+  const detail = pool.data?.pool;
   // Retain the participant observer after the Map's first settled visit.
   const participantRead = usePoolMapParticipants(
-    data?.pool.pool.id ?? poolId,
-    data !== undefined && mapVisited,
+    detail?.pool.id ?? poolId,
+    detail !== undefined && mapVisited,
   );
-  const divisionColor = data?.pool.classification.division?.color;
+  const divisionColor = detail?.classification.division?.color;
   const tabs = [
     { id: "standings", label: "Classement" },
     { id: "upcoming", label: "À venir" },
@@ -82,40 +82,34 @@ function PoolPage({
       initialSceneSelected={tab === tabs[0].id}
       detail={pool}
       follow={initialFollow}
-      canvasTint={divisionColor}
-      header={<PageHeader title="La poule" />}
+      navigationAccent={divisionColor}
+      header={<PageHeader sportingIdentity title="La poule" />}
       loading={<SportingPoolLoading />}
     >
-      {data && (
+      {detail && (
         <PagedTabs
           selected={tab}
           onSelect={selectTab}
           contextColor={divisionColor}
           header={
             <SportingPageHeader
-              identity={data.pool.pool}
-              division={data.pool.classification.division}
+              identity={detail.pool}
+              classification={detail.classification}
               kind="pool"
             />
           }
           collapsibleHeader={
-            <PageContent>
-              <SportingIdentity
-                identity={data.pool.pool}
-                kind="pool"
-                classification={data.pool.classification}
-                season={data.pool.season}
-                subtitle={[data.pool.competitionName, data.pool.phaseName]
-                  .filter(Boolean)
-                  .join(" - ")}
-              >
-                {renderFollow?.(
-                  data.pool.pool,
-                  data.pool.season,
-                  divisionColor,
-                )}
-              </SportingIdentity>
-            </PageContent>
+            <SportingIdentity
+              identity={detail.pool}
+              kind="pool"
+              classification={detail.classification}
+              season={detail.season}
+              subtitle={[detail.competitionName, detail.phaseName]
+                .filter(Boolean)
+                .join(" - ")}
+            >
+              {renderFollow?.(detail.pool, detail.season, divisionColor)}
+            </SportingIdentity>
           }
           tabs={tabs.map(({ id: value, label }) => {
             const category =
@@ -127,14 +121,14 @@ function PoolPage({
               />
             ) : value === "standings" ? (
               <PoolStandings
-                poolId={data.pool.pool.id}
+                poolId={detail.pool.id}
                 divisionColor={divisionColor}
                 active={tab === value}
                 refreshEmpty={false}
               />
             ) : (
               <PoolMap
-                pool={data.pool}
+                pool={detail}
                 active={tab === value}
                 participantRead={participantRead}
               />

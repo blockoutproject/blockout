@@ -11,6 +11,7 @@ import Animated from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import type { StandingRowResponse } from "../../../../.generated/schemas/index.zod";
 import { tokens } from "@/shared/theme/tokens";
+import { solidForeground } from "@/shared/theme/solid-foreground";
 import { useTheme } from "@/shared/theme/theme-provider";
 import {
   standingColumnLabel,
@@ -238,6 +239,12 @@ function StandingRow({
             style={[
               styles.marker,
               { backgroundColor: divisionColor ?? colors.text },
+              divisionColor &&
+                solidForeground(divisionColor) ===
+                  solidForeground(colors.solidCanvas) && {
+                  borderColor: colors.fieldBorder,
+                  borderWidth: tokens.border.thin,
+                },
             ]}
           />
         )}

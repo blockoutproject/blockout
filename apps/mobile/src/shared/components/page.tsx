@@ -58,6 +58,8 @@ export interface PageProps extends PropsWithChildren {
   headerMinHeight?: number;
   /** Validated six-digit hex accent blended into the page canvas. */
   canvasTint?: string;
+  /** Club, Team and Pool keep one opaque surface through tabs, sticky dates and recovery. */
+  solid?: boolean;
   /** The child composition supplies its own header and consumes the shared top safe area. */
   fullBleed?: boolean;
   /** A native modal covers the tab capsule and keeps its own complete safe-area reservation. */
@@ -72,6 +74,7 @@ export function Page({
   header,
   headerMinHeight,
   canvasTint,
+  solid = false,
   fullBleed = false,
 }: Readonly<PageProps>) {
   const { colors } = useTheme();
@@ -85,10 +88,11 @@ export function Page({
     interpolateColor(tint, [0, 1], [colors.canvas, highlight], "RGB", {
       gamma: 1,
     });
-  const canvasStart = mixCanvas(startTint);
-  const canvasEnd = mixCanvas(endTint);
+  const canvasStart = solid ? colors.solidCanvas : mixCanvas(startTint);
   // Sticky dates need a solid fill. Sample the gradient near the leading rail.
-  const canvasBacking = mixCanvas(startTint + (endTint - startTint) / 3);
+  const canvasBacking = solid
+    ? canvasStart
+    : mixCanvas(startTint + (endTint - startTint) / 3);
   const bottomContentInset = useBottomContentInset();
   const safeArea = useSafeAreaInsets();
   const activeEdges: EdgeRecord = Array.isArray(edges)
@@ -120,7 +124,9 @@ export function Page({
         styles.page,
         {
           backgroundColor: canvasStart,
-          backgroundImage: `linear-gradient(to bottom right, ${canvasStart}, ${canvasEnd})`,
+          backgroundImage: solid
+            ? undefined
+            : `linear-gradient(to bottom right, ${canvasStart}, ${mixCanvas(endTint)})`,
           paddingTop: ownsTop && !overlay ? tokens.spacing.sm : 0,
         },
       ]}
@@ -134,7 +140,11 @@ export function Page({
           <PageCanvasBackingContext value={canvasBacking}>
             <BottomContentInsetContext value={inset}>
               {header ? (
-                <PageViewport header={header} headerMinHeight={headerMinHeight}>
+                <PageViewport
+                  header={header}
+                  headerMinHeight={headerMinHeight}
+                  solid={solid}
+                >
                   {children}
                 </PageViewport>
               ) : (

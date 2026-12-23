@@ -1,15 +1,14 @@
 import { backOrHome } from "@/shared/native/home-href";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { ChevronLeft } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { ArrowLeft, ChevronLeft } from "lucide-react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import Animated, {
-  clamp,
   Easing,
   useAnimatedProps,
   useAnimatedStyle,
   useDerivedValue,
-  type SharedValue,
+  type DerivedValue,
 } from "react-native-reanimated";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -18,7 +17,7 @@ import { IconButton } from "./icon-button";
 /** Ordinary page chrome; tab roots omit Back, while details use history or their owning departure. */
 export interface PageHeaderProps {
   title?: string;
-  subtitle?: string;
+  subtitle?: string | { label: string; content: ReactNode };
   /** Decorative artwork and the title stack align together between the navigation rails. */
   titleArtwork?: ReactNode;
   /** A composed compact identity may replace the title stack between the navigation rails. */
@@ -26,12 +25,14 @@ export interface PageHeaderProps {
   /** Trailing controls remain available independently of the detail read. */
   action?: ReactNode;
   back?: boolean;
+  /** Club, Team and Pool keep the same navigation row through loading and collapse. */
+  sportingIdentity?: boolean;
   /** Center reserves one control on each side of the Match recap or fallback title. */
   titleAlignment?: "start" | "center";
   /** A nested destination can leave through its own stack instead of the global tab history. */
   onBack?: () => void;
-  /** Native scroll distance reveals only the identity; null keeps it hidden until a scroller is available. */
-  revealOffset?: SharedValue<number> | null;
+  /** The scroll owner supplies the identity's normalized reveal, independent of fixed controls. */
+  revealProgress?: DerivedValue<number>;
 }
 
 export function PageHeader({
@@ -41,25 +42,19 @@ export function PageHeader({
   children,
   action,
   back = true,
+  sportingIdentity = false,
   titleAlignment = "start",
   onBack,
-  revealOffset,
+  revealProgress,
 }: Readonly<PageHeaderProps>) {
   const router = useRouter();
   const { colors, reducedMotion } = useTheme();
   const centered = titleAlignment === "center";
-  const collapsible = revealOffset !== undefined;
-  const heading = subtitle && title ? `${title}, ${subtitle}` : title;
+  const subtitleLabel =
+    typeof subtitle === "string" ? subtitle : subtitle?.label;
+  const heading = subtitleLabel && title ? `${title}, ${subtitleLabel}` : title;
   const visibility = useDerivedValue(() => {
-    if (!collapsible) {
-      return 1;
-    }
-    const progress = clamp(
-      (revealOffset?.get() ?? 0) /
-        tokens.motion.navigation.headerRevealDistance,
-      0,
-      1,
-    );
+    const progress = revealProgress?.get() ?? 1;
     return reducedMotion ? Number(progress >= 1) : Easing.quad(progress);
   });
   const reveal = useAnimatedStyle(() => ({ opacity: visibility.get() }));
@@ -73,13 +68,15 @@ export function PageHeader({
         : ("auto" as const),
     };
   });
+  const BackIcon =
+    sportingIdentity && Platform.OS === "android" ? ArrowLeft : ChevronLeft;
   const backButton = back ? (
     <IconButton
-      surface="header"
+      surface={sportingIdentity ? "search" : "header"}
       label="Retour"
       onPress={onBack ?? (() => backOrHome(router))}
     >
-      <ChevronLeft
+      <BackIcon
         accessible={false}
         color={colors.icon}
         size={tokens.size.icon.lg}
@@ -87,7 +84,13 @@ export function PageHeader({
     </IconButton>
   ) : null;
   return (
-    <View style={[styles.header, !centered && styles.startHeader]}>
+    <View
+      style={[
+        styles.header,
+        sportingIdentity && styles.sporting,
+        !centered && styles.startHeader,
+      ]}
+    >
       {centered ? (
         <View style={styles.centeredRail}>{backButton}</View>
       ) : (
@@ -108,7 +111,7 @@ export function PageHeader({
                   {titleArtwork}
                 </View>
               )}
-              <View aria-hidden={collapsible} style={styles.copy}>
+              <View aria-hidden={!!revealProgress} style={styles.copy}>
                 <Text
                   numberOfLines={1}
                   ellipsizeMode="tail"
@@ -120,19 +123,21 @@ export function PageHeader({
                 >
                   {title}
                 </Text>
-                {!!subtitle && (
-                  <Text
-                    numberOfLines={1}
-                    ellipsizeMode="tail"
-                    style={[
-                      styles.subtitle,
-                      centered && styles.centeredText,
-                      { color: colors.secondaryText },
-                    ]}
-                  >
-                    {subtitle}
-                  </Text>
-                )}
+                {typeof subtitle === "object"
+                  ? subtitle.content
+                  : !!subtitle && (
+                      <Text
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                        style={[
+                          styles.subtitle,
+                          centered && styles.centeredText,
+                          { color: colors.secondaryText },
+                        ]}
+                      >
+                        {subtitle}
+                      </Text>
+                    )}
               </View>
             </>
           ) : null)}
@@ -153,6 +158,7 @@ const styles = StyleSheet.create({
     minHeight: tokens.layout.header,
     paddingHorizontal: tokens.spacing.lg,
   },
+  sporting: { paddingVertical: tokens.spacing.sm },
   startHeader: { gap: tokens.spacing.sm },
   actions: {
     flexDirection: "row",

@@ -12,8 +12,11 @@ import {
   within,
 } from "@testing-library/react-native";
 
-import { Dimensions } from "react-native";
-import type { PoolStandingsResponse } from "../../../../.generated/schemas/index.zod";
+import { AccessibilityInfo, Dimensions } from "react-native";
+import type {
+  PoolStandingsResponse,
+  PoolSummaryResponse,
+} from "../../../../.generated/schemas/index.zod";
 import { getGetPoolStandingsQueryKey } from "../../../../.generated/mobile";
 import * as nativePreview from "@/shared/api/binary-image-preview";
 import {
@@ -68,8 +71,7 @@ jest.mock("expo/fetch", () => ({
 const mockFetch = jest.fn();
 const mockPush = jest.fn();
 const environment = { ...process.env };
-const pool = matchDetail().match.pool;
-const divisionColor = pool.classification.division?.color;
+let pool: PoolSummaryResponse;
 const otherTeam = "00000000-0000-4000-8000-000000002092";
 let client: QueryClient;
 let publicClient: QueryClient;
@@ -89,6 +91,7 @@ beforeEach(() => {
   mockAuth0.hasValidCredentials.mockResolvedValue(false);
   mockPush.mockReset();
   failed = false;
+  pool = matchDetail().match.pool;
   table = {
     poolId: pool.pool.id,
     availability: "available",
@@ -136,7 +139,7 @@ beforeEach(() => {
           team: {
             team: { id: sportingId, name: "Team" },
             season: pool.season,
-            classification: {},
+            classification: pool.classification,
             professional: false,
           },
           participations: [pool],
@@ -172,7 +175,7 @@ function open(
   content = (
     <PoolStandings
       poolId={pool.pool.id}
-      divisionColor={divisionColor}
+      divisionColor={pool.classification.division?.color}
       highlightTeamId={sportingId}
     />
   ),
@@ -202,7 +205,7 @@ function panel(refreshEmpty = true) {
           content: (
             <PoolStandings
               poolId={pool.pool.id}
-              divisionColor={divisionColor}
+              divisionColor={pool.classification.division?.color}
               highlightTeamId={sportingId}
               refreshEmpty={refreshEmpty}
             />
@@ -431,6 +434,68 @@ it("keeps an admitted pool calendar usable after its standings refresh fails", a
     ),
   ).toBe(false);
 });
+
+it.each(["Team", "Pool"])(
+  "restores the %s list with reduced motion and marks only the current Team",
+  async (page) => {
+    // Given
+    const user = userEvent.setup();
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(true);
+    pool.classification.division = {
+      id: "00000000-0000-4000-8000-000000000013",
+      name: "Prénationale",
+      color: "#C74750",
+      gradient: null,
+    };
+    const team = page === "Team";
+    await open(
+      team ? (
+        <TeamScreen teamId={sportingId} />
+      ) : (
+        <PoolScreen poolId={pool.pool.id} />
+      ),
+    );
+    await screen.findAllByRole("tab", { includeHiddenElements: true });
+    await layoutNativeTabs();
+    if (team) {
+      await user.press(
+        await screen.findByRole("tab", { name: pool.pool.name }),
+      );
+    }
+    const current = { name: /Official Z\. Rang 1/, selected: team };
+    expect(await screen.findByRole("link", current)).toBeOnTheScreen();
+
+    // When
+    await user.press(
+      screen.getByRole("radio", { name: "Afficher en cartes", checked: false }),
+    );
+
+    // Then
+    expect(screen.getByRole("radio", { checked: true })).toHaveAccessibleName(
+      "Afficher en cartes",
+    );
+    expect(screen.queryByRole("link", { selected: true })).toBeNull();
+
+    // When
+    await user.press(
+      screen.getByRole("radio", { name: "Afficher en liste", checked: false }),
+    );
+
+    // Then
+    expect(screen.getByRole("radio", { checked: true })).toHaveAccessibleName(
+      "Afficher en liste",
+    );
+    expect(screen.getByRole("link", current)).toBeOnTheScreen();
+    expect(
+      screen.getByRole("link", {
+        name: /Official A\. Rang 3/,
+        selected: false,
+      }),
+    ).toBeOnTheScreen();
+  },
+);
 
 it("numbers Team cards without printed ranks, a standings refetch or team emphasis", async () => {
   // Given

@@ -30,6 +30,7 @@ export function FollowerCount({ target }: Readonly<FollowerCountProps>) {
   return (
     <View
       accessible
+      pointerEvents="none"
       accessibilityRole="text"
       accessibilityLabel={label}
       accessibilityState={{ busy: initialLoading }}
@@ -43,7 +44,7 @@ export function FollowerCount({ target }: Readonly<FollowerCountProps>) {
       {initialLoading ? (
         <TextSkeleton width={tokens.size.icon.md} />
       ) : (
-        <Text style={[tokens.typography.body, { color: colors.icon }]}>
+        <Text style={[styles.label, { color: colors.icon }]}>
           {unavailable ? "Indisponible" : count.toLocaleString("fr-FR")}
         </Text>
       )}
@@ -52,5 +53,15 @@ export function FollowerCount({ target }: Readonly<FollowerCountProps>) {
 }
 
 const styles = StyleSheet.create({
-  value: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
+  value: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: tokens.spacing.xs,
+    minWidth: 62,
+    maxWidth: "100%",
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.sm,
+  },
+  label: { ...tokens.typography.label, flexShrink: 1, textAlign: "center" },
 });

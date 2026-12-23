@@ -1,7 +1,6 @@
 import { PageScrollView, PageContent } from "@/shared/components/page";
 import { standingVisibleColumns } from "../model/standing-columns";
 import { useQuery } from "@tanstack/react-query";
-import { divisionTextColor } from "../presentation";
 import { Columns3, List } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -63,10 +62,6 @@ export function PoolStandings({
   const [layout, setLayout] = useState<StandingLayout>("list");
   const data = standings.data;
   const columns = standingVisibleColumns(data?.columns ?? []);
-  const selectedFill = divisionColor ?? colors.subtle;
-  const selectedIcon = divisionColor
-    ? divisionTextColor(divisionColor)
-    : colors.icon;
   const layoutProgress = useSharedValue(1);
   const indicatorPosition = useAnimatedStyle(() => ({
     transform: [{ translateX: layoutProgress.get() * layoutStep }],
@@ -116,15 +111,9 @@ export function PoolStandings({
         accessibilityLabel="Présentation du classement"
       >
         <SelectionIndicator
-          style={[
-            styles.layoutIndicator,
-            !divisionColor && {
-              borderWidth: tokens.border.thin,
-              borderColor: colors.fieldBorder,
-            },
-            indicatorPosition,
-          ]}
-          fill={selectedFill}
+          style={[styles.layoutIndicator, indicatorPosition]}
+          borderColor={colors.fieldBorder}
+          fill={colors.subtle}
           radius={tokens.layout.selection.layoutRadius}
         />
         {(
@@ -153,7 +142,7 @@ export function PoolStandings({
               <Icon
                 accessible={false}
                 size={tokens.size.icon.md}
-                color={selectedIcon}
+                color={colors.icon}
                 strokeWidth={tokens.layout.selection.checkedStroke}
               />
             </Animated.View>

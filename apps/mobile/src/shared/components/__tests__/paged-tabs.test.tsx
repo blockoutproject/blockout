@@ -20,6 +20,8 @@ import {
   userEvent,
 } from "@testing-library/react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
+import { Page, PageScrollView } from "../page";
+import { usePagedTabCollapseProgress } from "../paged-tab-context";
 import { PagedTabs } from "../paged-tabs";
 
 // Only observe requests to the native effect. Its geometry and rendering require a device.
@@ -99,6 +101,145 @@ afterEach(() => jest.restoreAllMocks());
 const sportingIdentity = { label: "Identité de l’équipe", height: 274 };
 const sportingHeaderColumn = { label: "Équipe", height: 374 };
 
+/** Report the native layout of the measuring container around the given title. */
+async function reportHeaderLayout({ label, height }: typeof sportingIdentity) {
+  let host = screen.getByText(label);
+  while (host.parent && !host.props.onLayout) {
+    host = host.parent;
+  }
+  await fireEvent.layout(host, { height });
+}
+
+/** Present the public pager value in place of a native animated title. */
+function CollapseReadout() {
+  const progress = usePagedTabCollapseProgress();
+  return <Text accessibilityLabel="Repli">{progress.get()}</Text>;
+}
+
+function SportingTabs() {
+  const [selected, setSelected] = useState("standings");
+  return (
+    <ThemeProvider>
+      <PagedTabs
+        selected={selected}
+        onSelect={setSelected}
+        header={<CollapseReadout />}
+        collapsibleHeader={<Text>{sportingIdentity.label}</Text>}
+        tabs={[
+          {
+            id: "standings",
+            label: "Classement",
+            content: <PageScrollView contentOffset={{ x: 0, y: 137 }} />,
+          },
+          {
+            id: "upcoming",
+            label: "À venir",
+            content: <Text>Rencontres à venir</Text>,
+          },
+          {
+            id: "map",
+            label: "Carte",
+            fullHeight: true,
+            content: <Text>Lieux des rencontres</Text>,
+          },
+        ]}
+      />
+    </ThemeProvider>
+  );
+}
+
+it("keeps the measured partial collapse on cancelled swipes and ignores passing pages on direct jumps", async () => {
+  // Given
+  const user = userEvent.setup();
+  const view = await render(<SportingTabs />);
+  await layoutNativeTabs();
+  await reportHeaderLayout(sportingIdentity);
+  expect(screen.getByLabelText("Repli")).toHaveTextContent("0.5");
+
+  // When the next scene is expanded but the swipe reverses
+  await scrollNativeTabs(0.5);
+  // The Reanimated Jest double samples a derived value on each render.
+  await view.rerender(<SportingTabs />);
+
+  // Then
+  expect(screen.getByLabelText("Repli")).toHaveTextContent("0.25");
+  await scrollNativeTabs(0, true);
+  await view.rerender(<SportingTabs />);
+  expect(screen.getByLabelText("Repli")).toHaveTextContent("0.5");
+
+  // When a press crosses the same expanded scene on the way to Map
+  mockPagerCommands.animated.mockReturnValueOnce(false);
+  await user.press(screen.getByRole("tab", { name: "Carte" }));
+  await scrollNativeTabs(1);
+  await view.rerender(<SportingTabs />);
+
+  // Then
+  expect(screen.getByLabelText("Repli")).toHaveTextContent("0.75");
+  expect(screen.getByRole("tab", { selected: true })).toHaveTextContent(
+    "Classement",
+  );
+  expect(
+    screen.queryByText("Rencontres à venir", { includeHiddenElements: true }),
+  ).toBeNull();
+  await scrollNativeTabs(2, true);
+  expect(screen.getByLabelText("Repli")).toHaveTextContent(/^1$/);
+  expect(screen.getByText("Lieux des rencontres")).toBeOnTheScreen();
+
+  // When
+  await user.press(screen.getByRole("tab", { name: "Classement" }));
+
+  // Then
+  expect(screen.getByLabelText("Repli")).toHaveTextContent("0.5");
+  expect(BlurView).not.toHaveBeenCalled();
+});
+
+it("keeps sporting recovery opaque", async () => {
+  // Given
+  const header = <Text>Équipe</Text>;
+
+  // When
+  await render(
+    <ThemeProvider>
+      <Page solid header={header}>
+        <PageScrollView>
+          <Text>Réessayer</Text>
+        </PageScrollView>
+      </Page>
+    </ThemeProvider>,
+  );
+
+  // Then
+  expect(screen.getByText("Réessayer")).toBeOnTheScreen();
+  expect(BlurView).not.toHaveBeenCalled();
+});
+
+it("keeps the Home brand and tab rail over native material", async () => {
+  // Given
+  const brand = <Text>Blockout</Text>;
+
+  // When
+  await render(
+    <ThemeProvider>
+      <PagedTabs
+        selected="upcoming"
+        onSelect={jest.fn()}
+        collapsibleHeader={brand}
+        fadeHeaderOnScroll
+        tabs={[
+          { id: "upcoming", label: "À venir", content: <Text>Accueil</Text> },
+        ]}
+      />
+    </ThemeProvider>,
+  );
+
+  // Then
+  expect(screen.getByText("Blockout")).toBeVisible();
+  expect(
+    screen.getByRole("tab", { name: "À venir", selected: true }),
+  ).toBeOnTheScreen();
+  expect(BlurView).toHaveBeenCalled();
+});
+
 it.each([
   { first: sportingIdentity, second: sportingHeaderColumn },
   { first: sportingHeaderColumn, second: sportingIdentity },
@@ -127,18 +268,14 @@ it.each([
     expect(screen.getByRole("tab", { name: "À venir" })).toBeOnTheScreen();
 
     // When one of the two native containers reports its height
-    await fireEvent.layout(screen.getByText(first.label).parent!, {
-      height: first.height,
-    });
+    await reportHeaderLayout(first);
 
     // Then
     expect(screen.queryByText("Scène initiale")).toBeNull();
     expect(read).not.toHaveBeenCalled();
 
     // When the other native container reports its height
-    await fireEvent.layout(screen.getByText(second.label).parent!, {
-      height: second.height,
-    });
+    await reportHeaderLayout(second);
 
     // Then
     expect(screen.getByText("Scène initiale")).toBeOnTheScreen();

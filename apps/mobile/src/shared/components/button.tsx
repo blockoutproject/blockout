@@ -22,7 +22,7 @@ export interface ButtonProps extends LabeledActionProps {
   selected?: boolean;
   /** Effective accent for a contextual action. */
   contextColor?: string;
-  /** Three qualified authored primary-action stops; null/absence uses the primary-to-8%-darker default. */
+  /** Uniform stops keep the contextual fill solid. Omit for the default gradient. */
   contextGradient?: readonly string[] | null;
   variant?: ButtonVariant;
   /** Search uses a neutral secondary surface and a solid primary action. */

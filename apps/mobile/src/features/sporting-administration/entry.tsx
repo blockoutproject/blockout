@@ -37,7 +37,7 @@ export function PresentationEntry({
   }
   return (
     <IconButton
-      surface="header"
+      surface={target.kind === "division" ? "header" : "search"}
       onPress={() =>
         router.push({
           pathname: "/administration/presentation/[kind]/[id]",

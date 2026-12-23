@@ -713,7 +713,7 @@ it.each(["hidden", "network"])(
     // Then: an established refusal removes content, uncertainty retains it; no similar target opens.
     if (outcome === "hidden") {
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Oups, une erreur est survenue",
+        "Cette fiche est indisponible",
       );
       expect(screen.queryByText("Volley Niort")).not.toBeOnTheScreen();
     } else {

@@ -1,8 +1,7 @@
-import { useContext } from "react";
+import { useContext, type ReactNode } from "react";
 import { genderLabel, formatLabel } from "../classification-presentation";
 import { SportingLink } from "../link";
 import { ChevronRight } from "lucide-react-native";
-import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type {
   SportingIdentityResponse,
@@ -18,8 +17,9 @@ import {
   SportingCover,
   type SportingMediaProps,
 } from "./sporting-media";
-import { ArtworkHalo } from "@/shared/components/artwork-halo";
-import { IdentityCard } from "@/shared/components/identity-card";
+import Animated from "react-native-reanimated";
+import { identityFact } from "@/shared/theme/finishes";
+import { solidForeground } from "@/shared/theme/solid-foreground";
 import { SportingIdentityRevealContext } from "./sporting-initial-composition";
 
 /** Addressed sporting identity; public native artwork and explicit bypass share the owning resource guard. */
@@ -45,7 +45,7 @@ export function SportingLogo({
   const logo = useSportingLogo(
     identity,
     media.kind,
-    !!media.renderWithAtmosphere && media.atmosphere !== false,
+    !!media.renderWithAtmosphere,
   );
   return (
     <SportingMedia key={identity.id} identity={identity} {...media} {...logo} />
@@ -90,27 +90,107 @@ export function SportingCoveredLogo({
   );
 }
 
-/** Resolves the team's division image independently of its foreground crest. */
-export function SportingDivisionAtmosphere({
-  division,
-}: Readonly<{ division: SportingDivisionResponse }>) {
-  const { uri } = useSportingLogo(division, "division", true);
-  return uri ? <ArtworkHalo uri={uri} visible /> : null;
+interface IdentityLogoProps {
+  identity: SportingIdentityResponse;
+  kind: "club" | "team" | "pool";
+  division?: SportingDivisionResponse;
+  compact?: boolean;
 }
 
-/** Common profile inputs; follow/actions remain supplied by their owner once available. */
+/** A pool uses the division's artwork, never the pool ID as an artwork source. */
+export function IdentityLogo({
+  identity,
+  kind,
+  division,
+  compact,
+}: Readonly<IdentityLogoProps>) {
+  const logo = kind === "pool" ? division : identity;
+  const size = compact
+    ? tokens.size.media.sportingCompact
+    : tokens.size.media.sportingIdentity;
+  if (!logo) {
+    return (
+      <SportingMedia
+        identity={identity}
+        kind="division"
+        presentation="identity"
+        size={size}
+      />
+    );
+  }
+  return (
+    <SportingLogo
+      identity={logo}
+      kind={kind === "pool" ? "division" : kind}
+      presentation="identity"
+      size={size}
+      pendingPlaceholder={compact ? "skeleton" : "fallback"}
+    />
+  );
+}
+
+/** Only the background leans. Division labels stay on one line in both headers. */
+export function IdentityBadge({
+  label,
+  variant = "fact",
+  color,
+}: Readonly<{
+  label: string;
+  variant?: "division" | "compact" | "fact" | "neutral" | "club";
+  color?: string;
+}>) {
+  const { colors, scheme } = useTheme();
+  const compact = variant === "compact";
+  const club = variant === "club";
+  const division = variant === "division" || compact;
+  const fact = variant === "neutral" ? colors.subtle : identityFact[scheme];
+  const backgroundColor = color ?? (club ? colors.inverse : fact);
+  const ink = color
+    ? solidForeground(color)
+    : club
+      ? colors.onInverse
+      : colors.text;
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.badge, compact && styles.compact]}
+    >
+      <View style={[styles.slant, { backgroundColor }]} />
+      <Text
+        accessibilityLabel={label}
+        numberOfLines={division ? 1 : undefined}
+        ellipsizeMode="tail"
+        style={[
+          styles.label,
+          division && tokens.typography.strong,
+          compact && styles.small,
+          { color: ink },
+        ]}
+      >
+        {label}
+      </Text>
+      {club && (
+        <ChevronRight
+          accessible={false}
+          size={tokens.size.icon.sm}
+          color={ink}
+        />
+      )}
+    </View>
+  );
+}
+
 export interface SportingIdentityProps {
   identity: SportingIdentityResponse;
   kind: "club" | "team" | "pool";
   classification?: SportingClassificationResponse;
   season?: SportingSeasonResponse;
   subtitle?: string;
-  /** The associated club opens through the compact metadata chip, without displaying its name. */
   clubId?: string;
   children?: ReactNode;
 }
 
-/** Identity metadata/actions retain independent image decoding; pool names use at most two lines with their full accessible name. */
+/** A single centered column sizes itself to the known facts and the user's text size. */
 export function SportingIdentity({
   identity,
   kind,
@@ -120,155 +200,129 @@ export function SportingIdentity({
   clubId,
   children,
 }: Readonly<SportingIdentityProps>) {
-  /** Names the identity kind only when the accepted classification supplies no division name. */
-  function identityKindLabel() {
-    if (kind === "club") {
-      return "Le club";
-    }
-    if (kind === "team") {
-      return "L’équipe";
-    }
-    return "La poule";
-  }
-
   const { colors } = useTheme();
   const revealStyle = useContext(SportingIdentityRevealContext);
   const division = classification?.division;
-  const logoIdentity =
-    kind === "pool"
-      ? (division ?? { ...identity, logoUrl: undefined })
-      : identity;
-  const logoKind = kind === "pool" ? "division" : kind;
-  const gender = genderLabel(classification?.gender);
-  const metadata = [
-    season?.label,
-    formatLabel(classification?.format),
-    gender,
-  ].filter(Boolean);
-
-  function renderCard(artwork: ReactNode, atmosphere: ReactNode) {
-    return (
-      <IdentityCard
-        style={revealStyle}
-        artwork={artwork}
-        atmosphere={
-          kind === "team"
-            ? division && <SportingDivisionAtmosphere division={division} />
-            : atmosphere
-        }
-        divisionColor={division?.color}
-      >
-        <View style={styles.heading}>
-          <Text style={[styles.eyebrow, { color: colors.secondaryText }]}>
-            {division?.name ?? identityKindLabel()}
-          </Text>
+  const facts =
+    kind === "club"
+      ? [subtitle]
+      : [
+          season?.label,
+          formatLabel(classification?.format),
+          genderLabel(classification?.gender),
+        ];
+  return (
+    <Animated.View pointerEvents="box-none" style={revealStyle}>
+      <View pointerEvents="box-none" style={styles.column}>
+        <View pointerEvents="none" style={styles.details}>
+          <IdentityLogo identity={identity} kind={kind} division={division} />
+          {division && (
+            <IdentityBadge
+              label={division.name}
+              variant="division"
+              color={division.color}
+            />
+          )}
           <Text
             accessibilityRole="header"
-            accessibilityLabel={identity.name}
-            numberOfLines={kind === "pool" ? 2 : undefined}
-            ellipsizeMode="tail"
-            style={[
-              kind === "club" ? styles.clubName : styles.name,
-              { color: colors.text },
-            ]}
+            style={[styles.name, { color: colors.text }]}
           >
             {identity.name}
           </Text>
+          {facts.some(Boolean) && (
+            <View style={styles.facts}>
+              {facts.map(
+                (label) =>
+                  label && (
+                    <IdentityBadge
+                      key={label}
+                      label={label}
+                      variant={division ? "fact" : "neutral"}
+                    />
+                  ),
+              )}
+            </View>
+          )}
+          {kind === "pool" && !!subtitle && (
+            <Text style={[styles.support, { color: colors.text }]}>
+              {subtitle}
+            </Text>
+          )}
         </View>
-        {subtitle && (
-          <Text style={[styles.eyebrow, { color: colors.secondaryText }]}>
-            {subtitle}
-          </Text>
+        {clubId && (
+          <SportingLink
+            kind="club"
+            id={clubId}
+            label="Le club"
+            style={styles.clubTarget}
+          >
+            <IdentityBadge variant="club" label="Le club" />
+          </SportingLink>
         )}
-        {(metadata.length > 0 || !!clubId) && (
-          <View style={[styles.metadata, clubId && styles.metadataWithClub]}>
-            {metadata.map((label) => (
-              <Text
-                key={label}
-                style={[
-                  styles.badge,
-                  { color: colors.secondaryText, borderColor: colors.border },
-                ]}
-              >
-                {label}
-              </Text>
-            ))}
-            {clubId && <ClubBadge key={clubId} clubId={clubId} />}
-          </View>
-        )}
-        {children}
-      </IdentityCard>
-    );
-  }
-
-  return (
-    <SportingLogo
-      identity={logoIdentity}
-      kind={logoKind}
-      size={tokens.size.media.profile}
-      presentation="identity"
-      atmosphere={kind === "team" ? false : undefined}
-      renderWithAtmosphere={renderCard}
-    />
-  );
-}
-
-/** Keeps the club chip visually equal to its metadata peers inside a native minimum-size touch target. */
-function ClubBadge({ clubId }: Readonly<{ clubId: string }>) {
-  const { colors } = useTheme();
-  return (
-    <SportingLink
-      kind="club"
-      id={clubId}
-      label="Le club"
-      style={styles.clubTarget}
-    >
-      <View
-        style={[styles.badge, styles.clubBadge, { borderColor: colors.border }]}
-      >
-        <Text
-          style={[tokens.typography.metadata, { color: colors.secondaryText }]}
-        >
-          Le club
-        </Text>
-        <ChevronRight
-          accessible={false}
-          size={tokens.size.icon.sm}
-          color={colors.secondaryText}
-        />
       </View>
-    </SportingLink>
+      {children ?? (
+        <View
+          pointerEvents="none"
+          style={[styles.join, { backgroundColor: colors.solidCanvas }]}
+        />
+      )}
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   matchLogo: { alignItems: "center", flexShrink: 1 },
-  heading: { gap: tokens.spacing.xs },
-  name: { ...tokens.typography.heading },
-  clubName: { ...tokens.typography.navigation },
-  eyebrow: { ...tokens.typography.metadata },
-  metadata: {
+  column: {
+    alignItems: "center",
+    paddingHorizontal: tokens.spacing.screen,
+    paddingBottom: tokens.spacing.lg,
+  },
+  details: {
+    alignItems: "center",
+    gap: tokens.spacing.tight,
+    maxWidth: "100%",
+  },
+  name: { ...tokens.typography.headingXl, textAlign: "center" },
+  support: { ...tokens.typography.metadata, textAlign: "center" },
+  facts: {
     flexDirection: "row",
     flexWrap: "wrap",
-    alignItems: "center",
+    justifyContent: "center",
     gap: tokens.spacing.sm,
   },
-  metadataWithClub: { rowGap: tokens.spacing.xs },
   badge: {
-    ...tokens.typography.metadata,
-    borderWidth: tokens.border.thin,
-    borderRadius: tokens.radius.full,
-    padding: tokens.spacing.xs,
+    flexDirection: "row",
+    alignItems: "center",
+    maxWidth: "100%",
+    minHeight: tokens.size.icon.lg,
+    paddingHorizontal: tokens.spacing.compact,
+    paddingVertical: tokens.spacing.optical,
+    gap: tokens.spacing.xs,
+  },
+  slant: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: tokens.radius.media,
+    transform: [{ skewX: "-6deg" }],
+  },
+  label: { ...tokens.typography.label, flexShrink: 1, textAlign: "center" },
+  compact: {
+    alignSelf: "flex-start",
     paddingHorizontal: tokens.spacing.sm,
+    minHeight: tokens.size.icon.sm,
+    paddingVertical: 0,
+  },
+  small: {
+    ...tokens.typography.navigationLabel,
+    fontFamily: tokens.typography.strong.fontFamily,
   },
   clubTarget: {
     minHeight: tokens.touch.minimum,
     minWidth: tokens.touch.minimum,
     justifyContent: "center",
   },
-  clubBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.xs,
+  join: {
+    height: tokens.radius.panel,
+    borderTopLeftRadius: tokens.radius.panel,
+    borderTopRightRadius: tokens.radius.panel,
   },
 });

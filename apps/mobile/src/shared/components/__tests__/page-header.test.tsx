@@ -1,7 +1,8 @@
 import { act, screen, userEvent } from "@testing-library/react-native";
 import { Stack, router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
-import { Text } from "react-native";
+import { AccessibilityInfo, Text } from "react-native";
+import { useDerivedValue } from "react-native-reanimated";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { PageHeader } from "../page-header";
 
@@ -16,6 +17,48 @@ const routes = {
   previous: () => <Text>Liste précédente</Text>,
   detail: () => <PageHeader title="Détail" />,
 };
+
+afterEach(() => jest.restoreAllMocks());
+
+it.each([
+  { progress: 0, reduced: false, visible: false },
+  { progress: 0.5, reduced: false, visible: true },
+  { progress: 0.5, reduced: true, visible: false },
+  { progress: 1, reduced: true, visible: true },
+])(
+  "reveals the centered recap at normalized progress $progress with reduced motion $reduced",
+  async ({ progress, reduced, visible }) => {
+    // Given
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValue(reduced);
+
+    function Recap() {
+      const reveal = useDerivedValue(() => progress);
+      return (
+        <PageHeader
+          title="Volley des Rives - 3 - 1 - Monts"
+          titleAlignment="center"
+          revealProgress={reveal}
+        >
+          <Text>3 - 1</Text>
+        </PageHeader>
+      );
+    }
+
+    // When
+    await renderRouter({ ...routes, detail: Recap }, { initialUrl: "/detail" });
+
+    // Then
+    const score = screen.getByText("3 - 1", { includeHiddenElements: true });
+    if (visible) {
+      expect(score).toBeVisible();
+    } else {
+      expect(score).not.toBeVisible();
+    }
+    expect(screen.getByRole("button", { name: "Retour" })).toBeVisible();
+  },
+);
 
 it("returns to the actual previous destination", async () => {
   // Given
@@ -62,16 +105,26 @@ it("keeps the accessible heading when compact content replaces the visual title"
   expect(screen.getByRole("button", { name: "Retour" })).toBeOnTheScreen();
 });
 
-it.each(["start", "center"] as const)(
-  "presents the title and subtitle as one accessible %s heading",
-  async (titleAlignment) => {
+it.each([
+  { titleAlignment: "center", subtitle: "Ligue A féminine" },
+  {
+    titleAlignment: "start",
+    subtitle: {
+      label: "Ligue A féminine",
+      content: <Text>Ligue A féminine</Text>,
+    },
+  },
+] as const)(
+  "presents the title and subtitle as one accessible $titleAlignment heading",
+  async ({ titleAlignment, subtitle }) => {
     // Given
     const contextualRoutes = {
       ...routes,
       detail: () => (
         <PageHeader
           title="Levallois Paris Saint-Cloud"
-          subtitle="Ligue A féminine"
+          subtitle={subtitle}
+          sportingIdentity={titleAlignment === "start"}
           titleAlignment={titleAlignment}
           titleArtwork={<Text accessibilityRole="image">Écusson</Text>}
         />

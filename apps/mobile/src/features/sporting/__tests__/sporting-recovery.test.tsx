@@ -279,7 +279,11 @@ it.each([401, 403, 404])(
         exact: true,
       }),
     );
-    await screen.findByRole("alert");
+    // Then
+    expect(await screen.findByRole("alert")).toHaveTextContent(/indisponible/i);
+    expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
+
+    // When
     mockFetch.mockImplementation((url: string) =>
       url.endsWith(`/clubs/${sportingId}`)
         ? Promise.reject(new TypeError("offline"))
@@ -295,7 +299,9 @@ it.each([401, 403, 404])(
     expect(
       screen.queryByRole("link", { name: /E-mail du club/ }),
     ).not.toBeOnTheScreen();
-    expect(screen.getByRole("alert")).toBeOnTheScreen();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Oups, une erreur est survenue",
+    );
   },
 );
 
@@ -323,6 +329,7 @@ it("distinguishes a failed teams section from a successful empty season and keep
   expect(screen.getByText("Club des Rives")).toBeOnTheScreen();
 
   // When
+  mockFetch.mockClear();
   mockFetch.mockImplementation(reads);
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
 
@@ -330,6 +337,9 @@ it("distinguishes a failed teams section from a successful empty season and keep
   expect(
     await screen.findByText("Pas d’équipe à afficher cette saison"),
   ).toBeOnTheScreen();
+  expect(mockFetch.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    `/clubs/${sportingId}/teams`,
+  ]);
   await user.press(screen.getByRole("tab", { name: "Infos" }));
   expect(
     await screen.findByRole("link", { name: /E-mail du club/ }),

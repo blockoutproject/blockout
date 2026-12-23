@@ -10,7 +10,6 @@ import {
 } from "@/shared/native/test-support/tab-view-native";
 import * as proSessionModule from "@/features/pro/pro-session";
 import { prepareProNativeIO } from "@/features/pro/test-support/pro-harness";
-import { Button } from "@/shared/components/button";
 import {
   act,
   cleanup,
@@ -983,7 +982,7 @@ it.each(["club", "team", "pool"] as const)(
     await waitFor(() => expect(session.accountId).toBe(account.accountId));
     await layoutSportingPage();
     await screen.findByRole("tab", { name: "À venir" });
-    expect(screen.getByTestId("native-tabs-pager")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
 
     // When
     await user.press(await screen.findByRole("button", { name: editLabel }));
@@ -1026,25 +1025,29 @@ it.each(["club", "team", "pool"] as const)(
 );
 
 it.each(["team", "pool"] as const)(
-  "uses one real %s follow/count region across tabs and submits through F06",
+  "keeps À venir selected after confirming both %s follow changes through F06",
   async (kind) => {
     // Given
     mockAuth0.hasValidCredentials.mockResolvedValue(true);
     const user = userEvent.setup();
-    const otherTab = kind === "team" ? "Terminés" : "À venir";
     await renderPage(kind === "team" ? <TeamRoute /> : <PoolRoute />);
     // The native layout belongs to the restored principal, not the retired guest subtree.
     await waitFor(() => expect(session.accountId).toBe(account.accountId));
     await layoutSportingPage();
-    await screen.findByRole("tab", { name: "À venir" });
-    expect(screen.getByTestId("native-tabs-pager")).toBeOnTheScreen();
+    await screen.findByRole("tab", {
+      name: kind === "team" ? "À venir" : "Classement",
+      selected: true,
+    });
     await screen.findByRole("button", { name: "Suivre", disabled: false });
     expect(
       mockFetch.mock.calls.filter(([url]) => url.includes(`/${kind}-follows/`)),
     ).toHaveLength(1);
 
     // When
-    await user.press(screen.getByRole("tab", { name: otherTab }));
+    if (kind === "team") {
+      await user.press(screen.getByRole("tab", { name: "Terminés" }));
+    }
+    await user.press(screen.getByRole("tab", { name: "À venir" }));
     await user.press(screen.getByRole("button", { name: "Suivre" }));
 
     // Then
@@ -1068,7 +1071,21 @@ it.each(["team", "pool"] as const)(
       "Bearer test-access-token",
     );
     expect(
-      screen.getByRole("tab", { name: otherTab, selected: true }),
+      screen.getByRole("tab", { name: "À venir", selected: true }),
+    ).toBeOnTheScreen();
+
+    // When
+    await user.press(screen.getByRole("button", { name: "Suivi" }));
+
+    // Then
+    await screen.findByRole("button", {
+      name: "Suivre",
+      selected: false,
+      busy: false,
+    });
+    expect(await screen.findByLabelText("7 abonnés")).toBeOnTheScreen();
+    expect(
+      screen.getByRole("tab", { name: "À venir", selected: true }),
     ).toBeOnTheScreen();
   },
 );
@@ -1256,36 +1273,38 @@ it("shares the newest/selected club season between teams and both calendar entri
   ).toBe(true);
 });
 
-it("replaces the club's native scroll context on season change while retaining its selected category", async () => {
-  // Given: a visited calendar belongs to the original season and its native pager.
+it("retains Club Infos and the selected calendar when dismissing or applying a season", async () => {
+  // Given
   const user = userEvent.setup();
   await renderPage(<ClubScreen clubId={sportingId} />, "club-season");
   await layoutSportingPage();
-  await screen.findByRole("tab", { name: "À venir" });
+  const contacts = await screen.findByRole("header", { name: "Coordonnées" });
   await user.press(screen.getByRole("tab", { name: "Terminés" }));
   await screen.findByText("Pas de match pour cette sélection");
-  const originalPager = screen.getByTestId("native-tabs-pager");
 
-  // When: opening choices does not change the season or dispose its scroll context.
+  // When
   await user.press(screen.getByRole("button", { name: "Saison du club" }));
-
-  // Then: closing the sheet leaves its originating pager and category in place.
   expect(screen).toHavePathname("/club-season");
   await user.press(screen.getByRole("button", { name: "Fermer" }));
+
+  // Then
   expect(screen).toHavePathname("/");
-  expect(originalPager).toBeOnTheScreen();
+  expect(contacts).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", { name: "Saison du club" }),
+  ).toHaveAccessibilityValue({ text: season.label });
   expect(
     screen.getByRole("tab", { name: "Terminés", selected: true }),
   ).toBeVisible();
 
-  // When: applying another season starts a new native context, not a restoration of the old offset.
+  // When
   await user.press(screen.getByRole("button", { name: "Saison du club" }));
   await user.press(screen.getByRole("radio", { name: olderSeason.label }));
   expect(screen).toHavePathname("/");
   await layoutNativeTabs();
 
-  // Then: native pager disposal is observed at its host boundary; shared scene ownership remains real.
-  expect(originalPager).not.toBeOnTheScreen();
+  // Then: the existing Infos content survives while the calendar now reads the chosen season.
+  expect(contacts).toBeOnTheScreen();
   expect(
     screen.getByRole("tab", { name: "Terminés", selected: true }),
   ).toBeOnTheScreen();
@@ -1362,12 +1381,11 @@ it("retains a valid season through failed retrieval and falls back only after su
   await renderPage(<ClubScreen clubId={sportingId} />, "club-season");
   await layoutSportingPage();
   await screen.findByRole("tab", { name: "À venir" });
-  await screen.findByText(club.club.name);
+  const contacts = await screen.findByRole("header", { name: "Coordonnées" });
   await user.press(screen.getByRole("tab", { name: "Équipes" }));
   await user.press(screen.getByRole("button", { name: "Saison du club" }));
   await user.press(screen.getByRole("radio", { name: olderSeason.label }));
   await layoutNativeTabs();
-  const selectedPager = screen.getByTestId("native-tabs-pager");
   mockFetch.mockRejectedValue(new TypeError("offline"));
 
   // When
@@ -1393,29 +1411,38 @@ it("retains a valid season through failed retrieval and falls back only after su
     await screen.findByRole("button", { name: "Saison du club" }),
   ).toHaveAccessibilityValue({ text: olderSeason.label });
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
-  club = { ...club, seasons: [season] };
-  mockFetch.mockImplementation(reads);
-  // When
+
+  // When: this successful detail no longer offers the previous selection.
+  club = {
+    ...club,
+    club: { ...club.club, name: "Volley des Rives" },
+    seasons: [season],
+  };
   await act(async () => {
     await client.refetchQueries({
       queryKey: getGetClubQueryKey(sportingId),
       exact: true,
     });
   });
-  // The accepted fallback replaces the old season's native container before its new layout arrives.
-  await waitFor(() => expect(selectedPager).not.toBeOnTheScreen());
+  await screen.findByText(club.club.name);
   await layoutNativeTabs();
+
   // Then
-  await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Saison du club" }),
-    ).toHaveAccessibilityValue({ text: season.label }),
-  );
+  expect(
+    await screen.findByRole("button", { name: "Saison du club" }),
+  ).toHaveAccessibilityValue({ text: season.label });
+  expect(
+    screen.getByRole("tab", { name: "Équipes", selected: true }),
+  ).toBeOnTheScreen();
+  expect(contacts).toBeOnTheScreen();
 });
 
-it.each(["empty", "populated"] as const)(
-  "keeps the selected %s season after a former teams request completes late",
-  async (currentState) => {
+it.each([
+  { count: 0, content: "Pas d’équipe à afficher cette saison" },
+  { count: 2, content: olderTeam.name },
+])(
+  "keeps the selected season's $count teams after a former request completes late",
+  async ({ count, content }) => {
     // Given: generated reads and the screen stay real; only HTTP completion is controlled.
     const formerTeams = Promise.withResolvers<Response>();
     mockFetch.mockImplementation((url: string) => {
@@ -1424,11 +1451,13 @@ it.each(["empty", "populated"] as const)(
         if (parsed.searchParams.get("seasonId") === season.id) {
           return formerTeams.promise;
         }
-        if (currentState === "empty") {
-          return Promise.resolve(
-            Response.json({ seasonId: olderSeason.id, items: [] }),
-          );
-        }
+        const first = { ...team.team, season: olderSeason };
+        return Promise.resolve(
+          Response.json({
+            seasonId: olderSeason.id,
+            items: count === 0 ? [] : [first, { ...first, team: olderTeam }],
+          }),
+        );
       }
       return reads(url);
     });
@@ -1443,16 +1472,13 @@ it.each(["empty", "populated"] as const)(
       busy: true,
     });
     expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    expect(screen.queryByRole("header", { name: /Équipes.*\d/ })).toBeNull();
 
     // When
     await user.press(screen.getByRole("button", { name: "Saison du club" }));
     await user.press(screen.getByRole("radio", { name: olderSeason.label }));
     await layoutNativeTabs();
-    const currentContent =
-      currentState === "empty"
-        ? "Pas d’équipe à afficher cette saison"
-        : olderTeam.name;
-    await screen.findByText(currentContent);
+    await screen.findByText(content);
     await act(async () =>
       formerTeams.resolve(
         Response.json({
@@ -1469,13 +1495,10 @@ it.each(["empty", "populated"] as const)(
     expect(
       screen.getByRole("button", { name: "Saison du club" }),
     ).toHaveAccessibilityValue({ text: olderSeason.label });
-    if (currentState === "populated") {
-      expect(
-        screen.getByRole("link", { name: currentContent }),
-      ).toBeOnTheScreen();
-    } else {
-      expect(screen.getByText(currentContent)).toBeOnTheScreen();
-    }
+    expect(
+      screen.getByRole("header", { name: `Équipes (${count})` }),
+    ).toBeOnTheScreen();
+    expect(screen.getByText(content)).toBeOnTheScreen();
   },
 );
 
@@ -1549,13 +1572,14 @@ it("keeps a clubless professional team and one follow action across distinct pha
 
 it("opens exact club and long participation identities without substituting a namesake", async () => {
   // Given
+  const clubId = "00000000-0000-4000-8000-000000000016";
   const initialTitle =
     "Championnat interdépartemental de la Vallée et des Montagnes \u00B7 Poule A \u00B7 Phase initiale";
   const finalTitle =
     "Championnat interdépartemental de la Vallée et des Montagnes \u00B7 Poule A \u00B7 Phase finale";
   team = {
     ...team,
-    team: { ...team.team, club: club.club },
+    team: { ...team.team, club: { ...club.club, id: clubId } },
     participations: team.participations.map((entry) => ({
       ...entry,
       pool: {
@@ -1571,6 +1595,7 @@ it("opens exact club and long participation identities without substituting a na
   await renderPage(<TeamScreen teamId={sportingId} />);
   await layoutSportingPage();
   await screen.findByRole("tab", { name: "À venir" });
+  expect(screen.queryByText(club.club.name)).not.toBeOnTheScreen();
 
   // When
   await user.press(
@@ -1598,7 +1623,7 @@ it("opens exact club and long participation identities without substituting a na
   // Then
   expect(mockPush).toHaveBeenCalledWith({
     pathname: "/clubs/[clubId]",
-    params: { clubId: sportingId },
+    params: { clubId },
   });
   expect(mockPush).toHaveBeenCalledWith({
     pathname: "/pools/[poolId]",
@@ -1687,6 +1712,8 @@ it.each(["Équipes", "À venir", "Terminés"])(
       await screen.findByRole("header", { name: "Pas de saison à afficher" }),
     ).toBeOnTheScreen();
     expect(screen.getAllByText("Pas de saison à afficher")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Saison du club" })).toBeNull();
+    expect(screen.queryByRole("header", { name: /Équipes.*\d/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull();
     expect(mockFetch).not.toHaveBeenCalled();
 
@@ -1720,29 +1747,50 @@ it.each(["Équipes", "À venir", "Terminés"])(
   },
 );
 
-it.each([404, 503])(
-  "presents unavailable and failed initial reads with opaque copy (%s)",
-  async (status) => {
+it.each(["team", "pool", "club"] as const)(
+  "distinguishes a refused %s detail from a failed network read without exposing its identity",
+  async (kind) => {
     // Given
-    mockFetch.mockImplementation((url: string) =>
-      url.includes("/teams/")
-        ? Promise.resolve(
-            Response.json(
-              { type: "about:blank", title: "Unavailable", status },
-              { status },
-            ),
-          )
-        : reads(url),
-    );
-    await renderPage(<TeamScreen teamId={sportingId} />);
+    const user = userEvent.setup();
+    const identity = {
+      team: team.team.team.name,
+      pool: pool.pool.pool.name,
+      club: club.club.name,
+    }[kind];
+    let offline = false;
+    mockFetch.mockImplementation((url: string) => {
+      if (new URL(url).pathname !== `/${kind}s/${sportingId}`) {
+        return reads(url);
+      }
+      return offline
+        ? Promise.reject(new TypeError("offline"))
+        : Promise.resolve(Response.json({ title: identity }, { status: 404 }));
+    });
 
     // When
-    const error = await screen.findByRole("alert");
+    await renderPage(
+      {
+        team: <TeamScreen teamId={sportingId} />,
+        pool: <PoolScreen poolId={sportingId} />,
+        club: <ClubScreen clubId={sportingId} />,
+      }[kind],
+    );
 
     // Then
-    expect(error).toHaveTextContent("Oups, une erreur est survenue");
-    expect(screen.queryByText(team.team.team.name)).not.toBeOnTheScreen();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/indisponible/i);
+    expect(screen.queryByText(identity)).not.toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
     expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
+
+    // When
+    offline = true;
+    await user.press(screen.getByRole("button", { name: "Réessayer" }));
+
+    // Then
+    await screen.findByRole("alert", { name: "Oups, une erreur est survenue" });
+    expect(screen.queryByText(identity)).not.toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
+    expect(mockPush).not.toHaveBeenCalled();
   },
 );
 
@@ -1849,6 +1897,37 @@ it("keeps match identities and independent missing sections without a zero score
   expect(screen.getByLabelText("Arbitres : -")).toBeOnTheScreen();
   expect(screen.queryByText("0")).not.toBeOnTheScreen();
 });
+
+it.each([
+  { contacts: { city: "Niort", postalCode: "79000" }, label: "Niort (79000)" },
+  { contacts: { city: "Niort" }, label: "Niort" },
+  { contacts: { postalCode: "01230" }, label: "01230" },
+])(
+  "shows the passive Club locality $label using only permitted contacts",
+  async ({ contacts, label }) => {
+    // Given: a separate map label must not supply a missing contact value.
+    club.contacts = contacts;
+    club.location = {
+      latitude: 46.32,
+      longitude: -0.46,
+      label: "Point du club",
+    };
+    const user = userEvent.setup();
+    await renderPage(<ClubScreen clubId={sportingId} />);
+    await layoutSportingPage();
+
+    // When: leaving Infos isolates the shared identity from the location card.
+    await user.press(await screen.findByRole("tab", { name: "À venir" }));
+
+    // Then
+    expect(screen.getByText(label)).toBeOnTheScreen();
+    expect(screen.queryByText("Point du club")).not.toBeOnTheScreen();
+    expect(screen.queryByRole("link", { name: label })).toBeNull();
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Suivre|Suivi/ })).toBeNull();
+    expect(screen.queryByLabelText(/abonné/)).toBeNull();
+  },
+);
 
 it("opens only effective safe contacts and labels the club municipality separately", async () => {
   // Given
@@ -2264,9 +2343,7 @@ it("hides retained club teams when their parent becomes unavailable", async () =
   });
 
   // Then
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Oups, une erreur est survenue",
-  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/indisponible/i);
   expect(screen.queryByText(team.team.team.name)).not.toBeOnTheScreen();
 });
 
@@ -2295,6 +2372,7 @@ it("distinguishes an empty club season from a failed team read", async () => {
   expect(
     screen.queryByText("Pas d’équipe à afficher cette saison"),
   ).not.toBeOnTheScreen();
+  expect(screen.queryByRole("header", { name: /Équipes.*\d/ })).toBeNull();
   expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
   // When: a failed initial catalogue is revisited, only its explicit card action may retry.
   await user.press(screen.getByRole("tab", { name: "Infos" }));
@@ -2312,6 +2390,10 @@ it("distinguishes an empty club season from a failed team read", async () => {
   expect(
     await screen.findByText("Pas d’équipe à afficher cette saison"),
   ).toBeOnTheScreen();
+  expect(screen.getByRole("header", { name: "Équipes (0)" })).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", { name: "Saison du club" }),
+  ).toHaveAccessibilityValue({ text: season.label });
   expect(screen.getByLabelText("Actualiser les données")).toBeDisabled();
   await user.press(screen.getByRole("button", { name: "Actualiser" }));
   expect(
@@ -2392,9 +2474,7 @@ it("suppresses a retained team after a current visibility refusal", async () => 
   });
 
   // Then
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Oups, une erreur est survenue",
-  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/indisponible/i);
   await waitFor(() =>
     expect(screen.queryByText(team.team.team.name)).not.toBeOnTheScreen(),
   );
@@ -2413,92 +2493,62 @@ const teamDivision = {
   logoUrl: `/divisions/${teamDivisionId}/logo`,
 };
 
-it("keeps the team's own division artwork when its foreground team logo fails", async () => {
-  // Given: the team and its pool belong to the same division, with separate crest and division images.
-  team.team.team.logoUrl = `/teams/${sportingId}/logo`;
-  team.team.classification.division = teamDivision;
-  team.participations[0].classification.division = teamDivision;
-  await renderPage(<TeamScreen teamId={sportingId} />);
-  await layoutSportingPage();
-  await screen.findByRole("tab", { name: "À venir" });
-  const slot = await screen.findByRole("image", {
-    name: `Logo : ${team.team.team.name}`,
-  });
+it.each(["team", "pool"] as const)(
+  "keeps the known %s classification and follow action when the logo fails and format is missing",
+  async (kind) => {
+    // Given: the team has its own crest and the pool uses its division logo.
+    const division = { ...teamDivision, name: "Prénationale" };
+    const classification = { division, gender: "male" } as const;
+    const crest = `/teams/${sportingId}/logo`;
+    team.team.team.logoUrl = crest;
+    team.team.classification = classification;
+    pool.pool.classification = classification;
+    const name = kind === "team" ? team.team.team.name : pool.pool.pool.name;
+    const logoName = kind === "team" ? name : division.name;
+    const logoUrl = kind === "team" ? crest : division.logoUrl;
+    const user = userEvent.setup();
+    await renderPage(kind === "team" ? <TeamRoute /> : <PoolRoute />);
+    await layoutSportingPage();
+    const slot = await screen.findByRole("image", {
+      name: `Logo : ${logoName}`,
+    });
+    const image = within(slot).getByTestId("sporting-logo-image");
+    expect(image).toHaveProp(
+      "source",
+      expect.arrayContaining([
+        { uri: `https://api.example.invalid${logoUrl}` },
+      ]),
+    );
 
-  // When
-  await fireEvent(within(slot).getByTestId("sporting-logo-image"), "error", {
-    nativeEvent: { error: "Native decode failed" },
-  });
+    // When
+    await fireEvent(image, "error", {
+      nativeEvent: { error: "Native decode failed" },
+    });
 
-  // Then
-  await screen.findByRole("image", {
-    name: `Logo indisponible : ${team.team.team.name}`,
-  });
-  expect(screen.getByTestId("sporting-logo-atmosphere")).toHaveProp("source", {
-    uri: `https://api.example.invalid${teamDivision.logoUrl}`,
-    cache: "reload",
-  });
-  expect(screen.getByText(team.team.team.name)).toBeOnTheScreen();
-  expect(
-    mockFetch.mock.calls.filter(([url]) => String(url).includes("/logo")),
-  ).toHaveLength(0);
-});
-it("keeps sharp artwork, classification and the follow action usable when the decorative image fails", async () => {
-  // Given: only HTTP and native image events are controlled; the page keeps its actual read owners.
-  const user = userEvent.setup();
-  const follow = jest.fn();
-  team.team.team.logoUrl = `/teams/${sportingId}/logo`;
-  team.team.classification = {
-    division: teamDivision,
-    format: "6x6",
-    gender: "female",
-  };
-  await renderPage(
-    <TeamScreen
-      teamId={sportingId}
-      renderFollow={() => (
-        <Button label="Suivre cette équipe" onPress={follow} />
-      )}
-    />,
-  );
-  await layoutSportingPage();
-  await screen.findByRole("tab", { name: "À venir" });
-  const slot = await screen.findByRole("image", {
-    name: `Logo : ${team.team.team.name}`,
-  });
-  await fireEvent(within(slot).getByTestId("sporting-logo-image"), "display");
+    // Then
+    await screen.findByRole("image", {
+      name: `Logo indisponible : ${logoName}`,
+    });
+    expect(screen.getByRole("header", { name })).toBeOnTheScreen();
+    expect(screen.getByText("Prénationale")).toBeOnTheScreen();
+    expect(screen.getByText(season.label)).toBeOnTheScreen();
+    expect(screen.getByText("Masculin")).toBeOnTheScreen();
+    expect(screen.queryByText(/\d+\s*×\s*\d+/)).toBeNull();
+    expect(await screen.findByLabelText("7 abonnés")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull();
 
-  // When
-  await fireEvent(screen.getByTestId("sporting-logo-atmosphere"), "error", {
-    nativeEvent: { error: "Decorative image decoding failed" },
-  });
+    // When
+    await user.press(screen.getByRole("button", { name: "Suivre" }));
 
-  // Then
-  expect(
-    screen.queryByTestId("sporting-logo-atmosphere"),
-  ).not.toBeOnTheScreen();
-  expect(
-    screen.getByRole("image", {
-      name: `Logo : ${team.team.team.name}`,
-      busy: false,
-    }),
-  ).toBeOnTheScreen();
-  expect(screen.getByText(team.team.team.name)).toBeOnTheScreen();
-  expect(screen.getByText("Division des Deux Rives")).toBeOnTheScreen();
-  expect(screen.getByText(season.label)).toBeOnTheScreen();
-  const action = screen.getByRole("button", { name: "Suivre cette équipe" });
-  expect(action).toBeEnabled();
+    // Then
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/sign-in-invitation",
+      params: { reason: "follow" },
+    });
+  },
+);
 
-  // When
-  await user.press(action);
-
-  // Then: the entity owner still receives the ordinary action, without any extra logo read.
-  expect(follow).toHaveBeenCalledTimes(1);
-  expect(
-    mockFetch.mock.calls.filter(([url]) => String(url).includes("/logo")),
-  ).toHaveLength(0);
-});
-it("keeps versioned public artwork in native memory and withdraws both layers after refusal", async () => {
+it("keeps a versioned team crest in native memory and withdraws it after refusal", async () => {
   // Given
   const logoUrl = `/teams/${sportingId}/logo?v=${"a".repeat(64)}`;
   team.team.team.logoUrl = logoUrl;
@@ -2515,7 +2565,6 @@ it("keeps versioned public artwork in native memory and withdraws both layers af
     expect.arrayContaining([{ uri: `https://api.example.invalid${logoUrl}` }]),
   );
   expect(image).toHaveProp("cachePolicy", "memory");
-  expect(screen.getByTestId("sporting-logo-atmosphere")).toBeOnTheScreen();
   mockFetch.mockImplementation((url: string) =>
     new URL(url).pathname.endsWith(`/teams/${sportingId}`)
       ? Promise.resolve(Response.json({}, { status: 403 }))
@@ -2533,9 +2582,7 @@ it("keeps versioned public artwork in native memory and withdraws both layers af
       screen.queryByRole("image", { name: `Logo : ${team.team.team.name}` }),
     ).not.toBeOnTheScreen(),
   );
-  expect(
-    screen.queryByTestId("sporting-logo-atmosphere"),
-  ).not.toBeOnTheScreen();
+  expect(screen.queryByText(teamDivision.name)).not.toBeOnTheScreen();
   expect(
     mockFetch.mock.calls.filter(([url]) => String(url).includes("/logo")),
   ).toHaveLength(0);

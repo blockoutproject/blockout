@@ -1,43 +1,89 @@
-import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import {
   FollowControl,
   FollowerCount,
-  type FollowStateRead,
-  type FollowingTarget,
+  type FollowActionProps,
 } from "@/features/following";
 
-/** Current public target/season; F06 owns the private relationship and independent public count. */
-export interface SportingActionsProps {
-  target: FollowingTarget;
-  season: SportingSeasonResponse;
-  contextColor?: string;
-  /** The route shares this same reader with F03's initial composition. */
-  read: FollowStateRead;
-}
-
-/** F06 keeps the shared action/audience row stable inside the identity card and resets only its private control state. */
-export function SportingActions(props: Readonly<SportingActionsProps>) {
+/** The two curved ends follow the natural width of the action and its independent public count. */
+export function SportingActions(props: Readonly<FollowActionProps>) {
   const { colors } = useTheme();
-  return (
-    <View style={[styles.actions, { borderTopColor: colors.border }]}>
-      <FollowControl
-        target={props.target}
-        season={props.season}
-        read={props.read}
-        contextColor={props.contextColor}
-        audience={<FollowerCount target={props.target} />}
+  const { fontScale } = useWindowDimensions();
+  // Only the visible face needs clearance. Its native touch target already adds some at ordinary text sizes.
+  const height = Math.max(
+    tokens.size.control.compact,
+    tokens.typography.strong.lineHeight * fontScale +
+      tokens.layout.actions.verticalInset * 2,
+  );
+  const touchInset = Math.max(0, (tokens.touch.minimum - height) / 2);
+  const join = (
+    <Svg accessible={false} width={42} height={28} viewBox="0 0 42 28">
+      <Path
+        fill={colors.solidCanvas}
+        d="M0 26 C10 26 12 23 16 15 C21 5 29 0 42 0 V28 H0 Z"
       />
+    </Svg>
+  );
+  return (
+    <View pointerEvents="box-none" style={styles.actions}>
+      <View
+        pointerEvents="none"
+        style={[styles.base, { backgroundColor: colors.solidCanvas }]}
+      />
+      <View
+        pointerEvents="box-none"
+        style={[styles.group, { paddingVertical: clearance - touchInset }]}
+      >
+        <View pointerEvents="none" style={styles.joins}>
+          {join}
+          <View
+            style={[styles.middle, { backgroundColor: colors.solidCanvas }]}
+          />
+          <View style={styles.flip}>{join}</View>
+        </View>
+        <View
+          pointerEvents="none"
+          style={[styles.pill, { backgroundColor: colors.subtle }]}
+        />
+        <FollowControl
+          {...props}
+          audience={<FollowerCount target={props.target} />}
+        />
+      </View>
     </View>
   );
 }
 
+const clearance = tokens.spacing.sm;
+
 const styles = StyleSheet.create({
   actions: {
-    minHeight: tokens.touch.minimum,
-    borderTopWidth: tokens.border.thin,
-    paddingTop: tokens.spacing.md,
+    alignItems: "center",
+    paddingHorizontal: 2 * tokens.radius.panel,
+  },
+  base: {
+    ...StyleSheet.absoluteFill,
+    top: clearance + tokens.size.control.compact / 2,
+    borderTopLeftRadius: tokens.radius.panel,
+    borderTopRightRadius: tokens.radius.panel,
+  },
+  group: { maxWidth: "100%" },
+  joins: {
+    position: "absolute",
+    flexDirection: "row",
+    top: 0,
+    left: -tokens.radius.panel,
+    right: -tokens.radius.panel,
+  },
+  middle: { flex: 1, marginHorizontal: -1 },
+  flip: { transform: [{ scaleX: -1 }] },
+  pill: {
+    ...StyleSheet.absoluteFill,
+    top: clearance,
+    bottom: clearance,
+    borderRadius: tokens.radius.full,
   },
 });

@@ -1,7 +1,7 @@
 /** Narrow sporting-page composition; private state and actions remain feature-owned. */
 export { FollowControl } from "./components/follow-button";
 
-export type { FollowControlProps } from "./components/follow-button";
+export type { FollowActionProps } from "./components/follow-button";
 
 export { useFollowStateQuery } from "./api/use-follow-state-query";
 

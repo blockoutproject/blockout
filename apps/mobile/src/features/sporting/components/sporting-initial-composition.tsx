@@ -8,12 +8,13 @@ import { ScreenState } from "@/shared/components/screen-state";
 import { ErrorState } from "@/shared/components/state-card";
 import { hasReadError } from "@/shared/components/read-feedback";
 import { NavigationAccent } from "@/shared/components/navigation-accent";
+import { isResourceReadRefused } from "@/shared/api/access-denied";
 import {
   ContentRevealContext,
   useSingleContentReveal,
 } from "@/shared/components/content-reveal";
 
-/** A season can replace the pager while the common card remains presented within the detail visit. */
+/** The identity enters once, independently of tab changes and season selection. */
 export const SportingIdentityRevealContext = createContext<
   ReturnType<typeof useSingleContentReveal>["motion"] | undefined
 >(undefined);
@@ -21,7 +22,13 @@ export const SportingIdentityRevealContext = createContext<
 /** An existing Query result supplies indispensable data and safe read recovery, never a copied cache. */
 export type SportingInitialRead = Pick<
   UseQueryResult<unknown, Error>,
-  "data" | "isError" | "isPending" | "errorUpdatedAt" | "isFetching" | "refetch"
+  | "data"
+  | "error"
+  | "isError"
+  | "isPending"
+  | "errorUpdatedAt"
+  | "isFetching"
+  | "refetch"
 >;
 
 function isSportingInitialReadReady(read: SportingInitialRead) {
@@ -33,7 +40,7 @@ export interface SportingInitialCompositionProps {
   initialSceneSelected: boolean;
   detail: SportingInitialRead;
   follow?: SportingInitialRead;
-  canvasTint?: string;
+  navigationAccent?: string;
   header: ReactNode;
   loading: ReactNode;
   children: ReactNode;
@@ -44,7 +51,7 @@ export function SportingInitialComposition({
   detail,
   initialSceneSelected,
   follow,
-  canvasTint,
+  navigationAccent,
   header,
   loading,
   children,
@@ -71,8 +78,8 @@ export function SportingInitialComposition({
   }
 
   return (
-    <Page fullBleed canvasTint={blocked ? undefined : canvasTint}>
-      <NavigationAccent color={blocked ? undefined : canvasTint} />
+    <Page fullBleed solid>
+      <NavigationAccent color={blocked ? undefined : navigationAccent} />
       <View
         style={[styles.content, blocked && styles.hidden]}
         pointerEvents={blocked ? "none" : "auto"}
@@ -94,17 +101,22 @@ export function SportingInitialComposition({
       </View>
       {blocked && (
         <View style={StyleSheet.absoluteFill}>
-          <PageViewport header={header}>
+          <PageViewport header={header} solid>
             <PageScrollView>
               {failed || retrying ? (
                 <ScreenState>
                   <ErrorState
+                    title={
+                      isResourceReadRefused(detail.error)
+                        ? "Cette fiche est indisponible"
+                        : undefined
+                    }
                     onRetry={() => void retry()}
                     retrying={retrying && fetching}
                   />
                 </ScreenState>
               ) : fetching ? (
-                <PageContent>{loading}</PageContent>
+                <PageContent style={styles.loading}>{loading}</PageContent>
               ) : null}
             </PageScrollView>
           </PageViewport>
@@ -115,6 +127,7 @@ export function SportingInitialComposition({
 }
 
 const styles = StyleSheet.create({
+  loading: { paddingTop: 0 },
   content: { flex: 1 },
   hidden: { opacity: 0 },
 });

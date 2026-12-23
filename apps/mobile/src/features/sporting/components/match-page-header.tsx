@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { clamp, useDerivedValue } from "react-native-reanimated";
 import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
 import { PageScrollContext } from "@/shared/components/page-scroll-binding";
 import { PageHeader } from "@/shared/components/page-header";
@@ -16,13 +17,20 @@ export interface MatchPageHeaderProps {
 /** The ordinary page's existing native offset reveals ordered logos and accepted result context without measuring the summary. */
 export function MatchPageHeader({ match }: Readonly<MatchPageHeaderProps>) {
   const offset = useContext(PageScrollContext)?.offset;
+  const revealProgress = useDerivedValue(() =>
+    clamp(
+      (offset?.get() ?? 0) / tokens.motion.navigation.headerRevealDistance,
+      0,
+      1,
+    ),
+  );
   const { colors } = useTheme();
   const label = matchHeaderLabel(match);
   return (
     <PageHeader
       title={`${match.home.name} - ${label} - ${match.away.name}`}
       titleAlignment="center"
-      revealOffset={offset ?? null}
+      revealProgress={revealProgress}
     >
       <View
         pointerEvents="none"
