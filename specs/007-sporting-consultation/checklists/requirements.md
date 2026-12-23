@@ -31,6 +31,7 @@
 
 ## Notes
 
+- A02, FR-004, FR-034 and SC-001 cover the full expanded pool name, single-line division in both states and even clearance around the follow action and count at narrow widths with enlarged text. FR-016 and FR-024 retain calendar and map behavior under F13 FR-039.
 - A04, FR-007–FR-008 and SC-001 cover Club teams under one selected season and the exact team destination. F13 FR-045 governs the rows. A16 and FR-016 retain the calendar halo independently.
 - FR-008 owns exact sporting opening, ordinary history/Back and direct-link Search default under F13’s shared main-navigation rule. FR-018 specifies which visible data refreshes and what survives failure without assigning an endpoint per tab. A17/A29 and SC-004 retain refresh, stale-response and context guarantees. API boundaries remain technical-planning choices.
 - The two implementation-detail criteria remain open because FR-018 specifies retention in Query and FR-021 refers to “HTTP 200 unavailable”.
