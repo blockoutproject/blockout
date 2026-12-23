@@ -6,6 +6,7 @@ import com.blockout.backend.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
+import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -23,6 +24,28 @@ final class FfvbAdmissionMetrics {
   private final Map<String, Source> bindings;
   private final Map<Bucket, Demand> demand = new HashMap<>();
   private final Map<CollectionSourceScopeEnum, Integer> unresolved = new HashMap<>();
+  private final Map<Tags, Timer> ages = new HashMap<>();
+  private final Map<Tags, Integer> missing = new HashMap<>();
+  private boolean unavailable;
+
+  /** Sample every eligible role, including successful reads that are not due again yet. */
+  void acquisition(Target target) {
+    if (unavailable) {
+      return;
+    }
+    Tags tags = roleTags(bindings.get(target.organizerReference()).scope(), target.kind());
+    Instant success = target.lastSuccessAt();
+    if (success == null || success.isAfter(now)) {
+      missing.merge(tags, 1, Integer::sum);
+      return;
+    }
+    try {
+      ages.computeIfAbsent(tags, key -> meters.timer("collection.ffvb.acquisition.age", key))
+          .record(Duration.between(success, now));
+    } catch (RuntimeException failure) {
+      unavailable(failure);
+    }
+  }
 
   void unresolved(Target table) {
     unresolved.merge(bindings.get(table.organizerReference()).scope(), 1, Integer::sum);
@@ -40,6 +63,9 @@ final class FfvbAdmissionMetrics {
 
   /** Report zero demand for evaluated levels only. A delay requires an actual due role. */
   void record() {
+    if (unavailable) {
+      return;
+    }
     try {
       for (CollectionSourceScopeEnum level :
           bindings.values().stream().map(Source::scope).distinct().toList()) {
@@ -51,25 +77,36 @@ final class FfvbAdmissionMetrics {
             .record(unresolved.getOrDefault(level, 0));
         for (CollectionTargetKindEnum role :
             List.of(CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS)) {
+          Tags tags = roleTags(level, role);
+          meters
+              .summary("collection.ffvb.acquisition.missing", tags)
+              .record(missing.getOrDefault(tags, 0));
           record(new Bucket(level, role, true));
           record(new Bucket(level, role, false));
         }
       }
     } catch (RuntimeException failure) {
-      log.atWarn()
-          .addKeyValue("operation", "ffvb_admission_demand")
-          .addKeyValue("outcome", "unavailable")
-          .addKeyValue("error.type", failure.getClass().getName())
-          .log("FFVB admission demand is unavailable");
+      unavailable(failure);
     }
+  }
+
+  private void unavailable(RuntimeException failure) {
+    unavailable = true;
+    log.atWarn()
+        .addKeyValue("operation", "ffvb_admission_demand")
+        .addKeyValue("outcome", "unavailable")
+        .addKeyValue("error.type", failure.getClass().getName())
+        .log("FFVB admission demand is unavailable");
+  }
+
+  private static Tags roleTags(CollectionSourceScopeEnum level, CollectionTargetKindEnum role) {
+    return Tags.of("level", level == null ? "unknown" : level.getValue(), "role", role.getValue());
   }
 
   private void record(Bucket bucket) {
     Tags tags =
-        Tags.of(
-            "level", bucket.level() == null ? "unknown" : bucket.level().getValue(),
-            "role", bucket.role().getValue(),
-            "outcome", bucket.free() ? "available" : "reserved");
+        roleTags(bucket.level(), bucket.role())
+            .and("outcome", bucket.free() ? "available" : "reserved");
     Demand roles = demand.get(bucket);
     meters.summary("collection.ffvb.admission.due", tags).record(roles == null ? 0 : roles.count);
     if (roles != null) {

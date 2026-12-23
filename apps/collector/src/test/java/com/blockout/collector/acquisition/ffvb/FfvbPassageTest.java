@@ -32,6 +32,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,22 +49,82 @@ import org.mockito.ArgumentCaptor;
 class FfvbPassageTest {
   private static final URI ROOT = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/");
   private static final URI EXPORT = ROOT.resolve("vbspo_calendrier_export.php");
-  private static final String FORM =
-      """
-      <form method=post action=vbspo_calendrier_export.php>
-        <input name=cal_codent value=TEST><input name=cal_saison value='2026/2027'>
-        <input name=cal_coddiv value=DIV><input name=cal_codtour value=''>
-        <input name=cal_codpoule value=''><input name=typ_edition value=E>
-        <input name=type value=RES><input name=rech_equipe value=''>
-      </form>
-      """;
+  private static final String FORM = FfvbCalendarFixture.form("TEST", "DIV");
   private static final Instant HTML = Instant.parse("2026-12-20T14:00:00Z");
   private final ProviderHttpClient http = mock(ProviderHttpClient.class);
   private final PassageObservations observations = mock(PassageObservations.class);
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final Clock clock = Clock.fixed(HTML.plusSeconds(5), ZoneOffset.UTC);
+  private final FfvbRequestBudget budget = FfvbBudgetFixture.budget(clock, meters);
   private final FfvbPassage passage =
-      new FfvbPassage(
-          http, observations, () -> 10L, Clock.fixed(HTML.plusSeconds(5), ZoneOffset.UTC), meters);
+      new FfvbPassage(http, observations, () -> 10L, clock, meters, budget);
+
+  @Test
+  @DisplayName("Discovery holds only its own binding and shares a page read during traversal")
+  void publishesAnotherBindingDuringDiscovery() throws Exception {
+    // Given
+    UUID binding = new UUID(1, 1);
+    Target menu =
+        Target.builder()
+            .sourceBindingId(binding)
+            .kind(CollectionTargetKindEnum.DISCOVERY)
+            .url(ROOT.resolve("menu"))
+            .dueAt(HTML.minusSeconds(3600))
+            .intervalMinutes(360)
+            .build();
+    Target held = target(publication("FIRST"), "AX").toBuilder().sourceBindingId(binding).build();
+    Target ready =
+        target(publication("SECOND"), "BX").toBuilder().sourceBindingId(new UUID(1, 2)).build();
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch delivered = new CountDownLatch(1);
+    when(http.page(held.url()))
+        .thenAnswer(
+            call -> {
+              // The real transport releases the departure turn before waiting for the response.
+              budget.beforeConnect("/calendar", "ordinary");
+              budget.beforeStart(() -> {});
+              started.countDown();
+              assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+              return new ProviderResponse(group("AX", "M1").getBytes(FfvbPage.CHARSET), held.url());
+            });
+    when(http.page(ready.url()))
+        .thenReturn(
+            new ProviderResponse(group("BX", "M2").getBytes(FfvbPage.CHARSET), ready.url()));
+    when(observations.submitCalendar(eq(ready), anyLong(), any(), any(), any()))
+        .thenAnswer(
+            call -> {
+              delivered.countDown();
+              return null;
+            });
+    passage.add(held);
+    passage.add(ready);
+    passage.discover(
+        menu,
+        () -> passage.reuse(PageRead.read(http, held.url(), () -> 7L, clock, FfvbPage::parse)));
+
+    // When
+    try (ExecutorService worker = Executors.newVirtualThreadPerTaskExecutor()) {
+      Future<?> collection = worker.submit(() -> passage.collect(true, target -> true));
+      try {
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(delivered.await(5, TimeUnit.SECONDS)).isTrue();
+        verify(observations)
+            .submitCalendar(eq(ready), anyLong(), argThat(Calendar::complete), any(), any());
+        verifyNoMoreInteractions(observations);
+      } finally {
+        release.countDown();
+      }
+      collection.get(5, TimeUnit.SECONDS);
+    }
+
+    // Then
+    verify(observations)
+        .submitCalendar(eq(held), eq(7L), argThat(Calendar::complete), eq(clock.instant()), any());
+    verify(http).page(held.url());
+    verify(http).page(ready.url());
+    verifyNoMoreInteractions(http, observations);
+  }
 
   @ParameterizedTest
   @CsvSource({"4,false", "4,true", "100,true"})

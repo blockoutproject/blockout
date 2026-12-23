@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -115,7 +116,7 @@ public class CollectPassage {
     private final SeasonlessAcquisition seasonless;
     private final List<CollectionBackend.Target> catalogs = new ArrayList<>();
     private final List<CollectionBackend.Target> clubsAndLocations = new ArrayList<>();
-    private final Map<UUID, Set<UUID>> reconciledPools = new LinkedHashMap<>();
+    private final Map<UUID, Set<UUID>> reconciledPools = new ConcurrentHashMap<>();
 
     private SelectedReads(CollectorLifecycle.AdmittedCycle context) {
       this.context = context;
@@ -133,12 +134,18 @@ public class CollectPassage {
     private void collect() {
       readSelection();
       boolean periodic = context.getCycle().mode() == CollectionModeEnum.PERIODIC;
-      catalogs.forEach(this::collectCatalog);
-      competitionReads.values().forEach(reader -> reader.collect(periodic, this::stillPresent));
-      clubsAndLocations.stream().filter(this::stillPresent).forEach(seasonless::collect);
-      competitionReads.values().forEach(CompetitionPassage::flushEvidence);
-      observations.requireConditionalEvidence();
-      lifecycle.complete(context, clock.instant());
+      try {
+        for (CollectionBackend.Target target : catalogs) {
+          competition(target).discover(target, () -> collectCatalog(target));
+        }
+        competitionReads.values().forEach(reader -> reader.collect(periodic, this::stillPresent));
+        clubsAndLocations.stream().filter(this::stillPresent).forEach(seasonless::collect);
+        competitionReads.values().forEach(CompetitionPassage::flushEvidence);
+        observations.requireConditionalEvidence();
+        lifecycle.complete(context, clock.instant());
+      } finally {
+        competitionReads.values().forEach(CompetitionPassage::finish);
+      }
     }
 
     private void readSelection() {
@@ -195,8 +202,11 @@ public class CollectPassage {
     }
 
     private boolean stillPresent(CollectionBackend.Target target) {
+      if (target.poolId() == null || target.sourceBindingId() == null) {
+        return true;
+      }
       Set<UUID> present = reconciledPools.get(target.sourceBindingId());
-      return target.poolId() == null || present == null || present.contains(target.poolId());
+      return present == null || present.contains(target.poolId());
     }
   }
 }

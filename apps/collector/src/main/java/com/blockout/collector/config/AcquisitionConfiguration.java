@@ -2,6 +2,7 @@ package com.blockout.collector.config;
 
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSource;
+import com.blockout.collector.acquisition.ffvb.FfvbRequestBudget;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderConnection;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
@@ -62,9 +63,18 @@ import org.springframework.util.StringUtils;
 
 /** Native, independent provider budgets shared across seasons and acquisition families. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({AcquisitionProperties.class, SportsUserAgentProperties.class})
+@EnableConfigurationProperties({
+  AcquisitionProperties.class,
+  SportsUserAgentProperties.class,
+  FfvbLimits.class
+})
 @RequiredArgsConstructor
 public class AcquisitionConfiguration {
+  private static final String PROVIDER_CONNECTION = "provider-connection";
+  // Only 429 uses this fallback. All other retries retain the native one-second interval.
+  private static final DefaultHttpRequestRetryStrategy FFVB_RETRY_AFTER =
+      new DefaultHttpRequestRetryStrategy(2, TimeValue.ofMinutes(1));
+
   private static final List<Header> UTC_PAGE_HEADERS =
       List.of(new BasicHeader("Cookie", "timezoneoffset=0"));
 
@@ -163,17 +173,26 @@ public class AcquisitionConfiguration {
     return new CollectorOperationsApi(client);
   }
 
+  /** Share the same physical start budget between passage dispatch and the transport. */
+  @Bean
+  @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
+  FfvbRequestBudget ffvbRequestBudget(
+      AcquisitionProperties properties, FfvbLimits limits, Clock clock) {
+    return new FfvbRequestBudget(properties, limits, clock, meters);
+  }
+
   /** One transport for FFVB discovery, club sheets and competition reads across all seasons. */
   @Bean
   @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
   public ProviderHttpClient ffvbProviderClient(
-      AcquisitionProperties properties, CollectorLifecycle lifecycle) {
+      AcquisitionProperties properties, CollectorLifecycle lifecycle, FfvbRequestBudget budget) {
     return client(
         "ffvb",
         lifecycle,
         properties,
         properties.ffvbOrigins(),
-        properties.ffvbBudget(),
+        null,
+        budget,
         properties.ffvbProxy(),
         userAgents.ffvb(),
         List.of());
@@ -195,6 +214,7 @@ public class AcquisitionConfiguration {
         properties,
         properties.lnvOrigins(),
         properties.lnvBudget(),
+        null,
         properties.lnvProxy(),
         userAgents.lnv(),
         UTC_PAGE_HEADERS);
@@ -211,19 +231,33 @@ public class AcquisitionConfiguration {
         properties,
         properties.ignOrigins(),
         properties.ignBudget(),
+        null,
         properties.ignProxy(),
         null,
         List.of());
   }
 
   private HttpClientBuilder providerClientBuilder(
-      String provider, @Nullable String proxy, @Nullable String userAgent) {
+      String provider,
+      @Nullable String proxy,
+      @Nullable String userAgent,
+      @Nullable FfvbRequestBudget ffvb) {
     HttpClientBuilder builder =
         HttpClients.custom()
-            .setRetryStrategy(new DefaultHttpRequestRetryStrategy(2, TimeValue.ofSeconds(1)))
+            .setRetryStrategy(
+                new DefaultHttpRequestRetryStrategy(2, TimeValue.ofSeconds(1)) {
+                  @Override
+                  public boolean retryRequest(
+                      HttpResponse response, int count, HttpContext context) {
+                    return super.retryRequest(response, count, context)
+                        && (ffvb == null
+                            || response.getCode() != HttpStatus.SC_TOO_MANY_REQUESTS
+                            || ffvb.canRetry());
+                  }
+                })
             .addExecInterceptorBefore(
                 ChainElement.CONNECT.name(),
-                "provider-connection",
+                PROVIDER_CONNECTION,
                 new ProviderConnection(provider, meters));
     if (StringUtils.hasLength(userAgent)) {
       builder.setUserAgent(userAgent);
@@ -265,26 +299,47 @@ public class AcquisitionConfiguration {
       AcquisitionProperties properties,
       List<String> allowedOrigins,
       @Nullable PermitSettings override,
+      @Nullable FfvbRequestBudget ffvb,
       @Nullable String proxy,
       @Nullable String userAgent,
       List<Header> pageHeaders) {
-    int connections = properties.ordinaryConcurrency();
-    PermitSettings settings = properties.resolvePermitSettings(override);
-    RateLimiter limiter =
-        RateLimiter.of(
-            name,
-            RateLimiterConfig.custom()
-                .limitForPeriod(properties.permitsPerPeriod())
-                .limitRefreshPeriod(settings.refreshPeriod())
-                .timeoutDuration(settings.permitTimeout())
-                .build());
+    HttpClientBuilder builder = providerClientBuilder(name, proxy, userAgent, ffvb);
+    int connections = ffvb == null ? properties.ordinaryConcurrency() : ffvb.concurrency();
+    Runnable permit;
+    if (ffvb == null) {
+      PermitSettings settings = properties.resolvePermitSettings(override);
+      RateLimiter limiter =
+          RateLimiter.of(
+              name,
+              RateLimiterConfig.custom()
+                  .limitForPeriod(properties.permitsPerPeriod())
+                  .limitRefreshPeriod(settings.refreshPeriod())
+                  .timeoutDuration(settings.permitTimeout())
+                  .build());
+      permit = () -> awaitPermit(limiter, lifecycle);
+    } else {
+      builder.addExecInterceptorBefore(
+          PROVIDER_CONNECTION,
+          "ffvb-reservation",
+          (request, scope, chain) -> {
+            lifecycle.requireActive();
+            ffvb.beforeConnect(
+                request.getRequestUri(), ProviderHttpClient.operation(scope.clientContext));
+            try {
+              return chain.proceed(request, scope);
+            } finally {
+              ffvb.release();
+            }
+          });
+      permit = () -> ffvb.beforeStart(lifecycle::requireActive);
+    }
     Set<HttpHost> origins =
         allowedOrigins.stream()
             .map(URI::create)
             .map(HttpHost::create)
             .collect(Collectors.toUnmodifiableSet());
     CloseableHttpClient http =
-        providerClientBuilder(name, proxy, userAgent)
+        builder
             .disableCookieManagement()
             .setConnectionManager(
                 PoolingHttpClientConnectionManagerBuilder.create()
@@ -319,7 +374,7 @@ public class AcquisitionConfiguration {
                 ChainElement.MAIN_TRANSPORT.name(),
                 "provider-exchange",
                 (request, scope, chain) -> {
-                  awaitPermit(limiter, lifecycle);
+                  permit.run();
                   ProviderConnection.transportStarted(scope);
                   // This runs once per permitted transport exchange, including retries and
                   // redirects, before the logical response reaches the caller.
@@ -327,6 +382,13 @@ public class AcquisitionConfiguration {
                   try {
                     ClassicHttpResponse response = chain.proceed(request, scope);
                     status = ProviderConnection.status(response);
+                    if (ffvb != null && response.getCode() == HttpStatus.SC_TOO_MANY_REQUESTS) {
+                      // Pause at header receipt even on the last attempt or a later body failure.
+                      ffvb.pause(
+                          FFVB_RETRY_AFTER
+                              .getRetryInterval(response, 1, scope.clientContext)
+                              .toDuration());
+                    }
                     return response;
                   } finally {
                     if (!ProviderConnection.proxyChallenge(scope, status)) {

@@ -38,7 +38,7 @@ public final class PassageObservations {
   private final CollectionStageMapper stageMapper;
   private final Tracer tracer;
   private final Set<UUID> conditionalStandings = new HashSet<>();
-  private CollectionBackendFailure missingEvidence;
+  private volatile CollectionBackendFailure missingEvidence;
 
   /** An unused conditional table legitimately has no evidence at completion. */
   void registerConditionalStandings(Target table) {

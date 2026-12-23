@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
 import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
+import static com.blockout.collector.config.AcquisitionFixture.ffvbBudget;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -32,6 +33,7 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -43,12 +45,14 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.GZIPOutputStream;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.apache.hc.client5.http.RedirectException;
+import org.apache.hc.client5.http.utils.DateUtils;
 import org.apache.hc.core5.http.ConnectionRequestTimeoutException;
 import org.apache.hc.core5.http.message.BasicHeader;
 import org.junit.jupiter.api.AfterEach;
@@ -142,7 +146,8 @@ class ProviderHttpClientIntegrationTest {
     AcquisitionProperties limits = providerLimits(null, null);
     AcquisitionConfiguration configuredClients =
         new AcquisitionConfiguration(meters, new SportsUserAgentProperties("blockout", lnvAgent));
-    try (ProviderHttpClient ffvb = configuredClients.ffvbProviderClient(limits, lifecycle);
+    try (ProviderHttpClient ffvb =
+            configuredClients.ffvbProviderClient(limits, lifecycle, ffvbBudget(limits, meters));
         ProviderHttpClient lnv = configuredClients.lnvProviderClient(limits, lifecycle);
         ProviderHttpClient ign = configuredClients.ignProviderClient(limits, lifecycle);
         IngestionTestClient ingestion = IngestionTestClient.connect(origin.toString())) {
@@ -422,6 +427,124 @@ class ProviderHttpClientIntegrationTest {
   }
 
   @ParameterizedTest
+  @ValueSource(strings = {"120", "invalid", "absent"})
+  @DisplayName("An FFVB export refusal pauses all FFVB readers without holding LNV")
+  void pausesOnlyFfvb(String delay) throws Exception {
+    // Given
+    List<String> requests = new CopyOnWriteArrayList<>();
+    server.createContext(
+        "/",
+        exchange -> {
+          try (exchange) {
+            String path = exchange.getRequestURI().getPath();
+            requests.add(path);
+            if (!delay.equals("absent")) {
+              exchange.getResponseHeaders().add("Retry-After", delay);
+            }
+            exchange.sendResponseHeaders(path.equals("/export") ? 429 : 200, -1);
+          }
+        });
+    AcquisitionProperties limits = providerLimits(null, null);
+    try (ProviderHttpClient ffvb =
+            configuration.ffvbProviderClient(limits, lifecycle, ffvbBudget(limits, meters));
+        ProviderHttpClient lnv = configuration.lnvProviderClient(limits, lifecycle)) {
+      // When
+      assertThatThrownBy(
+              () -> ffvb.postExport(origin.resolve("/export"), List.of(), StandardCharsets.UTF_8))
+          .hasRootCauseInstanceOf(HttpResponseException.class);
+      assertThatThrownBy(() -> ffvb.currentEntryPage(origin.resolve("/entry")))
+          .isInstanceOf(RejectedExecutionException.class);
+      assertThatThrownBy(
+              () -> ffvb.postPage(origin.resolve("/club"), List.of(), StandardCharsets.UTF_8))
+          .isInstanceOf(RejectedExecutionException.class);
+      lnv.page(origin.resolve("/match"));
+
+      // Then
+      assertThat(requests).containsExactly("/export", "/match");
+      assertThat(meters.get("collection.ffvb.throttled").counter().count()).isEqualTo(1);
+      assertThat(
+              meters.get("collection.ffvb.permit.wait").tag("outcome", "refused").timer().count())
+          .isEqualTo(2);
+      assertThat(
+              meters
+                  .get(EXCHANGE)
+                  .tags("provider", "ffvb", "status", "429", "operation", "export")
+                  .counter()
+                  .count())
+          .isEqualTo(1);
+    }
+  }
+
+  @Test
+  @DisplayName("FFVB retries short waits twice and honors a final 429 without another request")
+  void retriesWithDateAndSeconds() throws Exception {
+    // Given
+    List<Instant> starts = new CopyOnWriteArrayList<>();
+    server.createContext(
+        "/export",
+        exchange -> {
+          try (exchange) {
+            Instant now = Instant.now();
+            starts.add(now);
+            if (starts.size() == 1) {
+              exchange
+                  .getResponseHeaders()
+                  .add("Retry-After", DateUtils.formatStandardDate(now.plusSeconds(2)));
+            } else if (starts.size() == 2) {
+              exchange.getResponseHeaders().add("Retry-After", "1");
+            }
+            exchange.sendResponseHeaders(429, -1);
+          }
+        });
+    AcquisitionProperties limits = providerLimits(null, null);
+    try (ProviderHttpClient ffvb =
+        configuration.ffvbProviderClient(limits, lifecycle, ffvbBudget(limits, meters))) {
+      // When
+      assertThatThrownBy(
+              () -> ffvb.postExport(origin.resolve("/export"), List.of(), StandardCharsets.UTF_8))
+          .hasRootCauseInstanceOf(HttpResponseException.class);
+      assertThatThrownBy(() -> ffvb.page(origin.resolve("/export")))
+          .isInstanceOf(RejectedExecutionException.class);
+
+      // Then
+      assertThat(starts).hasSize(3);
+      assertThat(meters.get("collection.ffvb.throttled").counter().count()).isEqualTo(3);
+      assertThat(starts.get(1))
+          .isAfterOrEqualTo(Instant.ofEpochSecond(starts.getFirst().getEpochSecond() + 2));
+      assertThat(starts.get(2)).isAfterOrEqualTo(starts.get(1).plusSeconds(1));
+      assertThat(meters.get(EXCHANGE).tags("provider", "ffvb", "status", "429").counter().count())
+          .isEqualTo(3);
+    }
+  }
+
+  @Test
+  @DisplayName("An FFVB redirect cannot bypass a zero permit wait")
+  void checksFfvbRedirectPermit() throws Exception {
+    // Given
+    AtomicInteger starts = new AtomicInteger();
+    server.createContext(
+        "/",
+        exchange -> {
+          try (exchange) {
+            starts.incrementAndGet();
+            exchange.getResponseHeaders().add("Location", "/calendar");
+            exchange.sendResponseHeaders(302, -1);
+          }
+        });
+    AcquisitionProperties limits =
+        providerLimits(new PermitSettings(Duration.ofMinutes(1), Duration.ZERO), null, null);
+    try (ProviderHttpClient ffvb =
+        configuration.ffvbProviderClient(limits, lifecycle, ffvbBudget(limits, meters))) {
+      // When / Then
+      assertThatThrownBy(() -> ffvb.page(origin.resolve("/source")))
+          .isInstanceOf(RejectedExecutionException.class);
+      assertThat(starts).hasValue(1);
+      assertThat(meters.get(EXCHANGE).tags("provider", "ffvb", "status", "302").counter().count())
+          .isEqualTo(1);
+    }
+  }
+
+  @ParameterizedTest
   @ValueSource(ints = {429, 503})
   @DisplayName("Uses at most two additional native status attempts for a repeatable form POST")
   void boundsStatusRetries(int status) throws Exception {
@@ -688,6 +811,11 @@ class ProviderHttpClientIntegrationTest {
   }
 
   private AcquisitionProperties providerLimits(PermitSettings lnv, PermitSettings ign) {
+    return providerLimits(null, lnv, ign);
+  }
+
+  private AcquisitionProperties providerLimits(
+      PermitSettings ffvb, PermitSettings lnv, PermitSettings ign) {
     List<String> origins = List.of(origin.toString());
     return new AcquisitionProperties(
         origins,
@@ -695,12 +823,12 @@ class ProviderHttpClientIntegrationTest {
         origins,
         Duration.ofSeconds(3),
         32,
-        0,
+        1,
         null,
         1,
         Duration.ofNanos(1),
         Duration.ofSeconds(4),
-        null,
+        ffvb,
         lnv,
         ign,
         List.of(),

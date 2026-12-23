@@ -121,6 +121,7 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
         selected.add(target);
         continue;
       }
+      demand.acquisition(target);
       boolean calendar = target.kind() == CollectionTargetKindEnum.CALENDAR;
       FfvbChecks.Pending pending = checks.get(target.poolId());
       if (!calendar && pending != null && pending.doubtSince() != null) {

@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
 import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
+import static com.blockout.collector.config.AcquisitionFixture.ffvbBudget;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
@@ -74,7 +75,8 @@ class ProviderProxyIntegrationTest {
       URI base = URI.create(url(origin));
       AcquisitionProperties settings =
           settings(base, proxies.get(ffvbRoute), proxies.get(lnvRoute), proxies.get(ignRoute));
-      try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(settings, lifecycle);
+      try (ProviderHttpClient ffvb =
+              configuration.ffvbProviderClient(settings, lifecycle, ffvbBudget(settings, meters));
           ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle);
           ProviderHttpClient ign = configuration.ignProviderClient(settings, lifecycle)) {
         // When
@@ -151,7 +153,7 @@ class ProviderProxyIntegrationTest {
       AcquisitionProperties settings = settings(base, url(proxy), null, url(proxy));
       try (ProviderHttpClient client =
           discovery
-              ? configuration.ffvbProviderClient(settings, lifecycle)
+              ? configuration.ffvbProviderClient(settings, lifecycle, ffvbBudget(settings, meters))
               : configuration.ignProviderClient(settings, lifecycle)) {
         // When
         if (discovery) {
@@ -217,7 +219,8 @@ class ProviderProxyIntegrationTest {
               null,
               null);
       AcquisitionProperties settings = settings(origin, url(proxy), url(proxy), url(proxy));
-      try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(settings, lifecycle);
+      try (ProviderHttpClient ffvb =
+              configuration.ffvbProviderClient(settings, lifecycle, ffvbBudget(settings, meters));
           ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle);
           ProviderHttpClient ign = configuration.ignProviderClient(settings, lifecycle)) {
         // When / Then
