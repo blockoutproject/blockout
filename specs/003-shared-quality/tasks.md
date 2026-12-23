@@ -217,7 +217,7 @@ The existing application tasks own this proof: T015/T016 verify schema validatio
 
 **Goal**: Provide the Figma-derived native UI foundation and qualify faithful, system-themed, French and accessible states across its real consumers.
 
-**Scope**: FR-008, FR-029–031, FR-033–041, FR-045. A19–A21, A23–A39, A43. SC-007, SC-009–011.
+**Scope**: FR-008, FR-029–031, FR-033–041, FR-043–045. A19–A21, A23–A39, A42–A43. SC-007, SC-009–012.
 
 **Independent Test**: Compare exact approved references on both native platforms, change system appearance during use and exercise accessibility, image permissions and failed requests; preserve the current input/navigation and truthful owner states.
 
@@ -228,6 +228,7 @@ The existing application tasks own this proof: T015/T016 verify schema validatio
 - [x] T064 [P] [US6] Write failing appearance behavior tests in `apps/mobile/src/shared/theme/__tests__/theme-provider.test.tsx`: initial light/dark, native scheme changes with a mounted form/sheet, absent-scheme fallback and preserved input/navigation. Exercise independent sporting inputs and caller-supplied Pro presentation changes without importing F09 internals or duplicating its session logic. In `apps/mobile/src/shared/theme/__tests__/theme-motion.test.tsx`, cover the motion startup value, first native result, event precedence and subscription cleanup.
 - [x] T065 Implement the approved control interaction coverage in `apps/mobile/src/shared/components/__tests__/button.test.tsx`, `icon-button.test.tsx`, and `text-field.test.tsx`: names/roles/states, disabled/busy activation and input/errors. Exercise contextual sheet choices, ordinary forms and native confirmations at their actual feature or shared behavior owner instead of a demonstration form or sheet. T066/T069 own native geometry, focus, keyboard and system-dialog evidence.
 - [x] T066 [P] [US6] Prepare A19–A21/A23–A24 cases in `specs/003-shared-quality/quickstart.md#native-ui-and-approved-design`, selecting exact UI Library and owning Product Design references for controls, short sheets, ordinary forms and native confirmations. Include library publication/instance synchronization, live system-theme changes, both themes, narrow width, enlarged text, reduced motion, ordinary form focus, keyboard/back/safe areas, image denial and current-account Pro accent removal. Use Home, Search and a sporting detail for the shared canvas and raised-card comparison. This task prepares cases, not their execution or design approval; browser/Jest checks remain distinct from device evidence.
+- [ ] T284 [P] [US6] In `apps/mobile/src/shared/components/__tests__/`, extend `paged-tabs.test.tsx`, `page-header.test.tsx` and `control-styles.test.ts` for A28, A31 and A33. Cover measured collapse, direct jumps, cancelled swipes, independent positions, reduced motion and both themes. Protect the current Match reveal and Home and Search behavior.
 
 ### Implementation and qualification for User Story 6
 
@@ -469,6 +470,12 @@ Local iOS and Android development clients rendered the Home actions and announce
 
 - [x] T283 [US6] Run the [mobile checks](../../README.md#verification) and [sporting row scenarios in quickstart.md](quickstart.md#sporting-rows) for FR-030, FR-033, FR-045 and SC-007. Check full names, wrapping, contrast and one exact link per row across all six uses on iOS and Android in both themes. Distribute A43 across these runs, including enlarged text on a compact screen, identical rows with different destinations, missing details, delayed or failed logos during recycling and reduced motion. Check the unaffected artwork and record actual coverage and gaps.
 
+### Club, Team and Pool headers
+
+- [ ] T285 [P] [US6] In `apps/mobile/src/shared/theme/`, derive the identity gradient and soft tab tint from the theme and division. Pair the solid badge with `solidForeground`. Keep Club and missing colors neutral. Reuse the inclined indicator in `apps/mobile/src/shared/components/navigation-tab-bar.tsx`. Keep the bottom bar independent (FR-034–FR-035).
+- [ ] T286 [P] [US6] In `apps/mobile/src/shared/components/`, pass [collapse progress](plan.md#native-paging-and-scroll-composition) from `paged-tabs.tsx` through `paged-tab-context.ts` to `page-header.tsx`. Remove the second jump offset. Reuse circular Back. Keep `page.tsx`, sticky dates and recovery opaque on all three pages, skipping blur in `navigation-backdrop.tsx`. In `apps/mobile/src/features/sporting/components/`, update `sporting-page-header.tsx` and `match-page-header.tsx` together. Preserve Match’s reveal distance and [scene behavior](contracts/README.md#providers-consumers-and-owners).
+- [ ] T287 [US6] After [F03 T261–T264](../007-sporting-consultation/tasks.md#phase-dependencies), run the [mobile checks](../../README.md#verification) and [native scenarios](quickstart.md#paging-chrome-and-navigation) on iOS and Android for SC-009 and F03 SC-001. Verify the [Club → season → Team → second pool journey](../007-sporting-consultation/quickstart.md#compact-sporting-headers), including partial collapse, Map, restored Standings and both returns. Record observed limits.
+
 **Checkpoint**: US6 is complete only when its independent test has actual evidence. Unavailable owner/runtime/provider inputs leave the affected tasks pending; continue unrelated ready work using the dependencies below.
 
 ---
@@ -525,6 +532,8 @@ Local iOS and Android development clients rendered the Home actions and announce
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
+
+- **Club, Team and Pool**: Use the [shared sequence in F03](../007-sporting-consultation/tasks.md#phase-dependencies) from T284 to the single native check T287.
 
 - **Sporting rows**: Run T283 once [Club T257](../007-sporting-consultation/tasks.md), [Search T081](../008-search-discovery/tasks.md) and [Following T061](../009-following-personal-feed/tasks.md) are integrated. The two platforms can be checked independently.
 

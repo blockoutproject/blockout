@@ -17,6 +17,8 @@ The canonical mobile and ingestion roots contain the authored domain operations 
 
 For [announcement history](../../015-in-app-announcements/spec.md#user-story-4---review-past-announcements-and-results-priority-p2), the authorized route supplies one stable “Historique” heading and one Back action across all read states. Its content receives one top clearance and scrolls behind the bar. Back returns to the real predecessor or, for the explicit control when none exists, opens Home. [F13 A23, FR-034 and FR-039](../spec.md#functional-requirements) govern this UI. The mobile API and authorization contract are unchanged.
 
+For [Club, Team and Pool](../../007-sporting-consultation/plan.md#mobile-state-and-navigation), F03 supplies the identity, navigation actions and tabs with stable IDs and optional reset keys. [F13’s pager](../plan.md#native-paging-and-scroll-composition) owns layout, collapse and settled selection. A changed key replaces only that scene. Map supplies its full-height layout and swipe eligibility independently.
+
 ## Native health boundary
 
 The selected [Spring Boot health group](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html#actuator.endpoints.health.groups) combines application readiness and database connectivity. Only aggregate `UP` returns 200; all other states return 503, using the native Actuator representation. [Application configuration](../../../apps/backend/src/main/resources/application.yaml) owns group membership, the public path, status mapping and pool/JDBC waits. Callers limit their own wait. Framework defaults keep details and components hidden.
