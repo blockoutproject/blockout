@@ -217,7 +217,7 @@ The existing application tasks own this proof: T015/T016 verify schema validatio
 
 **Goal**: Provide the Figma-derived native UI foundation and qualify faithful, system-themed, French and accessible states across its real consumers.
 
-**Scope**: FR-008, FR-029–031, FR-033–041, FR-045. A19–A21, A23–A39, A43. SC-007, SC-009–011.
+**Scope**: FR-008, FR-029–031, FR-033–041, FR-043–045. A19–A21, A23–A39, A42–A43. SC-007, SC-009–012.
 
 **Independent Test**: Compare exact approved references on both native platforms, change system appearance during use and exercise accessibility, image permissions and failed requests; preserve the current input/navigation and truthful owner states.
 
