@@ -128,10 +128,12 @@ class FfvbCalendarTest {
   void checksReferencesAcrossTheWholePage() {
     // Given
     String secondDay = fixtures("M002").replace("Journée 01", "Journée 02");
-    FfvbCalendar page =
-        page(
-            ROUND,
-            group("AX", "M001") + secondDay + group("BX", "M001").replace("Journée", "Phase"));
+    String unknown =
+        "<table><tr><td class=lienblanc_pt colspan=12>Phase 1</td></tr>"
+            + "<tr><td>M001</td><td>20/12/26</td>"
+            + "<td></td>".repeat(11)
+            + "</tr></table>";
+    FfvbCalendar page = page(ROUND, group("AX", "M001") + secondDay + marker("BX") + unknown);
 
     // When
     Calendar calendar = page.calendar(pool("AX"), null);
@@ -171,11 +173,31 @@ class FfvbCalendarTest {
   }
 
   @Test
+  @DisplayName("An auxiliary table before the matchdays does not supply fixtures")
+  void ignoresLayoutRows() {
+    // Given
+    String block =
+        "<td>Team</td><td class=lienquestion_pt>Links</td><form></form>"
+            + "<td></td><td></td><td></td><td></td>";
+    String extra = "<table><tr>" + block.repeat(3) + "</tr></table>";
+    FfvbCalendar page = page(SINGLE, marker("AX") + extra + fixtures("M001"));
+
+    // When
+    Calendar calendar = page.calendar(single(), null);
+
+    // Then
+    assertThat(calendar.acquisitionSuccessful()).isTrue();
+    assertThat(calendar.matches()).extracting(Match::nativeMatchReference).containsExactly("M001");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"<td class=lienquestion_pt>", "<form></form><td>"})
   @DisplayName(
       "An unsupported section is refused before export independently of the official table")
-  void preservesTableOnUnsupportedCalendar() {
+  void preservesTableOnUnsupportedCalendar(String referenceCell) {
     // Given
-    FfvbCalendar page = page(SINGLE, group("AX", "M001").replace("Journée", "Phase"));
+    String html = group("AX", "M001").replace("Journée", "Phase");
+    FfvbCalendar page = page(SINGLE, html.replace("<td class=lienquestion_pt>", referenceCell));
 
     // When / Then
     assertThatThrownBy(() -> page.needsExport(single()))
@@ -188,19 +210,18 @@ class FfvbCalendarTest {
   }
 
   @Test
-  @DisplayName("The official order survives missing ranks, special values and blank statistics")
+  @DisplayName("Row forms leave the official order, ranks and statistics intact")
   void preservesOfficialOrder() {
     // Given
-    FfvbCalendar page =
-        page(
-            SINGLE,
-            marker("AX")
-                + standings()
-                    .replace("1.", "5.")
-                    .replace("2.", "")
-                    .replace(">3<", ">-1<")
-                    .replace(">0<", "><")
-                    .replace("<td>1</td>", "<td></td>"));
+    String html =
+        """
+        <table>
+          <tr><td></td><td>Équipe</td><th>Points</th><td>Jou.</td><td></td></tr>
+          <tr><td>5.</td><td>Home</td><td>-1</td><td></td><form></form><td></td></tr>
+          <tr><td></td><td>Away</td><td></td><td></td><form></form><td></td></tr>
+        </table>
+        """;
+    FfvbCalendar page = page(SINGLE, marker("AX") + html);
 
     // When
     Standings table = page.standings(single());

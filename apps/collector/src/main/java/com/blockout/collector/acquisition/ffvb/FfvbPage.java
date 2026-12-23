@@ -18,6 +18,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.nodes.FormElement;
+import org.jsoup.select.Elements;
 import org.jspecify.annotations.Nullable;
 
 /** Official page context shared by discovery and admitted competition reads. */
@@ -43,6 +44,11 @@ final class FfvbPage {
 
   static Document parse(byte[] body, URI url) {
     return Jsoup.parse(new String(body, CHARSET), url.toString());
+  }
+
+  /** Forms between cells belong to the row but never occupy a table column. */
+  static Elements cells(Element row) {
+    return row.select("> td, > th");
   }
 
   static boolean hasOfficialResultsOrigin(URI url) {

@@ -46,6 +46,7 @@ record FfvbFacts(
       DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT);
   private static final Pattern TOTAL = Pattern.compile("([0-9]+)/([0-9]+)");
   private static final Pattern POINTS = Pattern.compile("([0-9]+)\\s*[:-]\\s*([0-9]+)");
+  private static final Pattern CONTROL_LABEL = Pattern.compile("\\p{L}[^:-]*");
 
   /** A shortened or ambiguous row still reserves its reference against other rows. */
   record Row(String reference, @Nullable FfvbFacts facts) {
@@ -64,14 +65,13 @@ record FfvbFacts(
   }
 
   static Row read(Element row, String season, String organizer) {
-    Elements cells = row.children();
+    Elements cells = FfvbPage.cells(row);
     String reference = cells.getFirst().text();
     if (reference.isBlank() || cells.size() < 8) {
       return new Row(reference, null);
     }
-    // The total occupies two physical cells or one merged cell. Never shift later columns.
-    boolean merged = "2".equals(cells.get(6).attr("colspan"));
-    int pointsColumn = merged ? 7 : 8;
+    int pointsColumn = pointsColumn(cells.get(6));
+    boolean merged = pointsColumn < 8;
     for (int i = 0; i <= pointsColumn && i < cells.size(); i++) {
       Element cell = cells.get(i);
       if (cell.hasAttr("rowspan") && !"1".equals(cell.attr("rowspan"))
@@ -88,6 +88,10 @@ record FfvbFacts(
     String right = merged ? "" : cells.get(7).text();
     String total = left.isEmpty() || right.isEmpty() ? left + right : left + "/" + right;
     String points = cells.size() > pointsColumn ? cells.get(pointsColumn).text() : "";
+    // Without a total, the adjacent cell can hold a label instead of set points.
+    if (merged && total.isEmpty() && CONTROL_LABEL.matcher(points).matches()) {
+      points = "";
+    }
     return new Row(
         reference,
         new FfvbFacts(
@@ -98,6 +102,14 @@ record FfvbFacts(
             total,
             points,
             FfvbDocuments.read(row, season, organizer, reference)));
+  }
+
+  private static int pointsColumn(Element total) {
+    // An empty three-column cell covers both the total and the set points.
+    if ("3".equals(total.attr("colspan")) && !total.hasText()) {
+      return 6;
+    }
+    return "2".equals(total.attr("colspan")) ? 7 : 8;
   }
 
   /** A two-digit year belongs to the admitted season, including historical reconstruction. */

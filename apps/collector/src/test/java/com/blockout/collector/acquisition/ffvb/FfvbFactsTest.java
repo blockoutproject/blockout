@@ -28,17 +28,25 @@ import org.openapitools.jackson.nullable.JsonNullable;
 @DisplayName("FFVB match attribution and official facts")
 class FfvbFactsTest {
   private static final String HTML = FfvbCalendarFixture.fixtures("M01");
+  private static final String SCORE_CELLS = "<td>3</td><td>0</td><td>25-20,25-19,25-21</td>";
+  private static final String TRAILING_CELLS = "<td></td><td></td><td></td>";
+  private static final String EMPTY_SCORE = "<td colspan=3></td>" + TRAILING_CELLS;
   private static final String NO_CODE =
       HTML.replace("<input type=hidden name=id_club value=001>", "");
   private static final String SHEET =
       "/ffvbapp/resu/ffvolley_fdme.php?codent=TEST&saison=2026%2F2027&codmatch=M01";
 
-  @Test
-  @DisplayName(
-      "The scoped export supplies missing codes, independent of quoted delimiters and accents")
-  void readsMissingIdentity() {
+  @ParameterizedTest
+  @ValueSource(strings = {SCORE_CELLS, "<td colspan=2></td><td>Salle 2</td>"})
+  @DisplayName("The scoped export supplies missing club codes, results and set points")
+  void readsMissingIdentity(String scoreCells) {
     // Given
-    Row row = read(NO_CODE.replace("Home", "Équipe").replace("25-", "25:"));
+    Row row =
+        read(
+            NO_CODE
+                .replace(SCORE_CELLS, scoreCells)
+                .replace("Home", "Équipe")
+                .replace("25-", "25:"));
     String csv = export("M01").replace("Home", "Équipe");
 
     // When
@@ -52,6 +60,8 @@ class FfvbFactsTest {
     assertThat(match.home().clubReference()).isEqualTo("001");
     assertThat(match.away().clubReference()).isEqualTo("002");
     assertThat(match.facts().venueName()).isEqualTo(JsonNullable.of("Gym; Est"));
+    assertThat(match.facts().result().get())
+        .isEqualTo(new Result(ResultStateEnum.FINAL, 3, 0, null));
     assertThat(match.facts().sets().get())
         .containsExactly(new SetScore(25, 20), new SetScore(25, 19), new SetScore(25, 21));
   }
@@ -114,12 +124,13 @@ class FfvbFactsTest {
     assertThat(calendar.failures()).hasSize(2);
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(strings = {SCORE_CELLS, "<td colspan=2></td><td>25-20,25-19,25-21</td>"})
   @DisplayName(
       "Conflicting point details leave the agreed result intact and the points unconfirmed")
-  void rejectsConflictingPoints() {
+  void rejectsConflictingPoints(String scoreCells) {
     // Given
-    Row row = read(NO_CODE);
+    Row row = read(NO_CODE.replace(SCORE_CELLS, scoreCells));
     FfvbExport export = parse(export("M01").replace("25-19", "25-18"));
 
     // When
@@ -168,7 +179,7 @@ class FfvbFactsTest {
   @DisplayName("Context slots and conflicting HTML rows never create participants")
   void isolatesSlotsAndConflicts() {
     // Given
-    Row bye = read(NO_CODE.replace("Home", "xxxxx"));
+    Row bye = read(NO_CODE.replace("Home", "xxxxx").replace(SCORE_CELLS, EMPTY_SCORE));
     Row pending = read(NO_CODE.replace("M01", "M02").replace("Home", "A déterminer"));
     Row match = read(HTML.replace("M01", "M03"));
     Row conflict = read(HTML.replace("M01", "M03").replace("001", "008"));
@@ -188,14 +199,19 @@ class FfvbFactsTest {
         .satisfies(failure -> assertThat(failure.sourceReference()).isEqualTo("M03"));
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "<td colspan=2></td><td></td>",
+        EMPTY_SCORE,
+        "<form></form><td colspan=2></td><td>Gymnase annexe</td>" + TRAILING_CELLS
+      })
   @DisplayName("Merged empty score cells and unknown dates and times stay unknown")
-  void preservesUnknowns() {
+  void preservesUnknowns(String scoreCells) {
     // Given
     Row row =
         read(
-            HTML.replace("<td>3</td><td>0</td>", "<td colspan=2></td>")
-                .replace("25-20,25-19,25-21", "")
+            HTML.replace(SCORE_CELLS, scoreCells)
                 .replace("20/12/26", "0000-00-00")
                 .replace("14:30", "00:00"));
 
@@ -209,6 +225,21 @@ class FfvbFactsTest {
     assertThat(facts.localTime()).isEqualTo(JsonNullable.of(null));
     assertThat(facts.result()).isNull();
     assertThat(facts.sets()).isNull();
+  }
+
+  @Test
+  @DisplayName("A nonempty cell spanning the total and points cannot stand for a missing result")
+  void rejectsAmbiguousMergedScore() {
+    // Given
+    Row row = read(HTML.replace(SCORE_CELLS, "<td colspan=3>3/0</td>" + TRAILING_CELLS));
+
+    // When
+    Calendar calendar = calendar(null, row);
+
+    // Then
+    assertThat(calendar.complete()).isFalse();
+    assertThat(calendar.matches()).isEmpty();
+    assertThat(calendar.failures()).hasSize(1);
   }
 
   @Test
