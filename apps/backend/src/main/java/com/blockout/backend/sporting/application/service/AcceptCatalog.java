@@ -1,6 +1,5 @@
 package com.blockout.backend.sporting.application.service;
 
-import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.sporting.application.exception.SportingConflictException;
 import com.blockout.backend.sporting.application.model.CatalogObservation;
@@ -8,6 +7,7 @@ import com.blockout.backend.sporting.application.model.ObservationOrder;
 import com.blockout.backend.sporting.application.model.ObservationOutcome;
 import com.blockout.backend.sporting.application.model.PoolKey;
 import com.blockout.backend.sporting.application.port.SportingStore;
+import com.blockout.backend.sporting.application.source.SportingSource;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,26 +44,14 @@ public class AcceptCatalog {
       CatalogObservation observation,
       ObservationOrder order,
       boolean reconstruction) {
+    if (!SportingSource.of(binding.provider()).acceptsCatalog(binding, observation)) {
+      throw new SportingConflictException("identity-conflict", List.of());
+    }
     Map<PoolKey, CatalogObservation.Pool> unique = new LinkedHashMap<>();
     for (CatalogObservation.Pool candidate : observation.pools()) {
-      if (binding.provider() == CollectionProviderEnum.LNV
-          && (!binding.organizerReference().equals(candidate.competitionReference())
-              || !binding.organizerReference().equals(candidate.packReference()))) {
-        throw new SportingConflictException("identity-conflict", List.of());
-      }
       PoolKey key = key(binding, candidate);
       CatalogObservation.Pool previous = unique.putIfAbsent(key, candidate);
       if (previous != null && !previous.equals(candidate)) {
-        throw new SportingConflictException("identity-conflict", List.of());
-      }
-    }
-    Map<String, String> labels = observation.phaseLabels();
-    if (labels != null && !labels.isEmpty()) {
-      // LNV groups can share a phase label, but discovery must attest each named phase.
-      Set<String> phaseReferences =
-          unique.keySet().stream().map(PoolKey::reference).collect(Collectors.toSet());
-      if (binding.provider() != CollectionProviderEnum.LNV
-          || !phaseReferences.containsAll(labels.keySet())) {
         throw new SportingConflictException("identity-conflict", List.of());
       }
     }

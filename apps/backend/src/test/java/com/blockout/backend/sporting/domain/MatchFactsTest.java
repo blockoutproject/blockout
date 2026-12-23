@@ -18,36 +18,14 @@ class MatchFactsTest {
   @ParameterizedTest
   @CsvSource(
       nullValues = "NULL",
-      value = {
-        "NULL,NULL,F,true",
-        "NULL,NULL,P,true",
-        "NULL,NULL,3/F,true",
-        "NULL,NULL,3/P,true",
-        "NULL,NULL,F/F,true",
-        "NULL,NULL,2/F,true",
-        "NULL,NULL,F/P,true",
-        "3,0,F,false",
-        "3,0,P,false",
-        "3,0,3/F,false",
-        "3,0,3/P,false",
-        "3,0,F/F,false",
-        "3,0,2/F,false",
-        "3,0,F/P,false",
-        "2,0,NULL,true",
-        "1,1,NULL,true",
-        "3,NULL,NULL,false",
-        "NULL,3,NULL,false",
-        "-1,0,NULL,false",
-        "0,-1,NULL,false",
-        "NULL,NULL,UNINTERPRETED,false"
-      })
-  @DisplayName("Accepts complete numeric totals or recognized special notation exclusively")
-  void recognizesUsableResult(Integer home, Integer away, String notation, boolean expected) {
+      value = {"2,0,true", "1,1,true", "3,NULL,false", "NULL,3,false", "-1,0,false", "0,-1,false"})
+  @DisplayName("Accepts complete nonnegative totals")
+  void recognizesUsableTotals(Integer home, Integer away, boolean expected) {
     // Given
-    // Each row states the complete published representation and its expected usability.
+    // Each row supplies the two published totals.
 
     // When
-    boolean usable = MatchFacts.usableResult(home, away, notation);
+    boolean usable = MatchFacts.usableTotals(home, away);
 
     // Then
     assertThat(usable).isEqualTo(expected);

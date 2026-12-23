@@ -47,11 +47,11 @@ import com.blockout.backend.sporting.application.model.SportingViews.Participati
 import com.blockout.backend.sporting.application.model.SportingViews.PoolClassificationView;
 import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.application.model.SportingViews.SeasonView;
-import com.blockout.backend.sporting.application.model.SportingViews.SourceCatalogueEntries;
 import com.blockout.backend.sporting.application.model.SportingViews.TeamView;
 import com.blockout.backend.sporting.application.model.StandingsView;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.port.SportingStore;
+import com.blockout.backend.sporting.application.source.SportingSource;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -63,6 +63,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -154,14 +155,7 @@ public class JpaSportingStore implements SportingStore {
 
   /** {@inheritDoc} */
   @Override
-  public SourceCatalogueEntries sourceCatalogueEntries(Source source) {
-    return switch (source.provider()) {
-      case FFVB -> new SourceCatalogueEntries(ffvbCataloguePacks(source), List.of());
-      case LNV -> new SourceCatalogueEntries(List.of(), lnvCataloguePhases(source));
-    };
-  }
-
-  private List<CataloguePack> ffvbCataloguePacks(Source source) {
+  public List<CataloguePack> cataloguePacks(Source source) {
     Map<PackEntity, List<CataloguePool>> byPack =
         pools
             .cataloguePools(source.seasonId(), source.provider(), source.organizerReference())
@@ -183,7 +177,8 @@ public class JpaSportingStore implements SportingStore {
         .toList();
   }
 
-  private List<CataloguePhase> lnvCataloguePhases(Source source) {
+  @Override
+  public List<CataloguePhase> cataloguePhases(Source source) {
     Map<String, String> labels =
         catalogs.findById(source.id()).map(CatalogEntity::getPhaseLabels).orElseGet(Map::of);
     return pools
@@ -216,9 +211,10 @@ public class JpaSportingStore implements SportingStore {
       return List.of();
     }
     List<UUID> poolIds = selected.stream().map(PoolEntity::getId).toList();
+    SportingSource source = SportingSource.of(provider);
     List<PoolMatchStart> starts =
-        switch (provider) {
-          case FFVB ->
+        switch (source.calendarScope()) {
+          case POOL ->
               matches.findPoolMatchWindows(
                   poolIds,
                   window.earliestStart(),
@@ -226,12 +222,12 @@ public class JpaSportingStore implements SportingStore {
                   window.protectedDate(),
                   window.fastFrom(),
                   window.fastThrough());
-          case LNV -> matches.findLnvPhaseStarts(poolIds, window.fastFrom(), window.fastThrough());
+          case PHASE -> matches.findPhaseStarts(poolIds, window.fastFrom(), window.fastThrough());
         };
     Map<UUID, PoolMatchStart> nearby =
         starts.stream().collect(Collectors.toMap(PoolMatchStart::getPoolId, match -> match));
     Map<UUID, Instant> missingSetPoints = Map.of();
-    if (provider == CollectionProviderEnum.FFVB
+    if (source.suppliesCalendarPoints()
         && !initialImport
         && missingSetPointsAfter != null
         && missingSetPointsThrough != null) {
@@ -537,12 +533,12 @@ public class JpaSportingStore implements SportingStore {
 
   /** {@inheritDoc} */
   @Override
-  public Optional<TeamView> ffvbTeam(
-      UUID seasonId, UUID clubId, SportingClassification classification, String name) {
+  public Optional<TeamView> teamByClubAndName(PoolView pool, UUID clubId, String name) {
+    SportingClassification classification = pool.classification();
     return teams
         .findByProviderAndSeasonIdAndClubIdAndDivisionIdAndFormatAndGenderAndComparisonName(
-            CollectionProviderEnum.FFVB,
-            seasonId,
+            pool.key().provider(),
+            pool.key().seasonId(),
             clubId,
             classification.divisionId(),
             classification.format(),
@@ -559,10 +555,10 @@ public class JpaSportingStore implements SportingStore {
 
   /** {@inheritDoc} */
   @Override
-  public Optional<TeamView> lnvTeam(PoolView pool, String reference) {
+  public Optional<TeamView> teamByNativeReference(PoolView pool, String reference) {
     return teams
         .findByProviderAndSeasonIdAndOrganizerReferenceAndCompetitionReferenceAndNativeReference(
-            CollectionProviderEnum.LNV,
+            pool.key().provider(),
             pool.key().seasonId(),
             pool.key().organizerReference(),
             pool.key().competitionReference(),
@@ -662,9 +658,9 @@ public class JpaSportingStore implements SportingStore {
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public MatchView reverseMatchSides(UUID matchId) {
+  public MatchView reverseMatchSides(UUID matchId, UnaryOperator<String> reverseVerdict) {
     MatchEntity match = matches.findById(matchId).orElseThrow();
-    match.reverseSides();
+    match.reverseSides(reverseVerdict.apply(match.getSpecialLabel()));
     return mapper.toView(match);
   }
 
@@ -852,7 +848,7 @@ public class JpaSportingStore implements SportingStore {
       }
     }
     List<ParticipationEntity> memberships = participations.findByPoolId(poolId);
-    Set<UUID> hiddenTeams = hiddenFfvbTeams(pool, memberships, presentTeams);
+    Set<UUID> hiddenTeams = hiddenTeams(pool, memberships, presentTeams);
     pool.setCalendarEmpty(empty);
     for (ParticipationEntity participation : memberships) {
       boolean present = presentTeams.contains(participation.getTeam().getId());
@@ -869,9 +865,9 @@ public class JpaSportingStore implements SportingStore {
   }
 
   /** Uses the visible memberships before reconciliation to attribute the loss to this pool. */
-  private Set<UUID> hiddenFfvbTeams(
+  private Set<UUID> hiddenTeams(
       PoolEntity pool, List<ParticipationEntity> memberships, Set<UUID> presentTeams) {
-    if (pool.getProvider() != CollectionProviderEnum.FFVB) {
+    if (!SportingSource.of(pool.getProvider()).tracksPoolChanges()) {
       return Set.of();
     }
     Set<UUID> removedTeams = new HashSet<>();
@@ -1362,7 +1358,7 @@ public class JpaSportingStore implements SportingStore {
               if (selection == TeamLogoSelectionEnum.EFFECTIVE && team.getLogo() != null) {
                 return Optional.of(logoObject(team.getLogo(), null));
               }
-              if (team.getProvider() == CollectionProviderEnum.LNV
+              if (SportingSource.of(team.getProvider()).professional()
                   && team.getSourceLogo() != null) {
                 return Optional.of(logoObject(team.getSourceLogo(), null));
               }

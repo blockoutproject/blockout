@@ -12,7 +12,7 @@ import com.blockout.backend.sporting.application.model.SportingPresentation;
 import com.blockout.backend.sporting.application.model.SportingPresentation.ContactField;
 import com.blockout.backend.sporting.application.model.SportingViews.DivisionDetail;
 import com.blockout.backend.sporting.application.model.StandingsView;
-import com.blockout.backend.sporting.domain.MatchFacts;
+import com.blockout.backend.sporting.application.source.SportingSource;
 import com.blockout.backend.sporting.domain.MatchFacts.SetScore;
 import java.time.Instant;
 import java.util.List;
@@ -118,7 +118,7 @@ public interface ConsultationViewMapper {
   }
 
   /**
-   * Projects published set points first, otherwise awarded points from a final FFVB verdict.
+   * Projects published set points first, otherwise awarded points from a final verdict.
    *
    * @param details accepted independent result and set facts
    * @param provider verified sporting authority
@@ -127,11 +127,10 @@ public interface ConsultationViewMapper {
   default ConsultationViews.Sets toSets(MatchDetails details, CollectionProviderEnum provider) {
     List<SetScore> published = details.sets();
     MatchObservation.Result result = details.result();
-    if (provider == CollectionProviderEnum.FFVB
-        && MatchObservation.Result.isFinal(result)
+    if (MatchObservation.Result.isFinal(result)
         && result.specialLabel() != null
         && (published == null || published.isEmpty())) {
-      List<SetScore> awarded = MatchFacts.ffvbAwardedSets(result.specialLabel());
+      List<SetScore> awarded = SportingSource.of(provider).awardedSets(result.specialLabel());
       if (!awarded.isEmpty()) {
         return new ConsultationViews.Sets(
             TemporalMapping.toDate(details.resultObservedAt()), awarded);

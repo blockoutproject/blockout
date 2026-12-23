@@ -1,7 +1,6 @@
 package com.blockout.backend.sporting.infrastructure;
 
 import com.blockout.backend.config.MappingConfiguration;
-import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.mobile.model.TeamLogoSelectionEnum;
 import com.blockout.backend.shared.mapping.TemporalMapping;
 import com.blockout.backend.sporting.application.ConsultationStore.MatchInput;
@@ -31,6 +30,7 @@ import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.application.model.SportingViews.SeasonView;
 import com.blockout.backend.sporting.application.model.SportingViews.TeamView;
 import com.blockout.backend.sporting.application.model.StandingsView;
+import com.blockout.backend.sporting.application.source.SportingSource;
 import com.blockout.backend.sporting.domain.MatchFacts;
 import java.util.List;
 import java.util.Map;
@@ -649,7 +649,7 @@ interface SportingPersistenceMapper {
         String path = "/teams/" + source.id() + "/logo";
         String manual = logoUrl(path, source.logo());
         String automatic =
-            source.provider() == CollectionProviderEnum.LNV
+            SportingSource.of(source.provider()).professional()
                 ? logoUrl(
                     path + "?selection=" + TeamLogoSelectionEnum.AUTOMATIC.getValue(),
                     source.sourceLogo())
