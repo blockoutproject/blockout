@@ -343,7 +343,7 @@ class CollectionAdmissionIntegrationTest {
   }
 
   @Test
-  @DisplayName("A periodic selection freezes only the requested roles across fact pages")
+  @DisplayName("Two new calendars share one follow-up without changing 601 paged primary roles")
   void freezesProposedRoles() {
     // Given
     UUID pool = classifiedPool();
@@ -354,27 +354,64 @@ class CollectionAdmissionIntegrationTest {
           setting_gender, calendar_url)
         SELECT gen_random_uuid(), season_id, pack_id, provider, organizer_reference,
           competition_reference, n::text, 'Synthetic pool', setting_division_id, setting_format,
-          setting_gender, calendar_url
-        FROM sporting_pool CROSS JOIN generate_series(1, 200) n WHERE id = ?
+          setting_gender, calendar_url || '&pool=' || n
+        FROM sporting_pool CROSS JOIN generate_series(1, 600) n WHERE id = ?
         """,
         pool);
-    Page first = facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW);
-    assertThat(first.nextAfterId()).isNotNull();
-    Page last = facts.page(STARTUP, CONTROL, 0, first.nextAfterId(), NOW, NOW, NOW, NOW);
-    assertThat(first.items()).hasSize(201);
-    assertThat(last.items()).hasSize(1);
+    Page firstPage = facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW);
+    assertThat(firstPage.nextAfterId()).isNotNull();
+    assertThat(firstPage.items())
+        .hasSize(201)
+        .filteredOn(item -> item.target().kind() == CollectionTargetKindEnum.DISCOVERY)
+        .hasSize(1);
     List<Role> chosen =
-        List.of(required(first.items().getLast()), required(last.items().getFirst()));
-
-    // When
+        CollectionSelectionFixture.select(facts, CYCLE, STARTUP, CONTROL, 0).selection().stream()
+            .filter(role -> role.kind() == CollectionTargetKindEnum.CALENDAR)
+            .toList();
+    assertThat(chosen).hasSize(601);
+    prepareExchange();
     cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, chosen));
-
-    // Then
-    assertThat(targets(CYCLE))
-        .extracting(CollectionState.Target::scopeId)
-        .containsExactlyInAnyOrder(chosen.getFirst().scopeId(), chosen.getLast().scopeId());
     assertThatThrownBy(() -> facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW))
         .isInstanceOf(CollectionConflictException.class);
+    String reference = chosen.getFirst().reference();
+    Role first = newCalendar("L1", reference + "&late=1");
+    Role second = newCalendar("L2", reference + "&late=2");
+    Request winner = publication(List.of(first), controlRevision());
+
+    // When
+    Reservation pending = exchanges.reserve(winner);
+    report(pending.reservationId(), NOW, Outcome.VALID, false, List.of());
+    Instant next = NOW.plusSeconds(14);
+    Mockito.when(clock.instant()).thenReturn(next);
+    long revision = controlRevision();
+    assertThatThrownBy(() -> exchanges.reserve(publication(List.of(first), revision)))
+        .isInstanceOf(CollectionConflictException.class);
+    Reservation additional = exchanges.reserve(publication(List.of(second), revision));
+    report(additional.reservationId(), next, Outcome.VALID, false, List.of());
+
+    // Then
+    assertThatThrownBy(() -> facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(activeFfvbCycles(STARTUP)).containsExactly(CYCLE, winner.followUpId());
+    assertThat(pending.grants().getFirst().cycleId()).isEqualTo(winner.followUpId());
+    assertThat(additional.grants().getFirst().cycleId()).isEqualTo(winner.followUpId());
+    assertThat(additional.grants().getFirst().readOrdinal())
+        .isGreaterThan(pending.grants().getFirst().readOrdinal());
+    assertThat(exchanges.access(STARTUP, CollectionProviderEnum.FFVB).starts()).isEqualTo(2);
+    for (int page = 0; page < 4; page++) {
+      CollectionState.TargetPage frozen = collectionWork.targets(CYCLE, page, 200);
+      assertThat(frozen.hasNext()).isEqualTo(page < 3);
+      assertThat(frozen.items())
+          .extracting(item -> item.target().scopeId())
+          .containsExactlyElementsOf(
+              chosen.stream().skip(page * 200L).limit(200).map(Role::scopeId).toList());
+    }
+    assertThat(lastWholePassSuccess()).isNull();
+  }
+
+  private Role newCalendar(String reference, String url) {
+    UUID pool = classifiedPool(reference, url);
+    return new Role(pool, CollectionTargetKindEnum.CALENDAR, SOURCE, url, false);
   }
 
   @Test
@@ -678,9 +715,10 @@ class CollectionAdmissionIntegrationTest {
         .isEqualTo(later.followUpId());
   }
 
-  @Test
+  @ParameterizedTest(name = "primary finishes first = {0}")
+  @ValueSource(booleans = {false, true})
   @DisplayName("An exchange can serve two owners without widening primary completion")
-  void separatesOwnersOfOneExchange() {
+  void separatesOwnersOfOneExchange(boolean primaryFirst) {
     // Given
     UUID pool = classifiedPoolWithStandings();
     Role calendar = calendarRole();
@@ -706,8 +744,11 @@ class CollectionAdmissionIntegrationTest {
         CollectionStageEnum.CALENDAR,
         reservation.grants().getFirst().readOrdinal(),
         NOW.plusSeconds(1));
-    results.complete(CYCLE, NOW.plusSeconds(2));
-    assertThat(activeFfvbCycles(STARTUP)).containsExactly(request.followUpId());
+    Instant primaryEnd = NOW.plusSeconds(primaryFirst ? 2 : 5);
+    if (primaryFirst) {
+      results.complete(CYCLE, primaryEnd);
+      assertThat(activeFfvbCycles(STARTUP)).containsExactly(request.followUpId());
+    }
     recordPhase(
         request.followUpId(),
         pool,
@@ -717,7 +758,13 @@ class CollectionAdmissionIntegrationTest {
         NOW.plusSeconds(3),
         CollectionOutcomeEnum.FAILED);
     results.complete(request.followUpId(), NOW.plusSeconds(4));
-    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(NOW.plusSeconds(2)));
+    if (!primaryFirst) {
+      assertThat(activeFfvbCycles(STARTUP)).containsExactly(CYCLE);
+      assertThat(lastWholePassSuccess()).isNull();
+      results.complete(CYCLE, primaryEnd);
+    }
+    assertThat(activeFfvbCycles(STARTUP)).isEmpty();
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(primaryEnd));
   }
 
   @Test
@@ -1633,6 +1680,8 @@ class CollectionAdmissionIntegrationTest {
     Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
     startFollowUp(mixed);
     assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, FOLLOW_UP);
+    Request pending =
+        publication(List.of(required(calendarFact(mixed.blockedCandidate()))), controlRevision());
 
     UUID operator = collectionOperator();
 
@@ -1646,8 +1695,11 @@ class CollectionAdmissionIntegrationTest {
     }
 
     // Then
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(314));
+    assertThatThrownBy(() -> exchanges.reserve(pending))
+        .isInstanceOf(CollectionConflictException.class);
     assertThatThrownBy(() -> admitFfvb(COMPETITOR)).isInstanceOf(CollectionConflictException.class);
-    Instant observedAt = NOW.plusSeconds(301);
+    Instant observedAt = clock.instant();
     recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, observedAt);
     Instant completedAt = observedAt.plusSeconds(1);
     results.complete(CYCLE, completedAt);
@@ -1669,16 +1721,21 @@ class CollectionAdmissionIntegrationTest {
     Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
     startFollowUp(mixed);
     assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, FOLLOW_UP);
+    Request pending =
+        publication(List.of(required(calendarFact(mixed.blockedCandidate()))), controlRevision());
 
     // When
     runtimes.register(1, REPLACEMENT);
 
     // Then
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(314));
+    assertThatThrownBy(() -> exchanges.reserve(pending))
+        .isInstanceOf(CollectionConflictException.class);
     assertThat(activeFfvbCycles(REPLACEMENT)).isEmpty();
     assertThat(collectionWork.get(CYCLE).state()).isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
     assertThat(collectionWork.get(FOLLOW_UP).state())
         .isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
-    Instant observedAt = NOW.plusSeconds(301);
+    Instant observedAt = clock.instant();
     assertThatThrownBy(
             () ->
                 recordObserved(CYCLE, mixed.routine(), CollectionStageEnum.CALENDAR, 3, observedAt))

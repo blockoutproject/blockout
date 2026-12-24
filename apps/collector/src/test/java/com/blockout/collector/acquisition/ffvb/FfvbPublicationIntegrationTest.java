@@ -1,10 +1,8 @@
 package com.blockout.collector.acquisition.ffvb;
 
-import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.isNull;
@@ -18,14 +16,10 @@ import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderObservation;
-import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
 import com.blockout.collector.acquisition.application.SportingObservation.Match;
 import com.blockout.collector.acquisition.application.SportingObservation.Standings;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
-import com.blockout.collector.config.AcquisitionProperties;
-import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
-import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -40,7 +34,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,7 +59,7 @@ class FfvbPublicationIntegrationTest {
   private final Clock clock = Clock.systemUTC();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FfvbRequestBudget budget = FfvbBudgetFixture.budget(clock, meters);
-  private final Map<String, byte[]> responses = new HashMap<>();
+  private final FfvbWaveFixture fixture = new FfvbWaveFixture();
   private final ConcurrentLinkedQueue<String> requests = new ConcurrentLinkedQueue<>();
   private final AtomicReference<String> heldDivision = new AtomicReference<>();
   private final CountDownLatch firstStart = new CountDownLatch(1);
@@ -102,10 +95,12 @@ class FfvbPublicationIntegrationTest {
         });
     PassageObservations observations = mock(PassageObservations.class);
     peer.start();
-    try (ProviderHttpClient transport = client(origin)) {
+    try (ProviderHttpClient transport =
+        FfvbWaveFixture.client(origin, meters, budget, mock(CollectorLifecycle.class))) {
       FfvbPassage passage =
-          new FfvbPassage(localRoute(transport, origin), clock, meters, new HashMap<>());
-      Map.Entry<URI, List<Grant>> first = prepareWave(4, false, false).firstEntry();
+          new FfvbPassage(
+              FfvbWaveFixture.localRoute(transport, origin), clock, meters, new HashMap<>());
+      Map.Entry<URI, List<Grant>> first = fixture.prepareWave(4, false, false).firstEntry();
 
       // When
       assertThatThrownBy(() -> transport.currentEntryPage(origin.resolve("/entry")))
@@ -190,10 +185,12 @@ class FfvbPublicationIntegrationTest {
     Instant available;
     List<List<UUID>> confirmations = new ArrayList<>();
     try (ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
-        ProviderHttpClient client = client(origin)) {
+        ProviderHttpClient client =
+            FfvbWaveFixture.client(origin, meters, budget, mock(CollectorLifecycle.class))) {
       FfvbPassage passage =
-          new FfvbPassage(localRoute(client, origin), clock, meters, new HashMap<>());
-      Map<URI, List<Grant>> wave = prepareWave(100 / pages, missingClubs, active);
+          new FfvbPassage(
+              FfvbWaveFixture.localRoute(client, origin), clock, meters, new HashMap<>());
+      Map<URI, List<Grant>> wave = fixture.prepareWave(100 / pages, missingClubs, active);
       peer.createContext("/", this::respond);
       peer.setExecutor(workers);
       peer.start();
@@ -232,7 +229,9 @@ class FfvbPublicationIntegrationTest {
     assertThat(tables.keySet()).containsExactlyInAnyOrderElementsOf(scores.keySet());
     assertThat(scores.keySet().stream().map(Read::pool).distinct().count()).isEqualTo(100);
     assertThat(scores.keySet().stream().map(Read::ordinal).distinct().count()).isEqualTo(pages);
-    assertThat(requests).hasSize(exchanges).containsExactlyInAnyOrderElementsOf(responses.keySet());
+    assertThat(requests)
+        .hasSize(exchanges)
+        .containsExactlyInAnyOrderElementsOf(fixture.responses.keySet());
     assertThat(
             meters.get("collection.provider.exchange").tag("provider", "ffvb").counters().stream()
                 .mapToDouble(Counter::count)
@@ -258,7 +257,7 @@ class FfvbPublicationIntegrationTest {
   @DisplayName("A missing shared export form prevents calendar proof without losing the table")
   void withholdsUnverifiableCalendars() {
     // Given
-    Map.Entry<URI, List<Grant>> first = prepareWave(4, true, true).firstEntry();
+    Map.Entry<URI, List<Grant>> first = fixture.prepareWave(4, true, true).firstEntry();
     Target target = first.getValue().getFirst().target();
     String group =
         FfvbCalendarFixture.group(target.poolReference(), "M0")
@@ -270,7 +269,7 @@ class FfvbPublicationIntegrationTest {
         new FfvbCalendar(FfvbPage.parse(group.getBytes(FfvbPage.CHARSET), shared), shared)
             .comparison(target.url(), target.poolReference());
     FfvbComparison eligible =
-        new FfvbCalendar(FfvbPage.parse(responses.get("GET D0"), shared), shared)
+        new FfvbCalendar(FfvbPage.parse(fixture.responses.get("GET D0"), shared), shared)
             .comparison(target.url(), target.poolReference());
 
     // Then
@@ -307,146 +306,20 @@ class FfvbPublicationIntegrationTest {
     }
   }
 
-  /** Keep exactly the same 32 national, 32 regional and 36 departmental pools in every run. */
-  private LinkedHashMap<URI, List<Grant>> prepareWave(
-      int width, boolean missingClubs, boolean active) {
-    LinkedHashMap<URI, List<Grant>> wave = new LinkedHashMap<>();
-    UUID cycle = UUID.randomUUID();
-    Instant due = clock.instant();
-    for (int first = 0; first < 100; first += width) {
-      String organizer = first < 32 ? "NAT" : first < 64 ? "REG" : "DEP";
-      String division = "D" + first;
-      URI url =
-          FfvbPage.complete(
-              URI.create(
-                  "https://www.ffvbbeach.org"
-                      + FfvbPage.CALENDAR
-                      + "?saison=2026/2027&codent="
-                      + organizer
-                      + "&division="
-                      + division));
-      StringBuilder html = new StringBuilder(FfvbCalendarFixture.form(organizer, division));
-      List<String> matches = new ArrayList<>();
-      List<Grant> grants = new ArrayList<>();
-      long ordinal = wave.size() + 1L;
-      for (int i = first; i < first + width; i++) {
-        UUID pool = new UUID(1, i);
-        // A shared reference is authorized separately. Each grant still names its own pool link.
-        URI individual =
-            width == 1
-                ? url
-                : URI.create(
-                    url.toString()
-                        .replace("division=" + division, "poule=P" + i + "&coddiv=" + division));
-        Target calendar =
-            Target.builder()
-                .scopeId(pool)
-                .poolId(pool)
-                .url(individual)
-                .sourceBindingId(UUID.nameUUIDFromBytes(organizer.getBytes(FfvbPage.CHARSET)))
-                .kind(CollectionTargetKindEnum.CALENDAR)
-                .provider(CollectionProviderEnum.FFVB)
-                .organizerReference(organizer)
-                .seasonLabel("2026/2027")
-                .poolReference("P" + i)
-                .competitionReference(division)
-                .dueAt(due)
-                .intervalMinutes(active ? 4 : 60)
-                .active(active)
-                .build();
-        Target table =
-            calendar.toBuilder()
-                .kind(CollectionTargetKindEnum.STANDINGS)
-                .intervalMinutes(60)
-                .active(false)
-                .build();
-        grants.add(new Grant(cycle, 1, ordinal, calendar, false));
-        grants.add(new Grant(cycle, 1, ordinal, table, false));
-        matches.add("M" + i);
-        html.append(FfvbCalendarFixture.group(calendar.poolReference(), matches.getLast()));
-      }
-      String body = html.toString();
-      if (missingClubs) {
-        body = body.replaceAll("<input type=hidden name=id_club value=[0-9]+>", "");
-        responses.put(
-            "POST " + division,
-            FfvbCalendarFixture.export(organizer, matches.toArray(String[]::new)));
-      }
-      responses.put("GET " + division, body.getBytes(FfvbPage.CHARSET));
-      wave.put(url, List.copyOf(grants));
-    }
-    return wave;
-  }
-
   private void respond(HttpExchange exchange) throws IOException {
     try (exchange) {
-      boolean export = exchange.getRequestMethod().equals("POST");
-      URI selection =
-          export
-              ? URI.create(
-                  "?" + new String(exchange.getRequestBody().readAllBytes(), FfvbPage.CHARSET))
-              : exchange.getRequestURI();
-      String division = FfvbPage.fields(selection).get(export ? "cal_coddiv" : "division");
+      String division = FfvbWaveFixture.division(exchange);
       String request = exchange.getRequestMethod() + " " + division;
       requests.add(request);
       if (heldDivision.compareAndSet(null, division)) {
         firstStart.countDown();
         release.await();
       }
-      byte[] body = responses.get(request);
+      byte[] body = fixture.responses.get(request);
       exchange.sendResponseHeaders(200, body.length);
       exchange.getResponseBody().write(body);
     } catch (InterruptedException stopped) {
       Thread.currentThread().interrupt();
     }
-  }
-
-  /**
-   * Only rewrite the origin for the HTTP exchange. Keep the synthetic official scope for parsing.
-   */
-  private ProviderHttpClient localRoute(ProviderHttpClient client, URI origin) {
-    ProviderHttpClient route = mock(ProviderHttpClient.class);
-    when(route.page(any()))
-        .thenAnswer(
-            call -> {
-              URI url = call.getArgument(0);
-              return new ProviderResponse(
-                  client.page(origin.resolve(url.getRawPath() + "?" + url.getRawQuery())).body(),
-                  url);
-            });
-    when(route.postExport(any(), anyList(), any()))
-        .thenAnswer(
-            call -> {
-              URI url = call.getArgument(0);
-              ProviderResponse response =
-                  client.postExport(
-                      origin.resolve(url.getRawPath()), call.getArgument(1), call.getArgument(2));
-              return new ProviderResponse(response.body(), url);
-            });
-    return route;
-  }
-
-  private ProviderHttpClient client(URI origin) {
-    List<String> origins = List.of(origin.toString());
-    AcquisitionProperties properties =
-        new AcquisitionProperties(
-            origins,
-            origins,
-            origins,
-            Duration.ofSeconds(15),
-            32_768,
-            0,
-            null,
-            1,
-            null,
-            Duration.ofSeconds(5),
-            null,
-            null,
-            List.of(),
-            null,
-            null,
-            null);
-    return acquisitionConfiguration(meters)
-        .ffvbProviderClient(properties, mock(CollectorLifecycle.class), budget);
   }
 }

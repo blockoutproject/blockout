@@ -6,18 +6,22 @@ import static org.mockito.Mockito.when;
 
 import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
+import com.blockout.backend.collection.application.model.CollectionExchange.Request;
 import com.blockout.backend.collection.application.port.ProviderAccessStore.Hold;
+import com.blockout.backend.collection.application.service.CollectionExchanges;
 import com.blockout.backend.collection.application.service.ProviderAccess;
 import com.blockout.backend.collection.application.service.ProviderAccess.Outcome;
 import com.blockout.backend.collection.application.service.ProviderAccess.Report;
 import com.blockout.backend.collection.application.service.ProviderAccess.Status;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.backend.generated.ingestion.model.ExchangePurposeEnum;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -53,6 +57,7 @@ class ProviderAccessIntegrationTest {
   @Autowired private JdbcTemplate sql;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private ProviderAccess access;
+  @Autowired private CollectionExchanges exchanges;
   @Autowired private RegisterCollectorRuntime runtimes;
 
   @BeforeEach
@@ -166,34 +171,63 @@ class ProviderAccessIntegrationTest {
   }
 
   @Test
-  @DisplayName("A timed suspension survives replacement and only a valid probe restores access")
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  @DirtiesContext
+  @DisplayName(
+      "A committed timed refusal survives a lost acknowledgement and collector replacement")
   void respectsTemporaryHold() {
     // Given
     access.rearm(PROVIDER, operator);
     Instant expires = START.plusSeconds(90);
-    UUID request = access.reserve(PROVIDER, collector);
-    access.complete(
-        PROVIDER,
-        collector,
-        new Report(request, START, Outcome.INCONCLUSIVE, Hold.TEMPORARY, expires));
+    UUID request = reserveDirectory(collector);
+    Report refusal = new Report(request, START, Outcome.INCONCLUSIVE, Hold.TEMPORARY, expires);
+    exchanges.report(collector, PROVIDER, refusal, false, List.of());
+
+    // When
     UUID replacement = UUID.randomUUID();
     runtimes.register(1, replacement);
     when(clock.instant()).thenReturn(expires.minusSeconds(1));
-    assertThatThrownBy(() -> access.reserve(PROVIDER, replacement))
+    Status suspended = exchanges.access(replacement, PROVIDER);
+    assertThat(suspended.hold()).isEqualTo(Hold.TEMPORARY);
+    assertThat(suspended.retryAfter()).isEqualTo(expires);
+    assertThat(suspended.starts()).isOne();
+    assertThatThrownBy(() -> reserveDirectory(replacement))
         .isInstanceOf(CollectionConflictException.class);
 
-    // When
-    when(clock.instant()).thenReturn(expires);
-    assertThat(access.status(PROVIDER).probe()).isTrue();
-    UUID probe = access.reserve(PROVIDER, replacement);
-    access.complete(PROVIDER, replacement, new Report(probe, expires, Outcome.VALID, null, null));
-
     // Then
-    Status restored = access.status(PROVIDER);
+    when(clock.instant()).thenReturn(expires);
+    assertThat(exchanges.access(replacement, PROVIDER).probe()).isTrue();
+    UUID probe = reserveDirectory(replacement);
+    assertThatThrownBy(() -> exchanges.report(collector, PROVIDER, refusal, false, List.of()))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThatThrownBy(() -> reserveDirectory(replacement))
+        .isInstanceOf(CollectionConflictException.class);
+    exchanges.report(
+        replacement,
+        PROVIDER,
+        new Report(probe, expires, Outcome.VALID, null, null),
+        false,
+        List.of());
+    Status restored = exchanges.access(replacement, PROVIDER);
     assertThat(restored.hold()).isNull();
     assertThat(restored.probe()).isFalse();
     assertThat(restored.nextStart()).isEqualTo(expires.plusSeconds(14));
     assertThat(restored.starts()).isEqualTo(2);
+  }
+
+  private UUID reserveDirectory(UUID incarnation) {
+    Request request =
+        new Request(
+            incarnation,
+            PROVIDER,
+            ExchangePurposeEnum.DIRECTORY,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+    return exchanges.reserve(request).reservationId();
   }
 
   @Test

@@ -20,6 +20,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture;
+import com.blockout.collector.acquisition.ffvb.FfvbWaveFixture;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.acquisition.lnv.LnvDetailParser;
@@ -37,16 +38,19 @@ import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.tracing.Tracer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -59,8 +63,10 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -70,7 +76,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.hc.client5.http.HttpResponseException;
 import org.apache.hc.core5.http.NameValuePair;
 import org.awaitility.core.ConditionTimeoutException;
 import org.jsoup.Jsoup;
@@ -82,6 +90,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -131,7 +140,10 @@ class CollectorSportingBoundaryIntegrationTest {
    */
   @BeforeAll
   static void startBackend() throws Exception {
-    runtime = new CollectorSportingRuntime();
+    runtime =
+        System.getProperty("blockout.qualify-ffvb-wave") == null
+            ? new CollectorSportingRuntime()
+            : new CollectorSportingRuntime(Duration.ofHours(1));
   }
 
   /**
@@ -194,6 +206,251 @@ class CollectorSportingBoundaryIntegrationTest {
     if (transport != null) {
       transport.close();
     }
+  }
+
+  @Test
+  @DisplayName("A second collector must wait for the later 429 instruction before probing once")
+  void recoversFfvbAccess() throws Exception {
+    // Given
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    AtomicInteger starts = new AtomicInteger();
+    InetAddress loopback = InetAddress.getLoopbackAddress();
+    HttpServer peer = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+    URI origin =
+        new URI(
+            "http", null, loopback.getHostAddress(), peer.getAddress().getPort(), null, null, null);
+    peer.createContext(
+        "/",
+        exchange -> {
+          try (exchange) {
+            if (starts.incrementAndGet() == 1) {
+              exchange.getResponseHeaders().add("Retry-After", "18");
+              exchange.getResponseHeaders().add("Retry-After", "15");
+              exchange.sendResponseHeaders(429, -1);
+            } else {
+              byte[] body = "<html>Directory</html>".getBytes(StandardCharsets.UTF_8);
+              exchange.sendResponseHeaders(200, body.length);
+              exchange.getResponseBody().write(body);
+            }
+          }
+        });
+    peer.start();
+    try {
+      await()
+          .atMost(Duration.ofSeconds(20))
+          .until(
+              () -> {
+                Instant due =
+                    backend
+                        .access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB)
+                        .nextStart();
+                return due == null || !due.isAfter(Instant.now());
+              });
+      long before =
+          backend.access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB).starts();
+      Instant earliest = Instant.now().plusSeconds(18);
+
+      // When
+      assertThatThrownBy(() -> FfvbWaveFixture.directory(backend, lifecycle, meters, origin))
+          .hasRootCauseInstanceOf(HttpResponseException.class);
+      lifecycle.stop();
+      lifecycle = new CollectorLifecycle(backend);
+      lifecycle.start();
+      CollectionBackend.Access suspended =
+          backend.access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB);
+      assertThat(suspended.starts()).isEqualTo(before + 1);
+      assertThat(suspended.hold()).isEqualTo(ExchangeHoldEnum.TEMPORARY);
+      assertThat(suspended.retryAfter()).isAfterOrEqualTo(earliest);
+      assertThatThrownBy(() -> FfvbWaveFixture.directory(backend, lifecycle, meters, origin))
+          .isInstanceOf(ProviderException.PermitUnavailable.class);
+      assertThat(starts).hasValue(1);
+      await()
+          .atMost(Duration.ofSeconds(25))
+          .pollInterval(Duration.ofMillis(200))
+          .pollDelay(Duration.between(Instant.now(), suspended.retryAfter()))
+          .until(
+              () ->
+                  backend
+                      .access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB)
+                      .probe());
+      FfvbWaveFixture.directory(backend, lifecycle, meters, origin);
+
+      // Then
+      CollectionBackend.Access resumed =
+          backend.access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB);
+      assertThat(resumed.starts()).isEqualTo(before + 2);
+      assertThat(resumed.hold()).isNull();
+      assertThat(resumed.probe()).isFalse();
+      assertThat(starts).hasValue(2);
+      assertThat(meters.get("collection.ffvb.throttled").counter().count()).isOne();
+      assertThat(
+              meters.get("collection.ffvb.permit.wait").tag("outcome", "refused").timer().count())
+          .isOne();
+      assertThat(
+              meters.get("collection.provider.exchange").tag("provider", "ffvb").counters().stream()
+                  .mapToDouble(Counter::count)
+                  .sum())
+          .isEqualTo(2);
+    } finally {
+      peer.stop(0);
+    }
+  }
+
+  @Test
+  @EnabledIfSystemProperty(named = "blockout.qualify-ffvb-wave", matches = "(25|100)-(html|csv)")
+  @Timeout(value = 55, unit = TimeUnit.MINUTES)
+  @DisplayName("An isolated wave reaches F02 and the public API at the authorized spacing")
+  void measuresFfvbWave() throws Exception {
+    // Given
+    runtime.sql.update("DELETE FROM sporting_pool");
+    runtime.sql.update("DELETE FROM sporting_pack");
+    runtime.sql.update("DELETE FROM collection_source_binding");
+    String profile = System.getProperty("blockout.qualify-ffvb-wave");
+    Set<String> visible = new HashSet<>();
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
+    // When
+    new FfvbWaveFixture()
+        .scan(
+            profile,
+            lifecycle,
+            backend,
+            passage(Map.of(), meters),
+            meters,
+            this::seedPool,
+            available -> checkWave(profile, available, visible));
+
+    // Then
+    assertThat(visible).hasSize(200);
+    for (String role : List.of("calendar", "standings")) {
+      assertThat(
+              meters
+                  .get("collection.integration.delay")
+                  .tags("role", role, "provider", "ffvb")
+                  .timer()
+                  .count())
+          .isEqualTo(100);
+      assertThat(meters.get("collection.ffvb.admission.start.delay").tag("role", role).timers())
+          .extracting(Timer::count)
+          .containsExactlyInAnyOrder(32L, 32L, 36L);
+    }
+    assertThat(
+            meters.find("collection.ffvb.export.delay").timers().stream()
+                .mapToLong(Timer::count)
+                .sum())
+        .isEqualTo(profile.endsWith("-csv") ? Integer.parseInt(profile.split("-")[0]) : 0);
+
+    assertThat(
+            runtime.sql.queryForList(
+                """
+                SELECT m.reference FROM sporting_match m JOIN sporting_pool p ON p.id=m.pool_id
+                WHERE m.home_sets=3 AND m.away_sets=0 AND m.reference='M' || substring(p.reference FROM 2)
+                """,
+                String.class))
+        .containsExactlyInAnyOrderElementsOf(
+            IntStream.range(0, 100).mapToObj(i -> "M" + i).toList());
+  }
+
+  private void seedPool(CollectionBackend.Target pool, URI page) {
+    String organizer = pool.organizerReference();
+    String level =
+        switch (organizer) {
+          case "NAT" -> "NATIONAL";
+          case "REG" -> "REGIONAL";
+          case "DEP" -> "DEPARTMENTAL";
+          default -> throw new AssertionError(organizer);
+        };
+    UUID binding = pool.sourceBindingId();
+    runtime.sql.update(
+        """
+      INSERT INTO sporting_pack(id,season_id,provider,organizer_reference,reference)
+      VALUES (?,?,'FFVB',?,'PACK') ON CONFLICT DO NOTHING
+      """,
+        binding,
+        SEASON,
+        organizer);
+    runtime.sql.update(
+        """
+      INSERT INTO collection_source_binding(id,season_id,provider,organizer_reference,scope,accepted_url,
+        validation_state,locked,launched)
+      VALUES (?,?,'FFVB',?,?,?,'QUALIFIED',TRUE,TRUE) ON CONFLICT DO NOTHING
+      """,
+        binding,
+        SEASON,
+        organizer,
+        level,
+        page.toString());
+    runtime.sql.update(
+        """
+      INSERT INTO sporting_pool(id,season_id,pack_id,provider,organizer_reference,competition_reference,
+        reference,source_name,division_id,format,gender,setting_division_id,setting_format,setting_gender,
+        calendar_url,standings_url)
+      SELECT ?,?,?,'FFVB',?,?,?, ?,id,'_6X6','MALE',id,'_6X6','MALE',?,? FROM sporting_division
+      """,
+        pool.poolId(),
+        SEASON,
+        binding,
+        organizer,
+        pool.competitionReference(),
+        pool.poolReference(),
+        pool.poolReference(),
+        pool.url().toString(),
+        pool.url().toString());
+    if (!page.equals(pool.url())) {
+      runtime.sql.update(
+          """
+        INSERT INTO collection_ffvb_publication(source_binding_id,pool_id,individual_url,shared_url,
+          calendar_verified,standings_verified) VALUES (?,?,?,?,TRUE,TRUE)
+        """,
+          binding,
+          pool.poolId(),
+          pool.url().toString(),
+          page.toString());
+    }
+  }
+
+  /** First successful public check after the accepting wake bounds visibility from above. */
+  private void checkWave(String profile, Instant available, Set<String> visible) {
+    runtime.sql.query(
+        """
+    SELECT i.scope_id,p.organizer_reference,i.stage,a.last_attempt_at,i.last_attempt_at,
+      a.outcome,i.outcome
+    FROM collection_result i
+    JOIN collection_result a USING(control_id,scope_id,stage)
+    JOIN sporting_pool p ON p.id=i.scope_id
+    WHERE a.phase='ACQUISITION' AND i.phase='INTEGRATION'
+    """,
+        rs -> {
+          UUID pool = rs.getObject(1, UUID.class);
+          String role = rs.getString(3);
+          if (!visible.add(pool + role)) {
+            return;
+          }
+          assertThat(rs.getString(6)).isEqualTo("SUCCESS");
+          assertThat(rs.getString(7)).isEqualTo("SUCCESS");
+          Instant observed = rs.getObject(4, OffsetDateTime.class).toInstant();
+          Instant accepted = rs.getObject(5, OffsetDateTime.class).toInstant();
+          assertThat(observed).isBetween(available, accepted);
+          if (role.equals("CALENDAR")) {
+            assertPublicScore(pool, 3, 0);
+          } else {
+            assertThat(role).isEqualTo("STANDINGS");
+            assertThat(
+                    publicRead("/pools/" + pool + "/standings")
+                        .at("/rows/0/statistics/Points")
+                        .asString())
+                .isEqualTo("3");
+          }
+          Instant checked = Instant.now();
+          System.out.printf(
+              "A62 %s %s %s observedMs=%d acceptedMs=%d publicMs=%d%n",
+              profile,
+              rs.getString(2),
+              role,
+              Duration.between(available, observed).toMillis(),
+              Duration.between(available, accepted).toMillis(),
+              Duration.between(available, checked).toMillis());
+        });
   }
 
   @Test
@@ -1876,7 +2133,7 @@ class CollectorSportingBoundaryIntegrationTest {
     // Given
     FfvbControlFixture.Read seed = calendarRead();
     List<SportingObservation.Match> initial =
-        java.util.stream.IntStream.rangeClosed(1, 3)
+        IntStream.rangeClosed(1, 3)
             .mapToObj(index -> ffvbMatch("M" + index, LocalDate.of(2026, 10, 24)))
             .toList();
     sporting.calendar(
@@ -1884,7 +2141,7 @@ class CollectorSportingBoundaryIntegrationTest {
         calendarContext(seed),
         new SportingObservation.Calendar(true, initial, List.of(), List.of()));
     List<SportingObservation.Match> updated =
-        java.util.stream.IntStream.rangeClosed(1, 3)
+        IntStream.rangeClosed(1, 3)
             .mapToObj(index -> ffvbMatch("M" + index, LocalDate.of(2026, 10, 25)))
             .toList();
     UUID blocked =
@@ -2168,6 +2425,11 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   private CollectPassage passage(Map<CollectionProviderEnum, CompetitionSource> sources) {
+    return passage(sources, new SimpleMeterRegistry());
+  }
+
+  private CollectPassage passage(
+      Map<CollectionProviderEnum, CompetitionSource> sources, SimpleMeterRegistry meters) {
     return new CollectPassage(
         backend,
         sporting,
@@ -2176,7 +2438,7 @@ class CollectorSportingBoundaryIntegrationTest {
         lifecycle,
         Clock.systemUTC(),
         new CollectionStageMapperImpl(),
-        new SimpleMeterRegistry(),
+        meters,
         Tracer.NOOP);
   }
 
