@@ -37,6 +37,7 @@ class CollectionResultEntity {
   private CollectionPhaseEnum phase;
 
   private Instant lastAttemptAt;
+  private String readReference;
   private Instant readStartedAt;
   private Instant lastVerifiedStart;
   private Instant lastSuccessAt;

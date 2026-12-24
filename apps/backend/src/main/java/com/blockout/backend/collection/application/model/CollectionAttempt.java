@@ -19,6 +19,7 @@ public record CollectionAttempt(
     long cycleOrder,
     long readOrdinal,
     Instant lastSportingDetailAttemptAt,
+    String readReference,
     Instant readStartedAt,
     Instant lastVerifiedStart) {
   /** Both phases of the same read must succeed before a pool can slow down. */

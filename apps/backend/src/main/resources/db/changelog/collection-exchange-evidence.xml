@@ -28,4 +28,10 @@
       <column name="last_verified_start" type="TIMESTAMP WITH TIME ZONE"/>
     </addColumn>
   </changeSet>
+  <changeSet id="collection-read-reference" author="blockout">
+    <!-- A previous success without its original reference cannot qualify the current link. -->
+    <addColumn tableName="collection_result">
+      <column name="read_reference" type="TEXT"/>
+    </addColumn>
+  </changeSet>
 </databaseChangeLog>

@@ -743,11 +743,11 @@ CollectionFactInternalResponse:
       format: date-time
     readStartedAt:
       type: string
-      description: Start of its last attempt, including a failed attempt.
+      description: Start of the last attempt for this role and individual reference, including a failure.
       format: date-time
     lastVerifiedStart:
       type: string
-      description: Actual start of the last verified read with both phases accepted.
+      description: Start of the last read accepted in both phases for this role and individual reference.
       format: date-time
     verified:
       type: boolean
