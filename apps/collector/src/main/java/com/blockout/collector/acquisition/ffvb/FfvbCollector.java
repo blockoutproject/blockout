@@ -303,7 +303,8 @@ final class FfvbCollector {
       visit.redirect = turn.redirect();
       if (turn.failed()) {
         selection.failed(key, clock.instant());
-      } else {
+      } else if (visit.redirect == null && !turn.suspended()) {
+        // A redirect or restriction proves no recovery for the requested page.
         selection.accepted(key);
       }
       if (visit.done) {

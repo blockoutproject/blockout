@@ -46,7 +46,6 @@ import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -69,7 +68,7 @@ import org.springframework.scheduling.TaskScheduler;
 @DisplayName("Single FFVB wake across physical exchanges")
 class FfvbCollectorTest {
   private static final Instant NOW = Instant.parse("2026-10-24T16:00:00Z");
-  private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+  private final Clock clock = mock(Clock.class);
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
@@ -98,6 +97,7 @@ class FfvbCollectorTest {
 
   @BeforeEach
   void prepare() {
+    when(clock.instant()).thenReturn(NOW);
     when(lifecycle.getIncarnationId()).thenReturn(runtime);
     when(lifecycle.work()).thenReturn(new Work(List.of(), List.of()));
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
@@ -517,6 +517,50 @@ class FfvbCollectorTest {
                 .summary()
                 .mean())
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("An intermediate redirect cannot reset the retry delay of its failing destination")
+  void keepsDelayAcrossRedirects() {
+    // Given
+    Attempt destination = mock(Attempt.class);
+    BasicHttpResponse redirect = new BasicHttpResponse(302);
+    when(attempt.redirect(redirect)).thenReturn(destination);
+    when(attempt.startedAt()).thenAnswer(_ -> clock.instant());
+    when(attempt.send(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Predicate<HttpResponse> onHeaders = invocation.getArgument(1);
+              onHeaders.test(redirect);
+              return null;
+            });
+    when(destination.startedAt()).thenAnswer(_ -> clock.instant());
+    when(destination.send(any(), any())).thenThrow(new UncheckedIOException(new IOException()));
+
+    // When
+    Instant firstFailure = NOW.plusSeconds(14);
+    Instant retry = firstFailure.plusSeconds(60);
+    Instant secondFailure = retry.plusSeconds(14);
+    collector.step();
+    when(clock.instant()).thenReturn(firstFailure);
+    collector.step();
+    when(clock.instant()).thenReturn(retry);
+    collector.step();
+    when(clock.instant()).thenReturn(secondFailure);
+    collector.step();
+
+    // Then
+    verify(backend, times(2))
+        .report(argThat(report -> report.outcome() == ExchangeOutcomeEnum.INCONCLUSIVE));
+    verify(backend, times(2))
+        .report(argThat(report -> report.outcome() == ExchangeOutcomeEnum.FAILURE));
+    Instant next = secondFailure.plusSeconds(300);
+    when(clock.instant()).thenReturn(next.minusSeconds(1));
+    assertThat(collector.step()).isEqualTo(next);
+    verify(backend, times(4)).reserve(any());
+    when(clock.instant()).thenReturn(next);
+    collector.step();
+    verify(backend, times(5)).reserve(any());
   }
 
   @Test

@@ -20,6 +20,7 @@ import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpCl
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
@@ -296,11 +297,16 @@ final class FfvbPassage {
       outcome = stopped instanceof FfvbRequestBudget.NextHop ? null : "cancelled";
       throw stopped;
     } catch (RuntimeException failure) {
+      RuntimeException diagnostic = failure;
       if (failure instanceof PermitUnavailable refused && !refused.isExchangeStarted()) {
-        outcome = "cancelled";
-        throw refused;
+        if (!(refused.getCause() instanceof UncheckedIOException routeFailure)) {
+          outcome = "cancelled";
+          throw refused;
+        }
+        // A confirmed route failure leaves the original GET valid for partial delivery.
+        diagnostic = routeFailure;
       }
-      finishExport(deferred, at, null, failure);
+      finishExport(deferred, at, null, diagnostic);
       return;
     } finally {
       if (outcome != null) {

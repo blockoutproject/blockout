@@ -113,6 +113,34 @@ class FfvbScheduleTest {
         .containsExactly(tuple(H.plusSeconds(420), FfvbRead.Role.ACTIVE));
   }
 
+  @ParameterizedTest(name = "last read at +{0}s, idle for {1}s")
+  @CsvSource({"141,99", "127,113"})
+  @DisplayName("Each page waits four minutes from its own final result for confirmation")
+  void waitsForNextConfirmation(long elapsed, long remaining) {
+    // Given
+    Instant last = H.plusSeconds(elapsed);
+    Fact settled =
+        read(1, CollectionTargetKindEnum.CALENDAR, last)
+            .finalChanges(List.of(last.minusSeconds(480)))
+            .build();
+    Fact pending =
+        read(2, CollectionTargetKindEnum.CALENDAR, H.minusSeconds(2))
+            .finalChanges(List.of(H))
+            .build();
+    List<Fact> facts = List.of(settled, pending);
+
+    // When
+    Plan idle = plan(facts, last);
+    Plan due = plan(facts, H.plusSeconds(240));
+
+    // Then
+    assertThat(idle.selection()).isEmpty();
+    assertThat(idle.nextDue()).isEqualTo(last.plusSeconds(remaining));
+    assertThat(due.selection())
+        .extracting(Role::scopeId)
+        .containsExactly(pending.target().scopeId());
+  }
+
   @Test
   @DisplayName("A single standings read covers the elapsed checks and keeps the next one")
   void checksUnresolvedStandings() {

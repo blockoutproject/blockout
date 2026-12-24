@@ -158,7 +158,7 @@ class DatabaseConfigurationIntegrationTest {
     createSchema(schema);
     try (Connection connection = migrationConnection(schema);
         Liquibase liquibase = openChangelog(connection, MASTER)) {
-      liquibase.update(13, new Contexts(), new LabelExpression());
+      liquibase.update(14, new Contexts(), new LabelExpression());
     }
     try (Connection connection = applicationConnection(schema)) {
       JdbcTemplate sql = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
