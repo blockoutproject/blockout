@@ -12,6 +12,7 @@ import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.GeocodingOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
@@ -45,6 +46,7 @@ import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingImageFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.time.Clock;
 import java.time.Instant;
@@ -159,7 +161,7 @@ class CurrentPresentationIntegrationTest {
   void projectsEffectiveNames() throws Exception {
     // Given
     CollectionState.Cycle sheets = admitFamily("CLUB_SHEETS");
-    ingestion.club(club, new ClubObservation(context(sheets, 1), "Source club", Map.of()));
+    ingestion.club(club, new ClubObservation(clubRead(sheets, 1), "Source club", Map.of()));
     projection.rebuild();
     events.clear();
 
@@ -167,7 +169,7 @@ class CurrentPresentationIntegrationTest {
     edit(Kind.CLUB, club, "Manual club", null, LogoActionEnum.KEEP, null);
     edit(Kind.TEAM, team, "Manual team", "Short team", LogoActionEnum.KEEP, null);
     edit(Kind.POOL, scope.pool(), "Manual pool", "Short pool", null, null);
-    ingestion.club(club, new ClubObservation(context(sheets, 2), "Current source club", Map.of()));
+    ingestion.club(club, new ClubObservation(clubRead(sheets, 2), "Current source club", Map.of()));
     new TransactionTemplate(transactions)
         .executeWithoutResult(
             status -> {
@@ -225,7 +227,7 @@ class CurrentPresentationIntegrationTest {
             ContactField.PHONE, JsonNullable.of("0100000326"),
             ContactField.WEBSITE, JsonNullable.of("https://synthetic326.example.invalid/"));
     ingestion.club(
-        club, new ClubObservation(context(sheets, 1), "Synthetic club", proposedContacts));
+        club, new ClubObservation(clubRead(sheets, 1), "Synthetic club", proposedContacts));
     correct(
         Map.of(
             ContactField.CITY, new ContactEdit(ContactModeEnum.MANUAL, "Synthetic municipality")));
@@ -250,7 +252,7 @@ class CurrentPresentationIntegrationTest {
             ContactField.EMAIL, new ContactEdit(ContactModeEnum.SOURCE, null),
             ContactField.PHONE, new ContactEdit(ContactModeEnum.SOURCE, null),
             ContactField.WEBSITE, new ContactEdit(ContactModeEnum.SOURCE, null)));
-    ingestion.club(club, new ClubObservation(context(sheets, 2), null, proposedContacts));
+    ingestion.club(club, new ClubObservation(clubRead(sheets, 2), null, proposedContacts));
     ObservationOutcome late =
         ingestion.locality(
             club,
@@ -305,7 +307,7 @@ class CurrentPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 1), null, Map.of(ContactField.CITY, JsonNullable.of("Paris"))));
+            clubRead(sheets, 1), null, Map.of(ContactField.CITY, JsonNullable.of("Paris"))));
     correct(Map.of(ContactField.CITY, new ContactEdit(ContactModeEnum.MANUAL, "Paris")));
     CollectionState.Cycle geocoding = admitFamily("GEOCODING");
     Locality original = sporting.publicLocality(club).orElseThrow();
@@ -320,7 +322,7 @@ class CurrentPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 2), null, Map.of(ContactField.CITY, JsonNullable.of("Lyon"))));
+            clubRead(sheets, 2), null, Map.of(ContactField.CITY, JsonNullable.of("Lyon"))));
 
     // Then
     assertThat(sporting.publicLocality(club).orElseThrow().revision())
@@ -580,6 +582,13 @@ class CurrentPresentationIntegrationTest {
             new CollectionState.StartCycle(
                 UUID.randomUUID(), work.current().incarnationId(), control, null, 0, null))
         .cycle();
+  }
+
+  private MatchObservation.Context clubRead(CollectionState.Cycle sheets, long ordinal) {
+    MatchObservation.Context read = context(sheets, ordinal);
+    CollectionSelectionFixture.startRead(
+        sql, sheets.id(), club, CollectionTargetKindEnum.CLUB_SHEET, ordinal, read.observedAt());
+    return read;
   }
 
   /**

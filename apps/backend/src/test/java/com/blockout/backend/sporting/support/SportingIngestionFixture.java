@@ -76,6 +76,21 @@ public final class SportingIngestionFixture {
       AdmitCollectionCycle cycles,
       RegisterCollectorRuntime runtimes,
       CollectionProviderEnum provider) {
+    Scope scope = admitWithTransport(sql, seasons, identities, cycles, runtimes, provider);
+    if (provider == CollectionProviderEnum.FFVB) {
+      CollectionSelectionFixture.withoutTransport(sql, scope.cycle().id());
+    }
+    return scope;
+  }
+
+  /** Keep the admitted exchange requirements intact for collection and interruption tests. */
+  public static Scope admitWithTransport(
+      JdbcTemplate sql,
+      ChangeCollectionSeasons seasons,
+      SportingIdentityFixture identities,
+      AdmitCollectionCycle cycles,
+      RegisterCollectorRuntime runtimes,
+      CollectionProviderEnum provider) {
     SourceUrls urls =
         switch (provider) {
           case FFVB ->

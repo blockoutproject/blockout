@@ -22,7 +22,9 @@ import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.sporting.application.model.MatchObservation;
 import com.blockout.backend.sporting.application.model.ObservationOrder;
@@ -92,7 +94,9 @@ class CollectionInterruptionIntegrationTest {
   void admitControlCycle() throws Exception {
     Mockito.when(clock.instant()).thenReturn(STARTED_AT);
     SportingIngestionFixture.reset(database);
-    scope = SportingIngestionFixture.admit(sql, seasons, identities, admission, runtime);
+    scope =
+        SportingIngestionFixture.admitWithTransport(
+            sql, seasons, identities, admission, runtime, CollectionProviderEnum.FFVB);
     cycle = scope.cycle();
   }
 
@@ -105,9 +109,9 @@ class CollectionInterruptionIntegrationTest {
         "UPDATE collection_control SET last_success_at = ? WHERE id = ?",
         Timestamp.from(priorSuccess),
         CONTROL);
-    MatchObservation.Context context = context();
-    ObservationOrder order = ingestion.begin(scope.pool(), context);
     for (ServedTarget served : work.targets(cycle.id(), 0, 20).items()) {
+      CollectionSelectionFixture.startRead(
+          sql, cycle.id(), served.target().scopeId(), served.target().kind(), 1, STARTED_AT);
       for (CollectionPhaseEnum phase : CollectionPhaseEnum.values()) {
         results.record(
             cycle.id(),
@@ -125,6 +129,8 @@ class CollectionInterruptionIntegrationTest {
       }
     }
     assertThat(resultRows.successful(CONTROL, cycle.id(), cycle.cycleOrder())).isTrue();
+    MatchObservation.Context context = context(2);
+    ObservationOrder order = ingestion.begin(scope.pool(), context);
 
     // When
     contend(
@@ -166,7 +172,7 @@ class CollectionInterruptionIntegrationTest {
   @DisplayName("A waiting sporting write sees the interruption and cannot integrate")
   void rejectsWritesWhenInterruptionCommitsFirst() {
     // Given
-    MatchObservation.Context context = context();
+    MatchObservation.Context context = context(1);
     ObservationOrder order = ingestion.begin(scope.pool(), context);
 
     // When / Then
@@ -326,8 +332,10 @@ class CollectionInterruptionIntegrationTest {
         context.id(), context.incarnationId(), INTERRUPTED_AT, EXECUTION_FAILED);
   }
 
-  private MatchObservation.Context context() {
-    return new MatchObservation.Context(cycle.id(), 1, STARTED_AT.plusSeconds(1), null);
+  private MatchObservation.Context context(long ordinal) {
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), scope.pool(), CollectionTargetKindEnum.CALENDAR, ordinal, STARTED_AT);
+    return new MatchObservation.Context(cycle.id(), ordinal, STARTED_AT.plusSeconds(1), null);
   }
 
   private RecordCollectionResult evidence() {

@@ -29,6 +29,7 @@ import com.blockout.backend.following.application.FollowContext.TargetType;
 import com.blockout.backend.following.application.FollowState;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.MatchFactsInternalRequest;
 import com.blockout.backend.generated.ingestion.model.MatchResultInternalRequest;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
@@ -51,6 +52,7 @@ import com.blockout.backend.sporting.ingestion.AcceptCalendar;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.net.URI;
 import java.sql.Connection;
@@ -508,6 +510,8 @@ class TransitionAnnouncementIntegrationTest {
    * @return attributable observation context without provider credentials
    */
   private MatchObservation.Context context(Cycle cycle, long ordinal) {
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), pool, CollectionTargetKindEnum.CALENDAR, ordinal, clock.instant());
     return new MatchObservation.Context(cycle.id(), ordinal, clock.instant(), null);
   }
 

@@ -90,13 +90,16 @@ public final class CollectionState {
 
   /** Immutable control fields used for season locking and diagnostics. */
   public record ControlScope(UUID seasonId, CollectionFamilyEnum family) {
-    /** Club sheets and localities have their own authority outside competition controls. */
+    /** Club sheets share their provider's access rules. Geocoding uses its own transport. */
+    public CollectionProviderEnum exchangeProvider() {
+      return family == CollectionFamilyEnum.CLUB_SHEETS
+          ? CollectionProviderEnum.FFVB
+          : competitionProvider();
+    }
+
     public String evidenceProvider() {
-      return switch (family) {
-        case CLUB_SHEETS -> CollectionProviderEnum.FFVB.getValue();
-        case GEOCODING -> "ign";
-        default -> competitionProvider().getValue();
-      };
+      CollectionProviderEnum provider = exchangeProvider();
+      return provider == null ? "ign" : provider.getValue();
     }
 
     /** Seasonless families have no competition provider. */

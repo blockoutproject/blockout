@@ -23,6 +23,7 @@ import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.GeocodingOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.generated.mobile.model.ClubContactsResponse;
@@ -68,6 +69,7 @@ import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingImageFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture.Scope;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.InMemoryS3;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
@@ -283,7 +285,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 1),
+            clubRead(sheets, 1),
             "Source club",
             Map.of(
                 ContactField.PHONE,
@@ -304,7 +306,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 2),
+            clubRead(sheets, 2),
             "New source name",
             Map.of(
                 ContactField.PHONE,
@@ -340,7 +342,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 1),
+            clubRead(sheets, 1),
             null,
             Map.of(
                 ContactField.EMAIL,
@@ -352,7 +354,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 2),
+            clubRead(sheets, 2),
             null,
             Map.of(
                 ContactField.EMAIL,
@@ -363,12 +365,12 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 3), null, Map.of(ContactField.EMAIL, JsonNullable.of(null))));
+            clubRead(sheets, 3), null, Map.of(ContactField.EMAIL, JsonNullable.of(null))));
     ObservationOutcome stale =
         ingestion.club(
             club,
             new ClubObservation(
-                context(sheets, 2),
+                clubRead(sheets, 2),
                 "Old name",
                 Map.of(ContactField.WEBSITE, JsonNullable.of("https://old.example.invalid/"))));
 
@@ -465,7 +467,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 1),
+            clubRead(sheets, 1),
             null,
             Map.of(
                 field, JsonNullable.of(sourceValue), unrelated, JsonNullable.of(unrelatedValue))));
@@ -480,7 +482,8 @@ class SportingPresentationIntegrationTest {
     // When
     ingestion.club(
         club,
-        new ClubObservation(context(sheets, 2), null, Map.of(field, JsonNullable.of(sourceValue))));
+        new ClubObservation(
+            clubRead(sheets, 2), null, Map.of(field, JsonNullable.of(sourceValue))));
     details.correct(account, club, Map.of(field, new ContactEdit(ContactModeEnum.SOURCE, null)));
     UUID reconstructedTeam =
         identities
@@ -577,7 +580,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 1),
+            clubRead(sheets, 1),
             null,
             Map.of(ContactField.EMAIL, JsonNullable.of("source@example.invalid"))));
 
@@ -637,7 +640,7 @@ class SportingPresentationIntegrationTest {
                 ingestion.club(
                     club,
                     new ClubObservation(
-                        context(sheets, 1),
+                        clubRead(sheets, 1),
                         null,
                         Map.of(
                             ContactField.EMAIL, JsonNullable.of("source@example.invalid"),
@@ -772,7 +775,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 1),
+            clubRead(sheets, 1),
             null,
             Map.of(
                 ContactField.CITY, JsonNullable.of("Paris"),
@@ -801,7 +804,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 2), null, Map.of(ContactField.POSTAL_CODE, JsonNullable.of("13001"))));
+            clubRead(sheets, 2), null, Map.of(ContactField.POSTAL_CODE, JsonNullable.of("13001"))));
 
     // Then
     assertThat(corrected.postalCode()).isEqualTo("75001");
@@ -830,7 +833,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 1),
+            clubRead(sheets, 1),
             null,
             Map.of(
                 ContactField.CITY,
@@ -858,7 +861,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 2),
+            clubRead(sheets, 2),
             null,
             Map.of(
                 ContactField.CITY,
@@ -901,7 +904,7 @@ class SportingPresentationIntegrationTest {
     ingestion.club(
         club,
         new ClubObservation(
-            context(sheets, 1),
+            clubRead(sheets, 1),
             null,
             Map.of(
                 ContactField.CITY,
@@ -1262,7 +1265,7 @@ class SportingPresentationIntegrationTest {
                                   ingestion.club(
                                       club,
                                       new ClubObservation(
-                                          context(sheets, 1), "Retained club", proposals));
+                                          clubRead(sheets, 1), "Retained club", proposals));
                                 }));
                 PostgresTestDatabase.awaitBlocked(sql, pid);
                 return collection;
@@ -1888,6 +1891,13 @@ class SportingPresentationIntegrationTest {
                 0,
                 null))
         .cycle();
+  }
+
+  private MatchObservation.Context clubRead(CollectionState.Cycle sheets, long ordinal) {
+    MatchObservation.Context read = context(sheets, ordinal);
+    CollectionSelectionFixture.startRead(
+        sql, sheets.id(), club, CollectionTargetKindEnum.CLUB_SHEET, ordinal, read.observedAt());
+    return read;
   }
 
   /**

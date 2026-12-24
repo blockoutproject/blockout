@@ -569,8 +569,10 @@ class JpaCollectionStore implements CollectionStore {
       CollectionState.StartCycle command,
       CollectionModeEnum mode,
       CollectionState.Candidate candidate,
+      boolean requiresGrant,
       Instant now) {
-    CollectionCycleEntity cycle = new CollectionCycleEntity(command, mode, candidate, now);
+    CollectionCycleEntity cycle =
+        new CollectionCycleEntity(command, mode, candidate, requiresGrant, now);
     try {
       // Resolve unique context conflicts here while the entire admission can still roll back.
       cycles.saveAndFlush(cycle);

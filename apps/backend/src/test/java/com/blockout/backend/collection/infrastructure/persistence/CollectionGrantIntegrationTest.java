@@ -72,7 +72,7 @@ class CollectionGrantIntegrationTest {
             control.revision(),
             null,
             List.of(new Role(SCOPE, TARGET.kind(), null, null, false)));
-    cycle = store.createCycle(command, CollectionModeEnum.PERIODIC, null, START);
+    cycle = store.createCycle(command, CollectionModeEnum.PERIODIC, null, true, START);
     store.startControl(control, cycle);
     store.addTargets(cycle.id(), List.of(TARGET));
     entities.flush();
@@ -174,7 +174,8 @@ class CollectionGrantIntegrationTest {
         new StartCycle(
             new UUID(0, 1008), cycle.incarnationId(), control.id(), null, control.revision(), null);
     Cycle next =
-        store.createCycle(command, CollectionModeEnum.PERIODIC, null, START.plusSeconds(299));
+        store.createCycle(
+            command, CollectionModeEnum.PERIODIC, null, false, START.plusSeconds(299));
     store.startControl(control, next);
     store.addTargets(next.id(), List.of(TARGET));
     results.record(

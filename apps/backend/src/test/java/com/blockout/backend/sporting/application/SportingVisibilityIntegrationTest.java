@@ -16,6 +16,7 @@ import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
 import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
 import com.blockout.backend.generated.ingestion.model.StandingsPublicationStateEnum;
@@ -718,6 +719,10 @@ class SportingVisibilityIntegrationTest {
                 new CollectionState.StartCycle(
                     UUID.randomUUID(), startup, CONTROL, null, revision, request))
             .cycle();
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), pool, CollectionTargetKindEnum.CALENDAR, 1, NOW.toInstant());
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), SOURCE, CollectionTargetKindEnum.DISCOVERY, 2, NOW.toInstant());
 
     // When
     ObservationOutcome.Calendar empty = calendars.accept(pool, calendar(1, List.of()));

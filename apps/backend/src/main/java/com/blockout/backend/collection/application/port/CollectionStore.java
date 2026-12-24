@@ -338,10 +338,16 @@ public interface CollectionStore {
    * @param command validated admission identity/context
    * @param mode backend-selected collection mode, null for validation
    * @param candidate exact validation snapshot, null for control
+   * @param requiresGrant whether each role needs a reported exchange before use
    * @param now logical start timestamp
    * @return persisted current cycle with a database-allocated order
    */
-  Cycle createCycle(StartCycle command, CollectionModeEnum mode, Candidate candidate, Instant now);
+  Cycle createCycle(
+      StartCycle command,
+      CollectionModeEnum mode,
+      Candidate candidate,
+      boolean requiresGrant,
+      Instant now);
 
   /**
    * Consumes pending intent and publishes the admitted context atomically.

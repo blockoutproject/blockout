@@ -219,17 +219,17 @@ public class CollectionFacts {
             .distinct()
             .toList();
     if (!pools.isEmpty() && !bindings.isEmpty() && CollectionLifecycle.activeOrSeasonless(season)) {
-      FfvbSharing sharing = sharing(bindings, season);
       for (int start = 0; start < pools.size(); start += PAGE_SIZE) {
         Set<UUID> ids = Set.copyOf(pools.subList(start, Math.min(start + PAGE_SIZE, pools.size())));
         for (AcquisitionReference reference :
             sporting.selectedPools(
                 season.id(), control.competitionProvider(), bindings.keySet(), ids)) {
           Source source = bindings.get(reference.poolKey().organizerReference());
-          Target target = sharing.withAlias(mapper.toTarget(reference, source, season));
+          Target target = mapper.toTarget(reference, source, season);
           candidates.put(new Key(target), target);
         }
       }
+      FfvbSharing.qualifySelected(publications(bindings), candidates);
     }
     return match(roles, candidates);
   }
@@ -259,9 +259,12 @@ public class CollectionFacts {
     return List.copyOf(selected);
   }
 
+  private List<FfvbPublication> publications(Map<String, Source> bindings) {
+    return store.ffvbPublications(bindings.values().stream().map(Source::id).toList());
+  }
+
   private FfvbSharing sharing(Map<String, Source> bindings, CollectionSeasonView season) {
-    List<FfvbPublication> proofs =
-        store.ffvbPublications(bindings.values().stream().map(Source::id).toList());
+    List<FfvbPublication> proofs = publications(bindings);
     Set<UUID> pools = proofs.stream().map(FfvbPublication::poolId).collect(Collectors.toSet());
     Set<String> sharedUrls =
         proofs.stream().map(FfvbPublication::sharedUrl).collect(Collectors.toSet());

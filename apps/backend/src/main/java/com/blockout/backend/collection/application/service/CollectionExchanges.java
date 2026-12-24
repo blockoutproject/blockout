@@ -59,7 +59,7 @@ public class CollectionExchanges {
           }
           case PUBLICATION, CONTINUATION -> {
             ControlScope scope = store.controlScope(request.controlId());
-            if (!scope.evidenceProvider().equals(request.provider().getValue())) {
+            if (scope.exchangeProvider() != request.provider()) {
               throw invalidContext();
             }
             CollectionSeasonView season =

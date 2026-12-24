@@ -191,6 +191,7 @@ class InitialReconstructionIntegrationTest {
             .request(OPERATOR, source.seasonId(), Set.of(source.id()), Set.of())
             .getFirst();
     Cycle cycle = admit(pending);
+    startCalendar(cycle, pool, 1);
     calendars.accept(
         pool,
         new CalendarObservation(
@@ -206,7 +207,7 @@ class InitialReconstructionIntegrationTest {
             CollectionStageEnum.CALENDAR,
             CollectionPhaseEnum.INTEGRATION,
             CollectionOutcomeEnum.SUCCESS,
-            2,
+            1,
             1L));
     results.complete(cycle.id(), NOW.plusSeconds(60));
 
@@ -572,6 +573,7 @@ class InitialReconstructionIntegrationTest {
     Source source = qualified(2023, "ABCCS");
     UUID pool = pool(source, "P1");
     Cycle first = admit(request(source, Set.of()));
+    startCalendar(first, pool, 1);
     results.record(
         first.id(),
         evidence(
@@ -659,6 +661,7 @@ class InitialReconstructionIntegrationTest {
     UUID first = pool(source, "P1");
     UUID second = pool(source, "P2");
     Cycle cycle = admit(request(source, Set.of()));
+    startCalendar(cycle, first, 1);
     results.record(
         cycle.id(),
         evidence(
@@ -668,6 +671,7 @@ class InitialReconstructionIntegrationTest {
             CollectionOutcomeEnum.FAILED,
             1,
             null));
+    startCalendar(cycle, second, 2);
     results.record(
         cycle.id(),
         evidence(
@@ -683,6 +687,7 @@ class InitialReconstructionIntegrationTest {
     Control retry = request(source, Set.of(first));
     Cycle retried = admit(retry);
     CollectionState.TargetPage selected = work.targets(retried.id(), 0, 200);
+    startCalendar(retried, first, 1);
     results.record(
         retried.id(),
         evidence(
@@ -793,6 +798,7 @@ class InitialReconstructionIntegrationTest {
     Source source = qualified(2023, "ABCCS");
     UUID pool = pool(source, "P1");
     Cycle cycle = admit(request(source, Set.of()));
+    startCalendar(cycle, pool, 1);
     results.record(
         cycle.id(),
         evidence(
@@ -882,6 +888,7 @@ class InitialReconstructionIntegrationTest {
     UUID pool = pool(source, "P1");
     Control initial = request(source, Set.of());
     Cycle first = admit(initial);
+    startCalendar(first, pool, 1);
     results.record(
         first.id(),
         evidence(
@@ -957,6 +964,8 @@ class InitialReconstructionIntegrationTest {
             pending.revision(),
             pending.requestId());
     Cycle original = admission.admit(command).cycle();
+    CollectionSelectionFixture.startRead(
+        sql, original.id(), source.id(), CollectionTargetKindEnum.DISCOVERY, 1, NOW);
     results.record(
         original.id(),
         evidence(
@@ -1026,6 +1035,7 @@ class InitialReconstructionIntegrationTest {
     Source source = qualified(2026, "ABCCS");
     UUID pool = pool(source, "P1");
     Cycle cycle = admit(request(source, Set.of()));
+    startCalendar(cycle, pool, 1);
     calendars.accept(
         pool,
         new CalendarObservation(
@@ -1043,6 +1053,7 @@ class InitialReconstructionIntegrationTest {
         pool);
 
     // When
+    startCalendar(cycle, pool, 2);
     ingestion.detail(
         new MatchObservation(
             match,
@@ -1072,6 +1083,7 @@ class InitialReconstructionIntegrationTest {
     Source source = qualified(2023, "ABCCS");
     UUID pool = pool(source, "P1");
     Cycle cycle = admit(request(source, Set.of()));
+    startCalendar(cycle, pool, 1);
     calendars.accept(
         pool,
         new CalendarObservation(
@@ -1083,6 +1095,8 @@ class InitialReconstructionIntegrationTest {
     CollectionSeasonView season = seasonReads.collectionState(source.seasonId());
     assertThatThrownBy(() -> closure.close(OPERATOR, season.id(), " 2023/2024"))
         .isInstanceOf(InvalidSeasonConfirmationException.class);
+
+    startCalendar(cycle, pool, 2);
 
     // When
     closure.close(OPERATOR, season.id(), season.label());
@@ -1121,6 +1135,7 @@ class InitialReconstructionIntegrationTest {
         "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_classement.php",
         pool);
     Cycle cycle = admit(request(source, Set.of()));
+    startCalendar(cycle, pool, 1);
     calendars.accept(
         pool,
         new CalendarObservation(
@@ -1129,6 +1144,8 @@ class InitialReconstructionIntegrationTest {
             List.of(candidate("M1", "Synthetic home", LocalDate.of(2023, 10, 1))),
             List.of(),
             List.of()));
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), pool, CollectionTargetKindEnum.STANDINGS, 2, NOW);
     ingestion.standings(
         pool,
         new StandingsObservation(
@@ -1140,6 +1157,8 @@ class InitialReconstructionIntegrationTest {
     StandingsView retained = sportingReads.publicStandings(pool).orElseThrow();
 
     // When
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), pool, CollectionTargetKindEnum.STANDINGS, 3, NOW);
     ingestion.standings(
         pool,
         new StandingsObservation(
@@ -1165,6 +1184,7 @@ class InitialReconstructionIntegrationTest {
     UUID pool = pool(source, "P1");
     Cycle cycle = admit(request(source, Set.of()));
     sql.update("UPDATE sporting_pool SET setting_format='_4X4' WHERE id=?", pool);
+    startCalendar(cycle, pool, 1);
     com.blockout.backend.sporting.application.model.ObservationOutcome.Calendar refused =
         calendars.accept(
             pool,
@@ -1219,6 +1239,7 @@ class InitialReconstructionIntegrationTest {
         .allSatisfy(row -> assertThat(row.status()).isEqualTo(InitialCoverage.Status.REQUESTED));
 
     // When: contradictory observations reject only their native encounter, not its neighbor.
+    startCalendar(cycle, pool, 1);
     ObservationOutcome.Calendar accepted =
         calendars.accept(
             pool,
@@ -1308,6 +1329,7 @@ class InitialReconstructionIntegrationTest {
           Source source = sources.get(index);
           UUID pool = pools.get(index);
           Cycle cycle = admit(request(source, Set.of()));
+          startCalendar(cycle, pool, 1);
           calendars.accept(
               pool,
               new CalendarObservation(
@@ -1571,6 +1593,11 @@ class InitialReconstructionIntegrationTest {
                 control.revision(),
                 control.requestId()))
         .cycle();
+  }
+
+  private void startCalendar(Cycle cycle, UUID pool, long ordinal) {
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), pool, CollectionTargetKindEnum.CALENDAR, ordinal, NOW);
   }
 
   /**

@@ -98,13 +98,17 @@ public class AdmitCollectionCycle {
     }
     ControlScope scope = store.controlScope(command.controlId());
     boolean needsSelection =
-        command.requestId() == null
-            && scope.competitionProvider() != null
-            && CompetitionPolicy.forProvider(scope.competitionProvider()).collectorSelected();
+        command.requestId() == null && scope.seasonId() != null && requiresGrant(scope);
     if (needsSelection != (command.selection() != null)) {
       throw CollectionConflictException.invalidContext();
     }
     return scope;
+  }
+
+  /** A frozen explicit selection is not evidence that a provider transfer started. */
+  private boolean requiresGrant(ControlScope scope) {
+    return scope.exchangeProvider() != null
+        && CompetitionPolicy.forProvider(scope.exchangeProvider()).collectorSelected();
   }
 
   /**
@@ -132,7 +136,8 @@ public class AdmitCollectionCycle {
     }
     guards.recordSuccess();
     Cycle cycle =
-        store.createCycle(command, null, mapper.toCandidate(source, season), clock.instant());
+        store.createCycle(
+            command, null, mapper.toCandidate(source, season), false, clock.instant());
     store.setValidationCycle(source, cycle.id());
     return new Admission(cycle, true);
   }
@@ -184,7 +189,7 @@ public class AdmitCollectionCycle {
     guards.recordSuccess();
     Timer.Sample preparation = Timer.start(meters);
     try {
-      Cycle cycle = store.createCycle(command, mode, null, clock.instant());
+      Cycle cycle = store.createCycle(command, mode, null, requiresGrant(scope), clock.instant());
       if (overlapping) {
         timeTargetSelection(
             guards.family, () -> selection.freezeFollowUp(cycle, control, season, previous));

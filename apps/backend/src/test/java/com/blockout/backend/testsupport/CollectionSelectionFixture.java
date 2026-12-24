@@ -83,6 +83,25 @@ public final class CollectionSelectionFixture {
     }
   }
 
+  /**
+   * Model transport-independent evidence for tests that replay arbitrary observation orders. Only a
+   * synthetic cycle with no issued read may use this fixture.
+   */
+  public static void withoutTransport(JdbcTemplate sql, UUID cycle) {
+    int prepared =
+        sql.update(
+            """
+        UPDATE collection_cycle SET requires_grant = FALSE WHERE id = ?
+        AND NOT EXISTS (SELECT 1 FROM collection_target WHERE cycle_id = ?
+            AND (reservation_id IS NOT NULL OR read_ordinal IS NOT NULL))
+        """,
+            cycle,
+            cycle);
+    if (prepared != 1) {
+      throw new IllegalStateException("Expected a synthetic cycle without any read");
+    }
+  }
+
   /** Sporting-only scenarios use an explicit request with no implicit provider planner. */
   public static UUID manual(JdbcTemplate sql, UUID control) {
     UUID request = UUID.randomUUID();

@@ -1,7 +1,9 @@
 package com.blockout.backend.collection.application.service;
 
+import com.blockout.backend.collection.application.model.CollectionExchange.Key;
 import com.blockout.backend.collection.application.model.CollectionState.FfvbPublication;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.port.SportingStore.FfvbPool;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -19,6 +21,22 @@ final class FfvbSharing {
 
   private final Map<Pool, FfvbPublication> proofs = new HashMap<>();
   private final Set<UUID> sharedWithPoints = new HashSet<>();
+
+  /** Reservation already has every selected calendar. It needs no group-wide points query. */
+  static void qualifySelected(List<FfvbPublication> publications, Map<Key, Target> targets) {
+    for (FfvbPublication proof : publications) {
+      Key calendar = new Key(proof.poolId(), CollectionTargetKindEnum.CALENDAR);
+      Target target = targets.get(calendar);
+      if (target != null
+          && proof.sourceBindingId().equals(target.sourceBindingId())
+          && proof.individualUrl().equals(target.url())) {
+        targets.put(calendar, withAlias(target, proof));
+        targets.computeIfPresent(
+            new Key(proof.poolId(), CollectionTargetKindEnum.STANDINGS),
+            (_, table) -> withAlias(table, proof));
+      }
+    }
+  }
 
   FfvbSharing(List<FfvbPublication> publications, Map<UUID, FfvbPool> current) {
     Map<Page, List<FfvbPool>> members = new HashMap<>();
@@ -52,7 +70,10 @@ final class FfvbSharing {
 
   /** Match the exact current role URL before considering a wider scope. */
   Target withAlias(Target target) {
-    FfvbPublication proof = proofs.get(new Pool(target.sourceBindingId(), target.poolId()));
+    return withAlias(target, proofs.get(new Pool(target.sourceBindingId(), target.poolId())));
+  }
+
+  private static Target withAlias(Target target, FfvbPublication proof) {
     if (proof == null || !proof.individualUrl().equals(target.url())) {
       return target;
     }

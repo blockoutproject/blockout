@@ -27,6 +27,7 @@ import com.blockout.backend.sporting.ingestion.AcceptCalendar;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
 import java.net.URI;
@@ -899,6 +900,8 @@ class CalendarAcceptanceIntegrationTest {
                 new CollectionState.StartCycle(
                     UUID.randomUUID(), startup, CONTROL, null, revision, request))
             .cycle();
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), pool, CollectionTargetKindEnum.CALENDAR, 1, NOW.toInstant());
     // When
     calendars.accept(pool, calendar(1, List.of()));
     // Then

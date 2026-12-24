@@ -502,6 +502,85 @@ class CollectionAdmissionIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "A manual passage needs a reported exchange before it can submit its frozen calendar")
+  void requiresManualGrant() {
+    // Given
+    classifiedPool();
+    Role calendar = calendarRole();
+    prepareExchange();
+    manual(CYCLE);
+
+    // When / Then
+    assertThatThrownBy(() -> authorize(calendar, 1))
+        .isInstanceOf(CollectionConflictException.class);
+    Reservation exchange = exchanges.reserve(publication(List.of(calendar), controlRevision()));
+    report(exchange.reservationId(), NOW, Outcome.VALID, false, List.of());
+    authorize(calendar, exchange.grants().getFirst().readOrdinal());
+  }
+
+  @ParameterizedTest(name = "continuation = {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Manual reads stay within the frozen selection and the current catalogue")
+  void rechecksManualScope(boolean continuation) {
+    // Given
+    UUID pool = classifiedPool();
+    Role calendar = calendarRole();
+    prepareExchange();
+    manual(CYCLE);
+    long revision = controlRevision();
+    Request first = publication(List.of(calendar), revision);
+    Request request;
+    if (continuation) {
+      Reservation redirect = exchanges.reserve(first);
+      report(redirect.reservationId(), NOW, Outcome.INCONCLUSIVE, true, List.of());
+      Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
+      request =
+          new Request(
+              STARTUP,
+              CollectionProviderEnum.FFVB,
+              ExchangePurposeEnum.CONTINUATION,
+              CONTROL,
+              revision,
+              null,
+              null,
+              redirect.reservationId(),
+              null);
+      sql.update(
+          "UPDATE sporting_pool SET calendar_url = calendar_url || '&changed=1' WHERE id = ?",
+          pool);
+    } else {
+      request = first;
+      sql.update("UPDATE sporting_pool SET catalog_eligible = FALSE WHERE id = ?", pool);
+    }
+
+    // When / Then
+    assertThatThrownBy(() -> exchanges.reserve(request))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("Club sheets use the same exchange authority even without a periodic selection")
+  void requiresClubGrant() {
+    // Given
+    sql.update(
+        "UPDATE collection_control SET season_id=NULL, family='CLUB_SHEETS' WHERE id=?", CONTROL);
+    UUID club = UUID.randomUUID();
+    sql.update(
+        "INSERT INTO sporting_club(id, provider, reference, municipality) VALUES (?, 'FFVB', '17001', 'Paris')",
+        club);
+    Role sheet = new Role(club, CollectionTargetKindEnum.CLUB_SHEET, null, null, false);
+    prepareExchange();
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+
+    // When / Then
+    assertThatThrownBy(() -> authorize(sheet, 1)).isInstanceOf(CollectionConflictException.class);
+    Reservation exchange = exchanges.reserve(publication(List.of(sheet), controlRevision()));
+    report(exchange.reservationId(), NOW, Outcome.VALID, false, List.of());
+    authorize(sheet, exchange.grants().getFirst().readOrdinal());
+  }
+
+  @Test
   @DisplayName("Only the granted read can submit an observation, even across a redirect")
   void grantsEvidence() {
     // Given
@@ -1964,6 +2043,8 @@ class CollectionAdmissionIntegrationTest {
     // Given
     UUID pool = classifiedPoolWithStandings();
     UUID primary = admitFfvbAt(-1);
+    CollectionSelectionFixture.startRead(
+        sql, primary, pool, CollectionTargetKindEnum.STANDINGS, 1, clock.instant());
     StandingsObservation baseline = table(primary, clock.instant(), "3");
     assertThat(ingestion.standings(pool, baseline).outcome())
         .isEqualTo(ObservationOutcomeEnum.ACCEPTED);
@@ -1984,6 +2065,8 @@ class CollectionAdmissionIntegrationTest {
 
     // When
     UUID next = admitFfvbAt(12);
+    CollectionSelectionFixture.startRead(
+        sql, next, pool, CollectionTargetKindEnum.STANDINGS, 1, clock.instant());
     ingestion.standings(pool, table(next, clock.instant(), resolved ? "6" : "3"));
     results.complete(next, clock.instant());
 
@@ -2007,6 +2090,8 @@ class CollectionAdmissionIntegrationTest {
     assertThat(acceptCalendar(cycle, pool, 2, true, corrected).acceptedCount()).isOne();
 
     // When
+    CollectionSelectionFixture.startRead(
+        sql, cycle, pool, CollectionTargetKindEnum.STANDINGS, 1, clock.instant());
     assertThat(ingestion.standings(pool, table(cycle, NOW.plusSeconds(310), "3")).outcome())
         .isEqualTo(ObservationOutcomeEnum.ACCEPTED);
     assertThat(acceptCalendar(cycle, pool, 3, true, corrected).unchangedCount()).isOne();
@@ -2027,7 +2112,11 @@ class CollectionAdmissionIntegrationTest {
     UUID cycle = admitFfvbAt(0);
     assertThat(acceptCalendar(cycle, pool, 1, true, finalMatch("M1", 0)).acceptedCount()).isOne();
     recordObserved(cycle, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    CollectionSelectionFixture.startRead(
+        sql, cycle, pool, CollectionTargetKindEnum.STANDINGS, 1, clock.instant());
     recordObserved(cycle, pool, CollectionStageEnum.STANDINGS, 1, NOW);
+    CollectionSelectionFixture.startRead(
+        sql, cycle, SOURCE, CollectionTargetKindEnum.DISCOVERY, 2, clock.instant());
     CatalogObservation omitted =
         new CatalogObservation(
             new MatchObservation.Context(cycle, 2, NOW.plusSeconds(60), null), complete, List.of());
@@ -2038,6 +2127,8 @@ class CollectionAdmissionIntegrationTest {
         .isEqualTo(!complete);
 
     // When
+    CollectionSelectionFixture.startRead(
+        sql, cycle, SOURCE, CollectionTargetKindEnum.DISCOVERY, 3, clock.instant());
     CatalogObservation restored =
         new CatalogObservation(
             new MatchObservation.Context(cycle, 3, NOW.plusSeconds(120), null),
@@ -2114,6 +2205,8 @@ class CollectionAdmissionIntegrationTest {
     // Given
     UUID pool = classifiedPool();
     UUID first = admitFfvbAt(0);
+    CollectionSelectionFixture.startRead(
+        sql, first, pool, CollectionTargetKindEnum.CALENDAR, 1, clock.instant());
     recordObserved(first, pool, CollectionStageEnum.CALENDAR, 1, NOW);
     results.complete(first, NOW);
     CollectionState.Control pending =
@@ -2168,6 +2261,8 @@ class CollectionAdmissionIntegrationTest {
 
   private ObservationOutcome.Calendar acceptCalendar(
       UUID cycle, UUID pool, long ordinal, boolean complete, CalendarObservation.Match... matches) {
+    CollectionSelectionFixture.startRead(
+        sql, cycle, pool, CollectionTargetKindEnum.CALENDAR, ordinal, clock.instant());
     return calendars.accept(
         pool,
         new CalendarObservation(
@@ -2192,6 +2287,8 @@ class CollectionAdmissionIntegrationTest {
     UUID first = classifiedPool("A", a.toString());
     UUID second = classifiedPool("B", b.toString());
     UUID seed = admitFfvbAt(0);
+    CollectionSelectionFixture.startRead(
+        sql, seed, SOURCE, CollectionTargetKindEnum.DISCOVERY, 1, clock.instant());
     recordPhase(
         seed, SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION, 1, NOW);
     String evidence =
@@ -2207,11 +2304,15 @@ class CollectionAdmissionIntegrationTest {
     String unchanged = evidence.replace("true", "false");
     postResult(seed, unchanged).andExpect(status().isOk());
     assertThat(store.ffvbPublications(List.of(SOURCE))).isEmpty();
+    CollectionSelectionFixture.startRead(
+        sql, seed, SOURCE, CollectionTargetKindEnum.DISCOVERY, 2, clock.instant());
     recordPhase(
         seed, SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION, 2, NOW);
     postResult(seed, evidence.replace("\"readOrdinal\":1", "\"readOrdinal\":2"))
         .andExpect(status().isOk());
     assertThat(store.ffvbPublications(List.of(SOURCE))).hasSize(2);
+    CollectionSelectionFixture.startRead(
+        sql, seed, SOURCE, CollectionTargetKindEnum.DISCOVERY, 3, clock.instant());
     recordPhase(
         seed, SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION, 3, NOW);
     postResult(seed, unchanged.replace("\"readOrdinal\":1", "\"readOrdinal\":3"))
@@ -2248,6 +2349,9 @@ class CollectionAdmissionIntegrationTest {
         "UPDATE sporting_pool SET calendar_url = calendar_url || '&changed=1' WHERE id=?", first);
     assertThat(calendarFact(first).target().aliasUrl()).isNull();
     assertThat(calendarFact(second).target().aliasUrl()).isEqualTo(shared.toString());
+    StartCycle stale =
+        new StartCycle(UUID.randomUUID(), STARTUP, CONTROL, null, controlRevision(), null, aliases);
+    assertThatThrownBy(() -> cycles.admit(stale)).isInstanceOf(CollectionConflictException.class);
   }
 
   @Test
@@ -2920,6 +3024,8 @@ class CollectionAdmissionIntegrationTest {
     UUID pool =
         classifiedPool("TOTALS", "https://www.ffvb.org/synthetic/without-points?calend=COMPLET");
     assertThat(manual(CYCLE).created()).isTrue();
+    CollectionSelectionFixture.startRead(
+        sql, CYCLE, pool, CollectionTargetKindEnum.CALENDAR, 1, clock.instant());
     MatchObservation.Context context = new MatchObservation.Context(CYCLE, 1, NOW, null);
     ObservationOrder order = ingestion.begin(pool, context);
     MatchObservation.Result finalScore =
@@ -3757,6 +3863,20 @@ class CollectionAdmissionIntegrationTest {
     assertThat(collectionWork.targets(CYCLE, 0, 50).items())
         .extracting(item -> item.target().scopeId())
         .containsExactly(historicalPool, SOURCE);
+    String reference =
+        targets(CYCLE).stream()
+            .filter(target -> historicalPool.equals(target.scopeId()))
+            .findFirst()
+            .orElseThrow()
+            .url();
+    Role calendar =
+        new Role(historicalPool, CollectionTargetKindEnum.CALENDAR, SOURCE, reference, false);
+    prepareExchange();
+    assertThatThrownBy(() -> authorize(calendar, 1))
+        .isInstanceOf(CollectionConflictException.class);
+    Reservation exchange = exchanges.reserve(publication(List.of(calendar), controlRevision()));
+    report(exchange.reservationId(), NOW, Outcome.VALID, false, List.of());
+    authorize(calendar, exchange.grants().getFirst().readOrdinal());
     assertThat(calendarWindows(CYCLE, historicalPool)).containsExactly((Instant) null);
     assertThat(
             sql.queryForObject(
