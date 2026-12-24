@@ -31,6 +31,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
 import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.Reservation;
+import com.blockout.collector.acquisition.application.CollectionBackend.ScopeFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend.Work;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
@@ -118,7 +119,7 @@ class FfvbCollectorTest {
     when(lifecycle.getIncarnationId()).thenReturn(runtime);
     when(lifecycle.work()).thenReturn(new Work(List.of(), List.of()));
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
-        .thenReturn(new Access(14000, 0, 0, false, false, null, null, null));
+        .thenReturn(new Access(14000, 0, 0, false, false, null, null, null, List.of()));
     when(backend.reserve(any())).thenReturn(new Reservation(reservation, List.of()));
     when(source.directories(any(), any())).thenReturn(List.of(directory));
     when(directory.url()).thenReturn(URI.create("https://synthetic.invalid/directory"));
@@ -697,8 +698,8 @@ class FfvbCollectorTest {
     // Given
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
         .thenReturn(
-            new Access(14000, 3, 0, true, false, null, null, null),
-            new Access(14000, 3, 0, false, false, NOW.plusSeconds(8), null, null));
+            new Access(14000, 3, 0, true, false, null, null, null, List.of()),
+            new Access(14000, 3, 0, false, false, NOW.plusSeconds(8), null, null, List.of()));
 
     // When / Then
     assertThat(collector.step()).isEqualTo(NOW.plusSeconds(60));
@@ -742,6 +743,20 @@ class FfvbCollectorTest {
         .report(argThat(report -> report.outcome() == ExchangeOutcomeEnum.INCONCLUSIVE));
     verify(backend, times(2))
         .report(argThat(report -> report.outcome() == ExchangeOutcomeEnum.FAILURE));
+    UUID key = new FfvbRead(directory).scopeKey();
+    verify(backend, times(4)).report(argThat(report -> key.equals(report.scopeKey())));
+    when(backend.access(runtime, CollectionProviderEnum.FFVB))
+        .thenReturn(
+            new Access(
+                14000,
+                4,
+                1,
+                false,
+                false,
+                null,
+                null,
+                null,
+                List.of(new ScopeFailure(key, 2, secondFailure))));
     Instant next = secondFailure.plusSeconds(300);
     when(clock.instant()).thenReturn(next.minusSeconds(1));
     assertThat(collector.step()).isEqualTo(next);
@@ -756,7 +771,7 @@ class FfvbCollectorTest {
   void stopsOnThirdFailure() {
     // Given
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
-        .thenReturn(new Access(14000, 2, 2, false, false, null, null, null));
+        .thenReturn(new Access(14000, 2, 2, false, false, null, null, null, List.of()));
     when(attempt.send(any(), any())).thenThrow(new UncheckedIOException(new IOException()));
 
     // When
@@ -775,7 +790,7 @@ class FfvbCollectorTest {
   @DisplayName("A misconfigured provider profile cannot fall back to a faster cadence")
   void refusesFasterProfile() {
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
-        .thenReturn(new Access(13999, 1, 0, false, false, null, null, null));
+        .thenReturn(new Access(13999, 1, 0, false, false, null, null, null, List.of()));
     assertThatThrownBy(collector::step).isInstanceOf(IllegalStateException.class);
     verify(backend, never()).reserve(any());
   }
@@ -786,7 +801,15 @@ class FfvbCollectorTest {
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
         .thenReturn(
             new Access(
-                14000, 1, 0, false, false, null, ExchangeHoldEnum.TEMPORARY, NOW.plusSeconds(16)));
+                14000,
+                1,
+                0,
+                false,
+                false,
+                null,
+                ExchangeHoldEnum.TEMPORARY,
+                NOW.plusSeconds(16),
+                List.of()));
     assertThat(collector.step()).isEqualTo(NOW.plusSeconds(16));
     verify(backend, never()).reserve(any());
   }

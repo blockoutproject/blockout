@@ -1,22 +1,33 @@
 package com.blockout.collector.acquisition.ffvb;
 
+import com.blockout.collector.acquisition.application.CollectionBackend.ScopeFailure;
 import com.blockout.collector.acquisition.ffvb.FfvbRead.Priority;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import java.net.URI;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /** Choose again after every physical response, including redirects and required exports. */
 final class FfvbSelection {
-  private record Retry(int failures, Instant after) {}
+  private final Map<UUID, Instant> retries = new HashMap<>();
 
-  private final Map<String, Retry> retries = new HashMap<>();
+  FfvbSelection(List<ScopeFailure> failures) {
+    for (ScopeFailure failure : failures) {
+      long seconds =
+          switch (failure.failures()) {
+            case 1 -> 60;
+            case 2 -> 300;
+            default -> 900;
+          };
+      retries.put(failure.scopeKey(), failure.failedAt().plusSeconds(seconds));
+    }
+  }
 
   @Nullable FfvbRead next(List<FfvbRead> choices, Instant now, long starts) {
     boolean fifth = starts % 5 == 4;
@@ -35,8 +46,8 @@ final class FfvbSelection {
       if (visit.traversal != null && awaiting.contains(visit.traversal.url())) {
         continue;
       }
-      Retry retry = retries.get(visit.key());
-      if (retry != null && now.isBefore(retry.after())) {
+      Instant retry = retries.isEmpty() ? null : retries.get(visit.scopeKey());
+      if (retry != null && now.isBefore(retry)) {
         continue;
       }
       Priority candidate = visit.priority(now, fifth);
@@ -51,27 +62,11 @@ final class FfvbSelection {
   /** A known retry can become ready before the next idle poll. */
   Instant wake(List<FfvbRead> choices, Instant now, Instant poll) {
     for (FfvbRead visit : choices) {
-      Retry retry = retries.get(visit.key());
-      if (retry != null && retry.after().isAfter(now) && retry.after().isBefore(poll)) {
-        poll = retry.after();
+      Instant retry = retries.isEmpty() ? null : retries.get(visit.scopeKey());
+      if (retry != null && retry.isAfter(now) && retry.isBefore(poll)) {
+        poll = retry;
       }
     }
     return poll;
-  }
-
-  void failed(String key, Instant now) {
-    Retry previous = retries.get(key);
-    int failures = previous == null ? 1 : Math.min(3, previous.failures() + 1);
-    long minutes =
-        switch (failures) {
-          case 1 -> 1;
-          case 2 -> 5;
-          default -> 15;
-        };
-    retries.put(key, new Retry(failures, now.plus(Duration.ofMinutes(minutes))));
-  }
-
-  void accepted(String key) {
-    retries.remove(key);
   }
 }

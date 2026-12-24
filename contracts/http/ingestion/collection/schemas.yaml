@@ -806,6 +806,29 @@ CollectionFactsInternalResponse:
       format: uuid
   required:
     - items
+CollectionScopeFailure:
+  title: CollectionScopeFailure
+  type: object
+  description: Unresolved transport failures for one opaque provider scope. No authority to read.
+  additionalProperties: true
+  properties:
+    scopeKey:
+      type: string
+      format: uuid
+      description: Stable opaque identifier supplied by the collector.
+    failures:
+      type: integer
+      format: int32
+      minimum: 1
+      description: Successive transport failures since the last valid response for this scope.
+    failedAt:
+      type: string
+      format: date-time
+      description: Time the backend recorded the latest failure.
+  required:
+    - scopeKey
+    - failures
+    - failedAt
 CollectionAccessInternalResponse:
   title: CollectionAccessInternalResponse
   type: object
@@ -843,12 +866,18 @@ CollectionAccessInternalResponse:
       type: string
       description: Additional lower bound imposed by the provider.
       format: date-time
+    scopeFailures:
+      type: array
+      description: Current failures only. The reader applies its own retry strategy.
+      items:
+        $ref: "#/CollectionScopeFailure"
   required:
     - minimumSpacingMillis
     - starts
     - consecutiveFailures
     - reserved
     - probe
+    - scopeFailures
 ReserveCollectionExchangeInternalRequest:
   title: ReserveCollectionExchangeInternalRequest
   type: object
@@ -958,6 +987,10 @@ ReportCollectionExchangeInternalRequest:
       type: string
       description: One outstanding provider reservation.
       format: uuid
+    scopeKey:
+      type: string
+      format: uuid
+      description: Opaque key for correlating transport failures and recovery without a URL.
     outcome:
       $ref: "#/ExchangeOutcomeEnum"
     startedAt:

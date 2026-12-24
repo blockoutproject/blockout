@@ -17,6 +17,7 @@ import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPublicationInternalRequest;
 import com.blockout.backend.generated.ingestion.model.CollectionReservationInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionRoleInternalRequest;
+import com.blockout.backend.generated.ingestion.model.CollectionScopeFailure;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
@@ -284,6 +285,9 @@ public interface CollectionApiMapper {
   @Mapping(target = "additionalProperties", ignore = true)
   @Mapping(target = "minimumSpacingMillis", expression = "java(source.minimumSpacing().toMillis())")
   CollectionAccessInternalResponse toDto(ProviderAccess.Status source);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  CollectionScopeFailure toDto(CollectionExchange.ScopeFailure source);
 
   @Mapping(target = "additionalProperties", ignore = true)
   CollectionFactsInternalResponse toDto(CollectionExchange.Page source);

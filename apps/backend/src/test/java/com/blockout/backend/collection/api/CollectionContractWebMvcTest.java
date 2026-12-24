@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionExchange;
+import com.blockout.backend.collection.application.model.CollectionExchange.ScopeFailure;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.service.AcceptSourceValidation;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
@@ -91,7 +92,15 @@ class CollectionContractWebMvcTest {
     when(exchanges.access(INCARNATION, CollectionProviderEnum.FFVB))
         .thenReturn(
             new ProviderAccess.Status(
-                Duration.ofSeconds(14), STARTED, 7, 0, false, null, null, false));
+                Duration.ofSeconds(14),
+                STARTED,
+                7,
+                0,
+                false,
+                null,
+                null,
+                false,
+                List.of(new ScopeFailure(next, 2, STARTED))));
     when(facts.page(INCARNATION, CONTROL, 9L, null, STARTED, INTERRUPTED, STARTED, INTERRUPTED))
         .thenReturn(new CollectionExchange.Page(List.of(), next));
 
@@ -104,7 +113,10 @@ class CollectionContractWebMvcTest {
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(jsonPath("$.minimumSpacingMillis").value(14000))
-        .andExpect(jsonPath("$.starts").value(7));
+        .andExpect(jsonPath("$.starts").value(7))
+        .andExpect(jsonPath("$.scopeFailures[0].scopeKey").value(next.toString()))
+        .andExpect(jsonPath("$.scopeFailures[0].failures").value(2))
+        .andExpect(jsonPath("$.scopeFailures[0].failedAt").value(STARTED.toString()));
     mvc.perform(
             get("/ingestion/collection-facts")
                 .with(collector())
@@ -149,16 +161,16 @@ class CollectionContractWebMvcTest {
                 .contentType("application/json")
                 .content(
                     """
-            {"incarnationId":"%s","provider":"ffvb","reservationId":"%s","outcome":"not-sent","redirected":false}
+            {"incarnationId":"%s","provider":"ffvb","reservationId":"%s","outcome":"not-sent","redirected":false,"scopeKey":"%s"}
             """
-                        .formatted(INCARNATION, reservation)))
+                        .formatted(INCARNATION, reservation, CONTROL)))
         .andExpect(status().isNoContent());
     Mockito.verify(exchanges)
         .report(
             INCARNATION,
             CollectionProviderEnum.FFVB,
             new ProviderAccess.Report(
-                reservation, null, ProviderAccess.Outcome.NOT_SENT, null, null),
+                reservation, null, ProviderAccess.Outcome.NOT_SENT, null, null, CONTROL),
             false,
             null);
   }
