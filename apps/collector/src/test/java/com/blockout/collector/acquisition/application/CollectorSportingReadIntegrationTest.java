@@ -1124,7 +1124,6 @@ class CollectorSportingReadIntegrationTest {
             CompetitionSourceFixture.sources(
                 CompetitionSourceFixture.unavailableCatalogs(), acquisition, lifecycle, clock),
             null,
-            null,
             lifecycle,
             clock,
             new CollectionStageMapperImpl(),

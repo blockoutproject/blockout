@@ -43,7 +43,7 @@ public final class CompetitionSourceFixture {
   }
 
   static Map<CollectionProviderEnum, CompetitionSource> synthetic(Sample sample) {
-    CompetitionSource source = mock(CompetitionSource.class);
+    CompetitionSource.Ordinary source = mock(CompetitionSource.Ordinary.class);
     when(source.family()).thenReturn(CollectionFamilyEnum.FFVB);
     when(source.catalog(any(), anyBoolean(), any(), any()))
         .thenThrow(new IllegalStateException("Synthetic unavailable discovery"));

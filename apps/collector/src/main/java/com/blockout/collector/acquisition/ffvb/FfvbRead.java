@@ -24,7 +24,7 @@ final class FfvbRead {
   final Instant due;
   AdmittedCycle candidate;
   List<Grant> initial;
-  FfvbPassage reader;
+  List<Target> afterMenu = List.of();
   UUID previous;
   FfvbExchange redirect;
   Traversal traversal;

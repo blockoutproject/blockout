@@ -48,6 +48,17 @@ final class FfvbSelection {
     return best;
   }
 
+  /** A known retry can become ready before the next idle poll. */
+  Instant wake(List<FfvbRead> choices, Instant now, Instant poll) {
+    for (FfvbRead visit : choices) {
+      Retry retry = retries.get(visit.key());
+      if (retry != null && retry.after().isAfter(now) && retry.after().isBefore(poll)) {
+        poll = retry.after();
+      }
+    }
+    return poll;
+  }
+
   void failed(String key, Instant now) {
     Retry previous = retries.get(key);
     int failures = previous == null ? 1 : Math.min(3, previous.failures() + 1);

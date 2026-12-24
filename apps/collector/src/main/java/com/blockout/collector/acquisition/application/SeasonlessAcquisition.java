@@ -2,6 +2,11 @@ package com.blockout.collector.acquisition.application;
 
 import static com.blockout.collector.acquisition.application.PassageObservations.accepted;
 
+import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.SportingObservation.Club;
+import com.blockout.collector.acquisition.application.SportingObservation.Context;
+import com.blockout.collector.acquisition.application.SportingObservation.Locality;
+import com.blockout.collector.acquisition.application.SportingObservation.Outcome;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
@@ -9,52 +14,52 @@ import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.function.LongSupplier;
+import java.util.concurrent.CancellationException;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reads admitted club sheets and locality revisions through their independent ports. */
+/** Shares evidence and submission rules between reserved club forms and ordinary geocoding. */
 @RequiredArgsConstructor
 final class SeasonlessAcquisition {
-  private final @Nullable ClubSheets clubs;
-  private final @Nullable ClubGeocoder geocoder;
   private final SportingBackend sporting;
   private final Clock clock;
   private final CollectionStageMapper stageMapper;
   private final PassageObservations observations;
-  private final LongSupplier nextOrdinal;
 
-  /**
-   * Acquires one seasonless target with its original current locality revision. A null permitted
-   * municipality means no provider call or attempt evidence; technical failures submit no F02
-   * withdrawal and independent clubs may still proceed. Reports acquisition and F02 acceptance
-   * separately, preserving partial field refusals and never replaying an uncertain mutation.
-   *
-   * @param target exact club and currently permitted context from the target read
-   */
-  void collect(CollectionBackend.Target target) {
-    if (target.kind() == CollectionTargetKindEnum.GEOCODING && target.municipality() == null) {
-      return;
+  void collectSheet(Target target, long ordinal, Supplier<Club> post) {
+    Club sheet = read(target, ordinal, post);
+    if (sheet != null) {
+      submit(target, ordinal, null, context -> sporting.club(target.clubId(), context, sheet));
     }
-    long ordinal = nextOrdinal.getAsLong();
-    SportingObservation.Club sheet;
-    SportingObservation.Locality point;
+  }
+
+  void geocode(Target target, long ordinal, ClubGeocoder geocoder) {
+    Locality point =
+        read(
+            target,
+            ordinal,
+            () ->
+                geocoder.read(
+                    target.address(),
+                    target.municipality(),
+                    target.postalCode(),
+                    target.localityRevision()));
+    if (point != null) {
+      submit(
+          target,
+          ordinal,
+          geocoder.reason(point.outcome()),
+          context -> sporting.locality(target.clubId(), context, point));
+    }
+  }
+
+  /** An unsent reserved form must return to selection without recording a failed attempt. */
+  private <T> @Nullable T read(Target target, long ordinal, Supplier<T> request) {
     try {
-      if (target.kind() == CollectionTargetKindEnum.CLUB_SHEET && clubs != null) {
-        sheet = clubs.read(target.clubReference());
-        point = null;
-      } else if (target.kind() == CollectionTargetKindEnum.GEOCODING && geocoder != null) {
-        sheet = null;
-        point =
-            geocoder.read(
-                target.address(),
-                target.municipality(),
-                target.postalCode(),
-                target.localityRevision());
-      } else {
-        throw new IllegalArgumentException("Unsupported seasonless target");
-      }
-    } catch (java.util.concurrent.CancellationException | CollectionBackendFailure stopped) {
+      return request.get();
+    } catch (CancellationException | CollectionBackendFailure stopped) {
       throw stopped;
     } catch (RuntimeException failure) {
       if (failure instanceof ProviderException.PermitUnavailable refused
@@ -63,8 +68,13 @@ final class SeasonlessAcquisition {
         throw refused;
       }
       observations.acquisitionFailed(target, ordinal, failure);
-      return;
+      return null;
     }
+  }
+
+  /** Record acquisition separately from acceptance. Never replay an uncertain write. */
+  private void submit(
+      Target target, long ordinal, @Nullable String reason, Function<Context, Outcome> write) {
     Instant observedAt = clock.instant();
     observations.record(
         target,
@@ -74,18 +84,11 @@ final class SeasonlessAcquisition {
         null,
         null,
         observedAt,
-        point == null ? null : geocoder.reason(point.outcome()));
-    SportingObservation.Context evidence = observations.sourceContext(ordinal, observedAt);
+        reason);
+    Context evidence = observations.sourceContext(ordinal, observedAt);
     CollectionStageEnum stage = stageMapper.toStage(target.kind());
-    SportingObservation.Outcome outcome =
-        observations.submitOnce(
-            target.scopeId(),
-            stage,
-            ordinal,
-            () ->
-                target.kind() == CollectionTargetKindEnum.CLUB_SHEET
-                    ? sporting.club(target.clubId(), evidence, sheet)
-                    : sporting.locality(target.clubId(), evidence, point));
+    Outcome outcome =
+        observations.submitOnce(target.scopeId(), stage, ordinal, () -> write.apply(evidence));
     if (outcome == null) {
       return;
     }

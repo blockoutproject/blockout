@@ -21,6 +21,7 @@ import org.jsoup.Jsoup;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("FFVB complete page attribution")
@@ -51,6 +52,33 @@ class FfvbCalendarTest {
     assertThatThrownBy(() -> earlier.calendar(second, null))
         .isInstanceOf(FfvbAcquisitionException.class);
     assertThatThrownBy(() -> later.standings(first)).isInstanceOf(FfvbAcquisitionException.class);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "M1, M1, true",
+    "M1, M2, false",
+    "Home<input, Away<input, false",
+    ">3</td><td>1, >2</td><td>1, false",
+    "25-21, 25-22, false"
+  })
+  @DisplayName("Individual and shared pages preserve differences in fixtures and official tables")
+  void preservesDistinctFacts(String original, String replacement, boolean agrees) {
+    // Given
+    Target shared = pool("AX");
+    Target individual =
+        shared.toBuilder().url(URI.create(BASE + "poule=AX&coddiv=DIV&tour=01")).build();
+    String html = group("AX", "M1");
+    FfvbCalendar round = page(shared.url(), html);
+    FfvbCalendar single = page(individual.url(), html.replace(original, replacement));
+
+    // When
+    FfvbCalendar.Fixtures fixtures = single.fixtures(individual);
+    Standings table = single.standings(individual);
+
+    // Then
+    assertThat(fixtures.equals(round.fixtures(shared)) && table.equals(round.standings(shared)))
+        .isEqualTo(agrees);
   }
 
   @Test

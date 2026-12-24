@@ -51,24 +51,15 @@ public class FfvbRequestBudget {
     return remaining.isNegative() ? Duration.ZERO : remaining;
   }
 
-  Turn run(
+  Turn reserve(
       CollectionBackend backend,
       Access access,
       ReserveExchange request,
-      @Nullable FfvbExchange redirect,
-      Consumer<Turn> read) {
+      @Nullable FfvbExchange redirect) {
     if (access.reserved() || access.hold() != null || !delay(access).isZero()) {
       throw refused();
     }
-    Turn turn = new Turn(backend, access, request, backend.reserve(request), redirect);
-    try {
-      ScopedValue.where(current, turn).run(() -> read.accept(turn));
-    } catch (NextHop next) {
-      // Only the scheduler can authorize this destination on another physical turn.
-    } finally {
-      turn.confirm(List.of());
-    }
-    return turn;
+    return new Turn(backend, access, request, backend.reserve(request), redirect);
   }
 
   /** Called after connection establishment, immediately before sending to the provider. */
@@ -110,7 +101,7 @@ public class FfvbRequestBudget {
     turn.redirect = null;
     ProviderResponse response;
     try {
-      response = exchange.send(meters);
+      response = exchange.send(meters, clock);
     } catch (RuntimeException failure) {
       turn.failed =
           !(failure instanceof PermitUnavailable || failure instanceof CancellationException);
@@ -128,13 +119,14 @@ public class FfvbRequestBudget {
     if (turn.redirect != null) {
       throw new NextHop();
     }
+    Instant receivedAt = clock.instant();
     if (turn.reservation.grants().stream().noneMatch(CollectionBackend.Grant::optional)) {
       turn.confirm(List.of());
     }
-    return response;
+    return new ProviderResponse(response.body(), response.url(), receivedAt);
   }
 
-  private static final class NextHop extends CancellationException {}
+  static final class NextHop extends CancellationException {}
 
   /** One correlated report, including refusal or cancellation before transmission. */
   @Accessors(fluent = true)
@@ -162,6 +154,19 @@ public class FfvbRequestBudget {
       this.request = request;
       this.reservation = reservation;
       this.redirect = redirect;
+    }
+
+    void run(Consumer<Turn> read) {
+      if (reported) {
+        throw refused();
+      }
+      try {
+        ScopedValue.where(current, this).run(() -> read.accept(this));
+      } catch (NextHop next) {
+        // Only the scheduler can authorize this destination on another physical turn.
+      } finally {
+        confirm(List.of());
+      }
     }
 
     void confirm(List<UUID> unused) {

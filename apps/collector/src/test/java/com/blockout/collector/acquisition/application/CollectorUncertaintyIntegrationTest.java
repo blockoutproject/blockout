@@ -781,7 +781,6 @@ class CollectorUncertaintyIntegrationTest {
                     target, ordinal, new IllegalStateException("No synthetic table"));
               }
             }),
-        mock(ClubSheets.class),
         mock(ClubGeocoder.class),
         lifecycle,
         Clock.systemUTC(),

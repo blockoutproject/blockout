@@ -42,7 +42,8 @@ class DiscoverSeasonSourcesTest {
   private final ProviderPages http = mock(ProviderPages.class);
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final DiscoverSeasonSources service = discovery(mock(CollectorLifecycle.class));
-  private final CompetitionSource lnv = service.getSources().get(CollectionProviderEnum.LNV);
+  private final CompetitionSource.Ordinary lnv =
+      CompetitionSource.ordinary(service.getSources(), CollectionProviderEnum.LNV);
 
   @Test
   @DisplayName("An unavailable seasonal catalog retains its technical failure category")
@@ -492,10 +493,7 @@ class DiscoverSeasonSourcesTest {
   }
 
   private DiscoverSeasonSources.Read readCatalog(CollectionBackend.Target target) {
-    return service
-        .getSources()
-        .get(target.provider())
-        .catalog(target, false, () -> 1, ignored -> {});
+    return lnv.catalog(target, false, () -> 1, ignored -> {});
   }
 
   private DiscoverSeasonSources discovery(CollectorLifecycle lifecycle) {

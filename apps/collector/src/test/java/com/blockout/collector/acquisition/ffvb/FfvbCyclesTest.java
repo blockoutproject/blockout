@@ -20,15 +20,19 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("FFVB frozen publication groups")
 class FfvbCyclesTest {
-  @Test
-  @DisplayName("One binding shares the exact reference across snapshot pages and roles")
-  void groupsAcrossPages() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("A manual passage waits only for its own menu before grouping the remaining pools")
+  void groupsAcrossPages(boolean complete) {
     // Given
     CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
     CollectionBackend backend = mock(CollectionBackend.class);
@@ -59,36 +63,55 @@ class FfvbCyclesTest {
             null);
     when(admitted.getCycle()).thenReturn(cycle);
     when(lifecycle.begin(control.id(), null, 1, control.requestId(), null)).thenReturn(admitted);
+    UUID firstPool = UUID.randomUUID();
     Target first =
         Target.builder()
-            .scopeId(UUID.randomUUID())
+            .scopeId(firstPool)
+            .poolId(firstPool)
             .sourceBindingId(UUID.randomUUID())
             .url(URI.create("https://source.example.invalid/schedule"))
             .kind(CollectionTargetKindEnum.CALENDAR)
             .build();
     Target table = first.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
-    Target other = first.toBuilder().scopeId(UUID.randomUUID()).build();
+    UUID otherPool = UUID.randomUUID();
+    Target other = first.toBuilder().scopeId(otherPool).poolId(otherPool).build();
     Target unrelated =
         first.toBuilder().sourceBindingId(UUID.randomUUID()).scopeId(UUID.randomUUID()).build();
+    Target menu =
+        first.toBuilder()
+            .scopeId(first.sourceBindingId())
+            .kind(CollectionTargetKindEnum.DISCOVERY)
+            .url(URI.create("https://example.org/menu"))
+            .build();
     when(backend.targets(cycle.id(), 0))
         .thenReturn(new TargetPage(List.of(first, unrelated), 0, true));
     when(backend.targets(cycle.id(), 1))
-        .thenReturn(new TargetPage(List.of(table, other), 1, false));
+        .thenReturn(new TargetPage(List.of(table, other, menu), 1, false));
 
     // When
     List<FfvbRead> visits = cycles.frozen(control, Instant.EPOCH);
 
     // Then
     assertThat(visits).hasSize(2);
-    assertThat(visits.getFirst().group.needs())
+    FfvbRead discovery =
+        visits.stream()
+            .filter(read -> read.group.needs().getFirst().target() == menu)
+            .findFirst()
+            .orElseThrow();
+    assertThat(visits)
+        .flatExtracting(read -> read.group.needs())
         .extracting(FfvbSchedule.Need::target)
-        .containsExactly(first, table, other);
-    assertThat(visits.getFirst().group.roles())
-        .hasSize(3)
+        .containsExactlyInAnyOrder(menu, unrelated);
+    List<FfvbRead> released =
+        cycles.afterMenu(discovery, cycle.id(), complete ? Set.of(first.scopeId()) : null);
+    assertThat(released).hasSize(1);
+    FfvbSchedule.Group page = released.getFirst().group;
+    assertThat(page.needs())
+        .extracting(FfvbSchedule.Need::target)
+        .containsExactlyElementsOf(complete ? List.of(first, table) : List.of(first, table, other));
+    assertThat(page.roles())
+        .hasSize(complete ? 2 : 3)
         .allMatch(role -> first.url().toString().equals(role.reference()) && !role.optional());
-    assertThat(visits.getLast().group.needs())
-        .extracting(FfvbSchedule.Need::target)
-        .containsExactly(unrelated);
   }
 
   @Test

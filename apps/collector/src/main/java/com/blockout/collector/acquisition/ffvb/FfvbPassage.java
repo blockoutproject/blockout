@@ -1,20 +1,16 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
-import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
-import com.blockout.collector.acquisition.application.CompetitionPassage;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderObservation;
-import com.blockout.collector.acquisition.application.ProviderReadAttempt;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
 import com.blockout.collector.acquisition.application.SportingObservation.CalendarTooLargeException;
 import com.blockout.collector.acquisition.application.SportingObservation.Standings;
-import com.blockout.collector.acquisition.ffvb.FfvbCalendar.Content;
 import com.blockout.collector.acquisition.ffvb.FfvbCalendar.ExportContext;
 import com.blockout.collector.acquisition.ffvb.FfvbCalendar.Fixtures;
 import com.blockout.collector.acquisition.ffvb.FfvbPage.ExportForm;
@@ -27,30 +23,21 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.LongSupplier;
-import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /** Groups only admitted scopes by complete URL. Decoded content lives for one read. */
 @RequiredArgsConstructor
-final class FfvbPassage implements CompetitionPassage {
+final class FfvbPassage {
   private final ProviderHttpClient http;
-  private final PassageObservations observations;
-  private final LongSupplier nextOrdinal;
   private final Clock clock;
   private final MeterRegistry meters;
   private final Set<Key> invalidRoles = new HashSet<>();
@@ -59,112 +46,14 @@ final class FfvbPassage implements CompetitionPassage {
     return !invalidRoles.contains(new Key(target));
   }
 
-  private final Map<URI, List<Target>> pending = new LinkedHashMap<>();
-  private final Map<UUID, Target> conditional = new HashMap<>();
-  private final Map<Scope, Target> scopes = new HashMap<>();
-  private final Map<SharedGroup, SharedEvidence> sharedGroups = new HashMap<>();
-
-  private record Scope(
-      String organizer, String season, String division, String tour, String group) {}
-
-  private record SharedGroup(URI url, String group) {}
-
-  /** A group seen on the shared page has comparable content only when admitted. */
-  private record SharedEvidence(@Nullable Content content) {}
-
-  @Override
-  public void add(Target target) {
-    scopes.put(
-        new Scope(
-            target.organizerReference(),
-            target.seasonLabel(),
-            target.competitionReference(),
-            target.tourReference() == null ? "" : target.tourReference(),
-            target.poolReference()),
-        target);
-    pending
-        .computeIfAbsent(FfvbPage.complete(target.url()), ignored -> new ArrayList<>())
-        .add(target);
-  }
-
-  @Override
-  public void groupConditionalStandings(Target target) {
-    conditional.put(target.poolId(), target);
-  }
-
-  @Override
-  public void reuse(PageRead page) {
-    List<Target> targets = pending.remove(page.url());
-    FfvbCalendar calendar = read(() -> page, page.ordinal(), targets == null ? List.of() : targets);
-    if (calendar == null) {
-      return;
-    }
-    Map<String, String> fields = FfvbPage.fields(page.url());
-    for (String group : calendar.groups()) {
-      Scope scope =
-          new Scope(
-              fields.get("codent"),
-              fields.get("saison"),
-              fields.get("division"),
-              fields.getOrDefault("tour", ""),
-              group);
-      SharedGroup key = new SharedGroup(page.url(), group);
-      Target admitted = scopes.get(scope);
-      if (admitted == null) {
-        if (calendar.hasBothRoles(group)) {
-          sharedGroups.put(key, new SharedEvidence(null));
-        }
-        continue;
-      }
-      // This URL is for comparison only. Publication still requires its own frozen target.
-      Target view = admitted.toBuilder().url(page.url()).build();
-      Content content = calendar.content(view);
-      if (content != null) {
-        sharedGroups.put(key, new SharedEvidence(content));
-      }
-    }
-  }
-
-  @Override
-  public Optional<Publication> verifyPublication(UUID poolId, URI individual, URI shared) {
-    SharedGroup key = new SharedGroup(shared, FfvbPage.fields(individual).get("poule"));
-    SharedEvidence group = sharedGroups.remove(key);
-    if (group == null) {
-      return Optional.empty();
-    }
-    List<Target> targets = pending.get(individual);
-    if (targets == null) {
-      return Optional.of(new Publication(poolId, individual, shared, false));
-    }
-    Content content = group.content();
-    if (content == null || targets.stream().anyMatch(target -> !poolId.equals(target.poolId()))) {
-      return Optional.empty();
-    }
-    // Consume the already admitted read now. The ordinary pass cannot fetch or publish it again.
-    pending.remove(individual);
-    FfvbCalendar calendar = read(individual, targets);
-    if (calendar == null || !content.equals(calendar.content(targets.getFirst()))) {
-      return Optional.empty();
-    }
-    return Optional.of(new Publication(poolId, individual, shared, true));
-  }
-
   /** One grant's read order and observation owner stay together, even across a shared CSV. */
-  private record Role(
-      Target target, long ordinal, Supplier<PassageObservations> observation, boolean optional) {
-    PassageObservations owner() {
-      return observation.get();
-    }
-
+  private record Role(Target target, long ordinal, PassageObservations owner, boolean optional) {
     void fail(RuntimeException failure) {
-      owner().acquisitionFailed(target, ordinal, failure);
+      owner.acquisitionFailed(target, ordinal, failure);
     }
   }
 
-  private record Deferred(Role role, Fixtures fixtures, Runnable onFinalChange) {}
-
-  /** Only the continuation leaves this synchronous frame, never the source document. */
-  private record Parsed(FfvbCalendar calendar, @Nullable Runnable continuation) {}
+  private record Deferred(Role role, Fixtures fixtures) {}
 
   /**
    * Read one admitted page, release unused optional roles, then deliver independent observations.
@@ -189,58 +78,14 @@ final class FfvbPassage implements CompetitionPassage {
                                     && points.contains(grant.target().scopeId()))
                             .build(),
                         grant.readOrdinal(),
-                        () -> owner.apply(grant.cycleId()),
+                        owner.apply(grant.cycleId()),
                         grant.optional()))
             .toList();
-    Parsed parsed = parse(() -> page(url, grants.getFirst().readOrdinal()), roles, confirm);
-    return parsed == null ? null : parsed.continuation();
-  }
-
-  /** Direct consumers already own their scopes. Reuse the same decoder and complete each read. */
-  @Override
-  public void collect(boolean periodic, Predicate<Target> present) {
-    pending.forEach(
-        (url, targets) -> {
-          List<Target> eligible = targets.stream().filter(present).toList();
-          if (!eligible.isEmpty()) {
-            read(url, eligible);
-          }
-        });
-    pending.clear();
-  }
-
-  private PageRead page(URI url, long ordinal) {
-    FfvbPage.calendarFields(url);
-    return PageRead.read(http, url, () -> ordinal, clock, FfvbPage::parse);
-  }
-
-  private @Nullable FfvbCalendar read(URI url, List<Target> targets) {
-    long ordinal = nextOrdinal.getAsLong();
-    return read(() -> page(url, ordinal), ordinal, targets);
-  }
-
-  private @Nullable FfvbCalendar read(
-      Supplier<PageRead> fetch, long ordinal, List<Target> targets) {
-    List<Role> roles =
-        targets.stream()
-            .map(target -> new Role(target, ordinal, () -> observations, false))
-            .toList();
-    Parsed parsed = parse(fetch, roles, ignored -> {});
-    if (parsed == null) {
-      return null;
-    }
-    if (parsed.continuation() != null) {
-      parsed.continuation().run();
-    }
-    return parsed.calendar();
-  }
-
-  private @Nullable Parsed parse(
-      Supplier<PageRead> fetch, List<Role> roles, Consumer<List<UUID>> confirm) {
     PageRead read;
     FfvbCalendar calendar;
     try {
-      read = fetch.get();
+      FfvbPage.calendarFields(url);
+      read = PageRead.read(http, url, grants.getFirst()::readOrdinal, clock, FfvbPage::parse);
       calendar = new FfvbCalendar(read.document(), read.url());
     } catch (CancellationException | CollectionBackendFailure stopped) {
       throw stopped;
@@ -258,15 +103,12 @@ final class FfvbPassage implements CompetitionPassage {
       roles.stream().filter(role -> !role.optional()).forEach(role -> role.fail(failure));
       return null;
     }
-    return new Parsed(calendar, publish(calendar, read.observedAt(), roles, confirm));
+    return publish(calendar, read.observedAt(), roles, confirm);
   }
 
   /** Confirm the usable roles before handoff. A table must never hold a ready score. */
   private @Nullable Runnable publish(
       FfvbCalendar calendar, Instant at, List<Role> roles, Consumer<List<UUID>> confirm) {
-    if (roles.isEmpty()) {
-      return null;
-    }
     Set<UUID> pools =
         roles.stream()
             .filter(role -> !role.optional())
@@ -317,8 +159,7 @@ final class FfvbPassage implements CompetitionPassage {
       }
       if (calendar.needsExport(target)) {
         if (!role.optional()) {
-          deferred.add(
-              new Deferred(role, calendar.fixtures(target), onFinalChange(role, at, calendar)));
+          deferred.add(new Deferred(role, calendar.fixtures(target)));
         }
         return null;
       }
@@ -326,8 +167,7 @@ final class FfvbPassage implements CompetitionPassage {
       if (role.optional() && (!facts.acquisitionSuccessful() || facts.matches().isEmpty())) {
         return null;
       }
-      Runnable changed = onFinalChange(role, at, calendar);
-      return () -> role.owner().submitCalendar(target, role.ordinal(), facts, at, changed, null);
+      return () -> role.owner().submitCalendar(target, role.ordinal(), facts, at, () -> {}, null);
     } catch (FfvbAcquisitionException | CalendarTooLargeException invalid) {
       if (role.optional()) {
         return null;
@@ -335,19 +175,6 @@ final class FfvbPassage implements CompetitionPassage {
       invalidRoles.add(new Key(target));
       return () -> role.fail(invalid);
     }
-  }
-
-  private Runnable onFinalChange(Role role, Instant at, FfvbCalendar calendar) {
-    Target table = conditional.remove(role.target().poolId());
-    if (table == null) {
-      return () -> {};
-    }
-    ProviderReadAttempt<Standings> standing =
-        ProviderReadAttempt.capture(() -> calendar.standings(table));
-    return () ->
-        role.owner()
-            .collectStandings(
-                table, role.ordinal(), ignored -> new ProviderObservation<>(standing.value(), at));
   }
 
   private @Nullable Runnable supplement(
@@ -376,14 +203,15 @@ final class FfvbPassage implements CompetitionPassage {
     Instant received;
     try {
       ProviderResponse response = http.postExport(form.action(), form.fields(), FfvbPage.CHARSET);
-      received = clock.instant();
+      received = response.observedAt(clock);
       if (!form.action().equals(response.url())) {
         throw new FfvbAcquisitionException("Unexpected FFVB export destination");
       }
       export = context.read(response.body());
       outcome = "success";
     } catch (CancellationException | CollectionBackendFailure stopped) {
-      outcome = "cancelled";
+      // A permitted redirect leaves the same export pending for another turn.
+      outcome = stopped instanceof FfvbRequestBudget.NextHop ? null : "cancelled";
       throw stopped;
     } catch (RuntimeException failure) {
       if (failure instanceof PermitUnavailable refused && !refused.isExchangeStarted()) {
@@ -393,7 +221,9 @@ final class FfvbPassage implements CompetitionPassage {
       finishExport(deferred, at, null, failure);
       return;
     } finally {
-      meters.counter("collection.ffvb.export", "outcome", outcome).increment();
+      if (outcome != null) {
+        meters.counter("collection.ffvb.export", "outcome", outcome).increment();
+      }
     }
     finishExport(deferred, received, export, null);
   }
@@ -413,8 +243,7 @@ final class FfvbPassage implements CompetitionPassage {
         continue;
       }
       role.owner()
-          .submitCalendar(
-              role.target(), role.ordinal(), facts, observedAt, item.onFinalChange(), failure);
+          .submitCalendar(role.target(), role.ordinal(), facts, observedAt, () -> {}, failure);
     }
   }
 }

@@ -45,7 +45,7 @@ class FfvbClubSheetsTest {
         .thenReturn(new ProviderResponse(form.getBytes(FfvbPage.CHARSET), LOOKUP));
 
     // When / Then
-    assertThatThrownBy(() -> clubs.read("0001")).isInstanceOf(FfvbAcquisitionException.class);
+    assertThatThrownBy(() -> clubs.lookup("0001")).isInstanceOf(FfvbAcquisitionException.class);
     verify(http, never()).postPage(any(), any(), any());
   }
 
@@ -92,14 +92,17 @@ class FfvbClubSheetsTest {
             + "</td></tr><tr><td>Nom du club:</td><td>Club exemple</td></tr><tr><td>Ville</td><td></td></tr></table>"
             + "<table><tr><td>Comité</td></tr><tr><td>Email</td><td>Unrelated</td></tr></table>");
 
-    // When / Then
+    // When
+    Supplier<Club> post = clubs.lookup("0001");
+
+    // Then
     if ("0001".equals(reference)) {
-      Club club = clubs.read("0001");
+      Club club = post.get();
       assertThat(club.city()).isEqualTo(JsonNullable.of(null));
       assertThat(club.address().isPresent()).isFalse();
       assertThat(club.email().isPresent()).isFalse();
     } else {
-      assertThatThrownBy(() -> clubs.read("0001")).isInstanceOf(FfvbAcquisitionException.class);
+      assertThatThrownBy(post::get).isInstanceOf(FfvbAcquisitionException.class);
     }
   }
 

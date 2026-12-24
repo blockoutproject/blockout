@@ -3,6 +3,7 @@ package com.blockout.collector.acquisition.ffvb;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient.Attempt;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
@@ -45,12 +46,12 @@ final class FfvbExchange {
     };
   }
 
-  @Nullable ProviderResponse send(MeterRegistry meters) {
+  @Nullable ProviderResponse send(MeterRegistry meters, Clock clock) {
     Duration limit = Duration.ofSeconds("export".equals(request.operation()) ? 40 : 15);
     return request.send(
         limit,
         response -> {
-          Instant receivedAt = Instant.now();
+          Instant receivedAt = clock.instant();
           status = response.getCode();
           if (redirectsLeft > 0 && status >= 300 && status < 400) {
             Attempt destination = request.redirect(response);

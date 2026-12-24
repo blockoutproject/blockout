@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.function.Supplier;
@@ -125,20 +126,23 @@ final class FfvbCollector {
     } catch (CancellationException stopped) {
       abandon();
     } catch (RuntimeException failure) {
-      if (failure instanceof CollectionBackendFailure backendFailure) {
-        lifecycle.inspectConflict(backendFailure);
-      }
-      abandon();
-      log.atWarn()
-          .addKeyValue("operation", "collection_schedule")
-          .addKeyValue("provider", CollectionProviderEnum.FFVB.getValue())
-          .addKeyValue(
-              "outcome",
-              failure instanceof CollectionBackendFailure problem ? problem.getKind() : "failed")
-          .addKeyValue("exceptionType", failure.getClass().getSimpleName())
-          .log("FFVB selection stopped until the next work poll");
+      reportFailure(failure, "FFVB selection stopped until the next work poll");
       wake(clock.instant().plus(POLL));
     }
+  }
+
+  private void reportFailure(RuntimeException failure, String message) {
+    if (failure instanceof CollectionBackendFailure backendFailure) {
+      lifecycle.inspectConflict(backendFailure);
+    }
+    log.atWarn()
+        .addKeyValue("operation", "collection_schedule")
+        .addKeyValue("provider", CollectionProviderEnum.FFVB.getValue())
+        .addKeyValue(
+            "outcome",
+            failure instanceof CollectionBackendFailure problem ? problem.getKind() : "failed")
+        .addKeyValue("exceptionType", failure.getClass().getSimpleName())
+        .log(message);
   }
 
   private void abandon() {
@@ -147,7 +151,7 @@ final class FfvbCollector {
         lifecycle.release(visit.candidate.getCycle().id());
       }
     }
-    cycles.abandon();
+    cycles.abandon(null);
     pending.clear();
   }
 
@@ -192,8 +196,15 @@ final class FfvbCollector {
       abandon();
       return now.plus(POLL);
     }
-    refresh(work, controls, now);
-    return select(controls, plans, access, now);
+    // A failed read-only poll grants nothing and leaves existing continuations intact.
+    // Once admission or delivery starts, an uncertain outcome requires reconciliation.
+    try {
+      refresh(work, controls, now);
+      return select(controls, plans, access, now);
+    } catch (RuntimeException failure) {
+      abandon();
+      throw failure;
+    }
   }
 
   private void refresh(CollectionBackend.Work work, Map<UUID, ControlWork> controls, Instant now) {
@@ -253,16 +264,19 @@ final class FfvbCollector {
     }
     FfvbRead visit = selection.next(choices, clock.instant(), access.starts());
     if (visit == null) {
-      return wake;
+      return selection.wake(choices, now, wake);
     }
+    ControlWork control = controls.get(visit.control);
+    UUID follow = null;
     if (!pending.contains(visit)) {
-      ControlWork control = controls.get(visit.control);
       if (control.runningCycleId() == null && control.runningFastCycleId() == null) {
         cycles.begin(control, plans.get(visit.control).selection());
+      } else if (control.runningFastCycleId() == null) {
+        follow = lifecycle.proposeFollowUp();
       }
       pending.add(visit);
     }
-    execute(visit, access);
+    execute(visit, access, control, follow);
     return clock.instant().plus(budget.delay(access));
   }
 
@@ -276,14 +290,13 @@ final class FfvbCollector {
         && cycles.owns(control.runningFastCycleId());
   }
 
-  private void execute(FfvbRead visit, Access access) {
+  private void execute(FfvbRead visit, Access access, ControlWork control, UUID follow) {
     String key = visit.key();
-    UUID follow =
-        visit.control != null && visit.previous == null ? lifecycle.proposeFollowUp() : null;
+    Turn turn = null;
     try {
-      ReserveExchange command = request(visit, follow);
-      Turn turn =
-          budget.run(backend, access, command, visit.redirect, current -> advance(visit, current));
+      ReserveExchange command = request(visit, control, follow);
+      turn = budget.reserve(backend, access, command, visit.redirect);
+      turn.run(current -> advance(visit, current));
       visit.redirect = turn.redirect();
       if (turn.failed()) {
         selection.failed(key, clock.instant());
@@ -293,6 +306,16 @@ final class FfvbCollector {
       if (visit.done) {
         finish(visit);
       }
+    } catch (CollectionBackendFailure failure) {
+      if (turn != null
+          || control == null
+          || failure.getKind() != CollectionBackendFailure.Kind.CONFLICT) {
+        throw failure;
+      }
+      // A refused reservation issued no right. Reconcile only the affected control.
+      pending.removeIf(other -> control.id().equals(other.control));
+      cycles.abandon(control.id());
+      reportFailure(failure, "FFVB reservation refused for the selected control");
     } catch (PermitUnavailable refused) {
       // Only a failed route incurs a retry delay. A local refusal leaves the need due.
       if (refused.getCause() != null) {
@@ -318,7 +341,7 @@ final class FfvbCollector {
     }
   }
 
-  private ReserveExchange request(FfvbRead visit, UUID follow) {
+  private ReserveExchange request(FfvbRead visit, ControlWork control, UUID follow) {
     UUID incarnation = lifecycle.getIncarnationId();
     if (visit.directory != null) {
       return new ReserveExchange(
@@ -349,19 +372,23 @@ final class FfvbCollector {
           null,
           null);
     }
-    // Admission may advance the revision. Recheck under the reservation lock as well.
-    ControlWork current =
-        lifecycle.work().controls().stream()
-            .filter(c -> c.id().equals(visit.control))
-            .findFirst()
-            .orElseThrow();
+    // Only admission advances this decision's revision. Keep the selected revision otherwise
+    // so the reservation can reject a concurrent change instead of silently adopting it.
+    if (control.runningCycleId() == null && control.runningFastCycleId() == null) {
+      control =
+          lifecycle.work().controls().stream()
+              .filter(c -> c.id().equals(visit.control))
+              .filter(c -> c.runningCycleId() != null && eligible(c))
+              .findFirst()
+              .orElseThrow();
+    }
     boolean first = visit.previous == null;
     return new ReserveExchange(
         incarnation,
         CollectionProviderEnum.FFVB,
         first ? ExchangePurposeEnum.PUBLICATION : ExchangePurposeEnum.CONTINUATION,
         visit.control,
-        current.revision(),
+        control.revision(),
         follow,
         null,
         visit.previous,
@@ -390,27 +417,23 @@ final class FfvbCollector {
     }
     Grant grant = grants.getFirst();
     PassageObservations owner = cycles.observations(grant.cycleId());
-    if (visit.reader == null) {
-      visit.reader = source.passage(owner, grant::readOrdinal);
-    }
     try {
       switch (grant.target().kind()) {
         case DISCOVERY -> {
           if (visit.traversal == null) {
             visit.traversal = source.traversal(grant.target());
           }
-          Read read = visit.traversal.next(grant::readOrdinal, visit.reader::reuse);
+          Read read = visit.traversal.next(grant::readOrdinal);
           if (read != null) {
-            owner.submitCatalog(grant.target(), grant.readOrdinal(), read, visit.reader);
+            Set<UUID> present = owner.submitCatalog(grant.target(), grant.readOrdinal(), read);
+            pending.addAll(cycles.afterMenu(visit, grant.cycleId(), present));
             visit.done = true;
           }
         }
         case CLUB_SHEET -> {
           Supplier<Club> post = clubs.lookup(grant.target().clubReference());
           visit.supplement =
-              () ->
-                  passages.collectSheet(
-                      grant.target(), owner, grant.readOrdinal(), ignored -> post.get());
+              () -> passages.collectSheet(grant.target(), owner, grant.readOrdinal(), post);
         }
         case CALENDAR, STANDINGS -> readPage(visit, turn, grants);
         default -> throw new IllegalStateException("Unsupported FFVB work");
@@ -419,14 +442,16 @@ final class FfvbCollector {
       throw stopped;
     } catch (RuntimeException failed) {
       owner.acquisitionFailed(grant.target(), grant.readOrdinal(), failed);
+      pending.addAll(cycles.afterMenu(visit, grant.cycleId(), null));
       visit.done = true;
     }
   }
 
   private void readPage(FfvbRead visit, Turn turn, List<Grant> grants) {
     URI url = FfvbPage.complete(URI.create(visit.group.reference()));
+    FfvbPassage reader = source.passage();
     visit.supplement =
-        visit.reader.begin(url, grants, visit.group.points(), cycles::observations, turn::confirm);
+        reader.begin(url, grants, visit.group.points(), cycles::observations, turn::confirm);
     visit.done = visit.supplement == null;
     if (turn.failed() || turn.suspended()) {
       return;
@@ -434,7 +459,7 @@ final class FfvbCollector {
     Instant now = clock.instant();
     for (Grant grant : grants) {
       if (!grant.optional()) {
-        demand.structure(grant.target(), visit.reader.validStructure(grant.target()), now);
+        demand.structure(grant.target(), reader.validStructure(grant.target()), now);
       }
     }
   }
@@ -446,7 +471,7 @@ final class FfvbCollector {
       if (visit.traversal == null) {
         visit.traversal = source.traversal(candidate);
       }
-      Read read = visit.traversal.next(() -> 0, ignored -> {});
+      Read read = visit.traversal.next(() -> 0);
       if (read == null) {
         return;
       }

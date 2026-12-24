@@ -66,6 +66,20 @@ class FfvbSelectionTest {
     assertThat(selector.next(choices, at.plusSeconds(60), 5)).isSameAs(active);
   }
 
+  @Test
+  @DisplayName("An idle poll wakes for a due retry only if that page is still needed")
+  void wakesForRetry() {
+    // Given
+    selector.failed(active.key(), NOW);
+    Instant poll = NOW.plusSeconds(74);
+
+    // When / Then
+    assertThat(selector.wake(List.of(active), NOW, poll)).isEqualTo(NOW.plusSeconds(60));
+    assertThat(selector.wake(List.of(background), NOW, poll)).isEqualTo(poll);
+    assertThat(selector.wake(List.of(active), NOW, NOW.plusSeconds(14)))
+        .isEqualTo(NOW.plusSeconds(14));
+  }
+
   private static FfvbRead visit(String link, FfvbRead.Role type, int minutes, int overdue) {
     Target target =
         Target.builder().kind(CollectionTargetKindEnum.CALENDAR).scopeId(UUID.randomUUID()).build();

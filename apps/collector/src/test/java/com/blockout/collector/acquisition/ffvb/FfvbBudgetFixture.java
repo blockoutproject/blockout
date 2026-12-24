@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Controlled peers grant each synthetic hop immediately, with no delay between test requests. */
 public final class FfvbBudgetFixture extends FfvbRequestBudget {
-  private final CollectionBackend backend = mock(CollectionBackend.class);
+  private final CollectionBackend backend;
   private final ReserveExchange request =
       new ReserveExchange(
           UUID.randomUUID(),
@@ -35,8 +35,9 @@ public final class FfvbBudgetFixture extends FfvbRequestBudget {
   private final Access access = new Access(0, 0, 0, false, false, null, null, null);
   private boolean suspended;
 
-  private FfvbBudgetFixture(Clock clock, MeterRegistry meters) {
+  public FfvbBudgetFixture(Clock clock, MeterRegistry meters, CollectionBackend backend) {
     super(clock, meters);
+    this.backend = backend;
     when(backend.reserve(any())).thenAnswer(_ -> new Reservation(UUID.randomUUID(), List.of()));
   }
 
@@ -45,7 +46,7 @@ public final class FfvbBudgetFixture extends FfvbRequestBudget {
   }
 
   public static FfvbRequestBudget budget(Clock clock, MeterRegistry meters) {
-    return new FfvbBudgetFixture(clock, meters);
+    return new FfvbBudgetFixture(clock, meters, mock(CollectionBackend.class));
   }
 
   @Override
@@ -56,19 +57,15 @@ public final class FfvbBudgetFixture extends FfvbRequestBudget {
     AtomicReference<ProviderResponse> response = new AtomicReference<>();
     FfvbExchange redirect = null;
     do {
-      Turn turn =
-          run(
-              backend,
-              access,
-              request,
-              redirect,
-              current -> {
-                try {
-                  response.set(super.read(attempt, maxRedirects));
-                } finally {
-                  suspended = current.suspended();
-                }
-              });
+      Turn turn = reserve(backend, access, request, redirect);
+      turn.run(
+          current -> {
+            try {
+              response.set(super.read(attempt, maxRedirects));
+            } finally {
+              suspended = current.suspended();
+            }
+          });
       redirect = turn.redirect();
     } while (redirect != null);
     return response.get();

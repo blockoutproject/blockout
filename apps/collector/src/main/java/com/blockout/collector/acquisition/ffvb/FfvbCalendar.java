@@ -28,9 +28,6 @@ final class FfvbCalendar {
     UNSUPPORTED
   }
 
-  /** Detached HTML evidence only. A comparison never requests an export for missing club codes. */
-  record Content(List<Row> fixtures, Standings table) {}
-
   private final Document document;
   private final URI url;
   private final Map<String, String> selection;
@@ -188,33 +185,6 @@ final class FfvbCalendar {
         && !group.fixtures.isEmpty()
         && group.tables.size() == 1
         && group.tables.getFirst().size() > 1;
-  }
-
-  /** Only unambiguous rows and a published table can corroborate an individual menu link. */
-  @Nullable Content content(Target target) {
-    try {
-      Group group = group(target);
-      List<Row> rows = group.rows(target);
-      if (uncertainGroups || !group.failures.isEmpty() || rows.isEmpty()) {
-        return null;
-      }
-      // The shared page must also be able to supply any club codes missing from its HTML.
-      boolean shared = selection.getOrDefault("poule", "").isBlank();
-      Set<String> seen = new HashSet<>();
-      for (Row row : rows) {
-        if (row.facts() == null
-            || !seen.add(row.reference())
-            || shared && row.needsExport() && exportForm() == null) {
-          return null;
-        }
-      }
-      Standings table = standings(target);
-      return table.publicationState() == StandingsPublicationStateEnum.PUBLISHED
-          ? new Content(List.copyOf(rows), table)
-          : null;
-    } catch (FfvbAcquisitionException invalid) {
-      return null;
-    }
   }
 
   boolean needsExport(Target target) {

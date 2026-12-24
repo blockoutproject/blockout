@@ -4,14 +4,20 @@ import static com.blockout.collector.acquisition.ffvb.FfvbBudgetFixture.budget;
 import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.AcquisitionFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
+import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderResponse;
+import com.blockout.collector.acquisition.ffvb.FfvbBudgetFixture;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
@@ -33,6 +39,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -49,6 +56,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.zip.GZIPOutputStream;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.apache.hc.client5.http.RedirectException;
@@ -58,6 +66,7 @@ import org.apache.hc.client5.http.utils.DateUtils;
 import org.apache.hc.core5.http.ConnectionRequestTimeoutException;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.message.BasicHeader;
+import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -102,6 +111,58 @@ class ProviderHttpClientIntegrationTest {
   void stopPeer() {
     server.stop(0);
     peers.shutdownNow();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("FFVB receipt time and HTTP outcome exclude the acknowledgement from the backend")
+  void separatesReportingFromTransport(boolean loseReply) throws Exception {
+    // Given
+    Clock clock = mock(Clock.class);
+    when(clock.instant()).thenAnswer(_ -> Instant.ofEpochMilli(meterClock.wallTime()));
+    Instant received = clock.instant().plusSeconds(1);
+    server.createContext(
+        "/source",
+        exchange -> {
+          try (exchange) {
+            meterClock.add(Duration.ofSeconds(1));
+            exchange.sendResponseHeaders(204, -1);
+          }
+        });
+    CollectionBackendFailure unconfirmed =
+        new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null);
+    doAnswer(
+            _ -> {
+              meterClock.add(Duration.ofSeconds(9));
+              if (loseReply) {
+                throw unconfirmed;
+              }
+              return null;
+            })
+        .when(backend)
+        .report(any());
+    FfvbBudgetFixture grants = new FfvbBudgetFixture(clock, meters, backend);
+    try (ProviderHttpClient client =
+        configuration.ffvbProviderClient(providerLimits(null, null), lifecycle, grants)) {
+      // When / Then
+      Supplier<PageRead> read =
+          () ->
+              PageRead.read(
+                  client,
+                  origin.resolve("/source"),
+                  () -> 1L,
+                  clock,
+                  (body, url) -> new Document(url.toString()));
+      if (loseReply) {
+        assertThatThrownBy(read::get).isSameAs(unconfirmed);
+      } else {
+        assertThat(read.get().observedAt()).isEqualTo(received);
+      }
+      verify(backend).report(any());
+      Timer transport = meters.get(FETCH_DURATION).tag("provider", "ffvb").timer();
+      assertThat(transport.getId().getTag("outcome")).isEqualTo("success");
+      assertThat(transport.totalTime(TimeUnit.SECONDS)).isEqualTo(1);
+    }
   }
 
   @Test

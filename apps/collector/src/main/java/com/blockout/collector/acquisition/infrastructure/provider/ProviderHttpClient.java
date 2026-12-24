@@ -167,7 +167,15 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
 
   private ProviderResponse pageResponse(HttpUriRequestBase request, Operation operation) {
     Attempt first = new Attempt(request, operation);
-    return measure(first.context, () -> dispatch.apply(first));
+    try {
+      return dispatch.apply(first);
+    } catch (PermitUnavailable refused) {
+      // A dispatcher can decline a read before entering the physical transport.
+      if (!first.attempted && refused.getCause() == null) {
+        fetchTimer(FetchOutcome.PERMIT_REFUSED).record(Duration.ZERO);
+      }
+      throw refused;
+    }
   }
 
   /** A request on this client's route. A permitted redirect produces another unsent request. */
@@ -175,6 +183,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
     private final HttpUriRequestBase request;
     private final HttpClientContext context = HttpClientContext.create();
     private final Operation operation;
+    private boolean attempted;
 
     private Attempt(HttpUriRequestBase request, Operation operation) {
       this.request = request;
@@ -227,7 +236,8 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
 
     /** Ordinary clients delegate retries and redirects to Apache. */
     public ProviderResponse read() {
-      return receive(response -> false);
+      attempted = true;
+      return measure(context, () -> receive(response -> false));
     }
 
     /**
@@ -236,6 +246,12 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
      * no content if the reader identified a permissible redirect at the headers.
      */
     public @Nullable ProviderResponse send(Duration limit, Predicate<HttpResponse> redirect) {
+      attempted = true;
+      return measure(context, () -> boundedExchange(limit, redirect));
+    }
+
+    private @Nullable ProviderResponse boundedExchange(
+        Duration limit, Predicate<HttpResponse> redirect) {
       try (ScheduledExecutorService timer =
           Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory())) {
         long timeout = limit.toNanos();
@@ -320,13 +336,14 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
     }
   }
 
-  /** Measures one logical read including selection, route, retries and complete body. */
+  /** Includes transport and body consumption, excluding the subsequent backend report. */
   private <T> T measure(HttpClientContext context, Supplier<T> read) {
     Timer.Sample sample = Timer.start(meters);
     FetchOutcome outcome = FetchOutcome.FAILED;
     try {
       T result = read.get();
-      outcome = FetchOutcome.SUCCESS;
+      // A separately authorized redirect is an exchange, not a second completed read.
+      outcome = result == null ? null : FetchOutcome.SUCCESS;
       return result;
     } catch (PermitUnavailable refused) {
       outcome = FetchOutcome.PERMIT_REFUSED;
@@ -344,12 +361,17 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
               : FetchOutcome.IO_ERROR;
       throw failure;
     } finally {
-      sample.stop(
-          Timer.builder("collection.provider.fetch.duration")
-              .description("Elapsed time of a complete logical provider read")
-              .tags("provider", provider, "outcome", outcome.tag)
-              .register(meters));
+      if (outcome != null) {
+        sample.stop(fetchTimer(outcome));
+      }
     }
+  }
+
+  private Timer fetchTimer(FetchOutcome outcome) {
+    return Timer.builder("collection.provider.fetch.duration")
+        .description("Elapsed time of a complete logical provider read")
+        .tags("provider", provider, "outcome", outcome.tag)
+        .register(meters);
   }
 
   private boolean isSuccessful(ClassicHttpResponse response) {

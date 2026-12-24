@@ -945,7 +945,6 @@ class CollectorPartialSuccessIntegrationTest {
         CompetitionSourceFixture.synthetic(
             (observations, target, ignored) ->
                 sample.submit(observations, target, read.ordinal(target))),
-        mock(ClubSheets.class),
         mock(ClubGeocoder.class),
         lifecycle,
         Clock.systemUTC(),

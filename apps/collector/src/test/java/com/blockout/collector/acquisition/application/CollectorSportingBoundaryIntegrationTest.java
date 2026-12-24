@@ -20,7 +20,6 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture;
-import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.acquisition.lnv.LnvDetailParser;
@@ -58,7 +57,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -222,7 +220,6 @@ class CollectorSportingBoundaryIntegrationTest {
             backend,
             sporting,
             discovery.getSources(),
-            mock(ClubSheets.class),
             mock(ClubGeocoder.class),
             lifecycle,
             clock,
@@ -313,7 +310,6 @@ class CollectorSportingBoundaryIntegrationTest {
             backend,
             sporting,
             CompetitionSourceFixture.sources(http, reader, lifecycle, clock),
-            mock(ClubSheets.class),
             mock(ClubGeocoder.class),
             lifecycle,
             clock,
@@ -1075,7 +1071,6 @@ class CollectorSportingBoundaryIntegrationTest {
               backend,
               sporting,
               discovery.getSources(),
-              mock(ClubSheets.class),
               mock(ClubGeocoder.class),
               lifecycle,
               clock,
@@ -1356,13 +1351,11 @@ class CollectorSportingBoundaryIntegrationTest {
                 "25-21",
                 """
       25-21<form method=post action="/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=SYNTHETIC&codmatch=M1"></form>""");
-    CollectorLifecycle.AdmittedCycle cycle =
-        ffvb.read(CONTROL, target -> POOL.equals(target.scopeId())).cycle();
-    CompetitionSource reader = ffvbReader(page);
+    FfvbControlFixture.Read read = ffvb.read(CONTROL, target -> POOL.equals(target.scopeId()));
     loseCalendarAcknowledgement = true;
 
     // When
-    passage(Map.of(CollectionProviderEnum.FFVB, reader)).execute(cycle);
+    readFfvbPage(read, page);
 
     // Then
     assertThat(loseCalendarAcknowledgement).isFalse();
@@ -1422,7 +1415,7 @@ class CollectorSportingBoundaryIntegrationTest {
             + "<table><tr><td colspan=12>Journée 02</td></tr><tr><td>M2</td><td>missing</td></tr></table>";
 
     // When
-    passage(Map.of(CollectionProviderEnum.FFVB, ffvbReader(html))).execute(correction.cycle());
+    readFfvbPage(correction, html);
 
     // Then
     assertThat(
@@ -2135,19 +2128,10 @@ class CollectorSportingBoundaryIntegrationTest {
     return read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW);
   }
 
-  private CompetitionSource ffvbReader(String page) {
-    ProviderHttpClient pages = mock(ProviderHttpClient.class);
-    when(pages.page(any()))
-        .thenAnswer(
-            call -> {
-              URI address = call.getArgument(0);
-              if (!address.getPath().endsWith("vbspo_calendrier.php")) {
-                throw new IllegalStateException("Synthetic unavailable discovery");
-              }
-              return new ProviderResponse(page.getBytes(StandardCharsets.ISO_8859_1), address);
-            });
-    return new FfvbSourceDiscovery(
-        pages, lifecycle, Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
+  private void readFfvbPage(FfvbControlFixture.Read read, String page) {
+    FfvbCalendarFixture.readPage(
+        read.grants(), passage(Map.of()).observations(read.cycle()), page, NOW);
+    read.finish();
   }
 
   private CollectPassage passage(SportingObservation.Calendar calendar) {
@@ -2162,7 +2146,6 @@ class CollectorSportingBoundaryIntegrationTest {
         backend,
         sporting,
         sources,
-        mock(ClubSheets.class),
         mock(ClubGeocoder.class),
         lifecycle,
         Clock.systemUTC(),

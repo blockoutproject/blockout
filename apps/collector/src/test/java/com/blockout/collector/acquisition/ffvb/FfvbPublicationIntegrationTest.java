@@ -103,8 +103,7 @@ class FfvbPublicationIntegrationTest {
     PassageObservations observations = mock(PassageObservations.class);
     peer.start();
     try (ProviderHttpClient transport = client(origin)) {
-      FfvbPassage passage =
-          new FfvbPassage(localRoute(transport, origin), observations, () -> 0L, clock, meters);
+      FfvbPassage passage = new FfvbPassage(localRoute(transport, origin), clock, meters);
       Map.Entry<URI, List<Grant>> first = prepareWave(4, false, false).firstEntry();
 
       // When
@@ -191,8 +190,7 @@ class FfvbPublicationIntegrationTest {
     List<List<UUID>> confirmations = new ArrayList<>();
     try (ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
         ProviderHttpClient client = client(origin)) {
-      FfvbPassage passage =
-          new FfvbPassage(localRoute(client, origin), observations, () -> 0L, clock, meters);
+      FfvbPassage passage = new FfvbPassage(localRoute(client, origin), clock, meters);
       Map<URI, List<Grant>> wave = prepareWave(100 / pages, missingClubs, active);
       peer.createContext("/", this::respond);
       peer.setExecutor(workers);

@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -17,11 +18,14 @@ import static org.mockito.Mockito.when;
 import com.blockout.collector.acquisition.application.CollectPassage;
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackend.Access;
+import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.Reservation;
 import com.blockout.collector.acquisition.application.CollectionBackend.Work;
+import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CollectorLifecycle.AdmittedCycle;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
+import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.QualifySource;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Directory;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient.Attempt;
@@ -33,6 +37,7 @@ import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum
 import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
 import com.blockout.collector.generated.ingestion.model.ExchangeOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ExchangePurposeEnum;
+import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -40,7 +45,9 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -52,6 +59,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.scheduling.TaskScheduler;
 
@@ -68,18 +76,20 @@ class FfvbCollectorTest {
   private final UUID runtime = UUID.randomUUID();
   private final UUID reservation = UUID.randomUUID();
   private final FfvbRequestBudget budget = new FfvbRequestBudget(clock, meters);
+  private final DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
+  private final TaskScheduler timer = mock(TaskScheduler.class);
   private final FfvbCollector collector =
       new FfvbCollector(
           lifecycle,
           backend,
           source,
-          mock(DiscoverSeasonSources.class),
-          mock(QualifySource.class),
+          discovery,
+          new QualifySource(discovery, lifecycle, clock),
           mock(CollectPassage.class),
           mock(FfvbClubSheets.class),
           budget,
           meters,
-          mock(TaskScheduler.class),
+          timer,
           Runnable::run,
           clock);
 
@@ -107,9 +117,194 @@ class FfvbCollectorTest {
   }
 
   @Test
+  @DisplayName("A rejected candidate page yields one invalid validation after its authorized read")
+  void reportsInvalidCandidate() {
+    // Given
+    UUID cycle = UUID.randomUUID();
+    FfvbSourceDiscovery.Traversal traversal = mock(FfvbSourceDiscovery.Traversal.class);
+    AdmittedCycle admitted = candidate(cycle, traversal);
+    when(traversal.next(any()))
+        .thenAnswer(
+            _ -> {
+              budget.read(attempt, 3);
+              throw new FfvbAcquisitionException("Wrong season");
+            });
+
+    // When
+    collector.step();
+
+    // Then
+    verify(backend)
+        .reserve(
+            argThat(
+                command ->
+                    command.purpose() == ExchangePurposeEnum.VALIDATION
+                        && cycle.equals(command.validationCycleId())));
+    verify(lifecycle)
+        .validate(
+            eq(admitted),
+            argThat(
+                result ->
+                    result.state() == SourceValidationStateEnum.INVALID
+                        && result.seasonEvidence() == null));
+    verify(lifecycle).release(cycle);
+  }
+
+  @Test
+  @DisplayName("An unavailable access poll leaves the admitted validation pending without a send")
+  void keepsValidationOnFailedPoll() {
+    // Given
+    UUID cycle = UUID.randomUUID();
+    FfvbSourceDiscovery.Traversal traversal = mock(FfvbSourceDiscovery.Traversal.class);
+    candidate(cycle, traversal);
+    when(traversal.next(any()))
+        .thenAnswer(
+            _ -> {
+              budget.read(attempt, 3);
+              return null;
+            });
+    collector.step();
+    when(backend.access(runtime, CollectionProviderEnum.FFVB))
+        .thenThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null));
+    when(lifecycle.isActive()).thenReturn(true);
+    collector.start();
+    ArgumentCaptor<Runnable> tick = ArgumentCaptor.forClass(Runnable.class);
+    verify(timer).schedule(tick.capture(), eq(NOW));
+
+    // When
+    tick.getValue().run();
+
+    // Then
+    verify(backend).reserve(any());
+    verify(lifecycle, never()).release(cycle);
+    verify(timer).schedule(any(Runnable.class), eq(NOW.plusSeconds(60)));
+  }
+
+  private AdmittedCycle candidate(UUID cycle, FfvbSourceDiscovery.Traversal traversal) {
+    UUID binding = UUID.randomUUID();
+    CollectionBackend.ValidationWork work =
+        new CollectionBackend.ValidationWork(binding, 1, CollectionProviderEnum.FFVB);
+    CollectionBackend.Candidate candidate =
+        new CollectionBackend.Candidate(
+            directory.url(), "2026/2027", CollectionProviderEnum.FFVB, "TEST");
+    AdmittedCycle admitted = mock(AdmittedCycle.class);
+    when(admitted.getCycle())
+        .thenReturn(
+            new CollectionBackend.Cycle(cycle, runtime, null, binding, 1, null, null, candidate));
+    when(lifecycle.work()).thenReturn(new Work(List.of(), List.of(work)));
+    when(lifecycle.begin(null, binding, 1L, null, null)).thenReturn(admitted);
+    when(source.directories(any(), any())).thenReturn(List.of());
+    when(source.traversal(candidate)).thenReturn(traversal);
+    when(attempt.send(any(), any()))
+        .thenAnswer(
+            _ -> {
+              budget.beforeStart(lifecycle::requireActive);
+              return new ProviderResponse(new byte[0], candidate.candidateUrl());
+            });
+    return admitted;
+  }
+
+  private static ControlWork openControl(UUID request) {
+    return new ControlWork(
+        UUID.randomUUID(),
+        CollectionFamilyEnum.FFVB,
+        UUID.randomUUID(),
+        1,
+        true,
+        CollectionSeasonStateEnum.ACTIVE,
+        request,
+        request == null ? null : CollectionModeEnum.MANUAL,
+        null,
+        null);
+  }
+
+  private static ControlWork ownedControl(ControlWork open, UUID cycle) {
+    return new ControlWork(
+        open.id(),
+        open.family(),
+        open.seasonId(),
+        2,
+        true,
+        open.seasonState(),
+        null,
+        null,
+        cycle,
+        null);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("Only a confirmed reservation conflict allows another season to continue")
+  void isolatesReservationConflict(boolean confirmed) {
+    // Given
+    List<ControlWork> requested = new ArrayList<>();
+    List<ControlWork> running = new ArrayList<>();
+    for (String page : List.of("a", "b")) {
+      ControlWork open = openControl(UUID.randomUUID());
+      UUID control = open.id();
+      UUID cycle = UUID.randomUUID();
+      requested.add(open);
+      running.add(ownedControl(open, cycle));
+      AdmittedCycle admitted = mock(AdmittedCycle.class);
+      when(admitted.getCycle())
+          .thenReturn(
+              new CollectionBackend.Cycle(
+                  cycle, runtime, control, null, 1, CollectionModeEnum.MANUAL, null, null));
+      when(lifecycle.begin(control, null, 1L, open.requestId(), null)).thenReturn(admitted);
+      CollectionBackend.Target target =
+          CollectionBackend.Target.builder()
+              .scopeId(UUID.randomUUID())
+              .sourceBindingId(UUID.randomUUID())
+              .kind(CollectionTargetKindEnum.CALENDAR)
+              .url(URI.create("https://example.invalid/" + page))
+              .build();
+      when(backend.targets(cycle, 0))
+          .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
+    }
+    when(lifecycle.work()).thenReturn(new Work(requested, List.of()), new Work(running, List.of()));
+    when(backend.facts(
+            eq(runtime),
+            eq(running.getFirst().id()),
+            anyLong(),
+            any(),
+            any(),
+            any(),
+            any(),
+            isNull()))
+        .thenReturn(new CollectionBackend.Facts(List.of(), null));
+    when(source.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
+    when(source.directories(any(), any())).thenReturn(List.of());
+    CollectionBackendFailure refusal =
+        new CollectionBackendFailure(
+            confirmed
+                ? CollectionBackendFailure.Kind.CONFLICT
+                : CollectionBackendFailure.Kind.UNCONFIRMED,
+            null);
+    when(backend.reserve(any())).thenThrow(refusal);
+
+    // When / Then
+    if (confirmed) {
+      collector.step();
+      verify(lifecycle, never()).release(running.getLast().runningCycleId());
+      collector.step();
+      verify(backend)
+          .reserve(argThat(command -> running.getLast().id().equals(command.controlId())));
+    } else {
+      assertThatThrownBy(collector::step).isSameAs(refusal);
+      verify(lifecycle).release(running.getLast().runningCycleId());
+      verify(backend).reserve(any());
+    }
+    verify(lifecycle).release(running.getFirst().runningCycleId());
+    verify(backend, never()).report(any());
+    verify(source, never()).passage();
+  }
+
+  @Test
   @DisplayName("A completed directory has no next link to consult for the previous outcome")
   void finishesDirectory() {
     // Given
+    ProviderResponse reply = new ProviderResponse(new byte[0], directory.url());
+    when(attempt.send(any(), any())).thenReturn(reply);
     doAnswer(
             _ -> {
               budget.read(attempt, 3);
@@ -132,34 +327,11 @@ class FfvbCollectorTest {
   void selectsARealScope(boolean points) {
     // Given
     UUID cycle = UUID.randomUUID();
-    UUID control = UUID.randomUUID();
     UUID pool = UUID.randomUUID();
     UUID sourceId = UUID.randomUUID();
-    UUID season = UUID.randomUUID();
-    CollectionBackend.ControlWork open =
-        new CollectionBackend.ControlWork(
-            control,
-            CollectionFamilyEnum.FFVB,
-            season,
-            1,
-            true,
-            CollectionSeasonStateEnum.ACTIVE,
-            null,
-            null,
-            null,
-            null);
-    CollectionBackend.ControlWork owned =
-        new CollectionBackend.ControlWork(
-            control,
-            CollectionFamilyEnum.FFVB,
-            season,
-            2,
-            true,
-            CollectionSeasonStateEnum.ACTIVE,
-            null,
-            null,
-            cycle,
-            null);
+    ControlWork open = openControl(null);
+    UUID control = open.id();
+    ControlWork owned = ownedControl(open, cycle);
     when(source.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
     when(source.directories(any(), any())).thenReturn(List.of());
     when(lifecycle.work())
@@ -194,7 +366,7 @@ class FfvbCollectorTest {
         List.of(new CollectionBackend.Grant(cycle, 1L, 9L, target, false));
     when(backend.reserve(any())).thenReturn(new Reservation(reservation, grants));
     FfvbPassage reader = mock(FfvbPassage.class);
-    when(source.passage(any(), any())).thenReturn(reader);
+    when(source.passage()).thenReturn(reader);
     when(reader.begin(any(), any(), any(), any(), any()))
         .thenAnswer(
             _ -> {
@@ -205,8 +377,7 @@ class FfvbCollectorTest {
         .thenAnswer(
             _ -> {
               budget.beforeStart(lifecycle::requireActive);
-              return new com.blockout.collector.acquisition.application.ProviderResponse(
-                  new byte[0], target.url());
+              return new ProviderResponse(new byte[0], target.url());
             });
 
     // When
@@ -214,6 +385,7 @@ class FfvbCollectorTest {
 
     // Then
     InOrder order = inOrder(backend, reader, lifecycle);
+    verify(lifecycle, never()).proposeFollowUp();
     order.verify(lifecycle).begin(control, null, 1L, null, List.of(role));
     order
         .verify(backend)
@@ -255,6 +427,7 @@ class FfvbCollectorTest {
     // Then
     verify(backend, times(1))
         .reserve(argThat(command -> command.purpose() == ExchangePurposeEnum.DIRECTORY));
+    Instant expected = instruction.equals("30") ? NOW.plusSeconds(30) : null;
     verify(backend)
         .report(
             argThat(
@@ -262,7 +435,7 @@ class FfvbCollectorTest {
                     report.reservationId().equals(reservation)
                         && report.outcome() == ExchangeOutcomeEnum.INCONCLUSIVE
                         && report.hold() == hold
-                        && (report.retryAfter() != null) == instruction.equals("30")));
+                        && Objects.equals(report.retryAfter(), expected)));
     verify(directory).next();
   }
 
@@ -307,8 +480,7 @@ class FfvbCollectorTest {
   void refusesFasterProfile() {
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
         .thenReturn(new Access(13999, 1, 0, false, false, null, null, null));
-    org.assertj.core.api.Assertions.assertThatThrownBy(collector::step)
-        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(collector::step).isInstanceOf(IllegalStateException.class);
     verify(backend, never()).reserve(any());
   }
 

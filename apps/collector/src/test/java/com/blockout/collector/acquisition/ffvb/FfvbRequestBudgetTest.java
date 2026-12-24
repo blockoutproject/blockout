@@ -54,8 +54,7 @@ class FfvbRequestBudgetTest {
       "An unconfirmed reservation cannot start a send or release somebody else's reservation")
   void refusesUncertainGrant() {
     when(backend.reserve(request)).thenThrow(new IllegalStateException());
-    assertThatThrownBy(
-            () -> budget.run(backend, access, request, null, turn -> fail("no read authorized")))
+    assertThatThrownBy(() -> budget.reserve(backend, access, request, null))
         .isInstanceOf(IllegalStateException.class);
     verify(backend, never()).report(any());
     assertThatThrownBy(() -> budget.beforeStart(() -> {})).isInstanceOf(PermitUnavailable.class);
@@ -66,12 +65,10 @@ class FfvbRequestBudgetTest {
   void reportsNonSend() {
     Reservation reservation = new Reservation(UUID.randomUUID(), List.of());
     when(backend.reserve(request)).thenReturn(reservation);
-    budget.run(
-        backend,
-        access,
-        request,
-        null,
-        turn -> assertThat(turn.reservation()).isEqualTo(reservation));
+    FfvbRequestBudget.Turn turn = budget.reserve(backend, access, request, null);
+    turn.run(current -> assertThat(current.reservation()).isEqualTo(reservation));
+    assertThatThrownBy(() -> turn.run(_ -> fail("a spent grant cannot be reused")))
+        .isInstanceOf(PermitUnavailable.class);
     verify(backend)
         .report(
             argThat(
@@ -87,7 +84,7 @@ class FfvbRequestBudgetTest {
     Access later = new Access(14000, 0, 0, false, false, NOW.plusSeconds(18), null, null);
     assertThat(budget.delay(later)).isEqualTo(Duration.ofSeconds(18));
     Access held = new Access(14000, 0, 0, false, false, null, ExchangeHoldEnum.REVIEW, null);
-    assertThatThrownBy(() -> budget.run(backend, held, request, null, turn -> fail("no transfer")))
+    assertThatThrownBy(() -> budget.reserve(backend, held, request, null))
         .isInstanceOf(PermitUnavailable.class);
     verifyNoInteractions(backend);
   }

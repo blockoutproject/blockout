@@ -9,7 +9,6 @@ import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Page
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Qualification;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Read;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Source;
-import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation;
@@ -32,7 +31,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
-import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -90,19 +88,8 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
     return family == CollectionFamilyEnum.FFVB || family == CollectionFamilyEnum.CLUB_SHEETS;
   }
 
-  @Override
-  public FfvbPassage passage(PassageObservations observations, LongSupplier nextOrdinal) {
-    return new FfvbPassage(http, observations, nextOrdinal, clock, meters);
-  }
-
-  @Override
-  public void currentEntries(Entries entries) {
-    for (Directory directory : directories(entries, clock.instant())) {
-      boolean complete;
-      do {
-        complete = directory.next();
-      } while (!complete);
-    }
+  FfvbPassage passage() {
+    return new FfvbPassage(http, clock, meters);
   }
 
   /** Keep the original deadline during a walk. Only a finished directory moves its next visit. */
@@ -222,16 +209,6 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
         : null;
   }
 
-  @Override
-  public Qualification qualify(CollectionBackend.Candidate candidate) {
-    try {
-      Read read = traversal(candidate).complete(() -> 0, ignored -> {});
-      return qualification(candidate, read);
-    } catch (FfvbAcquisitionException invalid) {
-      return new Qualification(invalid, invalid.getMessage());
-    }
-  }
-
   Qualification qualification(CollectionBackend.Candidate candidate, Read read) {
     if (read.catalog().complete()) {
       return new Qualification(
@@ -239,15 +216,6 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
     }
     return new Qualification(
         SourceValidationStateEnum.INVALID, null, "Incomplete FFVB catalogue", read.reasonType());
-  }
-
-  @Override
-  public Read catalog(
-      CollectionBackend.Target target,
-      boolean verifiedHistorical,
-      LongSupplier nextOrdinal,
-      Consumer<PageRead> consume) {
-    return traversal(target).complete(nextOrdinal, consume);
   }
 
   Traversal traversal(CollectionBackend.Target target) {
@@ -281,16 +249,8 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
       return links.first().url();
     }
 
-    private Read complete(LongSupplier nextOrdinal, Consumer<PageRead> consume) {
-      Read read;
-      do {
-        read = next(nextOrdinal, consume);
-      } while (read == null);
-      return read;
-    }
-
     /** Return a result only when no other link remains. Never retain the page between reads. */
-    @Nullable Read next(LongSupplier nextOrdinal, Consumer<PageRead> consume) {
+    @Nullable Read next(LongSupplier nextOrdinal) {
       lifecycle.requireActive();
       Link link = links.first();
       Instant observedAt;
@@ -298,7 +258,7 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
         catalog.check(link.url());
         PageRead read = PageRead.read(http, link.url(), nextOrdinal, clock, FfvbPage::parse);
         observedAt = read.observedAt();
-        interpret(link, read, consume);
+        interpret(link, read);
       } catch (CollectionBackendFailure | CancellationException | PermitUnavailable stopped) {
         throw stopped;
       } catch (RuntimeException failure) {
@@ -320,16 +280,13 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
           catalog.sharedPages());
     }
 
-    private void interpret(Link link, PageRead read, Consumer<PageRead> consume) {
+    private void interpret(Link link, PageRead read) {
       catalog.check(read.url());
       if (FfvbPage.CALENDAR.equals(link.url().getRawPath())) {
         if (!link.url().equals(read.url()) || !catalog.menuFound()) {
           throw FfvbCatalog.invalid();
         }
-        FfvbCalendar calendar = new FfvbCalendar(read.document(), read.url());
-        // A verified, previously admitted pool can remain readable on a partial group page.
-        consume.accept(read);
-        catalog.readShared(link, calendar.groups());
+        catalog.readShared(link, new FfvbCalendar(read.document(), read.url()));
       } else {
         links.follow(catalog.readMenu(read.document()));
       }

@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /** The primary scope stays finite. Later grants never extend its completion conditions. */
 @RequiredArgsConstructor
@@ -35,8 +36,6 @@ final class FfvbCycles {
   private final CollectPassage passages;
   private final Clock clock;
   private final Map<UUID, Owner> owners = new HashMap<>();
-
-  private record Publication(UUID binding, String reference, UUID standalone) {}
 
   private record Owner(
       AdmittedCycle context, PassageObservations observations, Set<Key> remaining) {}
@@ -82,57 +81,85 @@ final class FfvbCycles {
         lifecycle.begin(control.id(), null, control.revision(), control.requestId(), null);
     Owner owner = register(context);
 
-    Map<Publication, List<Need>> groups = new LinkedHashMap<>();
+    Map<UUID, List<Target>> byBinding = new LinkedHashMap<>();
     long page = 0;
     CollectionBackend.TargetPage batch;
     do {
       batch = backend.targets(context.getCycle().id(), page++);
       for (Target target : batch.items()) {
-        String reference = target.url() == null ? null : target.url().toString();
-        boolean shared =
-            reference != null
-                && (target.kind() == CollectionTargetKindEnum.CALENDAR
-                    || target.kind() == CollectionTargetKindEnum.STANDINGS);
-        Publication publication =
-            new Publication(target.sourceBindingId(), reference, shared ? null : target.scopeId());
-        boolean discovery = target.kind() == CollectionTargetKindEnum.DISCOVERY;
-        Need need =
-            new Need(
-                target,
-                now,
-                Duration.ofHours(discovery ? 6 : 24),
-                discovery ? FfvbRead.Role.DISCOVERY : FfvbRead.Role.SUPPLEMENT,
-                false);
-        groups.computeIfAbsent(publication, ignored -> new ArrayList<>()).add(need);
+        byBinding
+            .computeIfAbsent(target.sourceBindingId(), ignored -> new ArrayList<>())
+            .add(target);
       }
     } while (batch.hasNext());
-    List<FfvbRead> proposed = new ArrayList<>();
-    groups.forEach(
-        (publication, needs) -> {
-          List<Role> roles =
-              needs.stream()
-                  .map(Need::target)
-                  .map(
-                      target ->
-                          new Role(
-                              target.scopeId(),
-                              target.kind(),
-                              publication.binding(),
-                              publication.reference(),
-                              false))
-                  .toList();
-          roles.forEach(role -> owner.remaining().add(new Key(role)));
-          String key =
-              publication.reference() == null
-                  ? publication.standalone().toString()
-                  : publication.reference();
-          proposed.add(
-              new FfvbRead(control.id(), new Group(key, roles, List.copyOf(needs), Set.of())));
-        });
-    if (proposed.isEmpty()) {
+
+    List<FfvbRead> ready = new ArrayList<>();
+    for (List<Target> targets : byBinding.values()) {
+      Target menu =
+          targets.stream()
+              .filter(target -> target.kind() == CollectionTargetKindEnum.DISCOVERY)
+              .findFirst()
+              .orElse(null);
+      if (menu == null) {
+        ready.addAll(pages(owner, targets, now));
+      } else {
+        FfvbRead visit = frozenRead(owner, List.of(menu), now);
+        targets.remove(menu);
+        visit.afterMenu = targets;
+        ready.add(visit);
+      }
+    }
+    if (ready.isEmpty()) {
       close(context.getCycle().id());
     }
-    return proposed;
+    return ready;
+  }
+
+  /** Only a reconciled catalogue establishes absence. An incomplete read keeps the frozen pools. */
+  List<FfvbRead> afterMenu(FfvbRead menu, UUID cycle, @Nullable Set<UUID> present) {
+    if (menu.afterMenu.isEmpty()) {
+      return List.of();
+    }
+    if (present != null) {
+      menu.afterMenu.removeIf(target -> !present.contains(target.poolId()));
+    }
+    return pages(owners.get(cycle), menu.afterMenu, menu.group.needs().getFirst().due());
+  }
+
+  private List<FfvbRead> pages(Owner owner, List<Target> targets, Instant now) {
+    Map<String, List<Target>> pages = new LinkedHashMap<>();
+    for (Target target : targets) {
+      pages.computeIfAbsent(pageKey(target), ignored -> new ArrayList<>()).add(target);
+    }
+    return pages.values().stream().map(page -> frozenRead(owner, page, now)).toList();
+  }
+
+  // Club sheets have no page URL and require their own lookup.
+  private static String pageKey(Target target) {
+    return target.url() == null ? target.scopeId().toString() : target.url().toString();
+  }
+
+  private FfvbRead frozenRead(Owner owner, List<Target> targets, Instant due) {
+    Target first = targets.getFirst();
+    boolean menu = first.kind() == CollectionTargetKindEnum.DISCOVERY;
+    String reference = first.url() == null ? null : first.url().toString();
+    List<Role> roles = new ArrayList<>();
+    List<Need> needs = new ArrayList<>();
+    for (Target target : targets) {
+      roles.add(
+          new Role(target.scopeId(), target.kind(), target.sourceBindingId(), reference, false));
+      owner.remaining().add(new Key(target));
+      needs.add(
+          new Need(
+              target,
+              due,
+              Duration.ofHours(menu ? 6 : 24),
+              menu ? FfvbRead.Role.DISCOVERY : FfvbRead.Role.SUPPLEMENT,
+              false));
+    }
+    return new FfvbRead(
+        owner.context().getCycle().controlId(),
+        new Group(pageKey(first), List.copyOf(roles), List.copyOf(needs), Set.of()));
   }
 
   void assign(UUID control, List<Grant> grants) {
@@ -172,8 +199,17 @@ final class FfvbCycles {
   }
 
   /** Reconciliation owns unresolved work once this selector has given up its local rights. */
-  void abandon() {
-    owners.keySet().forEach(lifecycle::release);
-    owners.clear();
+  void abandon(@Nullable UUID control) {
+    owners
+        .values()
+        .removeIf(
+            owner -> {
+              CollectionBackend.Cycle cycle = owner.context().getCycle();
+              if (control != null && !control.equals(cycle.controlId())) {
+                return false;
+              }
+              lifecycle.release(cycle.id());
+              return true;
+            });
   }
 }

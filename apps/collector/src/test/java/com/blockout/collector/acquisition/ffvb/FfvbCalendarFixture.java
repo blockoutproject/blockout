@@ -1,8 +1,43 @@
 package com.blockout.collector.acquisition.ffvb;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
+import com.blockout.collector.acquisition.application.PassageObservations;
+import com.blockout.collector.acquisition.application.ProviderResponse;
+import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.net.URI;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Set;
+
 /** One synthetic FFVB group with independently published matches and standings. */
 public final class FfvbCalendarFixture {
   private FfvbCalendarFixture() {}
+
+  /** Deliver one self-contained synthetic page under the roles and read order granted by F01. */
+  public static void readPage(
+      List<Grant> grants, PassageObservations observations, String page, Instant observedAt) {
+    Grant first = grants.getFirst();
+    URI url = FfvbPage.complete(first.target().url());
+    ProviderHttpClient http = mock(ProviderHttpClient.class);
+    when(http.page(url)).thenReturn(new ProviderResponse(page.getBytes(FfvbPage.CHARSET), url));
+    FfvbPassage passage =
+        new FfvbPassage(http, Clock.fixed(observedAt, ZoneOffset.UTC), new SimpleMeterRegistry());
+    Runnable continuation =
+        passage.begin(
+            url, grants, Set.of(), ignored -> observations, unused -> assertThat(unused).isEmpty());
+    assertThat(continuation).isNull();
+    verify(http).page(url);
+    verifyNoMoreInteractions(http);
+  }
 
   static String form(String organizer, String division) {
     return """

@@ -1,6 +1,5 @@
 package com.blockout.collector.acquisition.ffvb;
 
-import com.blockout.collector.acquisition.application.ClubSheets;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Club;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
@@ -29,7 +28,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
-public final class FfvbClubSheets implements ClubSheets {
+public final class FfvbClubSheets {
   private static final String DIRECTORY = "/ffvbapp/adressier/";
   private static final URI LOOKUP =
       URI.create("https://www.ffvbbeach.org" + DIRECTORY + "recherche.php");
@@ -48,11 +47,6 @@ public final class FfvbClubSheets implements ClubSheets {
 
   public FfvbClubSheets(@Qualifier("ffvbProviderClient") ProviderHttpClient http) {
     this.http = http;
-  }
-
-  @Override
-  public Club read(String reference) {
-    return lookup(reference).get();
   }
 
   /** Return only the qualified form fields. The selector grants its POST on a separate turn. */

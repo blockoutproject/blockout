@@ -108,8 +108,7 @@ public class AcquisitionScheduler {
   }
 
   private boolean ordinary(CollectionProviderEnum provider) {
-    CompetitionSource source = discovery.getSources().get(provider);
-    return source != null && !source.schedules(source.family());
+    return discovery.getSources().get(provider) instanceof CompetitionSource.Ordinary;
   }
 
   /**

@@ -167,8 +167,8 @@ record FfvbControlFixture(CollectionBackend backend, CollectorLifecycle lifecycl
   }
 
   private Role required(Target target) {
-    return new Role(
-        target.scopeId(), target.kind(), target.sourceBindingId(), target.url().toString(), false);
+    String reference = target.url() == null ? null : target.url().toString();
+    return new Role(target.scopeId(), target.kind(), target.sourceBindingId(), reference, false);
   }
 
   private Reservation publication(

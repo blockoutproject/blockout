@@ -55,7 +55,8 @@ public class DiscoverSeasonSources {
      * @param catalog discovered, contextual pools
      * @param observedAt actual end of the last discovery read
      * @param failure first failure, or null for a complete traversal
-     * @param sharedPages individual calendar URL to verified shared page, outside sporting data
+     * @param sharedPages individual calendar URL to a page eligible to retain existing sharing
+     *     evidence
      */
     public Read(
         SportingObservation.Catalog catalog,
@@ -100,7 +101,7 @@ public class DiscoverSeasonSources {
         BiFunction<byte[], URI, Document> decode) {
       long ordinal = nextOrdinal.getAsLong();
       ProviderResponse response = provider.page(url);
-      Instant observedAt = clock.instant();
+      Instant observedAt = response.observedAt(clock);
       return new PageRead(
           decode.apply(response.body(), response.url()), response.url(), observedAt, ordinal);
     }
@@ -108,7 +109,7 @@ public class DiscoverSeasonSources {
 
   /** Each independently scheduled source reports evidence under its own provider key. */
   public void currentEntries(CollectionProviderEnum provider) {
-    sources.get(provider).currentEntries(entries(provider));
+    CompetitionSource.ordinary(sources, provider).currentEntries(entries(provider));
   }
 
   /** Keep discovery reporting tied to the same entry across consecutive reads. */
@@ -123,10 +124,7 @@ public class DiscoverSeasonSources {
    * @return safe terminal evidence; confirmation fills absence only, never contradiction
    */
   Qualification qualify(CollectionBackend.Candidate candidate) {
-    CompetitionSource source = sources.get(candidate.provider());
-    if (source == null) {
-      throw new IllegalArgumentException("Unsupported candidate provider");
-    }
+    CompetitionSource.Ordinary source = CompetitionSource.ordinary(sources, candidate.provider());
     try {
       return source.qualify(candidate);
     } catch (RuntimeException failure) {

@@ -16,7 +16,6 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Entries;
-import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Read;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderResponse;
@@ -131,13 +130,13 @@ class FfvbSourceDiscoveryTest {
 
     // When / Then
     assertThat(traversal.url()).isEqualTo(root);
-    assertThat(traversal.next(() -> 1, ignored -> {})).isNull();
+    assertThat(traversal.next(() -> 1)).isNull();
     verify(http).page(root);
     verifyNoMoreInteractions(http);
     assertThat(traversal.url()).isEqualTo(MENU);
-    assertThatThrownBy(() -> traversal.next(() -> 2, ignored -> {})).isSameAs(stopped);
+    assertThatThrownBy(() -> traversal.next(() -> 2)).isSameAs(stopped);
     assertThat(traversal.url()).isEqualTo(MENU);
-    Read read = traversal.next(() -> 3, ignored -> {});
+    Read read = traversal.next(() -> 3);
     assertThat(source.qualification(candidate, read).state())
         .isEqualTo(SourceValidationStateEnum.QUALIFIED);
     verify(http, times(2)).page(MENU);
@@ -191,7 +190,7 @@ class FfvbSourceDiscoveryTest {
             Map.of(CollectionProviderEnum.FFVB, source), backend, lifecycle, clock);
 
     // When
-    discovery.currentEntries(CollectionProviderEnum.FFVB);
+    visitDirectories(source, discovery, clock);
 
     // Then
     assertThat(requests)
@@ -243,7 +242,7 @@ class FfvbSourceDiscoveryTest {
     for (int hour : List.of(0, 1, 2, 4, 6, 8)) {
       directories.clear();
       when(time.instant()).thenReturn(Instant.EPOCH.plusSeconds(hour * 3600L));
-      discovery.currentEntries(CollectionProviderEnum.FFVB);
+      visitDirectories(reader, discovery, time);
       visits.add(List.copyOf(directories));
     }
 
@@ -278,7 +277,7 @@ class FfvbSourceDiscoveryTest {
             Map.of(CollectionProviderEnum.FFVB, source), backend, lifecycle, clock);
 
     // When
-    discovery.currentEntries(CollectionProviderEnum.FFVB);
+    visitDirectories(source, discovery, clock);
 
     // Then
     verify(http, times(3)).currentEntryPage(any());
@@ -312,16 +311,16 @@ class FfvbSourceDiscoveryTest {
             Map.of(CollectionProviderEnum.FFVB, source), backend, lifecycle, clock);
 
     // When
-    discovery.currentEntries(CollectionProviderEnum.FFVB);
+    visitDirectories(source, discovery, clock);
 
     // Then
     verifyNoMoreInteractions(backend);
   }
 
-  @Test
-  @DisplayName(
-      "A bound round supplies distinct groups and one reusable page under the original token")
-  void discoversSharedRound() {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("A shared round can retain an existing link only for a group showing both roles")
+  void discoversSharedRound(boolean bothRoles) {
     // Given
     String round = "vbspo_calendrier.php?saison=2026/2027&codent=ORG&division=U18&tour=01";
     String link = "<option value='" + round + "'>Tour 01</option>";
@@ -332,25 +331,18 @@ class FfvbSourceDiscoveryTest {
             page(
                 MENU,
                 selector(link + link + "<option value='" + individual + "'>Groupe AX</option>")));
+    String group =
+        bothRoles ? FfvbCalendarFixture.group("AX", "M1") : FfvbCalendarFixture.marker("AX");
+    String html = group + FfvbCalendarFixture.marker("AY");
     when(http.page(complete))
-        .thenReturn(
-            page(
-                complete,
-                """
-        <form method='post' action='vbspo_calendrier_export.php'>
-          <input name=cal_codent value=ORG><input name=cal_saison value='2026/2027'>
-          <input name=cal_coddiv value=U18><input name=cal_codtour value=01>
-          <input name=cal_codpoule value=''><input name=typ_edition value=E>
-          <input name=type value=RES><input name=rech_equipe value=''>
-        </form>
-        <table><tr><td><input name=poule value=AX></td></tr></table>
-        <table><tr><td><input name=poule value=AY></td></tr></table>
-        """));
-    List<PageRead> reads = new ArrayList<>();
+        .thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), complete, Instant.EPOCH));
     AtomicLong ordinal = new AtomicLong();
+    Traversal traversal = source.traversal(target);
 
     // When
-    Read read = source.catalog(target, false, ordinal::incrementAndGet, reads::add);
+    assertThat(traversal.next(ordinal::incrementAndGet)).isNull();
+    assertThat(traversal.url()).isEqualTo(complete);
+    Read read = traversal.next(ordinal::incrementAndGet);
 
     // Then
     assertThat(read.catalog().complete()).isTrue();
@@ -360,16 +352,14 @@ class FfvbSourceDiscoveryTest {
     assertThat(read.catalog().pools())
         .extracting(Pool::calendarUrl)
         .containsExactly(FfvbPage.complete(ROOT.resolve(individual)), complete);
-    assertThat(read.sharedPages())
-        .containsOnly(Map.entry(FfvbPage.complete(ROOT.resolve(individual)), complete));
-    assertThat(reads)
-        .singleElement()
-        .satisfies(
-            page -> {
-              assertThat(page.ordinal()).isEqualTo(2);
-              assertThat(page.observedAt()).isEqualTo(read.observedAt());
-              assertThat(page.url()).isEqualTo(complete);
-            });
+    if (bothRoles) {
+      assertThat(read.sharedPages())
+          .containsOnly(Map.entry(FfvbPage.complete(ROOT.resolve(individual)), complete));
+    } else {
+      assertThat(read.sharedPages()).isEmpty();
+    }
+    assertThat(ordinal.get()).isEqualTo(2);
+    assertThat(read.observedAt()).isEqualTo(Instant.EPOCH);
     verify(http).page(MENU);
     verify(http).page(complete);
     verifyNoMoreInteractions(http);
@@ -397,13 +387,10 @@ class FfvbSourceDiscoveryTest {
                 MENU,
                 selector(individualLink).replace("Elite", pack)
                     + selector(sharedLink).replace("Elite", sharedPack)));
-    when(http.page(shared))
-        .thenReturn(
-            page(
-                shared, "<table><tr><td><input name=poule value=" + group + "></td></tr></table>"));
+    when(http.page(shared)).thenReturn(page(shared, FfvbCalendarFixture.group(group, "M1")));
 
     // When
-    Read read = source.catalog(target, false, () -> 1, ignored -> {});
+    Read read = finish(source.traversal(target));
 
     // Then
     assertThat(read.sharedPages()).isEmpty();
@@ -427,16 +414,19 @@ class FfvbSourceDiscoveryTest {
                         + OPTION.replace(POOL, alternate))));
     for (String link : List.of(round, alternate)) {
       URI address = FfvbPage.complete(ROOT.resolve(link));
-      when(http.page(address))
-          .thenReturn(
-              page(address, "<table><tr><td><input name=poule value=AX></td></tr></table>"));
+      String group =
+          link.equals(round)
+              ? FfvbCalendarFixture.group("AX", "M1")
+              : FfvbCalendarFixture.marker("AX");
+      when(http.page(address)).thenReturn(page(address, group));
     }
 
     // When
-    Read read = source.catalog(target, false, () -> 1, ignored -> {});
+    Read read = finish(source.traversal(target));
 
     // Then
     assertThat(read.sharedPages()).isEmpty();
+    assertThat(read.catalog().complete()).isFalse();
     assertThat(read.catalog().pools())
         .singleElement()
         .extracting(Pool::calendarUrl)
@@ -452,7 +442,7 @@ class FfvbSourceDiscoveryTest {
     when(http.page(FfvbPage.complete(ROOT.resolve(shared)))).thenThrow(new CancellationException());
 
     // When / Then
-    assertThatThrownBy(() -> source.catalog(target, false, () -> 1, ignored -> {}))
+    assertThatThrownBy(() -> finish(source.traversal(target)))
         .isInstanceOf(CancellationException.class);
   }
 
@@ -480,7 +470,7 @@ class FfvbSourceDiscoveryTest {
     }
 
     // When
-    Read read = source.catalog(target.toBuilder().url(root).build(), false, () -> 1, ignored -> {});
+    Read read = finish(source.traversal(target.toBuilder().url(root).build()));
 
     // Then
     assertThat(read.catalog().complete()).isEqualTo(!partial);
@@ -510,7 +500,7 @@ class FfvbSourceDiscoveryTest {
     when(http.page(MENU)).thenReturn(page(MENU, selector(links)));
 
     // When
-    Read read = source.catalog(target, false, () -> 1, ignored -> {});
+    Read read = finish(source.traversal(target));
 
     // Then
     assertThat(read.catalog().complete()).isFalse();
@@ -533,10 +523,14 @@ class FfvbSourceDiscoveryTest {
             page(MENU, selector(OPTION.replace("2026/2027", "2025/2026"))));
 
     // When / Then
-    assertThat(source.qualify(candidate).state()).isEqualTo(SourceValidationStateEnum.INVALID);
-    assertThat(source.qualify(candidate).state()).isEqualTo(SourceValidationStateEnum.QUALIFIED);
-    assertThat(source.qualify(candidate).state()).isEqualTo(SourceValidationStateEnum.INVALID);
-    assertThat(source.qualify(candidate).state()).isEqualTo(SourceValidationStateEnum.INVALID);
+    assertThat(source.qualification(candidate, finish(source.traversal(candidate))).state())
+        .isEqualTo(SourceValidationStateEnum.INVALID);
+    assertThat(source.qualification(candidate, finish(source.traversal(candidate))).state())
+        .isEqualTo(SourceValidationStateEnum.QUALIFIED);
+    assertThatThrownBy(() -> finish(source.traversal(candidate)))
+        .isInstanceOf(FfvbAcquisitionException.class);
+    assertThatThrownBy(() -> finish(source.traversal(candidate)))
+        .isInstanceOf(FfvbAcquisitionException.class);
   }
 
   @Test
@@ -547,12 +541,9 @@ class FfvbSourceDiscoveryTest {
     when(http.page(MENU)).thenReturn(page(foreign, selector(OPTION)));
 
     // When / Then
-    assertThatThrownBy(() -> source.catalog(target, false, () -> 1, ignored -> {}))
+    assertThatThrownBy(() -> finish(source.traversal(target)))
         .isInstanceOf(FfvbAcquisitionException.class);
-    assertThatThrownBy(
-            () ->
-                source.catalog(
-                    target.toBuilder().url(foreign).build(), true, () -> 2, ignored -> {}))
+    assertThatThrownBy(() -> finish(source.traversal(target.toBuilder().url(foreign).build())))
         .isInstanceOf(FfvbAcquisitionException.class);
     verify(http).page(MENU);
     verifyNoMoreInteractions(http);
@@ -568,8 +559,8 @@ class FfvbSourceDiscoveryTest {
             page(MENU, season + "<ul id=menu><li>Compétitions</li></ul>"), page(MENU, season));
 
     // When / Then
-    assertThat(source.catalog(target, false, () -> 1, ignored -> {}).catalog().complete()).isTrue();
-    assertThatThrownBy(() -> source.catalog(target, false, () -> 1, ignored -> {}))
+    assertThat(finish(source.traversal(target)).catalog().complete()).isTrue();
+    assertThatThrownBy(() -> finish(source.traversal(target)))
         .isInstanceOf(FfvbAcquisitionException.class);
   }
 
@@ -589,7 +580,7 @@ class FfvbSourceDiscoveryTest {
 
     // When / Then
     for (int count : List.of(0, 0, 0, 1, 1)) {
-      Read read = source.catalog(target, false, () -> 1, ignored -> {});
+      Read read = finish(source.traversal(target));
       assertThat(read.catalog().complete()).isFalse();
       assertThat(read.catalog().pools()).hasSize(count);
     }
@@ -610,12 +601,32 @@ class FfvbSourceDiscoveryTest {
     when(http.page(MENU)).thenReturn(page(MENU, selector(OPTION)));
 
     // When
-    Read read = source.catalog(target.toBuilder().url(root).build(), false, () -> 1, ignored -> {});
+    Read read = finish(source.traversal(target.toBuilder().url(root).build()));
 
     // Then
     assertThat(read.catalog().complete()).isFalse();
     assertThat(read.catalog().pools()).extracting(Pool::poolReference).containsExactly("01");
     verify(http, times(2)).page(any());
+  }
+
+  private static void visitDirectories(
+      FfvbSourceDiscovery source, DiscoverSeasonSources discovery, Clock clock) {
+    Entries entries = discovery.entries(CollectionProviderEnum.FFVB);
+    for (Directory directory : source.directories(entries, clock.instant())) {
+      boolean complete;
+      do {
+        complete = directory.next();
+      } while (!complete);
+    }
+  }
+
+  private static Read finish(Traversal traversal) {
+    AtomicLong ordinal = new AtomicLong();
+    Read read;
+    do {
+      read = traversal.next(ordinal::incrementAndGet);
+    } while (read == null);
+    return read;
   }
 
   private static String selector(String options) {
