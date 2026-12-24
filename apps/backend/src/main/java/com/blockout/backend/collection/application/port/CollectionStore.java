@@ -400,14 +400,25 @@ public interface CollectionStore {
   List<CollectionState.UnfinishedPublicationTarget> unfinishedPublicationTargets(
       Cycle cycle, Set<CollectionTargetKindEnum> kinds);
 
+  /** Current target state under the same runtime and control fence as admission. */
+  List<CollectionState.FfvbRole> ffvbRoles(UUID cycleId);
+
+  List<CollectionState.FfvbRole> ffvbReservation(UUID reservationId);
+
+  /** Normal completion waits for every required observation, including its pending export. */
+  boolean hasRequiredFfvbGrant(UUID cycleId);
+
+  /** Replace the latest grant only, never the existing role identity or initial membership. */
+  void saveFfvbGrant(CollectionState.FfvbRole role);
+
+  /** A finished FFVB observation frees the role and preserves its successful page start. */
+  void recordFfvbOutcome(Cycle cycle, Target target, RecordCollectionResult command);
+
   /** Loads current link evidence for the authorized bindings in one read. */
   List<CollectionState.FfvbPublication> ffvbPublications(List<UUID> bindings);
 
   /** Replaces a single binding's proof under the existing collection control lock. */
   void replaceFfvbPublications(UUID binding, Set<CollectionState.FfvbPublication> proofs);
-
-  /** A failed shared read only revokes the mapping it used for that pool. */
-  void revokeFfvbPublication(UUID binding, UUID pool, String url);
 
   /** Reads the frozen pools and exact publication URLs for the primary passage. */
   List<CollectionState.PoolReservation> poolReservations(UUID cycleId);
@@ -429,6 +440,11 @@ public interface CollectionStore {
    * @return exclusively locked cycle
    */
   Cycle lockCycleForUpdate(UUID id);
+
+  /** True only for a locked FFVB validation with proven absence of any previous send. */
+  boolean validationUnsent(long cycleOrder);
+
+  void markValidationSent(long cycleOrder);
 
   /**
    * Reads the previous evidence for exactly one stable key.

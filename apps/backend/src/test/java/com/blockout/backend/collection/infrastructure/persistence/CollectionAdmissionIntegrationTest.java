@@ -27,9 +27,15 @@ import com.blockout.backend.collection.application.service.CloseCollectionSeason
 import com.blockout.backend.collection.application.service.CollectionCycleAccess;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess.AdmittedScope;
 import com.blockout.backend.collection.application.service.CollectorRuntimeAccess;
+import com.blockout.backend.collection.application.service.FfvbCollectionPolicy;
+import com.blockout.backend.collection.application.service.FfvbDispatch;
+import com.blockout.backend.collection.application.service.FfvbRoleGrants;
+import com.blockout.backend.collection.application.service.FfvbRoleGrants.Grant;
+import com.blockout.backend.collection.application.service.FfvbSelection;
 import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
+import com.blockout.backend.collection.application.service.ReadFfvbDemand;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
@@ -42,6 +48,9 @@ import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.generated.ingestion.model.FfvbHoldEnum;
+import com.blockout.backend.generated.ingestion.model.FfvbOutcomeEnum;
+import com.blockout.backend.generated.ingestion.model.FfvbPurposeEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
@@ -84,6 +93,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -170,6 +180,9 @@ class CollectionAdmissionIntegrationTest {
   @Autowired private ReadCollectionWork collectionWork;
   @Autowired private AdmitCollectionCycle cycles;
   @Autowired private CollectionCycleAccess cycleAccess;
+  @Autowired private FfvbRoleGrants grants;
+  @Autowired private ReadFfvbDemand ffvbDemand;
+  @Autowired private FfvbDispatch dispatch;
   @Autowired private RecordCollectionResults results;
   @Autowired private CloseCollectionSeason closure;
   @Autowired private ChangeCollectionControls controlChanges;
@@ -200,7 +213,7 @@ class CollectionAdmissionIntegrationTest {
                 "harmless-migration");
         Statement cleanup = connection.createStatement()) {
       cleanup.execute(
-          "TRUNCATE collection_control, collection_source_binding, collection_cycle, sporting_season, sporting_club, sporting_division, account CASCADE");
+          "TRUNCATE collection_control, collection_source_binding, collection_cycle, collection_ffvb_retry, sporting_season, sporting_club, sporting_division, account CASCADE");
     } catch (SQLException exception) {
       throw new IllegalStateException(exception);
     }
@@ -390,7 +403,7 @@ class CollectionAdmissionIntegrationTest {
     reliableStart(fast, NOW.minusSeconds(3600));
     reliableStart(fastSibling, NOW.minusSeconds(2400));
     reliableStart(blockedCandidate, NOW.minusSeconds(2400));
-    previousAttempt(blockedCandidate, CollectionStageEnum.CALENDAR);
+    previousVerifiedFfvbRead(blockedCandidate, CollectionStageEnum.CALENDAR);
 
     cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
     return new MixedFfvb(fast, fastSibling, routine, blockedCandidate, fastUrl);
@@ -454,6 +467,316 @@ class CollectionAdmissionIntegrationTest {
 
   private record MixedFfvb(
       UUID fast, UUID fastSibling, UUID routine, UUID blockedCandidate, String fastUrl) {}
+
+  @Test
+  @DisplayName("One FFVB read can serve both owners without changing the original page selection")
+  void grantsWinningRolesOnly() {
+    // Given
+    MixedFfvb mixed = admitMixedFfvbPrimary();
+    recordDiscoveryAndFastPublication(mixed, NOW.plusSeconds(1));
+    List<CollectionState.Target> initial = targets(CYCLE);
+    CollectionState.Target routine =
+        initial.stream().filter(t -> t.scopeId().equals(mixed.routine())).findFirst().orElseThrow();
+    CollectionState.Target additional =
+        routine.toBuilder()
+            .scopeId(mixed.blockedCandidate())
+            .poolId(mixed.blockedCandidate())
+            .build();
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+
+    // When
+    UUID read = UUID.randomUUID();
+    List<Grant> group = grant(read, List.of(routine, additional));
+
+    // Then
+    assertThat(group).extracting(Grant::cycleId).containsExactly(CYCLE, FOLLOW_UP);
+    assertThat(targets(CYCLE)).containsExactlyElementsOf(initial);
+    assertThat(targets(FOLLOW_UP)).isEmpty();
+    assertThat(activeFfvbCycles(STARTUP)).containsExactlyInAnyOrder(CYCLE, FOLLOW_UP);
+    assertThatThrownBy(() -> grant(UUID.randomUUID(), List.of(routine)))
+        .isInstanceOf(CollectionConflictException.class);
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(status -> grants.started(read, clock.instant()));
+    recordObserved(
+        CYCLE,
+        routine.scopeId(),
+        CollectionStageEnum.CALENDAR,
+        group.getFirst().readOrdinal(),
+        NOW.plusSeconds(302));
+    results.complete(CYCLE, NOW.plusSeconds(303));
+    assertThat(lastWholePassSuccess()).isEqualTo(Timestamp.from(NOW.plusSeconds(303)));
+
+    CollectionState.Target fast =
+        initial.stream().filter(t -> t.scopeId().equals(mixed.fast())).findFirst().orElseThrow();
+    UUID next = UUID.randomUUID();
+    Grant winner = grant(next, List.of(fast)).getFirst();
+    assertThat(winner.cycleId()).isEqualTo(FOLLOW_UP);
+    assertThat(winner.readOrdinal()).isGreaterThan(group.getLast().readOrdinal());
+    new TransactionTemplate(transactions).executeWithoutResult(status -> grants.release(next));
+    Grant retry = grant(UUID.randomUUID(), List.of(fast)).getFirst();
+    assertThat(retry.readOrdinal()).isGreaterThan(winner.readOrdinal());
+    assertThat(activeFfvbCycles(STARTUP)).containsExactly(FOLLOW_UP);
+    assertThat(targets(FOLLOW_UP)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("A newly due pool joins a primary read and each owner can finish first")
+  void completesSharedDispatch(boolean primaryFirst) {
+    // Given
+    enableTestDispatch();
+    MixedFfvb mixed = admitMixedFfvbPrimary();
+    recordDiscoveryAndFastPublication(mixed, NOW.plusSeconds(1));
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+    ReadFfvbDemand.Group group = ffvbDemand.evaluate(STARTUP).controls().getFirst();
+    FfvbSelection primary = selectCalendar(STARTUP, group, calendarNeed(group, mixed.routine()));
+    FfvbSelection.Role additional =
+        new FfvbSelection.Role(mixed.blockedCandidate(), CollectionTargetKindEnum.CALENDAR, SOURCE);
+
+    // When
+    FfvbDispatch.Reservation page =
+        dispatch.reserve(
+            new FfvbSelection(
+                STARTUP,
+                FfvbPurposeEnum.PUBLICATION,
+                CONTROL,
+                primary.revision(),
+                FOLLOW_UP,
+                null,
+                null,
+                primary.url(),
+                List.of(primary.roles().getFirst(), additional)));
+    dispatch.report(
+        new FfvbDispatch.Report(
+            STARTUP, page.reservationId(), FfvbOutcomeEnum.VALID, clock.instant(), null, null));
+
+    // Then
+    assertThat(page.grants())
+        .extracting(Grant::cycleId)
+        .containsExactlyInAnyOrder(CYCLE, FOLLOW_UP);
+    List<UUID> order = primaryFirst ? List.of(CYCLE, FOLLOW_UP) : List.of(FOLLOW_UP, CYCLE);
+    for (UUID owner : order) {
+      Grant grant =
+          page.grants().stream().filter(g -> g.cycleId().equals(owner)).findFirst().orElseThrow();
+      recordObserved(
+          owner,
+          grant.target().scopeId(),
+          CollectionStageEnum.CALENDAR,
+          grant.readOrdinal(),
+          NOW.plusSeconds(301));
+      results.complete(owner, NOW.plusSeconds(owner.equals(order.getFirst()) ? 302 : 303));
+    }
+    assertThat(activeFfvbCycles(STARTUP)).isEmpty();
+    assertThat(lastWholePassSuccess())
+        .isEqualTo(Timestamp.from(NOW.plusSeconds(primaryFirst ? 302 : 303)));
+  }
+
+  private enum DispatchChange {
+    PAUSE,
+    CLOSE,
+    REPLACE
+  }
+
+  @ParameterizedTest
+  @EnumSource(DispatchChange.class)
+  @DisplayName("A control or runtime change after selection rolls back the provider reservation")
+  void invalidatesDispatchProposal(DispatchChange change) {
+    // Given
+    enableTestDispatch();
+    UUID pool = classifiedPool();
+    UUID cycle = admitFfvbAt(0);
+    recordObserved(cycle, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    ReadFfvbDemand.Group group = ffvbDemand.evaluate(STARTUP).controls().getFirst();
+    FfvbSelection proposal = selectCalendar(STARTUP, group, calendarNeed(group, pool));
+
+    // When
+    switch (change) {
+      case PAUSE -> controlChanges.setActivity(collectionOperator(), CONTROL, false);
+      case CLOSE -> closure.close(collectionOperator(), season, "2026/2027");
+      case REPLACE -> runtimes.register(1, REPLACEMENT);
+    }
+
+    // Then
+    assertThatThrownBy(() -> dispatch.reserve(proposal))
+        .isInstanceOf(CollectionConflictException.class);
+    UUID current = change == DispatchChange.REPLACE ? REPLACEMENT : STARTUP;
+    assertThat(ffvbDemand.evaluate(current).access().reserved()).isFalse();
+  }
+
+  @Test
+  @DisplayName("An unused optional role cannot become a primary obligation when due later")
+  void releasesOptionalRoleOutsideInitialCoverage() {
+    // Given
+    UUID pool = classifiedPool();
+    UUID cycle = admitFfvbAt(0);
+    recordObserved(cycle, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    CollectionState.Target calendar =
+        targets(cycle).stream().filter(t -> t.scopeId().equals(pool)).findFirst().orElseThrow();
+    sql.update("UPDATE sporting_pool SET standings_url = calendar_url WHERE id = ?", pool);
+    CollectionState.Target optional =
+        calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
+    UUID page = UUID.randomUUID();
+    TransactionTemplate tx = new TransactionTemplate(transactions);
+    List<Grant> granted =
+        tx.execute(
+            status ->
+                grants.grant(
+                    store.lockControl(CONTROL),
+                    STARTUP,
+                    FOLLOW_UP,
+                    List.of(calendar, optional),
+                    Set.of(optional),
+                    page));
+
+    // When
+    tx.executeWithoutResult(status -> grants.started(page, NOW));
+    recordObserved(
+        cycle, pool, CollectionStageEnum.CALENDAR, granted.getFirst().readOrdinal(), NOW);
+
+    // Then
+    long revision = collectionWork.work(STARTUP).controls().getFirst().revision();
+    assertThatThrownBy(
+            () ->
+                tx.execute(
+                    status ->
+                        grants.continueRead(page, UUID.randomUUID(), CONTROL, revision, STARTUP)))
+        .isInstanceOf(CollectionConflictException.class);
+    tx.executeWithoutResult(status -> grants.release(page, Set.of(pool)));
+    assertThat(store.ffvbReservation(page)).isEmpty();
+    assertThat(grant(UUID.randomUUID(), List.of(optional)).getFirst().cycleId())
+        .isEqualTo(FOLLOW_UP);
+  }
+
+  @Test
+  @DisplayName("An authorized CSV keeps its page order and exact starting time")
+  void continuesFfvbReadAtOriginalOrder() {
+    // Given
+    UUID pool = classifiedPool();
+    UUID cycle = admitFfvbAt(0);
+    recordObserved(cycle, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    CollectionState.Target calendar =
+        targets(cycle).stream().filter(t -> t.scopeId().equals(pool)).findFirst().orElseThrow();
+    UUID page = UUID.randomUUID();
+    UUID export = UUID.randomUUID();
+    Grant granted = grant(page, List.of(calendar)).getFirst();
+    Instant sent = NOW.plusSeconds(5);
+    TransactionTemplate tx = new TransactionTemplate(transactions);
+    tx.executeWithoutResult(status -> grants.started(page, sent));
+    long revision = collectionWork.work(STARTUP).controls().getFirst().revision();
+
+    assertThatThrownBy(() -> results.complete(cycle, sent))
+        .isInstanceOf(CollectionConflictException.class);
+    // When
+    List<Grant> continued =
+        tx.execute(status -> grants.continueRead(page, export, CONTROL, revision, STARTUP));
+
+    // Then
+    assertThat(continued)
+        .singleElement()
+        .satisfies(
+            item -> {
+              assertThat(item.cycleId()).isEqualTo(cycle);
+              assertThat(item.readOrdinal()).isEqualTo(granted.readOrdinal());
+              assertThat(item.target().url()).isEqualTo(calendar.url());
+            });
+    tx.executeWithoutResult(status -> grants.started(export, sent.plusSeconds(42)));
+    assertThatThrownBy(
+            () ->
+                tx.execute(
+                    status ->
+                        grants.continueRead(page, UUID.randomUUID(), CONTROL, revision, STARTUP)))
+        .isInstanceOf(CollectionConflictException.class);
+    recordObserved(
+        cycle, pool, CollectionStageEnum.CALENDAR, granted.readOrdinal(), sent.plusSeconds(50));
+    assertThat(store.attempts(CONTROL, List.of(pool)))
+        .singleElement()
+        .satisfies(
+            attempt -> {
+              assertThat(attempt.lastAttemptAt()).isEqualTo(sent.plusSeconds(50));
+              assertThat(attempt.lastVerifiedStart()).isEqualTo(sent);
+            });
+    assertThat(store.ffvbReservation(export)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("A logo result cannot release the calendar used to identify its team")
+  void keepsCalendarGrantForTeamLogo() {
+    // Given
+    UUID pool = classifiedPool();
+    reliableStart(pool, NOW);
+    UUID team =
+        sql.queryForObject(
+            "SELECT home_team_id FROM sporting_match WHERE pool_id = ?", UUID.class, pool);
+    UUID cycle = admitFfvbAt(0);
+    recordObserved(cycle, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    CollectionState.Target calendar =
+        targets(cycle).stream().filter(t -> t.scopeId().equals(pool)).findFirst().orElseThrow();
+    UUID page = UUID.randomUUID();
+    Grant granted = grant(page, List.of(calendar)).getFirst();
+    new TransactionTemplate(transactions).executeWithoutResult(status -> grants.started(page, NOW));
+
+    // When
+    recordObserved(
+        cycle, team, CollectionStageEnum.LOGO, granted.readOrdinal(), NOW.plusSeconds(1));
+
+    // Then
+    assertThat(store.ffvbReservation(page)).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("A changed calendar can never inherit a pending export")
+  void refusesRequalifiedFfvbContinuation() {
+    // Given
+    UUID pool = classifiedPool();
+    UUID cycle = admitFfvbAt(0);
+    recordObserved(cycle, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    CollectionState.Target calendar =
+        targets(cycle).stream().filter(t -> t.scopeId().equals(pool)).findFirst().orElseThrow();
+    UUID page = UUID.randomUUID();
+    grant(page, List.of(calendar));
+    TransactionTemplate tx = new TransactionTemplate(transactions);
+    tx.executeWithoutResult(status -> grants.started(page, NOW));
+    long revision = collectionWork.work(STARTUP).controls().getFirst().revision();
+
+    // When
+    sql.update(
+        "UPDATE sporting_pool SET calendar_url = calendar_url || '&changed=1' WHERE id = ?", pool);
+
+    // Then
+    assertThatThrownBy(
+            () ->
+                tx.execute(
+                    status ->
+                        grants.continueRead(page, UUID.randomUUID(), CONTROL, revision, STARTUP)))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(store.ffvbReservation(page)).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("A previously frozen FFVB follow-up cannot claim progressive dispatch rights")
+  void refusesFrozenFollowUpForNewGrant() {
+    MixedFfvb mixed = admitMixedFfvbPrimary();
+    recordDiscoveryAndFastPublication(mixed, NOW.plusSeconds(1));
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
+    admitFfvb(FOLLOW_UP);
+    List<CollectionState.Target> frozen = targets(FOLLOW_UP);
+
+    assertThatThrownBy(() -> grant(UUID.randomUUID(), frozen))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  private List<Grant> grant(UUID reservationId, List<CollectionState.Target> roles) {
+    return new TransactionTemplate(transactions)
+        .execute(
+            status ->
+                grants.grant(
+                    store.lockControl(CONTROL),
+                    STARTUP,
+                    FOLLOW_UP,
+                    roles,
+                    Set.of(),
+                    reservationId));
+  }
 
   @Test
   @DisplayName("Rechecks a finished fast publication while the ordinary publication drains")
@@ -931,7 +1254,7 @@ class CollectionAdmissionIntegrationTest {
     UUID reclassified = classifiedPool("OTHER", "RECLASSIFIED", reclassifiedUrl);
     for (UUID pool : List.of(sameBinding, independent, shared, removed, reclassified)) {
       reliableStart(pool, NOW.minusSeconds(2400));
-      previousAttempt(pool, CollectionStageEnum.CALENDAR);
+      previousVerifiedFfvbRead(pool, CollectionStageEnum.CALENDAR);
     }
 
     assertThat(admitFfvb(CYCLE).created()).isTrue();
@@ -998,7 +1321,7 @@ class CollectionAdmissionIntegrationTest {
   void admitsNewlyDueOrdinaryFfvbPublication() throws Exception {
     // Given
     createSyntheticDivision();
-    // An acquisition without verified integration stays on hourly monitoring.
+    // Prior start evidence alone does not establish that the current calendar is verified empty.
     String heldUrl = "https://www.ffvb.org/synthetic/held-a?calend=COMPLET";
     String laterUrl = "https://www.ffvb.org/synthetic/late-pool?calend=COMPLET";
     UUID held = classifiedPool("HELD", heldUrl.replace("COMPLET", "RECENT"));
@@ -1012,7 +1335,8 @@ class CollectionAdmissionIntegrationTest {
         firstGroup,
         secondGroup);
     for (UUID pool : List.of(blocked, firstGroup, secondGroup)) {
-      previousAttempt(pool, CollectionStageEnum.CALENDAR, NOW.minus(Duration.ofMinutes(55)));
+      previousVerifiedFfvbRead(
+          pool, CollectionStageEnum.CALENDAR, NOW.minus(Duration.ofMinutes(55)));
     }
 
     assertThat(cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null)).created())
@@ -1746,12 +2070,12 @@ class CollectionAdmissionIntegrationTest {
 
   @Test
   @DisplayName(
-      "The first fast check is at kickoff plus 45 minutes and the next uses the observed minute")
+      "The first fast check is at kickoff plus 45 minutes and the next preserves the observed second")
   void selectsMinuteDeadlines() throws Exception {
     // Given
     UUID pool = classifiedPool();
     reliableStart(pool, NOW.minusSeconds(44 * 60));
-    previousAttempt(pool, CollectionStageEnum.CALENDAR, NOW.minusSeconds(60));
+    previousVerifiedFfvbRead(pool, CollectionStageEnum.CALENDAR, NOW.minusSeconds(60));
     UUID before = admitFfvbAt(0);
     assertThat(calendarWindows(before, pool)).isEmpty();
     results.complete(before, NOW);
@@ -1765,12 +2089,23 @@ class CollectionAdmissionIntegrationTest {
         .andExpect(jsonPath(calendar + ".dueAt").value(NOW.plusSeconds(60).toString()))
         .andExpect(jsonPath(calendar + ".intervalMinutes").value(4))
         .andExpect(jsonPath(calendar + ".active").value(true));
-    recordObserved(first, pool, CollectionStageEnum.CALENDAR, 1, NOW.plusSeconds(62));
+    CollectionState.Target selected =
+        targets(first).stream().filter(t -> t.scopeId().equals(pool)).findFirst().orElseThrow();
+    UUID page = UUID.randomUUID();
+    Grant granted = grant(page, List.of(selected)).getFirst();
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(status -> grants.started(page, NOW.plusSeconds(62)));
+    recordObserved(
+        first, pool, CollectionStageEnum.CALENDAR, granted.readOrdinal(), NOW.plusSeconds(63));
     results.complete(first, NOW.plusSeconds(63));
     UUID early = admitFfvbAt(4);
     assertThat(calendarWindows(early, pool)).isEmpty();
     results.complete(early, clock.instant());
-    UUID due = admitFfvbAt(5);
+    UUID minute = admitFfvbAt(5);
+    assertThat(calendarWindows(minute, pool)).isEmpty();
+    results.complete(minute, clock.instant());
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(302));
+    UUID due = admitFfvb(COMPETITOR).cycle().id();
 
     // Then
     assertThat(calendarWindows(due, pool)).containsExactly(NOW.plusSeconds(136 * 60));
@@ -1933,7 +2268,9 @@ class CollectionAdmissionIntegrationTest {
 
     // Then
     UUID resumed = admitFfvbAt(13);
-    assertThat(dueRoles(resumed, pool)).isEmpty();
+    // F02 kept the table. Without a confirmed integration outcome F01 still owes a verification.
+    assertThat(dueRoles(resumed, pool)).containsExactly(CollectionTargetKindEnum.STANDINGS);
+    recordObserved(resumed, pool, CollectionStageEnum.STANDINGS, 1, clock.instant());
     results.complete(resumed, clock.instant());
     UUID last = admitFfvbAt(30);
     assertTableCheck(last, pool, 30, 18);
@@ -2105,6 +2442,47 @@ class CollectionAdmissionIntegrationTest {
     assertThat(targets(CYCLE)).allSatisfy(this::assertNoDeadline);
   }
 
+  @ParameterizedTest(name = "initial import {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Explicit FFVB reads wait for discovery and recheck only admitted references")
+  void rechecksExplicitFfvbSelection(boolean initial) {
+    // Given
+    enableTestDispatch();
+    UUID pool = classifiedPool();
+    if (initial) {
+      sql.update("UPDATE sporting_pool SET catalog_eligible = FALSE WHERE id = ?", pool);
+      UUID request = UUID.randomUUID();
+      prepareInitialRequest(request);
+      cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, request));
+    } else {
+      CollectionState.Control pending =
+          controlChanges.request(collectionOperator(), CONTROL).view().control();
+      cycles.admit(
+          new StartCycle(CYCLE, STARTUP, CONTROL, null, pending.revision(), pending.requestId()));
+    }
+    assertThat(ffvbDemand.evaluate(STARTUP).controls().getFirst().needs())
+        .filteredOn(need -> !need.committed())
+        .extracting(need -> need.target().scopeId())
+        .containsExactly(SOURCE);
+
+    // When
+    classifiedPool("NEW", "https://example.test/new");
+    recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    ReadFfvbDemand.Group group = ffvbDemand.evaluate(STARTUP).controls().getFirst();
+    assertThat(group.needs()).extracting(need -> need.target().scopeId()).containsExactly(pool);
+    assertThat(calendarNeed(group, pool).deadlines())
+        .singleElement()
+        .satisfies(deadline -> assertThat(deadline.intervalMinutes()).isEqualTo(60));
+    FfvbSelection proposal = selectCalendar(STARTUP, group, calendarNeed(group, pool));
+    sql.update(
+        "UPDATE sporting_pool SET calendar_url = calendar_url || '&changed=1' WHERE id = ?", pool);
+
+    // Then
+    assertThatThrownBy(() -> dispatch.reserve(proposal))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(ffvbDemand.evaluate(STARTUP).controls().getFirst().needs()).isEmpty();
+  }
+
   @Test
   @DisplayName("Only present matches with reliable starts accelerate a pool calendar")
   void schedulesPoolForPresentMatchStarts() {
@@ -2221,7 +2599,7 @@ class CollectionAdmissionIntegrationTest {
     UUID pool = classifiedPool();
     Instant observedAt = NOW.plusSeconds(1);
     Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(300));
-    previousAttempt(pool, CollectionStageEnum.CALENDAR, observedAt);
+    previousVerifiedFfvbRead(pool, CollectionStageEnum.CALENDAR, observedAt);
     previousAttempt(SOURCE, CollectionStageEnum.DISCOVERY, observedAt);
 
     // When
@@ -2242,7 +2620,7 @@ class CollectionAdmissionIntegrationTest {
     UUID pool = classifiedPool();
     sql.update("UPDATE sporting_pool SET standings_url = calendar_url WHERE id = ?", pool);
     reliableStart(pool, NOW.minusSeconds(3600));
-    previousAttempt(pool, CollectionStageEnum.STANDINGS);
+    previousVerifiedFfvbRead(pool, CollectionStageEnum.STANDINGS);
     admitFfvb(CYCLE);
     URI replacement = URI.create("https://www.ffvb.org/synthetic/replacement");
     CatalogObservation.Pool changed =
@@ -2292,13 +2670,13 @@ class CollectionAdmissionIntegrationTest {
         """
         {"scopeId":"%s","stage":"discovery","phase":"integration","readOrdinal":1,
          "observedAt":"%s","outcome":"success","obtainedCount":2,"sharedPublications":[
-          {"poolId":"%s","individualUrl":"%s","sharedUrl":"%s","compared":true},
-          {"poolId":"%s","individualUrl":"%s","sharedUrl":"%s","compared":true}]}
+          {"poolId":"%s","individualUrl":"%s","sharedUrl":"%s","calendar":"confirmed","standings":"confirmed"},
+          {"poolId":"%s","individualUrl":"%s","sharedUrl":"%s","calendar":"confirmed","standings":"confirmed"}]}
         """
             .formatted(SOURCE, NOW, first, a, shared, second, b, shared);
     postResult(seed, evidence.replace("division=N2", "division=OTHER"))
         .andExpect(status().isConflict());
-    String unchanged = evidence.replace("true", "false");
+    String unchanged = evidence.replace("confirmed", "not-compared");
     postResult(seed, unchanged).andExpect(status().isOk());
     assertThat(store.ffvbPublications(List.of(SOURCE))).isEmpty();
     recordPhase(
@@ -2310,6 +2688,8 @@ class CollectionAdmissionIntegrationTest {
         seed, SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION, 3, NOW);
     postResult(seed, unchanged.replace("\"readOrdinal\":1", "\"readOrdinal\":3"))
         .andExpect(status().isOk());
+    recordObserved(seed, SOURCE, CollectionStageEnum.DISCOVERY, 4, NOW);
+    assertThat(store.ffvbPublications(List.of(SOURCE))).hasSize(2);
     results.complete(seed, NOW);
 
     // When
@@ -2330,17 +2710,34 @@ class CollectionAdmissionIntegrationTest {
         clock.instant(),
         CollectionOutcomeEnum.FAILED);
     results.complete(grouped, clock.instant());
-    UUID solo = admitFfvbAt(2);
-    assertThat(targets(solo))
+    assertThat(store.ffvbPublications(List.of(SOURCE))).hasSize(2);
+    UUID retry = admitFfvbAt(2);
+    assertThat(targets(retry))
         .filteredOn(t -> t.poolId() != null)
+        .hasSize(2)
         .extracting(CollectionState.Target::url)
-        .containsExactly(b.toString());
-    results.complete(solo, clock.instant());
-    UUID fallback = admitFfvbAt(61);
-    assertThat(targets(fallback))
-        .filteredOn(t -> t.poolId() != null)
-        .extracting(CollectionState.Target::url)
-        .containsExactlyInAnyOrder(a.toString(), b.toString());
+        .containsOnly(shared.toString());
+    results.complete(retry, clock.instant());
+    UUID review = admitFfvbAt(361);
+    recordPhase(
+        review,
+        SOURCE,
+        CollectionStageEnum.DISCOVERY,
+        CollectionPhaseEnum.ACQUISITION,
+        1,
+        clock.instant());
+    String contradicted =
+        unchanged
+            .replace(NOW.toString(), clock.instant().toString())
+            .replace("\"calendar\":\"not-compared\"", "\"calendar\":\"contradicted\"");
+    postResult(review, contradicted).andExpect(status().isOk());
+    assertThat(store.ffvbPublications(List.of(SOURCE)))
+        .hasSize(2)
+        .allSatisfy(
+            proof -> {
+              assertThat(proof.calendar()).isFalse();
+              assertThat(proof.standings()).isTrue();
+            });
     assertThat(
             sql.queryForObject(
                 "SELECT calendar_url FROM sporting_pool WHERE id=?", String.class, first))
@@ -2508,9 +2905,9 @@ class CollectionAdmissionIntegrationTest {
     UUID separate = classifiedPool("C", "https://www.ffvb.org/synthetic/other");
     for (UUID pool : List.of(selected, sibling, separate)) {
       sql.update("UPDATE sporting_pool SET standings_url = ? WHERE id = ?", page, pool);
-      previousAttempt(pool, CollectionStageEnum.STANDINGS);
+      previousVerifiedFfvbRead(pool, CollectionStageEnum.STANDINGS);
     }
-    previousAttempt(sibling, CollectionStageEnum.CALENDAR);
+    previousVerifiedFfvbRead(sibling, CollectionStageEnum.CALENDAR);
 
     // When
     admitFfvb(CYCLE);
@@ -2977,8 +3374,8 @@ class CollectionAdmissionIntegrationTest {
   }
 
   @ParameterizedTest(name = "release {0}s, first poll {1} min, due {2}")
-  @CsvSource({"270,6,false", "270,10,true", "1230,21,true", "1230,30,false"})
-  @DisplayName("Only the first replacement can recover FFVB set points after a blocked window")
+  @CsvSource({"270,6,true", "270,10,true", "1230,21,false", "1230,30,false"})
+  @DisplayName("An open passage alone cannot extend the FFVB points window")
   void checksFfvbPointsAfterRelease(long release, long poll, boolean due) {
     // Given
     UUID pool = classifiedPool();
@@ -3252,6 +3649,23 @@ class CollectionAdmissionIntegrationTest {
     return details;
   }
 
+  /** The last verified page start survives without relying on a current integration row. */
+  private void previousVerifiedFfvbRead(UUID scope, CollectionStageEnum stage) {
+    previousVerifiedFfvbRead(scope, stage, NOW);
+  }
+
+  private void previousVerifiedFfvbRead(UUID scope, CollectionStageEnum stage, Instant observedAt) {
+    previousAttempt(scope, stage, observedAt);
+    sql.update(
+        """
+        UPDATE collection_result SET last_verified_start = last_attempt_at
+        WHERE control_id = ? AND scope_id = ? AND stage = ? AND phase = 'ACQUISITION'
+        """,
+        CONTROL,
+        scope,
+        stage.name());
+  }
+
   /** Records an actual attempt in the current slot so this role is outside its next cadence. */
   private void previousAttempt(UUID scope, CollectionStageEnum stage) {
     previousAttempt(scope, stage, NOW);
@@ -3259,7 +3673,7 @@ class CollectionAdmissionIntegrationTest {
 
   private void previousAttempt(UUID scope, CollectionStageEnum stage, Instant observedAt) {
     sql.update(
-        "INSERT INTO collection_result(control_id,scope_id,stage,phase,last_attempt_at,cycle_order,read_ordinal,outcome) VALUES (?,?,?,'ACQUISITION',?,1,1,'SUCCESS')",
+        "INSERT INTO collection_result(control_id,scope_id,stage,phase,last_attempt_at,cycle_order,read_ordinal,outcome) VALUES (?,?,?,'ACQUISITION',?,nextval('collection_cycle_order'),1,'SUCCESS')",
         CONTROL,
         scope,
         stage.name(),
@@ -3414,8 +3828,8 @@ class CollectionAdmissionIntegrationTest {
     Instant observedAt = Instant.parse("2026-10-19T10:00:01Z");
     cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
     Mockito.when(clock.instant()).thenReturn(observedAt);
-    recordPhase(
-        CYCLE, pool, CollectionStageEnum.CALENDAR, CollectionPhaseEnum.ACQUISITION, 1, observedAt);
+    reliableStart(pool, observedAt.plus(Duration.ofHours(5)));
+    recordObserved(CYCLE, pool, CollectionStageEnum.CALENDAR, 1, observedAt);
     recordObserved(CYCLE, SOURCE, CollectionStageEnum.DISCOVERY, 2, observedAt);
     Instant completedAt = Instant.parse("2026-10-19T10:15:01Z");
     Mockito.when(clock.instant()).thenReturn(completedAt);
@@ -3984,6 +4398,21 @@ class CollectionAdmissionIntegrationTest {
     assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
   }
 
+  private void prepareInitialRequest(UUID request) {
+    sql.update("UPDATE sporting_season SET collection_state = 'PREPARING' WHERE id = ?", season);
+    sql.update(
+        "UPDATE collection_source_binding SET locked = FALSE, launched = FALSE WHERE id = ?",
+        SOURCE);
+    sql.update(
+        "UPDATE collection_control SET enabled = FALSE, request_id = ?, requested_mode = 'INITIAL_IMPORT' WHERE id = ?",
+        request,
+        CONTROL);
+    sql.update(
+        "INSERT INTO collection_request_source(control_id,source_binding_id) VALUES (?,?)",
+        CONTROL,
+        SOURCE);
+  }
+
   @Test
   @DisplayName(
       "Initial import consumes only its explicit source selection without enabling periodic work")
@@ -3995,22 +4424,11 @@ class CollectionAdmissionIntegrationTest {
     sql.update("UPDATE sporting_pool SET catalog_eligible = FALSE WHERE id = ?", historicalPool);
     UUID request = UUID.fromString("00000000-0000-4000-8000-000000000158");
     UUID otherSource = UUID.fromString("00000000-0000-4000-8000-000000000159");
-    sql.update("UPDATE sporting_season SET collection_state = 'PREPARING' WHERE id = ?", season);
-    sql.update(
-        "UPDATE collection_source_binding SET locked = FALSE, launched = FALSE WHERE id = ?",
-        SOURCE);
+    prepareInitialRequest(request);
     sql.update(
         "INSERT INTO collection_source_binding(id,season_id,provider,organizer_reference,validation_state,locked,launched) VALUES (?,?,'FFVB','OTHER','UNVALIDATED',FALSE,FALSE)",
         otherSource,
         season);
-    sql.update(
-        "UPDATE collection_control SET enabled = FALSE, request_id = ?, requested_mode = 'INITIAL_IMPORT' WHERE id = ?",
-        request,
-        CONTROL);
-    sql.update(
-        "INSERT INTO collection_request_source(control_id,source_binding_id) VALUES (?,?)",
-        CONTROL,
-        SOURCE);
 
     // When
     Admission admitted = cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, request));
@@ -4347,5 +4765,344 @@ class CollectionAdmissionIntegrationTest {
             () -> transaction.executeWithoutResult(status -> runtimeAccess.requireCurrent(STARTUP)))
         .isInstanceOf(CollectionConflictException.class);
     assertThat(collectionWork.get(CYCLE).state()).isEqualTo(CollectionCycleStateEnum.INTERRUPTED);
+  }
+
+  @Test
+  @DisplayName(
+      "Only the selected current FFVB group reserves one exchange, including a delayed export")
+  void exercisesFfvbDispatch() throws Exception {
+    // Given
+    enableTestDispatch();
+    UUID pool = classifiedPool();
+    sql.update("UPDATE sporting_pool SET standings_url=calendar_url WHERE id=?", pool);
+    UUID cycle = admitFfvbAt(0);
+    recordObserved(cycle, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    ReadFfvbDemand.Group group = ffvbDemand.evaluate(STARTUP).controls().getFirst();
+    CollectionState.Target page =
+        group.needs().stream()
+            .map(FfvbCollectionPolicy.Demand::target)
+            .filter(t -> t.kind() == CollectionTargetKindEnum.CALENDAR && pool.equals(t.poolId()))
+            .findFirst()
+            .orElseThrow();
+    long revision = group.control().revision();
+    FfvbSelection.Role calendar = new FfvbSelection.Role(pool, page.kind(), SOURCE);
+    FfvbSelection stale =
+        new FfvbSelection(
+            STARTUP,
+            FfvbPurposeEnum.PUBLICATION,
+            CONTROL,
+            revision - 1,
+            null,
+            null,
+            null,
+            URI.create(page.url()),
+            List.of(calendar));
+
+    // When
+    assertThatThrownBy(() -> dispatch.reserve(stale))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(ffvbDemand.evaluate(STARTUP).access().reserved()).isFalse();
+    FfvbSelection request =
+        new FfvbSelection(
+            STARTUP,
+            FfvbPurposeEnum.PUBLICATION,
+            CONTROL,
+            revision,
+            null,
+            null,
+            null,
+            URI.create(page.url()),
+            List.of(calendar));
+    FfvbDispatch.Reservation first = dispatch.reserve(request);
+
+    // Then
+    assertThat(first.grants()).extracting(Grant::cycleId).containsOnly(cycle);
+    assertThat(first.grants())
+        .extracting(g -> g.target().kind())
+        .containsExactlyInAnyOrder(
+            CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
+    assertThatThrownBy(() -> dispatch.reserve(request))
+        .isInstanceOf(CollectionConflictException.class);
+    FfvbDispatch.Report delivered =
+        new FfvbDispatch.Report(
+            STARTUP, first.reservationId(), FfvbOutcomeEnum.VALID, NOW, null, null);
+    dispatch.report(delivered);
+    assertThatThrownBy(() -> dispatch.report(delivered))
+        .isInstanceOf(CollectionConflictException.class);
+    FfvbSelection csv =
+        new FfvbSelection(
+            STARTUP,
+            FfvbPurposeEnum.CONTINUATION,
+            CONTROL,
+            revision,
+            null,
+            null,
+            first.reservationId(),
+            null,
+            null);
+    assertThatThrownBy(() -> dispatch.reserve(csv)).isInstanceOf(CollectionConflictException.class);
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
+    assertThatThrownBy(() -> dispatch.reserve(request))
+        .isInstanceOf(CollectionConflictException.class);
+    FfvbDispatch.Reservation export = dispatch.reserve(csv);
+    assertThat(export.grants())
+        .extracting(Grant::readOrdinal)
+        .containsOnly(first.grants().getFirst().readOrdinal());
+    dispatch.report(
+        new FfvbDispatch.Report(
+            STARTUP,
+            export.reservationId(),
+            FfvbOutcomeEnum.RATE_LIMITED,
+            NOW.plusSeconds(14),
+            null,
+            null));
+    assertThat(ffvbDemand.evaluate(STARTUP).access().hold()).isEqualTo(FfvbHoldEnum.RATE_LIMITED);
+
+    mvc.perform(
+            get("/ingestion/ffvb-demand")
+                .param("incarnationId", STARTUP.toString())
+                .with(
+                    jwt()
+                        .jwt(token -> token.claim("azp", "collector-test"))
+                        .authorities(new SimpleGrantedAuthority("SCOPE_sporting:ingest"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.access.hold").value("rate-limited"))
+        .andExpect(jsonPath("$.access.startsUntilBackground").value(3))
+        .andExpect(jsonPath("$.controls[0].needs[0].deadlines[0].intervalMinutes").isNumber());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "A proven non-send preserves only an eligible candidate and releases the FFVB budget")
+  void returnsUnusedValidation(boolean closed) {
+    // Given
+    FfvbDispatch.Reservation validation = dispatch.reserve(admitValidation());
+    if (closed) {
+      sql.update("UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?", season);
+    }
+
+    // When
+    dispatch.report(
+        new FfvbDispatch.Report(
+            STARTUP, validation.reservationId(), FfvbOutcomeEnum.LOCAL_REFUSAL, null, null, null));
+
+    // Then
+    ReadFfvbDemand.Evaluation evaluation = ffvbDemand.evaluate(STARTUP);
+    assertThat(evaluation.access().reserved()).isFalse();
+    assertThat(evaluation.access().startsUntilBackground()).isEqualTo(5);
+    assertThat(evaluation.validations()).hasSize(closed ? 0 : 1);
+    assertThat(collectionWork.work(STARTUP).runningValidationCycleIds()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("An unsent redirect cannot restore a validation already sent to FFVB")
+  void retainsSentValidation() {
+    // Given
+    FfvbSelection validation = admitValidation();
+    UUID first = dispatch.reserve(validation).reservationId();
+    dispatch.report(
+        new FfvbDispatch.Report(STARTUP, first, FfvbOutcomeEnum.REDIRECT, NOW, null, null));
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
+    UUID redirected = dispatch.reserve(validation).reservationId();
+
+    // When
+    dispatch.report(
+        new FfvbDispatch.Report(
+            STARTUP, redirected, FfvbOutcomeEnum.LOCAL_REFUSAL, null, null, null));
+
+    // Then
+    ReadFfvbDemand.Evaluation evaluation = ffvbDemand.evaluate(STARTUP);
+    assertThat(evaluation.access().reserved()).isFalse();
+    assertThat(evaluation.access().startsUntilBackground()).isEqualTo(4);
+    assertThat(evaluation.validations()).isEmpty();
+    assertThat(collectionWork.work(STARTUP).runningValidationCycleIds()).containsExactly(CYCLE);
+  }
+
+  @Test
+  @DisplayName("FFVB evaluation crosses pool pages without modifying initial coverage")
+  void evaluatesFfvbAcrossPages() {
+    // Given
+    enableTestDispatch();
+    UUID first = classifiedPool();
+    for (int i = 2; i <= 201; i++) {
+      classifiedPool("P" + i, "https://example.test/fixtures?pool=" + i);
+    }
+    UUID cycle = admitFfvbAt(0);
+    recordObserved(cycle, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+    boolean enabled = statistics.isStatisticsEnabled();
+    statistics.setStatisticsEnabled(true);
+    try {
+      long updates = statistics.getEntityUpdateCount();
+      long before = statistics.getPrepareStatementCount();
+      // When
+      ReadFfvbDemand.Group group = ffvbDemand.evaluate(STARTUP).controls().getFirst();
+      long reads = statistics.getPrepareStatementCount() - before;
+
+      // Then
+      assertThat(group.needs().stream().filter(n -> n.target().poolId() != null)).hasSize(201);
+      assertThat(statistics.getEntityUpdateCount()).isEqualTo(updates);
+      assertThat(reads).isLessThan(201);
+      FfvbSelection proposal = selectCalendar(STARTUP, group, calendarNeed(group, first));
+      FfvbDispatch.Reservation selected = dispatch.reserve(proposal);
+      long reservationStatements = statistics.getPrepareStatementCount() - before - reads;
+      assertThat(selected.grants()).hasSize(1);
+      assertThat(statistics.getEntityUpdateCount() - updates).isEqualTo(2);
+      assertThat(reservationStatements).isLessThan(201);
+    } finally {
+      statistics.setStatisticsEnabled(enabled);
+    }
+  }
+
+  @Test
+  @DisplayName("An export cannot bypass a failed attempt's retry delay with its existing owner")
+  void defersFailedExport() {
+    // Given
+    enableTestDispatch();
+    UUID pool = classifiedPool();
+    UUID cycle = admitFfvbAt(0);
+    recordObserved(cycle, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    ReadFfvbDemand.Group group = ffvbDemand.evaluate(STARTUP).controls().getFirst();
+    FfvbDispatch.Reservation page =
+        dispatch.reserve(selectCalendar(STARTUP, group, calendarNeed(group, pool)));
+    dispatch.report(
+        new FfvbDispatch.Report(
+            STARTUP, page.reservationId(), FfvbOutcomeEnum.VALID, NOW, null, null));
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
+    FfvbDispatch.Reservation csv = dispatch.reserve(continuation(group, page));
+
+    // When
+    dispatch.report(
+        new FfvbDispatch.Report(
+            STARTUP, csv.reservationId(), FfvbOutcomeEnum.ROUTE_FAILURE, null, null, null));
+
+    // Then
+    FfvbSelection retry = continuation(group, csv);
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(73));
+    assertThatThrownBy(() -> dispatch.reserve(retry))
+        .isInstanceOf(CollectionConflictException.class);
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(74));
+    assertThat(dispatch.reserve(retry).grants()).isEqualTo(page.grants());
+  }
+
+  private FfvbSelection continuation(
+      ReadFfvbDemand.Group group, FfvbDispatch.Reservation previous) {
+    return new FfvbSelection(
+        STARTUP,
+        FfvbPurposeEnum.CONTINUATION,
+        CONTROL,
+        group.control().revision(),
+        null,
+        null,
+        previous.reservationId(),
+        null,
+        null);
+  }
+
+  @Test
+  @DisplayName("An unrelated success and runtime replacement preserve a failed role's retry delay")
+  void retainsFfvbRetryAcrossReplacement() {
+    // Given
+    enableTestDispatch();
+    UUID failed = classifiedPool();
+    UUID other = classifiedPool("P2", "https://example.org/calendar/P2");
+    UUID cycle = admitFfvbAt(0);
+    recordObserved(cycle, SOURCE, CollectionStageEnum.DISCOVERY, 1, NOW);
+    ReadFfvbDemand.Group group = ffvbDemand.evaluate(STARTUP).controls().getFirst();
+    FfvbCollectionPolicy.Demand original = calendarNeed(group, failed);
+    FfvbSelection first = selectCalendar(STARTUP, group, original);
+    dispatch.report(
+        new FfvbDispatch.Report(
+            STARTUP,
+            dispatch.reserve(first).reservationId(),
+            FfvbOutcomeEnum.TRANSPORT_FAILURE,
+            NOW,
+            null,
+            null));
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
+    UUID independent =
+        dispatch
+            .reserve(selectCalendar(STARTUP, group, calendarNeed(group, other)))
+            .reservationId();
+    dispatch.report(
+        new FfvbDispatch.Report(
+            STARTUP, independent, FfvbOutcomeEnum.VALID, clock.instant(), null, null));
+
+    // When
+    runtimes.register(1, REPLACEMENT);
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(59));
+    long revision = ffvbDemand.evaluate(REPLACEMENT).controls().getFirst().control().revision();
+    cycles.admit(new StartCycle(CYCLE, REPLACEMENT, CONTROL, null, revision, null));
+
+    // Then
+    // The global streak ended on the other page. This role keeps its own 1, 5 and 15 minutes.
+    for (long minute : List.of(1L, 6L, 21L)) {
+      Instant eligible = NOW.plus(Duration.ofMinutes(minute));
+      Mockito.when(clock.instant()).thenReturn(eligible.minusSeconds(1));
+      ReadFfvbDemand.Group current = ffvbDemand.evaluate(REPLACEMENT).controls().getFirst();
+      FfvbCollectionPolicy.Demand delayed = calendarNeed(current, failed);
+      assertThat(delayed.deadlines()).isEqualTo(original.deadlines());
+      assertThat(delayed.retryAt()).isEqualTo(eligible);
+      FfvbSelection retry = selectCalendar(REPLACEMENT, current, delayed);
+      assertThatThrownBy(() -> dispatch.reserve(retry))
+          .isInstanceOf(CollectionConflictException.class);
+      Mockito.when(clock.instant()).thenReturn(eligible);
+      FfvbDispatch.Reservation admitted = dispatch.reserve(retry);
+      assertThat(admitted.grants()).extracting(g -> g.target().scopeId()).containsOnly(failed);
+      boolean recovered = minute == 21;
+      dispatch.report(
+          new FfvbDispatch.Report(
+              REPLACEMENT,
+              admitted.reservationId(),
+              recovered ? FfvbOutcomeEnum.VALID : FfvbOutcomeEnum.TRANSPORT_FAILURE,
+              recovered ? eligible : null,
+              null,
+              null));
+    }
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_ffvb_retry", Long.class))
+        .isZero();
+  }
+
+  private FfvbCollectionPolicy.Demand calendarNeed(ReadFfvbDemand.Group group, UUID pool) {
+    return group.needs().stream()
+        .filter(need -> need.target().kind() == CollectionTargetKindEnum.CALENDAR)
+        .filter(need -> pool.equals(need.target().poolId()))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private FfvbSelection selectCalendar(
+      UUID incarnation, ReadFfvbDemand.Group group, FfvbCollectionPolicy.Demand need) {
+    CollectionState.Target target = need.target();
+    return new FfvbSelection(
+        incarnation,
+        FfvbPurposeEnum.PUBLICATION,
+        CONTROL,
+        group.control().revision(),
+        null,
+        null,
+        null,
+        URI.create(target.url()),
+        List.of(new FfvbSelection.Role(target.scopeId(), target.kind(), SOURCE)));
+  }
+
+  private FfvbSelection admitValidation() {
+    enableTestDispatch();
+    sql.update(
+        "UPDATE collection_source_binding SET locked = FALSE, launched = FALSE, validation_state = 'PENDING' WHERE id = ?",
+        SOURCE);
+    cycles.admit(new StartCycle(CYCLE, STARTUP, null, SOURCE, 0, null));
+    return new FfvbSelection(
+        STARTUP, FfvbPurposeEnum.VALIDATION, null, null, null, CYCLE, null, null, null);
+  }
+
+  private void enableTestDispatch() {
+    sql.update(
+        """
+        UPDATE collection_ffvb_access SET hold = NULL, next_start = NULL, retry_after = NULL,
+          starts_until_background = 5, probe = FALSE, reservation_id = NULL, incarnation_id = NULL,
+          validation_cycle_id = NULL, consecutive_failures = 0 WHERE id = 1
+        """);
   }
 }

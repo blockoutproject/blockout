@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
+import com.blockout.backend.collection.application.service.FfvbAccess;
 import com.blockout.backend.collection.application.service.InitialReconstructionService;
 import com.blockout.backend.collection.application.service.PrepareCollectionSources;
 import com.blockout.backend.collection.operations.InitialReconstructionProperties;
@@ -108,11 +109,39 @@ class InitialReconstructionRunnerTest {
                     service,
                     mock(PrepareCollectionSources.class),
                     mock(CloseCollectionSeason.class),
+                    mock(FfvbAccess.class),
                     JsonMapper.builder().build())
                 .run(new DefaultApplicationArguments()));
 
     // Then
     verify(service).request(operator, season, Set.of(source), Set.of());
+  }
+
+  @Test
+  @DisplayName("Rearms FFVB only through an explicit non-web operator action")
+  void rearmFfvb() {
+    // Given
+    UUID operator = UUID.randomUUID();
+    FfvbAccess access = mock(FfvbAccess.class);
+
+    // When
+    context
+        .withPropertyValues(
+            "blockout.reconstruction.operator=" + operator,
+            "blockout.reconstruction.action=rearm-ffvb")
+        .run(
+            application ->
+                new InitialReconstructionRunner(
+                        application.getBean(InitialReconstructionProperties.class),
+                        mock(InitialReconstructionService.class),
+                        mock(PrepareCollectionSources.class),
+                        mock(CloseCollectionSeason.class),
+                        access,
+                        JsonMapper.builder().build())
+                    .run(new DefaultApplicationArguments()));
+
+    // Then
+    verify(access).rearm(operator);
   }
 
   /** Imports only the native configuration binder and Bean Validation. */

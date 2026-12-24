@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="collection-ffvb-grants" author="blockout">
+    <addColumn tableName="collection_target">
+      <column name="dispatch_only" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="reservation_id" type="UUID"/>
+      <column name="alias_selected" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="grant_ordinal" type="BIGINT"/>
+      <column name="optional_grant" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="read_started_at" type="TIMESTAMP WITH TIME ZONE"/>
+    </addColumn>
+    <addColumn tableName="collection_ffvb_publication">
+      <column name="calendar" type="BOOLEAN" defaultValueBoolean="true"><constraints nullable="false"/></column>
+      <column name="standings" type="BOOLEAN" defaultValueBoolean="true"><constraints nullable="false"/></column>
+    </addColumn>
+    <createIndex tableName="collection_target" indexName="ix_collection_target_reservation">
+      <column name="reservation_id"/>
+    </createIndex>
+    <addColumn tableName="collection_result">
+      <column name="last_verified_start" type="TIMESTAMP WITH TIME ZONE"/>
+    </addColumn>
+  </changeSet>
+</databaseChangeLog>

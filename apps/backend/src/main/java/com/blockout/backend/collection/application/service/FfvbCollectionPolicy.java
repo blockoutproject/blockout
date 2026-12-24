@@ -1,6 +1,7 @@
 package com.blockout.backend.collection.application.service;
 
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
+import com.blockout.backend.collection.application.model.CollectionAttempt;
 import com.blockout.backend.collection.application.model.CollectionState.Cycle;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.model.CollectionState.UnfinishedPublicationTarget;
@@ -9,11 +10,13 @@ import com.blockout.backend.collection.application.service.FreezeCollectionTarge
 import com.blockout.backend.collection.application.service.FreezeCollectionTargets.Passage;
 import com.blockout.backend.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.generated.ingestion.model.FfvbReasonEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -23,7 +26,7 @@ import java.util.UUID;
 import org.apache.hc.core5.net.URIBuilder;
 
 /** A complete FFVB publication can serve several roles and groups from one page and export. */
-final class FfvbCollectionPolicy extends CompetitionPolicy {
+public final class FfvbCollectionPolicy extends CompetitionPolicy {
   static final FfvbCollectionPolicy INSTANCE = new FfvbCollectionPolicy();
   static final URI UNSUPPORTED_CALENDAR_FORMAT =
       URI.create("urn:blockout:acquisition:ffvb-unsupported-calendar-format");
@@ -51,7 +54,7 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
     return target;
   }
 
-  private URI publication(String url) {
+  URI publication(String url) {
     try {
       return new URIBuilder(url).setParameter("calend", "COMPLET").build();
     } catch (URISyntaxException invalidUrl) {
@@ -83,66 +86,116 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
     return new FollowUpReservations(
         unfinished,
         target ->
-            !roles.contains(new Role(target.scopeId(), target.kind()))
+            !roles.contains(new Role(target))
                 && !publications.contains(publication(target.url()))
                 && (target.aliasUrl() == null
                     || !publications.contains(publication(target.aliasUrl()))));
   }
 
-  private record Role(UUID scopeId, CollectionTargetKindEnum kind) {}
-
-  @Override
-  void select(Passage passage) {
-    FfvbAdmissionMetrics demand = passage.ffvbDemand();
-    FfvbSharing sharing = passage.ffvbSharing();
-    passage.pools(
-        sharing.sharedWithPoints(),
-        references -> selectPools(passage, references, demand, sharing));
-    sharing.finish(passage);
-    if (passage.periodic()) {
-      demand.record();
+  record Role(UUID scopeId, CollectionTargetKindEnum kind) {
+    Role(Target target) {
+      this(target.scopeId(), target.kind());
     }
   }
 
-  /** A shared URL is already a publication key across all pages of the frozen selection. */
-  private void selectPools(
-      Passage passage,
-      List<AcquisitionReference> references,
-      FfvbAdmissionMetrics demand,
-      FfvbSharing sharing) {
-    Map<UUID, FfvbChecks.Pending> checks = passage.checks(references);
+  /** A future role remains visible for the next wake-up and conditional same-page use. */
+  public record Demand(
+      Target target, List<FfvbDeadline> deadlines, boolean committed, Instant retryAt) {
+    Demand(Target target, List<FfvbDeadline> deadlines, boolean committed) {
+      this(target, deadlines, committed, null);
+    }
+
+    boolean available(Instant now) {
+      return !committed && (retryAt == null || !now.isBefore(retryAt));
+    }
+
+    public Demand {
+      deadlines = List.copyOf(deadlines);
+    }
+
+    FfvbDeadline earliest() {
+      return deadlines.stream().min(Comparator.comparing(FfvbDeadline::at)).orElseThrow();
+    }
+
+    /** The initial coverage retains its first deadline without deciding request priority. */
+    private Target coverage(Instant now) {
+      FfvbDeadline first = earliest();
+      if (!first.due(now)) {
+        return null;
+      }
+      boolean active = false;
+      boolean pointsOnly = true;
+      Instant fastUntil = null;
+      for (FfvbDeadline deadline : deadlines) {
+        if (deadline.due(now)) {
+          active |= deadline.active();
+          pointsOnly &= deadline.reason() == FfvbReasonEnum.POINTS;
+          if (deadline.fastUntil() != null
+              && (fastUntil == null || deadline.fastUntil().isAfter(fastUntil))) {
+            fastUntil = deadline.fastUntil();
+          }
+        }
+      }
+      return target.toBuilder()
+          .dueAt(first.at())
+          .intervalMinutes(first.intervalMinutes())
+          .active(active)
+          .fastWindowEndsAt(fastUntil)
+          .pointsFollowUp(pointsOnly)
+          .build();
+    }
+  }
+
+  /** Re-evaluate the current needs without claiming work or changing the primary snapshot. */
+  List<Demand> demand(Passage passage, FfvbAdmissionMetrics metrics) {
+    FfvbSharing sharing = passage.ffvbSharing();
+    List<Demand> demands = new ArrayList<>();
+    passage.pools(
+        sharing.sharedWithPoints(),
+        references -> demands.addAll(evaluate(passage, references, sharing, metrics)));
+    return demands;
+  }
+
+  @Override
+  void select(Passage passage) {
+    FfvbSharing sharing = passage.ffvbSharing();
+    passage.pools(
+        sharing.sharedWithPoints(),
+        references -> {
+          List<Target> selected;
+          if (passage.periodic()) {
+            selected = coverage(passage, evaluate(passage, references, sharing, null));
+          } else {
+            selected =
+                passage.candidates(references).stream()
+                    .map(Candidate::target)
+                    .map(sharing::withAlias)
+                    .toList();
+          }
+          sharing.retain(passage, selected);
+        });
+    sharing.finish(passage);
+  }
+
+  private List<Target> coverage(Passage passage, List<Demand> demands) {
     List<Target> selected = new ArrayList<>();
     Map<UUID, Target> calendars = new HashMap<>();
     List<Target> pendingTables = new ArrayList<>();
-    for (Candidate candidate : passage.candidates(references)) {
-      Target target = sharing.withAlias(candidate.target());
-      boolean free = target.aliasUrl() == null ? candidate.free() : passage.free(target);
-      if (!passage.periodic()) {
-        selected.add(target);
+    for (Demand demand : demands) {
+      if (!passage.free(demand.target())) {
         continue;
       }
-      demand.acquisition(target);
-      boolean calendar = target.kind() == CollectionTargetKindEnum.CALENDAR;
-      FfvbChecks.Pending pending = checks.get(target.poolId());
-      if (!calendar && pending != null && pending.doubtSince() != null) {
-        demand.unresolved(target);
-      }
-      FfvbDeadline deadline = deadline(passage, candidate, pending);
-      if (!deadline.due(passage.now())) {
-        if (!calendar && free) {
-          pendingTables.add(target);
+      Target target = demand.coverage(passage.now());
+      if (target == null) {
+        if (demand.target().kind() == CollectionTargetKindEnum.STANDINGS) {
+          pendingTables.add(demand.target());
         }
-        continue;
+      } else {
+        if (target.kind() == CollectionTargetKindEnum.CALENDAR) {
+          calendars.put(target.poolId(), target);
+        }
+        selected.add(target);
       }
-      demand.due(target, free, deadline.at());
-      if (!free) {
-        continue;
-      }
-      target = deadline.freeze(target);
-      if (calendar) {
-        calendars.put(target.poolId(), target);
-      }
-      selected.add(target);
     }
     for (Target table : pendingTables) {
       Target calendar = calendars.get(table.poolId());
@@ -150,34 +203,85 @@ final class FfvbCollectionPolicy extends CompetitionPolicy {
         selected.add(table.toBuilder().afterFinalScoreOnly(true).build());
       }
     }
-    sharing.retain(passage, selected);
+    return selected;
   }
 
-  /** A regular calendar read already covers any eligible missing set points. */
-  private FfvbDeadline deadline(Passage passage, Candidate candidate, FfvbChecks.Pending pending) {
+  private List<Demand> evaluate(
+      Passage passage,
+      List<AcquisitionReference> references,
+      FfvbSharing sharing,
+      FfvbAdmissionMetrics metrics) {
+    Map<UUID, FfvbChecks.Pending> checks = passage.checks(references);
+    List<Demand> demands = new ArrayList<>();
+    for (Candidate candidate : passage.candidates(references)) {
+      Target target = sharing.withAlias(candidate.target());
+      FfvbChecks.Pending pending = checks.get(target.poolId());
+      List<FfvbDeadline> needs = deadlines(passage, candidate, pending);
+      Demand demand = new Demand(target, needs, passage.committed(target));
+      demands.add(demand);
+      if (metrics != null && !passage.discovering(target)) {
+        metrics.acquisition(target);
+        if (target.kind() == CollectionTargetKindEnum.STANDINGS
+            && pending != null
+            && pending.doubtSince() != null) {
+          metrics.unresolved(target);
+        }
+      }
+    }
+    return demands;
+  }
+
+  private List<FfvbDeadline> deadlines(
+      Passage passage, Candidate candidate, FfvbChecks.Pending pending) {
     Target target = candidate.target();
     CompetitionScheduleProperties.Ffvb schedule = passage.ffvb();
     Instant now = passage.now();
     AcquisitionReference pool = candidate.reference();
     boolean calendar = target.kind() == CollectionTargetKindEnum.CALENDAR;
-    boolean verified = candidate.attempt() != null && candidate.attempt().complete();
-    FfvbDeadline deadline =
-        calendar
-            ? schedule.calendar(target, now, pool.hasFixtures(), pool.pendingStarts(), verified)
-            : FfvbDeadline.periodic(target, now, schedule.monitoring());
+    Instant firstDue = passage.firstDueAt(target);
+    if (firstDue == null) {
+      firstDue = now;
+    }
+    CollectionAttempt attempt = candidate.attempt();
+    Instant anchor = verifiedStart(attempt);
+    List<FfvbDeadline> needs = new ArrayList<>();
+    if (calendar) {
+      boolean verifiedEmpty = !pool.hasFixtures() && attempt != null && attempt.complete();
+      needs.addAll(schedule.calendar(now, firstDue, anchor, verifiedEmpty, pool.pendingStarts()));
+      Instant missing = pool.missingSetPointsSince();
+      if (missing != null) {
+        Instant lastStart = attempt != null && attempt.complete() ? anchor : target.lastAttemptAt();
+        boolean blocked =
+            !missing.isAfter(CollectionCadence.missingPointsAfter(now))
+                && passage.pointsBlocked(target, missing);
+        FfvbDeadline points = CollectionCadence.ffvbPoints(missing, now, lastStart, blocked);
+        if (points != null) {
+          needs.add(points);
+        }
+      }
+    } else {
+      needs.add(FfvbDeadline.monitoring(anchor, firstDue, schedule.monitoring()));
+    }
     if (pending != null) {
-      FfvbChecks.Check check = pending.next(target.kind(), target.lastAttemptAt());
+      FfvbChecks.Check check = pending.next(target.kind(), anchor);
       if (check != null) {
-        deadline = deadline.include(now, check.at(), check.interval(), true, null);
+        FfvbReasonEnum reason = calendar ? FfvbReasonEnum.CONFIRMATION : FfvbReasonEnum.STANDINGS;
+        needs.add(new FfvbDeadline(check.at(), check.interval(), reason, null));
       }
     }
-    Instant missing = pool.missingSetPointsSince();
-    if (calendar
-        && !deadline.due(now)
-        && passage.missingPointsDue(missing, target.lastAttemptAt())
-        && CollectionCadence.ffvbPointsOpportunity(missing, now)) {
-      return FfvbDeadline.points(missing);
+    return needs;
+  }
+
+  /**
+   * Only a matching acquisition and integration may anchor a retained read without start evidence.
+   */
+  static Instant verifiedStart(CollectionAttempt attempt) {
+    if (attempt == null) {
+      return null;
     }
-    return deadline;
+    if (attempt.lastVerifiedStart() != null) {
+      return attempt.lastVerifiedStart();
+    }
+    return attempt.complete() ? attempt.lastAttemptAt() : null;
   }
 }

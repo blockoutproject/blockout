@@ -347,11 +347,11 @@ CollectionTargetInternalResponse:
     dueAt:
       type: string
       format: date-time
-      description: Deadline of the scheduled FFVB need with the greatest relative delay at admission. Absent for older grants and unscheduled work.
+      description: First deadline in the initial FFVB coverage. Use the current demand for selection. Absent for unscheduled work.
     intervalMinutes:
       type: integer
       minimum: 1
-      description: Positive period in minutes for comparing delay at admission. Present with dueAt.
+      description: Period of that initial deadline in minutes. Present with dueAt.
     active:
       type: boolean
       description: True for an active score or post-result check, false for background work. Present with dueAt.
@@ -411,6 +411,14 @@ CollectionTargetPageInternalResponse:
     - items
     - page
     - hasNext
+FfvbComparisonEnum:
+  title: FfvbComparisonEnum
+  type: string
+  description: Only a completed comparison can establish or contradict equivalence for this role.
+  enum:
+    - not-compared
+    - confirmed
+    - contradicted
 CollectionPublicationInternalRequest:
   title: CollectionPublicationInternalRequest
   type: object
@@ -429,14 +437,16 @@ CollectionPublicationInternalRequest:
       type: string
       format: uri
       description: Qualified complete division or round page that explicitly identifies the same group.
-    compared:
-      type: boolean
-      description: True after matching both calendars, ordered participants and tables. False can only retain an identical previously verified pair. Omit contradicted pairs.
+    calendar:
+      $ref: "#/FfvbComparisonEnum"
+    standings:
+      $ref: "#/FfvbComparisonEnum"
   required:
     - poolId
     - individualUrl
     - sharedUrl
-    - compared
+    - calendar
+    - standings
 RecordCollectionResultInternalRequest:
   title: RecordCollectionResultInternalRequest
   type: object
@@ -464,8 +474,8 @@ RecordCollectionResultInternalRequest:
       type: array
       description: >
         At most one pair per accepted pool, only for successful integration of a complete
-        FFVB discovery. This list replaces prior coverage for the binding. Omitted pairs lose
-        coverage. An absent or empty list grants none.
+        FFVB discovery. Preserve unchanged pairs on omission. A changed link needs fresh
+        confirmation. A contradiction revokes only the corresponding role.
       items:
         $ref: "#/CollectionPublicationInternalRequest"
     sportingDetailAttemptedAt:
@@ -666,3 +676,301 @@ SeasonSourceInternalResponse:
   required:
     - seasonId
     - sourceBindingId
+FfvbOutcomeEnum:
+  title: FfvbOutcomeEnum
+  type: string
+  description: Observed transport result. Only a valid probe restores ordinary service.
+  enum:
+    - valid
+    - invalid-content
+    - redirect
+    - local-refusal
+    - route-failure
+    - transport-failure
+    - rate-limited
+    - access-denied
+    - unavailable
+FfvbHoldEnum:
+  title: FfvbHoldEnum
+  type: string
+  description: Provider-wide restriction. A missing deadline never implies permission to resume.
+  enum:
+    - review
+    - rate-limited
+    - access-denied
+    - unavailable
+    - transport-failures
+FfvbReasonEnum:
+  title: FfvbReasonEnum
+  type: string
+  description: Independently scheduled reason for a read.
+  enum:
+    - monitoring
+    - pre-match
+    - pending
+    - confirmation
+    - standings
+    - points
+    - discovery
+    - supplemental
+FfvbPurposeEnum:
+  title: FfvbPurposeEnum
+  type: string
+  description: Directory is limited to configured official entry pages. Validation requires a running candidate.
+  enum:
+    - directory
+    - validation
+    - publication
+    - continuation
+FfvbDeadlineInternalResponse:
+  title: FfvbDeadlineInternalResponse
+  type: object
+  additionalProperties: true
+  description: >-
+    A reason still applicable to this role. Compare relative delay at dispatch.
+  properties:
+    at:
+      type: string
+      format: date-time
+    intervalMinutes:
+      type: integer
+      minimum: 1
+    reason:
+      $ref: "#/FfvbReasonEnum"
+    active:
+      type: boolean
+  required:
+    - at
+    - intervalMinutes
+    - reason
+    - active
+FfvbNeedInternalResponse:
+  title: FfvbNeedInternalResponse
+  type: object
+  additionalProperties: true
+  description: >-
+    One eligible role. Committed roles cannot start another read. A qualified alternative may be shared among due pools.
+  properties:
+    target:
+      $ref: "#/CollectionTargetInternalResponse"
+    retryAt:
+      type: string
+      format: date-time
+      description: Earliest retry after a transport failure. Keep the original deadlines for priority and delay.
+    alternativeUrl:
+      type: string
+      format: uri
+      description: Verified alternative covering this specific role.
+    deadlines:
+      type: array
+      items:
+        $ref: "#/FfvbDeadlineInternalResponse"
+    committed:
+      type: boolean
+  required:
+    - target
+    - deadlines
+    - committed
+FfvbControlInternalResponse:
+  title: FfvbControlInternalResponse
+  type: object
+  additionalProperties: true
+  description: >-
+    Current revision and role demand. Open a primary through ordinary admission before claiming its first role.
+  properties:
+    control:
+      $ref: "#/CollectionControlInternalResponse"
+    needs:
+      type: array
+      items:
+        $ref: "#/FfvbNeedInternalResponse"
+  required:
+    - control
+    - needs
+FfvbAccessInternalResponse:
+  title: FfvbAccessInternalResponse
+  type: object
+  additionalProperties: true
+  description: >-
+    Access is shared across families. Respect the latest bound. A pending probe permits one due check only.
+  properties:
+    nextStart:
+      type: string
+      format: date-time
+    startsUntilBackground:
+      type: integer
+      minimum: 1
+      maximum: 5
+    reserved:
+      type: boolean
+    hold:
+      $ref: "#/FfvbHoldEnum"
+    retryAfter:
+      type: string
+      format: date-time
+    probe:
+      type: boolean
+  required:
+    - startsUntilBackground
+    - reserved
+    - probe
+FfvbDemandInternalResponse:
+  title: FfvbDemandInternalResponse
+  type: object
+  additionalProperties: true
+  description: >-
+    One complete evaluation. Directory scheduling and continuations stay with the collector. No read authority.
+  properties:
+    evaluatedAt:
+      type: string
+      format: date-time
+    nextDueAt:
+      type: string
+      format: date-time
+    access:
+      $ref: "#/FfvbAccessInternalResponse"
+    controls:
+      type: array
+      items:
+        $ref: "#/FfvbControlInternalResponse"
+    validations:
+      type: array
+      items:
+        $ref: "#/SourceValidationWorkInternalResponse"
+  required:
+    - evaluatedAt
+    - access
+    - controls
+    - validations
+FfvbRoleInternalRequest:
+  title: FfvbRoleInternalRequest
+  type: object
+  additionalProperties: false
+  description: >-
+    One due role selected for the requested publication. Include its binding for a seasonal read.
+  properties:
+    sourceBindingId:
+      type: string
+      format: uuid
+    scopeId:
+      type: string
+      format: uuid
+    kind:
+      $ref: "../../common/collection-enums.yaml#/CollectionTargetKindEnum"
+  required:
+    - scopeId
+    - kind
+ReserveFfvbInternalRequest:
+  title: ReserveFfvbInternalRequest
+  type: object
+  additionalProperties: false
+  description: >-
+    For publication supply a live control, revision, winning roles and their verified URL if present. Supply a new follow-up ID when an additional owner may be needed. For continuation supply the same control and its current revision with the preceding reservation. For validation supply only the running validation ID. Directory reads have no cycle or sporting rights.
+  properties:
+    incarnationId:
+      type: string
+      format: uuid
+    purpose:
+      $ref: "#/FfvbPurposeEnum"
+    controlId:
+      type: string
+      format: uuid
+    revision:
+      type: integer
+      format: int64
+      minimum: 0
+      maximum: 9007199254740991
+    followUpId:
+      type: string
+      format: uuid
+    validationCycleId:
+      type: string
+      format: uuid
+    previousReservationId:
+      type: string
+      format: uuid
+    url:
+      type: string
+      format: uri
+    roles:
+      type: array
+      items:
+        $ref: "#/FfvbRoleInternalRequest"
+  required:
+    - incarnationId
+    - purpose
+FfvbGrantInternalResponse:
+  title: FfvbGrantInternalResponse
+  type: object
+  additionalProperties: true
+  description: >-
+    A confirmed role. A continuation preserves its observation order. Optional roles allow only autonomous facts on this same read.
+  properties:
+    cycleId:
+      type: string
+      format: uuid
+    cycleOrder:
+      type: integer
+      format: int64
+      minimum: 0
+      maximum: 9007199254740991
+    readOrdinal:
+      $ref: "../../common/scalars.yaml#/CollectionReadOrdinal"
+    target:
+      $ref: "#/CollectionTargetInternalResponse"
+    optional:
+      type: boolean
+  required:
+    - cycleId
+    - cycleOrder
+    - readOrdinal
+    - target
+    - optional
+FfvbReservationInternalResponse:
+  title: FfvbReservationInternalResponse
+  type: object
+  additionalProperties: true
+  description: >-
+    One transport reservation. Directory and validation reads have no sporting grants.
+  properties:
+    reservationId:
+      type: string
+      format: uuid
+    grants:
+      type: array
+      items:
+        $ref: "#/FfvbGrantInternalResponse"
+  required:
+    - reservationId
+    - grants
+ReportFfvbOutcomeInternalRequest:
+  title: ReportFfvbOutcomeInternalRequest
+  type: object
+  additionalProperties: false
+  description: >-
+    Provide startedAt only for an emitted request. RetryAfter is the latest usable provider bound. Report unused optional pool rights once. Outcome grants no additional send.
+  properties:
+    incarnationId:
+      type: string
+      format: uuid
+    reservationId:
+      type: string
+      format: uuid
+    outcome:
+      $ref: "#/FfvbOutcomeEnum"
+    startedAt:
+      type: string
+      format: date-time
+    retryAfter:
+      type: string
+      format: date-time
+    unusedOptionalScopes:
+      type: array
+      uniqueItems: true
+      items:
+        type: string
+        format: uuid
+  required:
+    - incarnationId
+    - reservationId
+    - outcome

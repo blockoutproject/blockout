@@ -11,6 +11,7 @@ import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
@@ -169,6 +170,18 @@ class JpaCollectionStore implements CollectionStore {
     return mapper.toView(
         cycles.findByIdForUpdate(id).orElseThrow(CollectionNotFoundException::new),
         runtime().incarnationId());
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean validationUnsent(long cycleOrder) {
+    return entityManager.getReference(CollectionCycleEntity.class, cycleOrder).isValidationUnsent();
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void markValidationSent(long cycleOrder) {
+    entityManager.getReference(CollectionCycleEntity.class, cycleOrder).setValidationUnsent(false);
   }
 
   /** {@inheritDoc} */
@@ -640,7 +653,8 @@ class JpaCollectionStore implements CollectionStore {
   @Override
   public CollectionState.SnapshotPage targets(UUID cycleId, int page, int size) {
     Slice<CollectionTargetEntity> slice =
-        targets.findByCycleIdOrderByKindAscScopeIdAsc(cycleId, PageRequest.of(page, size));
+        targets.findByCycleIdAndDispatchOnlyFalseOrderByKindAscScopeIdAsc(
+            cycleId, PageRequest.of(page, size));
     return new CollectionState.SnapshotPage(
         slice.getContent().stream().map(mapper::toView).toList(), slice.hasNext());
   }
@@ -670,11 +684,119 @@ class JpaCollectionStore implements CollectionStore {
   }
 
   @Override
+  public List<CollectionState.FfvbRole> ffvbRoles(UUID cycleId) {
+    return targets.findByCycleId(cycleId).stream().map(this::ffvbRole).toList();
+  }
+
+  @Override
+  public boolean hasRequiredFfvbGrant(UUID cycleId) {
+    return targets.existsByCycleIdAndReservationIdIsNotNullAndOptionalGrantFalse(cycleId);
+  }
+
+  @Override
+  public List<CollectionState.FfvbRole> ffvbReservation(UUID reservationId) {
+    return targets.findByReservationId(reservationId).stream().map(this::ffvbRole).toList();
+  }
+
+  private CollectionState.FfvbRole ffvbRole(CollectionTargetEntity row) {
+    return new CollectionState.FfvbRole(
+        row.getCycleId(),
+        mapper.toView(row),
+        row.isDispatchOnly(),
+        row.getReservationId(),
+        row.getGrantOrdinal(),
+        row.isOptionalGrant(),
+        row.isAliasSelected(),
+        row.getReadStartedAt());
+  }
+
+  private CollectionTargetEntity.Key ffvbKey(UUID cycleId, CollectionState.Target target) {
+    return new CollectionTargetEntity.Key(
+        cycleId,
+        target.scopeId(),
+        target.afterFinalScoreOnly()
+            ? CollectionTargetEntity.Kind.STANDINGS_AFTER_FINAL_SCORE
+            : mapper.persistedKind(target.kind()));
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void saveFfvbGrant(CollectionState.FfvbRole role) {
+    CollectionTargetEntity.Key key = ffvbKey(role.cycleId(), role.target());
+    CollectionTargetEntity row = targets.findById(key).orElse(null);
+    if (row == null) {
+      if (!role.dispatchOnly()) {
+        throw CollectionConflictException.invalidContext();
+      }
+      row = mapper.toEntity(role.target());
+      row.setCycleId(role.cycleId());
+      row.setKind(key.kind());
+      row.setDispatchOnly(true);
+      entityManager.persist(row);
+    }
+    row.setReservationId(role.reservationId());
+    row.setGrantOrdinal(role.grantOrdinal());
+    row.setOptionalGrant(role.optional());
+    row.setAliasSelected(role.aliasSelected());
+    row.setReadStartedAt(role.startedAt());
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void recordFfvbOutcome(
+      CollectionState.Cycle cycle, CollectionState.Target target, RecordCollectionResult command) {
+    CollectionTargetEntity row = targets.findById(ffvbKey(cycle.id(), target)).orElseThrow();
+    if (row.getGrantOrdinal() == null) {
+      return;
+    }
+    if (row.getGrantOrdinal() != command.readOrdinal() || row.getReadStartedAt() == null) {
+      throw CollectionConflictException.invalidContext();
+    }
+    if (command.outcome() == CollectionOutcomeEnum.FAILED
+        || command.phase() == CollectionPhaseEnum.INTEGRATION) {
+      row.setReservationId(null);
+    }
+    if (command.outcome() != CollectionOutcomeEnum.SUCCESS) {
+      return;
+    }
+    CollectionResultEntity acquisition =
+        results
+            .findById(
+                new CollectionResultEntity.Key(
+                    cycle.controlId(),
+                    command.scopeId(),
+                    command.stage(),
+                    CollectionPhaseEnum.ACQUISITION))
+            .orElse(null);
+    CollectionResultEntity integration =
+        results
+            .findById(
+                new CollectionResultEntity.Key(
+                    cycle.controlId(),
+                    command.scopeId(),
+                    command.stage(),
+                    CollectionPhaseEnum.INTEGRATION))
+            .orElse(null);
+    if (succeeded(acquisition, cycle, command) && succeeded(integration, cycle, command)) {
+      acquisition.setLastVerifiedStart(row.getReadStartedAt());
+      row.setReservationId(null);
+    }
+  }
+
+  private static boolean succeeded(
+      CollectionResultEntity result, CollectionState.Cycle cycle, RecordCollectionResult command) {
+    return result != null
+        && result.getCycleOrder() == cycle.cycleOrder()
+        && result.getReadOrdinal() == command.readOrdinal()
+        && result.getOutcome() == CollectionOutcomeEnum.SUCCESS;
+  }
+
+  @Override
   public List<CollectionState.FfvbPublication> ffvbPublications(List<UUID> bindings) {
     return entityManager
         .createQuery(
             """
-        SELECT p.sourceBindingId, p.poolId, p.individualUrl, p.sharedUrl
+        SELECT p.sourceBindingId, p.poolId, p.individualUrl, p.sharedUrl, p.calendar, p.standings
         FROM FfvbPublicationEntity p WHERE p.sourceBindingId IN :bindings
         """,
             CollectionState.FfvbPublication.class)
@@ -691,20 +813,6 @@ class JpaCollectionStore implements CollectionStore {
     for (CollectionState.FfvbPublication proof : proofs) {
       entityManager.persist(new FfvbPublicationEntity(proof));
     }
-  }
-
-  @Override
-  public void revokeFfvbPublication(UUID binding, UUID pool, String url) {
-    entityManager
-        .createQuery(
-            """
-        DELETE FROM FfvbPublicationEntity p
-        WHERE p.sourceBindingId = :binding AND p.poolId = :pool AND p.sharedUrl = :url
-        """)
-        .setParameter("binding", binding)
-        .setParameter("pool", pool)
-        .setParameter("url", url)
-        .executeUpdate();
   }
 
   /** {@inheritDoc} */

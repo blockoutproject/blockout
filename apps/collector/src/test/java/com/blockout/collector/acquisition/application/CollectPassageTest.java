@@ -34,6 +34,7 @@ import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.collector.generated.ingestion.model.FfvbComparisonEnum;
 import com.blockout.collector.generated.ingestion.model.GeocodingOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
@@ -333,7 +334,8 @@ class CollectPassageTest {
 
       CompetitionPassage reader = mock(CompetitionPassage.class);
       CollectionBackend.Publication pair =
-          new CollectionBackend.Publication(POOL, second, shared, true);
+          new CollectionBackend.Publication(
+              POOL, second, shared, FfvbComparisonEnum.CONFIRMED, FfvbComparisonEnum.CONFIRMED);
       if (expected) {
         when(reader.verifyPublication(POOL, second, shared))
             .thenReturn(java.util.Optional.of(pair));

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <!-- Failed roles may outlive their cycle and may not yet have any sporting evidence. -->
+  <changeSet id="collection-ffvb-retry" author="blockout">
+    <createTable tableName="collection_ffvb_retry">
+      <column name="scope_id" type="UUID"><constraints nullable="false"/></column>
+      <column name="kind" type="VARCHAR(255)"><constraints nullable="false"/></column>
+      <column name="failures" type="INTEGER"><constraints nullable="false"/></column>
+      <column name="retry_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+    </createTable>
+    <addPrimaryKey tableName="collection_ffvb_retry" columnNames="scope_id,kind"
+                   constraintName="pk_collection_ffvb_retry"/>
+  </changeSet>
+</databaseChangeLog>

@@ -60,7 +60,8 @@ public record InitialReconstructionProperties(
     CONFIRM,
     REQUEST,
     REPORT,
-    CLOSE
+    CLOSE,
+    REARM_FFVB
   }
 
   /**
@@ -84,6 +85,7 @@ public record InitialReconstructionProperties(
       case REQUEST -> seasonId != null && !sources.isEmpty();
       case REPORT -> seasonId != null;
       case CLOSE -> seasonId != null && label != null;
+      case REARM_FFVB -> true;
     };
   }
 }

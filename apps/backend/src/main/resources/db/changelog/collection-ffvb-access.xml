@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="collection-ffvb-access" author="blockout">
+    <!-- Only a newly admitted validation can prove that it has never sent a request. -->
+    <addColumn tableName="collection_cycle">
+      <column name="validation_unsent" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+    </addColumn>
+    <createTable tableName="collection_ffvb_access">
+      <column name="id" type="INTEGER">
+        <constraints nullable="false" primaryKey="true" primaryKeyName="pk_collection_ffvb_access"/>
+      </column>
+      <column name="reservation_id" type="UUID"/>
+      <column name="incarnation_id" type="UUID"/>
+      <column name="validation_cycle_id" type="UUID"/>
+      <column name="next_start" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="starts_until_background" type="INTEGER"><constraints nullable="false"/></column>
+      <column name="consecutive_failures" type="INTEGER"><constraints nullable="false"/></column>
+      <column name="hold" type="VARCHAR(255)"/>
+      <column name="retry_after" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="probe" type="BOOLEAN"><constraints nullable="false"/></column>
+    </createTable>
+    <insert tableName="collection_ffvb_access">
+      <column name="id" valueNumeric="1"/>
+      <column name="starts_until_background" valueNumeric="5"/>
+      <column name="consecutive_failures" valueNumeric="0"/>
+      <column name="hold" value="REVIEW"/>
+      <column name="probe" valueBoolean="false"/>
+    </insert>
+  </changeSet>
+</databaseChangeLog>

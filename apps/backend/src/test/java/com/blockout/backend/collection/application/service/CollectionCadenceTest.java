@@ -2,9 +2,13 @@ package com.blockout.backend.collection.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.blockout.backend.collection.application.model.CollectionAttempt;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
+import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.generated.ingestion.model.FfvbReasonEnum;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -61,15 +65,18 @@ class CollectionCadenceTest {
     "44,0,false",
     "45,44,true",
     "48,45,false",
-    "49,45,true",
-    "179,175,true",
+    "49,45,false",
+    "50,45,true",
+    "179,175,false",
     "180,179,true",
     "189,180,false",
-    "190,180,true",
+    "190,180,false",
+    "191,180,true",
     "299,290,false",
     "300,290,false",
     "349,290,false",
-    "350,290,true"
+    "350,290,false",
+    "351,290,true"
   })
   @DisplayName("An FFVB pending match follows elapsed time, including entry to each fast interval")
   void schedulesPendingMatch(int minute, int previous, boolean due) {
@@ -77,18 +84,108 @@ class CollectionCadenceTest {
     Instant start = Instant.parse("2026-10-24T14:00:00Z");
     Instant now = start.plusSeconds(60L * minute);
     Instant observed = start.plusSeconds(60L * previous + 2);
-    Target target =
-        Target.builder()
-            .kind(CollectionTargetKindEnum.CALENDAR)
-            .lastAttemptAt(observed)
-            .lastSuccessAt(observed)
-            .build();
 
     // When
-    FfvbDeadline deadline = cadence.ffvb().calendar(target, now, true, List.of(start), true);
+    List<FfvbDeadline> deadlines =
+        cadence.ffvb().calendar(now, now, observed, false, List.of(start));
 
     // Then
-    assertThat(deadline.due(now)).isEqualTo(due);
+    assertThat(deadlines.stream().anyMatch(deadline -> deadline.due(now))).isEqualTo(due);
+  }
+
+  @Test
+  @DisplayName("A late export and a later failed attempt cannot shift the next fast check")
+  void keepsDeadlineAfterFailure() {
+    // Given
+    Instant kickoff = Instant.parse("2026-10-24T14:00:00Z");
+    Instant start = kickoff.plusSeconds(45 * 60 + 23);
+    Instant exportReceipt = start.plusSeconds(37);
+    Instant due = start.plus(Duration.ofMinutes(4));
+    Instant failure = due.plusSeconds(1);
+    CollectionAttempt attempt =
+        new CollectionAttempt(
+            new UUID(0, 1),
+            CollectionStageEnum.CALENDAR,
+            failure,
+            exportReceipt,
+            CollectionOutcomeEnum.FAILED,
+            null,
+            1,
+            2,
+            null,
+            start);
+
+    // When
+    List<FfvbDeadline> deadlines =
+        cadence
+            .ffvb()
+            .calendar(
+                failure,
+                failure,
+                FfvbCollectionPolicy.verifiedStart(attempt),
+                false,
+                List.of(kickoff));
+
+    // Then
+    assertThat(deadlines)
+        .filteredOn(need -> need.due(failure))
+        .extracting(FfvbDeadline::at)
+        .containsExactly(due);
+  }
+
+  @Test
+  @DisplayName("The first deadline of an unserved role survives later evaluations")
+  void keepsFirstDeadline() {
+    // Given
+    Instant first = Instant.parse("2026-10-24T14:00:23Z");
+    Instant now = first.plusSeconds(180);
+
+    // When
+    List<FfvbDeadline> needs = cadence.ffvb().calendar(now, first, null, false, List.of());
+
+    // Then
+    assertThat(needs)
+        .containsExactly(
+            new FfvbDeadline(first, Duration.ofHours(1), FfvbReasonEnum.MONITORING, null));
+  }
+
+  @ParameterizedTest(name = "observed +{0} minutes, blocked window = {1}, eligible = {2}")
+  @CsvSource({
+    "5,false,true",
+    "14,false,true",
+    "15,false,false",
+    "21,false,false",
+    "21,true,true",
+    "30,true,false"
+  })
+  @DisplayName("Only a blocked points window allows one late opportunity")
+  void checksPointsOffGrid(long minutes, boolean blocked, boolean eligible) {
+    // Given
+    Instant observed = Instant.parse("2026-03-08T16:01:24Z");
+    Instant early = observed.plus(Duration.ofMinutes(4));
+    Instant now = observed.plus(Duration.ofMinutes(minutes));
+
+    // When
+    FfvbDeadline points = CollectionCadence.ffvbPoints(observed, now, early, blocked);
+
+    // Then
+    if (eligible) {
+      assertThat(points.at()).isEqualTo(observed.plus(Duration.ofMinutes(5)));
+      assertThat(points.due(now)).isTrue();
+    } else {
+      assertThat(points).isNull();
+    }
+  }
+
+  @Test
+  @DisplayName("A qualifying attempt consumes the extra points opportunity")
+  void consumesPointsCheckOnce() {
+    // Given
+    Instant observed = Instant.parse("2026-03-08T16:01:24Z");
+    Instant due = observed.plus(Duration.ofMinutes(5));
+
+    // When / Then
+    assertThat(CollectionCadence.ffvbPoints(observed, due.plusSeconds(1), due, false)).isNull();
   }
 
   @Test
@@ -96,46 +193,49 @@ class CollectionCadenceTest {
   void keepsEarliestDeadline() {
     // Given
     Instant now = Instant.parse("2026-10-24T14:49:00Z");
-    Instant observed = now.minusSeconds(238);
-    Target target =
-        Target.builder()
-            .kind(CollectionTargetKindEnum.CALENDAR)
-            .lastAttemptAt(observed)
-            .lastSuccessAt(observed)
-            .build();
+    Instant verified = now.minusSeconds(238);
+    List<Instant> starts = List.of(now.minusSeconds(49 * 60), now.minusSeconds(10 * 60));
 
     // When
-    FfvbDeadline deadline =
-        cadence
-            .ffvb()
-            .calendar(
-                target,
-                now,
-                true,
-                List.of(now.minusSeconds(49 * 60), now.minusSeconds(10 * 60)),
-                true);
+    List<FfvbDeadline> needs = cadence.ffvb().calendar(now, now, verified, false, starts);
 
     // Then
-    assertThat(deadline.at()).isEqualTo(now);
-    assertThat(deadline.fastUntil()).isEqualTo(now.plus(Duration.ofMinutes(131)));
+    assertThat(needs)
+        .filteredOn(need -> need.at().equals(now.plusSeconds(2)))
+        .containsExactly(
+            new FfvbDeadline(
+                now.plusSeconds(2),
+                Duration.ofMinutes(4),
+                FfvbReasonEnum.PENDING,
+                now.plus(Duration.ofMinutes(131))));
+    assertThat(needs).noneMatch(need -> need.due(now));
   }
 
   @Test
-  @DisplayName("A late hourly check keeps the active window of a pending score")
+  @DisplayName("Both overdue monitoring and an active score remain available for dispatch")
   void keepsActiveWindowOnOverdueCalendar() {
     // Given
     Instant now = Instant.parse("2026-10-24T15:00:00Z");
     Instant last = now.minus(Duration.ofHours(2));
-    Target target = Target.builder().lastAttemptAt(last).lastSuccessAt(last).build();
 
     // When
-    FfvbDeadline due =
-        cadence.ffvb().calendar(target, now, true, List.of(now.minusSeconds(3600)), true);
+    List<FfvbDeadline> needs =
+        cadence.ffvb().calendar(now, now, last, false, List.of(now.minusSeconds(3600)));
 
     // Then
-    assertThat(due.at()).isEqualTo(now.minus(Duration.ofMinutes(15)));
-    assertThat(due.interval()).isEqualTo(Duration.ofMinutes(4));
-    assertThat(due.fastUntil()).isEqualTo(now.plus(Duration.ofHours(2)));
+    assertThat(needs)
+        .filteredOn(need -> need.due(now))
+        .containsExactlyInAnyOrder(
+            new FfvbDeadline(
+                now.minus(Duration.ofHours(1)),
+                Duration.ofHours(1),
+                FfvbReasonEnum.MONITORING,
+                null),
+            new FfvbDeadline(
+                now.minus(Duration.ofMinutes(15)),
+                Duration.ofMinutes(4),
+                FfvbReasonEnum.PENDING,
+                now.plus(Duration.ofHours(2))));
   }
 
   @Test

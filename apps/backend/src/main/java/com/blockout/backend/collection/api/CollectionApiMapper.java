@@ -3,7 +3,14 @@ package com.blockout.backend.collection.api;
 import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.model.RecordCollectionResult;
+import com.blockout.backend.collection.application.service.FfvbAccess;
+import com.blockout.backend.collection.application.service.FfvbCollectionPolicy;
+import com.blockout.backend.collection.application.service.FfvbDeadline;
+import com.blockout.backend.collection.application.service.FfvbDispatch;
+import com.blockout.backend.collection.application.service.FfvbRoleGrants;
+import com.blockout.backend.collection.application.service.FfvbSelection;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
+import com.blockout.backend.collection.application.service.ReadFfvbDemand;
 import com.blockout.backend.config.MappingConfiguration;
 import com.blockout.backend.generated.ingestion.model.CollectionControlInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleInternalResponse;
@@ -14,9 +21,18 @@ import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetPageInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionWorkInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectorRuntimeInternalResponse;
+import com.blockout.backend.generated.ingestion.model.FfvbAccessInternalResponse;
+import com.blockout.backend.generated.ingestion.model.FfvbControlInternalResponse;
+import com.blockout.backend.generated.ingestion.model.FfvbDeadlineInternalResponse;
+import com.blockout.backend.generated.ingestion.model.FfvbDemandInternalResponse;
+import com.blockout.backend.generated.ingestion.model.FfvbGrantInternalResponse;
+import com.blockout.backend.generated.ingestion.model.FfvbNeedInternalResponse;
+import com.blockout.backend.generated.ingestion.model.FfvbReservationInternalResponse;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.ObserveSeasonSourceInternalRequest;
 import com.blockout.backend.generated.ingestion.model.RecordCollectionResultInternalRequest;
+import com.blockout.backend.generated.ingestion.model.ReportFfvbOutcomeInternalRequest;
+import com.blockout.backend.generated.ingestion.model.ReserveFfvbInternalRequest;
 import com.blockout.backend.generated.ingestion.model.SeasonSourceInternalResponse;
 import com.blockout.backend.generated.ingestion.model.SourceValidationInternalResponse;
 import com.blockout.backend.generated.ingestion.model.SourceValidationWorkInternalResponse;
@@ -344,5 +360,37 @@ public interface CollectionApiMapper {
     return source.target().kind() == CollectionTargetKindEnum.GEOCODING
         ? JsonNullable.of(source.municipality())
         : JsonNullable.undefined();
+  }
+
+  FfvbSelection toCommand(ReserveFfvbInternalRequest source);
+
+  FfvbDispatch.Report toCommand(ReportFfvbOutcomeInternalRequest source);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  FfvbDemandInternalResponse toDto(ReadFfvbDemand.Evaluation evaluation);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  FfvbAccessInternalResponse toDto(FfvbAccess.Status status);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  FfvbControlInternalResponse toDto(ReadFfvbDemand.Group group);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  @Mapping(target = "alternativeUrl", source = "target.aliasUrl")
+  FfvbNeedInternalResponse toDto(FfvbCollectionPolicy.Demand demand);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  @Mapping(target = "intervalMinutes", expression = "java(deadline.intervalMinutes())")
+  @Mapping(target = "active", expression = "java(deadline.active())")
+  FfvbDeadlineInternalResponse toDto(FfvbDeadline deadline);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  FfvbReservationInternalResponse toDto(FfvbDispatch.Reservation reservation);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  FfvbGrantInternalResponse toDto(FfvbRoleGrants.Grant grant);
+
+  default CollectionTargetInternalResponse toFfvbTarget(CollectionState.Target target) {
+    return toDto(new CollectionState.ServedTarget(target, null, null, null, null));
   }
 }

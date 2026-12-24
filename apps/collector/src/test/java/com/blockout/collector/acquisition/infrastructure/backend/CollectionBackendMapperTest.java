@@ -10,6 +10,7 @@ import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.CompleteCollectionCycleInternalRequest;
+import com.blockout.collector.generated.ingestion.model.FfvbComparisonEnum;
 import com.blockout.collector.generated.ingestion.model.RecordCollectionResultInternalRequest;
 import com.blockout.collector.generated.ingestion.model.SportFormatEnum;
 import com.blockout.collector.generated.ingestion.model.SportGenderEnum;
@@ -148,7 +149,13 @@ class CollectionBackendMapperTest {
             1L,
             0L,
             null,
-            List.of(new CollectionBackend.Publication(pool, individual, shared, true)));
+            List.of(
+                new CollectionBackend.Publication(
+                    pool,
+                    individual,
+                    shared,
+                    FfvbComparisonEnum.CONFIRMED,
+                    FfvbComparisonEnum.CONFIRMED)));
 
     // When
     RecordCollectionResultInternalRequest read = mapper.toDto(acquisition);
@@ -163,7 +170,8 @@ class CollectionBackendMapperTest {
               assertThat(pair.getPoolId()).isEqualTo(pool);
               assertThat(pair.getIndividualUrl()).isEqualTo(individual);
               assertThat(pair.getSharedUrl()).isEqualTo(shared);
-              assertThat(pair.getCompared()).isTrue();
+              assertThat(pair.getCalendar()).isEqualTo(FfvbComparisonEnum.CONFIRMED);
+              assertThat(pair.getStandings()).isEqualTo(FfvbComparisonEnum.CONFIRMED);
             });
   }
 

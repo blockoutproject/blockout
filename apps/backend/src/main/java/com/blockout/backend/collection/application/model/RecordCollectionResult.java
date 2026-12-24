@@ -3,6 +3,7 @@ package com.blockout.backend.collection.application.model;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
+import com.blockout.backend.generated.ingestion.model.FfvbComparisonEnum;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -23,7 +24,12 @@ public record RecordCollectionResult(
     Instant sportingDetailAttemptedAt,
     List<Publication> sharedPublications) {
   /** Two qualified URLs for the same accepted catalogue entry. */
-  public record Publication(UUID poolId, URI individualUrl, URI sharedUrl, boolean compared) {}
+  public record Publication(
+      UUID poolId,
+      URI individualUrl,
+      URI sharedUrl,
+      FfvbComparisonEnum calendar,
+      FfvbComparisonEnum standings) {}
 
   public RecordCollectionResult {
     sharedPublications = sharedPublications == null ? List.of() : List.copyOf(sharedPublications);

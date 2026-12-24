@@ -135,6 +135,10 @@ Compare an origin refusal with a tunnel refusal and a connection failure. Only t
 
 ### FFVB request budget and rollback
 
+For the coordinated change, stop the old reader and settle or interrupt its cycles before switching versions. Keep FFVB disabled. The new comparison fields replace the earlier single flag. Deploy the schema and backend before the compatible collector. Keep FFVB disabled on rollback and preserve known access limits. For a rollback rehearsal, run the previous backend and its generated bindings against the additive schema on disposable PostgreSQL. Check startup, preserved control state, the LNV path and ordinary F01 reads. Keep supplier access off. Reverting the database alone cannot restore authority.
+
+Check the initial review hold on a fresh and upgraded database. Use the existing non-web operator action `blockout.reconstruction.action=rearm-ffvb` only after route and access review with current `collection.manage`. For an uncertain attempt first confirm the old sender stopped and replace its runtime. Verify the remaining bound, one due probe, refusal of a second concurrent reservation and rejection of a late outcome from the previous runtime.
+
 Use a controlled clock, loopback origins and one shared FFVB pilot setting for A58 and A64. Check one transfer at a time and at least 14 seconds between actual starts across all seasons and request families. Include manual imports and standalone reads. Hold a slow response, then idle the collector. No saved starts or faster mode is available. Waiting for an ordinary turn is neither refusal nor failure.
 
 Refuse a menu, club sheet, candidate validation and export locally before transmission. Count no physical start or fifth turn. Preserve deadlines, sharing evidence and pending candidates. Refuse the initial validation before and after the reservation. Verify that only a proven non-send preserves the same eligible pending candidate after admission. Contrast with interruption or an unknown outcome. No fictitious menu or club deferral is allowed. A verified GET and its independent standings remain valid when its export is refused. Distinguish a failed connection to the chosen route from an origin response. Verify neither hidden retry nor direct fallback.
@@ -211,6 +215,8 @@ Check the [measurement definitions](plan.md#grafana-measurements) locally throug
 After local checks, propose separately authorized qualification on one standard championship per level. Confirm actual gateway routing, metrics delivery, a real change and its public visibility. Never induce a supplier refusal. Compare equivalent activity, eligible coverage and local time at the same pace. Record requests, bytes, database and process load, queueing delays, errors and skipped work. Keep hosted evidence private. Investigate lost coverage or slower corrections before promotion.
 
 ### Admission timing
+
+For the F01 projection and reservation, run `CollectionAdmissionIntegrationTest.evaluatesFfvbAcrossPages`. Its 201 synthetic pools span two query pages. Inspect Hibernate statement and entity update counts around evaluation and reservation separately. Evaluation leaves coverage unchanged. A single-pool reservation updates the access row and one selected role. These counts exercise database batching only. They do not measure supplier throughput or detection latency.
 
 Check first and subsequent opportunities, stale choices and refused admissions. Compare [target selection and transaction completion](plan.md#admission-timing) on disposable PostgreSQL at equal scope. Measure projection pages, rows, statements and elapsed time separately from reservation, outcome and handoff. Increase the number of eligible needs and place the winner on the final page. A failed page cannot yield an empty or partial selection.
 

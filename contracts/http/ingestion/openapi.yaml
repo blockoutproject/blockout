@@ -13,6 +13,8 @@ servers:
 tags:
   - name: CollectorOperations
     description: Current collector registration and admitted acquisition context.
+  - name: FfvbDispatch
+    description: Current demand and single-exchange authority for FFVB.
   - name: Collection
     description: Source qualification, collection control and current operational evidence.
   - name: Sporting
@@ -25,6 +27,12 @@ paths:
     $ref: ./collection/paths.yaml#/Runtime
   /ingestion/collection-work:
     $ref: ./collection/paths.yaml#/Work
+  /ingestion/ffvb-demand:
+    $ref: ./collection/paths.yaml#/FfvbDemand
+  /ingestion/ffvb-reservations:
+    $ref: ./collection/paths.yaml#/FfvbReservation
+  /ingestion/ffvb-outcomes:
+    $ref: ./collection/paths.yaml#/FfvbOutcome
   /ingestion/collection-cycles:
     $ref: ./collection/paths.yaml#/Cycles
   /ingestion/collection-cycles/{cycleId}:

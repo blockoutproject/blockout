@@ -53,6 +53,7 @@ class CollectionCycleEntity {
   @Enumerated(EnumType.STRING)
   private CollectionInterruptionReasonEnum interruptionReason;
 
+  @Setter private boolean validationUnsent;
   private String candidateUrl;
   private String seasonLabel;
 
@@ -86,6 +87,7 @@ class CollectionCycleEntity {
       candidateUrl = candidate.candidateUrl();
       seasonLabel = candidate.seasonLabel();
       provider = candidate.provider();
+      validationUnsent = provider == CollectionProviderEnum.FFVB;
       organizerReference = candidate.organizerReference();
     }
   }

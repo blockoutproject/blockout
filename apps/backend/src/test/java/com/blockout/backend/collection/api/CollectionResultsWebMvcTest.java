@@ -328,7 +328,7 @@ class CollectionResultsWebMvcTest {
         {"scopeId":"%1$s","stage":"discovery","phase":"integration","readOrdinal":1,
          "observedAt":"2026-10-19T12:00:00Z","outcome":"success","obtainedCount":1,
          "sharedPublications":[{"poolId":"%1$s","individualUrl":"https://example.invalid/single",
-          "sharedUrl":"https://example.invalid/group","compared":true,"extra":true}]}
+          "sharedUrl":"https://example.invalid/group","calendar":"confirmed","standings":"confirmed","extra":true}]}
         """
             .formatted(ID);
 

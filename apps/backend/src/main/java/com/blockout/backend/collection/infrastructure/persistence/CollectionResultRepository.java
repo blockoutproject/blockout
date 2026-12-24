@@ -30,7 +30,7 @@ interface CollectionResultRepository
       """
       SELECT NEW com.blockout.backend.collection.application.model.CollectionAttempt(
           r.scopeId, r.stage, r.lastAttemptAt, r.lastSuccessAt, r.outcome, i.outcome,
-          r.cycleOrder, r.readOrdinal, r.lastSportingDetailAttemptAt)
+          r.cycleOrder, r.readOrdinal, r.lastSportingDetailAttemptAt, r.lastVerifiedStart)
       FROM CollectionResultEntity r
       LEFT JOIN CollectionResultEntity i ON i.controlId = r.controlId AND i.scopeId = r.scopeId
           AND i.stage = r.stage AND i.cycleOrder = r.cycleOrder AND i.readOrdinal = r.readOrdinal
@@ -251,7 +251,7 @@ interface CollectionResultRepository
                 SELECT t.scope_id FROM collection_target t
                 LEFT JOIN evidence r ON r.scope_id = t.scope_id AND (r.stage = t.kind
                   OR (t.kind = 'STANDINGS_AFTER_FINAL_SCORE' AND r.stage = 'STANDINGS'))
-                WHERE t.cycle_id = :cycleId
+                WHERE t.cycle_id = :cycleId AND NOT t.dispatch_only
                 GROUP BY t.scope_id, t.kind
                 HAVING COUNT(r.phase) = 1
                   OR (COUNT(r.phase) = 0 AND t.kind <> 'STANDINGS_AFTER_FINAL_SCORE'))

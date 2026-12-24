@@ -1,6 +1,7 @@
 package com.blockout.backend.collection.operations;
 
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
+import com.blockout.backend.collection.application.service.FfvbAccess;
 import com.blockout.backend.collection.application.service.InitialReconstructionService;
 import com.blockout.backend.collection.application.service.PrepareCollectionSources;
 import java.util.Set;
@@ -22,6 +23,7 @@ public class InitialReconstructionRunner implements ApplicationRunner {
   private final InitialReconstructionService reconstruction;
   private final PrepareCollectionSources preparation;
   private final CloseCollectionSeason closure;
+  private final FfvbAccess access;
   private final JsonMapper json;
 
   /**
@@ -52,6 +54,7 @@ public class InitialReconstructionRunner implements ApplicationRunner {
               reconstruction.report(
                   inputs.operator(), inputs.seasonId(), inputs.page(), inputs.size());
           case CLOSE -> closure.close(inputs.operator(), inputs.seasonId(), inputs.label());
+          case REARM_FFVB -> access.rearm(inputs.operator());
         };
     System.out.println(json.writeValueAsString(result));
   }

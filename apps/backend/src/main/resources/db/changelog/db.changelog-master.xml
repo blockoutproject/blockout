@@ -15,4 +15,7 @@
   <include file="sporting-pool-freshness.xml" relativeToChangelogFile="true"/>
   <include file="collection-ffvb-checks.xml" relativeToChangelogFile="true"/>
   <include file="collection-ffvb-admission.xml" relativeToChangelogFile="true"/>
+  <include file="collection-ffvb-access.xml" relativeToChangelogFile="true"/>
+  <include file="collection-ffvb-grants.xml" relativeToChangelogFile="true"/>
+  <include file="collection-ffvb-retry.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>
