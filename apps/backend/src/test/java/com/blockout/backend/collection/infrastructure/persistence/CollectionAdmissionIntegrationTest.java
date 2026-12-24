@@ -613,6 +613,29 @@ class CollectionAdmissionIntegrationTest {
     assertThat(work.runningValidationCycleIds()).containsExactly(second);
   }
 
+  @Test
+  @DisplayName("A match detail must use the read order granted to its parent calendar")
+  void requiresGrantedCalendarOrdinalForDetail() {
+    // Given
+    UUID match = reliableStart(classifiedPool(), NOW);
+    List<Role> roles = List.of(calendarRole());
+    prepareExchange();
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, roles));
+    Reservation exchange = exchanges.reserve(publication(roles, 1));
+    report(exchange.reservationId(), NOW, Outcome.VALID, false, List.of());
+    long ordinal = exchange.grants().getFirst().readOrdinal();
+    authorize(roles.getFirst(), ordinal);
+    MatchObservation detail =
+        new MatchObservation(
+            match,
+            new MatchObservation.Context(CYCLE, ordinal + 1, NOW, null),
+            resultFacts(null, null));
+
+    // When / Then
+    assertThatThrownBy(() -> ingestion.detail(detail))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
   private Request validationExchange(UUID cycle) {
     return new Request(
         STARTUP,
@@ -793,7 +816,7 @@ class CollectionAdmissionIntegrationTest {
     recordObserved(CYCLE, mixed.fastSibling(), CollectionStageEnum.CALENDAR, 2, observedAt);
   }
 
-  private void reliableStart(UUID pool, Instant start) {
+  private UUID reliableStart(UUID pool, Instant start) {
     UUID match =
         identities
             .identifyMatch(
@@ -804,6 +827,7 @@ class CollectionAdmissionIntegrationTest {
             .id();
     sql.update(
         "UPDATE sporting_match SET reliable_start = ? WHERE id = ?", Timestamp.from(start), match);
+    return match;
   }
 
   private List<CollectionState.Target> targets(UUID cycleId) {
@@ -3170,7 +3194,7 @@ class CollectionAdmissionIntegrationTest {
               AdmittedScope<CollectionState.Target> calendar =
                   cycleAccess.requireTarget(cycle, pool, CollectionTargetKindEnum.CALENDAR, 1L);
               AdmittedScope<CollectionState.Target> detail =
-                  cycleAccess.requireDetail(cycle, match, pool);
+                  cycleAccess.requireDetail(cycle, match, pool, 2L);
 
               // Then
               assertThat(cycleAccess.admitSportingFollowUp(calendar, match, pool, acceptedUrl))

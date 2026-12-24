@@ -91,7 +91,8 @@ public class SportingIngestion {
     UUID matchId = observation.matchId();
     UUID poolId = sporting.matchPoolId(matchId).orElseThrow(SportingResourceNotFoundException::new);
     Context context = observation.context();
-    var admission = cycles.requireDetail(context.cycleId(), matchId, poolId);
+    AdmittedScope<Target> admission =
+        cycles.requireDetail(context.cycleId(), matchId, poolId, context.readOrdinal());
     MatchAcceptance result =
         matches.detail(
             observation, context.order(admission.cycle().cycleOrder()), scope(admission));
