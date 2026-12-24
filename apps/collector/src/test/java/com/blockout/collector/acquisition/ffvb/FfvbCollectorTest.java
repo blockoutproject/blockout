@@ -19,7 +19,11 @@ import com.blockout.collector.acquisition.application.CollectPassage;
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackend.Access;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
+import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
+import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
+import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.Reservation;
+import com.blockout.collector.acquisition.application.CollectionBackend.ReserveExchange;
 import com.blockout.collector.acquisition.application.CollectionBackend.Work;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
@@ -360,11 +364,7 @@ class FfvbCollectorTest {
         .thenReturn(new CollectionBackend.Facts(List.of(fact), null));
     CollectionBackend.Role role =
         new CollectionBackend.Role(pool, target.kind(), sourceId, target.url().toString(), false);
-    AdmittedCycle context = mock(AdmittedCycle.class);
-    when(context.getCycle())
-        .thenReturn(
-            new CollectionBackend.Cycle(
-                cycle, runtime, control, null, 1L, CollectionModeEnum.PERIODIC, null, null));
+    AdmittedCycle context = periodic(control, cycle, 1L);
     when(lifecycle.begin(control, null, 1L, null, List.of(role))).thenReturn(context);
     List<CollectionBackend.Grant> grants =
         List.of(new CollectionBackend.Grant(cycle, 1L, 9L, target, false));
@@ -414,6 +414,124 @@ class FfvbCollectorTest {
     order.verify(backend).report(argThat(report -> report.outcome() == ExchangeOutcomeEnum.VALID));
     order.verify(lifecycle).complete(context, NOW);
     order.verify(lifecycle).release(cycle);
+  }
+
+  private AdmittedCycle periodic(UUID control, UUID cycle, long order) {
+    AdmittedCycle context = mock(AdmittedCycle.class);
+    when(context.getCycle())
+        .thenReturn(
+            new CollectionBackend.Cycle(
+                cycle, runtime, control, null, order, CollectionModeEnum.PERIODIC, null, null));
+    return context;
+  }
+
+  @ParameterizedTest(name = "unstarted primary role = {0}, seconds overdue = {1}")
+  @CsvSource({"false,112,false", "false,140,true", "true,112,false", "true,140,true"})
+  @DisplayName("With both owners open, a confirmation competes against the outstanding export")
+  void reconsidersConfirmation(boolean unstarted, int overdue, boolean wins) {
+    // Given
+    ControlWork open = openControl(null);
+    UUID control = open.id();
+    UUID primary = UUID.randomUUID();
+    UUID follow = UUID.randomUUID();
+    Work running = new Work(List.of(ownedControl(open, primary)), List.of());
+    ControlWork both =
+        new ControlWork(
+            control,
+            open.family(),
+            open.seasonId(),
+            3,
+            true,
+            open.seasonState(),
+            null,
+            null,
+            primary,
+            follow);
+    when(source.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
+    when(source.directories(any(), any())).thenReturn(List.of());
+    when(lifecycle.work())
+        .thenReturn(
+            new Work(List.of(open), List.of()),
+            running,
+            running,
+            new Work(List.of(both), List.of()));
+    AdmittedCycle initial = periodic(control, primary, 1);
+    when(lifecycle.begin(eq(control), isNull(), eq(1L), isNull(), any())).thenReturn(initial);
+    when(lifecycle.proposeFollowUp()).thenReturn(follow);
+
+    // The export's hourly check is 31 minutes overdue when the four-minute confirmation falls due.
+    Fact first = calendar(1, 100);
+    Fact waiting = calendar(2, 90);
+    Fact export = calendar(3, 91);
+    Fact confirmation =
+        (unstarted ? waiting : calendar(4, 5))
+            .toBuilder().finalChanges(List.of(NOW.minusSeconds(240))).build();
+    Fact committed = export.toBuilder().committed(true).build();
+    when(backend.facts(eq(runtime), eq(control), anyLong(), any(), any(), any(), any(), isNull()))
+        .thenReturn(
+            new Facts(List.of(first, waiting), null),
+            new Facts(List.of(waiting, export), null),
+            new Facts(
+                unstarted
+                    ? List.of(confirmation, committed)
+                    : List.of(confirmation, waiting, committed),
+                null));
+
+    Grant pending = new Grant(follow, 2, 1, export.target(), false);
+    AdmittedCycle additional = periodic(control, follow, 2);
+    when(lifecycle.followUp(control, pending)).thenReturn(additional);
+    Grant selected =
+        new Grant(unstarted ? primary : follow, unstarted ? 1 : 2, 2, confirmation.target(), false);
+    when(backend.reserve(any()))
+        .thenReturn(
+            new Reservation(
+                UUID.randomUUID(), List.of(new Grant(primary, 1, 1, first.target(), false))),
+            new Reservation(reservation, List.of(pending)),
+            new Reservation(UUID.randomUUID(), List.of(wins ? selected : pending)));
+    FfvbPassage reader = mock(FfvbPassage.class);
+    when(source.passage()).thenReturn(reader);
+    when(attempt.startedAt()).thenAnswer(_ -> clock.instant());
+    when(attempt.send(any(), any()))
+        .thenReturn(new ProviderResponse(new byte[0], first.target().url()));
+    when(reader.begin(any(), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              budget.read(attempt, 3);
+              List<Grant> grants = invocation.getArgument(1);
+              Runnable csv = () -> budget.read(attempt, 3);
+              return grants.contains(pending) ? csv : null;
+            });
+    when(clock.instant()).thenReturn(NOW.minusSeconds(270));
+    collector.step();
+    when(clock.instant()).thenReturn(NOW.minusSeconds(256));
+    collector.step();
+
+    // When
+    when(clock.instant()).thenReturn(NOW.plusSeconds(overdue));
+    collector.step();
+
+    // Then
+    ArgumentCaptor<ReserveExchange> requests = ArgumentCaptor.captor();
+    verify(backend, times(3)).reserve(requests.capture());
+    verify(lifecycle).proposeFollowUp();
+    ReserveExchange last = requests.getValue();
+    assertThat(last.followUpId()).isNull();
+    if (wins) {
+      assertThat(last.roles())
+          .extracting(CollectionBackend.Role::scopeId)
+          .containsExactly(confirmation.target().scopeId());
+      verify(lifecycle, never()).complete(eq(additional), any());
+    } else {
+      assertThat(last.previousReservationId()).isEqualTo(reservation);
+      verify(lifecycle).complete(additional, NOW.plusSeconds(overdue));
+    }
+  }
+
+  private static Fact calendar(int scope, int minutesAgo) {
+    return FfvbScheduleFixture.candidate(scope, CollectionTargetKindEnum.CALENDAR)
+        .lastVerifiedStart(NOW.minusSeconds(minutesAgo * 60L))
+        .verified(true)
+        .build();
   }
 
   @ParameterizedTest
