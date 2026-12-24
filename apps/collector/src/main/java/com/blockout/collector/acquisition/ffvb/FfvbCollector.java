@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectPassage;
+import com.blockout.collector.acquisition.application.CollectPassage.PassageOutcome;
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackend.Access;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
@@ -113,6 +114,12 @@ final class FfvbCollector {
             try {
               executor.execute(this::run);
             } catch (TaskRejectedException busy) {
+              log.atWarn()
+                  .addKeyValue("operation", "collection_schedule")
+                  .addKeyValue("outcome", "saturated")
+                  .addKeyValue("provider", CollectionProviderEnum.FFVB.getValue())
+                  .addKeyValue("collection_deferred_count", 1)
+                  .log("Acquisition capacity is full, deferring FFVB selection");
               wake(clock.instant().plus(POLL));
             }
           },
@@ -124,7 +131,7 @@ final class FfvbCollector {
     try {
       wake(step());
     } catch (CancellationException stopped) {
-      abandon();
+      abandon(PassageOutcome.CANCELLED);
     } catch (RuntimeException failure) {
       reportFailure(failure, "FFVB selection stopped until the next work poll");
       wake(clock.instant().plus(POLL));
@@ -145,13 +152,13 @@ final class FfvbCollector {
         .log(message);
   }
 
-  private void abandon() {
+  private void abandon(PassageOutcome outcome) {
     for (FfvbRead visit : pending) {
       if (visit.candidate != null) {
         lifecycle.release(visit.candidate.getCycle().id());
       }
     }
-    cycles.abandon(null);
+    cycles.abandon(null, outcome);
     pending.clear();
   }
 
@@ -193,7 +200,7 @@ final class FfvbCollector {
           && access.retryAfter() != null) {
         return access.retryAfter().isBefore(now.plus(POLL)) ? access.retryAfter() : now.plus(POLL);
       }
-      abandon();
+      abandon(PassageOutcome.REFUSED);
       return now.plus(POLL);
     }
     // A failed read-only poll grants nothing and leaves existing continuations intact.
@@ -202,7 +209,7 @@ final class FfvbCollector {
       refresh(work, controls, now);
       return select(controls, plans, access, now);
     } catch (RuntimeException failure) {
-      abandon();
+      abandon(PassageOutcome.failure(failure));
       throw failure;
     }
   }
@@ -315,7 +322,7 @@ final class FfvbCollector {
       }
       // A refused reservation issued no right. Reconcile only the affected control.
       pending.removeIf(other -> control.id().equals(other.control));
-      cycles.abandon(control.id());
+      cycles.abandon(control.id(), PassageOutcome.REFUSED);
       reportFailure(failure, "FFVB reservation refused for the selected control");
     } catch (PermitUnavailable refused) {
       // Only a failed route incurs a retry delay. A local refusal leaves the need due.

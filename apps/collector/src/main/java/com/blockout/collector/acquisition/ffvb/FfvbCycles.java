@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectPassage;
+import com.blockout.collector.acquisition.application.CollectPassage.PassageOutcome;
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
@@ -14,6 +15,7 @@ import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Group;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
+import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -38,7 +40,10 @@ final class FfvbCycles {
   private final Map<UUID, Owner> owners = new HashMap<>();
 
   private record Owner(
-      AdmittedCycle context, PassageObservations observations, Set<Key> remaining) {}
+      AdmittedCycle context,
+      PassageObservations observations,
+      Set<Key> remaining,
+      Timer.Sample duration) {}
 
   boolean owns(UUID cycle) {
     return cycle == null || owners.containsKey(cycle);
@@ -70,7 +75,8 @@ final class FfvbCycles {
   }
 
   private Owner register(AdmittedCycle context) {
-    Owner owner = new Owner(context, passages.observations(context), new HashSet<>());
+    Owner owner =
+        new Owner(context, passages.observations(context), new HashSet<>(), Timer.start());
     owners.put(context.getCycle().id(), owner);
     return owner;
   }
@@ -190,16 +196,22 @@ final class FfvbCycles {
   void close(UUID id) {
     Owner owner = owners.remove(id);
     if (owner != null) {
+      PassageOutcome outcome = PassageOutcome.FAILED;
       try {
         lifecycle.complete(owner.context(), clock.instant());
+        outcome = PassageOutcome.COMPLETED;
+      } catch (RuntimeException failure) {
+        outcome = PassageOutcome.failure(failure);
+        throw failure;
       } finally {
         lifecycle.release(id);
+        passages.recordDuration(owner.context(), owner.duration(), outcome);
       }
     }
   }
 
   /** Reconciliation owns unresolved work once this selector has given up its local rights. */
-  void abandon(@Nullable UUID control) {
+  void abandon(@Nullable UUID control, PassageOutcome outcome) {
     owners
         .values()
         .removeIf(
@@ -209,6 +221,7 @@ final class FfvbCycles {
                 return false;
               }
               lifecycle.release(cycle.id());
+              passages.recordDuration(owner.context(), owner.duration(), outcome);
               return true;
             });
   }

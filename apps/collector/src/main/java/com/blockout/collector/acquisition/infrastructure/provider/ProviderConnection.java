@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
+import com.blockout.collector.acquisition.application.CollectionMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.ConnectException;
@@ -80,17 +81,19 @@ public record ProviderConnection(String provider, MeterRegistry meters)
   }
 
   private void recordFailure(ExecChain.Scope scope, String reason, String status) {
-    meters
-        .counter(
-            "collection.provider.connection.failures",
-            "provider",
-            provider,
-            "route",
-            scope.route.getProxyHost() == null ? "direct" : "proxy",
-            "reason",
-            reason,
-            "status",
-            status)
-        .increment();
+    CollectionMetrics.record(
+        () ->
+            meters
+                .counter(
+                    "collection.provider.connection.failures",
+                    "provider",
+                    provider,
+                    "route",
+                    scope.route.getProxyHost() == null ? "direct" : "proxy",
+                    "reason",
+                    reason,
+                    "status",
+                    status)
+                .increment());
   }
 }

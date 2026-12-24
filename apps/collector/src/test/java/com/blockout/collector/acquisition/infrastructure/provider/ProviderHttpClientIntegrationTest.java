@@ -4,6 +4,7 @@ import static com.blockout.collector.acquisition.ffvb.FfvbBudgetFixture.budget;
 import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -12,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.AcquisitionFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.ReportExchange;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
@@ -23,6 +25,7 @@ import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.blockout.collector.config.SportsUserAgentProperties;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
+import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
@@ -42,6 +45,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +78,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 /** Exercises native transport limits against isolated peers, never live source providers. */
 @DisplayName("Bounded provider HTTP reads")
@@ -595,6 +600,40 @@ class ProviderHttpClientIntegrationTest {
           .isInstanceOf(UncheckedIOException.class);
       assertThatThrownBy(() -> ffvb.currentEntryPage(origin.resolve("/entry")))
           .isInstanceOf(PermitUnavailable.class);
+      assertThat(starts).hasValue(1);
+    }
+  }
+
+  @Test
+  @DisplayName("A failed exchange counter cannot hide an FFVB retry instruction")
+  void preservesRefusalWhenMeasurementFails() throws Exception {
+    // Given
+    Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+    FfvbBudgetFixture grants = new FfvbBudgetFixture(clock, meters, backend);
+    // Micrometer rejects the physical counter when a timer already occupies this identity.
+    meters.timer(
+        EXCHANGE, "provider", "ffvb", "operation", "ordinary", "method", "GET", "status", "429");
+    AtomicInteger starts = new AtomicInteger();
+    server.createContext(
+        "/calendar",
+        exchange -> {
+          try (exchange) {
+            starts.incrementAndGet();
+            exchange.getResponseHeaders().add("Retry-After", "120");
+            exchange.sendResponseHeaders(429, -1);
+          }
+        });
+    try (ProviderHttpClient ffvb =
+        configuration.ffvbProviderClient(providerLimits(null, null), lifecycle, grants)) {
+      // When
+      Throwable failure = catchThrowable(() -> ffvb.page(origin.resolve("/calendar")));
+
+      // Then
+      ArgumentCaptor<ReportExchange> report = ArgumentCaptor.captor();
+      verify(backend).report(report.capture());
+      assertThat(report.getValue().hold()).isEqualTo(ExchangeHoldEnum.TEMPORARY);
+      assertThat(report.getValue().retryAfter()).isEqualTo(clock.instant().plusSeconds(120));
+      assertThat(failure).hasRootCauseInstanceOf(HttpResponseException.class);
       assertThat(starts).hasValue(1);
     }
   }
