@@ -7,11 +7,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.AcquisitionFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.ReportExchange;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
@@ -23,6 +25,7 @@ import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.blockout.collector.config.SportsUserAgentProperties;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
+import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
@@ -74,6 +77,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 /** Exercises native transport limits against isolated peers, never live source providers. */
 @DisplayName("Bounded provider HTTP reads")
@@ -700,9 +704,11 @@ class ProviderHttpClientIntegrationTest {
     }
   }
 
-  @Test
-  @DisplayName("An FFVB redirect consumes a new turn and stops at the configured hop limit")
-  void boundsFfvbRedirects() throws Exception {
+  @ParameterizedTest
+  @CsvSource({"302, REVIEW, 2, 0", "429, TEMPORARY, 1, 1"})
+  @DisplayName("A redirect followed by a refusal costs two turns and fails one logical read")
+  void boundsFfvbRedirects(int finalStatus, ExchangeHoldEnum hold, int redirects, int throttled)
+      throws Exception {
     // Given
     List<String> requests = new CopyOnWriteArrayList<>();
     server.createContext(
@@ -711,21 +717,56 @@ class ProviderHttpClientIntegrationTest {
           try (exchange) {
             String path = exchange.getRequestURI().getPath();
             requests.add(path);
-            exchange.getResponseHeaders().add("Location", path + "/next");
-            exchange.sendResponseHeaders(302, -1);
+            int status = path.equals("/source") ? 302 : finalStatus;
+            if (status == 302) {
+              exchange.getResponseHeaders().add("Location", path + "/next");
+            } else {
+              exchange.getResponseHeaders().add("Retry-After", "90");
+            }
+            exchange.sendResponseHeaders(status, -1);
           }
         });
     AcquisitionProperties limits = providerLimits(null, null);
-    try (ProviderHttpClient ffvb =
-        configuration.ffvbProviderClient(limits, lifecycle, budget(meters))) {
+    FfvbBudgetFixture grants = new FfvbBudgetFixture(Clock.systemUTC(), meters, backend);
+    try (ProviderHttpClient ffvb = configuration.ffvbProviderClient(limits, lifecycle, grants)) {
       // When / Then
-      assertThatThrownBy(() -> ffvb.page(origin.resolve("/source")))
+      assertThatThrownBy(() -> ffvb.currentEntryPage(origin.resolve("/source")))
           .hasRootCauseInstanceOf(HttpResponseException.class);
       assertThatThrownBy(() -> ffvb.page(origin.resolve("/calendar")))
           .isInstanceOf(PermitUnavailable.class);
-      assertThat(requests).containsExactly("/source", "/source/next");
-      assertThat(meters.get(EXCHANGE).tags("provider", "ffvb", "status", "302").counter().count())
-          .isEqualTo(2);
+    }
+    assertThat(requests).containsExactly("/source", "/source/next");
+    ArgumentCaptor<ReportExchange> reports = ArgumentCaptor.forClass(ReportExchange.class);
+    verify(backend, times(2)).report(reports.capture());
+    assertThat(reports.getAllValues()).extracting(ReportExchange::startedAt).doesNotContainNull();
+    assertThat(reports.getAllValues())
+        .extracting(ReportExchange::redirected)
+        .containsExactly(true, false);
+    assertThat(reports.getValue().hold()).isEqualTo(hold);
+    assertThat(meters.find(EXCHANGE).counters().stream().mapToDouble(Counter::count).sum())
+        .isEqualTo(2);
+    assertThat(meters.get(EXCHANGE).tag("status", "302").counter().count()).isEqualTo(redirects);
+    assertThat(
+            meters.find("collection.ffvb.throttled").counters().stream()
+                .mapToDouble(Counter::count)
+                .sum())
+        .isEqualTo(throttled);
+    String status = Integer.toString(finalStatus);
+    assertThat(meters.get(EXCHANGE).tag("status", status).counter().getId().getTags())
+        .containsExactlyInAnyOrder(
+            Tag.of("provider", "ffvb"),
+            Tag.of("operation", "current_entry"),
+            Tag.of("method", "GET"),
+            Tag.of("status", status));
+    assertThat(meters.find(FETCH_DURATION).timers()).hasSize(2);
+    for (String outcome : List.of("http_error", "permit_refused")) {
+      assertThat(
+              meters
+                  .get(FETCH_DURATION)
+                  .tags("provider", "ffvb", "outcome", outcome)
+                  .timer()
+                  .count())
+          .isEqualTo(1);
     }
   }
 

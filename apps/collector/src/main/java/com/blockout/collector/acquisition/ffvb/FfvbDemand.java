@@ -1,15 +1,19 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.Access;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.ffvb.FfvbRead.Key;
+import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Group;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Plan;
+import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
@@ -29,6 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reads one complete decision for the dispatcher. Remember ages and failures, never permissions.
@@ -42,14 +47,53 @@ final class FfvbDemand {
   private final Map<Key, Instant> isolated = new HashMap<>();
 
   private volatile double lastSuccess = Double.NaN;
+  private volatile double nextStart = Double.NaN;
+  private volatile String suspension;
 
   FfvbDemand(CollectionBackend backend, MeterRegistry meters) {
     this.backend = backend;
     this.meters = meters;
-    Gauge.builder("collection.ffvb.admission.last.success.time", this, demand -> demand.lastSuccess)
-        .description("Latest complete FFVB demand evaluation across all controls, in Unix time")
-        .baseUnit("seconds")
-        .register(meters);
+    try {
+      Gauge.builder(
+              "collection.ffvb.admission.last.success.time", this, demand -> demand.lastSuccess)
+          .description("Latest complete FFVB demand evaluation across all controls, in Unix time")
+          .baseUnit("seconds")
+          .register(meters);
+      Gauge.builder("collection.ffvb.access.next.start.time", this, demand -> demand.nextStart)
+          .description("Earliest possible FFVB start at the last access check, in Unix time")
+          .baseUnit("seconds")
+          .register(meters);
+      for (String reason : List.of("reserved", "temporary", "review")) {
+        Gauge.builder("collection.ffvb.access.suspended", this, demand -> demand.suspended(reason))
+            .tag("reason", reason)
+            .register(meters);
+      }
+    } catch (RuntimeException failure) {
+      unavailable(failure);
+    }
+  }
+
+  private double suspended(String reason) {
+    String current = suspension;
+    if (current == null) {
+      return Double.NaN;
+    }
+    return reason.equals(current) ? 1 : 0;
+  }
+
+  /** An outstanding reservation or a review has no known automatic release time. */
+  void access(Access access, Instant earliest) {
+    if (access.reserved() || access.hold() == ExchangeHoldEnum.REVIEW) {
+      suspension = access.reserved() ? "reserved" : access.hold().getValue();
+      nextStart = Double.NaN;
+      return;
+    }
+    suspension = access.hold() == null ? "" : access.hold().getValue();
+    Instant retry = access.retryAfter();
+    nextStart =
+        retry != null && retry.isAfter(earliest)
+            ? retry.getEpochSecond()
+            : earliest.getEpochSecond();
   }
 
   /** An invalid response cannot keep winning every slot. Recheck its binding before reuse. */
@@ -142,13 +186,17 @@ final class FfvbDemand {
       measure(all, plans.values(), now);
       lastSuccess = now.getEpochSecond();
     } catch (RuntimeException failure) {
-      log.atWarn()
-          .addKeyValue("operation", "ffvb_admission_demand")
-          .addKeyValue("outcome", "unavailable")
-          .addKeyValue("error.type", failure.getClass().getName())
-          .log("FFVB admission demand is unavailable");
+      unavailable(failure);
     }
     return plans;
+  }
+
+  private static void unavailable(RuntimeException failure) {
+    log.atWarn()
+        .addKeyValue("operation", "ffvb_admission_demand")
+        .addKeyValue("outcome", "unavailable")
+        .addKeyValue("error.type", failure.getClass().getName())
+        .log("FFVB admission telemetry is unavailable");
   }
 
   private List<Fact> read(UUID incarnationId, ControlWork control, Instant now) {
@@ -184,6 +232,41 @@ final class FfvbDemand {
     return result;
   }
 
+  private static String level(@Nullable CollectionSourceScopeEnum level) {
+    return level == null ? "unknown" : level.getValue();
+  }
+
+  private static void keepEarliest(Map<Target, Need> earliest, Need need) {
+    earliest.merge(need.target(), need, (a, b) -> a.due().isBefore(b.due()) ? a : b);
+  }
+
+  /** Only the first emitted request of a periodic page serves its due roles. */
+  void started(Group group, @Nullable Instant start) {
+    if (start == null) {
+      return;
+    }
+    try {
+      Map<Target, Need> earliest = new HashMap<>();
+      for (Need need : group.needs()) {
+        if (need.target().kind() != CollectionTargetKindEnum.DISCOVERY) {
+          keepEarliest(earliest, need);
+        }
+      }
+      for (Need need : earliest.values()) {
+        meters
+            .timer(
+                "collection.ffvb.admission.start.delay",
+                "level",
+                level(group.level()),
+                "role",
+                need.target().kind().getValue())
+            .record(Duration.between(need.due(), start));
+      }
+    } catch (RuntimeException failure) {
+      unavailable(failure);
+    }
+  }
+
   /** Count a role once, at its oldest due reason, across every evaluated control and page. */
   private void measure(List<Fact> facts, Collection<Plan> plans, Instant now) {
     Map<Target, Need> earliest = new HashMap<>();
@@ -193,7 +276,7 @@ final class FfvbDemand {
         if (need.target().kind() == CollectionTargetKindEnum.DISCOVERY) {
           discovering.add(need.target().sourceBindingId());
         } else {
-          earliest.merge(need.target(), need, (a, b) -> a.due().isBefore(b.due()) ? a : b);
+          keepEarliest(earliest, need);
         }
       }
     }
@@ -205,9 +288,7 @@ final class FfvbDemand {
     Map<String, List<Fact>> levels =
         facts.stream()
             .filter(fact -> !discovering.contains(fact.target().sourceBindingId()))
-            .collect(
-                Collectors.groupingBy(
-                    fact -> fact.level() == null ? "unknown" : fact.level().getValue()));
+            .collect(Collectors.groupingBy(fact -> level(fact.level())));
     levels.forEach(
         (level, candidates) -> {
           long unresolved =

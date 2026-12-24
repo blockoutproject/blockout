@@ -85,6 +85,7 @@ class FfvbSelectionTest {
         Target.builder().kind(CollectionTargetKindEnum.CALENDAR).scopeId(UUID.randomUUID()).build();
     Need need =
         new Need(target, NOW.minusSeconds(60L * overdue), Duration.ofMinutes(minutes), type, false);
-    return new FfvbRead(UUID.randomUUID(), new Group(link, List.of(), List.of(need), Set.of()));
+    return new FfvbRead(
+        UUID.randomUUID(), new Group(link, List.of(), List.of(need), Set.of(), null));
   }
 }

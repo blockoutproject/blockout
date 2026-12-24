@@ -114,7 +114,12 @@ final class FfvbScheduleGroups {
             .filter(need -> need.role() == FfvbRead.Role.SUPPLEMENT)
             .map(need -> need.target().scopeId())
             .collect(Collectors.toUnmodifiableSet());
-    return new Group(page.reference(), List.copyOf(roles), List.copyOf(needs), points);
+    return new Group(
+        page.reference(),
+        List.copyOf(roles),
+        List.copyOf(needs),
+        points,
+        available.get(targets.getFirst()).level());
   }
 
   private boolean blocked(Fact fact) {

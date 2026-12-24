@@ -20,6 +20,8 @@ import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.GeocodingOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
+import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.tracing.Tracer;
 import java.io.UncheckedIOException;
@@ -31,6 +33,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.junit.jupiter.api.BeforeEach;
@@ -161,13 +164,51 @@ class CollectionOperationalEvidenceTest {
     verify(sporting).locality(eq(CLUB), any(), eq(point));
   }
 
+  @ParameterizedTest
+  @EnumSource(ObservationOutcomeEnum.class)
+  @DisplayName("Only a confirmed table handoff measures receipt to F02 acknowledgement")
+  void measuresAcceptedTable(ObservationOutcomeEnum outcome) {
+    // Given
+    CollectionBackend.Target target =
+        CollectionBackend.Target.builder()
+            .scopeId(CLUB)
+            .poolId(CLUB)
+            .provider(CollectionProviderEnum.FFVB)
+            .kind(CollectionTargetKindEnum.STANDINGS)
+            .build();
+    SportingObservation.Standings table =
+        new SportingObservation.Standings(
+            StandingsPublicationStateEnum.PUBLISHED, List.of(), List.of());
+    when(sporting.standings(eq(CLUB), any(), eq(table)))
+        .thenReturn(
+            new SportingObservation.Outcome("group", outcome, CLUB, null, null, null, null, false));
+
+    // When
+    passage
+        .observations(cycle)
+        .collectStandings(
+            target, 1, ignored -> new ProviderObservation<>(table, NOW.minusSeconds(7)));
+
+    // Then
+    Timer timer =
+        meters
+            .find("collection.integration.delay")
+            .tags("provider", "ffvb", "role", "standings")
+            .timer();
+    if (outcome == ObservationOutcomeEnum.ACCEPTED || outcome == ObservationOutcomeEnum.UNCHANGED) {
+      assertThat(timer).isNotNull();
+      assertThat(timer.count()).isOne();
+      assertThat(timer.totalTime(TimeUnit.SECONDS)).isEqualTo(7);
+    } else {
+      assertThat(timer).isNull();
+    }
+  }
+
   @Test
   @DisplayName("A lost acquisition acknowledgement cannot establish a shared publication")
   void requiresConfirmedAcquisition() {
     // Given
-    PassageObservations observations =
-        new PassageObservations(
-            backend, sporting, cycle, clock, new CollectionStageMapperImpl(), Tracer.NOOP);
+    PassageObservations observations = passage.observations(cycle);
     CollectionBackend.Target target =
         CollectionBackend.Target.builder()
             .scopeId(CLUB)
@@ -206,9 +247,7 @@ class CollectionOperationalEvidenceTest {
   @DisplayName("A failed export reports the transport cause and preserves the HTML handoff")
   void separatesSupplementFailure(CapturedOutput output) {
     // Given
-    PassageObservations observations =
-        new PassageObservations(
-            backend, sporting, cycle, clock, new CollectionStageMapperImpl(), Tracer.NOOP);
+    PassageObservations observations = passage.observations(cycle);
     CollectionBackend.Target target =
         CollectionBackend.Target.builder()
             .scopeId(CLUB)
@@ -243,6 +282,7 @@ class CollectionOperationalEvidenceTest {
     assertThat(acquisition.rejectedCount()).isOne();
     assertThat(evidence.getValue().phase()).isEqualTo(CollectionPhaseEnum.INTEGRATION);
     verify(sporting).calendar(eq(CLUB), any(), eq(partial));
+    assertThat(meters.find("collection.integration.delay").timer()).isNull();
     assertThat(output.getAll()).doesNotContain("private-provider-body");
   }
 

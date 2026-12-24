@@ -33,11 +33,13 @@ import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
 import com.blockout.collector.generated.ingestion.model.ExchangeOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ExchangePurposeEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -50,6 +52,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.message.BasicHttpResponse;
@@ -347,6 +350,7 @@ class FfvbCollectorTest {
     CollectionBackend.Fact fact =
         CollectionBackend.Fact.builder()
             .target(target)
+            .level(CollectionSourceScopeEnum.REGIONAL)
             .firstEligibleAt(NOW.minusSeconds(60))
             .missingSetPointsSince(points ? NOW.minusSeconds(300) : null)
             .pendingStarts(List.of())
@@ -367,6 +371,7 @@ class FfvbCollectorTest {
     when(backend.reserve(any())).thenReturn(new Reservation(reservation, grants));
     FfvbPassage reader = mock(FfvbPassage.class);
     when(source.passage()).thenReturn(reader);
+    when(attempt.startedAt()).thenReturn(NOW.plusSeconds(7));
     when(reader.begin(any(), any(), any(), any(), any()))
         .thenAnswer(
             _ -> {
@@ -384,6 +389,13 @@ class FfvbCollectorTest {
     collector.step();
 
     // Then
+    Timer delay =
+        meters
+            .get("collection.ffvb.admission.start.delay")
+            .tags("level", "regional", "role", "calendar")
+            .timer();
+    assertThat(delay.count()).isEqualTo(1);
+    assertThat(delay.totalTime(TimeUnit.SECONDS)).isEqualTo(67);
     InOrder order = inOrder(backend, reader, lifecycle);
     verify(lifecycle, never()).proposeFollowUp();
     order.verify(lifecycle).begin(control, null, 1L, null, List.of(role));
@@ -450,9 +462,61 @@ class FfvbCollectorTest {
 
     // When / Then
     assertThat(collector.step()).isEqualTo(NOW.plusSeconds(60));
+    assertThat(
+            meters
+                .get("collection.ffvb.access.suspended")
+                .tag("reason", "reserved")
+                .gauge()
+                .value())
+        .isEqualTo(1);
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value()).isNaN();
     assertThat(collector.step()).isEqualTo(NOW.plusSeconds(8));
+    assertThat(
+            meters
+                .get("collection.ffvb.access.suspended")
+                .tag("reason", "reserved")
+                .gauge()
+                .value())
+        .isZero();
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value())
+        .isEqualTo(NOW.plusSeconds(8).getEpochSecond());
     verify(backend, never()).reserve(any());
     verify(directory, never()).next();
+  }
+
+  @Test
+  @DisplayName("A review hold keeps periodic demand visible without promising a start")
+  void measuresSuspendedDemand() {
+    // Given
+    when(backend.access(runtime, CollectionProviderEnum.FFVB))
+        .thenReturn(
+            new Access(
+                14000, 1, 0, false, false, null, ExchangeHoldEnum.REVIEW, NOW.plusSeconds(90)));
+    ControlWork open = openControl(null);
+    when(source.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
+    when(lifecycle.work())
+        .thenReturn(new Work(List.of(open, openControl(UUID.randomUUID())), List.of()));
+    CollectionBackend.Fact page =
+        FfvbScheduleFixture.candidate(1, CollectionTargetKindEnum.CALENDAR).build();
+    when(backend.facts(eq(runtime), eq(open.id()), anyLong(), any(), any(), any(), any(), isNull()))
+        .thenReturn(new CollectionBackend.Facts(List.of(page), null));
+
+    // When
+    collector.step();
+
+    // Then
+    verify(backend, never()).reserve(any());
+    assertThat(
+            meters.get("collection.ffvb.access.suspended").tag("reason", "review").gauge().value())
+        .isEqualTo(1);
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value()).isNaN();
+    assertThat(
+            meters
+                .get("collection.ffvb.admission.due")
+                .tags("role", "calendar", "outcome", "available")
+                .summary()
+                .mean())
+        .isEqualTo(1);
   }
 
   @Test
@@ -492,6 +556,15 @@ class FfvbCollectorTest {
             new Access(
                 14000, 1, 0, false, false, null, ExchangeHoldEnum.TEMPORARY, NOW.plusSeconds(16)));
     assertThat(collector.step()).isEqualTo(NOW.plusSeconds(16));
+    assertThat(
+            meters
+                .get("collection.ffvb.access.suspended")
+                .tag("reason", "temporary")
+                .gauge()
+                .value())
+        .isEqualTo(1);
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value())
+        .isEqualTo(NOW.plusSeconds(16).getEpochSecond());
     verify(backend, never()).reserve(any());
   }
 }

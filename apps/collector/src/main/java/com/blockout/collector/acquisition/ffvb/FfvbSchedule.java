@@ -3,6 +3,7 @@ package com.blockout.collector.acquisition.ffvb;
 import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Role;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import java.net.URI;
 import java.time.Duration;
@@ -42,7 +43,12 @@ final class FfvbSchedule {
   record Need(Target target, Instant due, Duration period, FfvbRead.Role role, boolean committed) {}
 
   /** One qualified reference, with independent roles and no implicit rights over other pools. */
-  record Group(String reference, List<Role> roles, List<Need> needs, Set<UUID> points) {
+  record Group(
+      String reference,
+      List<Role> roles,
+      List<Need> needs,
+      Set<UUID> points,
+      @Nullable CollectionSourceScopeEnum level) {
     FfvbRead.Priority priority(Instant now, boolean fifth) {
       FfvbRead.Role category = FfvbRead.Role.SUPPLEMENT;
       Instant oldest = needs.getFirst().due();

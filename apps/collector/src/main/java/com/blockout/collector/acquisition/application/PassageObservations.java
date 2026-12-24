@@ -8,10 +8,12 @@ import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.tracing.ScopedSpan;
 import io.micrometer.tracing.Tracer;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -39,6 +41,7 @@ public final class PassageObservations {
   private final CollectorLifecycle.AdmittedCycle context;
   private final Clock clock;
   private final CollectionStageMapper stageMapper;
+  private final MeterRegistry meters;
   private final Tracer tracer;
   private final Set<UUID> conditionalStandings = new HashSet<>();
   private volatile CollectionBackendFailure missingEvidence;
@@ -160,6 +163,9 @@ public final class PassageObservations {
               "Calendar absence reconciliation was not confirmed");
           return outcome;
         }
+        if (accepted > 0 && rejected == 0) {
+          acceptedDelay(target, observedAt, integratedAt);
+        }
         recordIntegration(
             target.scopeId(),
             stage,
@@ -205,6 +211,28 @@ public final class PassageObservations {
     collectStandings(target, ordinal, readStandings, null);
   }
 
+  /** Receipt to confirmed F02 response, once per handoff, including unchanged observations. */
+  private void acceptedDelay(Target target, Instant observedAt, Instant integratedAt) {
+    if (integratedAt.isBefore(observedAt)) {
+      return;
+    }
+    try {
+      meters
+          .timer(
+              "collection.integration.delay",
+              "provider",
+              target.provider().getValue(),
+              "role",
+              target.kind().getValue())
+          .record(Duration.between(observedAt, integratedAt));
+    } catch (RuntimeException failure) {
+      log.atWarn()
+          .addKeyValue("operation", "collection_integration_delay")
+          .addKeyValue("error.type", failure.getClass().getName())
+          .log("Collection handoff measurement unavailable");
+    }
+  }
+
   /** Only accepted, independently compared tables can confirm a shared reference. */
   public void collectStandings(
       Target target,
@@ -240,11 +268,15 @@ public final class PassageObservations {
                 sporting.standings(
                     target.poolId(), sourceContext(ordinal, observedAt), observation));
     if (outcome != null) {
+      Instant integratedAt = clock.instant();
+      if (accepted(outcome)) {
+        acceptedDelay(target, observedAt, integratedAt);
+      }
       recordIntegration(
           target.scopeId(),
           stage,
           ordinal,
-          clock.instant(),
+          integratedAt,
           accepted(outcome) ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.FAILED,
           null,
           null,
