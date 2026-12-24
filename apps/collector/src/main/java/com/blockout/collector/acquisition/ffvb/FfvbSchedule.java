@@ -5,7 +5,6 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Role;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
-import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -61,37 +60,7 @@ final class FfvbSchedule {
       List<Role> roles,
       List<Need> needs,
       Set<UUID> points,
-      @Nullable CollectionSourceScopeEnum level) {
-    FfvbRead.Priority priority(Instant now, boolean fifth) {
-      return priority(now, fifth, needs);
-    }
-
-    FfvbRead.Priority priority(Instant now, boolean fifth, List<Need> remaining) {
-      FfvbRead.Role category = FfvbRead.Role.SUPPLEMENT;
-      Instant oldest = remaining.getFirst().due();
-      Instant due = oldest;
-      double delay = 0;
-      for (Need need : remaining) {
-        if (need.role().compareTo(category) < 0) {
-          category = need.role();
-        }
-        if (need.due().isBefore(oldest)) {
-          oldest = need.due();
-        }
-        double score =
-            (double) Duration.between(need.due(), now).toMillis() / need.period().toMinutes();
-        if (score > delay || score == delay && need.due().isBefore(due)) {
-          delay = score;
-          due = need.due();
-        }
-      }
-      return new FfvbRead.Priority(
-          delay,
-          category,
-          fifth && category != FfvbRead.Role.ACTIVE ? oldest : due,
-          URI.create(reference));
-    }
-  }
+      @Nullable CollectionSourceScopeEnum level) {}
 
   /** The reader retains first sight of previously unserved roles across repeated evaluations. */
   static Plan plan(
