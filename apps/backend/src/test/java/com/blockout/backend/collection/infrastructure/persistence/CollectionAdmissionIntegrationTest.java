@@ -697,8 +697,12 @@ class CollectionAdmissionIntegrationTest {
     List<Role> roles = List.of(calendarRole());
     prepareExchange();
     cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, roles));
+    long preparations = ffvbAdmissionCount(TARGET_PREPARATION, "success");
+    long guards = ffvbAdmissionCount(GUARD_ACQUISITION, "failed");
     assertThatThrownBy(() -> exchanges.reserve(publication(roles, 0)))
         .isInstanceOf(CollectionConflictException.class);
+
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "failed")).isEqualTo(guards + 1);
 
     // When
     Reservation first = exchanges.reserve(publication(roles, 1));
@@ -718,7 +722,15 @@ class CollectionAdmissionIntegrationTest {
         NOW);
     Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
     Request later = publication(roles, 1);
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(preparations);
+    long acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
+    long selected = ffvbAdmissionCount(TARGET_SELECTION, "success");
+    long completed = ffvbAdmissionCount(TRANSACTION_COMPLETION, "success");
     Reservation follow = exchanges.reserve(later);
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
+    assertThat(ffvbAdmissionCount(TARGET_SELECTION, "success")).isEqualTo(selected + 1);
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(preparations + 1);
+    assertThat(ffvbAdmissionCount(TRANSACTION_COMPLETION, "success")).isEqualTo(completed + 1);
     assertThat(follow.grants().getFirst().cycleId()).isEqualTo(later.followUpId());
     assertThat(collectionWork.work(STARTUP).controls().getFirst().runningFastCycleId())
         .isEqualTo(later.followUpId());
