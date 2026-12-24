@@ -41,6 +41,27 @@ class FfvbSelectionTest {
   }
 
   @Test
+  @DisplayName("A pending CSV loses the urgency of an active neighbor served by the shared GET")
+  void keepsOnlyPendingUrgency() {
+    // Given
+    Need served = active.group.needs().getFirst();
+    Need pending = background.group.needs().getFirst();
+    FfvbRead page =
+        new FfvbRead(
+            active.control,
+            new Group(background.key(), List.of(), List.of(served, pending), Set.of()));
+
+    // When
+    page.supplement =
+        new FfvbPassage.PendingExport(
+            Set.of(new FfvbRead.Key(pending.target())), () -> {}, () -> {});
+
+    // Then
+    assertThat(page.priority(NOW, true)).isEqualTo(background.priority(NOW, true));
+    assertThat(page.priority(NOW, false)).isEqualTo(background.priority(NOW, false));
+  }
+
+  @Test
   @DisplayName("The export after a fourth active GET yields to the oldest background need")
   void yieldsBeforeExport() {
     active.previous = UUID.randomUUID();

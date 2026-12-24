@@ -29,6 +29,7 @@ final class FfvbRead {
   FfvbExchange redirect;
   Traversal traversal;
   Runnable supplement;
+  Instant periodicGetStartedAt;
   boolean done;
 
   FfvbRead(UUID control, Group group) {
@@ -71,6 +72,13 @@ final class FfvbRead {
   }
 
   Priority priority(Instant now, boolean fifth) {
+    if (supplement instanceof FfvbPassage.PendingExport export) {
+      List<FfvbSchedule.Need> remaining =
+          group.needs().stream()
+              .filter(need -> export.keys().contains(new Key(need.target())))
+              .toList();
+      return group.priority(now, fifth, remaining);
+    }
     if (group != null) {
       return group.priority(now, fifth);
     }

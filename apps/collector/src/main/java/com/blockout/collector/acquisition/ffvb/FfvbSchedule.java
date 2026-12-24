@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 final class FfvbSchedule {
   private static final Duration SWEEP = Duration.ofHours(6);
   private static final Duration MONITOR = Duration.ofHours(1);
-  private static final Duration HALF_HOUR = Duration.ofMinutes(30);
+  static final Duration HALF_HOUR = Duration.ofMinutes(30);
   private static final Duration FAST = Duration.ofMinutes(4);
   private static final Duration SLOW = Duration.ofMinutes(10);
   static final Duration POINTS = Duration.ofMinutes(5);
@@ -31,8 +31,21 @@ final class FfvbSchedule {
 
   private final Instant now;
   private final Function<Target, Instant> firstSeen;
+  private final @Nullable ReleasedExport released;
   private final List<Need> needs = new ArrayList<>();
   private @Nullable Instant nextDue;
+
+  /** Evidence for one decision after a required export. It grants no right to fetch. */
+  record ReleasedExport(UUID control, Set<Target> calendars, Instant startedAt, Instant endedAt) {
+    boolean blocked(Fact fact, Instant due, Instant end) {
+      return fact.verified()
+          && fact.readStartedAt() != null
+          && startedAt.isAfter(fact.missingSetPointsSince())
+          && startedAt.isBefore(due)
+          && endedAt.isAfter(end)
+          && calendars.contains(fact.target());
+    }
+  }
 
   /** The proposed initial scope omits optional rights and outstanding transfers. */
   record Plan(
@@ -44,11 +57,15 @@ final class FfvbSchedule {
   /** One qualified reference, with independent roles and no implicit rights over other pools. */
   record Group(String reference, List<Role> roles, List<Need> needs, Set<UUID> points) {
     FfvbRead.Priority priority(Instant now, boolean fifth) {
+      return priority(now, fifth, needs);
+    }
+
+    FfvbRead.Priority priority(Instant now, boolean fifth, List<Need> remaining) {
       FfvbRead.Role category = FfvbRead.Role.SUPPLEMENT;
-      Instant oldest = needs.getFirst().due();
+      Instant oldest = remaining.getFirst().due();
       Instant due = oldest;
       double delay = 0;
-      for (Need need : needs) {
+      for (Need need : remaining) {
         if (need.role().compareTo(category) < 0) {
           category = need.role();
         }
@@ -75,8 +92,9 @@ final class FfvbSchedule {
       List<Fact> facts,
       Instant now,
       Function<Target, Instant> firstSeen,
-      Map<UUID, Instant> recheck) {
-    return new FfvbSchedule(now, firstSeen).evaluate(facts, recheck);
+      Map<UUID, Instant> recheck,
+      @Nullable ReleasedExport released) {
+    return new FfvbSchedule(now, firstSeen, released).evaluate(facts, recheck);
   }
 
   private Plan evaluate(List<Fact> facts, Map<UUID, Instant> recheck) {
@@ -187,12 +205,19 @@ final class FfvbSchedule {
 
   private void points(Fact fact) {
     Instant missing = fact.missingSetPointsSince();
-    if (missing == null || now.isAfter(missing.plus(POINTS_WINDOW))) {
+    if (missing == null) {
       return;
     }
     Instant due = missing.plus(POINTS);
     // An actual attempt consumes this one opportunity, even if the transfer fails.
-    if (fact.readStartedAt() == null || fact.readStartedAt().isBefore(due)) {
+    if (fact.readStartedAt() != null && !fact.readStartedAt().isBefore(due)) {
+      return;
+    }
+    Instant end = missing.plus(POINTS_WINDOW);
+    if (released != null && released.blocked(fact, due, end)) {
+      end = missing.plus(HALF_HOUR);
+    }
+    if (!now.isAfter(end)) {
       offer(fact, due, POINTS, FfvbRead.Role.SUPPLEMENT);
     }
   }

@@ -42,9 +42,6 @@ record FfvbComparison(URI individual, URI shared, List<Row> rows, @Nullable Stan
   @Nullable Publication compare(Target target, Fixtures observed, @Nullable FfvbExport export) {
     Map<String, Row> current =
         observed.rows().stream().collect(Collectors.toMap(Row::reference, Function.identity()));
-    boolean incomplete =
-        !observed.rejected().isEmpty()
-            || observed.rows().stream().anyMatch(row -> row.facts() == null);
     boolean sameReferences = rows.size() == current.size();
     for (Row row : rows) {
       Row other = current.get(row.reference());
@@ -61,7 +58,7 @@ record FfvbComparison(URI individual, URI shared, List<Row> rows, @Nullable Stan
         return decision(target, false);
       }
     }
-    return incomplete ? null : decision(target, sameReferences);
+    return observed.incompleteStructure() ? null : decision(target, sameReferences);
   }
 
   private Publication decision(Target target, boolean equal) {

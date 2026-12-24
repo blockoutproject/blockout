@@ -7,9 +7,11 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
+import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
 import java.time.Clock;
@@ -18,10 +20,37 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /** One synthetic FFVB group with independently published matches and standings. */
 public final class FfvbCalendarFixture {
+  private static final URI ROOT = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/");
+
   private FfvbCalendarFixture() {}
+
+  static URI publication(String organizer) {
+    return FfvbPage.complete(
+        ROOT.resolve(
+            "vbspo_calendrier.php?saison=2026/2027&codent=" + organizer + "&division=DIV"));
+  }
+
+  static String withoutClubs(String html) {
+    return html.replaceAll("<input type=hidden name=id_club value=[0-9]+>", "");
+  }
+
+  static Target target(URI url, String pool) {
+    UUID scope = UUID.randomUUID();
+    return Target.builder()
+        .scopeId(scope)
+        .url(url)
+        .kind(CollectionTargetKindEnum.CALENDAR)
+        .poolId(scope)
+        .seasonLabel("2026/2027")
+        .organizerReference(FfvbPage.fields(url).get("codent"))
+        .poolReference(pool)
+        .competitionReference("DIV")
+        .build();
+  }
 
   /** Deliver one self-contained synthetic page under the roles and read order granted by F01. */
   public static void readPage(

@@ -175,6 +175,10 @@ final class FfvbPassage {
         throw new FfvbAcquisitionException("Unsupported FFVB calendar role");
       }
       CalendarRead read = new CalendarRead(role, calendar.fixtures(target), at);
+      // Keep attributable neighbors even when the page cannot account for every fixture.
+      if (read.fixtures().incompleteStructure()) {
+        invalidRoles.add(new Key(target));
+      }
       if (read.fixtures().needsExport()) {
         if (!role.optional()) {
           deferred.add(read);
@@ -260,7 +264,23 @@ final class FfvbPassage {
       return null;
     }
     ExportContext context = calendar.exportContext();
-    return () -> export(form, context, at, deferred, reason);
+    return new PendingExport(
+        deferred.stream()
+            .map(read -> new Key(read.role().target()))
+            .collect(Collectors.toUnmodifiableSet()),
+        () -> export(form, context, at, deferred, reason),
+        () -> {
+          countExport(reason, "cancelled");
+          finishExport(deferred, at, null, new PermitUnavailable(null));
+        });
+  }
+
+  /** An independent access restriction can end this GET without ever starting its export. */
+  record PendingExport(Set<Key> keys, Runnable fetch, Runnable retainHtml) implements Runnable {
+    @Override
+    public void run() {
+      fetch.run();
+    }
   }
 
   private static String exportReason(List<CalendarRead> deferred) {

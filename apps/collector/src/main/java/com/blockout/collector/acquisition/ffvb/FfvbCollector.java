@@ -39,6 +39,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
@@ -200,7 +201,13 @@ final class FfvbCollector {
           && access.retryAfter() != null) {
         return access.retryAfter().isBefore(now.plus(POLL)) ? access.retryAfter() : now.plus(POLL);
       }
-      abandon(PassageOutcome.REFUSED);
+      try {
+        if (!access.reserved() && access.hold() == ExchangeHoldEnum.REVIEW) {
+          pending.forEach(visit -> retainPendingHtml(visit, controls.get(visit.control)));
+        }
+      } finally {
+        abandon(PassageOutcome.REFUSED);
+      }
       return now.plus(POLL);
     }
     // A failed read-only poll grants nothing and leaves existing continuations intact.
@@ -214,13 +221,33 @@ final class FfvbCollector {
     }
   }
 
+  /**
+   * A pause or hold forbids new starts. Only the original, still admitted GET can be handed off.
+   */
+  private static void retainPendingHtml(FfvbRead visit, ControlWork control) {
+    if (visit.supplement instanceof FfvbPassage.PendingExport export
+        && control != null
+        && visit.initial.stream()
+            .allMatch(
+                grant ->
+                    grant.cycleId().equals(control.runningCycleId())
+                        || grant.cycleId().equals(control.runningFastCycleId()))) {
+      export.retainHtml().run();
+    }
+  }
+
   private void refresh(CollectionBackend.Work work, Map<UUID, ControlWork> controls, Instant now) {
     pending.removeIf(
-        v ->
-            v.control != null && !eligible(controls.get(v.control))
-                || v.validation != null
-                    && v.candidate == null
-                    && !work.validations().contains(v.validation));
+        visit -> {
+          ControlWork control = controls.get(visit.control);
+          if (visit.control != null && !eligible(control)) {
+            retainPendingHtml(visit, control);
+            return true;
+          }
+          return visit.validation != null
+              && visit.candidate == null
+              && !work.validations().contains(visit.validation);
+        });
     for (ControlWork control : controls.values()) {
       if (!eligible(control)) {
         cycles.close(control.runningCycleId());
@@ -313,6 +340,10 @@ final class FfvbCollector {
       }
       if (visit.done) {
         finish(visit);
+        if (visit.periodicGetStartedAt != null && !turn.suspended() && !turn.failed()) {
+          demand.released(
+              visit.control, visit.initial, visit.periodicGetStartedAt, clock.instant());
+        }
       }
     } catch (CollectionBackendFailure failure) {
       if (turn != null
@@ -466,6 +497,19 @@ final class FfvbCollector {
     visit.supplement =
         reader.begin(url, grants, visit.group.points(), cycles::observations, turn::confirm);
     visit.done = visit.supplement == null;
+    if (visit.supplement instanceof FfvbPassage.PendingExport export) {
+      // Only calendars still awaiting evidence retain their owners across the next turn.
+      Map<Boolean, List<Grant>> pendingByRole =
+          grants.stream()
+              .collect(
+                  Collectors.partitioningBy(
+                      grant -> export.keys().contains(new FfvbRead.Key(grant.target()))));
+      visit.initial = pendingByRole.get(true);
+      if (!cycles.explicit(visit.initial.getFirst().cycleId())) {
+        visit.periodicGetStartedAt = turn.startedAt();
+      }
+      cycles.finished(pendingByRole.get(false));
+    }
     if (turn.failed() || turn.suspended()) {
       return;
     }

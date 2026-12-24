@@ -176,12 +176,16 @@ public class FfvbRequestBudget {
       }
     }
 
+    @Nullable Instant startedAt() {
+      return exchange == null ? null : exchange.startedAt();
+    }
+
     void confirm(List<UUID> unused) {
       if (reported) {
         return;
       }
       reported = true;
-      Instant start = exchange == null ? null : exchange.startedAt();
+      Instant start = startedAt();
       Instant after = exchange == null ? null : exchange.retryAfter();
       boolean redirected = exchange != null && exchange.redirected();
       boolean review = exchange != null && exchange.review();
