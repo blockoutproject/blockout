@@ -18,14 +18,22 @@ import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -291,6 +299,92 @@ class AcquisitionSchedulerTest {
     assertThat(admissions)
         .extracting(CollectionBackend.StartCycle::controlId)
         .containsExactly(lnv.id());
+  }
+
+  @Test
+  @DisplayName("Concurrent polls serve LNV while a live FFVB worker retains its only passage")
+  void preservesBlockedFfvbPassage() throws Exception {
+    // Given
+    CompetitionSource ffvb = mock(CompetitionSource.class);
+    when(ffvb.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
+    DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
+    when(discovery.getSources())
+        .thenReturn(
+            Map.of(
+                CollectionProviderEnum.FFVB,
+                ffvb,
+                CollectionProviderEnum.LNV,
+                mock(CompetitionSource.Ordinary.class)));
+    TaskScheduler ticks = mock(TaskScheduler.class);
+    when(ticks.getClock()).thenReturn(atMinute(5));
+    new AcquisitionScheduler(ticks, Runnable::run, lifecycle, discovery, passages, qualification)
+        .start();
+    Runnable minute = poll(ticks, "0 * * * * *");
+    Runnable fiveMinutes = poll(ticks, "0 */5 * * * *");
+    CollectionBackend.ControlWork lnv = competition(2);
+    CollectionBackend.Role role =
+        new CollectionBackend.Role(
+            UUID.randomUUID(), CollectionTargetKindEnum.CALENDAR, UUID.randomUUID(), "page", false);
+    CompletableFuture<UUID> started = new CompletableFuture<>();
+    CompletableFuture<Void> release = new CompletableFuture<>();
+    try (ExecutorService workers = Executors.newFixedThreadPool(3)) {
+      Future<?> held =
+          workers.submit(
+              () ->
+                  lifecycle.runCycle(
+                      CONTROL,
+                      null,
+                      1,
+                      null,
+                      List.of(role),
+                      context -> {
+                        started.complete(context.getCycle().id());
+                        release.join();
+                        lifecycle.complete(context, ticks.getClock().instant());
+                      }));
+      UUID cycle;
+      try {
+        cycle = started.get(10, TimeUnit.SECONDS);
+        CollectionBackend.ControlWork running =
+            new CollectionBackend.ControlWork(
+                CONTROL,
+                CollectionFamilyEnum.FFVB,
+                SEASON,
+                2,
+                true,
+                CollectionSeasonStateEnum.ACTIVE,
+                null,
+                null,
+                cycle,
+                null);
+        CyclicBarrier polls = new CyclicBarrier(2);
+        when(backend.work(lifecycle.getIncarnationId()))
+            .thenAnswer(
+                call -> {
+                  polls.await(10, TimeUnit.SECONDS);
+                  return new CollectionBackend.Work(List.of(running, lnv), List.of());
+                });
+
+        // When
+        Future<?> reconciliation = workers.submit(minute);
+        Future<?> periodic = workers.submit(fiveMinutes);
+        reconciliation.get(10, TimeUnit.SECONDS);
+        periodic.get(10, TimeUnit.SECONDS);
+
+        // Then
+        assertThat(held.isDone()).isFalse();
+        verify(passages).execute(any());
+        verify(backend, never()).runningCycleStartedAt(any(), any());
+        verify(backend, never()).interrupt(any(), any(), any());
+      } finally {
+        release.complete(null);
+      }
+      held.get(10, TimeUnit.SECONDS);
+      verify(backend).complete(cycle, ticks.getClock().instant());
+      assertThat(admissions)
+          .extracting(CollectionBackend.StartCycle::controlId)
+          .containsExactly(CONTROL, lnv.id());
+    }
   }
 
   @Test
