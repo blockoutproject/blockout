@@ -26,6 +26,15 @@ Compare date-only and timed matches across time zones and a daylight-saving boun
 
 Use gaps and more than one page of dates. Verify complete days, stable order and no duplicated matches. Retry a failed continuation from the retained list.
 
+### Home calendar
+
+Run `npx nx run-many -t lint typecheck test -p mobile` and start Metro with `npx nx run mobile:serve`. Use a signed-in test account on iOS and Android in both themes. In one [season](../009-following-personal-feed/quickstart.md#integrated-personal-season-and-calendar), follow two pools with matches on the same day and a team playing in the first pool.
+
+1. Open “À venir” and “Terminés”. Delay the initial read. Check one loading announcement, neutral placeholders and no invented status. Scroll through two pools on one day and into the next. The centered date enters with the first pool, pins just below the tabs and yields to the next date without a full-width strip. Check the year in the accessible heading and immediate display with reduced motion.
+2. Use two simultaneous matches in the first pool, one involving the followed team. Each appears once. Open the pool heading and each card, including a tap on the badge. Check the three distinct destinations and return to the same tab, season and position. Refresh, retry a failed next page and reach the last card above navigation.
+3. At 320 logical points with enlarged text, check a long pool name, unequal team names, missing artwork and a missing division. Verify full labels, aligned logos, a centered upright value on a contrasting fill and a continuous pool tint between cards. Revisit recycled rows.
+4. Compare the [badge and banner](data-model.md#calendar-derivation) with their accessible labels. Check a known time and a date alone in Upcoming. In Completed, include a missing result, `3–0` and `3/F`. Exercise provisional and unconfirmed results in both tabs. Check that the time never replaces a result.
+
 ### Official standings and participant reads
 
 Compare a published row, an unmatched row and a known team without an official row. Keep published statistics and separate participant reads. At default and enlarged text sizes, compare 10 J, 7 G and 3 P in the list and below the podium. Each value stays beside its label, including when a pair moves to the next line. Check two-digit ranks and the vertical podium statistics separately.
@@ -39,7 +48,7 @@ Verify the labels for an available or missing division and season through the pa
 On iOS and Android in both appearances, use synthetic divisions with light, dark and mixed gradient stops, plus a case without a division.
 
 - In [Club Teams](../003-shared-quality/quickstart.md#sporting-rows), check that the heading counts the current season’s teams and that Home keeps its own selection. Include an inherited crest and a team without a division. An empty list keeps the selected season. A club without seasons has no selector. A failed read does not show another season’s teams.
-- Scroll a multi-match pool in Home and Team calendars. Check the continuous tint, single heading halo, even match spacing, a fine perimeter on the group only and neutral team separators. Check that the softer shadow under each match remains continuous at cell joins and during loading. Hold a match, linked standings entry and Match summary row. Their appearance should stay unchanged.
+- Scroll a multi-match pool in Club, Team and Pool calendars. Check lateral and stacked dates, continuous tint, single heading halo, even match spacing, a fine perimeter on the group only and neutral team separators. Check that the softer shadow under each match remains continuous at cell joins and during loading. Hold a match, linked standings entry and Match summary row. Their appearance should stay unchanged.
 - Hold and cancel each layout option without an extra frame or a layout change. Switch Team and Pool standings between Cards and List with and without reduced motion. Check that the indicator starts moving on activation, slides smoothly and settles immediately under reduced motion. Reverse a slide before it finishes and check the final selection. Start with visible versioned logos. On iOS with a three-column podium, switch List to Cards and back at least twice without leaving the screen. Verify that every switch preserves the logos without placeholders or extra downloads. Check that the card shadow remains outside and each halo stays inside its rounded edge. Check the selected radio state and the heavier checked glyph even on white or black. Both selectors stay neutral. The Team list marker retains the division color.
 - Compare the division sample with the contribution and moderation ribbons. Verify readable text with artwork present and absent. An unsafe gradient should yield the primary fill under text while the sample preserves all authored stops.
 

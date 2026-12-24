@@ -29,6 +29,8 @@ Evaluate category once per request. A definitive official result gives Completed
 
 Convert an established instant into the requested IANA grouping zone. A date alone keeps its sporting date. Order days ascending for Upcoming and descending for Completed; order pools by stable UUID and matches by known instant in the traversal direction, unknown times last, then UUID. The exclusive continuation day uses that same category and zone. Read day selection and its matches in one short read-only repeatable-read transaction. Concurrent changes across pages remain possible and are resolved by explicit refresh, not a durable server snapshot.
 
+On Home, derive the badge from each `MatchSummaryResponse` in the received group. A result supplies the two set totals, including zero, or the exact `specialLabel`. Preserve either form independently of set detail. Only provisional and unconfirmed results need a banner. Keep their distinct labels and add “Résultat définitif indisponible” in Completed. Without a result, use the formatted instant or “Heure à confirmer” in Upcoming and “Résultat indisponible” in Completed. The server supplies the category.
+
 ## Qualified documents
 
 F02 retains only current qualified reference data and its observation time/order. Information-sheet locators carry the supported season, organizer and match code used by the official form. Scoresheets use the qualified URL published for the match by FFVB or LNV. Professional statistics use their separate LNV URL. The backend checks current eligibility before retrieving a document, and validates provider origins and redirects during retrieval.

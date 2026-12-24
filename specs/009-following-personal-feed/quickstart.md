@@ -39,7 +39,7 @@ Use the [shared row checks](../003-shared-quality/quickstart.md#sporting-rows) w
 
 ### Integrated personal season and calendar
 
-Use the shared seasonal selection through the calendar and lists. Check complete days, absence versus read failure, and safe owner or season changes during delayed work.
+Use the shared seasonal selection through the [Home calendar](../007-sporting-consultation/quickstart.md#home-calendar) and lists. Check complete days, absence versus read failure, and safe owner or season changes during delayed work.
 
 ### Shared season and native Home presentation
 
