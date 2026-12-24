@@ -483,16 +483,16 @@ final class FfvbCollector {
   private void readPage(FfvbRead visit, Turn turn, List<Grant> grants) {
     URI url = FfvbPage.complete(URI.create(visit.group.reference()));
     FfvbPassage reader = source.passage();
-    visit.supplement =
+    FfvbPassage.PendingExport export =
         reader.begin(url, grants, visit.group.points(), cycles::observations, turn::confirm);
-    visit.done = visit.supplement == null;
-    if (visit.supplement instanceof FfvbPassage.PendingExport export) {
+    if (export == null) {
+      visit.done = true;
+    } else {
+      visit.supplement = export;
       // Only calendars still awaiting evidence retain their owners across the next turn.
       Map<Boolean, List<Grant>> pendingByRole =
           grants.stream()
-              .collect(
-                  Collectors.partitioningBy(
-                      grant -> export.keys().contains(new FfvbRead.Key(grant.target()))));
+              .collect(Collectors.partitioningBy(grant -> export.requires(grant.target())));
       visit.initial = pendingByRole.get(true);
       if (!cycles.explicit(visit.initial.getFirst().cycleId())) {
         visit.periodicGetStartedAt = turn.startedAt();

@@ -298,11 +298,12 @@ class FfvbScheduleTest {
 
     // When
     Plan plan = plan(List.of(active, ordinary), now);
-    Group combined = plan.groups().getFirst();
-    Group background = plan.groups().getLast();
+    UUID control = UUID.randomUUID();
+    FfvbRead combined = new FfvbRead(control, plan.groups().getFirst());
+    FfvbRead background = new FfvbRead(control, plan.groups().getLast());
 
     // Then
-    assertThat(combined.needs())
+    assertThat(combined.group.needs())
         .extracting(Need::role)
         .containsExactly(FfvbRead.Role.MONITORING, FfvbRead.Role.ACTIVE);
     assertThat(combined.priority(now, false).due()).isEqualTo(H.minusSeconds(3600));

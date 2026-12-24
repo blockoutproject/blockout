@@ -65,7 +65,7 @@ final class FfvbPassage {
    * Read one admitted page, release unused optional roles, then deliver independent observations.
    * The returned continuation performs at most one CSV read, with a new transport reservation.
    */
-  @Nullable Runnable begin(
+  @Nullable PendingExport begin(
       URI url,
       List<Grant> grants,
       Set<UUID> points,
@@ -113,7 +113,7 @@ final class FfvbPassage {
   }
 
   /** Confirm the usable roles before handoff. A table must never hold a ready score. */
-  private @Nullable Runnable publish(
+  private @Nullable PendingExport publish(
       FfvbCalendar calendar, Instant at, List<Role> roles, Consumer<List<UUID>> confirm) {
     Set<UUID> pools =
         roles.stream()
@@ -247,7 +247,7 @@ final class FfvbPassage {
     };
   }
 
-  private @Nullable Runnable supplement(
+  private @Nullable PendingExport supplement(
       FfvbCalendar calendar, Instant at, List<CalendarRead> deferred) {
     if (deferred.isEmpty()) {
       return null;
@@ -277,6 +277,10 @@ final class FfvbPassage {
 
   /** An independent access restriction can end this GET without ever starting its export. */
   record PendingExport(Set<Key> keys, Runnable fetch, Runnable retainHtml) implements Runnable {
+    boolean requires(Target target) {
+      return keys.contains(new Key(target));
+    }
+
     @Override
     public void run() {
       fetch.run();

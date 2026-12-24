@@ -6,16 +6,21 @@ import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.ScopeFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.CollectionBackend.ValidationWork;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Group;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Traversal;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -84,13 +89,56 @@ class FfvbSelectionTest {
   }
 
   @Test
-  @DisplayName("The export after a fourth active GET yields to the oldest background need")
+  @DisplayName(
+      "Across seasons the fourth active page yields to monitoring before its shared export")
   void yieldsBeforeExport() {
-    active.previous = UUID.randomUUID();
-    List<FfvbRead> choices = List.of(active, background);
-    assertThat(selector.next(choices, NOW, 4)).isSameAs(background);
-    assertThat(selector.next(choices, NOW, 5)).isSameAs(active);
-    assertThat(selector.next(List.of(active), NOW, 4)).isSameAs(active);
+    // Given
+    FfvbRead first = visit("first", FfvbRead.Role.ACTIVE, 4, 12);
+    FfvbRead redirect = visit("redirect", FfvbRead.Role.ACTIVE, 4, 10);
+    redirect.redirect = mock(FfvbExchange.class);
+    FfvbRead menu =
+        visit("menu", FfvbRead.Role.DISCOVERY, 360, 20, target(CollectionTargetKindEnum.DISCOVERY));
+    FfvbRead club =
+        visit(
+            "club",
+            FfvbRead.Role.SUPPLEMENT,
+            1440,
+            15,
+            target(CollectionTargetKindEnum.CLUB_SHEET));
+    FfvbRead manual =
+        visit(
+            "manual",
+            FfvbRead.Role.SUPPLEMENT,
+            1440,
+            12,
+            target(CollectionTargetKindEnum.CALENDAR).toBuilder().seasonLabel("2025/2026").build());
+    FfvbRead validation =
+        new FfvbRead(new ValidationWork(UUID.randomUUID(), 1, CollectionProviderEnum.FFVB), NOW);
+    FfvbRead shared =
+        visit(
+            "shared",
+            FfvbRead.Role.ACTIVE,
+            4,
+            6,
+            target(CollectionTargetKindEnum.CALENDAR),
+            target(CollectionTargetKindEnum.CALENDAR));
+    List<FfvbRead> choices =
+        new ArrayList<>(
+            List.of(menu, club, validation, manual, background, shared, active, redirect, first));
+
+    // When / Then
+    long starts = 0;
+    for (FfvbRead winner : List.of(first, redirect, active)) {
+      assertThat(selector.next(choices, NOW.plusSeconds(14 * starts), starts)).isSameAs(winner);
+      choices.remove(winner);
+      starts++;
+    }
+    assertThat(selector.next(choices, NOW.plusSeconds(42), 3)).isSameAs(shared);
+    shared.supplement =
+        export(shared.group.needs().getFirst().target(), shared.group.needs().getLast().target());
+    assertThat(selector.next(choices, NOW.plusSeconds(56), 4)).isSameAs(background);
+    assertThat(selector.next(choices, NOW.plusSeconds(70), 5)).isSameAs(shared);
+    assertThat(selector.next(List.of(shared), NOW.plusSeconds(56), 4)).isSameAs(shared);
   }
 
   @Test
@@ -122,15 +170,34 @@ class FfvbSelectionTest {
         .isEqualTo(NOW.plusSeconds(14));
   }
 
-  private static FfvbPassage.PendingExport export(Target calendar) {
-    return new FfvbPassage.PendingExport(Set.of(new FfvbRead.Key(calendar)), () -> {}, () -> {});
+  private static FfvbPassage.PendingExport export(Target... calendars) {
+    return new FfvbPassage.PendingExport(
+        Arrays.stream(calendars).map(FfvbRead.Key::new).collect(Collectors.toSet()),
+        () -> {},
+        () -> {});
+  }
+
+  private static Target target(CollectionTargetKindEnum kind) {
+    return Target.builder().kind(kind).seasonLabel("2026/2027").scopeId(UUID.randomUUID()).build();
   }
 
   private static FfvbRead visit(String link, FfvbRead.Role type, int minutes, int overdue) {
-    Target target =
-        Target.builder().kind(CollectionTargetKindEnum.CALENDAR).scopeId(UUID.randomUUID()).build();
-    Need need =
-        new Need(target, NOW.minusSeconds(60L * overdue), Duration.ofMinutes(minutes), type, false);
-    return new FfvbRead(UUID.randomUUID(), new Group(link, List.of(), List.of(need), Set.of()));
+    return visit(link, type, minutes, overdue, target(CollectionTargetKindEnum.CALENDAR));
+  }
+
+  private static FfvbRead visit(
+      String link, FfvbRead.Role type, int minutes, int overdue, Target... targets) {
+    List<Need> needs =
+        Arrays.stream(targets)
+            .map(
+                target ->
+                    new Need(
+                        target,
+                        NOW.minusSeconds(60L * overdue),
+                        Duration.ofMinutes(minutes),
+                        type,
+                        false))
+            .toList();
+    return new FfvbRead(UUID.randomUUID(), new Group(link, List.of(), needs, Set.of()));
   }
 }

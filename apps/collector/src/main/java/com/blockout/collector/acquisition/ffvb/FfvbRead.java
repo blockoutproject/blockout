@@ -77,27 +77,43 @@ final class FfvbRead {
     return directory != null ? directory.url().toString() : validation.sourceBindingId().toString();
   }
 
+  /** Rank only work still owed. A retained export competes from the GET that made it necessary. */
   Priority priority(Instant now, boolean fifth) {
-    if (supplement instanceof FfvbPassage.PendingExport export) {
-      List<FfvbSchedule.Need> remaining =
-          group.needs().stream()
-              .filter(need -> export.keys().contains(new Key(need.target())))
-              .toList();
-      // A frozen calendar can outlive its points window. Only its mandatory CSV remains.
-      if (remaining.isEmpty()) {
-        return new Priority(
-            0, Role.SUPPLEMENT, periodicGetStartedAt, URI.create(group.reference()));
-      }
-      return group.priority(now, fifth, remaining);
+    if (group == null) {
+      return new Priority(
+          (double) Duration.between(due, now).toMillis() / 360,
+          Role.DISCOVERY,
+          due,
+          URI.create(key()));
     }
-    if (group != null) {
-      return group.priority(now, fifth);
+
+    Role category = Role.SUPPLEMENT;
+    Instant oldest = periodicGetStartedAt == null ? now : periodicGetStartedAt;
+    Instant deadline = oldest;
+    double delay = 0;
+    for (FfvbSchedule.Need need : group.needs()) {
+      if (supplement instanceof FfvbPassage.PendingExport export
+          && !export.requires(need.target())) {
+        continue;
+      }
+      if (need.role().compareTo(category) < 0) {
+        category = need.role();
+      }
+      if (need.due().isBefore(oldest)) {
+        oldest = need.due();
+      }
+      double score =
+          (double) Duration.between(need.due(), now).toMillis() / need.period().toMinutes();
+      if (score > delay || score == delay && need.due().isBefore(deadline)) {
+        delay = score;
+        deadline = need.due();
+      }
     }
     return new Priority(
-        (double) Duration.between(due, now).toMillis() / 360,
-        FfvbRead.Role.DISCOVERY,
-        due,
-        URI.create(key()));
+        delay,
+        category,
+        fifth && category != Role.ACTIVE ? oldest : deadline,
+        URI.create(group.reference()));
   }
 
   enum Role {

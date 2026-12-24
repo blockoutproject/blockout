@@ -4,7 +4,6 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Role;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
-import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -55,37 +54,7 @@ final class FfvbSchedule {
   record Need(Target target, Instant due, Duration period, FfvbRead.Role role, boolean committed) {}
 
   /** One qualified reference, with independent roles and no implicit rights over other pools. */
-  record Group(String reference, List<Role> roles, List<Need> needs, Set<UUID> points) {
-    FfvbRead.Priority priority(Instant now, boolean fifth) {
-      return priority(now, fifth, needs);
-    }
-
-    FfvbRead.Priority priority(Instant now, boolean fifth, List<Need> remaining) {
-      FfvbRead.Role category = FfvbRead.Role.SUPPLEMENT;
-      Instant oldest = remaining.getFirst().due();
-      Instant due = oldest;
-      double delay = 0;
-      for (Need need : remaining) {
-        if (need.role().compareTo(category) < 0) {
-          category = need.role();
-        }
-        if (need.due().isBefore(oldest)) {
-          oldest = need.due();
-        }
-        double score =
-            (double) Duration.between(need.due(), now).toMillis() / need.period().toMinutes();
-        if (score > delay || score == delay && need.due().isBefore(due)) {
-          delay = score;
-          due = need.due();
-        }
-      }
-      return new FfvbRead.Priority(
-          delay,
-          category,
-          fifth && category != FfvbRead.Role.ACTIVE ? oldest : due,
-          URI.create(reference));
-    }
-  }
+  record Group(String reference, List<Role> roles, List<Need> needs, Set<UUID> points) {}
 
   /** The reader retains first sight of previously unserved roles across repeated evaluations. */
   static Plan plan(
