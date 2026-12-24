@@ -70,7 +70,7 @@ class FfvbSelectionTest {
     Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
     Need served = new Need(table, due.due(), due.period(), due.role(), false);
     FfvbRead page =
-        new FfvbRead(active.control, new Group("page", List.of(), List.of(served), Set.of()));
+        new FfvbRead(active.control, new Group("page", List.of(), List.of(served), Set.of(), null));
     page.periodicGetStartedAt = NOW.minusSeconds(14);
     page.supplement = export(calendar);
     FfvbRead menu = visit("menu", FfvbRead.Role.DISCOVERY, 360, 90);
