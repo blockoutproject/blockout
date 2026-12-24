@@ -32,4 +32,5 @@
 ## Notes
 
 - A13, FR-013–FR-015 and SC-003 cover the two lists under All seasons and a single season. The selection applies when a collapsed section reopens. Identical names preserve ordering and exact destinations.
+- A18, FR-019, FR-021 and SC-004 distinguish a single match selected by several follows from distinct simultaneous matches. F03 owns the Home calendar layout.
 - The two implementation-detail criteria remain open because FR-029 specifies “one virtualized list” and states that “Query retains both traversals.”

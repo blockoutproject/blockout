@@ -31,6 +31,8 @@
 
 ## Notes
 
+- FR-034 covers the slanted Home badge on a neutral match card, including the fallback when the division color is missing. Loading placeholders remain neutral. A42, FR-043 and SC-012 keep one entrance per pool and day, with the date entering alongside the first pool.
+
 - A23, A28, A31, A33, A37 and SC-009 cover the shared Club, Team and Pool identity, opaque collapse and independent tab positions. FR-033–FR-035 and FR-039 distinguish the passive Club locality from the Team link and preserve the separate follow action and count on Team and Pool. F03 FR-024 governs Map.
 - A43, FR-030, FR-033, FR-045 and SC-007 cover full names, text enlargement, missing artwork and exact links across the three Search lists, two Following lists and Club teams. FR-043 keeps each visible row as one unit.
 
