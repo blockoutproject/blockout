@@ -63,15 +63,18 @@ public class CollectionCycleAccess {
    * @param id current cycle
    * @param matchId known match identity resolved by the sporting owner
    * @param poolId immutable owning pool resolved by the sporting owner
+   * @param readOrdinal order of the observation within the admitted cycle
    * @return locked cycle and frozen detail or parent calendar context
    * @throws CollectionConflictException when the cycle is obsolete, terminal or candidate-only, or
    *     neither the match detail nor its parent calendar is admitted
    * @throws CollectionNotFoundException when the retained cycle is unknown
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public AdmittedScope<Target> requireDetail(UUID id, UUID matchId, UUID poolId) {
+  public AdmittedScope<Target> requireDetail(UUID id, UUID matchId, UUID poolId, long readOrdinal) {
     Cycle cycle = requireRunningControl(id);
-    return new AdmittedScope<>(cycle, detailTarget(id, matchId, () -> Optional.of(poolId)));
+    Target target = detailTarget(id, matchId, () -> Optional.of(poolId));
+    store.requireRead(cycle, target, readOrdinal);
+    return new AdmittedScope<>(cycle, target);
   }
 
   /**
