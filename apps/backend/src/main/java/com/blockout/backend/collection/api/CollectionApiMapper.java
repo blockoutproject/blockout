@@ -1,13 +1,22 @@
 package com.blockout.backend.collection.api;
 
+import com.blockout.backend.collection.application.model.CollectionExchange;
 import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.model.RecordCollectionResult;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
+import com.blockout.backend.collection.application.service.ProviderAccess;
 import com.blockout.backend.config.MappingConfiguration;
+import com.blockout.backend.generated.ingestion.model.CollectionAccessInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionControlInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleInternalResponse;
+import com.blockout.backend.generated.ingestion.model.CollectionFactInternalResponse;
+import com.blockout.backend.generated.ingestion.model.CollectionFactsInternalResponse;
+import com.blockout.backend.generated.ingestion.model.CollectionGrantInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionReservationInternalResponse;
+import com.blockout.backend.generated.ingestion.model.CollectionRoleInternalRequest;
+import com.blockout.backend.generated.ingestion.model.CollectionScopeFailure;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
@@ -17,6 +26,8 @@ import com.blockout.backend.generated.ingestion.model.CollectorRuntimeInternalRe
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.ObserveSeasonSourceInternalRequest;
 import com.blockout.backend.generated.ingestion.model.RecordCollectionResultInternalRequest;
+import com.blockout.backend.generated.ingestion.model.ReportCollectionExchangeInternalRequest;
+import com.blockout.backend.generated.ingestion.model.ReserveCollectionExchangeInternalRequest;
 import com.blockout.backend.generated.ingestion.model.SeasonSourceInternalResponse;
 import com.blockout.backend.generated.ingestion.model.SourceValidationInternalResponse;
 import com.blockout.backend.generated.ingestion.model.SourceValidationWorkInternalResponse;
@@ -260,6 +271,37 @@ public interface CollectionApiMapper {
    * @return application command retaining its conditional purpose
    */
   CollectionState.StartCycle toCommand(StartCollectionCycleInternalRequest source);
+
+  CollectionExchange.Role toRole(CollectionRoleInternalRequest source);
+
+  CollectionExchange.Request toCommand(ReserveCollectionExchangeInternalRequest source);
+
+  ProviderAccess.Report toReport(ReportCollectionExchangeInternalRequest source);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  @Mapping(target = "minimumSpacingMillis", expression = "java(source.minimumSpacing().toMillis())")
+  CollectionAccessInternalResponse toDto(ProviderAccess.Status source);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  CollectionScopeFailure toDto(CollectionExchange.ScopeFailure source);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  CollectionFactsInternalResponse toDto(CollectionExchange.Page source);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  @Mapping(target = "sharedReference", source = "target.aliasUrl")
+  CollectionFactInternalResponse toDto(CollectionExchange.Fact source);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  CollectionReservationInternalResponse toDto(CollectionExchange.Reservation source);
+
+  @Mapping(target = "additionalProperties", ignore = true)
+  CollectionGrantInternalResponse toDto(CollectionExchange.Grant source);
+
+  /** Eligible facts and read grants contain no personal locality. */
+  default CollectionTargetInternalResponse toDto(CollectionState.Target target) {
+    return toDto(new CollectionState.ServedTarget(target, null, null, null, null));
+  }
 
   /**
    * Preserves explicit absence before registration.

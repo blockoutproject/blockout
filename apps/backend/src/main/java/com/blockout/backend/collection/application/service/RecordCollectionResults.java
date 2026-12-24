@@ -59,6 +59,7 @@ public class RecordCollectionResults {
         && previous.readOrdinal() >= command.readOrdinal()) {
       return cycle;
     }
+    Instant startedAt = store.requireRead(cycle, target, command.readOrdinal());
     Instant sportingAttempt = command.sportingDetailAttemptedAt();
     if (sportingAttempt != null) {
       if (target.provider() == null) {
@@ -95,6 +96,9 @@ public class RecordCollectionResults {
             command.obtainedCount(),
             command.rejectedCount(),
             lastSportingAttempt));
+    if (startedAt != null && target.scopeId().equals(command.scopeId())) {
+      store.recordRead(cycle, target, command, startedAt);
+    }
     if (cycle.mode() == CollectionModeEnum.INITIAL_IMPORT) {
       recordInitial(cycle, target, command);
     }

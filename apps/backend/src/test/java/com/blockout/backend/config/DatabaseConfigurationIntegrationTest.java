@@ -126,6 +126,48 @@ class DatabaseConfigurationIntegrationTest {
     }
   }
 
+  @Test
+  @DisplayName("An existing control and runtime grant no provider access on upgrade")
+  void upgradesProviderAccess() throws Exception {
+    // Given the deployed schema through collection-ffvb-admission
+    String schema = "provider_access";
+    createSchema(schema);
+    try (Connection connection = migrationConnection(schema);
+        Liquibase liquibase = openChangelog(connection, MASTER)) {
+      liquibase.update(11, new Contexts(), new LabelExpression());
+    }
+    try (Connection connection = applicationConnection(schema)) {
+      JdbcTemplate sql = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+      UUID runtime = UUID.randomUUID();
+      sql.update("UPDATE collector_runtime SET incarnation_id = ? WHERE id = 1", runtime);
+      sql.update(
+          """
+          UPDATE collection_control SET enabled = TRUE, last_success_at = '2026-01-01T10:00:00Z'
+          WHERE family = 'CLUB_SHEETS'
+          """);
+
+      // When
+      applyMasterTwice(schema);
+
+      // Then
+      assertThat(
+              sql.queryForObject(
+                  "SELECT hold FROM collection_provider_access WHERE provider = 'FFVB'",
+                  String.class))
+          .isEqualTo("REVIEW");
+      assertThat(sql.queryForObject("SELECT incarnation_id FROM collector_runtime", UUID.class))
+          .isEqualTo(runtime);
+      assertThat(
+              sql.queryForObject(
+                  """
+                  SELECT enabled AND last_success_at = '2026-01-01T10:00:00Z'
+                  FROM collection_control WHERE family = 'CLUB_SHEETS'
+                  """,
+                  Boolean.class))
+          .isTrue();
+    }
+  }
+
   private void applyMasterTwice(String schema) throws Exception {
     migrate(schema, MASTER);
     try (Connection connection = migrationConnection(schema);

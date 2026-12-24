@@ -20,7 +20,30 @@ interface CollectionTargetRepository
    * @param page bounded requested page
    * @return stable kind/scope order without a count query
    */
-  Slice<CollectionTargetEntity> findByCycleIdOrderByKindAscScopeIdAsc(UUID cycleId, Pageable page);
+  Slice<CollectionTargetEntity> findByCycleIdAndAdditionalFalseOrderByKindAscScopeIdAsc(
+      UUID cycleId, Pageable page);
+
+  /** Interrupted cycles can retain a target snapshot without reserving any future work. */
+  @Query(
+      """
+      SELECT t FROM CollectionTargetEntity t
+      JOIN CollectionCycleEntity c ON c.id = t.cycleId
+      JOIN CollectorRuntimeEntity r ON r.incarnationId = c.incarnationId
+      WHERE t.cycleId = :cycleId AND t.scopeId IN :scopes
+        AND c.completedAt IS NULL AND c.interruptionReason IS NULL
+      """)
+  List<CollectionTargetEntity> exchangeRoles(UUID cycleId, Set<UUID> scopes);
+
+  @Query(
+      """
+      SELECT COALESCE(MAX(t.readOrdinal), 0L) + 1L
+      FROM CollectionTargetEntity t WHERE t.cycleId = :cycleId
+      """)
+  long nextReadOrdinal(UUID cycleId);
+
+  boolean existsByCycleIdAndReferenceAndReservationIdIsNotNull(UUID cycleId, String reference);
+
+  List<CollectionTargetEntity> findByReservationId(UUID reservationId);
 
   /**
    * Finds unreleased roles under the primary's season lock. Later evidence proves prior release

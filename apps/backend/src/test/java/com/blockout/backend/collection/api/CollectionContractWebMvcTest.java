@@ -10,11 +10,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
+import com.blockout.backend.collection.application.model.CollectionExchange;
+import com.blockout.backend.collection.application.model.CollectionExchange.ScopeFailure;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.service.AcceptSourceValidation;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
+import com.blockout.backend.collection.application.service.CollectionExchanges;
+import com.blockout.backend.collection.application.service.CollectionFacts;
 import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
+import com.blockout.backend.collection.application.service.ProviderAccess;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
@@ -27,6 +32,7 @@ import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.SourceValidationStateEnum;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -52,7 +58,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Exercises producer serialization and request refusal through real generated MVC contracts. */
-@WebMvcTest(CollectorOperationsController.class)
+@WebMvcTest({CollectorOperationsController.class, CollectionExchangeController.class})
 @Import({
   HttpConfiguration.class,
   SecurityConfiguration.class,
@@ -74,6 +80,100 @@ class CollectionContractWebMvcTest {
       "{" + INTERRUPTION_CONTEXT + ",\"interruptionReason\":\"execution-failed\"}";
 
   @Autowired private MockMvc mvc;
+
+  @MockitoBean private CollectionExchanges exchanges;
+  @MockitoBean private CollectionFacts facts;
+
+  @Test
+  @DisplayName("Reader access and the complete cursor page are distinct from admission")
+  void readsFactsWithoutAuthority() throws Exception {
+    // Given
+    UUID next = UUID.randomUUID();
+    when(exchanges.access(INCARNATION, CollectionProviderEnum.FFVB))
+        .thenReturn(
+            new ProviderAccess.Status(
+                Duration.ofSeconds(14),
+                STARTED,
+                7,
+                0,
+                false,
+                null,
+                null,
+                false,
+                List.of(new ScopeFailure(next, 2, STARTED))));
+    when(facts.page(INCARNATION, CONTROL, 9L, null, STARTED, INTERRUPTED, STARTED, INTERRUPTED))
+        .thenReturn(new CollectionExchange.Page(List.of(), next));
+
+    // When / Then
+    mvc.perform(
+            get("/ingestion/collection-access")
+                .with(collector())
+                .param("incarnationId", INCARNATION.toString())
+                .param("provider", "ffvb"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.minimumSpacingMillis").value(14000))
+        .andExpect(jsonPath("$.starts").value(7))
+        .andExpect(jsonPath("$.scopeFailures[0].scopeKey").value(next.toString()))
+        .andExpect(jsonPath("$.scopeFailures[0].failures").value(2))
+        .andExpect(jsonPath("$.scopeFailures[0].failedAt").value(STARTED.toString()));
+    mvc.perform(
+            get("/ingestion/collection-facts")
+                .with(collector())
+                .param("incarnationId", INCARNATION.toString())
+                .param("controlId", CONTROL.toString())
+                .param("revision", "9")
+                .param("readFrom", STARTED.toString())
+                .param("readThrough", INTERRUPTED.toString())
+                .param("missingPointsAfter", STARTED.toString())
+                .param("missingPointsThrough", INTERRUPTED.toString()))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.items").isEmpty())
+        .andExpect(jsonPath("$.nextAfterId").value(next.toString()));
+    verifyNoInteractions(cycles);
+  }
+
+  @Test
+  @DisplayName("A directory exchange needs a confirmed grant and a correlated access report")
+  void correlatesExchange() throws Exception {
+    // Given
+    UUID reservation = UUID.randomUUID();
+    when(exchanges.reserve(ArgumentMatchers.any()))
+        .thenReturn(new CollectionExchange.Reservation(reservation, List.of()));
+
+    // When / Then
+    mvc.perform(
+            MockMvcRequestBuilders.post("/ingestion/collection-reservations")
+                .with(collector())
+                .contentType("application/json")
+                .content(
+                    """
+            {"incarnationId":"%s","provider":"ffvb","purpose":"directory"}
+            """
+                        .formatted(INCARNATION)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reservationId").value(reservation.toString()))
+        .andExpect(jsonPath("$.grants").isEmpty());
+    mvc.perform(
+            MockMvcRequestBuilders.post("/ingestion/collection-outcomes")
+                .with(collector())
+                .contentType("application/json")
+                .content(
+                    """
+            {"incarnationId":"%s","provider":"ffvb","reservationId":"%s","outcome":"not-sent","redirected":false,"scopeKey":"%s"}
+            """
+                        .formatted(INCARNATION, reservation, CONTROL)))
+        .andExpect(status().isNoContent());
+    Mockito.verify(exchanges)
+        .report(
+            INCARNATION,
+            CollectionProviderEnum.FFVB,
+            new ProviderAccess.Report(
+                reservation, null, ProviderAccess.Outcome.NOT_SENT, null, null, CONTROL),
+            false,
+            null);
+  }
 
   @MockitoBean private ObserveCollectionSource sources;
 

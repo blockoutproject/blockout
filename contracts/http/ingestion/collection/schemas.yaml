@@ -188,6 +188,12 @@ StartCollectionCycleInternalRequest:
       type: string
       description: Pending request being consumed; absent for a periodic tick or source validation.
       format: uuid
+    selection:
+      type: array
+      description: Complete initial scope proposed once for an enabled reader-selected periodic control. Omit for validation or explicit requests.
+      minItems: 1
+      items:
+        $ref: "#/CollectionRoleInternalRequest"
   required:
     - cycleId
     - incarnationId
@@ -273,9 +279,8 @@ CollectionTargetInternalResponse:
     url:
       type: string
       description: >-
-        Qualified official read URL with no credentials or arbitrary host. For FFVB calendars and
-        standings this is the complete publication URL (calend=COMPLET), even when the stored
-        reference uses a different mode or omits it.
+        Qualified reference without credentials. A reader-selected scope carries the approved reference verbatim.
+        The reader resolves native navigation and checks the configured origin.
       format: uri
     seasonLabel:
       type: string
@@ -666,3 +671,346 @@ SeasonSourceInternalResponse:
   required:
     - seasonId
     - sourceBindingId
+ExchangePurposeEnum:
+  title: ExchangePurposeEnum
+  type: string
+  description: Authority required for a single physical exchange.
+  enum:
+    - directory
+    - validation
+    - publication
+    - continuation
+ExchangeOutcomeEnum:
+  title: ExchangeOutcomeEnum
+  type: string
+  description: A failure can precede transmission. A proven local refusal is not a failure.
+  enum:
+    - valid
+    - inconclusive
+    - failure
+    - not-sent
+ExchangeHoldEnum:
+  title: ExchangeHoldEnum
+  type: string
+  description: Temporary requires a lower bound. Review always requires explicit clearance.
+  enum:
+    - temporary
+    - review
+CollectionRoleInternalRequest:
+  title: CollectionRoleInternalRequest
+  type: object
+  description: One proposed observation in its qualified context.
+  additionalProperties: false
+  properties:
+    scopeId:
+      type: string
+      description: Stable authorized scope.
+      format: uuid
+    kind:
+      $ref: ../../common/collection-enums.yaml#/CollectionTargetKindEnum
+    sourceBindingId:
+      type: string
+      description: Source binding for seasonal observations.
+      format: uuid
+    reference:
+      type: string
+      description: Exact qualified reference if one exists, never a constructed request URL.
+      minLength: 1
+    optional:
+      type: boolean
+      description: A second role on the same response, with no request or completion obligation.
+  required:
+    - scopeId
+    - kind
+    - optional
+CollectionFactInternalResponse:
+  title: CollectionFactInternalResponse
+  type: object
+  description: Eligibility and committed evidence for one role. Absent times mean no proven event.
+  additionalProperties: true
+  properties:
+    target:
+      $ref: "#/CollectionTargetInternalResponse"
+    level:
+      $ref: ../../common/collection-enums.yaml#/CollectionSourceScopeEnum
+    sharedReference:
+      type: string
+      description: Previously verified alternative for this role.
+      minLength: 1
+    firstEligibleAt:
+      type: string
+      description: Earliest known eligibility of an unserved role.
+      format: date-time
+    readStartedAt:
+      type: string
+      description: Start of the last attempt for this role and individual reference, including a failure.
+      format: date-time
+    lastVerifiedStart:
+      type: string
+      description: Start of the last read accepted in both phases for this role and individual reference.
+      format: date-time
+    verified:
+      type: boolean
+      description: Acquisition and integration succeeded in the same attempt.
+    hasFixtures:
+      type: boolean
+      description: A fixture exists even if no reliable kickoff falls inside the window.
+    pendingStarts:
+      type: array
+      description: Known pending kickoffs inside the requested window.
+      items:
+        type: string
+        format: date-time
+    missingSetPointsSince:
+      type: string
+      description: Accepted played result still lacking compatible points.
+      format: date-time
+    finalChanges:
+      type: array
+      description: Distinct observation times of relevant accepted final changes.
+      items:
+        type: string
+        format: date-time
+    doubtSince:
+      type: string
+      description: First unresolved table uncertainty.
+      format: date-time
+    committed:
+      type: boolean
+      description: The role already has an outstanding owner.
+  required:
+    - target
+    - verified
+    - hasFixtures
+    - pendingStarts
+    - finalChanges
+    - committed
+CollectionFactsInternalResponse:
+  title: CollectionFactsInternalResponse
+  type: object
+  description: Read-only page. Read through the last page before selection.
+  additionalProperties: true
+  properties:
+    items:
+      type: array
+      description: Current candidates grouped by stable owner.
+      items:
+        $ref: "#/CollectionFactInternalResponse"
+    nextAfterId:
+      type: string
+      description: Exclusive cursor for the next page. Absent at the end.
+      format: uuid
+  required:
+    - items
+CollectionScopeFailure:
+  title: CollectionScopeFailure
+  type: object
+  description: Unresolved transport failures for one opaque provider scope. No authority to read.
+  additionalProperties: true
+  properties:
+    scopeKey:
+      type: string
+      format: uuid
+      description: Stable opaque identifier supplied by the collector.
+    failures:
+      type: integer
+      format: int32
+      minimum: 1
+      description: Successive transport failures since the last valid response for this scope.
+    failedAt:
+      type: string
+      format: date-time
+      description: Time the backend recorded the latest failure.
+  required:
+    - scopeKey
+    - failures
+    - failedAt
+CollectionAccessInternalResponse:
+  title: CollectionAccessInternalResponse
+  type: object
+  description: Shared access for a configured provider. The status never authorizes a request.
+  additionalProperties: true
+  properties:
+    minimumSpacingMillis:
+      type: integer
+      description: Minimum interval in milliseconds between physical starts.
+      format: int64
+      minimum: 0
+    starts:
+      type: integer
+      description: Actual physical starts across seasons and families.
+      format: int64
+      minimum: 0
+    consecutiveFailures:
+      type: integer
+      description: Consecutive technical failures.
+      format: int32
+      minimum: 0
+    reserved:
+      type: boolean
+      description: A reservation remains outstanding.
+    probe:
+      type: boolean
+      description: Ordinary service requires a valid probe.
+    nextStart:
+      type: string
+      description: No start permitted before this instant.
+      format: date-time
+    hold:
+      $ref: "#/ExchangeHoldEnum"
+    retryAfter:
+      type: string
+      description: Additional lower bound imposed by the provider.
+      format: date-time
+    scopeFailures:
+      type: array
+      description: Current failures only. The reader applies its own retry strategy.
+      items:
+        $ref: "#/CollectionScopeFailure"
+  required:
+    - minimumSpacingMillis
+    - starts
+    - consecutiveFailures
+    - reserved
+    - probe
+    - scopeFailures
+ReserveCollectionExchangeInternalRequest:
+  title: ReserveCollectionExchangeInternalRequest
+  type: object
+  description: One selected exchange. Re-evaluate the proposal on conflict. No send after an uncertain reply.
+  additionalProperties: false
+  properties:
+    incarnationId:
+      type: string
+      description: Current authorized collector incarnation.
+      format: uuid
+    provider:
+      $ref: ../../common/collection-enums.yaml#/CollectionProviderEnum
+    purpose:
+      $ref: "#/ExchangePurposeEnum"
+    controlId:
+      type: string
+      description: Owning control for a publication or continuation.
+      format: uuid
+    revision:
+      type: integer
+      description: Current control revision after admission.
+      format: int64
+      minimum: 0
+    followUpId:
+      type: string
+      description: Fresh cycle identity if an additional role needs a follow-up.
+      format: uuid
+    validationCycleId:
+      type: string
+      description: Admitted validation for this candidate only.
+      format: uuid
+    previousReservationId:
+      type: string
+      description: Preceding exchange retaining the rights for this continuation.
+      format: uuid
+    roles:
+      type: array
+      description: Selected qualified roles, only for a publication.
+      items:
+        $ref: "#/CollectionRoleInternalRequest"
+  required:
+    - incarnationId
+    - provider
+    - purpose
+CollectionGrantInternalResponse:
+  title: CollectionGrantInternalResponse
+  type: object
+  description: One admitted observation, ordered within its own passage.
+  additionalProperties: true
+  properties:
+    cycleId:
+      type: string
+      description: Admitted owner of this role.
+      format: uuid
+    cycleOrder:
+      type: integer
+      description: Authoritative order of the owning passage.
+      format: int64
+      minimum: 0
+    readOrdinal:
+      type: integer
+      description: Assigned read order within that passage.
+      format: int64
+      minimum: 0
+    target:
+      $ref: "#/CollectionTargetInternalResponse"
+    optional:
+      type: boolean
+      description: Conditional evidence only.
+  required:
+    - cycleId
+    - cycleOrder
+    - readOrdinal
+    - target
+    - optional
+CollectionReservationInternalResponse:
+  title: CollectionReservationInternalResponse
+  type: object
+  description: One confirmed authorization, never transferable to another exchange.
+  additionalProperties: true
+  properties:
+    reservationId:
+      type: string
+      description: One outstanding provider reservation.
+      format: uuid
+    grants:
+      type: array
+      description: Exact authorized roles. Empty for directory and validation.
+      items:
+        $ref: "#/CollectionGrantInternalResponse"
+  required:
+    - reservationId
+    - grants
+ReportCollectionExchangeInternalRequest:
+  title: ReportCollectionExchangeInternalRequest
+  type: object
+  description: Report one correlated transfer. Do not report an uncertain send as a local refusal.
+  additionalProperties: false
+  properties:
+    incarnationId:
+      type: string
+      description: Current authorized collector incarnation.
+      format: uuid
+    provider:
+      $ref: ../../common/collection-enums.yaml#/CollectionProviderEnum
+    reservationId:
+      type: string
+      description: One outstanding provider reservation.
+      format: uuid
+    scopeKey:
+      type: string
+      format: uuid
+      description: Opaque key for correlating transport failures and recovery without a URL.
+    outcome:
+      $ref: "#/ExchangeOutcomeEnum"
+    startedAt:
+      type: string
+      description: Actual start at the origin transport. Absent only on proven non-send.
+      format: date-time
+    hold:
+      $ref: "#/ExchangeHoldEnum"
+    retryAfter:
+      type: string
+      description: Latest applicable restriction bound.
+      format: date-time
+    redirected:
+      type: boolean
+      description: A permitted redirect consumed a start without supplying document evidence.
+    unusedOptionalScopes:
+      type: array
+      description: Conditional scopes released without evidence.
+      items:
+        type: string
+        format: uuid
+  required:
+    - incarnationId
+    - provider
+    - reservationId
+    - outcome
+    - redirected

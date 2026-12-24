@@ -196,6 +196,19 @@ public class FreezeCollectionTargets {
     return passage.selected;
   }
 
+  FfvbSharing sharing(Map<String, Source> bindings, CollectionSeasonView season) {
+    List<FfvbPublication> proofs =
+        store.ffvbPublications(bindings.values().stream().map(Source::id).toList());
+    Set<UUID> pools = proofs.stream().map(FfvbPublication::poolId).collect(Collectors.toSet());
+    Set<String> sharedUrls =
+        proofs.stream().map(FfvbPublication::sharedUrl).collect(Collectors.toSet());
+    return new FfvbSharing(
+        proofs,
+        pools.isEmpty()
+            ? Map.of()
+            : acquisitionReads.ffvbPools(season.id(), bindings.keySet(), pools, sharedUrls));
+  }
+
   /** One admission's authorized bindings, timing and bounded evidence lookups. */
   @RequiredArgsConstructor
   final class Passage {
@@ -240,16 +253,7 @@ public class FreezeCollectionTargets {
     }
 
     FfvbSharing ffvbSharing() {
-      List<FfvbPublication> proofs =
-          store.ffvbPublications(bindings.values().stream().map(Source::id).toList());
-      Set<UUID> pools = proofs.stream().map(FfvbPublication::poolId).collect(Collectors.toSet());
-      Set<String> sharedUrls =
-          proofs.stream().map(FfvbPublication::sharedUrl).collect(Collectors.toSet());
-      return new FfvbSharing(
-          proofs,
-          pools.isEmpty()
-              ? Map.of()
-              : acquisitionReads.ffvbPools(season.id(), bindings.keySet(), pools, sharedUrls));
+      return sharing(bindings, season);
     }
 
     FfvbAdmissionMetrics ffvbDemand() {
@@ -349,7 +353,7 @@ public class FreezeCollectionTargets {
     }
   }
 
-  private Map<AttemptKey, CollectionAttempt> readAttempts(Control control, List<UUID> scopeIds) {
+  Map<AttemptKey, CollectionAttempt> readAttempts(Control control, List<UUID> scopeIds) {
     return store.attempts(control.id(), scopeIds).stream()
         .collect(
             Collectors.toMap(
@@ -361,11 +365,11 @@ public class FreezeCollectionTargets {
     return control.scopeIds().isEmpty() || control.scopeIds().contains(target.scopeId());
   }
 
-  private CollectionAttempt attempt(Target target, Map<AttemptKey, CollectionAttempt> attempts) {
+  CollectionAttempt attempt(Target target, Map<AttemptKey, CollectionAttempt> attempts) {
     return attempts.get(new AttemptKey(target.scopeId(), stages.toStage(target.kind())));
   }
 
-  private static Target withAttempt(Target target, CollectionAttempt attempt) {
+  static Target withAttempt(Target target, CollectionAttempt attempt) {
     return attempt == null
         ? target
         : target.toBuilder()
@@ -409,5 +413,5 @@ public class FreezeCollectionTargets {
   }
 
   /** Scope/stage distinguishes independent actual attempts in one bounded lookup. */
-  private record AttemptKey(UUID scopeId, CollectionStageEnum stage) {}
+  record AttemptKey(UUID scopeId, CollectionStageEnum stage) {}
 }

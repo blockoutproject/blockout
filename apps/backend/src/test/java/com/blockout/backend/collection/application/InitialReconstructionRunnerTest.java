@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
 import com.blockout.backend.collection.application.service.InitialReconstructionService;
 import com.blockout.backend.collection.application.service.PrepareCollectionSources;
+import com.blockout.backend.collection.application.service.ProviderAccess;
 import com.blockout.backend.collection.operations.InitialReconstructionProperties;
 import com.blockout.backend.collection.operations.InitialReconstructionRunner;
 import java.util.Set;
@@ -108,11 +109,28 @@ class InitialReconstructionRunnerTest {
                     service,
                     mock(PrepareCollectionSources.class),
                     mock(CloseCollectionSeason.class),
+                    mock(ProviderAccess.class),
                     JsonMapper.builder().build())
                 .run(new DefaultApplicationArguments()));
 
     // Then
     verify(service).request(operator, season, Set.of(source), Set.of());
+  }
+
+  @Test
+  @DisplayName("Rearming access requires an explicit provider")
+  void requiresProviderForRecovery() {
+    // Given
+    ApplicationContextRunner recovery =
+        context.withPropertyValues(
+            "blockout.reconstruction.operator=" + UUID.randomUUID(),
+            "blockout.reconstruction.action=rearm-provider");
+
+    // When / Then
+    recovery.run(application -> assertThat(application).hasFailed());
+    recovery
+        .withPropertyValues("blockout.reconstruction.provider=FFVB")
+        .run(application -> assertThat(application).hasNotFailed());
   }
 
   /** Imports only the native configuration binder and Bean Validation. */

@@ -36,7 +36,7 @@ public record InitialReconstructionProperties(
    * @param operator explicitly supplied current account
    * @param action single ordinary operation
    * @param startYear explicit sporting start year for preparation
-   * @param provider source authority for preparation
+   * @param provider source authority for preparation or access recovery
    * @param organizerReference native root identity, never a guessed year
    * @param candidateUrl official candidate awaiting ordinary qualification
    * @param seasonId canonical season for request/report/closure
@@ -60,7 +60,8 @@ public record InitialReconstructionProperties(
     CONFIRM,
     REQUEST,
     REPORT,
-    CLOSE
+    CLOSE,
+    REARM_PROVIDER
   }
 
   /**
@@ -84,6 +85,7 @@ public record InitialReconstructionProperties(
       case REQUEST -> seasonId != null && !sources.isEmpty();
       case REPORT -> seasonId != null;
       case CLOSE -> seasonId != null && label != null;
+      case REARM_PROVIDER -> provider != null;
     };
   }
 }

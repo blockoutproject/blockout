@@ -3,6 +3,7 @@ package com.blockout.backend.collection.operations;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
 import com.blockout.backend.collection.application.service.InitialReconstructionService;
 import com.blockout.backend.collection.application.service.PrepareCollectionSources;
+import com.blockout.backend.collection.application.service.ProviderAccess;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
@@ -22,6 +23,7 @@ public class InitialReconstructionRunner implements ApplicationRunner {
   private final InitialReconstructionService reconstruction;
   private final PrepareCollectionSources preparation;
   private final CloseCollectionSeason closure;
+  private final ProviderAccess access;
   private final JsonMapper json;
 
   /**
@@ -51,6 +53,7 @@ public class InitialReconstructionRunner implements ApplicationRunner {
           case REPORT ->
               reconstruction.report(
                   inputs.operator(), inputs.seasonId(), inputs.page(), inputs.size());
+          case REARM_PROVIDER -> access.rearm(inputs.provider(), inputs.operator());
           case CLOSE -> closure.close(inputs.operator(), inputs.seasonId(), inputs.label());
         };
     System.out.println(json.writeValueAsString(result));

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="collection-provider-access" author="blockout">
+    <createTable tableName="collection_provider_access">
+      <column name="provider" type="VARCHAR(255)">
+        <constraints nullable="false" primaryKey="true" primaryKeyName="pk_collection_provider_access"/>
+      </column>
+      <column name="reservation_id" type="UUID"/>
+      <column name="incarnation_id" type="UUID"/>
+      <column name="validation_cycle_id" type="UUID"/>
+      <column name="reserved_at" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="next_start" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="starts" type="BIGINT"><constraints nullable="false"/></column>
+      <column name="consecutive_failures" type="INTEGER"><constraints nullable="false"/></column>
+      <column name="hold" type="VARCHAR(255)"/>
+      <column name="retry_after" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="probe" type="BOOLEAN"><constraints nullable="false"/></column>
+    </createTable>
+    <insert tableName="collection_provider_access">
+      <column name="provider" value="FFVB"/>
+      <column name="starts" valueNumeric="0"/>
+      <column name="consecutive_failures" valueNumeric="0"/>
+      <column name="hold" value="REVIEW"/>
+      <column name="probe" valueBoolean="false"/>
+    </insert>
+  </changeSet>
+</databaseChangeLog>

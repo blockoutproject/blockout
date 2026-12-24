@@ -57,6 +57,9 @@ blockout:
     # One ordinary pass per UTC day; Spring's '-' value is for isolated tests only.
     retention-cron: ${BLOCKOUT_NOTIFICATIONS_RETENTION_CRON:0 0 3 * * *}
   collection:
+    access:
+      minimum-spacing:
+        ffvb: 14s
     schedules:
       ffvb:
         pre-match: 30m
