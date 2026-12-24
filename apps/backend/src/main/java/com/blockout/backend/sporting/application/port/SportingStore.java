@@ -82,6 +82,13 @@ public interface SportingStore {
   Map<UUID, FfvbPool> ffvbPools(
       UUID seasonId, Set<String> organizerReferences, Set<UUID> poolIds, Set<String> sharedUrls);
 
+  /** Recheck a bounded set of proposed pool references without evaluating sporting windows. */
+  List<AcquisitionReference> selectedPools(
+      UUID seasonId,
+      CollectionProviderEnum provider,
+      Set<String> organizerReferences,
+      Set<UUID> poolIds);
+
   /**
    * Reads eligible pool references in bounded owner pages.
    *

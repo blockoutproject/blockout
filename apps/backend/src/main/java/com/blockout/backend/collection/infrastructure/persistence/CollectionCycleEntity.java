@@ -47,6 +47,8 @@ class CollectionCycleEntity {
   private CollectionModeEnum mode;
 
   private Instant startedAt;
+  private boolean requiresGrant;
+  @Setter private boolean validationUnsent;
   @Setter private Instant completedAt;
 
   @Setter
@@ -82,6 +84,8 @@ class CollectionCycleEntity {
     requestId = command.requestId();
     this.mode = mode;
     startedAt = now;
+    requiresGrant = command.selection() != null && !command.selection().isEmpty();
+    validationUnsent = candidate != null;
     if (candidate != null) {
       candidateUrl = candidate.candidateUrl();
       seasonLabel = candidate.seasonLabel();

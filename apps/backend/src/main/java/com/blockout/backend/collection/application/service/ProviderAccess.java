@@ -112,6 +112,11 @@ public class ProviderAccess {
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public UUID reserve(CollectionProviderEnum provider, UUID incarnationId) {
+    return reserve(provider, incarnationId, null);
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public UUID reserve(CollectionProviderEnum provider, UUID incarnationId, UUID validationCycleId) {
     runtime.requireCurrent(incarnationId);
     Duration spacing = profiles.spacing(provider);
     State state = access.lock(provider);
@@ -128,6 +133,7 @@ public class ProviderAccess {
             .reservationId(reservation)
             .incarnationId(incarnationId)
             .reservedAt(now)
+            .validationCycleId(validationCycleId)
             .hold(null)
             .retryAfter(null)
             .probe(current.probe())
@@ -137,7 +143,7 @@ public class ProviderAccess {
 
   /** Reject stale and backdated reports without discharging the outstanding reservation. */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void complete(CollectionProviderEnum provider, UUID incarnationId, Report report) {
+  public UUID complete(CollectionProviderEnum provider, UUID incarnationId, Report report) {
     runtime.requireCurrent(incarnationId);
     Duration spacing = profiles.spacing(provider);
     State state = access.lock(provider);
@@ -154,6 +160,7 @@ public class ProviderAccess {
       next.nextStart(report.startedAt().plus(spacing)).starts(state.starts() + 1);
     }
     access.update(next.build());
+    return state.validationCycleId();
   }
 
   /**
@@ -186,6 +193,10 @@ public class ProviderAccess {
   }
 
   private State.StateBuilder release(State state) {
-    return state.toBuilder().reservationId(null).incarnationId(null).reservedAt(null);
+    return state.toBuilder()
+        .reservationId(null)
+        .incarnationId(null)
+        .reservedAt(null)
+        .validationCycleId(null);
   }
 }

@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.application;
 
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -75,7 +76,17 @@ public class CollectorLifecycle {
    * @return runnable current capability, never an unconfirmed admission
    */
   public AdmittedCycle admit(UUID controlId, UUID sourceBindingId, long revision, UUID requestId) {
-    return admit(newAdmission(controlId, sourceBindingId, revision, requestId));
+    return admit(controlId, sourceBindingId, revision, requestId, null);
+  }
+
+  /** Admit a provider's finite selection without converting absence into an empty proposal. */
+  public AdmittedCycle admit(
+      UUID controlId,
+      UUID sourceBindingId,
+      long revision,
+      UUID requestId,
+      List<CollectionBackend.Role> selection) {
+    return admit(newAdmission(controlId, sourceBindingId, revision, requestId, selection));
   }
 
   /**
@@ -93,8 +104,19 @@ public class CollectorLifecycle {
       long revision,
       UUID requestId,
       Consumer<AdmittedCycle> execute) {
+    runCycle(controlId, sourceBindingId, revision, requestId, null, execute);
+  }
+
+  /** Keep ownership until the selected passage exits, including uncertain admission. */
+  void runCycle(
+      UUID controlId,
+      UUID sourceBindingId,
+      long revision,
+      UUID requestId,
+      List<CollectionBackend.Role> selection,
+      Consumer<AdmittedCycle> execute) {
     CollectionBackend.StartCycle command =
-        newAdmission(controlId, sourceBindingId, revision, requestId);
+        newAdmission(controlId, sourceBindingId, revision, requestId, selection);
     ownedCycles.add(command.cycleId());
     try {
       AdmittedCycle context;
@@ -114,13 +136,23 @@ public class CollectorLifecycle {
   }
 
   private CollectionBackend.StartCycle newAdmission(
-      UUID controlId, UUID sourceBindingId, long revision, UUID requestId) {
+      UUID controlId,
+      UUID sourceBindingId,
+      long revision,
+      UUID requestId,
+      List<CollectionBackend.Role> selection) {
     requireActive();
     if ((controlId == null) == (sourceBindingId == null)) {
       throw new IllegalArgumentException("Exactly one collection purpose is required");
     }
     return new CollectionBackend.StartCycle(
-        UUID.randomUUID(), incarnationId, controlId, sourceBindingId, revision, requestId);
+        UUID.randomUUID(),
+        incarnationId,
+        controlId,
+        sourceBindingId,
+        revision,
+        requestId,
+        selection);
   }
 
   private AdmittedCycle admit(CollectionBackend.StartCycle command) {

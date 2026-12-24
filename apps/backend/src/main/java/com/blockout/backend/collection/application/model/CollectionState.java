@@ -125,7 +125,23 @@ public final class CollectionState {
       UUID controlId,
       UUID sourceBindingId,
       long revision,
-      UUID requestId) {}
+      UUID requestId,
+      List<CollectionExchange.Role> selection) {
+    public StartCycle {
+      selection = selection == null ? null : List.copyOf(selection);
+    }
+
+    /** Validation, explicit requests and readers with a server-selected scope. */
+    public StartCycle(
+        UUID cycleId,
+        UUID incarnationId,
+        UUID controlId,
+        UUID sourceBindingId,
+        long revision,
+        UUID requestId) {
+      this(cycleId, incarnationId, controlId, sourceBindingId, revision, requestId, null);
+    }
+  }
 
   /** Admission result distinguishes a committed creation from an identical current-cycle read. */
   public record Admission(Cycle cycle, boolean created) {}

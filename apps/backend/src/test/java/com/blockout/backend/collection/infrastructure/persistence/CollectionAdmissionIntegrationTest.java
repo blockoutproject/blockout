@@ -15,6 +15,10 @@ import ch.qos.logback.classic.Logger;
 import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.exception.CollectionNotFoundException;
+import com.blockout.backend.collection.application.model.CollectionExchange.Fact;
+import com.blockout.backend.collection.application.model.CollectionExchange.Page;
+import com.blockout.backend.collection.application.model.CollectionExchange.Request;
+import com.blockout.backend.collection.application.model.CollectionExchange.Role;
 import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.model.CollectionState.Admission;
@@ -26,8 +30,12 @@ import com.blockout.backend.collection.application.service.ChangeCollectionContr
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess.AdmittedScope;
+import com.blockout.backend.collection.application.service.CollectionExchanges;
+import com.blockout.backend.collection.application.service.CollectionFacts;
 import com.blockout.backend.collection.application.service.CollectorRuntimeAccess;
 import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
+import com.blockout.backend.collection.application.service.ProviderAccess;
+import com.blockout.backend.collection.application.service.ProviderAccess.Outcome;
 import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
@@ -42,6 +50,7 @@ import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.backend.generated.ingestion.model.ExchangePurposeEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
@@ -168,6 +177,8 @@ class CollectionAdmissionIntegrationTest {
   @Autowired private RegisterCollectorRuntime runtimes;
   @Autowired private CollectorRuntimeAccess runtimeAccess;
   @Autowired private ReadCollectionWork collectionWork;
+  @Autowired private CollectionFacts facts;
+  @Autowired private CollectionExchanges exchanges;
   @Autowired private AdmitCollectionCycle cycles;
   @Autowired private CollectionCycleAccess cycleAccess;
   @Autowired private RecordCollectionResults results;
@@ -283,6 +294,385 @@ class CollectionAdmissionIntegrationTest {
   }
 
   @Test
+  @DisplayName("Eligible facts preserve raw references and kickoffs without admission or priority")
+  void readsPoolFacts() {
+    // Given
+    UUID pool = classifiedPoolWithStandings();
+    Instant kickoff = NOW.minusSeconds(3600);
+    reliableStart(pool, kickoff);
+    String reference =
+        sql.queryForObject(
+            "SELECT calendar_url FROM sporting_pool WHERE id = ?", String.class, pool);
+
+    // When
+    Page page =
+        facts.page(
+            STARTUP, CONTROL, 0, null, NOW.minusSeconds(7200), NOW.plusSeconds(1800), NOW, NOW);
+
+    // Then
+    assertThat(page.items()).hasSize(3);
+    assertThat(page.items())
+        .filteredOn(item -> pool.equals(item.target().scopeId()))
+        .hasSize(2)
+        .allSatisfy(
+            item -> {
+              assertThat(item.target().url()).isEqualTo(reference);
+              assertThat(item.target().sourceBindingId()).isEqualTo(SOURCE);
+              assertNoDeadline(item.target());
+              assertThat(item.hasFixtures()).isTrue();
+              assertThat(item.pendingStarts()).containsExactly(kickoff);
+              assertThat(item.readStartedAt()).isNull();
+              assertThat(item.lastVerifiedStart()).isNull();
+              assertThat(item.verified()).isFalse();
+              assertThat(item.committed()).isFalse();
+            });
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
+  }
+
+  @Test
+  @DisplayName("A periodic selection freezes only the requested roles across fact pages")
+  void freezesProposedRoles() {
+    // Given
+    UUID pool = classifiedPool();
+    sql.update(
+        """
+        INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference,
+          competition_reference, reference, source_name, setting_division_id, setting_format,
+          setting_gender, calendar_url)
+        SELECT gen_random_uuid(), season_id, pack_id, provider, organizer_reference,
+          competition_reference, n::text, 'Synthetic pool', setting_division_id, setting_format,
+          setting_gender, calendar_url
+        FROM sporting_pool CROSS JOIN generate_series(1, 200) n WHERE id = ?
+        """,
+        pool);
+    Page first = facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW);
+    assertThat(first.nextAfterId()).isNotNull();
+    Page last = facts.page(STARTUP, CONTROL, 0, first.nextAfterId(), NOW, NOW, NOW, NOW);
+    assertThat(first.items()).hasSize(201);
+    assertThat(last.items()).hasSize(1);
+    List<Role> chosen =
+        List.of(required(first.items().getLast()), required(last.items().getFirst()));
+
+    // When
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, chosen));
+
+    // Then
+    assertThat(targets(CYCLE))
+        .extracting(CollectionState.Target::scopeId)
+        .containsExactlyInAnyOrder(chosen.getFirst().scopeId(), chosen.getLast().scopeId());
+    assertThatThrownBy(() -> facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("A stale catalogue link invalidates the entire proposed scope")
+  void rejectsStaleSelection() {
+    // Given
+    UUID pool = classifiedPool();
+    List<Role> selected =
+        facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW).items().stream()
+            .map(CollectionAdmissionIntegrationTest::required)
+            .toList();
+    sql.update(
+        "UPDATE sporting_pool SET calendar_url = calendar_url || '&changed=1' WHERE id = ?", pool);
+
+    // When / Then
+    assertThatThrownBy(
+            () -> cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, selected)))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
+    assertThat(collectionWork.work(STARTUP).controls().getFirst().revision()).isZero();
+  }
+
+  @Test
+  @DisplayName("An optional same-page role never widens the initial scope on admission or retry")
+  void keepsInitialSelection() {
+    // Given
+    UUID pool = classifiedPoolWithStandings();
+    Role calendar = calendarRole();
+    Role supplement =
+        new Role(pool, CollectionTargetKindEnum.STANDINGS, SOURCE, calendar.reference(), true);
+    StartCycle command =
+        new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, List.of(calendar, supplement));
+
+    // When
+    Admission initial = cycles.admit(command);
+    Admission replay = cycles.admit(command);
+
+    // Then
+    assertThat(initial.created()).isTrue();
+    assertThat(replay.created()).isFalse();
+    assertThat(dueRoles(CYCLE, pool)).containsExactly(CollectionTargetKindEnum.CALENDAR);
+    Role widened =
+        new Role(pool, CollectionTargetKindEnum.STANDINGS, SOURCE, calendar.reference(), false);
+    StartCycle changed =
+        new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, List.of(calendar, widened));
+    assertThatThrownBy(() -> cycles.admit(changed)).isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("The proposal cannot mix sources, duplicate roles or invent optional coverage")
+  void rejectsUnqualifiedRoles() {
+    // Given
+    UUID pool = classifiedPoolWithStandings();
+    UUID other = addOtherFfvbSource();
+    Role calendar = calendarRole();
+    Role foreign = new Role(pool, calendar.kind(), other, calendar.reference(), false);
+    Role supplement =
+        new Role(pool, CollectionTargetKindEnum.STANDINGS, SOURCE, calendar.reference(), true);
+
+    // When / Then
+    for (List<Role> selection :
+        List.of(List.of(foreign), List.of(calendar, calendar), List.of(supplement))) {
+      StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, selection);
+      assertThatThrownBy(() -> cycles.admit(command))
+          .isInstanceOf(CollectionConflictException.class);
+    }
+    assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
+  }
+
+  @Test
+  @DisplayName("A periodic proposal cannot narrow a pending manual request")
+  void protectsExplicitRequest() {
+    // Given
+    classifiedPool();
+    Role catalogue =
+        required(facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW).items().getFirst());
+    CollectionState.Control pending =
+        controlChanges.request(collectionOperator(), CONTROL).view().control();
+    StartCycle narrowed =
+        new StartCycle(
+            CYCLE,
+            STARTUP,
+            CONTROL,
+            null,
+            pending.revision(),
+            pending.requestId(),
+            List.of(catalogue));
+
+    // When / Then
+    assertThatThrownBy(() -> cycles.admit(narrowed))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThat(collectionWork.work(STARTUP).controls().getFirst().requestId())
+        .isEqualTo(pending.requestId());
+  }
+
+  @Test
+  @DisplayName("A reader without a configured access profile cannot select its own periodic scope")
+  void protectsServerSelectedControl() {
+    // Given
+    prepareLnvSource();
+
+    // When / Then
+    assertThatThrownBy(() -> facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW))
+        .isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("A season in preparation exposes its catalogues but grants no pool admission")
+  void protectsPreparingSeason() {
+    // Given
+    classifiedPool();
+    Role calendar =
+        required(facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW).items().getLast());
+    sql.update("UPDATE sporting_season SET collection_state = 'PREPARING' WHERE id = ?", season);
+
+    // When
+    Page page = facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW);
+
+    // Then
+    assertThat(page.items())
+        .extracting(fact -> fact.target().kind())
+        .containsExactly(CollectionTargetKindEnum.DISCOVERY);
+    StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, List.of(calendar));
+    assertThatThrownBy(() -> cycles.admit(command)).isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("Only the granted read can submit an observation, even across a redirect")
+  void grantsEvidence() {
+    // Given
+    UUID pool = classifiedPoolWithStandings();
+    Role calendar = calendarRole();
+    Role table =
+        new Role(pool, CollectionTargetKindEnum.STANDINGS, SOURCE, calendar.reference(), true);
+    List<Role> roles = List.of(calendar, table);
+    prepareExchange();
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, roles));
+    assertThatThrownBy(() -> authorize(calendar, 1))
+        .isInstanceOf(CollectionConflictException.class);
+    Request request = publication(roles, 1L);
+    var first = exchanges.reserve(request);
+    assertThat(first.grants()).hasSize(2);
+    long ordinal = first.grants().getFirst().readOrdinal();
+    assertThatThrownBy(() -> authorize(calendar, ordinal))
+        .isInstanceOf(CollectionConflictException.class);
+    report(first.reservationId(), NOW, Outcome.INCONCLUSIVE, true, List.of());
+    assertThatThrownBy(() -> authorize(calendar, ordinal))
+        .isInstanceOf(CollectionConflictException.class);
+    Instant redirected = NOW.plusSeconds(14);
+    Mockito.when(clock.instant()).thenReturn(redirected);
+    assertThatThrownBy(() -> exchanges.reserve(request))
+        .isInstanceOf(CollectionConflictException.class);
+
+    // When
+    var next =
+        exchanges.reserve(
+            new Request(
+                STARTUP,
+                CollectionProviderEnum.FFVB,
+                ExchangePurposeEnum.CONTINUATION,
+                CONTROL,
+                1L,
+                null,
+                null,
+                first.reservationId(),
+                null));
+    report(next.reservationId(), redirected, Outcome.VALID, false, List.of(pool));
+
+    // Then
+    assertThat(next.grants()).extracting(grant -> grant.readOrdinal()).containsOnly(ordinal);
+    authorize(calendar, ordinal);
+    assertThatThrownBy(() -> authorize(calendar, ordinal + 1))
+        .isInstanceOf(CollectionConflictException.class);
+    assertThatThrownBy(() -> authorize(table, ordinal))
+        .isInstanceOf(CollectionConflictException.class);
+    recordObserved(CYCLE, pool, CollectionStageEnum.CALENDAR, ordinal, redirected.plusSeconds(2));
+    assertThat(facts.page(STARTUP, CONTROL, 1, null, NOW, NOW, NOW, NOW).items())
+        .filteredOn(item -> item.target().kind() == CollectionTargetKindEnum.CALENDAR)
+        .singleElement()
+        .satisfies(
+            item -> {
+              assertThat(item.lastVerifiedStart()).isEqualTo(redirected);
+              assertThat(item.committed()).isFalse();
+            });
+    assertThat(dueRoles(CYCLE, pool)).containsExactly(CollectionTargetKindEnum.CALENDAR);
+  }
+
+  @Test
+  @DisplayName("A stale reservation rolls back and a proven non-send preserves the original role")
+  void restoresUnsent() {
+    // Given
+    classifiedPool();
+    List<Role> roles = List.of(calendarRole());
+    prepareExchange();
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, roles));
+    assertThatThrownBy(() -> exchanges.reserve(publication(roles, 0)))
+        .isInstanceOf(CollectionConflictException.class);
+
+    // When
+    var first = exchanges.reserve(publication(roles, 1));
+    report(first.reservationId(), null, Outcome.NOT_SENT, false, List.of());
+    var retry = exchanges.reserve(publication(roles, 1));
+
+    // Then
+    assertThat(retry.grants().getFirst().cycleId()).isEqualTo(CYCLE);
+    assertThat(retry.reservationId()).isNotEqualTo(first.reservationId());
+    assertThat(exchanges.access(STARTUP, CollectionProviderEnum.FFVB).starts()).isZero();
+    report(retry.reservationId(), NOW, Outcome.VALID, false, List.of());
+    recordObserved(
+        CYCLE,
+        roles.getFirst().scopeId(),
+        CollectionStageEnum.CALENDAR,
+        retry.grants().getFirst().readOrdinal(),
+        NOW);
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
+    var later = publication(roles, 1);
+    var follow = exchanges.reserve(later);
+    assertThat(follow.grants().getFirst().cycleId()).isEqualTo(later.followUpId());
+    assertThat(collectionWork.work(STARTUP).controls().getFirst().runningFastCycleId())
+        .isEqualTo(later.followUpId());
+  }
+
+  @Test
+  @DisplayName("Only a proven local refusal before the first send restores pending validation")
+  void restoresValidation() {
+    // Given
+    prepareExchange();
+    sql.update(
+        "UPDATE collection_source_binding SET locked = FALSE, launched = FALSE, validation_state = 'PENDING' WHERE id = ?",
+        SOURCE);
+    cycles.admit(new StartCycle(CYCLE, STARTUP, null, SOURCE, 0, null));
+
+    // When
+    var first = exchanges.reserve(validationExchange(CYCLE));
+    report(first.reservationId(), null, Outcome.NOT_SENT, false, List.of());
+
+    // Then
+    assertThat(collectionWork.work(STARTUP).validations()).hasSize(1);
+    UUID second = UUID.randomUUID();
+    cycles.admit(new StartCycle(second, STARTUP, null, SOURCE, 0, null));
+    var sent = exchanges.reserve(validationExchange(second));
+    report(sent.reservationId(), NOW, Outcome.VALID, false, List.of());
+    Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
+    var supplement = exchanges.reserve(validationExchange(second));
+    report(supplement.reservationId(), null, Outcome.NOT_SENT, false, List.of());
+    var work = collectionWork.work(STARTUP);
+    assertThat(work.validations()).isEmpty();
+    assertThat(work.runningValidationCycleIds()).containsExactly(second);
+  }
+
+  private Request validationExchange(UUID cycle) {
+    return new Request(
+        STARTUP,
+        CollectionProviderEnum.FFVB,
+        ExchangePurposeEnum.VALIDATION,
+        null,
+        null,
+        null,
+        cycle,
+        null,
+        null);
+  }
+
+  private void authorize(Role role, long ordinal) {
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(
+            status -> cycleAccess.requireTarget(CYCLE, role.scopeId(), role.kind(), ordinal));
+  }
+
+  private void prepareExchange() {
+    sql.update(
+        "UPDATE collection_provider_access SET hold=NULL, starts=0, next_start=NULL, reservation_id=NULL, reserved_at=NULL, incarnation_id=NULL WHERE provider='FFVB'");
+  }
+
+  private Request publication(List<Role> roles, long revision) {
+    return new Request(
+        STARTUP,
+        CollectionProviderEnum.FFVB,
+        ExchangePurposeEnum.PUBLICATION,
+        CONTROL,
+        revision,
+        UUID.randomUUID(),
+        null,
+        null,
+        roles);
+  }
+
+  private void report(
+      UUID id, Instant start, Outcome outcome, boolean redirected, List<UUID> unused) {
+    exchanges.report(
+        STARTUP,
+        CollectionProviderEnum.FFVB,
+        new ProviderAccess.Report(id, start, outcome, null, null),
+        redirected,
+        unused);
+  }
+
+  private Role calendarRole() {
+    return facts.page(STARTUP, CONTROL, 0, null, NOW, NOW, NOW, NOW).items().stream()
+        .filter(fact -> fact.target().kind() == CollectionTargetKindEnum.CALENDAR)
+        .map(CollectionAdmissionIntegrationTest::required)
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private static Role required(Fact fact) {
+    CollectionState.Target target = fact.target();
+    return new Role(target.scopeId(), target.kind(), target.sourceBindingId(), target.url(), false);
+  }
+
+  @Test
   @DisplayName("Admits the exact pending candidate without granting sporting-write permission")
   void isolatesCandidatePurpose() throws Exception {
     // Given
@@ -313,7 +703,7 @@ class CollectionAdmissionIntegrationTest {
                     .executeWithoutResult(
                         status ->
                             cycleAccess.requireTarget(
-                                CYCLE, SOURCE, CollectionTargetKindEnum.DISCOVERY)))
+                                CYCLE, SOURCE, CollectionTargetKindEnum.DISCOVERY, 1L)))
         .isInstanceOf(CollectionConflictException.class);
   }
 
@@ -2777,7 +3167,7 @@ class CollectionAdmissionIntegrationTest {
             status -> {
               // When
               AdmittedScope<CollectionState.Target> calendar =
-                  cycleAccess.requireTarget(cycle, pool, CollectionTargetKindEnum.CALENDAR);
+                  cycleAccess.requireTarget(cycle, pool, CollectionTargetKindEnum.CALENDAR, 1L);
               AdmittedScope<CollectionState.Target> detail =
                   cycleAccess.requireDetail(cycle, match, pool);
 

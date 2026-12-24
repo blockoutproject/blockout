@@ -10,6 +10,9 @@ import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnu
 import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
+import com.blockout.collector.generated.ingestion.model.ExchangeOutcomeEnum;
+import com.blockout.collector.generated.ingestion.model.ExchangePurposeEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import java.net.URI;
 import java.time.Instant;
@@ -91,7 +94,135 @@ public interface CollectionBackend {
       UUID controlId,
       UUID sourceBindingId,
       long revision,
-      UUID requestId) {}
+      UUID requestId,
+      List<Role> selection) {
+    public StartCycle {
+      selection = selection == null ? null : List.copyOf(selection);
+    }
+
+    /** Preserve backend-selected work and validation without sending an empty selection. */
+    public StartCycle(
+        UUID cycleId,
+        UUID incarnationId,
+        UUID controlId,
+        UUID sourceBindingId,
+        long revision,
+        UUID requestId) {
+      this(cycleId, incarnationId, controlId, sourceBindingId, revision, requestId, null);
+    }
+  }
+
+  /** A qualified reference is opaque to the transport. Optional work never adds a request. */
+  record Role(
+      UUID scopeId,
+      CollectionTargetKindEnum kind,
+      UUID sourceBindingId,
+      String reference,
+      boolean optional) {}
+
+  /** One candidate's latest facts. A missing start cannot be inferred from a receipt time. */
+  @Builder(toBuilder = true)
+  record Fact(
+      Target target,
+      String sharedReference,
+      CollectionSourceScopeEnum level,
+      Instant firstEligibleAt,
+      Instant readStartedAt,
+      Instant lastVerifiedStart,
+      boolean verified,
+      boolean hasFixtures,
+      List<Instant> pendingStarts,
+      Instant missingSetPointsSince,
+      List<Instant> finalChanges,
+      Instant doubtSince,
+      boolean committed) {
+    public Fact {
+      pendingStarts = List.copyOf(pendingStarts);
+      finalChanges = List.copyOf(finalChanges);
+    }
+  }
+
+  /** Only a final page lacks a continuation cursor. Reading a page grants no access. */
+  record Facts(List<Fact> items, UUID nextAfterId) {
+    public Facts {
+      items = List.copyOf(items);
+    }
+  }
+
+  /** Current provider-wide constraints. A fresh reservation remains necessary before a send. */
+  record Access(
+      long minimumSpacingMillis,
+      long starts,
+      int consecutiveFailures,
+      boolean reserved,
+      boolean probe,
+      Instant nextStart,
+      ExchangeHoldEnum hold,
+      Instant retryAfter) {}
+
+  /** A continuation refers to an existing observation instead of proposing new roles. */
+  record ReserveExchange(
+      UUID incarnationId,
+      CollectionProviderEnum provider,
+      ExchangePurposeEnum purpose,
+      UUID controlId,
+      Long revision,
+      UUID followUpId,
+      UUID validationCycleId,
+      UUID previousReservationId,
+      List<Role> roles) {
+    public ReserveExchange {
+      roles = roles == null ? null : List.copyOf(roles);
+    }
+  }
+
+  /** One physical exchange can carry separate observations with independent owners. */
+  record Grant(UUID cycleId, long cycleOrder, long readOrdinal, Target target, boolean optional) {}
+
+  record Reservation(UUID reservationId, List<Grant> grants) {
+    public Reservation {
+      grants = List.copyOf(grants);
+    }
+  }
+
+  /** Correlated physical outcome. Only a proven non-send has no departure time. */
+  record ReportExchange(
+      UUID incarnationId,
+      CollectionProviderEnum provider,
+      UUID reservationId,
+      ExchangeOutcomeEnum outcome,
+      Instant startedAt,
+      ExchangeHoldEnum hold,
+      Instant retryAfter,
+      boolean redirected,
+      List<UUID> unusedOptionalScopes) {
+    public ReportExchange {
+      unusedOptionalScopes =
+          unusedOptionalScopes == null ? null : List.copyOf(unusedOptionalScopes);
+    }
+  }
+
+  /** Read one page under the same runtime, control revision and windows as the initial page. */
+  Facts facts(
+      UUID incarnationId,
+      UUID controlId,
+      long revision,
+      Instant readFrom,
+      Instant readThrough,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough,
+      UUID afterId);
+
+  /** Read current restrictions across all work for this provider. */
+  Access access(UUID incarnationId, CollectionProviderEnum provider);
+
+  /** Authorize exactly one transfer. An uncertain reply permits no send and no automatic replay. */
+  Reservation reserve(ReserveExchange command);
+
+  /**
+   * Submit the correlated outcome once. Failure does not establish that the reservation expired.
+   */
+  void report(ReportExchange command);
 
   /**
    * Admitted capability retaining the frozen validation candidate; control targets are read by

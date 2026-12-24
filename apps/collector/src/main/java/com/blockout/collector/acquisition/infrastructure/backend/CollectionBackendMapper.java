@@ -2,13 +2,21 @@ package com.blockout.collector.acquisition.infrastructure.backend;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.config.MappingConfiguration;
+import com.blockout.collector.generated.ingestion.model.CollectionAccessInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleInternalResponse;
+import com.blockout.collector.generated.ingestion.model.CollectionFactInternalResponse;
+import com.blockout.collector.generated.ingestion.model.CollectionFactsInternalResponse;
+import com.blockout.collector.generated.ingestion.model.CollectionGrantInternalResponse;
+import com.blockout.collector.generated.ingestion.model.CollectionReservationInternalResponse;
+import com.blockout.collector.generated.ingestion.model.CollectionRoleInternalRequest;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetPageInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectorRuntimeInternalResponse;
 import com.blockout.collector.generated.ingestion.model.InterruptCollectionCycleInternalRequest;
 import com.blockout.collector.generated.ingestion.model.ObserveSeasonSourceInternalRequest;
 import com.blockout.collector.generated.ingestion.model.RecordCollectionResultInternalRequest;
+import com.blockout.collector.generated.ingestion.model.ReportCollectionExchangeInternalRequest;
+import com.blockout.collector.generated.ingestion.model.ReserveCollectionExchangeInternalRequest;
 import com.blockout.collector.generated.ingestion.model.SourceValidationWorkInternalResponse;
 import com.blockout.collector.generated.ingestion.model.StartCollectionCycleInternalRequest;
 import com.blockout.collector.generated.ingestion.model.SubmitSourceValidationInternalRequest;
@@ -116,6 +124,23 @@ public interface CollectionBackendMapper {
    * @return strict generated request with absent inapplicable fields
    */
   StartCollectionCycleInternalRequest toDto(CollectionBackend.StartCycle source);
+
+  /** Use the same qualified role projection for initial selection and exchange authorization. */
+  CollectionRoleInternalRequest toDto(CollectionBackend.Role source);
+
+  ReserveCollectionExchangeInternalRequest toDto(CollectionBackend.ReserveExchange source);
+
+  ReportCollectionExchangeInternalRequest toDto(CollectionBackend.ReportExchange source);
+
+  CollectionBackend.Access toView(CollectionAccessInternalResponse source);
+
+  CollectionBackend.Facts toView(CollectionFactsInternalResponse source);
+
+  CollectionBackend.Fact toView(CollectionFactInternalResponse source);
+
+  CollectionBackend.Reservation toView(CollectionReservationInternalResponse source);
+
+  CollectionBackend.Grant toView(CollectionGrantInternalResponse source);
 
   /**
    * Preserves frozen provider references in the application target.

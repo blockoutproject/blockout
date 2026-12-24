@@ -18,6 +18,7 @@ public interface ProviderAccessStore {
       UUID reservationId,
       UUID incarnationId,
       Instant reservedAt,
+      UUID validationCycleId,
       Instant nextStart,
       long starts,
       int consecutiveFailures,

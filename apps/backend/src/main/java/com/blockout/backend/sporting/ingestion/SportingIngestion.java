@@ -99,7 +99,9 @@ public class SportingIngestion {
 
   /** Admits a catalog for its exact seasonal binding. */
   public ObservationOutcome.Catalog catalog(UUID sourceId, CatalogObservation observation) {
-    var admission = cycles.requireCatalogSource(observation.context().cycleId(), sourceId);
+    var admission =
+        cycles.requireCatalogSource(
+            observation.context().cycleId(), sourceId, observation.context().readOrdinal());
     var source = admission.scope();
     var binding =
         new CatalogObservation.Binding(
@@ -115,7 +117,8 @@ public class SportingIngestion {
   public ObservationOutcome standings(UUID poolId, StandingsObservation observation) {
     Context context = observation.context();
     var admission =
-        cycles.requireTarget(context.cycleId(), poolId, CollectionTargetKindEnum.STANDINGS);
+        cycles.requireTarget(
+            context.cycleId(), poolId, CollectionTargetKindEnum.STANDINGS, context.readOrdinal());
     return tables.accept(
         poolId,
         observation,
@@ -185,11 +188,12 @@ public class SportingIngestion {
   }
 
   private AdmittedScope<Target> calendar(UUID poolId, Context context) {
-    return cycles.requireTarget(context.cycleId(), poolId, CollectionTargetKindEnum.CALENDAR);
+    return cycles.requireTarget(
+        context.cycleId(), poolId, CollectionTargetKindEnum.CALENDAR, context.readOrdinal());
   }
 
   private ObservationOrder clubOrder(UUID clubId, Context context, CollectionTargetKindEnum kind) {
-    var admission = cycles.requireTarget(context.cycleId(), clubId, kind);
+    var admission = cycles.requireTarget(context.cycleId(), clubId, kind, context.readOrdinal());
     return context.order(admission.cycle().cycleOrder());
   }
 

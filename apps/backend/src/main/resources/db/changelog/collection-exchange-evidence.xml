@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="collection-exchange-evidence" author="blockout">
+    <!-- Existing cycles have no recorded reservation or proof of a non-send. -->
+    <addColumn tableName="collection_cycle">
+      <column name="requires_grant" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="validation_unsent" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+    </addColumn>
+    <addColumn tableName="collection_target">
+      <column name="additional" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="reservation_id" type="UUID"/>
+      <column name="read_ordinal" type="BIGINT"/>
+      <column name="optional" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="reference" type="TEXT"/>
+      <column name="started_at" type="TIMESTAMP WITH TIME ZONE"/>
+    </addColumn>
+    <createIndex tableName="collection_target" indexName="idx_collection_target_reservation">
+      <column name="reservation_id"/>
+    </createIndex>
+    <createIndex tableName="collection_target" indexName="idx_collection_target_cycle_ordinal">
+      <column name="cycle_id"/>
+      <column name="read_ordinal"/>
+    </createIndex>
+    <addColumn tableName="collection_result">
+      <column name="read_started_at" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="last_verified_start" type="TIMESTAMP WITH TIME ZONE"/>
+    </addColumn>
+  </changeSet>
+</databaseChangeLog>

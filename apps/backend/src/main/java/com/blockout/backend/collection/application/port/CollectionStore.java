@@ -1,6 +1,8 @@
 package com.blockout.backend.collection.application.port;
 
+import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionAttempt;
+import com.blockout.backend.collection.application.model.CollectionExchange.Held;
 import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.model.CollectionState.Candidate;
@@ -361,9 +363,15 @@ public interface CollectionStore {
    * Links the exact candidate without changing its collector revision.
    *
    * @param source locked candidate
-   * @param cycle newly admitted validation
+   * @param cycleId admitted validation, or null on a proven refusal before its first send
    */
-  void startValidation(Source source, Cycle cycle);
+  void setValidationCycle(Source source, UUID cycleId);
+
+  /** A historical cycle without proof of a non-send cannot restore pending validation. */
+  boolean validationUnsent(long cycleOrder);
+
+  /** Subsequent pre-send failures cannot release this candidate for automatic reuse. */
+  void markValidationSent(long cycleOrder);
 
   /**
    * Removes obsolete context and snapshots without changing accepted facts.
@@ -389,6 +397,35 @@ public interface CollectionStore {
    * @return a native bounded slice in stable kind/scope order
    */
   CollectionState.SnapshotPage targets(UUID cycleId, int page, int size);
+
+  /** Initial and granted roles for a bounded set of candidates in a running, current cycle. */
+  List<Held> exchangeRoles(UUID cycleId, Set<UUID> scopes);
+
+  /** Next rank for a new observation, computed under the caller's cycle lock. */
+  long nextReadOrdinal(UUID cycleId);
+
+  /** An active exchange can own the same reference on a scope outside the candidate page. */
+  boolean reservedReference(UUID cycleId, String reference);
+
+  /** Returns only the roles still owned by this exact outstanding exchange. */
+  List<Held> reservationRoles(UUID reservationId);
+
+  /** Attach or release an exchange without replacing the authorized target context. */
+  void saveGrant(Held role);
+
+  /**
+   * Require an actual start for the granted order under the locked cycle.
+   *
+   * @return the start of this read, or null for a cycle and target using ordinary admission
+   * @throws CollectionConflictException if the read lacks an active grant or its order differs
+   */
+  Instant requireRead(Cycle cycle, Target target, long readOrdinal);
+
+  /**
+   * Retain the acquisition start even on failure. Only matching successful acquisition and
+   * integration phases advance the useful start. The caller has already checked the grant.
+   */
+  void recordRead(Cycle cycle, Target target, RecordCollectionResult command, Instant startedAt);
 
   /**
    * Identifies unfinished primary roles, including conditional tables with their calendar.

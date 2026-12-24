@@ -7,11 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
 import com.blockout.collector.generated.ingestion.ApiClient;
-import com.blockout.collector.generated.ingestion.api.CollectionApi;
-import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.observation.ObservationRegistry;
 import java.net.InetSocketAddress;
@@ -157,11 +153,7 @@ class IngestionAuthenticationIntegrationTest {
     context.refresh();
     ApiClient client = context.getBean(ApiClient.class);
     provider = context.getBean(ClientCredentialsOAuth2AuthorizedClientProvider.class);
-    backend =
-        new CollectionBackendClient(
-            new CollectorOperationsApi(client),
-            new CollectionApi(client),
-            new CollectionBackendMapperImpl());
+    backend = IngestionTestClient.collectionBackend(client);
   }
 
   /** Releases blocked handlers before closing this scenario's transport, listener and executor. */

@@ -37,6 +37,8 @@ class CollectionResultEntity {
   private CollectionPhaseEnum phase;
 
   private Instant lastAttemptAt;
+  private Instant readStartedAt;
+  private Instant lastVerifiedStart;
   private Instant lastSuccessAt;
   private Instant lastSportingDetailAttemptAt;
   private long cycleOrder;

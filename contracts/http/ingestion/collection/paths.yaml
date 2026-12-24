@@ -510,3 +510,217 @@ SeasonDiscovery:
         application/json:
           schema:
             $ref: ./schemas.yaml#/ObserveSeasonSourceInternalRequest
+Facts:
+  get:
+    operationId: getCollectionFacts
+    tags:
+      - CollectionExchanges
+    summary: Read eligible collection facts without granting access
+    description: Requires the current collector incarnation and ingestion credentials. Read eligible collection facts without granting access.
+    parameters:
+      - name: incarnationId
+        in: query
+        required: true
+        description: Current authorized collector incarnation.
+        schema:
+          type: string
+          description: Current authorized collector incarnation.
+          format: uuid
+      - name: controlId
+        in: query
+        required: true
+        description: Current seasonal collection control.
+        schema:
+          type: string
+          description: Current seasonal collection control.
+          format: uuid
+      - name: revision
+        in: query
+        required: true
+        description: Expected control revision.
+        schema:
+          type: integer
+          description: Expected control revision.
+          format: int64
+          minimum: 0
+      - name: readFrom
+        in: query
+        required: true
+        description: Start of the requested kickoff window.
+        schema:
+          type: string
+          description: Start of the requested kickoff window.
+          format: date-time
+      - name: readThrough
+        in: query
+        required: true
+        description: End of the requested kickoff window.
+        schema:
+          type: string
+          description: End of the requested kickoff window.
+          format: date-time
+      - name: missingPointsAfter
+        in: query
+        required: true
+        description: Exclusive lower bound for incomplete final results.
+        schema:
+          type: string
+          description: Exclusive lower bound for incomplete final results.
+          format: date-time
+      - name: missingPointsThrough
+        in: query
+        required: true
+        description: Inclusive upper bound for incomplete final results.
+        schema:
+          type: string
+          description: Inclusive upper bound for incomplete final results.
+          format: date-time
+      - name: afterId
+        in: query
+        required: false
+        description: Exclusive continuation cursor from the preceding response.
+        schema:
+          type: string
+          description: Exclusive continuation cursor from the preceding response.
+          format: uuid
+    responses:
+      "200":
+        description: Read eligible collection facts without granting access.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/CollectionFactsInternalResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "409":
+        $ref: ../../common/problems.yaml#/responses/Conflict
+      "503":
+        $ref: ../../common/problems.yaml#/responses/ServiceUnavailable
+Access:
+  get:
+    operationId: getCollectionAccess
+    tags:
+      - CollectionExchanges
+    summary: Read provider access constraints
+    description: Requires the current collector incarnation and ingestion credentials. Read provider access constraints.
+    parameters:
+      - name: incarnationId
+        in: query
+        required: true
+        description: Current authorized collector incarnation.
+        schema:
+          type: string
+          description: Current authorized collector incarnation.
+          format: uuid
+      - name: provider
+        in: query
+        required: true
+        description: Configured source provider.
+        schema:
+          $ref: ../../common/collection-enums.yaml#/CollectionProviderEnum
+    responses:
+      "200":
+        description: Read provider access constraints.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/CollectionAccessInternalResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "409":
+        $ref: ../../common/problems.yaml#/responses/Conflict
+      "503":
+        $ref: ../../common/problems.yaml#/responses/ServiceUnavailable
+Reservations:
+  post:
+    operationId: reserveCollectionExchange
+    tags:
+      - CollectionExchanges
+    summary: Authorize a single provider exchange
+    description: Requires the current collector incarnation and ingestion credentials. Authorize a single provider exchange.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas.yaml#/ReserveCollectionExchangeInternalRequest
+    responses:
+      "200":
+        description: Authorize a single provider exchange.
+        headers:
+          Cache-Control:
+            $ref: ../../common/headers.yaml#/NoStore
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas.yaml#/CollectionReservationInternalResponse
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "409":
+        $ref: ../../common/problems.yaml#/responses/Conflict
+      "413":
+        $ref: ../../common/problems.yaml#/responses/ContentTooLarge
+      "415":
+        $ref: ../../common/problems.yaml#/responses/UnsupportedMediaType
+      "422":
+        $ref: ../../common/problems.yaml#/responses/UnprocessableContent
+      "503":
+        $ref: ../../common/problems.yaml#/responses/ServiceUnavailable
+Outcomes:
+  post:
+    operationId: reportCollectionExchange
+    tags:
+      - CollectionExchanges
+    summary: Report a reserved exchange
+    description: Requires the current collector incarnation and ingestion credentials. Report a reserved exchange.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ./schemas.yaml#/ReportCollectionExchangeInternalRequest
+    responses:
+      "204":
+        description: Outcome recorded.
+      "400":
+        $ref: ../../common/problems.yaml#/responses/BadRequest
+      "401":
+        $ref: ../../common/problems.yaml#/responses/Unauthorized
+      "403":
+        $ref: ../../common/problems.yaml#/responses/Forbidden
+      "404":
+        $ref: ../../common/problems.yaml#/responses/NotFound
+      "409":
+        $ref: ../../common/problems.yaml#/responses/Conflict
+      "413":
+        $ref: ../../common/problems.yaml#/responses/ContentTooLarge
+      "415":
+        $ref: ../../common/problems.yaml#/responses/UnsupportedMediaType
+      "422":
+        $ref: ../../common/problems.yaml#/responses/UnprocessableContent
+      "503":
+        $ref: ../../common/problems.yaml#/responses/ServiceUnavailable

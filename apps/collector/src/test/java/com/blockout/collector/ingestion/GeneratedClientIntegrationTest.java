@@ -7,17 +7,18 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendClient;
-import com.blockout.collector.acquisition.infrastructure.backend.CollectionBackendMapperImpl;
 import com.blockout.collector.generated.ingestion.ApiClient;
-import com.blockout.collector.generated.ingestion.api.CollectionApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionWorkInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectorRuntimeInternalResponse;
+import com.blockout.collector.generated.ingestion.model.ExchangeOutcomeEnum;
+import com.blockout.collector.generated.ingestion.model.ExchangePurposeEnum;
 import com.blockout.collector.generated.ingestion.model.RegisterCollectorRuntimeInternalRequest;
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.Timer;
@@ -30,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -56,6 +58,8 @@ class GeneratedClientIntegrationTest {
   private HttpServer server;
   private CollectorOperationsApi api;
   private String body;
+  private CollectionBackend backend;
+  private volatile String request;
   private final AtomicInteger calls = new AtomicInteger();
   private boolean stall;
   private final CountDownLatch releaseResponse = new CountDownLatch(1);
@@ -74,7 +78,7 @@ class GeneratedClientIntegrationTest {
         "/ingestion",
         exchange -> {
           calls.incrementAndGet();
-          exchange.getRequestBody().readAllBytes();
+          request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
           if (stall) {
             try {
               releaseResponse.await(3, TimeUnit.SECONDS);
@@ -110,6 +114,7 @@ class GeneratedClientIntegrationTest {
             (request, body, execution) -> execution.execute(request, body));
     client.setBearerToken("harmless-test-token");
     api = new CollectorOperationsApi(client);
+    backend = IngestionTestClient.collectionBackend(client);
   }
 
   /**
@@ -178,6 +183,157 @@ class GeneratedClientIntegrationTest {
     assertThatThrownBy(() -> api.getCollectorRuntime()).isInstanceOf(RestClientException.class);
   }
 
+  @Test
+  @DisplayName(
+      "Eligible facts preserve page continuation and actual starts independently of access")
+  void readsExchangeFacts() {
+    // Given
+    UUID runtime = new UUID(0, 1);
+    UUID scope = new UUID(0, 2);
+    Instant start = Instant.parse("2026-10-16T12:00:00Z");
+    body =
+        """
+        {"items":[{"target":{"scopeId":"%s","kind":"calendar"},
+          "readStartedAt":"2026-10-16T14:00:00+02:00","verified":false,
+          "hasFixtures":true,"pendingStarts":["2026-10-16T11:00:00Z"],
+          "finalChanges":[],"committed":true}],"nextAfterId":"%s"}
+        """
+            .formatted(scope, scope);
+
+    // When
+    CollectionBackend.Facts page =
+        backend.facts(
+            runtime,
+            new UUID(0, 3),
+            7,
+            start.minusSeconds(4000),
+            start,
+            start.minusSeconds(800),
+            start,
+            null);
+
+    // Then
+    assertThat(page.nextAfterId()).isEqualTo(scope);
+    assertThat(page.items())
+        .singleElement()
+        .satisfies(
+            fact -> {
+              assertThat(fact.target().scopeId()).isEqualTo(scope);
+              assertThat(fact.pendingStarts()).containsExactly(start.minusSeconds(3600));
+              assertThat(fact.readStartedAt()).isEqualTo(start);
+              assertThat(fact.lastVerifiedStart()).isNull();
+              assertThat(fact.committed()).isTrue();
+            });
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  @DisplayName("The generated client preserves provider access bounds without choosing a cadence")
+  void readsAccessBounds() {
+    // Given
+    body =
+        """
+        {"minimumSpacingMillis":1234,"starts":17,"consecutiveFailures":2,"reserved":true,
+         "probe":false,"nextStart":"2026-10-16T14:00:00+02:00"}
+        """;
+
+    // When
+    CollectionBackend.Access access = backend.access(new UUID(0, 1), CollectionProviderEnum.LNV);
+
+    // Then
+    assertThat(access.minimumSpacingMillis()).isEqualTo(1234);
+    assertThat(access.starts()).isEqualTo(17);
+    assertThat(access.nextStart()).isEqualTo(Instant.parse("2026-10-16T12:00:00Z"));
+    assertThat(access.reserved()).isTrue();
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  @DisplayName("One reservation carries the ordered grant into a single outcome report")
+  void reportsOneReservation() {
+    // Given
+    UUID runtime = new UUID(0, 1);
+    UUID scope = new UUID(0, 2);
+    UUID reservation = new UUID(0, 3);
+    CollectionBackend.Role role =
+        new CollectionBackend.Role(
+            scope, CollectionTargetKindEnum.CALENDAR, new UUID(0, 4), "source", false);
+    body =
+        """
+        {"reservationId":"%s","grants":[{"cycleId":"%s","cycleOrder":9,"readOrdinal":4,
+          "target":{"scopeId":"%s","kind":"calendar"},"optional":false}]}
+        """
+            .formatted(reservation, new UUID(0, 5), scope);
+
+    // When
+    CollectionBackend.Reservation response =
+        backend.reserve(
+            new CollectionBackend.ReserveExchange(
+                runtime,
+                CollectionProviderEnum.LNV,
+                ExchangePurposeEnum.PUBLICATION,
+                new UUID(0, 6),
+                7L,
+                null,
+                null,
+                null,
+                List.of(role)));
+    String proposal = request;
+    body = "";
+    backend.report(
+        new CollectionBackend.ReportExchange(
+            runtime,
+            CollectionProviderEnum.LNV,
+            response.reservationId(),
+            ExchangeOutcomeEnum.VALID,
+            Instant.parse("2026-10-16T12:00:00Z"),
+            null,
+            null,
+            false,
+            List.of()));
+
+    // Then
+    assertThat(response.grants())
+        .singleElement()
+        .satisfies(
+            grant -> {
+              assertThat(grant.readOrdinal()).isEqualTo(4);
+              assertThat(grant.target().scopeId()).isEqualTo(scope);
+            });
+    assertThat(proposal)
+        .contains(scope.toString(), "source")
+        .doesNotContain("previousReservationId");
+    assertThat(request).contains(reservation.toString(), "startedAt", "valid");
+    assertThat(calls).hasValue(2);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"{", "{\"reservationId\":\"not-a-uuid\",\"grants\":[]}", ""})
+  @DisplayName("Unconfirmed reservations grant no authority and are never replayed")
+  void refusesUnconfirmedReservation(String response) {
+    // Given
+    body = response;
+    CollectionBackend.ReserveExchange command =
+        new CollectionBackend.ReserveExchange(
+            new UUID(0, 1),
+            CollectionProviderEnum.LNV,
+            ExchangePurposeEnum.DIRECTORY,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    // When / Then
+    assertThatThrownBy(() -> backend.reserve(command))
+        .isInstanceOfSatisfying(
+            CollectionBackendFailure.class,
+            failure ->
+                assertThat(failure.getKind()).isEqualTo(CollectionBackendFailure.Kind.UNCONFIRMED));
+    assertThat(calls).hasValue(1);
+  }
+
   @ParameterizedTest(name = "{0} preserves an undecodable response as unconfirmed")
   @EnumSource(Acknowledgement.class)
   @DisplayName("An invalid successful acknowledgement still requires generated decoding")
@@ -187,9 +343,6 @@ class GeneratedClientIntegrationTest {
     UUID cycle = UUID.fromString("00000000-0000-4000-8000-000000000001");
     UUID pool = UUID.fromString("00000000-0000-4000-8000-000000000002");
     Instant observedAt = Instant.parse("2026-10-16T12:00:00Z");
-    CollectionBackend backend =
-        new CollectionBackendClient(
-            api, new CollectionApi(api.getApiClient()), new CollectionBackendMapperImpl());
     Runnable acknowledge =
         switch (operation) {
           case EVIDENCE ->

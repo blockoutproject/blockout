@@ -13,6 +13,8 @@ servers:
 tags:
   - name: CollectorOperations
     description: Current collector registration and admitted acquisition context.
+  - name: CollectionExchanges
+    description: Current facts, provider access and individual exchange authority.
   - name: Collection
     description: Source qualification, collection control and current operational evidence.
   - name: Sporting
@@ -23,6 +25,14 @@ security:
 paths:
   /ingestion/collector-runtime:
     $ref: ./collection/paths.yaml#/Runtime
+  /ingestion/collection-facts:
+    $ref: ./collection/paths.yaml#/Facts
+  /ingestion/collection-access:
+    $ref: ./collection/paths.yaml#/Access
+  /ingestion/collection-reservations:
+    $ref: ./collection/paths.yaml#/Reservations
+  /ingestion/collection-outcomes:
+    $ref: ./collection/paths.yaml#/Outcomes
   /ingestion/collection-work:
     $ref: ./collection/paths.yaml#/Work
   /ingestion/collection-cycles:

@@ -101,15 +101,17 @@ public class CollectionCycleAccess {
    *
    * @param id current control cycle
    * @param sourceId exact source-season binding
+   * @param readOrdinal order of the observation within the admitted cycle
    * @return locked cycle and current source identity
    * @throws CollectionConflictException when the cycle is not an active control, catalog discovery
    *     is outside its admitted scope, or the source binding is absent
    * @throws CollectionNotFoundException when the retained cycle is unknown
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public AdmittedScope<Source> requireCatalogSource(UUID id, UUID sourceId) {
+  public AdmittedScope<Source> requireCatalogSource(UUID id, UUID sourceId, long readOrdinal) {
     Cycle cycle = requireRunningControl(id);
-    exactTarget(id, sourceId, CollectionTargetKindEnum.DISCOVERY);
+    store.requireRead(
+        cycle, exactTarget(id, sourceId, CollectionTargetKindEnum.DISCOVERY), readOrdinal);
     Source source = store.source(sourceId).orElseThrow(CollectionConflictException::invalidContext);
     return new AdmittedScope<>(cycle, source);
   }
@@ -120,15 +122,19 @@ public class CollectionCycleAccess {
    * @param id current control cycle
    * @param scopeId addressed source or pool identity
    * @param kind required acquisition role
+   * @param readOrdinal order of the observation within the admitted cycle
    * @return locked cycle and frozen admitted target
    * @throws CollectionConflictException when the cycle is not an active control or the exact
    *     scope/role was not admitted
    * @throws CollectionNotFoundException when the retained cycle is unknown
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public AdmittedScope<Target> requireTarget(UUID id, UUID scopeId, CollectionTargetKindEnum kind) {
+  public AdmittedScope<Target> requireTarget(
+      UUID id, UUID scopeId, CollectionTargetKindEnum kind, long readOrdinal) {
     Cycle cycle = requireRunningControl(id);
-    return new AdmittedScope<>(cycle, exactTarget(id, scopeId, kind));
+    Target target = exactTarget(id, scopeId, kind);
+    store.requireRead(cycle, target, readOrdinal);
+    return new AdmittedScope<>(cycle, target);
   }
 
   /** Resolves result attribution under the exclusive passage lock held by the result writer. */

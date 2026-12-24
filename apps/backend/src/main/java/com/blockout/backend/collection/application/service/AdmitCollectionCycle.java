@@ -42,6 +42,7 @@ public class AdmitCollectionCycle {
   private final CollectorRuntimeAccess runtimeAccess;
   private final ChangeCollectionSeasons seasons;
   private final FreezeCollectionTargets selection;
+  private final CollectionFacts facts;
   private final Clock clock;
   private final MeterRegistry meters;
 
@@ -55,7 +56,12 @@ public class AdmitCollectionCycle {
    */
   @Transactional
   public Admission admit(StartCycle command) {
-    if ((command.controlId() == null) == (command.sourceBindingId() == null)) {
+    if ((command.controlId() == null) == (command.sourceBindingId() == null)
+        || (command.selection() != null
+            && (command.controlId() == null
+                || command.requestId() != null
+                || command.selection().isEmpty()
+                || command.selection().stream().anyMatch(Objects::isNull)))) {
       throw CollectionConflictException.invalidContext();
     }
     try (GuardTiming guards = new GuardTiming()) {
@@ -69,6 +75,9 @@ public class AdmitCollectionCycle {
             || cycle.revision() != command.revision()
             || !Objects.equals(cycle.requestId(), command.requestId())) {
           throw CollectionConflictException.invalidContext();
+        }
+        if (command.selection() != null) {
+          facts.requireSameSelection(cycle.id(), command.selection());
         }
         if (cycle.candidate() != null) {
           guards.family = cycle.candidate().provider().getValue();
@@ -108,7 +117,7 @@ public class AdmitCollectionCycle {
     guards.recordSuccess();
     Cycle cycle =
         store.createCycle(command, null, mapper.toCandidate(source, season), clock.instant());
-    store.startValidation(source, cycle);
+    store.setValidationCycle(source, cycle.id());
     return new Admission(cycle, true);
   }
 
@@ -147,7 +156,8 @@ public class AdmitCollectionCycle {
     Cycle previous = retainedCycle(control.currentCycleId());
     boolean overlapping = isRunning(previous);
     if (overlapping
-        && (mode != CollectionModeEnum.PERIODIC
+        && (command.selection() != null
+            || mode != CollectionModeEnum.PERIODIC
             || previous.mode() != CollectionModeEnum.PERIODIC
             || control.competitionProvider() == null
             || season == null
@@ -166,8 +176,13 @@ public class AdmitCollectionCycle {
         store.discardCycle(control.currentFastCycleId());
         return new Admission(cycle, true);
       }
-      timeTargetSelection(
-          guards.family, () -> selection.freeze(cycle, control, season, previous, previousFast));
+      if (command.selection() == null) {
+        timeTargetSelection(
+            guards.family, () -> selection.freeze(cycle, control, season, previous, previousFast));
+      } else {
+        timeTargetSelection(
+            guards.family, () -> facts.freeze(cycle, control, season, command.selection()));
+      }
       if (mode == CollectionModeEnum.INITIAL_IMPORT && !control.scopeIds().isEmpty()) {
         Set<UUID> selected = new HashSet<>();
         for (int page = 0; ; page++) {
