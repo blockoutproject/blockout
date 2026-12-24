@@ -2977,6 +2977,8 @@ class CollectionAdmissionIntegrationTest {
     UUID cycle = admitFfvbAt(0);
     assertThat(acceptCalendar(cycle, pool, 1, true, finalWithPoints()).acceptedCount()).isOne();
     recordObserved(cycle, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    CollectionSelectionFixture.startRead(
+        sql, cycle, pool, CollectionTargetKindEnum.STANDINGS, 1, NOW);
     assertThat(ingestion.standings(pool, table(cycle, NOW, "3")).outcome())
         .isEqualTo(ObservationOutcomeEnum.ACCEPTED);
     recordObserved(cycle, pool, CollectionStageEnum.STANDINGS, 1, NOW);
@@ -2992,18 +2994,11 @@ class CollectionAdmissionIntegrationTest {
     // Then
     assertThat(correction.acceptedCount()).isOne();
     assertThat(correction.outcomes().getFirst().finalResultChanged()).isFalse();
-    long revision = collectionWork.work(STARTUP).controls().getFirst().revision();
-    Page page =
-        facts.page(STARTUP, CONTROL, revision, null, NOW, later, NOW.minusSeconds(1), later);
-    assertThat(page.items())
-        .filteredOn(item -> item.target().kind() == CollectionTargetKindEnum.CALENDAR)
-        .singleElement()
-        .satisfies(
-            item -> {
-              assertThat(item.finalChanges()).containsExactly(NOW);
-              assertThat(item.doubtSince()).isNull();
-              assertThat(item.missingSetPointsSince()).isNull();
-            });
+    Fact state = calendarFact(pool);
+    assertThat(state.lastVerifiedStart()).isEqualTo(later);
+    assertThat(state.finalChanges()).containsExactly(NOW);
+    assertThat(state.doubtSince()).isNull();
+    assertThat(state.missingSetPointsSince()).isNull();
   }
 
   private CalendarObservation.Match finalWithPoints() {
