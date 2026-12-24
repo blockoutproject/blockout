@@ -16,4 +16,5 @@
   <include file="collection-ffvb-checks.xml" relativeToChangelogFile="true"/>
   <include file="collection-ffvb-admission.xml" relativeToChangelogFile="true"/>
   <include file="collection-provider-access.xml" relativeToChangelogFile="true"/>
+  <include file="collection-exchange-evidence.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

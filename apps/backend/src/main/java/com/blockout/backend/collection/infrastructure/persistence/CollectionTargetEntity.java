@@ -71,6 +71,14 @@ class CollectionTargetEntity {
   @Setter private String nativeMatchReference;
   @Setter private String nativeTeamReference;
 
+  // Grant fields can change without rewriting references or initial snapshot membership.
+  @Setter private boolean additional;
+  @Setter private UUID reservationId;
+  @Setter private Long readOrdinal;
+  @Setter private boolean optional;
+  @Setter private String reference;
+  @Setter private Instant startedAt;
+
   /** Conditional standings keep the same public role and scope as scheduled standings. */
   public boolean isAfterFinalScoreOnly() {
     return kind == Kind.STANDINGS_AFTER_FINAL_SCORE;

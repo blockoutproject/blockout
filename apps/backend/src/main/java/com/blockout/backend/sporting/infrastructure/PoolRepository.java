@@ -98,6 +98,24 @@ interface PoolRepository extends JpaRepository<PoolEntity, UUID> {
   List<PoolEntity> findBySeasonIdAndProviderAndOrganizerReferenceAndCatalogEligibleTrue(
       UUID seasonId, CollectionProviderEnum provider, String organizerReference);
 
+  String QUALIFIED_POOLS =
+      """
+      SELECT p FROM PoolEntity p JOIN FETCH p.pack pack
+      JOIN DivisionEntity d ON d.id = COALESCE(p.setting.settingDivisionId, pack.setting.settingDivisionId)
+      WHERE p.season.id = :seasonId AND p.provider = :provider AND p.organizerReference IN :organizerReferences
+      AND (:initialImport = TRUE OR p.catalogEligible = TRUE) AND d.active = TRUE
+      AND (p.calendarUrl IS NOT NULL OR p.standingsUrl IS NOT NULL)
+      """;
+
+  /** Resolve the exact identities proposed for this read under normal eligibility rules. */
+  @Query(QUALIFIED_POOLS + " AND p.id IN :poolIds")
+  List<PoolEntity> selectedPools(
+      UUID seasonId,
+      CollectionProviderEnum provider,
+      Set<String> organizerReferences,
+      boolean initialImport,
+      Set<UUID> poolIds);
+
   /**
    * Selects qualified pools after the visited identity boundary despite concurrent division
    * changes.
@@ -110,16 +128,7 @@ interface PoolRepository extends JpaRepository<PoolEntity, UUID> {
    * @param page first page limiting the next batch
    * @return only current catalog pools with complete, active effective acquisition classification
    */
-  @Query(
-      """
-      SELECT p FROM PoolEntity p JOIN FETCH p.pack pack
-      JOIN DivisionEntity d ON d.id = COALESCE(p.setting.settingDivisionId, pack.setting.settingDivisionId)
-      WHERE p.season.id = :seasonId AND p.provider = :provider AND p.organizerReference IN :organizerReferences
-      AND (:afterId IS NULL OR p.id > :afterId)
-      AND (:initialImport = TRUE OR p.catalogEligible = TRUE) AND d.active = TRUE
-      AND (p.calendarUrl IS NOT NULL OR p.standingsUrl IS NOT NULL)
-      ORDER BY p.id
-      """)
+  @Query(QUALIFIED_POOLS + " AND (:afterId IS NULL OR p.id > :afterId) ORDER BY p.id")
   List<PoolEntity> acquisitionPools(
       UUID seasonId,
       CollectionProviderEnum provider,

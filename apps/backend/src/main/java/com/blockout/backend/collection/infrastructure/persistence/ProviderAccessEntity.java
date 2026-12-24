@@ -27,6 +27,7 @@ class ProviderAccessEntity {
   @Setter private UUID reservationId;
   @Setter private UUID incarnationId;
   @Setter private Instant reservedAt;
+  @Setter private UUID validationCycleId;
   @Setter private Instant nextStart;
 
   @Setter

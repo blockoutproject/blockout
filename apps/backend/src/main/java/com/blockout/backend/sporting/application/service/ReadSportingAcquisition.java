@@ -136,6 +136,15 @@ public class ReadSportingAcquisition {
     return store.ffvbPools(seasonId, organizerReferences, poolIds, sharedUrls);
   }
 
+  /** Recheck a bounded set of proposed pool references without evaluating sporting windows. */
+  public List<AcquisitionReference> selectedPools(
+      UUID seasonId,
+      CollectionProviderEnum provider,
+      Set<String> organizerReferences,
+      Set<UUID> poolIds) {
+    return store.selectedPools(seasonId, provider, organizerReferences, poolIds);
+  }
+
   /**
    * Reads a bounded pool page with optional missing-points evidence for FFVB calendars.
    *

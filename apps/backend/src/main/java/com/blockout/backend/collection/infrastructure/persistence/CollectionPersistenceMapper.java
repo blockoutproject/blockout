@@ -1,6 +1,7 @@
 package com.blockout.backend.collection.infrastructure.persistence;
 
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
+import com.blockout.backend.collection.application.model.CollectionExchange.Held;
 import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.port.ProviderAccessStore;
@@ -47,6 +48,8 @@ interface CollectionPersistenceMapper {
    * @return complete current-state row
    */
   @Mapping(target = "lastAttemptAt", source = "source.observedAt")
+  @Mapping(target = "readStartedAt", ignore = true)
+  @Mapping(target = "lastVerifiedStart", ignore = true)
   CollectionResultEntity toEntity(UUID controlId, CollectionResult source);
 
   /**
@@ -60,6 +63,8 @@ interface CollectionPersistenceMapper {
   @Mapping(target = "stage", ignore = true)
   @Mapping(target = "phase", ignore = true)
   @Mapping(target = "lastAttemptAt", source = "observedAt")
+  @Mapping(target = "readStartedAt", ignore = true)
+  @Mapping(target = "lastVerifiedStart", ignore = true)
   void update(CollectionResult source, @MappingTarget CollectionResultEntity target);
 
   /**
@@ -117,6 +122,10 @@ interface CollectionPersistenceMapper {
    */
   CollectionState.Target toView(CollectionTargetEntity source);
 
+  /** Includes current grant evidence without changing the immutable target snapshot. */
+  @Mapping(target = "target", source = "source")
+  Held toHeld(CollectionTargetEntity source);
+
   /**
    * Creates a snapshot row owned by the admission adapter.
    *
@@ -125,6 +134,12 @@ interface CollectionPersistenceMapper {
    */
   @Mapping(target = "cycleId", ignore = true)
   @Mapping(target = "nativeTeamReference", ignore = true)
+  @Mapping(target = "additional", ignore = true)
+  @Mapping(target = "reservationId", ignore = true)
+  @Mapping(target = "readOrdinal", ignore = true)
+  @Mapping(target = "optional", ignore = true)
+  @Mapping(target = "reference", ignore = true)
+  @Mapping(target = "startedAt", ignore = true)
   CollectionTargetEntity toEntity(CollectionState.Target source);
 
   /**

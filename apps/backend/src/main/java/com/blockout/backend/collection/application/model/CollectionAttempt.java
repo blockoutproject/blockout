@@ -18,7 +18,9 @@ public record CollectionAttempt(
     CollectionOutcomeEnum integrationOutcome,
     long cycleOrder,
     long readOrdinal,
-    Instant lastSportingDetailAttemptAt) {
+    Instant lastSportingDetailAttemptAt,
+    Instant readStartedAt,
+    Instant lastVerifiedStart) {
   /** Both phases of the same read must succeed before a pool can slow down. */
   public boolean complete() {
     return outcome == CollectionOutcomeEnum.SUCCESS

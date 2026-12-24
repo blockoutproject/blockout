@@ -2,15 +2,20 @@ package com.blockout.collector.acquisition.infrastructure.backend;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
+import com.blockout.collector.generated.ingestion.api.CollectionExchangesApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectionCycleStateEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionReservationInternalResponse;
+import com.blockout.collector.shared.mapping.TemporalMapping;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientException;
 
 /**
  * Native generated backend adapter; the existing ApiClient owns OAuth, decoding and no-retry HTTP.
@@ -20,6 +25,57 @@ import org.springframework.stereotype.Component;
 public class CollectionBackendClient implements CollectionBackend {
   private final CollectorOperationsApi api;
   private final CollectionApi sources;
+  private final CollectionExchangesApi exchanges;
+  private final CollectionBackendMapper mapper;
+
+  @Override
+  public Facts facts(
+      UUID incarnationId,
+      UUID controlId,
+      long revision,
+      Instant readFrom,
+      Instant readThrough,
+      Instant missingPointsAfter,
+      Instant missingPointsThrough,
+      UUID afterId) {
+    return BackendExchange.once(
+        () ->
+            mapper.toView(
+                exchanges.getCollectionFacts(
+                    incarnationId,
+                    controlId,
+                    revision,
+                    TemporalMapping.toDate(readFrom),
+                    TemporalMapping.toDate(readThrough),
+                    TemporalMapping.toDate(missingPointsAfter),
+                    TemporalMapping.toDate(missingPointsThrough),
+                    afterId)));
+  }
+
+  @Override
+  public Access access(UUID incarnationId, CollectionProviderEnum provider) {
+    return BackendExchange.once(
+        () -> mapper.toView(exchanges.getCollectionAccess(incarnationId, provider)));
+  }
+
+  @Override
+  public Reservation reserve(ReserveExchange command) {
+    return BackendExchange.once(
+        () -> {
+          CollectionReservationInternalResponse response =
+              exchanges.reserveCollectionExchange(mapper.toDto(command));
+          if (response == null) {
+            throw new RestClientException("Missing collection reservation");
+          }
+          return mapper.toView(response);
+        });
+  }
+
+  @Override
+  public void report(ReportExchange command) {
+    BackendExchange.once(
+        () -> exchanges.reportCollectionExchangeWithHttpInfo(mapper.toDto(command)));
+  }
 
   /** {@inheritDoc} */
   @Override
@@ -47,8 +103,6 @@ public class CollectionBackendClient implements CollectionBackend {
   public void observeSource(SourceProposal proposal) {
     BackendExchange.once(() -> sources.observeCollectionSeasonSource(mapper.toDto(proposal)));
   }
-
-  private final CollectionBackendMapper mapper;
 
   /** {@inheritDoc} */
   @Override

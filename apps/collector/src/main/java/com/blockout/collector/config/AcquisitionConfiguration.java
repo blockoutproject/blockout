@@ -11,6 +11,7 @@ import com.blockout.collector.acquisition.lnv.LnvSourceDiscovery;
 import com.blockout.collector.config.AcquisitionProperties.PermitSettings;
 import com.blockout.collector.generated.ingestion.ApiClient;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
+import com.blockout.collector.generated.ingestion.api.CollectionExchangesApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
@@ -141,6 +142,11 @@ public class AcquisitionConfiguration {
   @Bean
   CollectionApi collectionApi(ApiClient client) {
     return new CollectionApi(client);
+  }
+
+  @Bean
+  CollectionExchangesApi collectionExchangesApi(ApiClient client) {
+    return new CollectionExchangesApi(client);
   }
 
   /**

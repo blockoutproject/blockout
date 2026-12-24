@@ -6,6 +6,7 @@ import com.blockout.collector.acquisition.infrastructure.backend.SportingObserva
 import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
 import com.blockout.collector.generated.ingestion.ApiClient;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
+import com.blockout.collector.generated.ingestion.api.CollectionExchangesApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.api.SportingApi;
 import io.micrometer.observation.ObservationRegistry;
@@ -53,8 +54,16 @@ public record IngestionTestClient(ApiClient api, HttpComponentsClientHttpRequest
   }
 
   public CollectionBackendClient collectionBackend() {
+    return collectionBackend(api);
+  }
+
+  /** Share the generated operations and mapper across local HTTP and OAuth tests. */
+  static CollectionBackendClient collectionBackend(ApiClient api) {
     return new CollectionBackendClient(
-        new CollectorOperationsApi(api), new CollectionApi(api), new CollectionBackendMapperImpl());
+        new CollectorOperationsApi(api),
+        new CollectionApi(api),
+        new CollectionExchangesApi(api),
+        new CollectionBackendMapperImpl());
   }
 
   public SportingObservationClient sportingBackend() {

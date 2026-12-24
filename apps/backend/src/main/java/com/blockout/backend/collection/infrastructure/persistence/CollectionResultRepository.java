@@ -30,7 +30,8 @@ interface CollectionResultRepository
       """
       SELECT NEW com.blockout.backend.collection.application.model.CollectionAttempt(
           r.scopeId, r.stage, r.lastAttemptAt, r.lastSuccessAt, r.outcome, i.outcome,
-          r.cycleOrder, r.readOrdinal, r.lastSportingDetailAttemptAt)
+          r.cycleOrder, r.readOrdinal, r.lastSportingDetailAttemptAt,
+          r.readStartedAt, r.lastVerifiedStart)
       FROM CollectionResultEntity r
       LEFT JOIN CollectionResultEntity i ON i.controlId = r.controlId AND i.scopeId = r.scopeId
           AND i.stage = r.stage AND i.cycleOrder = r.cycleOrder AND i.readOrdinal = r.readOrdinal
@@ -228,17 +229,17 @@ interface CollectionResultRepository
 
   /**
    * Qualifies success from the primary's own current and retained evidence. Each selected role
-   * requires both phases. Conditional standings can have zero recorded phases.
+   * requires both phases for its granted read. An unused conditional role needs neither.
    */
   @Query(
       value =
           """
           WITH evidence AS (
-            SELECT scope_id, stage, phase, outcome
+            SELECT scope_id, stage, phase, outcome, read_ordinal
             FROM collection_result
             WHERE control_id = :controlId AND cycle_order = :cycleOrder
             UNION ALL
-            SELECT scope_id, stage, phase, outcome
+            SELECT scope_id, stage, phase, outcome, read_ordinal
             FROM collection_completion_evidence
             WHERE cycle_id = :cycleId
           )
@@ -252,9 +253,12 @@ interface CollectionResultRepository
                 LEFT JOIN evidence r ON r.scope_id = t.scope_id AND (r.stage = t.kind
                   OR (t.kind = 'STANDINGS_AFTER_FINAL_SCORE' AND r.stage = 'STANDINGS'))
                 WHERE t.cycle_id = :cycleId
-                GROUP BY t.scope_id, t.kind
+                GROUP BY t.cycle_id, t.scope_id, t.kind
                 HAVING COUNT(r.phase) = 1
-                  OR (COUNT(r.phase) = 0 AND t.kind <> 'STANDINGS_AFTER_FINAL_SCORE'))
+                  OR (COUNT(r.phase) = 0 AND NOT t.optional
+                    AND (t.kind <> 'STANDINGS_AFTER_FINAL_SCORE' OR t.read_ordinal IS NOT NULL))
+                  OR (t.read_ordinal IS NOT NULL
+                    AND (MIN(r.read_ordinal) <> t.read_ordinal OR MAX(r.read_ordinal) <> t.read_ordinal)))
           )
           """,
       nativeQuery = true)

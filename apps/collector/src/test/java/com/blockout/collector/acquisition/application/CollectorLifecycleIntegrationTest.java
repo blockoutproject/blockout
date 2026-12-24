@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 
 import com.blockout.collector.acquisition.infrastructure.CollectorStartup;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.ingestion.IngestionTestClient;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -31,6 +32,7 @@ class CollectorLifecycleIntegrationTest {
   private final List<String> calls = new ArrayList<>();
   private UUID registered;
   private String cycle;
+  private JsonNode selection;
   private boolean loseAdmission;
   private boolean loseRegistration;
   private boolean refuseAdmission;
@@ -76,6 +78,7 @@ class CollectorLifecycleIntegrationTest {
                     + "}";
           } else if (method.equals("POST")) {
             JsonNode command = json.readTree(exchange.getRequestBody());
+            selection = command.get("selection");
             UUID admitted = UUID.fromString(command.get("cycleId").asText());
             String purpose;
             if (command.get("sourceBindingId") != null) {
@@ -147,6 +150,32 @@ class CollectorLifecycleIntegrationTest {
   void closePeer() throws Exception {
     server.stop(0);
     transport.close();
+  }
+
+  @Test
+  @DisplayName("A selected passage freezes its roles at admission and retains worker ownership")
+  void sendsSelectionOnce() {
+    // Given
+    lifecycle.start();
+    UUID scope = new UUID(0, 7);
+    CollectionBackend.Role role =
+        new CollectionBackend.Role(
+            scope, CollectionTargetKindEnum.CALENDAR, new UUID(0, 8), "source", false);
+
+    // When
+    lifecycle.runCycle(
+        new UUID(0, 9),
+        null,
+        7,
+        null,
+        List.of(role),
+        admitted -> assertThat(lifecycle.ownsCycle(admitted.getCycle().id())).isTrue());
+
+    // Then
+    assertThat(selection.size()).isOne();
+    assertThat(selection.get(0).get("scopeId").asText()).isEqualTo(scope.toString());
+    assertThat(selection.get(0).get("reference").asText()).isEqualTo("source");
+    assertThat(selection.get(0).get("optional").asBoolean()).isFalse();
   }
 
   @Test

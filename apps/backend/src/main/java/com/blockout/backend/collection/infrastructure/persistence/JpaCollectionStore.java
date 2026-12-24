@@ -3,6 +3,7 @@ package com.blockout.backend.collection.infrastructure.persistence;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.exception.CollectionNotFoundException;
 import com.blockout.backend.collection.application.model.CollectionAttempt;
+import com.blockout.backend.collection.application.model.CollectionExchange.Held;
 import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.model.InitialCoverage;
@@ -11,6 +12,7 @@ import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReasonEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
@@ -205,6 +207,8 @@ class JpaCollectionStore implements CollectionStore {
         }
       }
       mapper.update(result, entity);
+      // A newer attempt without a grant cannot inherit the prior read's departure.
+      entity.setReadStartedAt(null);
     }
     if (result.phase() == CollectionPhaseEnum.ACQUISITION) {
       controls.recordAttempt(controlId, result.observedAt());
@@ -603,8 +607,20 @@ class JpaCollectionStore implements CollectionStore {
   /** {@inheritDoc} */
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public void startValidation(CollectionState.Source source, CollectionState.Cycle cycle) {
-    sources.findById(source.id()).orElseThrow().setCurrentCycleId(cycle.id());
+  public void setValidationCycle(CollectionState.Source source, UUID cycleId) {
+    sources.findById(source.id()).orElseThrow().setCurrentCycleId(cycleId);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean validationUnsent(long cycleOrder) {
+    return cycles.getReferenceById(cycleOrder).isValidationUnsent();
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void markValidationSent(long cycleOrder) {
+    cycles.getReferenceById(cycleOrder).setValidationUnsent(false);
   }
 
   /** {@inheritDoc} */
@@ -626,13 +642,7 @@ class JpaCollectionStore implements CollectionStore {
     // Snapshot inserts are queued until flush in the admission session.
     entityManager.unwrap(Session.class).setJdbcBatchSize(TARGET_INSERT_BATCH_SIZE);
     for (CollectionState.Target value : values) {
-      CollectionTargetEntity row = mapper.toEntity(value);
-      row.setCycleId(cycleId);
-      if (value.afterFinalScoreOnly()) {
-        row.setKind(CollectionTargetEntity.Kind.STANDINGS_AFTER_FINAL_SCORE);
-      }
-      // Admission creates new snapshot keys; merge would read each assigned key unnecessarily.
-      entityManager.persist(row);
+      persistTarget(cycleId, value);
     }
   }
 
@@ -640,9 +650,127 @@ class JpaCollectionStore implements CollectionStore {
   @Override
   public CollectionState.SnapshotPage targets(UUID cycleId, int page, int size) {
     Slice<CollectionTargetEntity> slice =
-        targets.findByCycleIdOrderByKindAscScopeIdAsc(cycleId, PageRequest.of(page, size));
+        targets.findByCycleIdAndAdditionalFalseOrderByKindAscScopeIdAsc(
+            cycleId, PageRequest.of(page, size));
     return new CollectionState.SnapshotPage(
         slice.getContent().stream().map(mapper::toView).toList(), slice.hasNext());
+  }
+
+  @Override
+  public List<Held> exchangeRoles(UUID cycleId, Set<UUID> scopes) {
+    return targets.exchangeRoles(cycleId, scopes).stream().map(mapper::toHeld).toList();
+  }
+
+  @Override
+  public long nextReadOrdinal(UUID cycleId) {
+    return targets.nextReadOrdinal(cycleId);
+  }
+
+  @Override
+  public boolean reservedReference(UUID cycleId, String reference) {
+    return reference != null
+        && targets.existsByCycleIdAndReferenceAndReservationIdIsNotNull(cycleId, reference);
+  }
+
+  @Override
+  public List<Held> reservationRoles(UUID reservationId) {
+    return targets.findByReservationId(reservationId).stream().map(mapper::toHeld).toList();
+  }
+
+  private CollectionTargetEntity persistTarget(UUID cycleId, CollectionState.Target target) {
+    CollectionTargetEntity row = mapper.toEntity(target);
+    row.setCycleId(cycleId);
+    if (target.afterFinalScoreOnly()) {
+      row.setKind(CollectionTargetEntity.Kind.STANDINGS_AFTER_FINAL_SCORE);
+    }
+    // Admission creates new snapshot keys. Merge would read each assigned key unnecessarily.
+    entityManager.persist(row);
+    return row;
+  }
+
+  private CollectionTargetEntity.Key key(UUID cycleId, CollectionState.Target target) {
+    return new CollectionTargetEntity.Key(
+        cycleId,
+        target.scopeId(),
+        target.afterFinalScoreOnly()
+            ? CollectionTargetEntity.Kind.STANDINGS_AFTER_FINAL_SCORE
+            : mapper.persistedKind(target.kind()));
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void saveGrant(Held role) {
+    CollectionTargetEntity row = targets.findById(key(role.cycleId(), role.target())).orElse(null);
+    if (row == null) {
+      if (!role.additional()) {
+        throw CollectionConflictException.invalidContext();
+      }
+      row = persistTarget(role.cycleId(), role.target());
+      row.setAdditional(true);
+    }
+    row.setReservationId(role.reservationId());
+    row.setReadOrdinal(role.readOrdinal());
+    row.setOptional(role.optional());
+    row.setReference(role.reservationId() == null ? null : role.reference());
+    row.setStartedAt(role.startedAt());
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Instant requireRead(
+      CollectionState.Cycle cycle, CollectionState.Target target, long readOrdinal) {
+    CollectionTargetEntity row = targets.getReferenceById(key(cycle.id(), target));
+    if (row.getReadOrdinal() == null
+        && !cycles.getReferenceById(cycle.cycleOrder()).isRequiresGrant()) {
+      return null;
+    }
+    if (row.getReservationId() == null
+        || row.getStartedAt() == null
+        || !Objects.equals(row.getReadOrdinal(), readOrdinal)) {
+      throw CollectionConflictException.invalidContext();
+    }
+    return row.getStartedAt();
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void recordRead(
+      CollectionState.Cycle cycle,
+      CollectionState.Target target,
+      RecordCollectionResult command,
+      Instant startedAt) {
+    CollectionResultEntity acquisition = phase(cycle, command, CollectionPhaseEnum.ACQUISITION);
+    if (acquisition == null) {
+      return;
+    }
+    // The cycle can rotate before the next selection, including after a failed attempt.
+    acquisition.setReadStartedAt(startedAt);
+    if (acquisition.getOutcome() != CollectionOutcomeEnum.FAILED) {
+      CollectionResultEntity integration = phase(cycle, command, CollectionPhaseEnum.INTEGRATION);
+      if (integration == null) {
+        return;
+      }
+      if (acquisition.getOutcome() == CollectionOutcomeEnum.SUCCESS
+          && integration.getOutcome() == CollectionOutcomeEnum.SUCCESS) {
+        acquisition.setLastVerifiedStart(startedAt);
+      }
+    }
+    CollectionTargetEntity row = targets.getReferenceById(key(cycle.id(), target));
+    row.setReservationId(null);
+    row.setReference(null);
+  }
+
+  private CollectionResultEntity phase(
+      CollectionState.Cycle cycle, RecordCollectionResult command, CollectionPhaseEnum phase) {
+    return results
+        .findById(
+            new CollectionResultEntity.Key(
+                cycle.controlId(), command.scopeId(), command.stage(), phase))
+        .filter(
+            row ->
+                row.getCycleOrder() == cycle.cycleOrder()
+                    && row.getReadOrdinal() == command.readOrdinal())
+        .orElse(null);
   }
 
   /** {@inheritDoc} */

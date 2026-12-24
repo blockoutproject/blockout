@@ -274,36 +274,66 @@ public class JpaSportingStore implements SportingStore {
       Instant fastEnd = window.fastWindowEndsAt(lnvStarts.get(pool.getId()));
       boolean hasFixtures = ffvbStarts.containsKey(pool.getId());
       List<Instant> pendingStarts = ffvbStarts.getOrDefault(pool.getId(), List.of());
-      if (pool.getCalendarUrl() != null) {
-        references.add(
-            acquisitionReference(
-                pool,
-                CollectionTargetKindEnum.CALENDAR,
-                pool.getId(),
-                null,
-                null,
-                pool.getCalendarUrl(),
-                fastEnd,
-                missingSetPoints.get(pool.getId()),
-                hasFixtures,
-                pendingStarts));
-      }
-      if (pool.getStandingsUrl() != null) {
-        references.add(
-            acquisitionReference(
-                pool,
-                CollectionTargetKindEnum.STANDINGS,
-                pool.getId(),
-                null,
-                null,
-                pool.getStandingsUrl(),
-                fastEnd,
-                null,
-                hasFixtures,
-                pendingStarts));
-      }
+      addPoolRoles(
+          references,
+          pool,
+          fastEnd,
+          missingSetPoints.get(pool.getId()),
+          hasFixtures,
+          pendingStarts);
     }
     return references;
+  }
+
+  @Override
+  public List<AcquisitionReference> selectedPools(
+      UUID seasonId,
+      CollectionProviderEnum provider,
+      Set<String> organizerReferences,
+      Set<UUID> poolIds) {
+    List<AcquisitionReference> references = new ArrayList<>();
+    for (PoolEntity pool :
+        pools.selectedPools(seasonId, provider, organizerReferences, false, poolIds)) {
+      addPoolRoles(references, pool, null, null, false, List.of());
+    }
+    return references;
+  }
+
+  private void addPoolRoles(
+      List<AcquisitionReference> references,
+      PoolEntity pool,
+      Instant fastEnd,
+      Instant missingSince,
+      boolean hasFixtures,
+      List<Instant> pendingStarts) {
+    if (pool.getCalendarUrl() != null) {
+      references.add(
+          acquisitionReference(
+              pool,
+              CollectionTargetKindEnum.CALENDAR,
+              pool.getId(),
+              null,
+              null,
+              pool.getCalendarUrl(),
+              fastEnd,
+              missingSince,
+              hasFixtures,
+              pendingStarts));
+    }
+    if (pool.getStandingsUrl() != null) {
+      references.add(
+          acquisitionReference(
+              pool,
+              CollectionTargetKindEnum.STANDINGS,
+              pool.getId(),
+              null,
+              null,
+              pool.getStandingsUrl(),
+              fastEnd,
+              null,
+              hasFixtures,
+              pendingStarts));
+    }
   }
 
   /** {@inheritDoc} */
