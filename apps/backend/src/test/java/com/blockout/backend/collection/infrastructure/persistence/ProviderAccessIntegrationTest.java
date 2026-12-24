@@ -303,6 +303,9 @@ class ProviderAccessIntegrationTest {
                         () ->
                             transactions.execute(
                                 other -> {
+                                  // The prior snapshot must not override a concurrently committed
+                                  // grant.
+                                  assertThat(access.status(PROVIDER).reserved()).isFalse();
                                   contender.complete(
                                       sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
                                   return access.reserve(PROVIDER, collector);
