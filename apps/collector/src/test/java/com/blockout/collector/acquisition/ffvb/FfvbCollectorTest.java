@@ -2,19 +2,25 @@ package com.blockout.collector.acquisition.ffvb;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.blockout.collector.acquisition.application.CollectPassage;
 import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackend.Access;
@@ -60,6 +66,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.TaskScheduler;
 
 @DisplayName("Single FFVB wake across physical exchanges")
@@ -77,6 +86,7 @@ class FfvbCollectorTest {
   private final FfvbRequestBudget budget = new FfvbRequestBudget(clock, meters);
   private final DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
   private final TaskScheduler timer = mock(TaskScheduler.class);
+  private final SyncTaskExecutor executor = spy(new SyncTaskExecutor());
   private final FfvbCollector collector =
       new FfvbCollector(
           lifecycle,
@@ -89,7 +99,7 @@ class FfvbCollectorTest {
           budget,
           meters,
           timer,
-          Runnable::run,
+          executor,
           clock);
 
   @BeforeEach
@@ -114,6 +124,53 @@ class FfvbCollectorTest {
               return true;
             });
     when(attempt.startedAt()).thenReturn(NOW);
+  }
+
+  @Test
+  @DisplayName(
+      "Saturation reports one deferred FFVB selection and polls current work a minute later")
+  void defersSaturatedSelection() {
+    // Given
+    when(lifecycle.isActive()).thenReturn(true);
+    when(source.directories(any(), any())).thenReturn(List.of());
+    doThrow(new TaskRejectedException("busy"))
+        .doCallRealMethod()
+        .when(executor)
+        .execute(any(Runnable.class));
+    ArgumentCaptor<Runnable> tick = ArgumentCaptor.forClass(Runnable.class);
+    collector.start();
+    verify(timer).schedule(tick.capture(), eq(NOW));
+    Logger logger = (Logger) LoggerFactory.getLogger(FfvbCollector.class);
+    ListAppender<ILoggingEvent> events = new ListAppender<>();
+    events.start();
+    logger.addAppender(events);
+    try {
+      // When
+      tick.getValue().run();
+
+      // Then
+      assertThat(events.list)
+          .singleElement()
+          .satisfies(
+              event ->
+                  assertThat(event.getKeyValuePairs())
+                      .extracting(pair -> pair.key, pair -> pair.value)
+                      .contains(
+                          tuple("operation", "collection_schedule"),
+                          tuple("outcome", "saturated"),
+                          tuple("provider", "ffvb"),
+                          tuple("collection_deferred_count", 1)));
+      verify(lifecycle, never()).work();
+      Instant retry = NOW.plusSeconds(60);
+      verify(timer).schedule(tick.capture(), eq(retry));
+      when(clock.instant()).thenReturn(retry);
+      tick.getValue().run();
+      verify(lifecycle).work();
+      verify(backend, never()).reserve(any());
+    } finally {
+      logger.detachAppender(events);
+      events.stop();
+    }
   }
 
   @Test

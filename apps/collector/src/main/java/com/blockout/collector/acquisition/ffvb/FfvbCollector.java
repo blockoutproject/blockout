@@ -113,6 +113,12 @@ final class FfvbCollector {
             try {
               executor.execute(this::run);
             } catch (TaskRejectedException busy) {
+              log.atWarn()
+                  .addKeyValue("operation", "collection_schedule")
+                  .addKeyValue("outcome", "saturated")
+                  .addKeyValue("provider", CollectionProviderEnum.FFVB.getValue())
+                  .addKeyValue("collection_deferred_count", 1)
+                  .log("Acquisition capacity is full, deferring FFVB selection");
               wake(clock.instant().plus(POLL));
             }
           },
