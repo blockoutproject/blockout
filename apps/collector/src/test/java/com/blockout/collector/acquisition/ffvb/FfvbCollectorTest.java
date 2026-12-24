@@ -16,6 +16,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Logger;
@@ -30,14 +32,18 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
 import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.Reservation;
 import com.blockout.collector.acquisition.application.CollectionBackend.ReserveExchange;
+import com.blockout.collector.acquisition.application.CollectionBackend.ScopeFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend.Work;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CollectorLifecycle.AdmittedCycle;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
+import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.QualifySource;
+import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Directory;
+import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient.Attempt;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
@@ -57,6 +63,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -94,6 +101,7 @@ class FfvbCollectorTest {
   private final DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
   private final TaskScheduler timer = mock(TaskScheduler.class);
   private final SyncTaskExecutor executor = spy(new SyncTaskExecutor());
+  private final CollectPassage passages = mock(CollectPassage.class);
   private final FfvbCollector collector =
       new FfvbCollector(
           lifecycle,
@@ -101,7 +109,7 @@ class FfvbCollectorTest {
           source,
           discovery,
           new QualifySource(discovery, lifecycle, clock),
-          mock(CollectPassage.class),
+          passages,
           mock(FfvbClubSheets.class),
           budget,
           meters,
@@ -115,7 +123,7 @@ class FfvbCollectorTest {
     when(lifecycle.getIncarnationId()).thenReturn(runtime);
     when(lifecycle.work()).thenReturn(new Work(List.of(), List.of()));
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
-        .thenReturn(new Access(14000, 0, 0, false, false, null, null, null));
+        .thenReturn(new Access(14000, 0, 0, false, false, null, null, null, List.of()));
     when(backend.reserve(any())).thenReturn(new Reservation(reservation, List.of()));
     when(source.directories(any(), any())).thenReturn(List.of(directory));
     when(directory.url()).thenReturn(URI.create("https://synthetic.invalid/directory"));
@@ -367,6 +375,196 @@ class FfvbCollectorTest {
     verify(source, never()).passage();
   }
 
+  @ParameterizedTest(name = "primary needs CSV = {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("The owner of a self-contained pool closes before its neighbor's export")
+  void closesReadyOwner(boolean primaryNeedsCsv) {
+    // Given
+    ControlWork open = openControl(null);
+    UUID control = open.id();
+    UUID primary = UUID.randomUUID();
+    UUID follow = UUID.randomUUID();
+    AdmittedCycle initial = periodic(control, primary, 1);
+    AdmittedCycle additional = periodic(control, follow, 2);
+    when(source.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
+    when(source.directories(any(), any())).thenReturn(List.of());
+    when(lifecycle.work())
+        .thenReturn(
+            new Work(List.of(open), List.of()),
+            new Work(List.of(ownedControl(open, primary)), List.of()));
+    when(lifecycle.begin(eq(control), isNull(), eq(1L), isNull(), any())).thenReturn(initial);
+    when(lifecycle.proposeFollowUp()).thenReturn(follow);
+    when(passages.observations(any())).thenAnswer(_ -> mock(PassageObservations.class));
+
+    URI seedUrl = FfvbCalendarFixture.publication("SEED");
+    URI shared = FfvbCalendarFixture.publication("TEST");
+    Fact seed = dueCalendar(seedUrl, "S", NOW.minusSeconds(7200));
+    Fact ready = dueCalendar(shared, "AX", NOW.minusSeconds(60));
+    Fact deferred = dueCalendar(shared, "BX", NOW.minusSeconds(60));
+    Fact early = primaryNeedsCsv ? deferred : ready;
+    Fact late = primaryNeedsCsv ? ready : deferred;
+    when(backend.facts(eq(runtime), eq(control), anyLong(), any(), any(), any(), any(), isNull()))
+        .thenReturn(new Facts(List.of(seed, early), null), new Facts(List.of(early, late), null));
+    Grant other = new Grant(follow, 2, 1, late.target(), false);
+    when(lifecycle.followUp(control, other)).thenReturn(additional);
+    when(backend.reserve(any()))
+        .thenReturn(
+            new Reservation(reservation, List.of(new Grant(primary, 1, 1, seed.target(), false))),
+            new Reservation(
+                UUID.randomUUID(),
+                List.of(new Grant(primary, 1, 2, early.target(), false), other)));
+    String html =
+        FfvbCalendarFixture.form("TEST", "DIV")
+            + FfvbCalendarFixture.group("AX", "M1")
+            + FfvbCalendarFixture.withoutClubs(FfvbCalendarFixture.group("BX", "M2"));
+    ProviderHttpClient http = mock(ProviderHttpClient.class);
+    when(source.passage()).thenAnswer(_ -> new FfvbPassage(http, clock, meters, new HashMap<>()));
+    when(http.page(any())).thenAnswer(_ -> budget.read(attempt, 3));
+    when(attempt.send(any(), any()))
+        .thenReturn(
+            new ProviderResponse(
+                FfvbCalendarFixture.group("S", "S1").getBytes(FfvbPage.CHARSET), seedUrl),
+            new ProviderResponse(html.getBytes(FfvbPage.CHARSET), shared));
+    collector.step();
+
+    // When
+    when(clock.instant()).thenReturn(NOW.plusSeconds(14));
+    collector.step();
+
+    // Then
+    verify(http).page(seedUrl);
+    verify(http).page(shared);
+    verifyNoMoreInteractions(http);
+    verify(lifecycle).complete(primaryNeedsCsv ? additional : initial, NOW.plusSeconds(14));
+    verify(lifecycle, never()).complete(eq(primaryNeedsCsv ? initial : additional), any());
+  }
+
+  private static Fact dueCalendar(URI url, String pool, Instant due) {
+    return Fact.builder()
+        .target(FfvbCalendarFixture.target(url, pool))
+        .firstEligibleAt(due)
+        .pendingStarts(List.of())
+        .finalChanges(List.of())
+        .build();
+  }
+
+  private AdmittedCycle periodic(UUID control, UUID cycle, long order) {
+    AdmittedCycle context = mock(AdmittedCycle.class);
+    when(context.getCycle())
+        .thenReturn(
+            new CollectionBackend.Cycle(
+                cycle, runtime, control, null, order, CollectionModeEnum.PERIODIC, null, null));
+    return context;
+  }
+
+  private enum ExportStop {
+    REVIEW,
+    UNCERTAIN,
+    LOST_OWNER,
+    PAUSE
+  }
+
+  @ParameterizedTest
+  @CsvSource({"REVIEW,true", "UNCERTAIN,false", "LOST_OWNER,false", "PAUSE,true"})
+  @DisplayName("A pause or review hold retains verified HTML only under the current confirmed GET")
+  void retainsHtmlOnReviewHold(ExportStop stop, boolean deliver) {
+    // Given one usable result and a second match requiring an export.
+    ControlWork open = openControl(UUID.randomUUID());
+    UUID cycle = UUID.randomUUID();
+    AdmittedCycle admitted = mock(AdmittedCycle.class);
+    when(admitted.getCycle())
+        .thenReturn(
+            new CollectionBackend.Cycle(
+                cycle, runtime, open.id(), null, 1, CollectionModeEnum.MANUAL, null, null));
+    when(lifecycle.begin(open.id(), null, 1L, open.requestId(), null)).thenReturn(admitted);
+    when(lifecycle.work())
+        .thenReturn(
+            new Work(List.of(open), List.of()),
+            new Work(List.of(ownedControl(open, cycle)), List.of()));
+    when(source.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
+    when(source.directories(any(), any())).thenReturn(List.of());
+    URI url = FfvbCalendarFixture.publication("TEST");
+    CollectionBackend.Target target = FfvbCalendarFixture.target(url, "AX");
+    when(backend.targets(cycle, 0))
+        .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
+    when(backend.reserve(any()))
+        .thenReturn(
+            new Reservation(
+                reservation, List.of(new CollectionBackend.Grant(cycle, 1, 2, target, false))));
+    PassageObservations observations = mock(PassageObservations.class);
+    when(passages.observations(admitted)).thenReturn(observations);
+    ProviderHttpClient http = mock(ProviderHttpClient.class);
+    when(source.passage()).thenReturn(new FfvbPassage(http, clock, meters, new HashMap<>()));
+    String html =
+        FfvbCalendarFixture.form("TEST", "DIV")
+            + FfvbCalendarFixture.group("AX", "M1")
+            + FfvbCalendarFixture.withoutClubs(
+                FfvbCalendarFixture.fixtures("M2").replace("Journée 01", "Journée 02"));
+    when(http.page(url)).thenAnswer(_ -> budget.read(attempt, 3));
+    when(attempt.send(any(), any()))
+        .thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url, NOW));
+    collector.step();
+    verifyNoInteractions(observations);
+
+    // When
+    when(clock.instant()).thenReturn(NOW.plusSeconds(28));
+    if (stop == ExportStop.PAUSE) {
+      ControlWork paused =
+          new ControlWork(
+              open.id(),
+              open.family(),
+              open.seasonId(),
+              3,
+              false,
+              open.seasonState(),
+              null,
+              null,
+              cycle,
+              null);
+      when(lifecycle.work()).thenReturn(new Work(List.of(paused), List.of()));
+    } else {
+      boolean uncertain = stop == ExportStop.UNCERTAIN;
+      when(backend.access(runtime, CollectionProviderEnum.FFVB))
+          .thenReturn(
+              new Access(
+                  14000,
+                  2,
+                  0,
+                  uncertain,
+                  false,
+                  null,
+                  uncertain ? null : ExchangeHoldEnum.REVIEW,
+                  null,
+                  List.of()));
+      if (stop == ExportStop.LOST_OWNER) {
+        when(lifecycle.work()).thenReturn(new Work(List.of(), List.of()));
+      }
+    }
+    collector.step();
+
+    // Then
+    verify(backend).reserve(any());
+    verify(http).page(url);
+    verifyNoMoreInteractions(http);
+    if (!deliver) {
+      verifyNoInteractions(observations);
+    } else {
+      ArgumentCaptor<Calendar> calendar = ArgumentCaptor.captor();
+      verify(observations)
+          .submitCalendar(eq(target), eq(2L), calendar.capture(), eq(NOW), any(), any(), isNull());
+      assertThat(calendar.getValue().complete()).isFalse();
+      assertThat(calendar.getValue().matches())
+          .extracting(match -> match.nativeMatchReference())
+          .containsExactly("M1");
+      assertThat(meters.get("collection.ffvb.export").tag("outcome", "cancelled").counter().count())
+          .isOne();
+    }
+    if (stop == ExportStop.PAUSE) {
+      verify(lifecycle).complete(admitted, NOW.plusSeconds(28));
+    }
+    verify(lifecycle).release(cycle);
+  }
+
   @Test
   @DisplayName("A completed directory has no next link to consult for the previous outcome")
   void finishesDirectory() {
@@ -475,15 +673,6 @@ class FfvbCollectorTest {
     order.verify(backend).report(argThat(report -> report.outcome() == ExchangeOutcomeEnum.VALID));
     order.verify(lifecycle).complete(context, NOW);
     order.verify(lifecycle).release(cycle);
-  }
-
-  private AdmittedCycle periodic(UUID control, UUID cycle, long order) {
-    AdmittedCycle context = mock(AdmittedCycle.class);
-    when(context.getCycle())
-        .thenReturn(
-            new CollectionBackend.Cycle(
-                cycle, runtime, control, null, order, CollectionModeEnum.PERIODIC, null, null));
-    return context;
   }
 
   @ParameterizedTest(name = "unstarted primary role = {0}, seconds overdue = {1}")
@@ -624,8 +813,8 @@ class FfvbCollectorTest {
     // Given
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
         .thenReturn(
-            new Access(14000, 3, 0, true, false, null, null, null),
-            new Access(14000, 3, 0, false, false, NOW.plusSeconds(8), null, null));
+            new Access(14000, 3, 0, true, false, null, null, null, List.of()),
+            new Access(14000, 3, 0, false, false, NOW.plusSeconds(8), null, null, List.of()));
 
     // When / Then
     assertThat(collector.step()).isEqualTo(NOW.plusSeconds(60));
@@ -658,7 +847,15 @@ class FfvbCollectorTest {
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
         .thenReturn(
             new Access(
-                14000, 1, 0, false, false, null, ExchangeHoldEnum.REVIEW, NOW.plusSeconds(90)));
+                14000,
+                1,
+                0,
+                false,
+                false,
+                null,
+                ExchangeHoldEnum.REVIEW,
+                NOW.plusSeconds(90),
+                List.of()));
     ControlWork open = openControl(null);
     when(source.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
     when(lifecycle.work())
@@ -721,6 +918,20 @@ class FfvbCollectorTest {
         .report(argThat(report -> report.outcome() == ExchangeOutcomeEnum.INCONCLUSIVE));
     verify(backend, times(2))
         .report(argThat(report -> report.outcome() == ExchangeOutcomeEnum.FAILURE));
+    UUID key = new FfvbRead(directory).scopeKey();
+    verify(backend, times(4)).report(argThat(report -> key.equals(report.scopeKey())));
+    when(backend.access(runtime, CollectionProviderEnum.FFVB))
+        .thenReturn(
+            new Access(
+                14000,
+                4,
+                1,
+                false,
+                false,
+                null,
+                null,
+                null,
+                List.of(new ScopeFailure(key, 2, secondFailure))));
     Instant next = secondFailure.plusSeconds(300);
     when(clock.instant()).thenReturn(next.minusSeconds(1));
     assertThat(collector.step()).isEqualTo(next);
@@ -735,7 +946,7 @@ class FfvbCollectorTest {
   void stopsOnThirdFailure() {
     // Given
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
-        .thenReturn(new Access(14000, 2, 2, false, false, null, null, null));
+        .thenReturn(new Access(14000, 2, 2, false, false, null, null, null, List.of()));
     when(attempt.send(any(), any())).thenThrow(new UncheckedIOException(new IOException()));
 
     // When
@@ -754,7 +965,7 @@ class FfvbCollectorTest {
   @DisplayName("A misconfigured provider profile cannot fall back to a faster cadence")
   void refusesFasterProfile() {
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
-        .thenReturn(new Access(13999, 1, 0, false, false, null, null, null));
+        .thenReturn(new Access(13999, 1, 0, false, false, null, null, null, List.of()));
     assertThatThrownBy(collector::step).isInstanceOf(IllegalStateException.class);
     verify(backend, never()).reserve(any());
   }
@@ -765,7 +976,15 @@ class FfvbCollectorTest {
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
         .thenReturn(
             new Access(
-                14000, 1, 0, false, false, null, ExchangeHoldEnum.TEMPORARY, NOW.plusSeconds(16)));
+                14000,
+                1,
+                0,
+                false,
+                false,
+                null,
+                ExchangeHoldEnum.TEMPORARY,
+                NOW.plusSeconds(16),
+                List.of()));
     assertThat(collector.step()).isEqualTo(NOW.plusSeconds(16));
     assertThat(
             meters

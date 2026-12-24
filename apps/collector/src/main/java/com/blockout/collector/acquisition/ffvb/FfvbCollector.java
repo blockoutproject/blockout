@@ -39,6 +39,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
@@ -67,7 +68,6 @@ final class FfvbCollector {
   private final FfvbRequestBudget budget;
   private final FfvbDemand demand;
   private final FfvbCycles cycles;
-  private final FfvbSelection selection = new FfvbSelection();
   private final TaskScheduler timer;
   private final TaskExecutor executor;
   private final Clock clock;
@@ -201,7 +201,13 @@ final class FfvbCollector {
           && access.retryAfter() != null) {
         return access.retryAfter().isBefore(now.plus(POLL)) ? access.retryAfter() : now.plus(POLL);
       }
-      abandon(PassageOutcome.REFUSED);
+      try {
+        if (!access.reserved() && access.hold() == ExchangeHoldEnum.REVIEW) {
+          pending.forEach(visit -> retainPendingHtml(visit, controls.get(visit.control)));
+        }
+      } finally {
+        abandon(PassageOutcome.REFUSED);
+      }
       return now.plus(POLL);
     }
     // A failed read-only poll grants nothing and leaves existing continuations intact.
@@ -215,13 +221,33 @@ final class FfvbCollector {
     }
   }
 
+  /**
+   * A pause or hold forbids new starts. Only the original, still admitted GET can be handed off.
+   */
+  private static void retainPendingHtml(FfvbRead visit, ControlWork control) {
+    if (visit.supplement instanceof FfvbPassage.PendingExport export
+        && control != null
+        && visit.initial.stream()
+            .allMatch(
+                grant ->
+                    grant.cycleId().equals(control.runningCycleId())
+                        || grant.cycleId().equals(control.runningFastCycleId()))) {
+      export.retainHtml().run();
+    }
+  }
+
   private void refresh(CollectionBackend.Work work, Map<UUID, ControlWork> controls, Instant now) {
     pending.removeIf(
-        v ->
-            v.control != null && !eligible(controls.get(v.control))
-                || v.validation != null
-                    && v.candidate == null
-                    && !work.validations().contains(v.validation));
+        visit -> {
+          ControlWork control = controls.get(visit.control);
+          if (visit.control != null && !eligible(control)) {
+            retainPendingHtml(visit, control);
+            return true;
+          }
+          return visit.validation != null
+              && visit.candidate == null
+              && !work.validations().contains(visit.validation);
+        });
     for (ControlWork control : controls.values()) {
       if (!eligible(control)) {
         cycles.close(control.runningCycleId());
@@ -270,6 +296,7 @@ final class FfvbCollector {
         cycles.close(controls.get(proposed.getKey()).runningCycleId());
       }
     }
+    FfvbSelection selection = new FfvbSelection(access.scopeFailures());
     FfvbRead visit = selection.next(choices, clock.instant(), access.starts());
     if (visit == null) {
       return selection.wake(choices, now, wake);
@@ -301,21 +328,18 @@ final class FfvbCollector {
 
   private void execute(
       FfvbRead visit, Access access, ControlWork control, UUID follow, boolean periodic) {
-    String key = visit.key();
     Turn turn = null;
     try {
       ReserveExchange command = request(visit, control, follow);
-      turn = budget.reserve(backend, access, command, visit.redirect);
+      turn = budget.reserve(backend, access, command, visit.redirect, visit.scopeKey());
       turn.run(current -> advance(visit, current));
       visit.redirect = turn.redirect();
-      if (turn.failed()) {
-        selection.failed(key, clock.instant());
-      } else if (visit.redirect == null && !turn.suspended()) {
-        // A redirect or restriction proves no recovery for the requested page.
-        selection.accepted(key);
-      }
       if (visit.done) {
         finish(visit);
+        if (visit.periodicGetStartedAt != null && !turn.suspended() && !turn.failed()) {
+          demand.released(
+              visit.control, visit.initial, visit.periodicGetStartedAt, clock.instant());
+        }
       }
     } catch (CollectionBackendFailure failure) {
       if (turn != null
@@ -328,10 +352,6 @@ final class FfvbCollector {
       cycles.abandon(control.id(), PassageOutcome.REFUSED);
       reportFailure(failure, "FFVB reservation refused for the selected control");
     } catch (PermitUnavailable refused) {
-      // Only a failed route incurs a retry delay. A local refusal leaves the need due.
-      if (refused.getCause() != null) {
-        selection.failed(key, clock.instant());
-      }
       if (visit.directory == null) {
         finish(visit);
       }
@@ -472,6 +492,19 @@ final class FfvbCollector {
     visit.supplement =
         reader.begin(url, grants, visit.group.points(), cycles::observations, turn::confirm);
     visit.done = visit.supplement == null;
+    if (visit.supplement instanceof FfvbPassage.PendingExport export) {
+      // Only calendars still awaiting evidence retain their owners across the next turn.
+      Map<Boolean, List<Grant>> pendingByRole =
+          grants.stream()
+              .collect(
+                  Collectors.partitioningBy(
+                      grant -> export.keys().contains(new FfvbRead.Key(grant.target()))));
+      visit.initial = pendingByRole.get(true);
+      if (!cycles.explicit(visit.initial.getFirst().cycleId())) {
+        visit.periodicGetStartedAt = turn.startedAt();
+      }
+      cycles.finished(pendingByRole.get(false));
+    }
     if (turn.failed() || turn.suspended()) {
       return;
     }

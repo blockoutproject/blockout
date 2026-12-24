@@ -26,7 +26,7 @@ class FfvbLoadTest {
   private static final Instant END = START.plus(Duration.ofMinutes(30));
   private static final Duration WAVE = Duration.ofMinutes(4);
 
-  private final FfvbSelection selector = new FfvbSelection();
+  private final FfvbSelection selector = new FfvbSelection(List.of());
 
   @ParameterizedTest(name = "{0} pools per HTML page")
   @CsvSource({"4, 260, 188, 32, 108", "1, 590, 497, 83, 1158"})
@@ -143,7 +143,7 @@ class FfvbLoadTest {
     seasons.forEach(
         (season, facts) -> {
           for (FfvbSchedule.Group group :
-              FfvbSchedule.plan(facts, now, ignored -> START, Map.of()).groups()) {
+              FfvbSchedule.plan(facts, now, ignored -> START, Map.of(), null).groups()) {
             choices.add(new FfvbRead(season, group));
           }
         });

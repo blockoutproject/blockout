@@ -212,7 +212,8 @@ record FfvbControlFixture(CollectionBackend backend, CollectorLifecycle lifecycl
             null,
             null,
             false,
-            List.of()));
+            List.of(),
+            null));
     return reservation;
   }
 }

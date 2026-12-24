@@ -200,7 +200,8 @@ class FfvbScheduleTest {
 
     // When
     Plan plan =
-        FfvbSchedule.plan(List.of(newPool), H.plusSeconds(600), ignored -> H, java.util.Map.of());
+        FfvbSchedule.plan(
+            List.of(newPool), H.plusSeconds(600), ignored -> H, java.util.Map.of(), null);
 
     // Then
     assertThat(plan.needs()).extracting(Need::due).containsExactly(H);
@@ -372,7 +373,7 @@ class FfvbScheduleTest {
   }
 
   private static Plan plan(List<Fact> facts, Instant now) {
-    return FfvbSchedule.plan(facts, now, ignored -> now, java.util.Map.of());
+    return FfvbSchedule.plan(facts, now, ignored -> now, java.util.Map.of(), null);
   }
 
   private static Fact.FactBuilder read(long scope, CollectionTargetKindEnum kind, Instant last) {

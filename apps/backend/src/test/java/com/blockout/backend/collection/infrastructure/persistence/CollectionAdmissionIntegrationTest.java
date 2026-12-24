@@ -736,8 +736,12 @@ class CollectionAdmissionIntegrationTest {
     List<Role> roles = List.of(calendarRole());
     prepareExchange();
     cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, roles));
+    long preparations = ffvbAdmissionCount(TARGET_PREPARATION, "success");
+    long guards = ffvbAdmissionCount(GUARD_ACQUISITION, "failed");
     assertThatThrownBy(() -> exchanges.reserve(publication(roles, 0)))
         .isInstanceOf(CollectionConflictException.class);
+
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "failed")).isEqualTo(guards + 1);
 
     // When
     Reservation first = exchanges.reserve(publication(roles, 1));
@@ -757,7 +761,15 @@ class CollectionAdmissionIntegrationTest {
         NOW);
     Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
     Request later = publication(roles, 1);
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(preparations);
+    long acquired = ffvbAdmissionCount(GUARD_ACQUISITION, "success");
+    long selected = ffvbAdmissionCount(TARGET_SELECTION, "success");
+    long completed = ffvbAdmissionCount(TRANSACTION_COMPLETION, "success");
     Reservation follow = exchanges.reserve(later);
+    assertThat(ffvbAdmissionCount(GUARD_ACQUISITION, "success")).isEqualTo(acquired + 1);
+    assertThat(ffvbAdmissionCount(TARGET_SELECTION, "success")).isEqualTo(selected + 1);
+    assertThat(ffvbAdmissionCount(TARGET_PREPARATION, "success")).isEqualTo(preparations + 1);
+    assertThat(ffvbAdmissionCount(TRANSACTION_COMPLETION, "success")).isEqualTo(completed + 1);
     assertThat(follow.grants().getFirst().cycleId()).isEqualTo(later.followUpId());
     assertThat(collectionWork.work(STARTUP).controls().getFirst().runningFastCycleId())
         .isEqualTo(later.followUpId());
@@ -908,7 +920,7 @@ class CollectionAdmissionIntegrationTest {
     exchanges.report(
         STARTUP,
         CollectionProviderEnum.FFVB,
-        new ProviderAccess.Report(id, start, outcome, null, null),
+        new ProviderAccess.Report(id, start, outcome, null, null, null),
         redirected,
         unused);
   }
@@ -4022,9 +4034,10 @@ class CollectionAdmissionIntegrationTest {
     }
   }
 
-  @Test
-  @DisplayName("Admission waits for the lifecycle owner and observes its committed closure")
-  void serializesWithClosure() {
+  @ParameterizedTest(name = "pause = {0}, conflict = {1}")
+  @CsvSource({"false, invalid-cycle-context", "true, stale-revision"})
+  @DisplayName("Admission waits for a concurrent pause or season closure and respects its commit")
+  void serializesWithPauseOrClosure(boolean pause, String conflictType) {
     // Given
     StartCycle command = discovery(CYCLE, STARTUP, 0);
 
@@ -4034,10 +4047,14 @@ class CollectionAdmissionIntegrationTest {
           new TransactionTemplate(transactions)
               .execute(
                   status -> {
-                    seasons.lockCollectionState(season);
-                    sql.update(
-                        "UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?",
-                        season);
+                    if (pause) {
+                      controlChanges.setActivity(collectionOperator(), CONTROL, false);
+                    } else {
+                      seasons.lockCollectionState(season);
+                      sql.update(
+                          "UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?",
+                          season);
+                    }
                     return submitBlockedTransaction(worker, () -> cycles.admit(command));
                   });
 
@@ -4046,7 +4063,7 @@ class CollectionAdmissionIntegrationTest {
           .cause()
           .isInstanceOfSatisfying(
               CollectionConflictException.class,
-              conflict -> assertThat(conflict.getType()).isEqualTo("invalid-cycle-context"));
+              conflict -> assertThat(conflict.getType()).isEqualTo(conflictType));
     }
     assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
   }

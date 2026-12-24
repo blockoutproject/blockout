@@ -214,7 +214,11 @@ public final class FfvbWaveFixture {
     try (ProviderHttpClient transport = client(origin, meters, budget, lifecycle)) {
       budget
           .reserve(
-              backend, backend.access(request.incarnationId(), request.provider()), request, null)
+              backend,
+              backend.access(request.incarnationId(), request.provider()),
+              request,
+              null,
+              new UUID(0, 17))
           .run(turn -> transport.currentEntryPage(origin.resolve("/entry")));
     }
   }

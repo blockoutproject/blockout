@@ -1,6 +1,9 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import static com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture.group;
+import static com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture.publication;
+import static com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture.target;
+import static com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture.withoutClubs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.any;
@@ -56,8 +59,7 @@ import org.mockito.InOrder;
 
 @DisplayName("FFVB admitted publications")
 class FfvbPassageTest {
-  private static final URI ROOT = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/");
-  private static final URI EXPORT = ROOT.resolve("vbspo_calendrier_export.php");
+  private static final URI EXPORT = publication("TEST").resolve("vbspo_calendrier_export.php");
   private static final String FORM = FfvbCalendarFixture.form("TEST", "DIV");
   private static final Instant HTML = Instant.parse("2026-12-20T14:00:00Z");
   private final ProviderHttpClient http = mock(ProviderHttpClient.class);
@@ -154,12 +156,18 @@ class FfvbPassageTest {
     verifyNoMoreInteractions(http, observations);
   }
 
-  @Test
+  @ParameterizedTest(name = "truncated fixture = {0}")
+  @ValueSource(booleans = {false, true})
   @DisplayName("An invalid calendar does not count against the table on the same page")
-  void separatesStructuralFailures() {
+  void separatesStructuralFailures(boolean truncated) {
     // Given
     URI url = publication("TEST");
-    String html = FORM + FfvbCalendarFixture.marker("AX") + FfvbCalendarFixture.standings();
+    String html =
+        FORM
+            + (truncated
+                ? group("AX", "M1")
+                    + "<table><tr><td>Journée 02</td></tr><tr><td>M2</td><td>20/12/26</td></tr></table>"
+                : FfvbCalendarFixture.marker("AX") + FfvbCalendarFixture.standings());
     when(http.page(url)).thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url));
     Target calendar = target(url, "AX");
     Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
@@ -174,6 +182,17 @@ class FfvbPassageTest {
         ignored -> {});
 
     // Then
+    if (truncated) {
+      verify(observations)
+          .submitCalendar(
+              eq(calendar),
+              eq(1L),
+              argThat(read -> !read.complete() && read.matches().size() == 1),
+              any(),
+              any(),
+              isNull(),
+              isNull());
+    }
     assertThat(passage.validStructure(calendar)).isFalse();
     assertThat(passage.validStructure(table)).isTrue();
     verify(observations).collectStandings(eq(table), eq(2L), any(), isNull());
@@ -816,29 +835,5 @@ class FfvbPassageTest {
         Set.of(),
         ignored -> observations,
         unused -> assertThat(unused).isEmpty());
-  }
-
-  private static URI publication(String organizer) {
-    return FfvbPage.complete(
-        ROOT.resolve(
-            "vbspo_calendrier.php?saison=2026/2027&codent=" + organizer + "&division=DIV"));
-  }
-
-  private static String withoutClubs(String html) {
-    return html.replaceAll("<input type=hidden name=id_club value=[0-9]+>", "");
-  }
-
-  private static Target target(URI url, String pool) {
-    UUID scope = UUID.randomUUID();
-    return Target.builder()
-        .scopeId(scope)
-        .url(url)
-        .kind(CollectionTargetKindEnum.CALENDAR)
-        .poolId(scope)
-        .seasonLabel("2026/2027")
-        .organizerReference(FfvbPage.fields(url).get("codent"))
-        .poolReference(pool)
-        .competitionReference("DIV")
-        .build();
   }
 }

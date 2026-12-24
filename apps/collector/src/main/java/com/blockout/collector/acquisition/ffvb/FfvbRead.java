@@ -10,6 +10,7 @@ import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Directory;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Traversal;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -29,6 +30,7 @@ final class FfvbRead {
   FfvbExchange redirect;
   Traversal traversal;
   Runnable supplement;
+  Instant periodicGetStartedAt;
   boolean done;
 
   FfvbRead(UUID control, Group group) {
@@ -63,7 +65,12 @@ final class FfvbRead {
     }
   }
 
-  String key() {
+  /** Correlate transport failures without storing provider links or granting any rights. */
+  UUID scopeKey() {
+    return UUID.nameUUIDFromBytes(key().getBytes(StandardCharsets.UTF_8));
+  }
+
+  private String key() {
     if (group != null) {
       return group.reference();
     }
@@ -71,6 +78,13 @@ final class FfvbRead {
   }
 
   Priority priority(Instant now, boolean fifth) {
+    if (supplement instanceof FfvbPassage.PendingExport export) {
+      List<FfvbSchedule.Need> remaining =
+          group.needs().stream()
+              .filter(need -> export.keys().contains(new Key(need.target())))
+              .toList();
+      return group.priority(now, fifth, remaining);
+    }
     if (group != null) {
       return group.priority(now, fifth);
     }

@@ -5,6 +5,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Access;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
+import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectionMetrics;
@@ -12,6 +13,7 @@ import com.blockout.collector.acquisition.ffvb.FfvbRead.Key;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Group;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Plan;
+import com.blockout.collector.acquisition.ffvb.FfvbSchedule.ReleasedExport;
 import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
@@ -42,6 +44,7 @@ final class FfvbDemand {
   private final MeterRegistry meters;
   private Map<Scope, Instant> firstSeen = Map.of();
   private final Map<Key, Failure> failures = new HashMap<>();
+  private @Nullable ReleasedExport released;
 
   private volatile double lastSuccess = Double.NaN;
   private volatile double nextStart = Double.NaN;
@@ -158,19 +161,35 @@ final class FfvbDemand {
     return pending;
   }
 
+  /** A shorter reservation cannot have covered the entire +5 through +15 minute window. */
+  void released(UUID control, List<Grant> grants, Instant startedAt, Instant endedAt) {
+    if (endedAt.isAfter(startedAt.plus(FfvbSchedule.POINTS_WINDOW.minus(FfvbSchedule.POINTS)))) {
+      Set<Target> calendars =
+          grants.stream().map(Grant::target).collect(Collectors.toUnmodifiableSet());
+      released = new ReleasedExport(control, calendars, startedAt, endedAt);
+    }
+  }
+
   /** Failed reads leave the previous ages intact and publish no partial demand samples. */
   Map<UUID, Plan> evaluate(UUID incarnationId, List<ControlWork> controls, Instant now) {
+    // A missed or unconfirmed decision cannot renew the release opportunity.
+    ReleasedExport last = released;
+    released = null;
     Map<Scope, Instant> current = new HashMap<>();
     Map<UUID, Plan> plans = new LinkedHashMap<>();
     List<Fact> all = new ArrayList<>();
     for (ControlWork control : controls) {
-      List<Fact> facts = read(incarnationId, control, now);
+      ReleasedExport previous = last != null && last.control().equals(control.id()) ? last : null;
+      Duration window = previous == null ? FfvbSchedule.POINTS_WINDOW : FfvbSchedule.HALF_HOUR;
+      List<Fact> facts = read(incarnationId, control, now, window);
       for (Fact fact : facts) {
         Scope scope = new Scope(fact.target());
         current.put(scope, firstSeen.getOrDefault(scope, now));
       }
       Map<UUID, Instant> recheck = recheck(facts, current.keySet());
-      Plan plan = FfvbSchedule.plan(facts, now, target -> current.get(new Scope(target)), recheck);
+      Plan plan =
+          FfvbSchedule.plan(
+              facts, now, target -> current.get(new Scope(target)), recheck, previous);
       plans.put(control.id(), plan);
       all.addAll(facts);
     }
@@ -183,12 +202,12 @@ final class FfvbDemand {
     return plans;
   }
 
-  private List<Fact> read(UUID incarnationId, ControlWork control, Instant now) {
+  private List<Fact> read(UUID incarnationId, ControlWork control, Instant now, Duration window) {
     // Cover the return to hourly monitoring and the pre-match check before the next minute poll.
     Instant from = now.minus(Duration.ofHours(6));
     Instant through = now.plus(Duration.ofMinutes(31));
-    // The lower evidence bound is exclusive at database precision. Include exactly +15 minutes.
-    Instant after = now.minus(FfvbSchedule.POINTS_WINDOW).minus(1, ChronoUnit.MICROS);
+    // The lower evidence bound is exclusive at database precision. Include the endpoint.
+    Instant after = now.minus(window).minus(1, ChronoUnit.MICROS);
     Instant pointsThrough = now.minus(FfvbSchedule.POINTS);
     List<Fact> result = new ArrayList<>();
     Set<UUID> cursors = new HashSet<>();

@@ -184,11 +184,9 @@ final class FfvbCalendar {
     List<Row> rows = List.of();
     Standings table = null;
     try {
-      List<Row> parsed = group.rows();
-      if (group.failures.isEmpty()
-          && parsed.stream().noneMatch(row -> row.facts() == null)
-          && (parsed.stream().noneMatch(Row::needsExport) || exportForm() != null)) {
-        rows = parsed;
+      Fixtures parsed = group.readFixtures();
+      if (!parsed.incompleteStructure() && (!parsed.needsExport() || exportForm() != null)) {
+        rows = parsed.rows();
       }
     } catch (FfvbAcquisitionException | CalendarTooLargeException invalid) {
       // A table on the same page can still be compared.
@@ -224,6 +222,10 @@ final class FfvbCalendar {
 
   /** Row evidence detached from the document, including exclusions for this pool only. */
   record Fixtures(List<Row> rows, List<Failure> rejected) {
+    boolean incompleteStructure() {
+      return !rejected.isEmpty() || rows.stream().anyMatch(row -> row.facts() == null);
+    }
+
     /** A pool-level follow-up cannot prove that all totals on the page were already accepted. */
     boolean needsExport() {
       return rows.stream().anyMatch(Row::needsExport);
@@ -239,8 +241,7 @@ final class FfvbCalendar {
   }
 
   Fixtures fixtures(Target target) {
-    Group group = group(target);
-    return new Fixtures(group.rows(), List.copyOf(group.failures));
+    return group(target).readFixtures();
   }
 
   Standings standings(Target target) {
@@ -258,8 +259,7 @@ final class FfvbCalendar {
     private final Set<String> days = new HashSet<>();
     private final List<List<Element>> tables = new ArrayList<>();
     private final List<Fixture> fixtures = new ArrayList<>();
-    private final List<Failure> failures = new ArrayList<>();
-    private List<Row> rows;
+    private Fixtures parsed;
     private boolean unsupported;
     private boolean ambiguous;
     private boolean empty;
@@ -267,14 +267,15 @@ final class FfvbCalendar {
     /**
      * Discovery and standings alone do not require interpreting fixture facts or document forms.
      */
-    private List<Row> rows() {
+    private Fixtures readFixtures() {
       if (unsupported) {
         throw FfvbAcquisitionException.unsupportedCalendar();
       }
       if (ambiguous || fixtures.isEmpty() && !empty) {
         throw new FfvbAcquisitionException("Missing or ambiguous FFVB calendar");
       }
-      if (rows == null) {
+      if (parsed == null) {
+        List<Failure> failures = new ArrayList<>();
         // A CSV cannot resolve a reference assigned to conflicting HTML rows or groups.
         Map<String, Row> unique = new LinkedHashMap<>();
         Set<String> conflicts = new HashSet<>();
@@ -297,10 +298,10 @@ final class FfvbCalendar {
           }
         }
         unique.keySet().removeAll(conflicts);
-        rows = List.copyOf(unique.values());
+        Calendar.requireCapacity(unique.size() + failures.size());
+        parsed = new Fixtures(List.copyOf(unique.values()), List.copyOf(failures));
       }
-      Calendar.requireCapacity(rows.size() + failures.size());
-      return rows;
+      return parsed;
     }
   }
 }

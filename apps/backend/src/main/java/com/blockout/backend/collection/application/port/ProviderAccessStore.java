@@ -1,7 +1,9 @@
 package com.blockout.backend.collection.application.port;
 
+import com.blockout.backend.collection.application.model.CollectionExchange.ScopeFailure;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import lombok.Builder;
 
@@ -27,6 +29,12 @@ public interface ProviderAccessStore {
       boolean probe) {}
 
   State read(CollectionProviderEnum provider);
+
+  List<ScopeFailure> scopeFailures(CollectionProviderEnum provider);
+
+  void recordFailure(CollectionProviderEnum provider, UUID scopeKey, Instant failedAt);
+
+  void clearFailure(CollectionProviderEnum provider, UUID scopeKey);
 
   /**
    * Lock after the collector runtime and before any control or cycle. Missing state denies access.

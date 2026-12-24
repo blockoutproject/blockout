@@ -13,6 +13,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
+import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
@@ -32,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("FFVB demand observations")
@@ -138,6 +140,60 @@ class FfvbDemandTest {
                 .summary()
                 .totalAmount())
         .isEqualTo(1);
+  }
+
+  @ParameterizedTest(name = "GET offset {0}s, export released at +{1}s, extra read = {2}")
+  @CsvSource({
+    "-1,960,false",
+    "299,901,true",
+    "300,960,false",
+    "240,900,false",
+    "240,1786,true",
+    "240,1787,false"
+  })
+  @DisplayName(
+      "Only the first decision after an export blocking the whole points window can use its release")
+  void releasesBlockedPoints(long start, long end, boolean expected) {
+    // Given
+    Instant observed = NOW.minusSeconds(end + 14);
+    Instant startedAt = observed.plusSeconds(start);
+    Fact calendar =
+        candidate(1, CollectionTargetKindEnum.CALENDAR)
+            .verified(true)
+            .readStartedAt(startedAt)
+            .lastVerifiedStart(startedAt)
+            .missingSetPointsSince(observed)
+            .build();
+    Fact other =
+        calendar.toBuilder()
+            .target(candidate(2, CollectionTargetKindEnum.CALENDAR).build().target())
+            .build();
+    Facts page = new Facts(List.of(calendar, other), null);
+    Instant extended = NOW.minusSeconds(1800).minusNanos(1000);
+    when(backend.facts(INCARNATION, CONTEXT, 7, FROM, THROUGH, extended, BEFORE, null))
+        .thenReturn(page);
+    when(backend.facts(
+            INCARNATION,
+            CONTEXT,
+            7,
+            FROM.plusSeconds(14),
+            THROUGH.plusSeconds(14),
+            AFTER.plusSeconds(14),
+            BEFORE.plusSeconds(14),
+            null))
+        .thenReturn(page);
+    Grant held = new Grant(new UUID(0, 105), 1, 1, calendar.target(), false);
+    demand.released(CONTEXT, List.of(held), startedAt, observed.plusSeconds(end));
+
+    // When
+    Plan first = demand.evaluate(INCARNATION, List.of(CONTROL), NOW).get(CONTEXT);
+    Plan missed = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(14)).get(CONTEXT);
+
+    // Then
+    assertThat(first.needs())
+        .extracting(Need::target)
+        .containsExactlyElementsOf(expected ? List.of(calendar.target()) : List.of());
+    assertThat(missed.needs()).isEmpty();
   }
 
   @Test

@@ -32,7 +32,7 @@ public final class FfvbBudgetFixture extends FfvbRequestBudget {
           null,
           null,
           null);
-  private final Access access = new Access(0, 0, 0, false, false, null, null, null);
+  private final Access access = new Access(0, 0, 0, false, false, null, null, null, List.of());
   private boolean suspended;
 
   public FfvbBudgetFixture(Clock clock, MeterRegistry meters, CollectionBackend backend) {
@@ -57,7 +57,7 @@ public final class FfvbBudgetFixture extends FfvbRequestBudget {
     AtomicReference<ProviderResponse> response = new AtomicReference<>();
     FfvbExchange redirect = null;
     do {
-      Turn turn = reserve(backend, access, request, redirect);
+      Turn turn = reserve(backend, access, request, redirect, UUID.randomUUID());
       turn.run(
           current -> {
             try {
