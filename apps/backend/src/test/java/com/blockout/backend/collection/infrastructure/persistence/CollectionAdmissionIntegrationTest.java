@@ -3868,6 +3868,38 @@ class CollectionAdmissionIntegrationTest {
   }
 
   @Test
+  @DisplayName("A reservation waiting for collector replacement cannot grant the old request")
+  void fencesQueuedReservation() {
+    // Given
+    classifiedPool();
+    List<Role> roles = List.of(calendarRole());
+    prepareExchange();
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, roles));
+    Request request = publication(roles, 1);
+
+    // When
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      Future<?> reservation =
+          new TransactionTemplate(transactions)
+              .execute(
+                  status -> {
+                    runtimes.register(1, REPLACEMENT);
+                    return submitBlockedTransaction(worker, () -> exchanges.reserve(request));
+                  });
+
+      // Then
+      assertThatThrownBy(() -> reservation.get(10, TimeUnit.SECONDS))
+          .cause()
+          .isInstanceOfSatisfying(
+              CollectionConflictException.class,
+              conflict -> assertThat(conflict.getType()).isEqualTo("invalid-cycle-context"));
+    }
+    ProviderAccess.Status current = exchanges.access(REPLACEMENT, CollectionProviderEnum.FFVB);
+    assertThat(current.reserved()).isFalse();
+    assertThat(current.starts()).isZero();
+  }
+
+  @Test
   @DisplayName("Only one concurrent admission can consume the current control revision")
   void serializesCompetingAdmissions() {
     // Given
