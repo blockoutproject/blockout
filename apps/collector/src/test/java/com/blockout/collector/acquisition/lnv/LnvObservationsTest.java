@@ -144,6 +144,27 @@ class LnvObservationsTest {
   }
 
   @Test
+  @DisplayName("A foreign roster logo with the same filename leaves the participant ambiguous")
+  void refusesAmbiguousRosterLogo() throws Exception {
+    // Given
+    Document page = LnvPage.parse(bytes(calendarHtml()), CALENDAR);
+    Element team = page.select("[id$=_DIV_Team]").getFirst();
+    Element foreign = team.clone().id("foreign_DIV_Team");
+    String path = URI.create(team.select("img[src]").getFirst().absUrl("src")).getRawPath();
+    foreign.select("img[src]").attr("src", "https://foreign.example" + path);
+    team.after(foreign);
+
+    // When
+    LnvCalendarParser.Read read =
+        calendarParser(bytes(page.html())).parse("901", "902", "903", "2026/2027");
+
+    // Then
+    assertThat(read.calendar().complete()).isFalse();
+    assertThat(read.calendar().matches()).isEmpty();
+    assertThat(read.calendar().failures()).hasSize(1);
+  }
+
+  @Test
   @DisplayName("A local calendar clock without the confirmed offset-zero flag is omitted")
   void omitsUnqualifiedCalendarClock() throws Exception {
     // Given

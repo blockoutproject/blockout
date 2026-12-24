@@ -44,8 +44,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.apache.hc.core5.http.message.BasicNameValuePair;
+import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -111,6 +113,43 @@ class LnvObservationReaderTest {
   private ProviderResponse publishedPdf(URI pdf) {
     return new ProviderResponse(
         ("<iframe src='" + pdf + "'></iframe>").getBytes(StandardCharsets.UTF_8), MATCH_PAGE);
+  }
+
+  @Test
+  @DisplayName(
+      "A document keeps its POST response time when interpreting its PDF link takes longer")
+  void datesDocumentAtReceipt() {
+    // Given
+    Instant received = Instant.EPOCH.plusSeconds(10);
+    AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+    Clock clock = mock(Clock.class);
+    when(clock.instant()).thenAnswer(ignored -> now.get());
+    ProviderHttpClient http = mock(ProviderHttpClient.class);
+    ProviderResponse response = publishedPdf(MATCH_PAGE.resolve("sheet.pdf"));
+    when(http.postPage(eq(MATCH_PAGE), any(), eq(StandardCharsets.UTF_8)))
+        .thenAnswer(
+            ignored -> {
+              now.set(received);
+              return response;
+            });
+    LnvDocumentReferences documents =
+        new LnvDocumentReferences() {
+          @Override
+          public URI publishedPdf(Document page) {
+            now.set(received.plusSeconds(5));
+            return super.publishedPdf(page);
+          }
+        };
+    LnvAcquisition.Resource resource =
+        documentReader(http, List.of(), clock, documents)
+            .fromPage(documentTabs(), MATCH_PAGE, Instant.EPOCH);
+
+    // When
+    LnvAcquisition.Detail detail =
+        resource.prepareDocument(DOCUMENT_TARGET, DocumentTab.SCORESHEET).get();
+
+    // Then
+    assertThat(detail.observedAt()).isEqualTo(received);
   }
 
   @ParameterizedTest
@@ -654,6 +693,14 @@ class LnvObservationReaderTest {
       ProviderHttpClient http,
       List<AcquisitionProperties.DocumentTeamAssociation> associations,
       Clock clock) {
+    return documentReader(http, associations, clock, new LnvDocumentReferences());
+  }
+
+  private LnvObservationReader documentReader(
+      ProviderHttpClient http,
+      List<AcquisitionProperties.DocumentTeamAssociation> associations,
+      Clock clock,
+      LnvDocumentReferences documents) {
     AcquisitionProperties properties =
         new AcquisitionProperties(
             List.of(),
@@ -674,11 +721,6 @@ class LnvObservationReaderTest {
             null,
             null);
     return new LnvObservationReader(
-        http,
-        new LnvStandingsParser(),
-        new LnvDetailParser(),
-        new LnvDocumentReferences(),
-        properties,
-        clock);
+        http, new LnvStandingsParser(), new LnvDetailParser(), documents, properties, clock);
   }
 }

@@ -30,7 +30,10 @@ import org.openapitools.jackson.nullable.JsonNullable;
 /** UTF-8 HTML decoding, native LNV context and rendered-clock interpretation. */
 public final class LnvPage {
   static final Charset CHARSET = StandardCharsets.UTF_8;
-  static final DateTimeFormatter CALENDAR_DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/uuuu");
+  static final DateTimeFormatter CALENDAR_DATE_FORMAT =
+      DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
+  private static final DateTimeFormatter CLOCK_FORMAT =
+      DateTimeFormatter.ofPattern("H:mm").withResolverStyle(ResolverStyle.STRICT);
 
   private static final String GROUP_ID_PREFIX = "Content_Main_";
   private static final Pattern SEASON_HEADING =
@@ -85,10 +88,7 @@ public final class LnvPage {
           .build();
     }
     try {
-      LocalTime time =
-          LocalTime.parse(
-              parts[1],
-              DateTimeFormatter.ofPattern("H:mm").withResolverStyle(ResolverStyle.STRICT));
+      LocalTime time = LocalTime.parse(parts[1], CLOCK_FORMAT);
       LocalDateTime paris =
           date.atTime(time)
               .atOffset(ZoneOffset.UTC)
