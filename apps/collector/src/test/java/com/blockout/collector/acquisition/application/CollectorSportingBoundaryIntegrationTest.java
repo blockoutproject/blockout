@@ -236,18 +236,7 @@ class CollectorSportingBoundaryIntegrationTest {
         });
     peer.start();
     try {
-      await()
-          .atMost(Duration.ofSeconds(20))
-          .until(
-              () -> {
-                Instant due =
-                    backend
-                        .access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB)
-                        .nextStart();
-                return due == null || !due.isAfter(Instant.now());
-              });
-      long before =
-          backend.access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB).starts();
+      long before = FfvbWaveFixture.awaitAccess(backend, lifecycle).starts();
       Instant earliest = Instant.now().plusSeconds(18);
 
       // When

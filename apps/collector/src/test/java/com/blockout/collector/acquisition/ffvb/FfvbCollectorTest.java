@@ -733,8 +733,12 @@ class FfvbCollectorTest {
             invocation -> {
               budget.read(attempt, 3);
               List<Grant> grants = invocation.getArgument(1);
-              Runnable csv = () -> budget.read(attempt, 3);
-              return grants.contains(pending) ? csv : null;
+              return grants.contains(pending)
+                  ? new FfvbPassage.PendingExport(
+                      Set.of(new FfvbRead.Key(pending.target())),
+                      () -> budget.read(attempt, 3),
+                      () -> {})
+                  : null;
             });
     when(clock.instant()).thenReturn(NOW.minusSeconds(270));
     collector.step();

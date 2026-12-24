@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.ffvb.FfvbWaveFixture;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
@@ -43,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -161,6 +163,65 @@ class CollectorUncertaintyIntegrationTest {
     }
     if (forwarding != null) {
       forwarding.close();
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("A lost physical outcome never permits a replay after replacement")
+  void separatesUnconfirmedOutcomeFromCommit(boolean committed) throws Exception {
+    // Given
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    AtomicInteger starts = new AtomicInteger();
+    peer.createContext(
+        "/entry",
+        exchange -> {
+          try (exchange) {
+            starts.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+          }
+        });
+    URI origin = URI.create(transport.api().getBasePath());
+    UUID initial = lifecycle.getIncarnationId();
+    long before = FfvbWaveFixture.awaitAccess(backend, lifecycle).starts();
+    lose("/ingestion/collection-outcomes", committed);
+
+    try {
+      // When
+      Instant earliest = Instant.now().plusSeconds(14);
+      assertThatThrownBy(() -> FfvbWaveFixture.directory(backend, lifecycle, meters, origin))
+          .isInstanceOfSatisfying(
+              CollectionBackendFailure.class,
+              failure ->
+                  assertThat(failure.getKind())
+                      .isEqualTo(CollectionBackendFailure.Kind.UNCONFIRMED));
+      lifecycle.stop();
+      lifecycle = new CollectorLifecycle(backend);
+      lifecycle.start();
+
+      // Then
+      CollectionBackend.Access access =
+          backend.access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB);
+      assertThat(access.reserved()).isEqualTo(!committed);
+      assertThat(access.starts()).isEqualTo(committed ? before + 1 : before);
+      if (committed) {
+        assertThat(access.nextStart()).isAfterOrEqualTo(earliest);
+      }
+      assertThatThrownBy(() -> FfvbWaveFixture.directory(backend, lifecycle, meters, origin))
+          .isInstanceOf(ProviderException.PermitUnavailable.class);
+      assertLostExchange();
+      assertThat(received("/ingestion/collection-reservations")).hasSize(1);
+      assertThat(starts).hasValue(1);
+    } finally {
+      // Remove only this test's unresolved reservation. Keep spacing for the next local case.
+      runtime.sql.update(
+          """
+          UPDATE collection_provider_access
+          SET reservation_id=NULL, incarnation_id=NULL, reserved_at=NULL,
+              next_start=CURRENT_TIMESTAMP + INTERVAL '14 seconds'
+          WHERE provider='FFVB' AND incarnation_id=? AND reservation_id IS NOT NULL
+          """,
+          initial);
     }
   }
 

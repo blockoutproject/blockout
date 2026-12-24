@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.ffvb;
 
 import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -190,6 +191,16 @@ public final class FfvbWaveFixture {
                 "?" + new String(exchange.getRequestBody().readAllBytes(), FfvbPage.CHARSET))
             : exchange.getRequestURI();
     return FfvbPage.fields(selection).get(export ? "cal_coddiv" : "division");
+  }
+
+  /** Wait out the preceding local scenario without changing persisted access. */
+  public static CollectionBackend.Access awaitAccess(
+      CollectionBackend backend, CollectorLifecycle lifecycle) {
+    return await()
+        .atMost(Duration.ofSeconds(20))
+        .until(
+            () -> backend.access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB),
+            access -> access.nextStart() == null || !access.nextStart().isAfter(Instant.now()));
   }
 
   /** A fresh budget for every attempt leaves the durable restriction as the only authority. */
