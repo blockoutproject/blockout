@@ -515,7 +515,7 @@ class CollectionAdmissionIntegrationTest {
     assertThatThrownBy(() -> authorize(calendar, 1))
         .isInstanceOf(CollectionConflictException.class);
     Request request = publication(roles, 1L);
-    var first = exchanges.reserve(request);
+    Reservation first = exchanges.reserve(request);
     assertThat(first.grants()).hasSize(2);
     long ordinal = first.grants().getFirst().readOrdinal();
     assertThatThrownBy(() -> authorize(calendar, ordinal))
@@ -529,7 +529,7 @@ class CollectionAdmissionIntegrationTest {
         .isInstanceOf(CollectionConflictException.class);
 
     // When
-    var next =
+    Reservation next =
         exchanges.reserve(
             new Request(
                 STARTUP,
@@ -574,9 +574,9 @@ class CollectionAdmissionIntegrationTest {
         .isInstanceOf(CollectionConflictException.class);
 
     // When
-    var first = exchanges.reserve(publication(roles, 1));
+    Reservation first = exchanges.reserve(publication(roles, 1));
     report(first.reservationId(), null, Outcome.NOT_SENT, false, List.of());
-    var retry = exchanges.reserve(publication(roles, 1));
+    Reservation retry = exchanges.reserve(publication(roles, 1));
 
     // Then
     assertThat(retry.grants().getFirst().cycleId()).isEqualTo(CYCLE);
@@ -590,8 +590,8 @@ class CollectionAdmissionIntegrationTest {
         retry.grants().getFirst().readOrdinal(),
         NOW);
     Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
-    var later = publication(roles, 1);
-    var follow = exchanges.reserve(later);
+    Request later = publication(roles, 1);
+    Reservation follow = exchanges.reserve(later);
     assertThat(follow.grants().getFirst().cycleId()).isEqualTo(later.followUpId());
     assertThat(collectionWork.work(STARTUP).controls().getFirst().runningFastCycleId())
         .isEqualTo(later.followUpId());
@@ -650,19 +650,19 @@ class CollectionAdmissionIntegrationTest {
     cycles.admit(new StartCycle(CYCLE, STARTUP, null, SOURCE, 0, null));
 
     // When
-    var first = exchanges.reserve(validationExchange(CYCLE));
+    Reservation first = exchanges.reserve(validationExchange(CYCLE));
     report(first.reservationId(), null, Outcome.NOT_SENT, false, List.of());
 
     // Then
     assertThat(collectionWork.work(STARTUP).validations()).hasSize(1);
     UUID second = UUID.randomUUID();
     cycles.admit(new StartCycle(second, STARTUP, null, SOURCE, 0, null));
-    var sent = exchanges.reserve(validationExchange(second));
+    Reservation sent = exchanges.reserve(validationExchange(second));
     report(sent.reservationId(), NOW, Outcome.VALID, false, List.of());
     Mockito.when(clock.instant()).thenReturn(NOW.plusSeconds(14));
-    var supplement = exchanges.reserve(validationExchange(second));
+    Reservation supplement = exchanges.reserve(validationExchange(second));
     report(supplement.reservationId(), null, Outcome.NOT_SENT, false, List.of());
-    var work = collectionWork.work(STARTUP);
+    CollectionState.Work work = collectionWork.work(STARTUP);
     assertThat(work.validations()).isEmpty();
     assertThat(work.runningValidationCycleIds()).containsExactly(second);
   }

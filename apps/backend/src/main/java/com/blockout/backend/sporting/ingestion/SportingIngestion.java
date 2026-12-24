@@ -1,6 +1,7 @@
 package com.blockout.backend.sporting.ingestion;
 
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
+import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess.AdmittedScope;
@@ -99,7 +100,7 @@ public class SportingIngestion {
 
   /** Admits a catalog for its exact seasonal binding. */
   public ObservationOutcome.Catalog catalog(UUID sourceId, CatalogObservation observation) {
-    var admission =
+    AdmittedScope<Source> admission =
         cycles.requireCatalogSource(
             observation.context().cycleId(), sourceId, observation.context().readOrdinal());
     var source = admission.scope();
@@ -193,7 +194,8 @@ public class SportingIngestion {
   }
 
   private ObservationOrder clubOrder(UUID clubId, Context context, CollectionTargetKindEnum kind) {
-    var admission = cycles.requireTarget(context.cycleId(), clubId, kind, context.readOrdinal());
+    AdmittedScope<Target> admission =
+        cycles.requireTarget(context.cycleId(), clubId, kind, context.readOrdinal());
     return context.order(admission.cycle().cycleOrder());
   }
 
