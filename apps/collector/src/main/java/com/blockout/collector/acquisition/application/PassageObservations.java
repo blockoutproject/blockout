@@ -5,7 +5,6 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
-import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import io.micrometer.tracing.ScopedSpan;
@@ -212,8 +211,7 @@ public final class PassageObservations {
   }
 
   /** Submits the qualified catalog and returns pools only after F02 reconciles absence. */
-  Set<UUID> submitCatalog(
-      Target target, long ordinal, DiscoverSeasonSources.Read read, CompetitionPassage reader) {
+  public Set<UUID> submitCatalog(Target target, long ordinal, DiscoverSeasonSources.Read read) {
     record(
         new CollectionBackend.Result(
             target.scopeId(),
@@ -258,20 +256,17 @@ public final class PassageObservations {
         accepted,
         rejected,
         firstRefusal(outcome.outcomes()),
-        sharedPublications(target, read, outcome, pools, reader));
+        sharedPublications(read, outcome, pools));
     return outcome.absenceReconciled() ? pools : null;
   }
 
   /** A pool code can recur in other rounds. Correlate a complete acknowledgement by position. */
   private static List<Publication> sharedPublications(
-      Target target,
       DiscoverSeasonSources.Read read,
       SportingObservation.CatalogOutcome outcome,
-      Set<UUID> acceptedPools,
-      CompetitionPassage reader) {
+      Set<UUID> acceptedPools) {
     List<SportingObservation.Pool> pools = read.catalog().pools();
-    if (target.provider() != CollectionProviderEnum.FFVB
-        || read.sharedPages().isEmpty()
+    if (read.sharedPages().isEmpty()
         || !outcome.absenceReconciled()
         || outcome.outcomes().size() != pools.size()
         || acceptedPools.size() != pools.size()) {
@@ -284,14 +279,11 @@ public final class PassageObservations {
       if (!pool.poolReference().equals(item.sourceReference())) {
         return List.of();
       }
-    }
-    for (int i = 0; i < pools.size(); i++) {
-      URI individual = pools.get(i).calendarUrl();
+      URI individual = pool.calendarUrl();
       URI shared = read.sharedPages().get(individual);
       if (shared != null) {
-        reader
-            .verifyPublication(outcome.outcomes().get(i).resourceId(), individual, shared)
-            .ifPresent(publications::add);
+        // Discovery alone can retain an identical pair, never establish a comparison.
+        publications.add(new Publication(item.resourceId(), individual, shared, false));
       }
     }
     return publications;

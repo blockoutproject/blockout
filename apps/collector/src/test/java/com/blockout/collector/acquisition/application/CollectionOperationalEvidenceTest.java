@@ -66,7 +66,6 @@ class CollectionOperationalEvidenceTest {
           backend,
           sporting,
           CompetitionSourceFixture.sources(mock(ProviderPages.class), reader, lifecycle, clock),
-          mock(ClubSheets.class),
           geocoder,
           lifecycle,
           clock,

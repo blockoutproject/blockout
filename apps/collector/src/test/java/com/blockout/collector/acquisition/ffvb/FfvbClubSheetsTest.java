@@ -14,6 +14,7 @@ import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpCl
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.Supplier;
 import org.apache.hc.core5.http.message.BasicNameValuePair;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,7 +45,7 @@ class FfvbClubSheetsTest {
         .thenReturn(new ProviderResponse(form.getBytes(FfvbPage.CHARSET), LOOKUP));
 
     // When / Then
-    assertThatThrownBy(() -> clubs.read("0001")).isInstanceOf(FfvbAcquisitionException.class);
+    assertThatThrownBy(() -> clubs.lookup("0001")).isInstanceOf(FfvbAcquisitionException.class);
     verify(http, never()).postPage(any(), any(), any());
   }
 
@@ -66,9 +67,12 @@ class FfvbClubSheetsTest {
         """);
 
     // When
-    Club club = clubs.read("0001");
+    Supplier<Club> lookup = clubs.lookup("0001");
 
     // Then
+    verify(http).page(LOOKUP);
+    verify(http, never()).postPage(any(), any(), any());
+    Club club = lookup.get();
     assertThat(club.sourceName()).isEqualTo("Club exemple");
     assertThat(club.address().get()).isEqualTo("First Second");
     assertThat(club.postalCode().get()).isEqualTo("00123");
@@ -88,14 +92,17 @@ class FfvbClubSheetsTest {
             + "</td></tr><tr><td>Nom du club:</td><td>Club exemple</td></tr><tr><td>Ville</td><td></td></tr></table>"
             + "<table><tr><td>Comité</td></tr><tr><td>Email</td><td>Unrelated</td></tr></table>");
 
-    // When / Then
+    // When
+    Supplier<Club> post = clubs.lookup("0001");
+
+    // Then
     if ("0001".equals(reference)) {
-      Club club = clubs.read("0001");
+      Club club = post.get();
       assertThat(club.city()).isEqualTo(JsonNullable.of(null));
       assertThat(club.address().isPresent()).isFalse();
       assertThat(club.email().isPresent()).isFalse();
     } else {
-      assertThatThrownBy(() -> clubs.read("0001")).isInstanceOf(FfvbAcquisitionException.class);
+      assertThatThrownBy(post::get).isInstanceOf(FfvbAcquisitionException.class);
     }
   }
 

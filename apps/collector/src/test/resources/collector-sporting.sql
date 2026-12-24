@@ -22,3 +22,7 @@ VALUES ('00000000-0000-4000-8000-000000000196', '00000000-0000-4000-8000-0000000
  'SYNTHETIC', 'https://www.ffvbbeach.org/ffvbapp/resu/', 'QUALIFIED', TRUE, TRUE);
 INSERT INTO collection_control(id, season_id, family, enabled)
 VALUES ('00000000-0000-4000-8000-000000000197', '00000000-0000-4000-8000-000000000192', 'FFVB', TRUE);
+
+-- Only this isolated synthetic origin is initially authorized. Preserve real spacing across cases.
+UPDATE collection_provider_access SET hold = NULL
+WHERE provider = 'FFVB' AND starts = 0 AND reservation_id IS NULL AND hold = 'REVIEW';

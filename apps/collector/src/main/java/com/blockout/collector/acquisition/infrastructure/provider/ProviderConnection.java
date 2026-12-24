@@ -1,10 +1,12 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
+import com.blockout.collector.acquisition.application.CollectionMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.time.Instant;
 import javax.net.ssl.SSLException;
 import org.apache.hc.client5.http.classic.ExecChain;
 import org.apache.hc.client5.http.classic.ExecChainHandler;
@@ -51,6 +53,7 @@ public record ProviderConnection(String provider, MeterRegistry meters)
     boolean tunnelRefused =
         scope.route.isTunnelled() && scope.clientContext.getAttribute(CONNECTING) != null;
     if (tunnelRefused || proxyChallenge(scope, status(response))) {
+      scope.clientContext.removeAttribute(EXCHANGE_STARTED);
       try (response) {
         // A graceful close can drain a proxy's open HTTP 407 body before releasing the pool slot.
         scope.execRuntime.discardEndpoint();
@@ -64,7 +67,7 @@ public record ProviderConnection(String provider, MeterRegistry meters)
 
   public static void transportStarted(ExecChain.Scope scope) {
     scope.clientContext.removeAttribute(CONNECTING);
-    scope.clientContext.setAttribute(EXCHANGE_STARTED, true);
+    scope.clientContext.setAttribute(EXCHANGE_STARTED, Instant.now());
   }
 
   /** Only a forward proxy's authentication challenge is unambiguous over plain HTTP. */
@@ -78,17 +81,19 @@ public record ProviderConnection(String provider, MeterRegistry meters)
   }
 
   private void recordFailure(ExecChain.Scope scope, String reason, String status) {
-    meters
-        .counter(
-            "collection.provider.connection.failures",
-            "provider",
-            provider,
-            "route",
-            scope.route.getProxyHost() == null ? "direct" : "proxy",
-            "reason",
-            reason,
-            "status",
-            status)
-        .increment();
+    CollectionMetrics.record(
+        () ->
+            meters
+                .counter(
+                    "collection.provider.connection.failures",
+                    "provider",
+                    provider,
+                    "route",
+                    scope.route.getProxyHost() == null ? "direct" : "proxy",
+                    "reason",
+                    reason,
+                    "status",
+                    status)
+                .increment());
   }
 }

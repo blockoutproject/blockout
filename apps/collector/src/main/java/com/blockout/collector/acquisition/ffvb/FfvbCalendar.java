@@ -28,9 +28,6 @@ final class FfvbCalendar {
     UNSUPPORTED
   }
 
-  /** Detached HTML evidence only. A comparison never requests an export for missing club codes. */
-  record Content(List<Row> fixtures, Standings table) {}
-
   private final Document document;
   private final URI url;
   private final Map<String, String> selection;
@@ -190,33 +187,6 @@ final class FfvbCalendar {
         && group.tables.getFirst().size() > 1;
   }
 
-  /** Only unambiguous rows and a published table can corroborate an individual menu link. */
-  @Nullable Content content(Target target) {
-    try {
-      Group group = group(target);
-      List<Row> rows = group.rows(target);
-      if (uncertainGroups || !group.failures.isEmpty() || rows.isEmpty()) {
-        return null;
-      }
-      // The shared page must also be able to supply any club codes missing from its HTML.
-      boolean shared = selection.getOrDefault("poule", "").isBlank();
-      Set<String> seen = new HashSet<>();
-      for (Row row : rows) {
-        if (row.facts() == null
-            || !seen.add(row.reference())
-            || shared && row.needsExport() && exportForm() == null) {
-          return null;
-        }
-      }
-      Standings table = standings(target);
-      return table.publicationState() == StandingsPublicationStateEnum.PUBLISHED
-          ? new Content(List.copyOf(rows), table)
-          : null;
-    } catch (FfvbAcquisitionException invalid) {
-      return null;
-    }
-  }
-
   boolean needsExport(Target target) {
     return group(target).rows(target).stream()
         .anyMatch(row -> row.needsExport() || target.pointsFollowUp() && row.needsPoints());
@@ -230,29 +200,47 @@ final class FfvbCalendar {
     return form;
   }
 
-  FfvbExport readExport(byte[] body) {
-    return FfvbExport.read(body, selection.get("codent"), references.keySet());
+  /** The deferred CSV may only supplement references already seen in the original page. */
+  record ExportContext(String organizer, Set<String> references) {
+    FfvbExport read(byte[] body) {
+      return FfvbExport.read(body, organizer, references);
+    }
+  }
+
+  ExportContext exportContext() {
+    return new ExportContext(selection.get("codent"), Set.copyOf(references.keySet()));
+  }
+
+  /** Row evidence detached from the document, including exclusions for this pool only. */
+  record Fixtures(List<Row> rows, List<Failure> rejected, boolean pointsFollowUp) {
+    Calendar calendar(@Nullable FfvbExport export) {
+      List<Failure> failures = new ArrayList<>(rejected);
+      if (export != null) {
+        failures.addAll(export.unattributed());
+      }
+      if (pointsFollowUp) {
+        for (Row row : rows) {
+          if (row.needsPoints()
+              && !row.needsExport()
+              && (export == null || !export.references().contains(row.reference()))) {
+            failures.add(
+                new Failure(
+                    row.reference(), URI.create("urn:blockout:acquisition:missing-match"), false));
+          }
+        }
+      }
+      return FfvbFacts.calendar(rows, export, failures);
+    }
+  }
+
+  Fixtures fixtures(Target target) {
+    Group group = group(target);
+    return new Fixtures(
+        List.copyOf(group.rows(target)), List.copyOf(group.failures), target.pointsFollowUp());
   }
 
   Calendar calendar(Target target, @Nullable FfvbExport export) {
-    Group group = group(target);
-    List<Row> rows = group.rows(target);
-    List<Failure> failures = new ArrayList<>(group.failures);
-    if (export != null) {
-      failures.addAll(export.unattributed());
-    }
-    if (target.pointsFollowUp()) {
-      for (Row row : rows) {
-        if (row.needsPoints()
-            && !row.needsExport()
-            && (export == null || !export.references().contains(row.reference()))) {
-          failures.add(
-              new Failure(
-                  row.reference(), URI.create("urn:blockout:acquisition:missing-match"), false));
-        }
-      }
-    }
-    return FfvbFacts.calendar(rows, export, failures);
+    return fixtures(target).calendar(export);
   }
 
   Standings standings(Target target) {

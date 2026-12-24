@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,7 +43,7 @@ class ProviderSelectionIntegrationTest {
     "true,true,true", "true,true,false", "true,false,true", "true,false,false",
     "false,true,true", "false,true,false", "false,false,true", "false,false,false"
   })
-  @DisplayName("Only enabled providers schedule discovery and request admission")
+  @DisplayName("The ordinary timer admits enabled readers without duplicating provider-owned work")
   void selectsProviders(boolean ffvb, boolean lnv, boolean ign) {
     // Given
     ApplicationContextRunner collector =
@@ -102,21 +103,17 @@ class ProviderSelectionIntegrationTest {
           assertEnabled(meters, CollectionFamilyEnum.GEOCODING, ign);
           verify(lifecycle).runningCycleStartedAt(orphan);
           ArgumentCaptor<Trigger> triggers = ArgumentCaptor.captor();
-          verify(timer, times(2 + discovery.getSources().size()))
-              .schedule(any(Runnable.class), triggers.capture());
+          verify(timer, times(lnv ? 3 : 2)).schedule(any(Runnable.class), triggers.capture());
           SimpleTriggerContext start = new SimpleTriggerContext(clock);
           assertThat(triggers.getAllValues())
-              .filteredOn(trigger -> Instant.EPOCH.equals(trigger.nextExecution(start)))
-              .hasSize(ffvb ? 1 : 0);
-          verify(lifecycle, times(ffvb ? 1 : 0))
-              .runCycle(eq(calendar.id()), any(), anyLong(), any(), any());
-          verify(lifecycle, times(ffvb ? 1 : 0))
-              .runCycle(eq(clubs.id()), any(), anyLong(), any(), any());
+              .noneMatch(trigger -> Instant.EPOCH.equals(trigger.nextExecution(start)));
+          verify(lifecycle, never()).runCycle(eq(calendar.id()), any(), anyLong(), any(), any());
+          verify(lifecycle, never()).runCycle(eq(clubs.id()), any(), anyLong(), any(), any());
           verify(lifecycle, times(ign ? 1 : 0))
               .runCycle(eq(locations.id()), any(), anyLong(), any(), any());
           verify(lifecycle, times(lnv ? 1 : 0))
               .runCycle(eq(manual.id()), any(), anyLong(), any(), any());
-          verify(lifecycle, times(ffvb ? 1 : 0))
+          verify(lifecycle, never())
               .runCycle(any(), eq(ffvbValidation.sourceBindingId()), anyLong(), any(), any());
           verify(lifecycle, times(lnv ? 1 : 0))
               .runCycle(any(), eq(lnvValidation.sourceBindingId()), anyLong(), any(), any());

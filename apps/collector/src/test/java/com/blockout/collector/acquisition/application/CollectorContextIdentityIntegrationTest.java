@@ -2,6 +2,8 @@ package com.blockout.collector.acquisition.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.blockout.collector.acquisition.application.FfvbControlFixture.Read;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.ContextSlotKindEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
@@ -39,7 +41,7 @@ class CollectorContextIdentityIntegrationTest {
   private static CollectorSportingRuntime runtime;
   private IngestionTestClient transport;
   private SportingBackend sporting;
-  private CollectorLifecycle lifecycle;
+  private FfvbControlFixture ffvb;
 
   /** Starts the existing qualification runtime with explicitly supplied disposable resources. */
   @BeforeAll
@@ -63,8 +65,9 @@ class CollectorContextIdentityIntegrationTest {
     transport = runtime.connect((request, body, execution) -> execution.execute(request, body));
     CollectionBackend backend = transport.collectionBackend();
     sporting = transport.sportingBackend();
-    lifecycle = new CollectorLifecycle(backend);
+    CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
+    ffvb = new FfvbControlFixture(backend, lifecycle);
   }
 
   /** Releases this test's native connection pool; the next fixture clears retained follow data. */
@@ -84,7 +87,12 @@ class CollectorContextIdentityIntegrationTest {
         "UPDATE sporting_pool SET tour_reference='01',group_reference='A',standings_url=calendar_url WHERE id=?",
         POOL);
     addPool(OTHER_POOL, SEASON, PACK, "02");
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read read =
+        ffvb.read(
+            CONTROL,
+            target ->
+                target.kind() == CollectionTargetKindEnum.CALENDAR
+                    || target.kind() == CollectionTargetKindEnum.STANDINGS);
     SportingObservation.Calendar calendar =
         calendar(
             SportingObservation.Facts.builder()
@@ -93,17 +101,28 @@ class CollectorContextIdentityIntegrationTest {
 
     // When
     SportingObservation.Outcome first =
-        sporting.calendar(POOL, context(cycle), calendar).outcomes().getFirst();
+        sporting
+            .calendar(POOL, read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW), calendar)
+            .outcomes()
+            .getFirst();
     SportingObservation.Outcome second =
-        sporting.calendar(OTHER_POOL, context(cycle), calendar).outcomes().getFirst();
+        sporting
+            .calendar(
+                OTHER_POOL,
+                read.context(OTHER_POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+                calendar)
+            .outcomes()
+            .getFirst();
     SportingObservation.Standings standings =
         new SportingObservation.Standings(
             StandingsPublicationStateEnum.PUBLISHED,
             List.of("Points"),
             List.of(
                 new SportingObservation.Standing("Club team I", null, 1, Map.of("Points", "9"))));
-    sporting.standings(POOL, context(cycle), standings);
-    sporting.standings(OTHER_POOL, context(cycle), standings);
+    sporting.standings(
+        POOL, read.context(POOL, CollectionTargetKindEnum.STANDINGS, NOW), standings);
+    sporting.standings(
+        OTHER_POOL, read.context(OTHER_POOL, CollectionTargetKindEnum.STANDINGS, NOW), standings);
 
     // Then
     assertThat(second.resourceId()).isNotEqualTo(first.resourceId());
@@ -133,14 +152,17 @@ class CollectorContextIdentityIntegrationTest {
   @DisplayName("A new season reuses the club while teams, pools and matches remain seasonal")
   void preservesSeasonalIdentities() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read read = ffvb.read(CONTROL, target -> target.kind() == CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Calendar calendar =
         calendar(
             SportingObservation.Facts.builder()
                 .localDate(JsonNullable.of(LocalDate.of(2026, 10, 24)))
                 .build());
     SportingObservation.Outcome original =
-        sporting.calendar(POOL, context(cycle), calendar).outcomes().getFirst();
+        sporting
+            .calendar(POOL, read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW), calendar)
+            .outcomes()
+            .getFirst();
     runtime.sql.update(
         "INSERT INTO account(id,issuer,subject,username,email) VALUES (?,'https://identity.invalid/','synthetic-194','synthetic194','synthetic194@example.invalid')",
         ACCOUNT);
@@ -171,11 +193,17 @@ class CollectorContextIdentityIntegrationTest {
         "INSERT INTO collection_control(id,season_id,family,enabled) VALUES (?,?,'FFVB',TRUE)",
         control,
         season);
-    CollectorLifecycle.AdmittedCycle next = lifecycle.admit(control, null, 0, null);
+    Read next = ffvb.read(control, target -> target.kind() == CollectionTargetKindEnum.CALENDAR);
 
     // When
     SportingObservation.Outcome returned =
-        sporting.calendar(OTHER_POOL, context(next), calendar).outcomes().getFirst();
+        sporting
+            .calendar(
+                OTHER_POOL,
+                next.context(OTHER_POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+                calendar)
+            .outcomes()
+            .getFirst();
 
     // Then
     assertThat(returned.resourceId()).isNotEqualTo(original.resourceId());
@@ -203,7 +231,7 @@ class CollectorContextIdentityIntegrationTest {
   @DisplayName("A legacy FFVB forfeit becomes final with its original label")
   void finalizesLegacySpecialResult() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read read = ffvb.read(CONTROL, target -> target.kind() == CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Facts facts =
         SportingObservation.Facts.builder()
             .localDate(JsonNullable.of(LocalDate.of(2026, 10, 24)))
@@ -214,7 +242,8 @@ class CollectorContextIdentityIntegrationTest {
 
     // When
     SportingObservation.CalendarOutcome outcome =
-        sporting.calendar(POOL, context(cycle), calendar(facts));
+        sporting.calendar(
+            POOL, read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW), calendar(facts));
 
     // Then
     assertThat(outcome.acceptedCount()).isEqualTo(1);
@@ -234,7 +263,7 @@ class CollectorContextIdentityIntegrationTest {
   @DisplayName("Normally absent facts and recognized slots create no fictional participants")
   void preservesUnknownFacts() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read read = ffvb.read(CONTROL, target -> target.kind() == CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Calendar known = calendar(SportingObservation.Facts.builder().build());
     SportingObservation.Calendar withSlots =
         new SportingObservation.Calendar(
@@ -248,7 +277,8 @@ class CollectorContextIdentityIntegrationTest {
 
     // When
     SportingObservation.CalendarOutcome outcome =
-        sporting.calendar(POOL, context(cycle), withSlots);
+        sporting.calendar(
+            POOL, read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW), withSlots);
 
     // Then
     assertThat(outcome.acceptedCount()).isEqualTo(1);
@@ -311,16 +341,5 @@ class CollectorContextIdentityIntegrationTest {
                 null)),
         List.of(),
         List.of());
-  }
-
-  /**
-   * Allocates order before the synthetic supplier observation.
-   *
-   * @param cycle actual backend admission
-   * @return original cycle and next read attribution
-   */
-  private SportingObservation.Context context(CollectorLifecycle.AdmittedCycle cycle) {
-    return new SportingObservation.Context(
-        cycle.getCycle().id(), cycle.nextReadOrdinal(), NOW, null);
   }
 }

@@ -338,10 +338,16 @@ public interface CollectionStore {
    * @param command validated admission identity/context
    * @param mode backend-selected collection mode, null for validation
    * @param candidate exact validation snapshot, null for control
+   * @param requiresGrant whether each role needs a reported exchange before use
    * @param now logical start timestamp
    * @return persisted current cycle with a database-allocated order
    */
-  Cycle createCycle(StartCycle command, CollectionModeEnum mode, Candidate candidate, Instant now);
+  Cycle createCycle(
+      StartCycle command,
+      CollectionModeEnum mode,
+      Candidate candidate,
+      boolean requiresGrant,
+      Instant now);
 
   /**
    * Consumes pending intent and publishes the admitted context atomically.
@@ -430,15 +436,8 @@ public interface CollectionStore {
    */
   void recordRead(Cycle cycle, Target target, RecordCollectionResult command, Instant startedAt);
 
-  /**
-   * Identifies unfinished primary roles, including conditional tables with their calendar.
-   *
-   * @param kinds roles whose release depends on completion evidence
-   * @param cycle running primary under the current season and control locks
-   * @return unfinished frozen roles without terminal evidence from this or a later cycle
-   */
-  List<CollectionState.UnfinishedPublicationTarget> unfinishedPublicationTargets(
-      Cycle cycle, Set<CollectionTargetKindEnum> kinds);
+  /** Source bindings still awaiting terminal discovery evidence in a primary passage. */
+  Set<UUID> unfinishedDiscoveryBindings(Cycle cycle);
 
   /** Loads current link evidence for the authorized bindings in one read. */
   List<CollectionState.FfvbPublication> ffvbPublications(List<UUID> bindings);

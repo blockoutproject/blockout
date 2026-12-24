@@ -37,9 +37,8 @@ final class FfvbCatalog {
   private final Map<Key, Pool> pools = new LinkedHashMap<>();
   private final Set<Key> conflicts = new HashSet<>();
   private final Map<URI, String> sharedPacks = new HashMap<>();
-
-  @Getter(AccessLevel.PACKAGE)
-  private final Map<URI, URI> sharedPages = new HashMap<>();
+  private final Map<URI, Pool> alternatives = new HashMap<>();
+  private final Set<Pool> groupsWithBothRoles = new HashSet<>();
 
   @Getter(AccessLevel.PACKAGE)
   private String organizer;
@@ -60,6 +59,18 @@ final class FfvbCatalog {
 
   List<Pool> pools() {
     return List.copyOf(pools.values());
+  }
+
+  /** Keep conflicts visible during discovery, then retain only groups with both sporting roles. */
+  Map<URI, URI> sharedPages() {
+    Map<URI, URI> pages = new HashMap<>();
+    alternatives.forEach(
+        (individual, shared) -> {
+          if (groupsWithBothRoles.contains(shared)) {
+            pages.put(individual, shared.calendarUrl());
+          }
+        });
+    return pages;
   }
 
   /** Refuse contradictions on both sides of a redirect, before interpreting any child. */
@@ -236,16 +247,20 @@ final class FfvbCatalog {
     return shared;
   }
 
-  void readShared(Link link, Set<String> groups) {
+  void readShared(Link link, FfvbCalendar calendar) {
     URI url = link.url();
     pageComplete = true;
     Map<String, String> fields = FfvbPage.fields(url);
     String division = value(fields.get("division"));
     String tour = value(fields.get("tour"));
-    for (String group : groups) {
-      add(
+    for (String group : calendar.groups()) {
+      Pool pool =
           new Pool(
-              link.label(), division, group, tour, tour == null ? null : group, url, url, group));
+              link.label(), division, group, tour, tour == null ? null : group, url, url, group);
+      add(pool);
+      if (calendar.hasBothRoles(group)) {
+        groupsWithBothRoles.add(pool);
+      }
     }
   }
 
@@ -281,8 +296,8 @@ final class FfvbCatalog {
         || !division.equals(FfvbPage.fields(page).getOrDefault("coddiv", division))) {
       return;
     }
-    URI previous = sharedPages.putIfAbsent(individual.calendarUrl(), page);
-    if (previous != null && !previous.equals(page)) {
+    Pool previous = alternatives.putIfAbsent(individual.calendarUrl(), shared);
+    if (previous != null && !previous.calendarUrl().equals(page)) {
       pageComplete = false;
     }
   }

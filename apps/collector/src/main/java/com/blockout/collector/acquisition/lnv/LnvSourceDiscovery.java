@@ -39,7 +39,7 @@ import org.springframework.stereotype.Component;
 /** Follows LNV's published championships and phases and qualifies their seasonal evidence. */
 @Component
 @ConditionalOnBooleanProperty("blockout.acquisition.lnv-enabled")
-public final class LnvSourceDiscovery implements CompetitionSource {
+public final class LnvSourceDiscovery implements CompetitionSource.Ordinary {
   /** Official competition page and the championship it must identify. */
   public record Entry(String scope, URI url, Championship championship, String displayName) {}
 

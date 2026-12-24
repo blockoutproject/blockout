@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 
-import com.blockout.backend.collection.application.service.CompetitionScheduleProperties;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
@@ -13,6 +12,7 @@ import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
 import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
 import com.blockout.backend.sporting.application.exception.UnresolvedSportingIdentityException;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
+import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import com.blockout.backend.sporting.application.model.PoolKey;
 import com.blockout.backend.sporting.application.model.SportingClassification;
 import com.blockout.backend.sporting.application.model.SportingViews.CollectionSeasonView;
@@ -31,6 +31,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -76,7 +77,6 @@ class SportingIdentityIntegrationTest {
   @Autowired private EstablishMatchIdentity identityParticipant;
   @Autowired private ReadSportingData reads;
   @Autowired private ReadSportingAcquisition acquisitionReads;
-  @Autowired private CompetitionScheduleProperties schedules;
   @Autowired private JdbcTemplate sql;
   @Autowired private PlatformTransactionManager transactions;
   @MockitoSpyBean private JpaSportingStore store;
@@ -235,7 +235,7 @@ class SportingIdentityIntegrationTest {
         CollectionProviderEnum.FFVB,
         Set.of("LIG"),
         false,
-        schedules.ffvb().window(now),
+        new AcquisitionWindow(now, Duration.ofMinutes(30), Duration.ofHours(5)),
         null,
         null,
         null,

@@ -179,7 +179,7 @@ class CollectorPresentationBoundaryIntegrationTest {
             new SportingObservation.Locality("2", GeocodingOutcomeEnum.LOCATED, 45.76, 4.84));
 
     // When
-    seasonlessPassage(mock(ClubSheets.class), geocoder).execute(cycle);
+    seasonlessPassage(geocoder).execute(cycle);
 
     // Then
     verify(geocoder).read("12 rue Synthétique", "Lyon", "69001", "2");
@@ -216,7 +216,7 @@ class CollectorPresentationBoundaryIntegrationTest {
             });
 
     // When
-    seasonlessPassage(mock(ClubSheets.class), geocoder).execute(cycle);
+    seasonlessPassage(geocoder).execute(cycle);
 
     // Then
     assertThat(
@@ -251,7 +251,7 @@ class CollectorPresentationBoundaryIntegrationTest {
         .thenThrow(new IllegalStateException("Synthetic transport failure"));
 
     // When
-    seasonlessPassage(mock(ClubSheets.class), geocoder).execute(cycle);
+    seasonlessPassage(geocoder).execute(cycle);
 
     // Then
     assertThat(
@@ -284,7 +284,7 @@ class CollectorPresentationBoundaryIntegrationTest {
     ClubGeocoder geocoder = mock(ClubGeocoder.class);
 
     // When
-    seasonlessPassage(mock(ClubSheets.class), geocoder).execute(cycle);
+    seasonlessPassage(geocoder).execute(cycle);
 
     // Then
     verifyNoInteractions(geocoder);
@@ -317,21 +317,18 @@ class CollectorPresentationBoundaryIntegrationTest {
         CLUB,
         context(geocoding),
         new SportingObservation.Locality("2", GeocodingOutcomeEnum.LOCATED, 45.76, 4.84));
-    ClubSheets sheets = mock(ClubSheets.class);
-    when(sheets.read("000200"))
-        .thenReturn(
-            new SportingObservation.Club(
-                "Updated club",
-                null,
-                JsonNullable.of("Marseille"),
-                JsonNullable.of("13001"),
-                JsonNullable.of("source@example.invalid"),
-                JsonNullable.of("0102030405"),
-                JsonNullable.of("ftp://example.invalid")));
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(SHEETS, null, 0, null);
+    SportingObservation.Club sheet =
+        new SportingObservation.Club(
+            "Updated club",
+            null,
+            JsonNullable.of("Marseille"),
+            JsonNullable.of("13001"),
+            JsonNullable.of("source@example.invalid"),
+            JsonNullable.of("0102030405"),
+            JsonNullable.of("ftp://example.invalid"));
 
     // When
-    seasonlessPassage(sheets, mock(ClubGeocoder.class)).execute(cycle);
+    collectSheet(sheet);
 
     // Then
     JsonNode current = contacts();
@@ -409,24 +406,20 @@ class CollectorPresentationBoundaryIntegrationTest {
             "email", "restricted-contact@example.invalid",
             "phone", "0102030499",
             "website", "https://restricted-contact.example.invalid");
-    ClubSheets sheets = mock(ClubSheets.class);
-    when(sheets.read("000200"))
-        .thenReturn(
-            new SportingObservation.Club(
-                "Synthetic restricted contact club",
-                JsonNullable.of(proposals.get("address")),
-                JsonNullable.of(proposals.get("city")),
-                JsonNullable.of(proposals.get("postalCode")),
-                JsonNullable.of(proposals.get("email")),
-                JsonNullable.of(proposals.get("phone")),
-                JsonNullable.of(proposals.get("website"))));
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(SHEETS, null, 0, null);
+    SportingObservation.Club sheet =
+        new SportingObservation.Club(
+            "Synthetic restricted contact club",
+            JsonNullable.of(proposals.get("address")),
+            JsonNullable.of(proposals.get("city")),
+            JsonNullable.of(proposals.get("postalCode")),
+            JsonNullable.of(proposals.get("email")),
+            JsonNullable.of(proposals.get("phone")),
+            JsonNullable.of(proposals.get("website")));
 
-    // When: production orchestration and generated ingestion submit every synthetic proposal.
-    seasonlessPassage(sheets, mock(ClubGeocoder.class)).execute(cycle);
+    // When
+    collectSheet(sheet);
 
     // Then: verify actual wire values, stored copies, administration and public consumption.
-    verify(sheets).read("000200");
     assertThat(clubSubmissions).hasSize(1);
     JsonNode submitted = transport.api().getJsonMapper().readTree(clubSubmissions.getFirst());
     JsonNode current = contacts();
@@ -557,19 +550,31 @@ class CollectorPresentationBoundaryIntegrationTest {
         .isNull();
   }
 
+  private void collectSheet(SportingObservation.Club sheet) {
+    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(SHEETS, null, 0, null);
+    FfvbControlFixture.Read read =
+        new FfvbControlFixture(backend, lifecycle)
+            .read(cycle, target -> CLUB.equals(target.clubId()));
+    assertThat(read.grants()).hasSize(1);
+    CollectionBackend.Grant grant = read.grants().getFirst();
+    assertThat(grant.target().clubReference()).isEqualTo("000200");
+    CollectPassage passage = seasonlessPassage(null);
+    passage.collectSheet(
+        grant.target(), passage.observations(cycle), grant.readOrdinal(), () -> sheet);
+    read.finish();
+  }
+
   /**
    * Executes seasonless work without competition sources.
    *
-   * @param sheets controlled club page proposals
    * @param geocoder controlled municipal response or failure
    * @return production orchestration with real backend clients
    */
-  private CollectPassage seasonlessPassage(ClubSheets sheets, ClubGeocoder geocoder) {
+  private CollectPassage seasonlessPassage(ClubGeocoder geocoder) {
     return new CollectPassage(
         backend,
         sporting,
         Map.of(),
-        sheets,
         geocoder,
         lifecycle,
         clock,

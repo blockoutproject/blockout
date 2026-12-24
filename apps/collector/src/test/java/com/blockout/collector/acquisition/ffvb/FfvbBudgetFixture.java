@@ -1,43 +1,73 @@
 package com.blockout.collector.acquisition.ffvb;
 
-import com.blockout.collector.config.AcquisitionProperties;
-import com.blockout.collector.config.FfvbLimits;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.Access;
+import com.blockout.collector.acquisition.application.CollectionBackend.Reservation;
+import com.blockout.collector.acquisition.application.CollectionBackend.ReserveExchange;
+import com.blockout.collector.acquisition.application.ProviderResponse;
+import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient.Attempt;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.ExchangePurposeEnum;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
-import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
-/** Fast local time scale for synthetic publication tests outside Spring. */
-public final class FfvbBudgetFixture {
-  private FfvbBudgetFixture() {}
+/** Controlled peers grant each synthetic hop immediately, with no delay between test requests. */
+public final class FfvbBudgetFixture extends FfvbRequestBudget {
+  private final CollectionBackend backend;
+  private final ReserveExchange request =
+      new ReserveExchange(
+          UUID.randomUUID(),
+          CollectionProviderEnum.FFVB,
+          ExchangePurposeEnum.DIRECTORY,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
+  private final Access access = new Access(0, 0, 0, false, false, null, null, null, List.of());
+  private boolean suspended;
 
-  public static FfvbRequestBudget budget(Clock clock, MeterRegistry meters) {
-    return budget(clock, meters, Duration.ofMillis(1), Duration.ofSeconds(5));
+  public FfvbBudgetFixture(Clock clock, MeterRegistry meters, CollectionBackend backend) {
+    super(clock, meters);
+    this.backend = backend;
+    when(backend.reserve(any())).thenAnswer(_ -> new Reservation(UUID.randomUUID(), List.of()));
   }
 
-  static FfvbRequestBudget budget(
-      Clock clock, MeterRegistry meters, Duration ordinary, Duration timeout) {
-    List<String> origins = List.of("https://example.org");
-    AcquisitionProperties properties =
-        new AcquisitionProperties(
-            origins,
-            origins,
-            origins,
-            Duration.ofSeconds(2),
-            1024,
-            1,
-            4,
-            1,
-            ordinary,
-            timeout,
-            null,
-            null,
-            null,
-            List.of(),
-            null,
-            null,
-            null);
-    return new FfvbRequestBudget(
-        properties, new FfvbLimits(Duration.ofMillis(1), null, null), clock, meters);
+  public static FfvbRequestBudget budget(MeterRegistry meters) {
+    return budget(Clock.systemUTC(), meters);
+  }
+
+  public static FfvbRequestBudget budget(Clock clock, MeterRegistry meters) {
+    return new FfvbBudgetFixture(clock, meters, mock(CollectionBackend.class));
+  }
+
+  @Override
+  public ProviderResponse read(Attempt attempt, int maxRedirects) {
+    if (suspended) {
+      throw refused();
+    }
+    AtomicReference<ProviderResponse> response = new AtomicReference<>();
+    FfvbExchange redirect = null;
+    do {
+      Turn turn = reserve(backend, access, request, redirect, UUID.randomUUID());
+      turn.run(
+          current -> {
+            try {
+              response.set(super.read(attempt, maxRedirects));
+            } finally {
+              suspended = current.suspended();
+            }
+          });
+      redirect = turn.redirect();
+    } while (redirect != null);
+    return response.get();
   }
 }

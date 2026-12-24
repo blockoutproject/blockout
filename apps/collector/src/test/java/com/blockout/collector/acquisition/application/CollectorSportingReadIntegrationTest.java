@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
+import com.blockout.collector.acquisition.application.FfvbControlFixture.Read;
 import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
 import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
@@ -15,6 +16,7 @@ import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
 import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
@@ -79,6 +81,7 @@ class CollectorSportingReadIntegrationTest {
   private CollectionBackend backend;
   private SportingBackend sporting;
   private CollectorLifecycle lifecycle;
+  private FfvbControlFixture ffvb;
   private HttpClient publicHttp;
   private RestClient publicReads;
 
@@ -127,6 +130,7 @@ class CollectorSportingReadIntegrationTest {
             new SportingApi(transport.api()), new SportingObservationMapperImpl());
     lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
+    ffvb = new FfvbControlFixture(backend, lifecycle);
     publicHttp = HttpClient.newHttpClient();
     publicReads =
         RestClient.builder()
@@ -205,13 +209,14 @@ class CollectorSportingReadIntegrationTest {
       "Official FFVB special notation stays final with an oriented administrative fallback")
   void preservesSpecialNotation(String notation, int count, int home, int away) {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Calendar collected = calendar(specialResult(notation).build());
 
     // When
     UUID id =
         sporting
-            .calendar(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), collected)
+            .calendar(
+                POOL, initial.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST), collected)
             .outcomes()
             .getFirst()
             .resourceId();
@@ -241,7 +246,7 @@ class CollectorSportingReadIntegrationTest {
   @DisplayName("Published set points survive an administrative decision and a later omission")
   void preservesPublishedSpecialSetPoints(String notation) {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Calendar omitted = calendar(specialResult(notation).build());
     List<SportingObservation.SetScore> points =
         List.of(
@@ -253,19 +258,27 @@ class CollectorSportingReadIntegrationTest {
     Instant pointsObserved = FIRST.plusSeconds(60);
     UUID id =
         sporting
-            .calendar(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), omitted)
+            .calendar(
+                POOL, initial.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST), omitted)
             .outcomes()
             .getFirst()
             .resourceId();
 
+    initial.finish();
+
     // When
+    Read published = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     sporting.calendar(
-        POOL, context(cycle, cycle.nextReadOrdinal(), pointsObserved, null), withPoints);
+        POOL,
+        published.context(POOL, CollectionTargetKindEnum.CALENDAR, pointsObserved),
+        withPoints);
     JsonNode withPublishedPoints = read("/matches/" + id);
+    published.finish();
+    Read omission = ffvbRead(CollectionTargetKindEnum.CALENDAR);
 
     sporting.calendar(
         POOL,
-        context(cycle, cycle.nextReadOrdinal(), pointsObserved.plusSeconds(60), null),
+        omission.context(POOL, CollectionTargetKindEnum.CALENDAR, pointsObserved.plusSeconds(60)),
         omitted);
     JsonNode afterOmission = read("/matches/" + id);
 
@@ -283,7 +296,7 @@ class CollectorSportingReadIntegrationTest {
   @DisplayName("An unknown or omitted kickoff time invents no result, instant or publication time")
   void preservesUnknownFacts(boolean explicitNull) {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Facts.FactsBuilder facts =
         SportingObservation.Facts.builder().localDate(JsonNullable.of(DATE));
     if (explicitNull) {
@@ -294,7 +307,9 @@ class CollectorSportingReadIntegrationTest {
     UUID id =
         sporting
             .calendar(
-                POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), calendar(facts.build()))
+                POOL,
+                initial.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST),
+                calendar(facts.build()))
             .outcomes()
             .getFirst()
             .resourceId();
@@ -318,7 +333,7 @@ class CollectorSportingReadIntegrationTest {
   @DisplayName("FFVB points in reversed team order enrich the retained result over HTTP")
   void acceptsReversedFfvbPoints() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Facts score =
         SportingObservation.Facts.builder()
             .localDate(JsonNullable.of(DATE))
@@ -327,7 +342,10 @@ class CollectorSportingReadIntegrationTest {
             .build();
     SportingObservation.Outcome first =
         sporting
-            .calendar(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), calendar(score))
+            .calendar(
+                POOL,
+                initial.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST),
+                calendar(score))
             .outcomes()
             .getFirst();
     Instant later = FIRST.plusSeconds(60);
@@ -339,12 +357,15 @@ class CollectorSportingReadIntegrationTest {
             .sets(JsonNullable.of(points))
             .build();
 
+    initial.finish();
+
     // When
+    Read subsequent = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Outcome reversed =
         sporting
             .calendar(
                 POOL,
-                context(cycle, cycle.nextReadOrdinal(), later, null),
+                subsequent.context(POOL, CollectionTargetKindEnum.CALENDAR, later),
                 calendar(new SportingObservation.Match("M1", AWAY, HOME, details, null)))
             .outcomes()
             .getFirst();
@@ -366,24 +387,22 @@ class CollectorSportingReadIntegrationTest {
   @DisplayName("FFVB can reschedule, withdraw and restore a match date without losing its result")
   void updatesFfvbDate() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
     SportingObservation.Outcome first =
-        submitDate(cycle, JsonNullable.of(DATE), HOME_WIN).outcomes().getFirst();
+        submitDate(1, JsonNullable.of(DATE), HOME_WIN).outcomes().getFirst();
     String path = "/matches/" + first.resourceId();
     assertThat(read(path).at("/match/schedule/localDate").asString()).isEqualTo("2026-10-24");
 
     // When
-    submitDate(cycle, JsonNullable.of(DATE.plusDays(2)), null);
+    submitDate(2, JsonNullable.of(DATE.plusDays(2)), null);
 
     // Then
     JsonNode rescheduled = read(path).at("/match/schedule");
     assertThat(rescheduled.get("localDate").asString()).isEqualTo("2026-10-26");
     assertThat(rescheduled.has("instant")).isTrue();
-    submitDate(cycle, JsonNullable.undefined(), null);
+    submitDate(3, JsonNullable.undefined(), null);
     assertThat(read(path).at("/match/schedule/localDate").asString()).isEqualTo("2026-10-26");
 
-    SportingObservation.CalendarOutcome withdrawn =
-        submitDate(cycle, JsonNullable.of(null), HOME_WIN);
+    SportingObservation.CalendarOutcome withdrawn = submitDate(4, JsonNullable.of(null), HOME_WIN);
     assertThat(withdrawn.absenceReconciled()).isTrue();
     assertThat(withdrawn.outcomes().getFirst().finalResultChanged()).isFalse();
     assertThatThrownBy(() -> read(path))
@@ -403,7 +422,7 @@ class CollectorSportingReadIntegrationTest {
         .isEqualTo("2026-10-25");
 
     SportingObservation.Outcome restored =
-        submitDate(cycle, JsonNullable.of(DATE.plusDays(4)), null).outcomes().getFirst();
+        submitDate(5, JsonNullable.of(DATE.plusDays(4)), null).outcomes().getFirst();
     assertThat(restored.resourceId()).isEqualTo(first.resourceId());
     assertThat(restored.homeTeamId()).isEqualTo(first.homeTeamId());
     assertThat(restored.awayTeamId()).isEqualTo(first.awayTeamId());
@@ -419,13 +438,14 @@ class CollectorSportingReadIntegrationTest {
   @DisplayName("Publishes the retained FFVB scoresheet only after an official result")
   void publishesFfvbDocuments() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Calendar beforeResult = calendar(ffvbDocuments().build());
 
     // When
     UUID id =
         sporting
-            .calendar(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), beforeResult)
+            .calendar(
+                POOL, initial.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST), beforeResult)
             .outcomes()
             .getFirst()
             .resourceId();
@@ -436,8 +456,12 @@ class CollectorSportingReadIntegrationTest {
                 .localDate(JsonNullable.of(DATE))
                 .result(JsonNullable.of(HOME_WIN))
                 .build());
+    initial.finish();
+    Read completed = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     sporting.calendar(
-        POOL, context(cycle, cycle.nextReadOrdinal(), FIRST.plusSeconds(30), null), withResult);
+        POOL,
+        completed.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST.plusSeconds(30)),
+        withResult);
     JsonNode after = read("/matches/" + id);
 
     // Then
@@ -455,14 +479,15 @@ class CollectorSportingReadIntegrationTest {
   @DisplayName("Publishes both FFVB documents on the first read of an already completed match")
   void publishesFfvbDocumentsOnFirstCompletedRead() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Calendar collected =
         calendar(ffvbDocuments().result(JsonNullable.of(HOME_WIN)).build());
 
     // When
     UUID id =
         sporting
-            .calendar(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, null), collected)
+            .calendar(
+                POOL, initial.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST), collected)
             .outcomes()
             .getFirst()
             .resourceId();
@@ -480,12 +505,12 @@ class CollectorSportingReadIntegrationTest {
       "Retained compatible sets keep their freshness when a result has no publication time")
   void retainsIndependentFreshness() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     UUID id =
         sporting
             .calendar(
                 POOL,
-                context(cycle, cycle.nextReadOrdinal(), FIRST, PUBLISHED),
+                initial.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST, PUBLISHED),
                 calendar(
                     SportingObservation.Facts.builder()
                         .localDate(JsonNullable.of(DATE))
@@ -499,11 +524,14 @@ class CollectorSportingReadIntegrationTest {
             .resourceId();
     Instant later = FIRST.plusSeconds(60);
 
+    initial.finish();
+
     // When
+    Read subsequent = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Outcome outcome =
         sporting.detail(
             id,
-            context(cycle, cycle.nextReadOrdinal(), later, null),
+            subsequent.context(POOL, CollectionTargetKindEnum.CALENDAR, later),
             SportingObservation.Facts.builder()
                 .result(
                     JsonNullable.of(
@@ -590,6 +618,8 @@ class CollectorSportingReadIntegrationTest {
       "A stale whole detail cannot withdraw a result or fill missing public document facts")
   void rejectsStaleWholeDetail() {
     // Given
+    // A detail read ordered before a calendar is a professional acquisition scenario.
+    professionalScope();
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
     long older = cycle.nextReadOrdinal();
     UUID id =
@@ -632,14 +662,14 @@ class CollectorSportingReadIntegrationTest {
       "An unusable set detail leaves the official overall score and independent venue usable")
   void isolatesContradictorySets() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.CALENDAR);
 
     // When
     UUID id =
         sporting
             .calendar(
                 POOL,
-                context(cycle, cycle.nextReadOrdinal(), FIRST, null),
+                initial.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST),
                 calendar(
                     SportingObservation.Facts.builder()
                         .localDate(JsonNullable.of(DATE))
@@ -840,10 +870,10 @@ class CollectorSportingReadIntegrationTest {
       "FFVB rows keep published order across conflicting printed ranks and partial statistics")
   void preservesOfficialRows() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
     sporting.calendar(
         POOL,
-        context(cycle, cycle.nextReadOrdinal(), FIRST, null),
+        initial.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST),
         calendar(SportingObservation.Facts.builder().localDate(JsonNullable.of(DATE)).build()));
     SportingObservation.Standings table =
         new SportingObservation.Standings(
@@ -858,7 +888,8 @@ class CollectorSportingReadIntegrationTest {
                 new SportingObservation.Standing("Away", null, 1, Map.of("Points", "6"))));
 
     // When
-    sporting.standings(POOL, context(cycle, cycle.nextReadOrdinal(), FIRST, PUBLISHED), table);
+    sporting.standings(
+        POOL, initial.context(POOL, CollectionTargetKindEnum.STANDINGS, FIRST, PUBLISHED), table);
     JsonNode read = read("/pools/" + POOL + "/standings");
     JsonNode participants = read("/pools/" + POOL + "/participants");
 
@@ -953,18 +984,18 @@ class CollectorSportingReadIntegrationTest {
   @DisplayName("An official row loses only its team link after calendar participation is withdrawn")
   void unlinksWithdrawnParticipant() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.CALENDAR, CollectionTargetKindEnum.STANDINGS);
     sporting
         .calendar(
             POOL,
-            context(cycle, cycle.nextReadOrdinal(), FIRST, null),
+            initial.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST),
             calendar(SportingObservation.Facts.builder().localDate(JsonNullable.of(DATE)).build()))
         .outcomes()
         .getFirst()
         .resourceId();
     sporting.standings(
         POOL,
-        context(cycle, cycle.nextReadOrdinal(), FIRST, null),
+        initial.context(POOL, CollectionTargetKindEnum.STANDINGS, FIRST),
         new SportingObservation.Standings(
             StandingsPublicationStateEnum.PUBLISHED,
             List.of("Points"),
@@ -972,10 +1003,13 @@ class CollectorSportingReadIntegrationTest {
     JsonNode linked = read("/pools/" + POOL + "/standings");
     assertThat(linked.at("/rows/0").has("team")).isTrue();
 
+    initial.finish();
+
     // When
+    Read withdrawn = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     sporting.calendar(
         POOL,
-        context(cycle, cycle.nextReadOrdinal(), FIRST.plusSeconds(60), null),
+        withdrawn.context(POOL, CollectionTargetKindEnum.CALENDAR, FIRST.plusSeconds(60)),
         new SportingObservation.Calendar(
             true,
             List.of(
@@ -1001,20 +1035,23 @@ class CollectorSportingReadIntegrationTest {
   @DisplayName("Qualified non-publication retains the usable table's original public freshness")
   void retainsTableAfterNonPublication() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read initial = ffvbRead(CollectionTargetKindEnum.STANDINGS);
     sporting.standings(
         POOL,
-        context(cycle, cycle.nextReadOrdinal(), FIRST, PUBLISHED),
+        initial.context(POOL, CollectionTargetKindEnum.STANDINGS, FIRST, PUBLISHED),
         new SportingObservation.Standings(
             StandingsPublicationStateEnum.PUBLISHED,
             List.of("Ratio"),
             List.of(
                 new SportingObservation.Standing("Retained", null, null, Map.of("Ratio", "∞")))));
 
+    initial.finish();
+
     // When
+    Read unpublished = ffvbRead(CollectionTargetKindEnum.STANDINGS);
     sporting.standings(
         POOL,
-        context(cycle, cycle.nextReadOrdinal(), FIRST.plusSeconds(60), null),
+        unpublished.context(POOL, CollectionTargetKindEnum.STANDINGS, FIRST.plusSeconds(60)),
         new SportingObservation.Standings(
             StandingsPublicationStateEnum.NOT_PUBLISHED, List.of(), List.of()));
     JsonNode read = read("/pools/" + POOL + "/standings");
@@ -1086,7 +1123,6 @@ class CollectorSportingReadIntegrationTest {
             sporting,
             CompetitionSourceFixture.sources(
                 CompetitionSourceFixture.unavailableCatalogs(), acquisition, lifecycle, clock),
-            null,
             null,
             lifecycle,
             clock,
@@ -1180,27 +1216,31 @@ class CollectorSportingReadIntegrationTest {
       "A failed standings acquisition preserves the last usable table or stays unavailable")
   void preservesStandingsAfterFailure(boolean retainedTable) {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
     if (retainedTable) {
+      Read initial = ffvbRead(CollectionTargetKindEnum.STANDINGS);
       sporting.standings(
           POOL,
-          context(cycle, cycle.nextReadOrdinal(), FIRST, null),
+          initial.context(POOL, CollectionTargetKindEnum.STANDINGS, FIRST),
           new SportingObservation.Standings(
               StandingsPublicationStateEnum.PUBLISHED,
               List.of("Points"),
               List.of(
                   new SportingObservation.Standing("Retained", null, 4, Map.of("Points", "7")))));
+      initial.finish();
     }
 
     // When
+    SportingObservation.Context failure =
+        ffvbRead(CollectionTargetKindEnum.STANDINGS)
+            .context(POOL, CollectionTargetKindEnum.STANDINGS, FIRST.plusSeconds(60));
     backend.record(
-        cycle.getCycle().id(),
+        failure.cycleId(),
         new CollectionBackend.Result(
             POOL,
             CollectionStageEnum.STANDINGS,
             CollectionPhaseEnum.ACQUISITION,
-            cycle.nextReadOrdinal(),
-            FIRST.plusSeconds(60),
+            failure.readOrdinal(),
+            failure.observedAt(),
             CollectionOutcomeEnum.FAILED,
             URI.create("https://blockout.app/problems/source-unavailable"),
             null,
@@ -1227,29 +1267,34 @@ class CollectorSportingReadIntegrationTest {
   @DisplayName("No table, qualified non-publication and a published empty table remain distinct")
   void distinguishesStandingsAvailability(boolean retainedTable) {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
     JsonNode unavailable = read("/pools/" + POOL + "/standings");
     if (retainedTable) {
+      Read initial = ffvbRead(CollectionTargetKindEnum.STANDINGS);
       sporting.standings(
           POOL,
-          context(cycle, cycle.nextReadOrdinal(), FIRST.minusSeconds(60), PUBLISHED),
+          initial.context(
+              POOL, CollectionTargetKindEnum.STANDINGS, FIRST.minusSeconds(60), PUBLISHED),
           new SportingObservation.Standings(
               StandingsPublicationStateEnum.PUBLISHED,
               List.of("Points"),
               List.of(
                   new SportingObservation.Standing("Retained", null, 1, Map.of("Points", "9")))));
+      initial.finish();
     }
 
     // When
+    Read nonPublication = ffvbRead(CollectionTargetKindEnum.STANDINGS);
     sporting.standings(
         POOL,
-        context(cycle, cycle.nextReadOrdinal(), FIRST, null),
+        nonPublication.context(POOL, CollectionTargetKindEnum.STANDINGS, FIRST),
         new SportingObservation.Standings(
             StandingsPublicationStateEnum.NOT_PUBLISHED, List.of(), List.of()));
     JsonNode unpublished = read("/pools/" + POOL + "/standings");
+    nonPublication.finish();
+    Read publication = ffvbRead(CollectionTargetKindEnum.STANDINGS);
     sporting.standings(
         POOL,
-        context(cycle, cycle.nextReadOrdinal(), FIRST.plusSeconds(60), null),
+        publication.context(POOL, CollectionTargetKindEnum.STANDINGS, FIRST.plusSeconds(60)),
         new SportingObservation.Standings(
             StandingsPublicationStateEnum.PUBLISHED, List.of(), List.of()));
     JsonNode empty = read("/pools/" + POOL + "/standings");
@@ -1343,12 +1388,16 @@ class CollectorSportingReadIntegrationTest {
                 new SportingObservation.Result(ResultStateEnum.FINAL, null, null, notation)));
   }
 
+  private Read ffvbRead(CollectionTargetKindEnum... roles) {
+    List<CollectionTargetKindEnum> selected = List.of(roles);
+    return ffvb.read(
+        CONTROL, target -> POOL.equals(target.scopeId()) && selected.contains(target.kind()));
+  }
+
   /** A sibling with an unchanged date distinguishes a withdrawal from a whole-pool failure. */
   private SportingObservation.CalendarOutcome submitDate(
-      CollectorLifecycle.AdmittedCycle cycle,
-      JsonNullable<LocalDate> date,
-      SportingObservation.Result result) {
-    long ordinal = cycle.nextReadOrdinal();
+      long observedAfterSeconds, JsonNullable<LocalDate> date, SportingObservation.Result result) {
+    Read page = ffvbRead(CollectionTargetKindEnum.CALENDAR);
     SportingObservation.Facts.FactsBuilder facts =
         SportingObservation.Facts.builder()
             .localDate(date)
@@ -1357,12 +1406,16 @@ class CollectorSportingReadIntegrationTest {
     if (result != null) {
       facts.result(JsonNullable.of(result));
     }
-    return sporting.calendar(
-        POOL,
-        context(cycle, ordinal, FIRST.plusSeconds(ordinal), null),
-        calendar(
-            new SportingObservation.Match("M1", HOME, AWAY, facts.build(), null),
-            SportingObservationFixture.ffvbMatch("M2", DATE.plusDays(1))));
+    SportingObservation.CalendarOutcome outcome =
+        sporting.calendar(
+            POOL,
+            page.context(
+                POOL, CollectionTargetKindEnum.CALENDAR, FIRST.plusSeconds(observedAfterSeconds)),
+            calendar(
+                new SportingObservation.Match("M1", HOME, AWAY, facts.build(), null),
+                SportingObservationFixture.ffvbMatch("M2", DATE.plusDays(1))));
+    page.finish();
+    return outcome;
   }
 
   /** Extracts ordered public points without assigning a winner to an administrative result. */

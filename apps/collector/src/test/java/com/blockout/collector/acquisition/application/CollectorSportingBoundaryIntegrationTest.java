@@ -19,9 +19,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.ffvb.FfvbBudgetFixture;
 import com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture;
-import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.acquisition.lnv.LnvDetailParser;
@@ -59,7 +57,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -125,6 +122,7 @@ class CollectorSportingBoundaryIntegrationTest {
   private CollectionBackend backend;
   private SportingBackend sporting;
   private CollectorLifecycle lifecycle;
+  private FfvbControlFixture ffvb;
 
   /**
    * Starts one real backend for the suite, after explicit packaging and migration.
@@ -183,6 +181,7 @@ class CollectorSportingBoundaryIntegrationTest {
     sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
+    ffvb = new FfvbControlFixture(backend, lifecycle);
   }
 
   /**
@@ -221,7 +220,6 @@ class CollectorSportingBoundaryIntegrationTest {
             backend,
             sporting,
             discovery.getSources(),
-            mock(ClubSheets.class),
             mock(ClubGeocoder.class),
             lifecycle,
             clock,
@@ -312,7 +310,6 @@ class CollectorSportingBoundaryIntegrationTest {
             backend,
             sporting,
             CompetitionSourceFixture.sources(http, reader, lifecycle, clock),
-            mock(ClubSheets.class),
             mock(ClubGeocoder.class),
             lifecycle,
             clock,
@@ -1052,7 +1049,6 @@ class CollectorSportingBoundaryIntegrationTest {
             Duration.ofSeconds(15),
             null,
             null,
-            null,
             List.of(),
             null,
             null,
@@ -1075,7 +1071,6 @@ class CollectorSportingBoundaryIntegrationTest {
               backend,
               sporting,
               discovery.getSources(),
-              mock(ClubSheets.class),
               mock(ClubGeocoder.class),
               lifecycle,
               clock,
@@ -1249,7 +1244,6 @@ class CollectorSportingBoundaryIntegrationTest {
             Duration.ZERO,
             null,
             null,
-            null,
             List.of(
                 new DocumentTeamAssociation(2026, "901", "001", "HOME XML"),
                 new DocumentTeamAssociation(2026, "901", "002", "AWAY XML")),
@@ -1357,12 +1351,11 @@ class CollectorSportingBoundaryIntegrationTest {
                 "25-21",
                 """
       25-21<form method=post action="/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=SYNTHETIC&codmatch=M1"></form>""");
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    CompetitionSource reader = ffvbReader(page);
+    FfvbControlFixture.Read read = ffvb.read(CONTROL, target -> POOL.equals(target.scopeId()));
     loseCalendarAcknowledgement = true;
 
     // When
-    passage(Map.of(CollectionProviderEnum.FFVB, reader)).execute(cycle);
+    readFfvbPage(read, page);
 
     // Then
     assertThat(loseCalendarAcknowledgement).isFalse();
@@ -1395,7 +1388,7 @@ class CollectorSportingBoundaryIntegrationTest {
     // Given
 
     runtime.sql.update("UPDATE sporting_pool SET calendar_url=? WHERE id=?", FFVB_POOL, POOL);
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    FfvbControlFixture.Read seed = calendarRead();
     SportingObservation.Match previous =
         new SportingObservation.Match(
             "M1",
@@ -1412,15 +1405,17 @@ class CollectorSportingBoundaryIntegrationTest {
     SportingObservation.CalendarOutcome first =
         sporting.calendar(
             POOL,
-            context(cycle, cycle.nextReadOrdinal()),
+            calendarContext(seed),
             new SportingObservation.Calendar(
                 true, List.of(previous, retained), List.of(), List.of()));
+    seed.finish();
+    FfvbControlFixture.Read correction = calendarRead();
     String html =
         FfvbCalendarFixture.group("POOL", "M1")
             + "<table><tr><td colspan=12>Journée 02</td></tr><tr><td>M2</td><td>missing</td></tr></table>";
 
     // When
-    passage(Map.of(CollectionProviderEnum.FFVB, ffvbReader(html))).execute(cycle);
+    readFfvbPage(correction, html);
 
     // Then
     assertThat(
@@ -1439,7 +1434,8 @@ class CollectorSportingBoundaryIntegrationTest {
   @DisplayName("Carries acknowledged admission and read order into the sporting write")
   void admitsBeforeReading() {
     // Given
-    CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
+    FfvbControlFixture.Read read = calendarRead();
+    CollectorLifecycle.AdmittedCycle context = read.cycle();
     assertThat(context.getCycle().state()).isEqualTo(CollectionCycleStateEnum.RUNNING);
     assertThat(context.getCycle().cycleOrder()).isPositive();
 
@@ -1455,7 +1451,7 @@ class CollectorSportingBoundaryIntegrationTest {
     assertThat(
             runtime.sql.queryForObject(
                 "SELECT accepted_read_ordinal FROM sporting_match", Long.class))
-        .isEqualTo(2L);
+        .isEqualTo(calendarContext(read).readOrdinal());
     assertThat(
             runtime.sql.queryForObject(
                 "SELECT accepted_cycle_order FROM sporting_match", Long.class))
@@ -1472,7 +1468,7 @@ class CollectorSportingBoundaryIntegrationTest {
                         .body())
                 .at("/context/readOrdinal")
                 .asLong())
-        .isEqualTo(2L);
+        .isEqualTo(calendarContext(read).readOrdinal());
   }
 
   @ParameterizedTest
@@ -1481,6 +1477,10 @@ class CollectorSportingBoundaryIntegrationTest {
       "Only backend-admitted initial imports suppress the real result announcement allowance")
   void trustsBackendImportMode(boolean initialImport) {
     // Given
+    FfvbControlFixture.Read seed = calendarRead();
+    sporting.calendar(POOL, calendarContext(seed), calendar("M1", LocalDate.of(2026, 10, 24)));
+    seed.finish();
+    FfvbControlFixture.Read read;
     UUID request = UUID.fromString("00000000-0000-4000-8000-000000000198");
     if (initialImport) {
       runtime.sql.update(
@@ -1493,13 +1493,16 @@ class CollectorSportingBoundaryIntegrationTest {
           "INSERT INTO collection_request_source(control_id,source_binding_id) VALUES (?,?)",
           CONTROL,
           SOURCE);
+      long revision =
+          lifecycle.work().controls().stream()
+              .filter(control -> CONTROL.equals(control.id()))
+              .findFirst()
+              .orElseThrow()
+              .revision();
+      read = ffvb.read(lifecycle.admit(CONTROL, null, revision, request), this::calendarTarget);
+    } else {
+      read = calendarRead();
     }
-    CollectorLifecycle.AdmittedCycle context =
-        lifecycle.admit(CONTROL, null, 0, initialImport ? request : null);
-    sporting.calendar(
-        POOL,
-        context(context, context.nextReadOrdinal()),
-        calendar("M1", LocalDate.of(2026, 10, 24)));
     SportingObservation.Match finalMatch =
         new SportingObservation.Match(
             "M1",
@@ -1517,11 +1520,11 @@ class CollectorSportingBoundaryIntegrationTest {
     SportingObservation.CalendarOutcome outcome =
         sporting.calendar(
             POOL,
-            context(context, context.nextReadOrdinal()),
+            calendarContext(read),
             new SportingObservation.Calendar(true, List.of(finalMatch), List.of(), List.of()));
 
     // Then
-    assertThat(context.getCycle().mode())
+    assertThat(read.cycle().getCycle().mode())
         .isEqualTo(initialImport ? CollectionModeEnum.INITIAL_IMPORT : CollectionModeEnum.PERIODIC);
     assertThat(outcome.acceptedCount()).isEqualTo(1);
     assertThat(
@@ -1555,6 +1558,7 @@ class CollectorSportingBoundaryIntegrationTest {
         CONTROL,
         SOURCE);
     CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, request);
+    ffvb.authorize(cycle);
     runtime.sql.update("UPDATE sporting_pool SET setting_format='_4X4' WHERE id=?", POOL);
 
     // When
@@ -1590,6 +1594,7 @@ class CollectorSportingBoundaryIntegrationTest {
         "UPDATE collection_source_binding SET locked=FALSE,launched=FALSE,accepted_url=NULL,candidate_url='https://www.ffvbbeach.org/ffvbapp/resu/',validation_state='PENDING' WHERE id=?",
         SOURCE);
     CollectorLifecycle.AdmittedCycle validation = lifecycle.admit(null, SOURCE, 0, null);
+    ffvb.authorize(validation);
     URI reasonType = URI.create("urn:blockout:acquisition:" + category);
 
     // When
@@ -1622,11 +1627,11 @@ class CollectorSportingBoundaryIntegrationTest {
   @DisplayName("A collected response cannot create sporting data after its incarnation is replaced")
   void refusesCollectedResponseAfterReplacement() {
     // Given
-    CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
+    FfvbControlFixture.Read seed = calendarRead();
     sporting.calendar(
-        POOL,
-        context(context, context.nextReadOrdinal()),
-        calendar("RETAINED", LocalDate.of(2026, 10, 24)));
+        POOL, calendarContext(seed), calendar("RETAINED", LocalDate.of(2026, 10, 24)));
+    seed.finish();
+    CollectorLifecycle.AdmittedCycle context = calendarRead().cycle();
     beforeCalendar =
         () ->
             backend.register(
@@ -1658,16 +1663,14 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   @Test
-  @DisplayName("Later pre-read order preserves identities through postponement")
+  @DisplayName("A closed grant cannot regress the match or rekey a later postponement")
   void ordersReadsWithoutRekeyingIdentity() {
     // Given
-    CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
-    long older = context.nextReadOrdinal();
-    long newer = context.nextReadOrdinal();
+    FfvbControlFixture.Read seed = calendarRead();
     SportingObservation.CalendarOutcome first =
-        sporting.calendar(
-            POOL, context(context, newer), calendar("M1", LocalDate.of(2026, 10, 25)));
+        sporting.calendar(POOL, calendarContext(seed), calendar("M1", LocalDate.of(2026, 10, 25)));
     UUID match = first.outcomes().getFirst().resourceId();
+    seed.finish();
     SportingObservation.Calendar oldCalendar =
         new SportingObservation.Calendar(
             true,
@@ -1685,16 +1688,19 @@ class CollectorSportingBoundaryIntegrationTest {
             List.of());
 
     // When
-    SportingObservation.CalendarOutcome late =
-        sporting.calendar(POOL, context(context, older), oldCalendar);
+    assertThatThrownBy(() -> sporting.calendar(POOL, calendarContext(seed), oldCalendar))
+        .isInstanceOfSatisfying(
+            CollectionBackendFailure.class,
+            failure ->
+                assertThat(failure.getKind()).isEqualTo(CollectionBackendFailure.Kind.CONFLICT));
+    assertThat(runtime.sql.queryForObject("SELECT local_date FROM sporting_match", LocalDate.class))
+        .isEqualTo(LocalDate.of(2026, 10, 25));
+    FfvbControlFixture.Read current = calendarRead();
     SportingObservation.CalendarOutcome postponed =
         sporting.calendar(
-            POOL,
-            context(context, context.nextReadOrdinal()),
-            calendar("M1", LocalDate.of(2026, 11, 1)));
+            POOL, calendarContext(current), calendar("M1", LocalDate.of(2026, 11, 1)));
 
     // Then
-    assertThat(late.staleCount()).isEqualTo(1);
     assertThat(runtime.sql.queryForObject("SELECT venue_name FROM sporting_match", String.class))
         .isNull();
     assertThat(postponed.outcomes().getFirst().resourceId()).isEqualTo(match);
@@ -1721,13 +1727,16 @@ class CollectorSportingBoundaryIntegrationTest {
       "Incarnation replacement waits for the sporting commit and rejects subsequent old work")
   void fencesThroughSportingCommit() throws Exception {
     // Given
-    CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
+    FfvbControlFixture.Read seed = calendarRead();
     UUID match =
         sporting
-            .calendar(POOL, context(context, 1), calendar("M1", LocalDate.of(2026, 10, 24)))
+            .calendar(POOL, calendarContext(seed), calendar("M1", LocalDate.of(2026, 10, 24)))
             .outcomes()
             .getFirst()
             .resourceId();
+    seed.finish();
+    FfvbControlFixture.Read current = calendarRead();
+    CollectorLifecycle.AdmittedCycle context = current.cycle();
     long revision = backend.current().revision();
     try (Connection blocker = runtime.sql.getDataSource().getConnection();
         ExecutorService workers = Executors.newFixedThreadPool(2)) {
@@ -1739,7 +1748,7 @@ class CollectorSportingBoundaryIntegrationTest {
                 () ->
                     sporting.detail(
                         match,
-                        context(context, 2),
+                        calendarContext(current),
                         SportingObservation.Facts.builder()
                             .localDate(JsonNullable.of(LocalDate.of(2026, 10, 25)))
                             .build()));
@@ -1766,7 +1775,9 @@ class CollectorSportingBoundaryIntegrationTest {
         assertThatThrownBy(
                 () ->
                     sporting.calendar(
-                        POOL, context(context, 3), calendar("LATE", LocalDate.of(2026, 10, 26))))
+                        POOL,
+                        calendarContext(current),
+                        calendar("LATE", LocalDate.of(2026, 10, 26))))
             .isInstanceOfSatisfying(
                 CollectionBackendFailure.class,
                 failure ->
@@ -1778,7 +1789,7 @@ class CollectorSportingBoundaryIntegrationTest {
                 () ->
                     sporting.detail(
                         match,
-                        context(context, 4),
+                        calendarContext(current),
                         SportingObservation.Facts.builder()
                             .localDate(JsonNullable.of(LocalDate.of(2026, 10, 26)))
                             .build()))
@@ -1795,7 +1806,7 @@ class CollectorSportingBoundaryIntegrationTest {
                             POOL,
                             CollectionStageEnum.CALENDAR,
                             CollectionPhaseEnum.INTEGRATION,
-                            5,
+                            calendarContext(current).readOrdinal(),
                             Instant.now(),
                             CollectionOutcomeEnum.SUCCESS,
                             null,
@@ -1837,14 +1848,14 @@ class CollectorSportingBoundaryIntegrationTest {
   @DisplayName("Every calendar item retains its runtime fence through its independent commit")
   void fencesEachCalendarCommit(int blockedItem) throws Exception {
     // Given
-    CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
+    FfvbControlFixture.Read seed = calendarRead();
     List<SportingObservation.Match> initial =
         java.util.stream.IntStream.rangeClosed(1, 3)
             .mapToObj(index -> ffvbMatch("M" + index, LocalDate.of(2026, 10, 24)))
             .toList();
     sporting.calendar(
         POOL,
-        context(context, 1),
+        calendarContext(seed),
         new SportingObservation.Calendar(true, initial, List.of(), List.of()));
     List<SportingObservation.Match> updated =
         java.util.stream.IntStream.rangeClosed(1, 3)
@@ -1853,6 +1864,8 @@ class CollectorSportingBoundaryIntegrationTest {
     UUID blocked =
         runtime.sql.queryForObject(
             "SELECT id FROM sporting_match WHERE reference=?", UUID.class, "M" + blockedItem);
+    seed.finish();
+    FfvbControlFixture.Read current = calendarRead();
     long revision = backend.current().revision();
     try (Connection blocker = runtime.sql.getDataSource().getConnection();
         ExecutorService workers = Executors.newFixedThreadPool(2)) {
@@ -1864,7 +1877,7 @@ class CollectorSportingBoundaryIntegrationTest {
                 () ->
                     sporting.calendar(
                         POOL,
-                        context(context, 2),
+                        calendarContext(current),
                         new SportingObservation.Calendar(true, updated, List.of(), List.of())));
         int acceptingPid = awaitBlockedBy(blockerPid);
         assertThat(
@@ -1896,12 +1909,7 @@ class CollectorSportingBoundaryIntegrationTest {
                     Integer.class,
                     LocalDate.of(2026, 10, 25)))
             .isEqualTo(blockedItem);
-        assertThat(
-                runtime.sql.queryForObject(
-                    "SELECT completed_read_ordinal FROM sporting_pool WHERE id=?",
-                    Long.class,
-                    POOL))
-            .isEqualTo(1);
+        assertCompletedCalendar(seed);
         assertThat(
                 runtime.sql.queryForObject(
                     "SELECT COUNT(*) FROM sporting_match WHERE present=TRUE", Integer.class))
@@ -1916,13 +1924,15 @@ class CollectorSportingBoundaryIntegrationTest {
   @DisplayName("Final empty-calendar reconciliation retains the runtime fence through commit")
   void fencesFinalAbsenceCommit() throws Exception {
     // Given
-    CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
+    FfvbControlFixture.Read seed = calendarRead();
     UUID match =
         sporting
-            .calendar(POOL, context(context, 1), calendar("RETAINED", LocalDate.of(2026, 10, 24)))
+            .calendar(POOL, calendarContext(seed), calendar("RETAINED", LocalDate.of(2026, 10, 24)))
             .outcomes()
             .getFirst()
             .resourceId();
+    seed.finish();
+    FfvbControlFixture.Read current = calendarRead();
     long revision = backend.current().revision();
     try (Connection blocker = runtime.sql.getDataSource().getConnection();
         ExecutorService workers = Executors.newFixedThreadPool(2)) {
@@ -1934,7 +1944,7 @@ class CollectorSportingBoundaryIntegrationTest {
                 () ->
                     sporting.calendar(
                         POOL,
-                        context(context, 2),
+                        calendarContext(current),
                         new SportingObservation.Calendar(true, List.of(), List.of(), List.of())));
         int finalizingPid = awaitBlockedBy(blockerPid);
         assertThat(runtime.sql.queryForObject("SELECT present FROM sporting_match", Boolean.class))
@@ -1960,16 +1970,13 @@ class CollectorSportingBoundaryIntegrationTest {
                     "SELECT COUNT(*) FROM sporting_participation WHERE current=TRUE",
                     Integer.class))
             .isZero();
-        assertThat(
-                runtime.sql.queryForObject(
-                    "SELECT completed_read_ordinal FROM sporting_pool WHERE id=?",
-                    Long.class,
-                    POOL))
-            .isEqualTo(2);
+        assertCompletedCalendar(current);
         assertThatThrownBy(
                 () ->
                     sporting.calendar(
-                        POOL, context(context, 3), calendar("LATE", LocalDate.of(2026, 10, 26))))
+                        POOL,
+                        calendarContext(current),
+                        calendar("LATE", LocalDate.of(2026, 10, 26))))
             .isInstanceOf(CollectionBackendFailure.class);
         assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Integer.class))
             .isEqualTo(1);
@@ -1980,22 +1987,24 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   @Test
-  @DisplayName("A newer calendar admitted between item commits prevents old absence finalization")
-  void supersedesCalendarBeforeFinalization() throws Exception {
+  @DisplayName("Closing a grant during a match commit prevents old absence reconciliation")
+  void closesCalendarBeforeFinalization() throws Exception {
     // Given
-    CollectorLifecycle.AdmittedCycle context = lifecycle.admit(CONTROL, null, 0, null);
+    FfvbControlFixture.Read seed = calendarRead();
     SportingObservation.Match retained = ffvbMatch("M2", LocalDate.of(2026, 10, 24));
     SportingObservation.Match first = ffvbMatch("M1", LocalDate.of(2026, 10, 24));
     UUID match =
         sporting
             .calendar(
                 POOL,
-                context(context, 1),
+                calendarContext(seed),
                 new SportingObservation.Calendar(
                     true, List.of(first, retained), List.of(), List.of()))
             .outcomes()
             .getFirst()
             .resourceId();
+    seed.finish();
+    FfvbControlFixture.Read current = calendarRead();
     try (Connection blocker = runtime.sql.getDataSource().getConnection();
         ExecutorService workers = Executors.newFixedThreadPool(2)) {
       blocker.setAutoCommit(false);
@@ -2005,19 +2014,11 @@ class CollectorSportingBoundaryIntegrationTest {
             workers.submit(
                 () ->
                     sporting.calendar(
-                        POOL, context(context, 2), calendar("M1", LocalDate.of(2026, 10, 25))));
-        int olderPid = awaitBlockedBy(blockerPid);
-        Future<SportingObservation.CalendarOutcome> newer =
-            workers.submit(
-                () ->
-                    sporting.calendar(
                         POOL,
-                        context(context, 3),
-                        new SportingObservation.Calendar(
-                            true,
-                            List.of(ffvbMatch("M1", LocalDate.of(2026, 10, 26)), retained),
-                            List.of(),
-                            List.of())));
+                        calendarContext(current),
+                        calendar("M1", LocalDate.of(2026, 10, 25))));
+        int olderPid = awaitBlockedBy(blockerPid);
+        Future<?> closing = workers.submit(current::finish);
 
         // When
         try {
@@ -2026,11 +2027,26 @@ class CollectorSportingBoundaryIntegrationTest {
           blocker.commit();
         }
         SportingObservation.CalendarOutcome oldOutcome = older.get(10, TimeUnit.SECONDS);
-        SportingObservation.CalendarOutcome newOutcome = newer.get(10, TimeUnit.SECONDS);
+        closing.get(10, TimeUnit.SECONDS);
 
         // Then
         assertThat(oldOutcome.acceptedCount()).isEqualTo(1);
         assertThat(oldOutcome.absenceReconciled()).isFalse();
+        assertCompletedCalendar(seed);
+        assertThat(
+                runtime.sql.queryForObject(
+                    "SELECT present FROM sporting_match WHERE reference='M2'", Boolean.class))
+            .isTrue();
+        FfvbControlFixture.Read newer = calendarRead();
+        SportingObservation.CalendarOutcome newOutcome =
+            sporting.calendar(
+                POOL,
+                calendarContext(newer),
+                new SportingObservation.Calendar(
+                    true,
+                    List.of(ffvbMatch("M1", LocalDate.of(2026, 10, 26)), retained),
+                    List.of(),
+                    List.of()));
         assertThat(newOutcome.absenceReconciled()).isTrue();
         assertThat(
                 runtime.sql.queryForObject(
@@ -2040,16 +2056,20 @@ class CollectorSportingBoundaryIntegrationTest {
                 runtime.sql.queryForObject(
                     "SELECT COUNT(*) FROM sporting_match WHERE present=TRUE", Integer.class))
             .isEqualTo(2);
-        assertThat(
-                runtime.sql.queryForObject(
-                    "SELECT completed_read_ordinal FROM sporting_pool WHERE id=?",
-                    Long.class,
-                    POOL))
-            .isEqualTo(3);
+        assertCompletedCalendar(newer);
       } finally {
         blocker.rollback();
       }
     }
+  }
+
+  private void assertCompletedCalendar(FfvbControlFixture.Read read) {
+    assertThat(
+            runtime.sql.queryForMap(
+                "SELECT completed_cycle_order, completed_read_ordinal FROM sporting_pool WHERE id=?",
+                POOL))
+        .containsEntry("completed_cycle_order", read.cycle().getCycle().cycleOrder())
+        .containsEntry("completed_read_ordinal", calendarContext(read).readOrdinal());
   }
 
   /**
@@ -2096,23 +2116,22 @@ class CollectorSportingBoundaryIntegrationTest {
     return blocked.getFirst();
   }
 
-  private CompetitionSource ffvbReader(String page) {
-    ProviderHttpClient pages = mock(ProviderHttpClient.class);
-    when(pages.page(any()))
-        .thenAnswer(
-            call -> {
-              URI address = call.getArgument(0);
-              if (!address.getPath().endsWith("vbspo_calendrier.php")) {
-                throw new IllegalStateException("Synthetic unavailable discovery");
-              }
-              return new ProviderResponse(page.getBytes(StandardCharsets.ISO_8859_1), address);
-            });
-    return new FfvbSourceDiscovery(
-        pages,
-        lifecycle,
-        Clock.fixed(NOW, ZoneOffset.UTC),
-        new SimpleMeterRegistry(),
-        FfvbBudgetFixture.budget(Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry()));
+  private FfvbControlFixture.Read calendarRead() {
+    return ffvb.read(CONTROL, this::calendarTarget);
+  }
+
+  private boolean calendarTarget(CollectionBackend.Target target) {
+    return target.kind() == CollectionTargetKindEnum.CALENDAR && POOL.equals(target.scopeId());
+  }
+
+  private SportingObservation.Context calendarContext(FfvbControlFixture.Read read) {
+    return read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW);
+  }
+
+  private void readFfvbPage(FfvbControlFixture.Read read, String page) {
+    FfvbCalendarFixture.readPage(
+        read.grants(), passage(Map.of()).observations(read.cycle()), page, NOW);
+    read.finish();
   }
 
   private CollectPassage passage(SportingObservation.Calendar calendar) {
@@ -2127,7 +2146,6 @@ class CollectorSportingBoundaryIntegrationTest {
         backend,
         sporting,
         sources,
-        mock(ClubSheets.class),
         mock(ClubGeocoder.class),
         lifecycle,
         Clock.systemUTC(),

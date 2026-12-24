@@ -17,6 +17,7 @@ import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
+import com.blockout.backend.collection.application.service.CollectionFacts;
 import com.blockout.backend.collection.application.service.CompetitionScheduleProperties;
 import com.blockout.backend.collection.application.service.ReadCollectionConfiguration;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
@@ -31,6 +32,7 @@ import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons
 import com.blockout.backend.sporting.application.service.ReadCollectionSeasons;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
 import com.blockout.backend.sporting.application.service.ReadSportingData;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -83,6 +85,7 @@ class CollectionControlIntegrationTest {
   private static final UUID STARTUP = UUID.fromString("00000000-0000-4000-8000-000000000186");
   private static final UUID CYCLE = UUID.fromString("00000000-0000-4000-8000-000000000187");
   @Autowired private MockMvc mvc;
+  @Autowired private CollectionFacts facts;
   @Autowired private JdbcTemplate sql;
   @Autowired private MeterRegistry meters;
   @Autowired private ChangeCollectionSeasons seasons;
@@ -198,9 +201,7 @@ class CollectionControlIntegrationTest {
   void readsControlCyclesTogether() {
     // Given
     CollectionState.Cycle running =
-        cycles
-            .admit(new CollectionState.StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null))
-            .cycle();
+        cycles.admit(CollectionSelectionFixture.select(facts, CYCLE, STARTUP, CONTROL, 0)).cycle();
     UUID professional = UUID.fromString("00000000-0000-4000-8000-000000000003");
     UUID completedCycle = UUID.fromString("00000000-0000-4000-8000-000000000195");
     Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
@@ -322,7 +323,7 @@ class CollectionControlIntegrationTest {
     sql.update(
         "INSERT INTO account_permission(account_id, permission) VALUES (?, 'maintenance.manage')",
         ACCOUNT);
-    cycles.admit(new CollectionState.StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    cycles.admit(CollectionSelectionFixture.select(facts, CYCLE, STARTUP, CONTROL, 0));
     activity(false).andExpect(status().isOk());
     CollectionState.Control paused = configurationReads.control(ACCOUNT, CONTROL).control();
     UUID activeControl = UUID.fromString("00000000-0000-4000-8000-000000000001");
@@ -364,7 +365,7 @@ class CollectionControlIntegrationTest {
       "Running work is returned once but pausing refuses the duplicate and lets admitted work finish")
   void drainsRunning() throws Exception {
     // Given
-    cycles.admit(new CollectionState.StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    cycles.admit(CollectionSelectionFixture.select(facts, CYCLE, STARTUP, CONTROL, 0));
 
     // When
     ResultActions currentRun = request();
@@ -438,7 +439,7 @@ class CollectionControlIntegrationTest {
       "A cycle admitted before closure may finish once, while every new admission is refused")
   void closureAfterAdmission() throws Exception {
     // Given
-    cycles.admit(new CollectionState.StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    cycles.admit(CollectionSelectionFixture.select(facts, CYCLE, STARTUP, CONTROL, 0));
 
     // When
     ResultActions closureResponse = close("2026/2027");
@@ -454,7 +455,8 @@ class CollectionControlIntegrationTest {
                         CONTROL,
                         null,
                         configurationReads.control(ACCOUNT, CONTROL).control().revision(),
-                        null)))
+                        null,
+                        CollectionSelectionFixture.discovery(sql, SOURCE))))
         .isInstanceOf(CollectionConflictException.class);
     closureResponse.andExpect(status().isOk());
     assertThat(collectionWork.get(CYCLE).state()).isEqualTo(CollectionCycleStateEnum.COMPLETED);
@@ -516,7 +518,7 @@ class CollectionControlIntegrationTest {
   @DisplayName("A revoked grant cannot close history or return an existing running execution")
   void deniesRevokedRunningAndClosure() throws Exception {
     // Given
-    cycles.admit(new CollectionState.StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+    cycles.admit(CollectionSelectionFixture.select(facts, CYCLE, STARTUP, CONTROL, 0));
     sql.update("DELETE FROM account_permission WHERE account_id=?", ACCOUNT);
 
     // When
@@ -552,6 +554,8 @@ class CollectionControlIntegrationTest {
     // Given
     // The isolated active season has the current account grant and actual F12 maintenance.
 
+    CollectionState.StartCycle command =
+        CollectionSelectionFixture.select(facts, CYCLE, STARTUP, CONTROL, 0);
     CountDownLatch held = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     CompletableFuture<Integer> admissionPid = new CompletableFuture<>();
@@ -577,9 +581,7 @@ class CollectionControlIntegrationTest {
                         status -> {
                           admissionPid.complete(
                               sql.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                          cycles.admit(
-                              new CollectionState.StartCycle(
-                                  CYCLE, STARTUP, CONTROL, null, 0, null));
+                          cycles.admit(command);
                         }));
         PostgresTestDatabase.awaitBlocked(sql, admissionPid);
         release.countDown();
@@ -602,6 +604,8 @@ class CollectionControlIntegrationTest {
     // Given
     // The isolated active season has the current account grant and actual F12 maintenance.
 
+    CollectionState.StartCycle command =
+        CollectionSelectionFixture.select(facts, CYCLE, STARTUP, CONTROL, 0);
     CountDownLatch held = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     CompletableFuture<Integer> closurePid = new CompletableFuture<>();
@@ -614,8 +618,7 @@ class CollectionControlIntegrationTest {
               () ->
                   transaction.executeWithoutResult(
                       status -> {
-                        cycles.admit(
-                            new CollectionState.StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null));
+                        cycles.admit(command);
                         held.countDown();
                         awaitRelease(release);
                       }));

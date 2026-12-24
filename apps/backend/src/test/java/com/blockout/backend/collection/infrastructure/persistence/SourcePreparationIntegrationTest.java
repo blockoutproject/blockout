@@ -19,6 +19,7 @@ import com.blockout.backend.collection.application.model.RecordCollectionResult;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.collection.application.service.AcceptSourceValidation;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
+import com.blockout.backend.collection.application.service.CollectionFacts;
 import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
 import com.blockout.backend.collection.application.service.PrepareCollectionSources;
@@ -49,6 +50,7 @@ import com.blockout.backend.sporting.application.model.SportingViews.SourceCatal
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
 import com.blockout.backend.sporting.application.service.ReadCollectionSeasons;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import jakarta.persistence.EntityManagerFactory;
 import java.net.URI;
@@ -115,6 +117,7 @@ class SourcePreparationIntegrationTest {
   @Autowired private SportingIngestion ingestion;
   @Autowired private RecordCollectionResults results;
 
+  @Autowired private CollectionFacts facts;
   @Autowired private JdbcTemplate sql;
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private EntityManagerFactory entityManagerFactory;
@@ -729,6 +732,8 @@ class SourcePreparationIntegrationTest {
     submitCatalog(cycle, 2, false, List.of());
     CatalogRead partial = configurationReads.sourceCatalog(ACCOUNT, SOURCE).binding().catalog();
     URI reason = URI.create("urn:blockout:acquisition:technical");
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), SOURCE, CollectionTargetKindEnum.DISCOVERY, 3, NOW);
     results.record(
         cycle.id(),
         new RecordCollectionResult(
@@ -1124,12 +1129,18 @@ class SourcePreparationIntegrationTest {
             .findFirst()
             .orElseThrow();
     return cycles
-        .admit(new StartCycle(cycleId, STARTUP, control.id(), null, control.revision(), null))
+        .admit(
+            family == CollectionFamilyEnum.FFVB
+                ? CollectionSelectionFixture.select(
+                    facts, cycleId, STARTUP, control.id(), control.revision())
+                : new StartCycle(cycleId, STARTUP, control.id(), null, control.revision(), null))
         .cycle();
   }
 
   private ObservationOutcome.Catalog submitCatalog(
       Cycle cycle, long ordinal, boolean complete, List<CatalogObservation.Pool> pools) {
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), SOURCE, CollectionTargetKindEnum.DISCOVERY, ordinal, NOW);
     return ingestion.catalog(
         SOURCE,
         new CatalogObservation(

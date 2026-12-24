@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
+import com.blockout.collector.acquisition.application.FfvbControlFixture.Read;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
@@ -84,6 +85,7 @@ class CollectorPartialSuccessIntegrationTest {
   private CollectionBackend backend;
   private SportingBackend sporting;
   private CollectorLifecycle lifecycle;
+  private FfvbControlFixture ffvb;
 
   /**
    * Starts the supplied backend JAR and the suite-owned local signing endpoint.
@@ -132,6 +134,7 @@ class CollectorPartialSuccessIntegrationTest {
     sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
+    ffvb = new FfvbControlFixture(backend, lifecycle);
   }
 
   /**
@@ -154,10 +157,10 @@ class CollectorPartialSuccessIntegrationTest {
     // Given
     // The shared HTTP test peer defaults to two seconds; this case awaits 100 real transactions.
     transport.factory().setReadTimeout(Duration.ofSeconds(15));
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read seed = calendarRead();
     sporting.calendar(
         POOL,
-        context(cycle),
+        seed.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
         complete(ffvbMatch("M100", ORIGINAL_DATE), ffvbMatch("RETAINED", ORIGINAL_DATE)));
     List<SportingObservation.Match> matches = new ArrayList<>();
     for (int index = 1; index < 100; index++) {
@@ -182,9 +185,11 @@ class CollectorPartialSuccessIntegrationTest {
     }
     SportingObservation.Calendar calendar =
         new SportingObservation.Calendar(!acquisitionFailure, matches, List.of(), failures);
+    seed.finish();
+    Read read = calendarRead();
 
     // When
-    passage(calendar).execute(cycle);
+    passage(read, calendar).execute(read.cycle());
 
     // Then
     assertThat(runtime.sql.queryForObject("SELECT COUNT(*) FROM sporting_match", Integer.class))
@@ -220,7 +225,7 @@ class CollectorPartialSuccessIntegrationTest {
             runtime.sql.queryForObject(
                 "SELECT completed_at IS NOT NULL FROM collection_cycle WHERE id=?",
                 Boolean.class,
-                cycle.getCycle().id()))
+                read.cycle().getCycle().id()))
         .isTrue();
     assertThat(writes.stream().filter(path -> path.endsWith("/calendar-observations")).count())
         .isEqualTo(2);
@@ -230,18 +235,20 @@ class CollectorPartialSuccessIntegrationTest {
   @DisplayName("Identical rows collapse while contradictory references isolate only that match")
   void isolatesContradictoryRows() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read seed = calendarRead();
     sporting.calendar(
         POOL,
-        context(cycle),
+        seed.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
         complete(ffvbMatch("BAD", ORIGINAL_DATE), ffvbMatch("RETAINED", ORIGINAL_DATE)));
     SportingObservation.Match duplicate = ffvbMatch("GOOD", ORIGINAL_DATE);
+    seed.finish();
+    Read read = calendarRead();
 
     // When
     SportingObservation.CalendarOutcome outcome =
         sporting.calendar(
             POOL,
-            context(cycle),
+            read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
             complete(
                 duplicate,
                 duplicate,
@@ -284,9 +291,21 @@ class CollectorPartialSuccessIntegrationTest {
         """,
         OTHER_POOL,
         POOL);
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    sporting.calendar(POOL, context(cycle), complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
-    sporting.standings(OTHER_POOL, context(cycle), table("Retained official row"));
+    Read seed =
+        ffvb.read(
+            CONTROL,
+            target ->
+                target.kind() == CollectionTargetKindEnum.CALENDAR && POOL.equals(target.scopeId())
+                    || target.kind() == CollectionTargetKindEnum.STANDINGS
+                        && OTHER_POOL.equals(target.scopeId()));
+    sporting.calendar(
+        POOL,
+        seed.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+        complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
+    sporting.standings(
+        OTHER_POOL,
+        seed.context(OTHER_POOL, CollectionTargetKindEnum.STANDINGS, NOW),
+        table("Retained official row"));
     CompetitionSourceFixture.Sample sample =
         (observations, target, ordinal) -> {
           if (target.kind() == CollectionTargetKindEnum.CALENDAR) {
@@ -309,9 +328,16 @@ class CollectorPartialSuccessIntegrationTest {
                 });
           }
         };
+    seed.finish();
+    Read read =
+        ffvb.read(
+            CONTROL,
+            target ->
+                target.kind() == CollectionTargetKindEnum.CALENDAR
+                    || target.kind() == CollectionTargetKindEnum.STANDINGS);
 
     // When
-    passage(sample).execute(cycle);
+    passage(read, sample).execute(read.cycle());
 
     // Then
     assertThat(result(POOL, "CALENDAR", "ACQUISITION")).isEqualTo("FAILED");
@@ -348,8 +374,11 @@ class CollectorPartialSuccessIntegrationTest {
   void rollsBackStandingsReplacement() throws Exception {
     // Given
     runtime.sql.update("UPDATE sporting_pool SET standings_url=calendar_url WHERE id=?", POOL);
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    sporting.standings(POOL, context(cycle), table("Retained official row"));
+    Read seed = ffvb.read(CONTROL, target -> target.kind() == CollectionTargetKindEnum.STANDINGS);
+    sporting.standings(
+        POOL,
+        seed.context(POOL, CollectionTargetKindEnum.STANDINGS, NOW),
+        table("Retained official row"));
     Instant retainedAt =
         runtime.sql.queryForObject(
             "SELECT table_observed_at FROM sporting_standings WHERE pool_id=?",
@@ -374,13 +403,21 @@ class CollectorPartialSuccessIntegrationTest {
                 ignored -> new ProviderObservation<>(replacement, NOW.plusSeconds(60)));
           }
         };
+    seed.finish();
+    Read read =
+        ffvb.read(
+            CONTROL,
+            target ->
+                target.kind() == CollectionTargetKindEnum.CALENDAR
+                    || target.kind() == CollectionTargetKindEnum.STANDINGS);
+
     try (Connection migration = runtime.migrationConnection();
         Statement fault = migration.createStatement()) {
       fault.execute(
           "ALTER TABLE sporting_standing_row ADD CONSTRAINT qualification_194_row CHECK (source_name <> 'Synthetic refused row')");
       try {
         // When
-        passage(sample).execute(cycle);
+        passage(read, sample).execute(read.cycle());
 
         // Then
         assertThat(result(POOL, "STANDINGS", "ACQUISITION")).isEqualTo("SUCCESS");
@@ -409,8 +446,9 @@ class CollectorPartialSuccessIntegrationTest {
   void preservesOfficialStandings() {
     // Given
     runtime.sql.update("UPDATE sporting_pool SET standings_url=calendar_url WHERE id=?", POOL);
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    sporting.standings(POOL, context(cycle), table("Old row"));
+    Read seed = ffvb.read(CONTROL, target -> target.kind() == CollectionTargetKindEnum.STANDINGS);
+    sporting.standings(
+        POOL, seed.context(POOL, CollectionTargetKindEnum.STANDINGS, NOW), table("Old row"));
     SportingObservation.Standings official =
         new SportingObservation.Standings(
             StandingsPublicationStateEnum.PUBLISHED,
@@ -420,9 +458,13 @@ class CollectorPartialSuccessIntegrationTest {
                     "Unlinked second", null, 2, Map.of("Ratio", "MAX")),
                 new SportingObservation.Standing(
                     "Unlinked first", null, 1, Map.of("Points", "9"))));
+    seed.finish();
+    Read read = ffvb.read(CONTROL, target -> target.kind() == CollectionTargetKindEnum.STANDINGS);
 
     // When
-    SportingObservation.Outcome outcome = sporting.standings(POOL, context(cycle), official);
+    SportingObservation.Outcome outcome =
+        sporting.standings(
+            POOL, read.context(POOL, CollectionTargetKindEnum.STANDINGS, NOW), official);
 
     // Then
     assertThat(outcome.outcome()).isEqualTo(ObservationOutcomeEnum.ACCEPTED);
@@ -451,9 +493,11 @@ class CollectorPartialSuccessIntegrationTest {
   @DisplayName("An unknown score token stays in the operator reason and preserves the last score")
   void reportsUnknownNotation(CapturedOutput output) {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read seed = calendarRead();
     sporting.calendar(
-        POOL, context(cycle), complete(scoredMatch("POOL001", JsonNullable.undefined())));
+        POOL,
+        seed.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+        complete(scoredMatch("POOL001", JsonNullable.undefined())));
     SportingObservation.Calendar calendar =
         new SportingObservation.Calendar(
             false,
@@ -462,9 +506,11 @@ class CollectorPartialSuccessIntegrationTest {
             List.of(
                 SportingObservation.Failure.invalidResult(
                     "POOL001", SportingObservation.ScoreNotation.parse("X/X"))));
+    seed.finish();
+    Read read = calendarRead();
 
     // When
-    passage(calendar).execute(cycle);
+    passage(read, calendar).execute(read.cycle());
 
     // Then
     assertThat(result(POOL, "CALENDAR", "ACQUISITION")).isEqualTo("PARTIAL");
@@ -496,10 +542,10 @@ class CollectorPartialSuccessIntegrationTest {
     runtime.sql.update(
         "UPDATE collection_control SET last_success_at=TIMESTAMPTZ '2026-10-24 11:59:00Z' WHERE id=?",
         CONTROL);
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read seed = calendarRead();
     sporting.calendar(
         POOL,
-        context(cycle),
+        seed.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
         complete(ffvbMatch("POOL001", ORIGINAL_DATE), ffvbMatch("RETAINED", ORIGINAL_DATE)));
     SportingObservation.Calendar calendar =
         new SportingObservation.Calendar(
@@ -517,9 +563,11 @@ class CollectorPartialSuccessIntegrationTest {
             List.of(
                 new SportingObservation.Failure(
                     "POOL001", URI.create("urn:blockout:acquisition:invalid-sets"), false)));
+    seed.finish();
+    Read read = calendarRead();
 
     // When
-    passage(calendar).execute(cycle);
+    passage(read, calendar).execute(read.cycle());
 
     // Then
     assertThat(
@@ -565,7 +613,7 @@ class CollectorPartialSuccessIntegrationTest {
             runtime.sql.queryForObject(
                 "SELECT completed_at IS NOT NULL FROM collection_cycle WHERE id=?",
                 Boolean.class,
-                cycle.getCycle().id()))
+                read.cycle().getCycle().id()))
         .isTrue();
     assertThat(
             runtime.sql.queryForObject(
@@ -579,12 +627,17 @@ class CollectorPartialSuccessIntegrationTest {
   @DisplayName("A qualified empty calendar reports success and correlates committed visibility")
   void recordsQualifiedEmptySuccess(CapturedOutput output) throws IOException {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    sporting.calendar(POOL, context(cycle), complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
+    Read seed = calendarRead();
+    sporting.calendar(
+        POOL,
+        seed.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+        complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
     calendarTraceParents.clear();
+    seed.finish();
+    Read read = calendarRead();
 
     // When
-    passage(complete()).execute(cycle);
+    passage(read, complete()).execute(read.cycle());
 
     // Then
     assertThat(result(POOL, "CALENDAR", "ACQUISITION")).isEqualTo("SUCCESS");
@@ -596,7 +649,7 @@ class CollectorPartialSuccessIntegrationTest {
                 "SELECT calendar_empty FROM sporting_pool WHERE id=?", Boolean.class, POOL))
         .isTrue();
 
-    UUID cycleId = cycle.getCycle().id();
+    UUID cycleId = read.cycle().getCycle().id();
     List<JsonNode> reads = events(output.getOut(), "collection_calendar_read", cycleId);
     assertThat(reads).hasSize(1);
     assertThat(reads.getFirst().path("provider").asText()).isEqualTo("ffvb");
@@ -632,11 +685,19 @@ class CollectorPartialSuccessIntegrationTest {
   @DisplayName("The real backend rejects a pool outside the admitted snapshot before writing")
   void rejectsWrongBackendContext() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    sporting.calendar(POOL, context(cycle), complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
+    Read read = calendarRead();
+    sporting.calendar(
+        POOL,
+        read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+        complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
 
     // When / Then
-    assertThatThrownBy(() -> sporting.calendar(OTHER_POOL, context(cycle), complete()))
+    assertThatThrownBy(
+            () ->
+                sporting.calendar(
+                    OTHER_POOL,
+                    read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+                    complete()))
         .isInstanceOfSatisfying(
             CollectionBackendFailure.class,
             failure ->
@@ -653,10 +714,13 @@ class CollectorPartialSuccessIntegrationTest {
   @DisplayName("Only a complete empty current calendar withdraws data and return reuses identities")
   void reconcilesEmptyCurrentCalendar() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read seed = calendarRead();
     SportingObservation.Outcome first =
         sporting
-            .calendar(POOL, context(cycle), complete(ffvbMatch("M1", ORIGINAL_DATE)))
+            .calendar(
+                POOL,
+                seed.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+                complete(ffvbMatch("M1", ORIGINAL_DATE)))
             .outcomes()
             .getFirst();
     List<UUID> participations =
@@ -669,16 +733,26 @@ class CollectorPartialSuccessIntegrationTest {
             List.of(
                 new SportingObservation.Failure(
                     "M1", URI.create("https://blockout.app/problems/invalid-source-row"))));
+    seed.finish();
+    Read read = calendarRead();
 
     // When
     SportingObservation.CalendarOutcome incomplete =
-        sporting.calendar(POOL, context(cycle), falseEmpty);
+        sporting.calendar(
+            POOL, read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW), falseEmpty);
 
     // Then
     assertThat(incomplete.absenceReconciled()).isFalse();
     assertThat(runtime.sql.queryForObject("SELECT present FROM sporting_match", Boolean.class))
         .isTrue();
-    assertThat(sporting.calendar(POOL, context(cycle), complete()).absenceReconciled()).isTrue();
+    read.finish();
+    Read empty = calendarRead();
+    assertThat(
+            sporting
+                .calendar(
+                    POOL, empty.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW), complete())
+                .absenceReconciled())
+        .isTrue();
     assertThat(
             runtime.sql.queryForObject(
                 "SELECT calendar_empty FROM sporting_pool WHERE id=?", Boolean.class, POOL))
@@ -689,11 +763,16 @@ class CollectorPartialSuccessIntegrationTest {
             runtime.sql.queryForObject(
                 "SELECT COUNT(*) FROM sporting_participation WHERE current=TRUE", Integer.class))
         .isZero();
+    empty.finish();
+    Read returning = calendarRead();
     runtime.sql.update("UPDATE sporting_pool SET catalog_eligible=FALSE WHERE id=?", POOL);
     runtime.sql.update("UPDATE sporting_division SET active=FALSE");
     SportingObservation.Outcome returned =
         sporting
-            .calendar(POOL, context(cycle), complete(ffvbMatch("M1", ORIGINAL_DATE)))
+            .calendar(
+                POOL,
+                returning.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+                complete(ffvbMatch("M1", ORIGINAL_DATE)))
             .outcomes()
             .getFirst();
     assertThat(returned.resourceId()).isEqualTo(first.resourceId());
@@ -727,15 +806,20 @@ class CollectorPartialSuccessIntegrationTest {
   @DisplayName("A fully successful nonempty calendar withdraws only omitted retained matches")
   void reconcilesSuccessfulCalendar() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    Read seed = calendarRead();
     sporting.calendar(
         POOL,
-        context(cycle),
+        seed.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
         complete(ffvbMatch("M1", ORIGINAL_DATE), ffvbMatch("M2", ORIGINAL_DATE)));
+    seed.finish();
+    Read read = calendarRead();
 
     // When
     SportingObservation.CalendarOutcome outcome =
-        sporting.calendar(POOL, context(cycle), complete(ffvbMatch("M1", ORIGINAL_DATE)));
+        sporting.calendar(
+            POOL,
+            read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+            complete(ffvbMatch("M1", ORIGINAL_DATE)));
 
     // Then
     assertThat(outcome.absenceReconciled()).isTrue();
@@ -755,9 +839,12 @@ class CollectorPartialSuccessIntegrationTest {
   @DisplayName("A backend-admitted wholly empty initial reconstruction preserves retained history")
   void preservesHistoricalEmptiness() {
     // Given
-    CollectorLifecycle.AdmittedCycle previous = lifecycle.admit(CONTROL, null, 0, null);
-    sporting.calendar(POOL, context(previous), complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
-    lifecycle.complete(previous, Instant.now());
+    Read previous = calendarRead();
+    sporting.calendar(
+        POOL,
+        previous.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+        complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
+    previous.finish();
     runtime.sql.update(
         "UPDATE sporting_season SET collection_state='PREPARING' WHERE id=?", SEASON);
     UUID request = UUID.fromString("00000000-0000-4000-8000-000000194002");
@@ -774,9 +861,13 @@ class CollectorPartialSuccessIntegrationTest {
             "SELECT revision FROM collection_control WHERE id=?", Long.class, CONTROL);
     CollectorLifecycle.AdmittedCycle historical = lifecycle.admit(CONTROL, null, revision, request);
 
+    Read reconstruction =
+        ffvb.read(historical, target -> target.kind() == CollectionTargetKindEnum.CALENDAR);
+
     // When
     SportingObservation.CalendarOutcome empty =
-        sporting.calendar(POOL, context(historical), complete());
+        sporting.calendar(
+            POOL, reconstruction.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW), complete());
 
     // Then
     assertThat(empty.absenceReconciled()).isFalse();
@@ -797,18 +888,26 @@ class CollectorPartialSuccessIntegrationTest {
       "A closed-season fixture retains history and rejects new admission and completed writes")
   void preservesClosedHistory() {
     // Given
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
-    sporting.calendar(POOL, context(cycle), complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
-    lifecycle.complete(cycle, Instant.now());
+    Read read = calendarRead();
+    sporting.calendar(
+        POOL,
+        read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+        complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
+    read.finish();
+    List<CollectionBackend.Role> roles =
+        ffvb.calendar(lifecycle.work().controls().getFirst(), POOL);
     runtime.sql.update("UPDATE sporting_season SET collection_state='CLOSED' WHERE id=?", SEASON);
     long revision =
         runtime.sql.queryForObject(
             "SELECT revision FROM collection_control WHERE id=?", Long.class, CONTROL);
 
     // When / Then
-    assertThatThrownBy(() -> lifecycle.admit(CONTROL, null, revision, null))
+    assertThatThrownBy(() -> lifecycle.admit(CONTROL, null, revision, null, roles))
         .isInstanceOf(CollectionBackendFailure.class);
-    assertThatThrownBy(() -> sporting.calendar(POOL, context(cycle), complete()))
+    assertThatThrownBy(
+            () ->
+                sporting.calendar(
+                    POOL, read.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW), complete()))
         .isInstanceOf(CollectionBackendFailure.class);
     assertThat(runtime.sql.queryForObject("SELECT present FROM sporting_match", Boolean.class))
         .isTrue();
@@ -832,18 +931,20 @@ class CollectorPartialSuccessIntegrationTest {
         null);
   }
 
-  private CollectPassage passage(SportingObservation.Calendar calendar) {
+  private CollectPassage passage(Read read, SportingObservation.Calendar calendar) {
     return passage(
+        read,
         (observations, target, ordinal) ->
             observations.submitCalendar(target, ordinal, calendar, NOW, () -> {}));
   }
 
-  private CollectPassage passage(CompetitionSourceFixture.Sample sample) {
+  private CollectPassage passage(Read read, CompetitionSourceFixture.Sample sample) {
     return new CollectPassage(
         backend,
         sporting,
-        CompetitionSourceFixture.synthetic(sample),
-        mock(ClubSheets.class),
+        CompetitionSourceFixture.synthetic(
+            (observations, target, ignored) ->
+                sample.submit(observations, target, read.ordinal(target))),
         mock(ClubGeocoder.class),
         lifecycle,
         Clock.systemUTC(),
@@ -857,15 +958,11 @@ class CollectorPartialSuccessIntegrationTest {
   @EnableAutoConfiguration
   static class TracingConfiguration {}
 
-  /**
-   * Allocates read order before each controlled observation.
-   *
-   * @param cycle actual backend admission
-   * @return attributable collector context
-   */
-  private SportingObservation.Context context(CollectorLifecycle.AdmittedCycle cycle) {
-    return new SportingObservation.Context(
-        cycle.getCycle().id(), cycle.nextReadOrdinal(), NOW, null);
+  private Read calendarRead() {
+    return ffvb.read(
+        CONTROL,
+        target ->
+            target.kind() == CollectionTargetKindEnum.CALENDAR && POOL.equals(target.scopeId()));
   }
 
   /**

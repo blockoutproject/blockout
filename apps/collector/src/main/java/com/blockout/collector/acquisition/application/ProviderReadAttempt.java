@@ -3,7 +3,6 @@ package com.blockout.collector.acquisition.application;
 import java.util.concurrent.CancellationException;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
-import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
@@ -11,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ProviderReadAttempt<T> {
   private final T value;
-  @Getter private final @Nullable RuntimeException failure;
+  private final @Nullable RuntimeException failure;
 
   /** Runs the read immediately so later consumers observe the same value or failure. */
   public static <T> ProviderReadAttempt<T> capture(Supplier<T> read) {

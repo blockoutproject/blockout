@@ -34,6 +34,7 @@ import com.blockout.backend.sporting.application.model.SportingViews.PoolView;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import jakarta.persistence.EntityManagerFactory;
 import java.sql.Timestamp;
@@ -329,6 +330,11 @@ class CollectionResultIntegrationTest {
                 new CollectionState.StartCycle(
                     UUID.randomUUID(), startup, CONTROL, null, control().revision(), null))
             .cycle();
+    freezeSyntheticScope();
+  }
+
+  private void freezeSyntheticScope() {
+    CollectionSelectionFixture.withoutTransport(sql, cycle.id());
     sql.update("DELETE FROM collection_target WHERE cycle_id = ?", cycle.id());
     sql.update(
         "INSERT INTO collection_target(cycle_id,scope_id,kind) VALUES (?,?,'CLUB_SHEET')",
@@ -451,11 +457,7 @@ class CollectionResultIntegrationTest {
                     control().revision(),
                     null))
             .cycle();
-    sql.update("DELETE FROM collection_target WHERE cycle_id = ?", cycle.id());
-    sql.update(
-        "INSERT INTO collection_target(cycle_id,scope_id,kind) VALUES (?,?,'CLUB_SHEET')",
-        cycle.id(),
-        SCOPE);
+    freezeSyntheticScope();
 
     // When
     results.record(

@@ -218,7 +218,6 @@ class LoggingIntegrationTest {
             mock(SportingBackend.class),
             CompetitionSourceFixture.sources(
                 mock(ProviderPages.class), lnv, lifecycle, Clock.fixed(now, ZoneOffset.UTC)),
-            mock(com.blockout.collector.acquisition.application.ClubSheets.class),
             mock(com.blockout.collector.acquisition.application.ClubGeocoder.class),
             lifecycle,
             Clock.fixed(now, ZoneOffset.UTC),

@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.application;
 
+import com.blockout.collector.acquisition.application.SportingObservation.Club;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
@@ -10,6 +11,7 @@ import io.micrometer.tracing.Tracer;
 import jakarta.annotation.PostConstruct;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -17,8 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -34,7 +35,6 @@ public class CollectPassage {
   private final CollectionBackend backend;
   private final SportingBackend sporting;
   private final Map<CollectionProviderEnum, CompetitionSource> sources;
-  private final @Nullable ClubSheets clubs;
   private final @Nullable ClubGeocoder geocoder;
   private final CollectorLifecycle lifecycle;
   private final Clock clock;
@@ -54,13 +54,32 @@ public class CollectPassage {
 
   boolean supports(CollectionFamilyEnum family) {
     return switch (family) {
-      case CLUB_SHEETS -> clubs != null;
+      case CLUB_SHEETS -> sources.values().stream().anyMatch(source -> source.schedules(family));
       case GEOCODING -> geocoder != null;
       default -> sources.values().stream().anyMatch(source -> source.family() == family);
     };
   }
 
-  private enum PassageOutcome {
+  /** Share the existing handoff and evidence rules with readers that yield between exchanges. */
+  public PassageObservations observations(CollectorLifecycle.AdmittedCycle context) {
+    return new PassageObservations(backend, sporting, context, clock, stageMapper, tracer);
+  }
+
+  /** A previously authorized sheet keeps its assigned read order. */
+  public void collectSheet(
+      CollectionBackend.Target target,
+      PassageObservations observations,
+      long ordinal,
+      Supplier<Club> post) {
+    seasonless(observations).collectSheet(target, ordinal, post);
+  }
+
+  private SeasonlessAcquisition seasonless(PassageObservations observations) {
+    return new SeasonlessAcquisition(sporting, clock, stageMapper, observations);
+  }
+
+  /** One terminal outcome per admitted control passage, including readers that yield. */
+  public enum PassageOutcome {
     COMPLETED,
     CANCELLED,
     REFUSED,
@@ -68,6 +87,18 @@ public class CollectPassage {
     FAILED;
 
     private final String tag = name().toLowerCase(Locale.ROOT);
+
+    public static PassageOutcome failure(RuntimeException failure) {
+      return switch (failure) {
+        case CancellationException _ -> CANCELLED;
+        case CollectionBackendFailure rejected ->
+            switch (rejected.getKind()) {
+              case CONFLICT, REJECTED -> REFUSED;
+              case UNCONFIRMED -> UNCONFIRMED;
+            };
+        default -> FAILED;
+      };
+    }
   }
 
   /**
@@ -85,31 +116,33 @@ public class CollectPassage {
     try {
       new SelectedReads(context).collect();
       outcome = PassageOutcome.COMPLETED;
-    } catch (CancellationException stopped) {
-      outcome = PassageOutcome.CANCELLED;
-      throw stopped;
-    } catch (CollectionBackendFailure failure) {
-      outcome =
-          switch (failure.getKind()) {
-            case CONFLICT, REJECTED -> PassageOutcome.REFUSED;
-            case UNCONFIRMED -> PassageOutcome.UNCONFIRMED;
-          };
-      if (failure.getKind() != CollectionBackendFailure.Kind.CONFLICT) {
+    } catch (RuntimeException failure) {
+      outcome = PassageOutcome.failure(failure);
+      if (!(failure instanceof CollectionBackendFailure conflict)
+          || conflict.getKind() != CollectionBackendFailure.Kind.CONFLICT) {
         throw failure;
       }
-      lifecycle.inspectConflict(failure);
+      lifecycle.inspectConflict(conflict);
       log.atWarn()
           .addKeyValue("operation", "collection_passage")
           .addKeyValue("cycleId", context.getCycle().id())
           .addKeyValue("outcome", "refused")
           .log("Backend refused an operation in the admitted passage");
     } finally {
-      duration.stop(
-          Timer.builder("collection.passage.duration")
-              .description("Admitted control passage duration through closure or failure")
-              .tags("mode", context.getCycle().mode().getValue(), "outcome", outcome.tag)
-              .register(meters));
+      recordDuration(context, duration, outcome);
     }
+  }
+
+  /** Record closure once, independently of the success of individual observations. */
+  public void recordDuration(
+      CollectorLifecycle.AdmittedCycle context, Timer.Sample duration, PassageOutcome outcome) {
+    CollectionMetrics.record(
+        () ->
+            duration.stop(
+                Timer.builder("collection.passage.duration")
+                    .description("Admitted control passage duration through closure or failure")
+                    .tags("mode", context.getCycle().mode().getValue(), "outcome", outcome.tag)
+                    .register(meters)));
   }
 
   /** Composes the supported readers and routes the snapshot before making supplier reads. */
@@ -118,39 +151,34 @@ public class CollectPassage {
     private final PassageObservations observations;
     private final Map<CollectionProviderEnum, CompetitionPassage> competitionReads =
         new LinkedHashMap<>();
-    private final SeasonlessAcquisition seasonless;
     private final List<CollectionBackend.Target> catalogs = new ArrayList<>();
-    private final List<CollectionBackend.Target> clubsAndLocations = new ArrayList<>();
-    private final Map<UUID, Set<UUID>> reconciledPools = new ConcurrentHashMap<>();
+    private final List<CollectionBackend.Target> locations = new ArrayList<>();
+    private final Map<UUID, Set<UUID>> reconciledPools = new HashMap<>();
 
     private SelectedReads(CollectorLifecycle.AdmittedCycle context) {
       this.context = context;
-      observations =
-          new PassageObservations(backend, sporting, context, clock, stageMapper, tracer);
-      LongSupplier nextOrdinal = context::nextReadOrdinal;
-      sources.forEach(
-          (provider, source) ->
-              competitionReads.put(provider, source.passage(observations, nextOrdinal)));
-      seasonless =
-          new SeasonlessAcquisition(
-              clubs, geocoder, sporting, clock, stageMapper, observations, nextOrdinal);
+      observations = observations(context);
     }
 
     private void collect() {
       readSelection();
       boolean periodic = context.getCycle().mode() == CollectionModeEnum.PERIODIC;
-      try {
-        for (CollectionBackend.Target target : catalogs) {
-          competition(target).discover(target, () -> collectCatalog(target));
+      catalogs.forEach(this::collectCatalog);
+      competitionReads.values().forEach(reader -> reader.collect(periodic, this::stillPresent));
+      if (!locations.isEmpty()) {
+        if (geocoder == null) {
+          throw new IllegalArgumentException("Unsupported geocoding target");
         }
-        competitionReads.values().forEach(reader -> reader.collect(periodic, this::stillPresent));
-        clubsAndLocations.stream().filter(this::stillPresent).forEach(seasonless::collect);
-        competitionReads.values().forEach(CompetitionPassage::flushEvidence);
-        observations.requireConditionalEvidence();
-        lifecycle.complete(context, clock.instant());
-      } finally {
-        competitionReads.values().forEach(CompetitionPassage::finish);
+        SeasonlessAcquisition seasonless = seasonless(observations);
+        for (CollectionBackend.Target target : locations) {
+          if (target.municipality() != null) {
+            seasonless.geocode(target, context.nextReadOrdinal(), geocoder);
+          }
+        }
       }
+      competitionReads.values().forEach(CompetitionPassage::flushEvidence);
+      observations.requireConditionalEvidence();
+      lifecycle.complete(context, clock.instant());
     }
 
     private void readSelection() {
@@ -161,7 +189,9 @@ public class CollectPassage {
         for (CollectionBackend.Target target : targets.items()) {
           switch (target.kind()) {
             case DISCOVERY -> catalogs.add(target);
-            case CLUB_SHEET, GEOCODING -> clubsAndLocations.add(target);
+            case GEOCODING -> locations.add(target);
+            case CLUB_SHEET ->
+                throw new IllegalArgumentException("Club sheets require a reserved request");
             case CALENDAR, STANDINGS, DETAILS -> competition(target).add(target);
           }
         }
@@ -173,22 +203,20 @@ public class CollectPassage {
     }
 
     private CompetitionPassage competition(CollectionBackend.Target target) {
-      CompetitionPassage reader = competitionReads.get(target.provider());
-      if (reader == null) {
-        throw new IllegalArgumentException("Unsupported publication provider");
-      }
-      return reader;
+      return competitionReads.computeIfAbsent(
+          target.provider(),
+          provider ->
+              CompetitionSource.ordinary(sources, provider)
+                  .passage(observations, context::nextReadOrdinal));
     }
 
     private void collectCatalog(CollectionBackend.Target target) {
       long ordinal = context.nextReadOrdinal();
       DiscoverSeasonSources.Read read;
-      CompetitionPassage reader;
       try {
-        reader = competition(target);
+        CompetitionPassage reader = competition(target);
         read =
-            sources
-                .get(target.provider())
+            CompetitionSource.ordinary(sources, target.provider())
                 .catalog(
                     target,
                     context.getCycle().mode() == CollectionModeEnum.INITIAL_IMPORT,
@@ -200,7 +228,7 @@ public class CollectPassage {
         observations.acquisitionFailed(target, ordinal, failure);
         return;
       }
-      Set<UUID> present = observations.submitCatalog(target, ordinal, read, reader);
+      Set<UUID> present = observations.submitCatalog(target, ordinal, read);
       if (present != null) {
         reconciledPools.put(target.sourceBindingId(), present);
       }

@@ -89,7 +89,6 @@ class CollectPassageTest {
   private final LnvAcquisition lnv = mock(LnvAcquisition.class);
   private final ProviderPages discovery = mock(ProviderPages.class);
   private final LnvAcquisition.Resource resource = mock(LnvAcquisition.Resource.class);
-  private final ClubSheets clubs = mock(ClubSheets.class);
   private final ClubGeocoder geocoder = spy(new IgnClubGeocoder(mock(ProviderHttpClient.class)));
   private final CollectorLifecycle lifecycle = new CollectorLifecycle(backend);
   private final MockClock meterClock = new MockClock();
@@ -101,7 +100,6 @@ class CollectPassageTest {
           sporting,
           CompetitionSourceFixture.sources(
               discovery, lnv, lifecycle, Clock.fixed(NOW, ZoneOffset.UTC)),
-          clubs,
           geocoder,
           lifecycle,
           Clock.fixed(NOW, ZoneOffset.UTC),
@@ -113,40 +111,63 @@ class CollectPassageTest {
   @Nested
   @DisplayName("Club and municipality acquisition")
   class ClubAndLocality {
+    private final CollectionBackend.Target club =
+        CollectionBackend.Target.builder()
+            .scopeId(POOL)
+            .clubId(POOL)
+            .kind(CollectionTargetKindEnum.CLUB_SHEET)
+            .clubReference("000042")
+            .build();
+
+    @Test
+    @DisplayName("An unsent club form returns to selection without an acquisition failure")
+    void preservesAnUnsentClubForm() {
+      // Given
+      CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
+      PassageObservations observations = passage.observations(admitted);
+      ProviderException.PermitUnavailable refused = new ProviderException.PermitUnavailable(null);
+
+      // When / Then
+      assertThatThrownBy(
+              () ->
+                  passage.collectSheet(
+                      club,
+                      observations,
+                      7,
+                      () -> {
+                        throw refused;
+                      }))
+          .isSameAs(refused);
+      verifyNoInteractions(geocoder, sporting);
+      verify(backend, never()).record(any(), any());
+    }
 
     @Test
     @DisplayName("F02's typed secondary-field refusal remains visible in partial club integration")
     void reportsInvalidSecondaryClubFields() {
       // Given
       CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
-      CollectionBackend.Target target =
-          CollectionBackend.Target.builder()
-              .scopeId(POOL)
-              .clubId(POOL)
-              .kind(CollectionTargetKindEnum.CLUB_SHEET)
-              .clubReference("000042")
-              .build();
       SportingObservation.Club sheet =
           SportingObservation.Club.builder()
               .sourceName("Synthetic club")
               .email(JsonNullable.of("invalid-email"))
               .build();
       URI refusal = URI.create("urn:blockout:problem:unprocessable-content");
-      when(backend.targets(admitted.getCycle().id(), 0))
-          .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
-      when(clubs.read("000042")).thenReturn(sheet);
       when(sporting.club(eq(POOL), any(), eq(sheet)))
           .thenReturn(
               new SportingObservation.Outcome(
                   "000042", ObservationOutcomeEnum.ACCEPTED, POOL, refusal, null, null));
 
       // When
-      passage.execute(admitted);
+      passage.collectSheet(club, passage.observations(admitted), 7, () -> sheet);
 
       // Then
       ArgumentCaptor<CollectionBackend.Result> result =
           ArgumentCaptor.forClass(CollectionBackend.Result.class);
       verify(backend, times(2)).record(eq(admitted.getCycle().id()), result.capture());
+      assertThat(result.getAllValues())
+          .extracting(CollectionBackend.Result::readOrdinal)
+          .containsOnly(7L);
       assertThat(result.getAllValues().getFirst().outcome())
           .isEqualTo(CollectionOutcomeEnum.SUCCESS);
       assertThat(result.getAllValues().getLast().outcome())
@@ -235,22 +256,12 @@ class CollectPassageTest {
     void reportsUncertainClubIntegration() {
       // Given
       CollectorLifecycle.AdmittedCycle admitted = admitPeriodicControl();
-      CollectionBackend.Target target =
-          CollectionBackend.Target.builder()
-              .scopeId(POOL)
-              .clubId(POOL)
-              .kind(CollectionTargetKindEnum.CLUB_SHEET)
-              .clubReference("000042")
-              .build();
       SportingObservation.Club sheet =
           SportingObservation.Club.builder().sourceName("Synthetic club").build();
-      when(backend.targets(admitted.getCycle().id(), 0))
-          .thenReturn(new CollectionBackend.TargetPage(List.of(target), 0, false));
-      when(clubs.read("000042")).thenReturn(sheet);
       when(sporting.club(eq(POOL), any(), eq(sheet))).thenThrow(uncertain());
 
       // When
-      passage.execute(admitted);
+      passage.collectSheet(club, passage.observations(admitted), 7, () -> sheet);
 
       // Then
       verify(sporting).club(eq(POOL), any(), eq(sheet));
@@ -331,16 +342,8 @@ class CollectPassageTest {
       CollectionBackend.Target ffvb =
           source.toBuilder().provider(CollectionProviderEnum.FFVB).build();
 
-      CompetitionPassage reader = mock(CompetitionPassage.class);
-      CollectionBackend.Publication pair =
-          new CollectionBackend.Publication(POOL, second, shared, true);
-      if (expected) {
-        when(reader.verifyPublication(POOL, second, shared))
-            .thenReturn(java.util.Optional.of(pair));
-      }
-
       // When
-      observations.submitCatalog(ffvb, 1, read, reader);
+      observations.submitCatalog(ffvb, 1, read);
 
       // Then
       ArgumentCaptor<CollectionBackend.Result> result = ArgumentCaptor.captor();
@@ -350,10 +353,10 @@ class CollectPassageTest {
       assertThat(integration.stage()).isEqualTo(CollectionStageEnum.DISCOVERY);
       assertThat(integration.phase()).isEqualTo(CollectionPhaseEnum.INTEGRATION);
       if (expected) {
-        assertThat(integration.sharedPublications()).containsExactly(pair);
+        assertThat(integration.sharedPublications())
+            .containsExactly(new CollectionBackend.Publication(POOL, second, shared, false));
       } else {
         assertThat(integration.sharedPublications()).isNull();
-        verify(reader, times(0)).verifyPublication(any(), any(), any());
       }
     }
 
@@ -1173,7 +1176,6 @@ class CollectPassageTest {
               sporting,
               CompetitionSourceFixture.sources(
                   http, lnv, lifecycle, Clock.fixed(readAt, ZoneOffset.UTC)),
-              clubs,
               geocoder,
               lifecycle,
               Clock.fixed(NOW, ZoneOffset.UTC),
@@ -1606,7 +1608,7 @@ class CollectPassageTest {
       // Then
       verify(backend).current(); // Startup only.
       assertThat(lifecycle.isActive()).isTrue();
-      verifyNoInteractions(sporting, lnv, clubs, geocoder, discovery);
+      verifyNoInteractions(sporting, lnv, geocoder, discovery);
       verify(backend, never()).complete(any(), any());
     }
 
@@ -1624,7 +1626,7 @@ class CollectPassageTest {
 
       // Then
       assertThat(lifecycle.isActive()).isTrue();
-      verifyNoInteractions(sporting, lnv, clubs, geocoder, discovery);
+      verifyNoInteractions(sporting, lnv, geocoder, discovery);
       verify(backend, never()).complete(any(), any());
       verify(backend, times(2)).current();
       assertThat(

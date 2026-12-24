@@ -69,12 +69,14 @@ class CollectionCycleEntity {
    * @param command validated admission
    * @param mode backend-authorized mode, absent for validation
    * @param candidate exact candidate snapshot, absent for a control passage
+   * @param requiresGrant whether this cycle needs an exchange before submitting evidence
    * @param now logical admission start
    */
   CollectionCycleEntity(
       CollectionState.StartCycle command,
       CollectionModeEnum mode,
       CollectionState.Candidate candidate,
+      boolean requiresGrant,
       Instant now) {
     id = command.cycleId();
     incarnationId = command.incarnationId();
@@ -84,7 +86,7 @@ class CollectionCycleEntity {
     requestId = command.requestId();
     this.mode = mode;
     startedAt = now;
-    requiresGrant = command.selection() != null && !command.selection().isEmpty();
+    this.requiresGrant = requiresGrant;
     validationUnsent = candidate != null;
     if (candidate != null) {
       candidateUrl = candidate.candidateUrl();

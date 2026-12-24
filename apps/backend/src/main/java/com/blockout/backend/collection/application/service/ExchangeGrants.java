@@ -53,8 +53,12 @@ public class ExchangeGrants {
     }
     boolean periodic =
         season != null && (primary == null || primary.mode() == CollectionModeEnum.PERIODIC);
+    // Historical imports can include pools outside the active catalogue. Club sheets are
+    // seasonless.
+    boolean recheck =
+        season != null && (primary == null || primary.mode() != CollectionModeEnum.INITIAL_IMPORT);
     if (request.previousReservationId() != null) {
-      return continueRead(request, reservation, control, season, primary, extra, periodic);
+      return continueRead(request, reservation, control, season, primary, extra, recheck);
     }
 
     List<Role> roles = request.roles();
@@ -80,8 +84,8 @@ public class ExchangeGrants {
     } else {
       timing.alreadyAdmitted();
     }
-    List<Target> targets =
-        periodic ? facts.resolve(control, season, roles) : frozen(roles, primary);
+    List<Target> current = recheck ? facts.resolve(control, season, roles) : List.of();
+    List<Target> targets = periodic ? current : frozen(roles, initial, current);
     if (targets.size() != roles.size()
         || targets.stream().map(Key::new).distinct().count() != roles.size()) {
       throw invalidContext();
@@ -118,7 +122,8 @@ public class ExchangeGrants {
                 control.revision(),
                 null,
                 roles);
-        extra = store.createCycle(command, CollectionModeEnum.PERIODIC, null, clock.instant());
+        extra =
+            store.createCycle(command, CollectionModeEnum.PERIODIC, null, true, clock.instant());
         store.startFastControl(control, extra);
         store.discardCycle(control.currentFastCycleId());
       }
@@ -185,19 +190,19 @@ public class ExchangeGrants {
     return roles;
   }
 
-  /** Explicit selections must not be widened by current catalogue eligibility. */
-  private List<Target> frozen(List<Role> roles, Cycle primary) {
+  /** A manual reread must retain both the frozen selection and its current qualification. */
+  private List<Target> frozen(List<Role> roles, Map<Key, Held> initial, List<Target> current) {
     List<Target> targets = new ArrayList<>();
-    for (Role role : roles) {
-      Target target =
-          store
-              .target(primary.id(), role.scopeId(), role.kind())
-              .orElseThrow(
-                  com.blockout.backend.collection.application.exception.CollectionConflictException
-                      ::invalidContext);
-      if (role.optional()
-          || !Objects.equals(target.sourceBindingId(), role.sourceBindingId())
-          || !Objects.equals(target.url(), role.reference())) {
+    for (int i = 0; i < roles.size(); i++) {
+      Role role = roles.get(i);
+      Held held = initial.get(new Key(role.scopeId(), role.kind()));
+      if (!pending(held) || role.optional()) {
+        throw invalidContext();
+      }
+      Target target = held.target();
+      if (!Objects.equals(target.sourceBindingId(), role.sourceBindingId())
+          || !Objects.equals(target.url(), role.reference())
+          || (!current.isEmpty() && !sameContext(target, current.get(i)))) {
         throw invalidContext();
       }
       targets.add(target);
@@ -212,7 +217,7 @@ public class ExchangeGrants {
       CollectionSeasonView season,
       Cycle primary,
       Cycle extra,
-      boolean periodic) {
+      boolean recheck) {
     List<Held> held = store.reservationRoles(request.previousReservationId());
     if (held.isEmpty() || held.stream().allMatch(Held::optional)) {
       throw invalidContext();
@@ -228,15 +233,14 @@ public class ExchangeGrants {
                         h.reference(),
                         h.optional()))
             .toList();
-    List<Target> current =
-        periodic ? facts.resolve(control, season, roles) : frozen(roles, primary);
+    List<Target> current = recheck ? facts.resolve(control, season, roles) : List.of();
     List<Grant> grants = new ArrayList<>();
     for (int i = 0; i < held.size(); i++) {
       Held prior = held.get(i);
       Cycle owner = primary != null && primary.id().equals(prior.cycleId()) ? primary : extra;
       if (owner == null
           || !owner.id().equals(prior.cycleId())
-          || !sameContext(prior.target(), current.get(i))) {
+          || (recheck && !sameContext(prior.target(), current.get(i)))) {
         throw invalidContext();
       }
       store.saveGrant(

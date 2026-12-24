@@ -10,18 +10,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
 import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
-/**
- * Provider strategies for scheduled competition work. Discovery and urgent reads stay independent.
- */
+/** Server-selected competition windows for the existing phase and match-detail reader. */
 @Validated
 @ConfigurationProperties(prefix = "blockout.collection.schedules", ignoreUnknownFields = false)
-public record CompetitionScheduleProperties(@Valid @NotNull Ffvb ffvb, @Valid @NotNull Lnv lnv) {
+public record CompetitionScheduleProperties(@Valid @NotNull Lnv lnv) {
   static final Duration TICK = Duration.ofMinutes(5);
 
   /** Intervals must fit the collector's recurring two-hour rotation without moving phases. */
@@ -39,90 +35,20 @@ public record CompetitionScheduleProperties(@Valid @NotNull Ffvb ffvb, @Valid @N
     return Duration.ofHours(2).toSeconds() % previous == 0;
   }
 
-  public record Ffvb(
-      @NotNull Duration preMatch,
-      @NotNull Duration fastFrom,
-      @NotNull Duration fastUntil,
-      @NotNull Duration activeUntil,
-      @NotNull Duration fast,
-      @NotNull Duration active,
-      @NotNull Duration monitoring,
-      @NotNull Duration empty,
-      @NotNull Duration discovery)
-      implements CompetitionSchedule {
-    @AssertTrue(message = "FFVB windows must be ordered and use positive whole minutes")
-    public boolean isScheduleValid() {
-      for (Duration interval :
-          new Duration[] {
-            preMatch, fastFrom, fastUntil, activeUntil, fast, active, monitoring, empty, discovery
-          }) {
-        if (interval == null
-            || !interval.isPositive()
-            || !interval.equals(interval.truncatedTo(ChronoUnit.MINUTES))) {
-          return false;
-        }
-      }
-      return fastFrom.compareTo(fastUntil) < 0 && fastUntil.compareTo(activeUntil) < 0;
-    }
-
-    @Override
-    public AcquisitionWindow window(Instant now) {
-      return new AcquisitionWindow(now, preMatch, activeUntil);
-    }
-
-    /**
-     * Fixed boundaries follow the verified kickoff. Only periodic checks follow the read minute.
-     */
-    FfvbDeadline calendar(
-        Target target,
-        Instant now,
-        boolean hasFixtures,
-        List<Instant> pendingStarts,
-        boolean verified) {
-      FfvbDeadline next =
-          FfvbDeadline.periodic(target, now, hasFixtures || !verified ? monitoring : empty);
-      for (Instant start : pendingStarts) {
-        Instant first = start.plus(fastFrom);
-        Instant transition = start.plus(fastUntil);
-        Instant end = start.plus(activeUntil);
-        if (now.isBefore(first)) {
-          Instant check = start.minus(preMatch);
-          Instant success = verified ? target.lastSuccessAt() : null;
-          if (!now.isBefore(check)
-              && (success == null || !success.isAfter(check.minus(preMatch)))
-              && (target.lastAttemptAt() == null || target.lastAttemptAt().isBefore(check))) {
-            next = next.include(now, check, monitoring, false, null);
-          }
-        } else if (now.isBefore(end)) {
-          boolean rapid = now.isBefore(transition);
-          Instant entry = rapid ? first : transition;
-          Duration interval = rapid ? fast : active;
-          Instant attempt = target.lastAttemptAt();
-          Instant due =
-              attempt == null || attempt.isBefore(entry)
-                  ? entry
-                  : attempt.truncatedTo(ChronoUnit.MINUTES).plus(interval);
-          Instant windowEnd = rapid ? transition : end;
-          next = next.include(now, due, interval, true, windowEnd);
-        }
-      }
-      return next;
-    }
-  }
+  /** The admission grid distributes individual match reads across ticks of the interval. */
+  record Opportunity(Duration interval, int distributionKey) {}
 
   public record Lnv(
       @NotNull @Valid Hours hours,
       @NotNull Duration fast,
       @NotNull Duration day,
       @NotNull Duration quiet,
-      @NotNull Duration details)
-      implements CompetitionSchedule {
+      @NotNull Duration details) {
     @AssertTrue(message = "LNV intervals must fit the five-minute grid within two hours")
     public boolean isScheduleValid() {
       return aligned(fast, day, quiet) && aligned(fast, details);
     }
 
-    @Override
     public AcquisitionWindow window(Instant now) {
       return new AcquisitionWindow(now, hours.before(), hours.after());
     }

@@ -1,6 +1,5 @@
 package com.blockout.collector.acquisition.ffvb;
 
-import com.blockout.collector.acquisition.application.ClubSheets;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Club;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
@@ -12,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -28,7 +28,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
-public final class FfvbClubSheets implements ClubSheets {
+public final class FfvbClubSheets {
   private static final String DIRECTORY = "/ffvbapp/adressier/";
   private static final URI LOOKUP =
       URI.create("https://www.ffvbbeach.org" + DIRECTORY + "recherche.php");
@@ -49,8 +49,8 @@ public final class FfvbClubSheets implements ClubSheets {
     this.http = http;
   }
 
-  @Override
-  public Club read(String reference) {
+  /** Return only the qualified form fields. The selector grants its POST on a separate turn. */
+  Supplier<Club> lookup(String reference) {
     if (reference == null || reference.isBlank()) {
       throw invalid();
     }
@@ -80,6 +80,10 @@ public final class FfvbClubSheets implements ClubSheets {
     if (identities != 1) {
       throw invalid();
     }
+    return () -> sheet(reference, action, fields);
+  }
+
+  private Club sheet(String reference, URI action, List<NameValuePair> fields) {
     Document sheet = document(http.postPage(action, fields, StandardCharsets.UTF_8));
     Map<String, String> values = new HashMap<>();
     if (sheet.selectFirst("img[src$=clubs_pt.png]") != null) {

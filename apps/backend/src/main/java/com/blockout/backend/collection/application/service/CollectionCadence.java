@@ -4,9 +4,8 @@ import static com.blockout.backend.collection.application.service.CompetitionSch
 
 import com.blockout.backend.collection.application.model.CollectionState.Cycle;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
-import com.blockout.backend.collection.application.service.CompetitionSchedule.Opportunity;
+import com.blockout.backend.collection.application.service.CompetitionScheduleProperties.Opportunity;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
-import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,8 +27,8 @@ class CollectionCadence {
   private final CompetitionScheduleProperties schedules;
 
   /** Apply the same provider window to the phase and every individual match on this admission. */
-  AcquisitionWindow window(CollectionProviderEnum provider, Instant now) {
-    return CompetitionPolicy.forProvider(provider).schedule(schedules).window(now);
+  AcquisitionWindow window(Instant now) {
+    return schedules.lnv().window(now);
   }
 
   /** Exclusive lower bound on the result timestamp for an ordinary points follow-up. */
@@ -83,32 +82,6 @@ class CollectionCadence {
                 && competitionOpportunity(now) > competitionOpportunity(lastAttempt)));
   }
 
-  /** A delayed replacement gets one chance on release, even between five-minute polls. */
-  static boolean ffvbPointsOpportunity(Instant missingSince, Instant now) {
-    return !missingSince.isAfter(missingPointsAfter(now))
-        || Math.floorMod(now.getEpochSecond() / 60, TICK.toMinutes()) == 0;
-  }
-
-  CompetitionScheduleProperties.Ffvb ffvb() {
-    return schedules.ffvb();
-  }
-
-  /** An incomplete FFVB menu retries independently of the ordinary sweep. */
-  Target discovery(Target menu, Instant now, boolean complete) {
-    if (menu.provider() != CollectionProviderEnum.FFVB) {
-      return due(menu, now) ? menu : null;
-    }
-    FfvbDeadline deadline =
-        complete && menu.lastAttemptAt() != null
-            ? new FfvbDeadline(nextMenu(menu), ffvb().discovery(), false, null, false)
-            : FfvbDeadline.periodic(
-                menu,
-                now,
-                menu.lastAttemptAt() == null ? ffvb().discovery() : DISCOVERY.interval());
-    return deadline.due(now) ? deadline.freeze(menu) : null;
-  }
-
-  /** FFVB roles use their own per-match deadlines. Only LNV uses the five-minute phase grid. */
   boolean due(Target target, Instant now) {
     if (target.lastAttemptAt() == null) {
       return true;
@@ -120,14 +93,6 @@ class CollectionCadence {
       case CALENDAR, STANDINGS, DETAILS ->
           scheduled(target, now, schedules.lnv().opportunity(target, now));
     };
-  }
-
-  /** Spread menus across the sweep and keep one overdue need after a missed minute. */
-  private Instant nextMenu(Target target) {
-    long minutes = ffvb().discovery().toMinutes();
-    long last = Math.floorDiv(target.lastAttemptAt().getEpochSecond(), 60);
-    long delay = Math.floorMod(target.scopeId().hashCode() - last - 1, minutes) + 1;
-    return Instant.ofEpochSecond((last + delay) * 60);
   }
 
   private boolean scheduled(Target target, Instant now, Opportunity schedule) {

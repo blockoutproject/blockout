@@ -7,7 +7,6 @@ import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,12 +20,6 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 @SpringJUnitConfig(classes = CollectionCadence.class, initializers = ScheduleTestInitializer.class)
 class CollectionCadenceTest {
   @Autowired private CollectionCadence cadence;
-
-  private boolean due(Target target, Instant now) {
-    return target.kind() == CollectionTargetKindEnum.DISCOVERY
-        ? cadence.discovery(target, now, true) != null
-        : cadence.due(target, now);
-  }
 
   private static final UUID LNV_MATCH_AT_HOUR =
       UUID.fromString("00000000-0000-4000-8000-000000000004");
@@ -49,116 +42,6 @@ class CollectionCadenceTest {
     // When / Then
     assertThat(schedules.lnv().opportunity(table, now).interval())
         .isEqualTo(Duration.ofMinutes(quiet ? 60 : 30));
-  }
-
-  @ParameterizedTest(name = "H+{0} after H+{1}, due = {2}")
-  @CsvSource({
-    "-31,-61,false",
-    "-30,-61,true",
-    "-30,-60,false",
-    "-30,-59,false",
-    "-29,-59,false",
-    "44,0,false",
-    "45,44,true",
-    "48,45,false",
-    "49,45,true",
-    "179,175,true",
-    "180,179,true",
-    "189,180,false",
-    "190,180,true",
-    "299,290,false",
-    "300,290,false",
-    "349,290,false",
-    "350,290,true"
-  })
-  @DisplayName("An FFVB pending match follows elapsed time, including entry to each fast interval")
-  void schedulesPendingMatch(int minute, int previous, boolean due) {
-    // Given
-    Instant start = Instant.parse("2026-10-24T14:00:00Z");
-    Instant now = start.plusSeconds(60L * minute);
-    Instant observed = start.plusSeconds(60L * previous + 2);
-    Target target =
-        Target.builder()
-            .kind(CollectionTargetKindEnum.CALENDAR)
-            .lastAttemptAt(observed)
-            .lastSuccessAt(observed)
-            .build();
-
-    // When
-    FfvbDeadline deadline = cadence.ffvb().calendar(target, now, true, List.of(start), true);
-
-    // Then
-    assertThat(deadline.due(now)).isEqualTo(due);
-  }
-
-  @Test
-  @DisplayName("A later kickoff cannot hide the earlier due check")
-  void keepsEarliestDeadline() {
-    // Given
-    Instant now = Instant.parse("2026-10-24T14:49:00Z");
-    Instant observed = now.minusSeconds(238);
-    Target target =
-        Target.builder()
-            .kind(CollectionTargetKindEnum.CALENDAR)
-            .lastAttemptAt(observed)
-            .lastSuccessAt(observed)
-            .build();
-
-    // When
-    FfvbDeadline deadline =
-        cadence
-            .ffvb()
-            .calendar(
-                target,
-                now,
-                true,
-                List.of(now.minusSeconds(49 * 60), now.minusSeconds(10 * 60)),
-                true);
-
-    // Then
-    assertThat(deadline.at()).isEqualTo(now);
-    assertThat(deadline.fastUntil()).isEqualTo(now.plus(Duration.ofMinutes(131)));
-  }
-
-  @Test
-  @DisplayName("A late hourly check keeps the active window of a pending score")
-  void keepsActiveWindowOnOverdueCalendar() {
-    // Given
-    Instant now = Instant.parse("2026-10-24T15:00:00Z");
-    Instant last = now.minus(Duration.ofHours(2));
-    Target target = Target.builder().lastAttemptAt(last).lastSuccessAt(last).build();
-
-    // When
-    FfvbDeadline due =
-        cadence.ffvb().calendar(target, now, true, List.of(now.minusSeconds(3600)), true);
-
-    // Then
-    assertThat(due.at()).isEqualTo(now.minus(Duration.ofMinutes(15)));
-    assertThat(due.interval()).isEqualTo(Duration.ofMinutes(4));
-    assertThat(due.fastUntil()).isEqualTo(now.plus(Duration.ofHours(2)));
-  }
-
-  @Test
-  @DisplayName("FFVB menus run immediately then on distinct minutes of the six-hour sweep")
-  void distributesMenus() {
-    // Given
-    Instant start = Instant.parse("2026-10-24T12:00:00Z");
-    Target first =
-        Target.builder()
-            .kind(CollectionTargetKindEnum.DISCOVERY)
-            .provider(CollectionProviderEnum.FFVB)
-            .scopeId(new UUID(0, 0))
-            .build();
-    Target read = first.toBuilder().lastAttemptAt(start.plusSeconds(5)).build();
-    Target other = read.toBuilder().scopeId(new UUID(0, 120)).build();
-
-    // When / Then
-    assertThat(due(first, start)).isTrue();
-    assertThat(due(other, start.plusSeconds(119 * 60))).isFalse();
-    assertThat(due(other, start.plusSeconds(120 * 60))).isTrue();
-    assertThat(due(read, start.plusSeconds(359 * 60))).isFalse();
-    assertThat(due(read, start.plusSeconds(360 * 60))).isTrue();
-    assertThat(due(read, start.plusSeconds(361 * 60))).isTrue();
   }
 
   @ParameterizedTest(name = "{0} fast={1} becomes due after {2} seconds")
@@ -185,9 +68,9 @@ class CollectionCadenceTest {
             .build();
 
     // When
-    boolean samePeriod = due(target, tick.plusSeconds(seconds - 1));
-    boolean nextPeriod = due(target, tick.plusSeconds(seconds));
-    boolean delayedAdmission = due(target, tick.plusSeconds(seconds + 1));
+    boolean samePeriod = cadence.due(target, tick.plusSeconds(seconds - 1));
+    boolean nextPeriod = cadence.due(target, tick.plusSeconds(seconds));
+    boolean delayedAdmission = cadence.due(target, tick.plusSeconds(seconds + 1));
 
     // Then
     assertThat(samePeriod).isFalse();
@@ -213,8 +96,8 @@ class CollectionCadenceTest {
             .build();
 
     // When
-    boolean delayedPoll = due(target, Instant.parse("2026-10-24T09:05:00Z"));
-    boolean nextOpportunity = due(target, Instant.parse(nextScheduledAt));
+    boolean delayedPoll = cadence.due(target, Instant.parse("2026-10-24T09:05:00Z"));
+    boolean nextOpportunity = cadence.due(target, Instant.parse(nextScheduledAt));
 
     // Then
     assertThat(delayedPoll).isFalse();
@@ -230,8 +113,8 @@ class CollectionCadenceTest {
     Target target = Target.builder().kind(kind).lastAttemptAt(tick.plusSeconds(1)).build();
 
     // When
-    boolean beforeDelay = due(target, tick.plusSeconds(seconds));
-    boolean atDelay = due(target, tick.plusSeconds(seconds + 1));
+    boolean beforeDelay = cadence.due(target, tick.plusSeconds(seconds));
+    boolean atDelay = cadence.due(target, tick.plusSeconds(seconds + 1));
 
     // Then
     assertThat(beforeDelay).isFalse();
@@ -247,7 +130,7 @@ class CollectionCadenceTest {
         Target.builder().kind(CollectionTargetKindEnum.CALENDAR).lastAttemptAt(null).build();
 
     // When
-    boolean eligible = due(target, now);
+    boolean eligible = cadence.due(target, now);
 
     // Then
     assertThat(eligible).isTrue();

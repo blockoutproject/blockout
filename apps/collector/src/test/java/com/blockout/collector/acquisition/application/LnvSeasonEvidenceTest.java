@@ -159,7 +159,6 @@ class LnvSeasonEvidenceTest {
                 Duration.ZERO,
                 null,
                 null,
-                null,
                 List.of(),
                 null,
                 null,
@@ -176,7 +175,6 @@ class LnvSeasonEvidenceTest {
             backend,
             sporting,
             discovery.getSources(),
-            mock(ClubSheets.class),
             mock(ClubGeocoder.class),
             lifecycle,
             CLOCK,
@@ -192,9 +190,7 @@ class LnvSeasonEvidenceTest {
     verify(discoveryHttp).page(REGULAR);
     verifyNoMoreInteractions(discoveryHttp);
     DiscoverSeasonSources.Read read =
-        discovery
-            .getSources()
-            .get(source.provider())
+        CompetitionSource.ordinary(discovery.getSources(), source.provider())
             .catalog(source, false, () -> 1, consumed::add);
     passage.execute(admitted);
 

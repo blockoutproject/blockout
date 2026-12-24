@@ -26,8 +26,8 @@ final class LnvCollectionPolicy extends CompetitionPolicy {
   static final LnvCollectionPolicy INSTANCE = new LnvCollectionPolicy();
 
   @Override
-  CompetitionSchedule schedule(CompetitionScheduleProperties schedules) {
-    return schedules.lnv();
+  boolean collectorSelected() {
+    return false;
   }
 
   @Override
@@ -59,14 +59,14 @@ final class LnvCollectionPolicy extends CompetitionPolicy {
       }
     }
     return new FollowUpReservations(
-        store.unfinishedPublicationTargets(primary, Set.of(CollectionTargetKindEnum.DISCOVERY)),
+        store.unfinishedDiscoveryBindings(primary),
         target ->
             !pools.contains(target.poolId()) && !publications.contains(URI.create(target.url())));
   }
 
   @Override
   void select(Passage passage) {
-    passage.pools(Set.of(), references -> selectPhases(passage, references));
+    passage.pools(references -> selectPhases(passage, references));
   }
 
   private void selectPhases(Passage passage, List<AcquisitionReference> references) {

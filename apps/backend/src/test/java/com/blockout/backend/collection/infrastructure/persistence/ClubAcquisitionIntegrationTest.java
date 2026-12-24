@@ -12,7 +12,9 @@ import com.blockout.backend.collection.application.service.RecordCollectionResul
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.GeocodingOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.backend.generated.mobile.model.ContactModeEnum;
@@ -29,6 +31,7 @@ import com.blockout.backend.sporting.application.service.RestrictClubContacts;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.time.Clock;
 import java.time.Duration;
@@ -96,7 +99,8 @@ class ClubAcquisitionIntegrationTest {
     SportingIngestionFixture.reset(database);
     sql.update("DELETE FROM collection_control");
     sql.update("DELETE FROM account");
-    SportingIngestionFixture.admit(sql, seasons, identities, cycles, runtimes);
+    SportingIngestionFixture.admitWithTransport(
+        sql, seasons, identities, cycles, runtimes, CollectionProviderEnum.FFVB);
     sql.update(
         "INSERT INTO sporting_club(id,provider,reference,source_name) VALUES (?,'FFVB','000042','Synthetic club')",
         CLUB);
@@ -199,6 +203,8 @@ class ClubAcquisitionIntegrationTest {
   void reportsInvalidSecondaryField() {
     // Given
     CollectionState.Cycle sheets = admit(SHEETS, false);
+    CollectionSelectionFixture.startRead(
+        sql, sheets.id(), CLUB, CollectionTargetKindEnum.CLUB_SHEET, 1, now);
     ingestion.club(
         CLUB,
         new SportingPresentation.ClubObservation(
@@ -207,6 +213,8 @@ class ClubAcquisitionIntegrationTest {
             Map.of(ContactField.EMAIL, JsonNullable.of("valid@example.invalid"))));
 
     // When
+    CollectionSelectionFixture.startRead(
+        sql, sheets.id(), CLUB, CollectionTargetKindEnum.CLUB_SHEET, 2, now);
     ObservationOutcome outcome =
         ingestion.club(
             CLUB,
@@ -236,6 +244,8 @@ class ClubAcquisitionIntegrationTest {
     assertThat(targets(first))
         .extracting(item -> item.target().clubReference())
         .containsExactly("000042");
+    CollectionSelectionFixture.startRead(
+        sql, first.id(), CLUB, CollectionTargetKindEnum.CLUB_SHEET, 1, now);
     record(first, CollectionStageEnum.CLUB_SHEET, CollectionOutcomeEnum.FAILED);
     results.complete(first.id(), now);
     now = START.plus(Duration.ofDays(1)).minusSeconds(1);

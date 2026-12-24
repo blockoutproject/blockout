@@ -20,16 +20,17 @@ abstract class CompetitionPolicy {
     };
   }
 
-  abstract CompetitionSchedule schedule(CompetitionScheduleProperties schedules);
+  /** New readers select their periodic work. The phase reader retains its fixed grid. */
+  boolean collectorSelected() {
+    return true;
+  }
 
-  abstract FollowUpReservations reservations(CollectionStore store, Cycle primary);
+  FollowUpReservations reservations(CollectionStore store, Cycle primary) {
+    throw CollectionConflictException.invalidContext();
+  }
 
   /** Selects work from bounded owner pages, including associated match detail reads. */
   abstract void select(Passage passage);
-
-  Target forRead(Target target) {
-    return target;
-  }
 
   CollectionSourceScopeEnum sourceScope(CollectionSourceScopeEnum proposed) {
     return null;

@@ -21,6 +21,7 @@ import com.blockout.backend.collection.application.service.RegisterCollectorRunt
 import com.blockout.backend.following.application.FollowContext;
 import com.blockout.backend.following.application.FollowState;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
 import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
@@ -44,6 +45,7 @@ import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingImageFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.time.Clock;
 import java.time.Instant;
@@ -446,11 +448,15 @@ class CurrentRestrictionsIntegrationTest {
                     null,
                     sql.queryForObject(
                         "SELECT revision FROM collection_control WHERE id=?", Long.class, CONTROL),
-                    null))
+                    CollectionSelectionFixture.manual(sql, CONTROL)))
             .cycle();
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), scope.pool(), CollectionTargetKindEnum.CALENDAR, 1, NOW);
     scope = new SportingIngestionFixture.Scope(scope.season(), scope.pool(), cycle);
     ObservationOutcome first =
         calendars.accept(scope.pool(), calendar(1, "M1")).outcomes().getFirst();
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), other, CollectionTargetKindEnum.CALENDAR, 2, NOW);
     ObservationOutcome second = calendars.accept(other, calendar(2, "M2")).outcomes().getFirst();
     assertThat(second.homeTeamId()).isEqualTo(first.homeTeamId());
     follow(first.homeTeamId(), scope.pool());
@@ -459,6 +465,8 @@ class CurrentRestrictionsIntegrationTest {
     events.clear();
 
     // When
+    CollectionSelectionFixture.startRead(
+        sql, cycle.id(), scope.pool(), CollectionTargetKindEnum.CALENDAR, 3, NOW);
     calendars.accept(scope.pool(), calendar(3));
 
     // Then
@@ -514,7 +522,8 @@ class CurrentRestrictionsIntegrationTest {
                             "SELECT revision FROM collection_control WHERE id=?",
                             Long.class,
                             CONTROL),
-                        null)))
+                        null,
+                        CollectionSelectionFixture.discovery(sql, SOURCE))))
         .isInstanceOf(CollectionConflictException.class);
     projection.rebuild();
     events.clear();

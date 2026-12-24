@@ -69,8 +69,7 @@ public class ReadCollectionWork {
       return new TargetPage(List.of(), List.of(), page, false);
     }
     SnapshotPage snapshot = store.targets(cycleId, (int) page, size);
-    List<ServedTarget> targets =
-        clubs.serve(snapshot.items().stream().map(SourceReference::forRead).toList());
+    List<ServedTarget> targets = clubs.serve(snapshot.items());
     Map<Boolean, List<ServedTarget>> selection =
         targets.stream()
             .collect(Collectors.partitioningBy(item -> item.target().afterFinalScoreOnly()));

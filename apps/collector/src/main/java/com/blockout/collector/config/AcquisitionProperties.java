@@ -28,11 +28,10 @@ import org.springframework.validation.annotation.Validated;
  * @param timeout positive maximum wait for connection, pool lease and response
  * @param maxResponseBytes maximum complete decompressed response size; overflow must fail
  * @param maxRedirects maximum redirects, each still subject to the provider's origin boundary
- * @param concurrencyPerProvider optional shared connection ceiling
- * @param permitsPerPeriod provider request permits shared across seasons and families
- * @param refreshPeriod optional shared native permit refresh period
- * @param permitTimeout maximum permit wait; zero requests immediate refusal when exhausted
- * @param ffvbBudget optional interval and permit wait for FFVB
+ * @param concurrencyPerProvider optional connection ceiling for providers using ordinary pacing
+ * @param permitsPerPeriod ordinary request permits shared across seasons and families
+ * @param refreshPeriod optional ordinary permit refresh period
+ * @param permitTimeout maximum ordinary permit wait, zero for immediate refusal when exhausted
  * @param lnvBudget optional interval and permit wait for LNV
  * @param ignBudget optional interval and permit wait for IGN
  * @param documentTeamAssociations verified auxiliary document labels; empty leaves them unavailable
@@ -53,7 +52,6 @@ public record AcquisitionProperties(
     @Positive int permitsPerPeriod,
     @DurationMin(inclusive = false) Duration refreshPeriod,
     @NotNull @DurationMin Duration permitTimeout,
-    @Valid PermitSettings ffvbBudget,
     @Valid PermitSettings lnvBudget,
     @Valid PermitSettings ignBudget,
     @NotNull List<@Valid DocumentTeamAssociation> documentTeamAssociations,

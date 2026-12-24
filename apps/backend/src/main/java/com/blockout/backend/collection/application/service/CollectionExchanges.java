@@ -66,7 +66,7 @@ public class CollectionExchanges {
               if (timing != null) {
                 timing.family(scope.family().getValue());
               }
-              if (!scope.evidenceProvider().equals(request.provider().getValue())) {
+              if (scope.exchangeProvider() != request.provider()) {
                 throw invalidContext();
               }
               CollectionSeasonView season =
