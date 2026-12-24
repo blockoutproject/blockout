@@ -77,11 +77,6 @@ public final class FfvbRequestBudget {
     meters.counter("collection.ffvb.throttled").increment();
   }
 
-  /** Apache can only retry within the configured maximum wait. */
-  public synchronized boolean canRetry() {
-    return pace.pauseRemainingNanos(System.nanoTime()) <= timeout;
-  }
-
   /** Bound live readers by width. Never allocate a worker per match or retain a catch-up queue. */
   void dispatch(List<FfvbRead> reads, int width) {
     int lanes = Math.min(reads.size(), width);

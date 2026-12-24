@@ -506,45 +506,61 @@ class ProviderHttpClientIntegrationTest {
     }
   }
 
-  @Test
-  @DisplayName("FFVB retries short waits twice and honors a final 429 without another request")
-  void retriesWithDateAndSeconds() throws Exception {
+  @ParameterizedTest
+  @CsvSource({"429, seconds", "429, date", "503, seconds"})
+  @DisplayName("A short Retry-After never authorizes a second FFVB export")
+  void returnsFirstFfvbRefusal(int status, String delay) throws Exception {
     // Given
-    List<Instant> starts = new CopyOnWriteArrayList<>();
+    AtomicInteger starts = new AtomicInteger();
     server.createContext(
         "/export",
         exchange -> {
           try (exchange) {
-            Instant now = Instant.now();
-            starts.add(now);
-            if (starts.size() == 1) {
-              exchange
-                  .getResponseHeaders()
-                  .add("Retry-After", DateUtils.formatStandardDate(now.plusSeconds(2)));
-            } else if (starts.size() == 2) {
-              exchange.getResponseHeaders().add("Retry-After", "1");
-            }
-            exchange.sendResponseHeaders(429, -1);
+            starts.incrementAndGet();
+            String retryAfter =
+                delay.equals("date")
+                    ? DateUtils.formatStandardDate(Instant.now().plusSeconds(2))
+                    : "1";
+            exchange.getResponseHeaders().add("Retry-After", retryAfter);
+            exchange.sendResponseHeaders(status, -1);
           }
         });
     AcquisitionProperties limits = providerLimits(null, null);
     try (ProviderHttpClient ffvb =
         configuration.ffvbProviderClient(limits, lifecycle, ffvbBudget(limits, meters))) {
-      // When
+      // When / Then
       assertThatThrownBy(
               () -> ffvb.postExport(origin.resolve("/export"), List.of(), StandardCharsets.UTF_8))
           .hasRootCauseInstanceOf(HttpResponseException.class);
-      assertThatThrownBy(() -> ffvb.page(origin.resolve("/export")))
-          .isInstanceOfSatisfying(PermitUnavailable.class, this::assertLocalRefusal);
+      assertThat(starts).hasValue(1);
+      assertThat(
+              meters
+                  .get(EXCHANGE)
+                  .tags("provider", "ffvb", "status", Integer.toString(status))
+                  .counter()
+                  .count())
+          .isOne();
+    }
+  }
 
-      // Then
-      assertThat(starts).hasSize(3);
-      assertThat(meters.get("collection.ffvb.throttled").counter().count()).isEqualTo(3);
-      assertThat(starts.get(1))
-          .isAfterOrEqualTo(Instant.ofEpochSecond(starts.getFirst().getEpochSecond() + 2));
-      assertThat(starts.get(2)).isAfterOrEqualTo(starts.get(1).plusSeconds(1));
-      assertThat(meters.get(EXCHANGE).tags("provider", "ffvb", "status", "429").counter().count())
-          .isEqualTo(3);
+  @Test
+  @DisplayName("A broken FFVB GET returns to selection without a native retry")
+  void returnsFailedFfvbGet() throws Exception {
+    // Given
+    AtomicInteger starts = new AtomicInteger();
+    server.createContext(
+        "/calendar",
+        exchange -> {
+          starts.incrementAndGet();
+          exchange.close();
+        });
+    AcquisitionProperties limits = providerLimits(null, null);
+    try (ProviderHttpClient ffvb =
+        configuration.ffvbProviderClient(limits, lifecycle, ffvbBudget(limits, meters))) {
+      // When / Then
+      assertThatThrownBy(() -> ffvb.page(origin.resolve("/calendar")))
+          .hasRootCauseInstanceOf(IOException.class);
+      assertThat(starts).hasValue(1);
     }
   }
 

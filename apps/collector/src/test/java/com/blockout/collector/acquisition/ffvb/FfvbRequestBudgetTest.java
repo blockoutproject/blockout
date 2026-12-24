@@ -126,7 +126,6 @@ class FfvbRequestBudgetTest {
     budget.pause(Duration.ofSeconds(1));
 
     // When / Then
-    assertThat(budget.canRetry()).isFalse();
     assertThatThrownBy(() -> budget.beforeConnect("/calendar", "ordinary"))
         .isInstanceOf(PermitUnavailable.class);
     assertThat(meters.get("collection.ffvb.throttled").counter().count()).isEqualTo(2);

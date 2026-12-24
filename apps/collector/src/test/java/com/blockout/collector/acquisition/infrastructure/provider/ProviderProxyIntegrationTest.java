@@ -31,6 +31,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import org.apache.hc.client5.http.HttpResponseException;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.impl.bootstrap.HttpServer;
@@ -131,7 +132,7 @@ class ProviderProxyIntegrationTest {
 
   @ParameterizedTest
   @CsvSource({"ign,ordinary", "ffvb,current_entry"})
-  @DisplayName("An allowed redirect and a retry retain the provider's proxy and operation")
+  @DisplayName("Both providers keep the proxy after a redirect and only IGN retries a 503")
   void keepsRoute(String provider, String operation) throws IOException {
     // Given
     try (HttpServer origin = peer("direct", 200);
@@ -155,20 +156,21 @@ class ProviderProxyIntegrationTest {
           discovery
               ? configuration.ffvbProviderClient(settings, lifecycle, ffvbBudget(settings, meters))
               : configuration.ignProviderClient(settings, lifecycle)) {
-        // When
+        // When / Then
         if (discovery) {
-          client.currentEntryPage(base.resolve("/address"));
+          assertThatThrownBy(() -> client.currentEntryPage(base.resolve("/address")))
+              .hasRootCauseInstanceOf(HttpResponseException.class);
+          assertThat(requests).containsExactly("proxy GET /address", "proxy GET /city");
         } else {
           client.readStatus(base.resolve("/address"), List.of(), Set.of(200));
+          assertThat(requests)
+              .containsExactly("proxy GET /address", "proxy GET /city", "proxy GET /city");
         }
-
-        // Then
-        assertThat(requests)
-            .containsExactly("proxy GET /address", "proxy GET /city", "proxy GET /city");
         assertThat(
                 meters.get(EXCHANGE).tags("provider", provider, "operation", operation).counters())
             .extracting(counter -> counter.getId().getTag("status"))
-            .containsExactlyInAnyOrder("302", "503", "200");
+            .containsExactlyInAnyOrderElementsOf(
+                discovery ? List.of("302", "503") : List.of("302", "503", "200"));
       }
     }
   }
