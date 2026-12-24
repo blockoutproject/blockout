@@ -346,7 +346,7 @@ class CollectorSportingBoundaryIntegrationTest {
                             Integer.class))
                     .containsExactly(1, 1);
                 assertThat(
-                        lnvPublicRead("/pools/" + other + "/standings")
+                        publicRead("/pools/" + other + "/standings")
                             .at("/rows/0/statistics/Points")
                             .asString())
                     .isEqualTo("9");
@@ -417,12 +417,12 @@ class CollectorSportingBoundaryIntegrationTest {
         correctionPublished.countDown();
         assertThat(optionalStarted.await(15, TimeUnit.SECONDS)).isTrue();
         heldExchanges = List.copyOf(exchanges);
-        known = lnvPublicRead("/matches/" + knownMatch);
+        known = publicRead("/matches/" + knownMatch);
         heldStandings =
             List.of(POOL, other).stream()
                 .map(
                     pool ->
-                        lnvPublicRead("/pools/" + pool + "/standings")
+                        publicRead("/pools/" + pool + "/standings")
                             .at("/rows/0/statistics/Points")
                             .asString())
                 .toList();
@@ -459,14 +459,14 @@ class CollectorSportingBoundaryIntegrationTest {
         runtime.sql.queryForObject(
             "SELECT id FROM sporting_match WHERE reference='990'", UUID.class);
     assertThat(
-            lnvPublicRead("/matches/" + createdMatch)
+            publicRead("/matches/" + createdMatch)
                 .get("documents")
                 .valueStream()
                 .map(document -> document.get("kind").asString())
                 .toList())
         .containsExactly("information", "scoresheet");
     assertThat(
-            lnvPublicRead("/matches/" + knownMatch)
+            publicRead("/matches/" + knownMatch)
                 .get("documents")
                 .valueStream()
                 .map(document -> document.get("kind").asString())
@@ -615,14 +615,14 @@ class CollectorSportingBoundaryIntegrationTest {
       matchRead =
           matchRead.thenAnswer(
               request -> {
-                assertThat(lnvPublicRead("/matches/" + changedMatch).at("/match").has("result"))
+                assertThat(publicRead("/matches/" + changedMatch).at("/match").has("result"))
                     .isFalse();
                 return providerPage(changed, partialDetail.outerHtml());
               });
     }
     matchRead.thenAnswer(
         request -> {
-          JsonNode publicMatch = lnvPublicRead("/matches/" + changedMatch);
+          JsonNode publicMatch = publicRead("/matches/" + changedMatch);
           assertThat(publicMatch.at("/match/result/state").asString()).isEqualTo("final");
           assertThat(publicMatch.at("/match/result/homeSets").asInt()).isEqualTo(1);
           assertThat(publicMatch.at("/match/result/awaySets").asInt()).isEqualTo(3);
@@ -716,7 +716,7 @@ class CollectorSportingBoundaryIntegrationTest {
           assertThat(held.runningCycleId()).isNotNull();
           assertThat(held.runningFastCycleId()).isNull();
           verify(http).page(changed);
-          assertThat(lnvPublicRead("/matches/" + changedMatch).has("sets")).isFalse();
+          assertThat(publicRead("/matches/" + changedMatch).has("sets")).isFalse();
         } finally {
           supplierTime.set(clock.instant());
           releaseRoutine.countDown();
@@ -733,7 +733,7 @@ class CollectorSportingBoundaryIntegrationTest {
     verify(http, times(detailDue ? 1 : 0)).postPage(eq(changed), any(), eq(StandardCharsets.UTF_8));
     verify(http).page(table);
     if (delayedPoints) {
-      JsonNode totalOnly = lnvPublicRead("/matches/" + changedMatch);
+      JsonNode totalOnly = publicRead("/matches/" + changedMatch);
       assertThat(totalOnly.at("/match/result/observedAt").asString())
           .isEqualTo(totalObservedAt.toString());
       assertThat(totalOnly.has("sets")).isFalse();
@@ -834,7 +834,7 @@ class CollectorSportingBoundaryIntegrationTest {
       verify(http, never()).postPage(eq(changed), any(), eq(StandardCharsets.UTF_8));
     }
     assertLnvPoints(changedMatch);
-    JsonNode retained = lnvPublicRead("/matches/" + unchangedMatch);
+    JsonNode retained = publicRead("/matches/" + unchangedMatch);
     assertThat(retained.at("/match/result/awaySets").asInt()).isEqualTo(3);
     assertThat(retained.has("sets")).isEqualTo(overrun || pointsOverlap);
     assertThat(
@@ -864,7 +864,7 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   private void assertLnvPoints(UUID match) {
-    JsonNode publicMatch = lnvPublicRead("/matches/" + match);
+    JsonNode publicMatch = publicRead("/matches/" + match);
     assertThat(publicMatch.at("/sets/items").size()).isEqualTo(4);
     assertThat(publicMatch.at("/sets/items/0/home").asInt()).isEqualTo(25);
     assertThat(publicMatch.at("/sets/items/3/away").asInt()).isEqualTo(25);
@@ -1015,7 +1015,7 @@ class CollectorSportingBoundaryIntegrationTest {
             } else if (route.equals(detailA) || route.equals(detailC)) {
               response = detail;
             } else if (route.equals(detailB)) {
-              assertPublicLnvScore(other, 1, 3);
+              assertPublicScore(other, 1, 3);
               response = lnvDetailHtml(false);
             } else if (route.equals(tableB)) {
               assertLnvPoints(matchB);
@@ -1108,7 +1108,7 @@ class CollectorSportingBoundaryIntegrationTest {
       AtomicReference<Instant> visible = new AtomicReference<>();
       Runnable observeB =
           () -> {
-            assertPublicLnvScore(other, 1, 3);
+            assertPublicScore(other, 1, 3);
             assertLnvPoints(matchB);
             visible.compareAndSet(null, clock.instant());
           };
@@ -1126,9 +1126,9 @@ class CollectorSportingBoundaryIntegrationTest {
           .untilAsserted(
               () -> {
                 observeB.run();
-                assertPublicLnvScore(POOL, 3, 1);
+                assertPublicScore(POOL, 3, 1);
                 if (!nextTick) {
-                  assertPublicLnvScore(third, 3, 1);
+                  assertPublicScore(third, 3, 1);
                 }
                 assertThat(runtime.completedPassages(CONTROL))
                     .doesNotContain(seed.getCycle().id())
@@ -1151,7 +1151,7 @@ class CollectorSportingBoundaryIntegrationTest {
             .containsExactlyInAnyOrder(phaseA, phaseB, phaseC, detailA, detailB, detailC, tableB)
             .containsSubsequence(phaseB, detailB, phaseC, tableB);
         assertThat(
-                lnvPublicRead("/pools/" + other + "/standings")
+                publicRead("/pools/" + other + "/standings")
                     .at("/rows/0/statistics/Points")
                     .asString())
             .isEqualTo("7");
@@ -1184,10 +1184,14 @@ class CollectorSportingBoundaryIntegrationTest {
     }
   }
 
-  private void assertPublicLnvScore(UUID pool, int homeSets, int awaySets) {
+  private void assertPublicScore(UUID pool, int homeSets, int awaySets) {
     JsonNode result =
-        lnvPublicRead("/matches?poolId=" + pool + "&category=completed&timeZone=Europe/Paris")
+        publicRead("/matches?poolId=" + pool + "&category=completed&timeZone=Europe/Paris")
             .at("/days/0/pools/0/matches/0/result");
+    assertResult(result, homeSets, awaySets);
+  }
+
+  private static void assertResult(JsonNode result, int homeSets, int awaySets) {
     assertThat(result.path("state").asString()).isEqualTo("final");
     assertThat(result.path("homeSets").asInt(-1)).isEqualTo(homeSets);
     assertThat(result.path("awaySets").asInt(-1)).isEqualTo(awaySets);
@@ -1328,7 +1332,7 @@ class CollectorSportingBoundaryIntegrationTest {
     assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
   }
 
-  private JsonNode lnvPublicRead(String path) {
+  private JsonNode publicRead(String path) {
     String body =
         RestClient.create(runtime.baseUrl()).get().uri(path).retrieve().body(String.class);
     return transport.api().getJsonMapper().readTree(body);
@@ -1359,8 +1363,14 @@ class CollectorSportingBoundaryIntegrationTest {
 
     // Then
     assertThat(loseCalendarAcknowledgement).isFalse();
-    assertThat(requests.stream().filter(r -> r.path().endsWith("/calendar-observations")))
-        .hasSize(1);
+    assertPublicScore(POOL, 3, 0);
+    assertThat(
+            runtime.sql.queryForMap(
+                "SELECT outcome,obtained_count,rejected_count FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='INTEGRATION'",
+                POOL))
+        .containsEntry("outcome", "UNCONFIRMED")
+        .containsEntry("obtained_count", null)
+        .containsEntry("rejected_count", null);
     assertThat(
             runtime.sql.queryForList(
                 "SELECT reference FROM sporting_match WHERE home_sets=3 AND away_sets=0 AND document_match_code=reference AND scoresheet_url IS NOT NULL",
@@ -1379,14 +1389,24 @@ class CollectorSportingBoundaryIntegrationTest {
                     POOL)
                 .toInstant())
         .isEqualTo(NOW);
+
+    // A standings-only deduction changes the official points without replaying the score.
+    String standings = "/pools/" + POOL + "/standings";
+    assertThat(publicRead(standings).at("/rows/0/statistics/Points").asString()).isEqualTo("3");
+    FfvbControlFixture.Read penalty =
+        ffvb.read(CONTROL, target -> target.kind() == CollectionTargetKindEnum.STANDINGS);
+    readFfvbPage(penalty, page.replace("Home</td><td>3", "Home</td><td>2"));
+    assertThat(publicRead(standings).at("/rows/0/statistics/Points").asString()).isEqualTo("2");
+    assertPublicScore(POOL, 3, 0);
+    assertThat(requests.stream().filter(r -> r.path().endsWith("/calendar-observations")))
+        .hasSize(1);
   }
 
   @Test
   @DisplayName(
-      "A partial FFVB correction updates the original match without withdrawing a neighbor")
+      "Partial FFVB corrections restore the original score on the same match and preserve its neighbor")
   void correctsOnlyVerifiedFfvbFixtures() {
     // Given
-
     runtime.sql.update("UPDATE sporting_pool SET calendar_url=? WHERE id=?", FFVB_POOL, POOL);
     FfvbControlFixture.Read seed = calendarRead();
     SportingObservation.Match previous =
@@ -1409,6 +1429,8 @@ class CollectorSportingBoundaryIntegrationTest {
             new SportingObservation.Calendar(
                 true, List.of(previous, retained), List.of(), List.of()));
     seed.finish();
+    UUID match = first.outcomes().getFirst().resourceId();
+    assertResult(publicRead("/matches/" + match).at("/match/result"), 3, 1);
     FfvbControlFixture.Read correction = calendarRead();
     String html =
         FfvbCalendarFixture.group("POOL", "M1")
@@ -1416,13 +1438,17 @@ class CollectorSportingBoundaryIntegrationTest {
 
     // When
     readFfvbPage(correction, html);
+    assertResult(publicRead("/matches/" + match).at("/match/result"), 3, 0);
+    String restored =
+        html.replace("<td>0</td><td>25-20,25-19,25-21", "<td>1</td><td>25-20,19-25,25-19,25-21");
+    readFfvbPage(calendarRead(), restored);
 
     // Then
+    assertResult(publicRead("/matches/" + match).at("/match/result"), 3, 1);
     assertThat(
             runtime.sql.queryForObject(
-                "SELECT id FROM sporting_match WHERE reference='M1' AND home_sets=3 AND away_sets=0",
-                UUID.class))
-        .isEqualTo(first.outcomes().getFirst().resourceId());
+                "SELECT id FROM sporting_match WHERE reference='M1'", UUID.class))
+        .isEqualTo(match);
     assertThat(
             runtime.sql.queryForList(
                 "SELECT reference FROM sporting_match WHERE present ORDER BY reference",

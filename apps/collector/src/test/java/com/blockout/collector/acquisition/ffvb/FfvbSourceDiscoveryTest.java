@@ -3,6 +3,8 @@ package com.blockout.collector.acquisition.ffvb;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -11,12 +13,15 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
+import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.SourceProposal;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Entries;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Read;
+import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Pool;
@@ -25,6 +30,7 @@ import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Traversal;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
@@ -35,6 +41,8 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayName;
@@ -362,6 +370,103 @@ class FfvbSourceDiscoveryTest {
     assertThat(read.observedAt()).isEqualTo(Instant.EPOCH);
     verify(http).page(MENU);
     verify(http).page(complete);
+    verifyNoMoreInteractions(http);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "same,true,true",
+    "blankStat,true,true",
+    "optionalTable,true,false",
+    "firstScore,true,true",
+    "day,false,true",
+    "score,false,true",
+    "sets,false,true",
+    "participants,false,true",
+    "reference,false,true",
+    "table,true,false"
+  })
+  @DisplayName(
+      "Only the next admitted individual read compares each registered role before delivery")
+  void comparesBeforeHandoff(String variation, boolean matches, boolean standings) {
+    // Given
+    String round = POOL.replace("poule=01", "division=U18&tour=01");
+    String single = POOL.replace("poule=01", "poule=AX&coddiv=U18&tour=01");
+    URI shared = FfvbPage.complete(ROOT.resolve(round));
+    URI individual = FfvbPage.complete(ROOT.resolve(single));
+    when(http.page(MENU))
+        .thenReturn(
+            page(MENU, selector(OPTION.replace(POOL, single) + OPTION.replace(POOL, round))));
+    String original = FfvbCalendarFixture.group("AX", "M1");
+    String alternative =
+        switch (variation) {
+          case "firstScore" ->
+              original.replace(
+                  "<td>3</td><td>0</td><td>25-20,25-19,25-21</td>", "<td></td><td></td><td></td>");
+          case "day" -> original.replace("Journée 01", "Journée 02");
+          case "sets" -> original.replace("25-21", "25-22");
+          case "score" -> original.replace("<td>3</td><td>0</td>", "<td>3</td><td>1</td>");
+          case "participants" -> original.replace("Home<input", "Away<input");
+          case "reference" -> original.replace("M1", "M2");
+          case "blankStat" -> original.replace("<td>3</td><td>1</td>", "<td></td><td>1</td>");
+          case "table", "optionalTable" ->
+              original.replace("<td>3</td><td>1</td>", "<td>2</td><td>1</td>");
+          default -> original;
+        };
+    when(http.page(shared)).thenReturn(page(shared, alternative));
+    when(http.page(individual)).thenReturn(page(individual, original));
+    UUID binding = UUID.randomUUID();
+    UUID pool = UUID.randomUUID();
+    Target calendar =
+        target.toBuilder()
+            .sourceBindingId(binding)
+            .scopeId(pool)
+            .poolId(pool)
+            .competitionReference("U18")
+            .tourReference("01")
+            .poolReference("AX")
+            .groupReference("AX")
+            .kind(CollectionTargetKindEnum.CALENDAR)
+            .url(individual)
+            .build();
+    Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
+    Traversal traversal = source.traversal(target);
+    Read read = finish(traversal);
+    assertThat(read.sharedPages()).containsOnly(Map.entry(individual, shared));
+    traversal.register(binding, List.of(new Publication(pool, individual, shared, false, null)));
+    PassageObservations owner = mock(PassageObservations.class);
+    UUID cycle = UUID.randomUUID();
+    Publication verified = new Publication(pool, individual, shared, true, null);
+    Publication disagreement = new Publication(pool, individual, shared, false, true);
+
+    // When
+    source
+        .passage()
+        .begin(
+            individual,
+            List.of(
+                new Grant(cycle, 1, 3, calendar, false),
+                new Grant(cycle, 1, 4, table, variation.equals("optionalTable"))),
+            Set.of(),
+            ignored -> owner,
+            unused -> assertThat(unused).isEmpty());
+
+    // Then
+    if (matches) {
+      verify(owner)
+          .submitCalendar(eq(calendar), eq(3L), any(), any(), any(), isNull(), eq(verified));
+    } else {
+      verify(owner).acquisitionFailed(eq(calendar), eq(3L), any(), eq(disagreement));
+    }
+    if (standings) {
+      verify(owner).collectStandings(eq(table), eq(4L), any(), eq(verified));
+    } else {
+      verify(owner).acquisitionFailed(eq(table), eq(4L), any(), eq(disagreement));
+    }
+    verifyNoMoreInteractions(owner);
+    verify(http).page(MENU);
+    verify(http).page(shared);
+    verify(http).page(individual);
     verifyNoMoreInteractions(http);
   }
 

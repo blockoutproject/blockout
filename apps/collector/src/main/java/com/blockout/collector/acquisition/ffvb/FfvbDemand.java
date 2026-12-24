@@ -4,15 +4,18 @@ import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
+import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.ffvb.FfvbRead.Key;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Plan;
+import com.blockout.collector.acquisition.ffvb.FfvbSchedule.ReleasedExport;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -27,6 +30,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reads one complete decision for the dispatcher. Remember ages and failures, never permissions.
@@ -35,9 +39,9 @@ import lombok.extern.slf4j.Slf4j;
 final class FfvbDemand {
   private final CollectionBackend backend;
   private final MeterRegistry meters;
-  private Map<Key, Instant> firstSeen = Map.of();
-  private final Set<Key> invalid = new HashSet<>();
-  private final Map<Key, Instant> isolated = new HashMap<>();
+  private Map<Scope, Instant> firstSeen = Map.of();
+  private final Map<Key, Failure> failures = new HashMap<>();
+  private @Nullable ReleasedExport released;
 
   private volatile double lastSuccess = Double.NaN;
 
@@ -50,62 +54,99 @@ final class FfvbDemand {
         .register(meters);
   }
 
-  /** An invalid response cannot keep winning every slot. Recheck its binding before reuse. */
-  void structure(Target target, boolean valid, Instant now) {
-    Key key = new Key(target);
-    if (valid) {
-      invalid.remove(key);
-    } else if (!invalid.add(key)) {
-      isolated.putIfAbsent(key, now);
+  /** Shared reads leave the individual link and round of each role unchanged. */
+  private record Scope(Key role, URI link, String tour) {
+    Scope(Target target) {
+      this(new Key(target), target.url(), target.tourReference());
     }
   }
 
-  private Map<UUID, Instant> recheck(List<Fact> facts) {
-    if (isolated.isEmpty()) {
+  /** The second consecutive failure isolates this scope until the menu is verified. */
+  private record Failure(Scope scope, @Nullable Instant isolatedAt) {}
+
+  void structure(Target target, boolean valid, Instant now) {
+    Scope scope = new Scope(target);
+    Failure previous = failures.get(scope.role());
+    boolean sameScope = previous != null && previous.scope().equals(scope);
+    if (sameScope && previous.isolatedAt() != null) {
+      return;
+    }
+    if (valid) {
+      failures.remove(scope.role());
+    } else {
+      failures.put(scope.role(), new Failure(scope, sameScope ? now : null));
+    }
+  }
+
+  /** Discard retired scopes only for bindings present in this evaluation. */
+  private Map<UUID, Instant> recheck(List<Fact> facts, Set<Scope> current) {
+    if (failures.isEmpty()) {
       return Map.of();
     }
+    Set<UUID> bindings = new HashSet<>();
     Map<UUID, Instant> verified = new HashMap<>();
     for (Fact fact : facts) {
+      bindings.add(fact.target().sourceBindingId());
       if (fact.target().kind() == CollectionTargetKindEnum.DISCOVERY
           && fact.verified()
           && fact.lastVerifiedStart() != null) {
         verified.put(fact.target().sourceBindingId(), fact.lastVerifiedStart());
       }
     }
-    Map<UUID, Instant> pending = new HashMap<>();
-    isolated
-        .entrySet()
+    failures
+        .values()
         .removeIf(
-            entry -> {
-              Key key = entry.getKey();
-              Instant since = entry.getValue();
-              Instant last = verified.get(key.binding());
-              if (last != null && !last.isBefore(since)) {
-                invalid.remove(key);
-                return true;
-              }
-              pending.merge(key.binding(), since, (a, b) -> a.isBefore(b) ? a : b);
-              return false;
+            failure -> {
+              UUID binding = failure.scope().role().binding();
+              Instant last = verified.get(binding);
+              Instant since = failure.isolatedAt();
+              boolean requalified = since != null && last != null && !last.isBefore(since);
+              return bindings.contains(binding)
+                  && (!current.contains(failure.scope()) || requalified);
             });
+    Map<UUID, Instant> pending = new HashMap<>();
+    facts.removeIf(
+        fact -> {
+          Key role = new Key(fact.target());
+          Failure failure = failures.get(role);
+          if (failure == null || failure.isolatedAt() == null) {
+            return false;
+          }
+          pending.merge(role.binding(), failure.isolatedAt(), (a, b) -> a.isBefore(b) ? a : b);
+          return true;
+        });
     return pending;
+  }
+
+  /** A shorter reservation cannot have covered the entire +5 through +15 minute window. */
+  void released(UUID control, List<Grant> grants, Instant startedAt, Instant endedAt) {
+    if (endedAt.isAfter(startedAt.plus(FfvbSchedule.POINTS_WINDOW.minus(FfvbSchedule.POINTS)))) {
+      Set<Target> calendars =
+          grants.stream().map(Grant::target).collect(Collectors.toUnmodifiableSet());
+      released = new ReleasedExport(control, calendars, startedAt, endedAt);
+    }
   }
 
   /** Failed reads leave the previous ages intact and publish no partial demand samples. */
   Map<UUID, Plan> evaluate(UUID incarnationId, List<ControlWork> controls, Instant now) {
-    Map<Key, Instant> current = new HashMap<>();
+    // A missed or unconfirmed decision cannot renew the release opportunity.
+    ReleasedExport last = released;
+    released = null;
+    Map<Scope, Instant> current = new HashMap<>();
     Map<UUID, Plan> plans = new LinkedHashMap<>();
     List<Fact> all = new ArrayList<>();
     for (ControlWork control : controls) {
-      List<Fact> facts = read(incarnationId, control, now);
+      ReleasedExport previous = last != null && last.control().equals(control.id()) ? last : null;
+      Duration window = previous == null ? FfvbSchedule.POINTS_WINDOW : FfvbSchedule.HALF_HOUR;
+      List<Fact> facts = read(incarnationId, control, now, window);
       for (Fact fact : facts) {
-        if (fact.firstEligibleAt() == null && fact.lastVerifiedStart() == null) {
-          Key key = new Key(fact.target());
-          current.put(key, firstSeen.getOrDefault(key, now));
-        }
+        Scope scope = new Scope(fact.target());
+        current.put(scope, firstSeen.getOrDefault(scope, now));
       }
-      Map<UUID, Instant> recheck = recheck(facts);
-      facts.removeIf(fact -> isolated.containsKey(new Key(fact.target())));
-      Plan plan = FfvbSchedule.plan(facts, now, target -> current.get(new Key(target)), recheck);
+      Map<UUID, Instant> recheck = recheck(facts, current.keySet());
+      Plan plan =
+          FfvbSchedule.plan(
+              facts, now, target -> current.get(new Scope(target)), recheck, previous);
       plans.put(control.id(), plan);
       all.addAll(facts);
     }
@@ -123,12 +164,12 @@ final class FfvbDemand {
     return plans;
   }
 
-  private List<Fact> read(UUID incarnationId, ControlWork control, Instant now) {
+  private List<Fact> read(UUID incarnationId, ControlWork control, Instant now, Duration window) {
     // Cover the return to hourly monitoring and the pre-match check before the next minute poll.
     Instant from = now.minus(Duration.ofHours(6));
     Instant through = now.plus(Duration.ofMinutes(31));
-    // The lower evidence bound is exclusive at database precision. Include exactly +15 minutes.
-    Instant after = now.minus(FfvbSchedule.POINTS_WINDOW).minus(1, ChronoUnit.MICROS);
+    // The lower evidence bound is exclusive at database precision. Include the endpoint.
+    Instant after = now.minus(window).minus(1, ChronoUnit.MICROS);
     Instant pointsThrough = now.minus(FfvbSchedule.POINTS);
     List<Fact> result = new ArrayList<>();
     Set<UUID> cursors = new HashSet<>();

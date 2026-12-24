@@ -103,7 +103,8 @@ class FfvbPublicationIntegrationTest {
     PassageObservations observations = mock(PassageObservations.class);
     peer.start();
     try (ProviderHttpClient transport = client(origin)) {
-      FfvbPassage passage = new FfvbPassage(localRoute(transport, origin), clock, meters);
+      FfvbPassage passage =
+          new FfvbPassage(localRoute(transport, origin), clock, meters, new HashMap<>());
       Map.Entry<URI, List<Grant>> first = prepareWave(4, false, false).firstEntry();
 
       // When
@@ -152,7 +153,7 @@ class FfvbPublicationIntegrationTest {
     Map<Read, Instant> tables = new ConcurrentHashMap<>();
     CountDownLatch progress = new CountDownLatch(100 / pages);
     PassageObservations observations = mock(PassageObservations.class);
-    when(observations.submitCalendar(any(), anyLong(), any(), any(), any(), isNull()))
+    when(observations.submitCalendar(any(), anyLong(), any(), any(), any(), isNull(), isNull()))
         .thenAnswer(
             call -> {
               Target target = call.getArgument(0);
@@ -184,13 +185,14 @@ class FfvbPublicationIntegrationTest {
               return null;
             })
         .when(observations)
-        .collectStandings(any(), anyLong(), any());
+        .collectStandings(any(), anyLong(), any(), isNull());
 
     Instant available;
     List<List<UUID>> confirmations = new ArrayList<>();
     try (ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
         ProviderHttpClient client = client(origin)) {
-      FfvbPassage passage = new FfvbPassage(localRoute(client, origin), clock, meters);
+      FfvbPassage passage =
+          new FfvbPassage(localRoute(client, origin), clock, meters, new HashMap<>());
       Map<URI, List<Grant>> wave = prepareWave(100 / pages, missingClubs, active);
       peer.createContext("/", this::respond);
       peer.setExecutor(workers);
@@ -250,6 +252,32 @@ class FfvbPublicationIntegrationTest {
         .isEqualTo(exchanges - pages);
     reportDelays(exchanges, "scores", available, scores);
     reportDelays(exchanges, "standings", available, tables);
+  }
+
+  @Test
+  @DisplayName("A missing shared export form prevents calendar proof without losing the table")
+  void withholdsUnverifiableCalendars() {
+    // Given
+    Map.Entry<URI, List<Grant>> first = prepareWave(4, true, true).firstEntry();
+    Target target = first.getValue().getFirst().target();
+    String group =
+        FfvbCalendarFixture.group(target.poolReference(), "M0")
+            .replaceAll("<input type=hidden name=id_club value=[0-9]+>", "");
+    URI shared = first.getKey();
+
+    // When
+    FfvbComparison unavailable =
+        new FfvbCalendar(FfvbPage.parse(group.getBytes(FfvbPage.CHARSET), shared), shared)
+            .comparison(target.url(), target.poolReference());
+    FfvbComparison eligible =
+        new FfvbCalendar(FfvbPage.parse(responses.get("GET D0"), shared), shared)
+            .comparison(target.url(), target.poolReference());
+
+    // Then
+    assertThat(unavailable.rows()).isEmpty();
+    assertThat(unavailable.table()).isEqualTo(eligible.table()).isNotNull();
+    assertThat(eligible.rows()).extracting(FfvbFacts.Row::reference).containsExactly("M0");
+    assertThat(requests).isEmpty();
   }
 
   /** Source availability to complete local response. No backend or device timing is inferred. */

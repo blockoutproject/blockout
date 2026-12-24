@@ -148,7 +148,7 @@ class CollectionBackendMapperTest {
             1L,
             0L,
             null,
-            List.of(new CollectionBackend.Publication(pool, individual, shared, true)));
+            List.of(new CollectionBackend.Publication(pool, individual, shared, true, null)));
 
     // When
     RecordCollectionResultInternalRequest read = mapper.toDto(acquisition);

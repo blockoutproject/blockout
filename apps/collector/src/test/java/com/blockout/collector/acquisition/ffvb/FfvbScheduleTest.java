@@ -200,7 +200,8 @@ class FfvbScheduleTest {
 
     // When
     Plan plan =
-        FfvbSchedule.plan(List.of(newPool), H.plusSeconds(600), ignored -> H, java.util.Map.of());
+        FfvbSchedule.plan(
+            List.of(newPool), H.plusSeconds(600), ignored -> H, java.util.Map.of(), null);
 
     // Then
     assertThat(plan.needs()).extracting(Need::due).containsExactly(H);
@@ -222,11 +223,17 @@ class FfvbScheduleTest {
     // When
     Plan single = plan(List.of(calendar, table, fresh), now);
     Plan shared = plan(List.of(calendar, table, second, fresh), now);
+    Plan calendarOnly =
+        plan(List.of(calendar, table.toBuilder().sharedReference(null).build(), second), now);
 
     // Then
     assertThat(single.groups())
         .extracting(Group::reference)
         .containsExactly(calendar.target().url().toString());
+    assertThat(calendarOnly.groups())
+        .extracting(Group::reference)
+        .containsExactly(calendar.target().url().toString(), second.target().url().toString());
+    assertThat(calendarOnly.groups().getFirst().roles()).hasSize(2);
     assertThat(shared.groups()).extracting(Group::reference).containsExactly(COMMON);
     assertThat(shared.groups().getFirst().roles()).containsExactlyElementsOf(shared.selection());
     assertThat(shared.selection())
@@ -291,11 +298,12 @@ class FfvbScheduleTest {
 
     // When
     Plan plan = plan(List.of(active, ordinary), now);
-    Group combined = plan.groups().getFirst();
-    Group background = plan.groups().getLast();
+    UUID control = UUID.randomUUID();
+    FfvbRead combined = new FfvbRead(control, plan.groups().getFirst());
+    FfvbRead background = new FfvbRead(control, plan.groups().getLast());
 
     // Then
-    assertThat(combined.needs())
+    assertThat(combined.group.needs())
         .extracting(Need::role)
         .containsExactly(FfvbRead.Role.MONITORING, FfvbRead.Role.ACTIVE);
     assertThat(combined.priority(now, false).due()).isEqualTo(H.minusSeconds(3600));
@@ -366,7 +374,7 @@ class FfvbScheduleTest {
   }
 
   private static Plan plan(List<Fact> facts, Instant now) {
-    return FfvbSchedule.plan(facts, now, ignored -> now, java.util.Map.of());
+    return FfvbSchedule.plan(facts, now, ignored -> now, java.util.Map.of(), null);
   }
 
   private static Fact.FactBuilder read(long scope, CollectionTargetKindEnum kind, Instant last) {

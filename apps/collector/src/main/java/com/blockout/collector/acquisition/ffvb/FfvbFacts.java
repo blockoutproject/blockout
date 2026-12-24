@@ -18,11 +18,8 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.csv.CSVRecord;
@@ -45,11 +42,34 @@ record FfvbFacts(
   private static final DateTimeFormatter TIME =
       DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT);
   private static final Pattern TOTAL = Pattern.compile("([0-9]+)/([0-9]+)");
+  private static final Pattern DAY_NUMBER = Pattern.compile("0*([1-9][0-9]*)");
   private static final Pattern POINTS = Pattern.compile("([0-9]+)\\s*[:-]\\s*([0-9]+)");
   private static final Pattern CONTROL_LABEL = Pattern.compile("\\p{L}[^:-]*");
 
   /** A shortened or ambiguous row still reserves its reference against other rows. */
-  record Row(String reference, @Nullable FfvbFacts facts) {
+  record Row(String reference, String matchday, @Nullable FfvbFacts facts) {
+    /** A later export can fill a blank with a value that disagrees with the other page. */
+    boolean compatible(FfvbExport export) {
+      CSVRecord csv = export.row(reference);
+      if (facts == null || csv == null) {
+        return true;
+      }
+      if (!facts.agrees(csv, matchday)) {
+        return false;
+      }
+      String day = knownDay(csv.get("Date").strip());
+      String detail = csv.get("Score").strip();
+      try {
+        return FfvbFacts.compatible(facts.time, knownTime(csv.get("Heure").strip()))
+            && (day.isEmpty() || facts.date.isEmpty() || parseDay(day).equals(parseDay(facts.date)))
+            && (detail.isEmpty()
+                || facts.points.isEmpty()
+                || Objects.equals(sets(detail), sets(facts.points)));
+      } catch (DateTimeParseException invalid) {
+        return true;
+      }
+    }
+
     boolean needsExport() {
       return facts != null
           && facts.slot() == null
@@ -64,11 +84,11 @@ record FfvbFacts(
     }
   }
 
-  static Row read(Element row, String season, String organizer) {
+  static Row read(Element row, String matchday, String season, String organizer) {
     Elements cells = FfvbPage.cells(row);
     String reference = cells.getFirst().text();
     if (reference.isBlank() || cells.size() < 8) {
-      return new Row(reference, null);
+      return new Row(reference, matchday, null);
     }
     int pointsColumn = pointsColumn(cells.get(6));
     boolean merged = pointsColumn < 8;
@@ -76,13 +96,13 @@ record FfvbFacts(
       Element cell = cells.get(i);
       if (cell.hasAttr("rowspan") && !"1".equals(cell.attr("rowspan"))
           || cell.hasAttr("colspan") && !"1".equals(cell.attr("colspan")) && !(i == 6 && merged)) {
-        return new Row(reference, null);
+        return new Row(reference, matchday, null);
       }
     }
     Team home = team(cells.get(3));
     Team away = team(cells.get(5));
     if (home == null || away == null) {
-      return new Row(reference, null);
+      return new Row(reference, matchday, null);
     }
     String left = cells.get(6).text();
     String right = merged ? "" : cells.get(7).text();
@@ -94,11 +114,12 @@ record FfvbFacts(
     }
     return new Row(
         reference,
+        matchday,
         new FfvbFacts(
             home,
             away,
-            fullDate(cells.get(1).text(), season),
-            cells.get(2).text(),
+            fullDate(knownDay(cells.get(1).text()), season),
+            knownTime(cells.get(2).text()),
             total,
             points,
             FfvbDocuments.read(row, season, organizer, reference)));
@@ -149,26 +170,16 @@ record FfvbFacts(
     List<Failure> failures = new ArrayList<>(scopeFailures);
     List<Match> matches = new ArrayList<>();
     List<ContextSlot> slots = new ArrayList<>();
-    Map<String, Row> unique = new LinkedHashMap<>();
-    Set<String> conflicts = new HashSet<>();
     for (Row row : rows) {
-      Row previous = unique.putIfAbsent(row.reference(), row);
-      if (previous != null && !previous.equals(row)) {
-        conflicts.add(row.reference());
-      }
-    }
-    for (Row row : unique.values()) {
       String reference = row.reference();
       FfvbFacts facts = row.facts();
       CSVRecord csv = export == null ? null : export.row(reference);
       if (facts == null) {
-        failures.add(failure(reference.isBlank() ? "row" : reference, "invalid-row"));
-      } else if (conflicts.contains(reference)) {
-        failures.add(failure(reference, "contradictory-match"));
+        failures.add(failure(reference, "invalid-row"));
       } else if (csv == null
           && (row.needsExport() || export != null && export.references().contains(reference))) {
         failures.add(failure(reference, "missing-match"));
-      } else if (csv != null && !facts.agrees(csv)) {
+      } else if (csv != null && !facts.agrees(csv, row.matchday())) {
         failures.add(failure(reference, "contradictory-match"));
       } else if (facts.slot() != null) {
         slots.add(new ContextSlot(reference, facts.slot()));
@@ -180,14 +191,42 @@ record FfvbFacts(
         failures.stream().noneMatch(Failure::blocksCoverage), matches, slots, failures);
   }
 
-  private boolean agrees(CSVRecord csv) {
+  /** A value newly supplied on one page does not contradict a blank on the other. */
+  boolean compatible(FfvbFacts other) {
+    return sameName(home, other.home.sourceName())
+        && sameName(away, other.away.sourceName())
+        && compatible(home.clubReference(), other.home.clubReference())
+        && compatible(away.clubReference(), other.away.clubReference())
+        && compatible(date, other.date)
+        && compatible(time, other.time)
+        && compatible(result, other.result)
+        && compatible(points, other.points);
+  }
+
+  private static boolean compatible(String left, String right) {
+    return left.isBlank() || right.isBlank() || left.equals(right);
+  }
+
+  private boolean agrees(CSVRecord csv, String matchday) {
     String score = csv.get("Set").strip();
-    return sameName(home, csv.get("EQA_nom"))
+    return !conflictingDay(matchday, csv.get("Jo").strip())
+        && sameName(home, csv.get("EQA_nom"))
         && sameName(away, csv.get("EQB_nom"))
         && (slot() != null
             || agrees(home, csv.get("EQA_no").strip())
                 && agrees(away, csv.get("EQB_no").strip())
                 && (result.isEmpty() || score.isEmpty() || result.equals(score)));
+  }
+
+  /** Jo can contradict a numbered matchday. It never identifies a group or a round. */
+  private static boolean conflictingDay(String heading, String exported) {
+    String prefix = "Journée ";
+    if (!heading.startsWith(prefix)) {
+      return false;
+    }
+    Matcher day = DAY_NUMBER.matcher(heading.substring(prefix.length()));
+    Matcher other = DAY_NUMBER.matcher(exported);
+    return day.matches() && other.matches() && !day.group(1).equals(other.group(1));
   }
 
   private static boolean agrees(Team team, String code) {
@@ -225,7 +264,7 @@ record FfvbFacts(
       facts.scoresheetUrl(JsonNullable.of(documents.scoresheet()));
     }
     schedule(facts, reference, csv, failures);
-    String total = supplement(result, csv, "Set");
+    String total = result.isEmpty() && csv != null ? csv.get("Set").strip() : result;
     if (!total.isEmpty()) {
       Result score = score(total);
       if (score == null) {
@@ -250,25 +289,29 @@ record FfvbFacts(
     return new Match(reference, first, second, facts.build(), null);
   }
 
-  private static String supplement(String value, @Nullable CSVRecord csv, String column) {
-    return value.isEmpty() && csv != null ? csv.get(column).strip() : value;
+  private static String knownDay(String value) {
+    return value.equals("0000-00-00") ? "" : value;
+  }
+
+  private static String knownTime(String value) {
+    return value.equals("00:00") ? "" : value;
   }
 
   private void schedule(
       Facts.FactsBuilder facts, String reference, @Nullable CSVRecord csv, List<Failure> failures) {
-    String start = supplement(time, csv, "Heure");
+    String exportedTime = csv == null ? "" : knownTime(csv.get("Heure").strip());
+    String start = time.isEmpty() ? exportedTime : time;
     try {
       LocalDate day = parseDay(date);
       if (csv != null) {
-        String exportedTime = csv.get("Heure").strip();
-        LocalDate exportedDay = parseDay(csv.get("Date").strip());
+        LocalDate exportedDay = parseDay(knownDay(csv.get("Date").strip()));
         // A changed schedule cannot supply just the missing half of the old one.
         if (day != null && exportedDay != null && !day.equals(exportedDay)
             || !exportedTime.isEmpty() && !start.equals(exportedTime)) {
           failures.add(failure(reference, "contradictory-match"));
           return;
         }
-        if (date.isEmpty()) {
+        if (day == null) {
           day = exportedDay;
         }
       }
@@ -276,7 +319,7 @@ record FfvbFacts(
     } catch (DateTimeParseException invalid) {
       failures.add(failure(reference, "invalid-date"));
     }
-    if (start.isEmpty() || start.equals("00:00")) {
+    if (start.isEmpty()) {
       facts.localTime(JsonNullable.of(null));
     } else {
       try {
@@ -289,7 +332,7 @@ record FfvbFacts(
   }
 
   private static @Nullable LocalDate parseDay(String value) {
-    return value.isEmpty() || value.equals("0000-00-00")
+    return value.isEmpty()
         ? null
         : LocalDate.parse(value, value.contains("/") ? DATE : DateTimeFormatter.ISO_LOCAL_DATE);
   }

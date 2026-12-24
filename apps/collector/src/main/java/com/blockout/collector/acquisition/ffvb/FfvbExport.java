@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.ffvb;
 
+import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
 import com.blockout.collector.acquisition.application.SportingObservation.Failure;
 import java.io.IOException;
 import java.io.StringReader;
@@ -69,6 +70,11 @@ final class FfvbExport {
     } catch (IOException | UncheckedIOException | IllegalArgumentException invalid) {
       throw new FfvbAcquisitionException("Unreadable FFVB results export");
     }
+  }
+
+  /** A well-formed file can still lack every usable row for one pool. */
+  boolean contributesTo(Calendar calendar) {
+    return calendar.matches().stream().anyMatch(match -> row(match.nativeMatchReference()) != null);
   }
 
   List<Failure> unattributed() {

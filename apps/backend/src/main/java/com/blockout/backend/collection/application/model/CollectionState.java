@@ -305,9 +305,14 @@ public final class CollectionState {
     }
   }
 
-  /** Latest verified links for one pool in a seasonal catalogue. */
+  /** One catalogue pair with independent proof for each sporting role. */
   public record FfvbPublication(
-      UUID sourceBindingId, UUID poolId, String individualUrl, String sharedUrl) {}
+      UUID sourceBindingId,
+      UUID poolId,
+      String individualUrl,
+      String sharedUrl,
+      boolean calendarVerified,
+      boolean standingsVerified) {}
 
   /** The owning pool and supplier URL of a retained work item. */
   public record PoolReservation(UUID poolId, String url) {}

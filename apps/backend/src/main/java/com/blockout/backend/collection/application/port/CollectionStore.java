@@ -439,14 +439,15 @@ public interface CollectionStore {
   /** Source bindings still awaiting terminal discovery evidence in a primary passage. */
   Set<UUID> unfinishedDiscoveryBindings(Cycle cycle);
 
-  /** Loads current link evidence for the authorized bindings in one read. */
+  /** Loads pairs with at least one proven role for the authorized bindings in one read. */
   List<CollectionState.FfvbPublication> ffvbPublications(List<UUID> bindings);
 
-  /** Replaces a single binding's proof under the existing collection control lock. */
-  void replaceFfvbPublications(UUID binding, Set<CollectionState.FfvbPublication> proofs);
+  /** Registers only the submitted pairs under the existing collection control lock. */
+  void recordFfvbPublications(UUID binding, List<RecordCollectionResult.Publication> pairs);
 
-  /** A failed shared read only revokes the mapping it used for that pool. */
-  void revokeFfvbPublication(UUID binding, UUID pool, String url);
+  /** Changes one role of an existing, exactly matching pair under the same lock. */
+  void updateFfvbRole(
+      UUID binding, RecordCollectionResult.Publication pair, CollectionStageEnum stage);
 
   /** Reads the frozen pools and exact publication URLs for the primary passage. */
   List<CollectionState.PoolReservation> poolReservations(UUID cycleId);

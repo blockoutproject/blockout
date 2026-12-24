@@ -46,6 +46,9 @@ final class FfvbSharing {
         continue;
       }
       proofs.put(new Pool(proof.sourceBindingId(), proof.poolId()), proof);
+      if (!proof.calendarVerified()) {
+        continue;
+      }
       Page page = new Page(pool.key().organizerReference(), proof.sharedUrl());
       members.computeIfAbsent(page, ignored -> new ArrayList<>()).add(pool);
     }
@@ -77,6 +80,12 @@ final class FfvbSharing {
     if (proof == null || !proof.individualUrl().equals(target.url())) {
       return target;
     }
-    return target.toBuilder().aliasUrl(proof.sharedUrl()).build();
+    boolean verified =
+        switch (target.kind()) {
+          case CALENDAR -> proof.calendarVerified();
+          case STANDINGS -> proof.standingsVerified();
+          default -> false;
+        };
+    return verified ? target.toBuilder().aliasUrl(proof.sharedUrl()).build() : target;
   }
 }

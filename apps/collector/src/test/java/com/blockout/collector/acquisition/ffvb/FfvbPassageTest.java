@@ -1,6 +1,9 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import static com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture.group;
+import static com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture.publication;
+import static com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture.target;
+import static com.blockout.collector.acquisition.ffvb.FfvbCalendarFixture.withoutClubs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.any;
@@ -18,6 +21,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
+import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.PassageObservations;
@@ -25,17 +29,21 @@ import com.blockout.collector.acquisition.application.ProviderException.PermitUn
 import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
+import com.blockout.collector.acquisition.application.SportingObservation.CalendarTooLargeException;
 import com.blockout.collector.acquisition.application.SportingObservation.Standings;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.UncheckedIOException;
+import java.net.ConnectException;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
@@ -51,19 +59,19 @@ import org.mockito.InOrder;
 
 @DisplayName("FFVB admitted publications")
 class FfvbPassageTest {
-  private static final URI ROOT = URI.create("https://www.ffvbbeach.org/ffvbapp/resu/");
-  private static final URI EXPORT = ROOT.resolve("vbspo_calendrier_export.php");
+  private static final URI EXPORT = publication("TEST").resolve("vbspo_calendrier_export.php");
   private static final String FORM = FfvbCalendarFixture.form("TEST", "DIV");
   private static final Instant HTML = Instant.parse("2026-12-20T14:00:00Z");
   private final ProviderHttpClient http = mock(ProviderHttpClient.class);
   private final PassageObservations observations = mock(PassageObservations.class);
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final Clock clock = Clock.fixed(HTML.plusSeconds(5), ZoneOffset.UTC);
-  private final FfvbPassage passage = new FfvbPassage(http, clock, meters);
+  private final Map<FfvbRead.Key, FfvbComparison> comparisons = new HashMap<>();
+  private final FfvbPassage passage = new FfvbPassage(http, clock, meters, comparisons);
 
   @Test
-  @DisplayName("Only the calendar due for points waits for a shared export")
-  void restrictsPointsToTheEligiblePool() {
+  @DisplayName("A points follow-up cannot defer a newly published total on the same calendar")
+  void releasesAutonomousTotalsDuringPointsFollowUp() {
     // Given
     URI url = publication("TEST");
     String html = FORM + (group("AX", "M1") + group("BX", "M2")).replace("25-20,25-19,25-21", "");
@@ -83,17 +91,83 @@ class FfvbPassageTest {
             ignored -> {});
 
     // Then
-    assertThat(export).isNotNull();
-    verify(observations).submitCalendar(eq(neighbor), eq(1L), any(), any(), any(), isNull());
+    assertThat(export).isNull();
+    verify(observations)
+        .submitCalendar(
+            eq(eligible.toBuilder().pointsFollowUp(true).build()),
+            eq(1L),
+            argThat(
+                value ->
+                    value.acquisitionSuccessful()
+                        && value.matches().getFirst().facts().result().get().homeSets() == 3),
+            any(),
+            any(),
+            isNull(),
+            isNull());
+    verify(observations)
+        .submitCalendar(eq(neighbor), eq(1L), any(), any(), any(), isNull(), isNull());
     verifyNoMoreInteractions(observations);
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("One identity export covers the points check even when its timing is unavailable")
+  void sharesIdentityExportWithPoints(boolean unavailable) {
+    // Given
+    if (unavailable) {
+      meters.timer("collection.ffvb.publication", "grouped", "false");
+      meters.counter("collection.ffvb.export.delay");
+    }
+    URI url = publication("TEST");
+    String html = FORM + withoutClubs(group("AX", "M1")).replace("25-20,25-19,25-21", "");
+    when(http.page(url))
+        .thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url, HTML));
+    when(http.postExport(eq(EXPORT), anyList(), any()))
+        .thenReturn(new ProviderResponse(FfvbCalendarFixture.export("TEST", "M1"), EXPORT));
+    Target target = target(url, "AX");
+    Grant grant = new Grant(UUID.randomUUID(), 1, 1, target, false);
+
+    // When
+    Runnable export =
+        passage.begin(
+            url, List.of(grant), Set.of(target.scopeId()), ignored -> observations, ignored -> {});
+    assertThat(export).isNotNull();
+    export.run();
+
+    // Then
+    verify(observations)
+        .submitCalendar(
+            any(),
+            eq(1L),
+            argThat(value -> value.matches().getFirst().facts().sets().get().size() == 3),
+            any(),
+            any(),
+            isNull(),
+            isNull());
+    assertThat(
+            meters
+                .get("collection.ffvb.export")
+                .tags("reason", "identity_and_points", "outcome", "success")
+                .counter()
+                .count())
+        .isOne();
+    verify(http).page(url);
+    verify(http).postExport(eq(EXPORT), anyList(), any());
+    verifyNoMoreInteractions(http, observations);
+  }
+
+  @ParameterizedTest(name = "truncated fixture = {0}")
+  @ValueSource(booleans = {false, true})
   @DisplayName("An invalid calendar does not count against the table on the same page")
-  void separatesStructuralFailures() {
+  void separatesStructuralFailures(boolean truncated) {
     // Given
     URI url = publication("TEST");
-    String html = FORM + FfvbCalendarFixture.marker("AX") + FfvbCalendarFixture.standings();
+    String html =
+        FORM
+            + (truncated
+                ? group("AX", "M1")
+                    + "<table><tr><td>Journée 02</td></tr><tr><td>M2</td><td>20/12/26</td></tr></table>"
+                : FfvbCalendarFixture.marker("AX") + FfvbCalendarFixture.standings());
     when(http.page(url)).thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url));
     Target calendar = target(url, "AX");
     Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
@@ -108,9 +182,20 @@ class FfvbPassageTest {
         ignored -> {});
 
     // Then
+    if (truncated) {
+      verify(observations)
+          .submitCalendar(
+              eq(calendar),
+              eq(1L),
+              argThat(read -> !read.complete() && read.matches().size() == 1),
+              any(),
+              any(),
+              isNull(),
+              isNull());
+    }
     assertThat(passage.validStructure(calendar)).isFalse();
     assertThat(passage.validStructure(table)).isTrue();
-    verify(observations).collectStandings(eq(table), eq(2L), any());
+    verify(observations).collectStandings(eq(table), eq(2L), any(), isNull());
   }
 
   @Test
@@ -129,7 +214,8 @@ class FfvbPassageTest {
     assertThat(export).isNull();
     verify(http).page(url);
     verify(observations)
-        .submitCalendar(eq(pool), eq(1L), argThat(Calendar::complete), eq(HTML), any(), isNull());
+        .submitCalendar(
+            eq(pool), eq(1L), argThat(Calendar::complete), eq(HTML), any(), isNull(), isNull());
     verifyNoMoreInteractions(http, observations);
   }
 
@@ -138,8 +224,12 @@ class FfvbPassageTest {
   void returnsSupplementToSelection() {
     // Given
     URI url = publication("TEST");
-    String html = FORM + group("AX", "M1") + withoutClubs(group("BX", "M2"));
-    when(http.page(url)).thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url));
+    String reordered =
+        FORM.replace("<input name=type value=RES>", "")
+            .replace("</form>", "<input name=type value=RES></form>");
+    String html = FORM + reordered + group("AX", "M1") + withoutClubs(group("BX", "M2"));
+    when(http.page(url))
+        .thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url, HTML));
     when(http.postExport(eq(EXPORT), anyList(), any()))
         .thenReturn(new ProviderResponse(FfvbCalendarFixture.export("TEST", "M1", "M2"), EXPORT));
     PassageObservations other = mock(PassageObservations.class);
@@ -170,15 +260,30 @@ class FfvbPassageTest {
     // Then
     assertThat(confirmations).containsExactly(List.of());
     verify(observations)
-        .submitCalendar(eq(ready), eq(7L), argThat(Calendar::complete), any(), any(), isNull());
-    verify(other).collectStandings(eq(table), eq(5L), any());
+        .submitCalendar(
+            eq(ready), eq(7L), argThat(Calendar::complete), any(), any(), isNull(), isNull());
+    verify(other).collectStandings(eq(table), eq(5L), any(), isNull());
     verify(http).page(url);
     verifyNoMoreInteractions(http, observations, other);
     assertThat(export).isNotNull();
     export.run();
     verify(http).postExport(eq(EXPORT), anyList(), any());
+    assertThat(
+            meters
+                .get("collection.ffvb.export")
+                .tags("reason", "identity", "outcome", "success")
+                .counter()
+                .count())
+        .isOne();
+    assertThat(
+            meters
+                .get("collection.ffvb.export.delay")
+                .timer()
+                .totalTime(java.util.concurrent.TimeUnit.SECONDS))
+        .isEqualTo(5);
     verify(other)
-        .submitCalendar(eq(deferred), eq(4L), argThat(Calendar::complete), any(), any(), isNull());
+        .submitCalendar(
+            eq(deferred), eq(4L), argThat(Calendar::complete), any(), any(), isNull(), isNull());
     verifyNoMoreInteractions(http, observations, other);
   }
 
@@ -211,7 +316,13 @@ class FfvbPassageTest {
         .isEqualTo(1);
     verify(observations)
         .submitCalendar(
-            eq(grant.target()), eq(1L), argThat(Calendar::complete), eq(received), any(), isNull());
+            eq(grant.target()),
+            eq(1L),
+            argThat(Calendar::complete),
+            eq(received),
+            any(),
+            isNull(),
+            isNull());
   }
 
   @ParameterizedTest
@@ -250,9 +361,9 @@ class FfvbPassageTest {
       deliveries
           .verify(observations)
           .submitCalendar(
-              eq(calendar), eq(2L), argThat(Calendar::complete), any(), any(), isNull());
+              eq(calendar), eq(2L), argThat(Calendar::complete), any(), any(), isNull(), isNull());
     }
-    deliveries.verify(observations).collectStandings(eq(table), eq(2L), any());
+    deliveries.verify(observations).collectStandings(eq(table), eq(2L), any(), isNull());
     verify(http).page(url);
     verifyNoMoreInteractions(http, observations);
   }
@@ -351,6 +462,7 @@ class FfvbPassageTest {
             calendars.capture(),
             eq(missing ? HTML.plusSeconds(5) : HTML),
             any(),
+            isNull(),
             isNull());
     assertThat(calendars.getAllValues())
         .allMatch(Calendar::complete)
@@ -402,7 +514,8 @@ class FfvbPassageTest {
       export.run();
       verify(http).postExport(eq(EXPORT), anyList(), any());
       verify(observations)
-          .submitCalendar(eq(target), eq(10L), argThat(Calendar::complete), any(), any(), isNull());
+          .submitCalendar(
+              eq(target), eq(10L), argThat(Calendar::complete), any(), any(), isNull(), isNull());
     } else {
       assertThat(export).isNull();
       verify(observations)
@@ -412,7 +525,8 @@ class FfvbPassageTest {
               argThat(value -> !value.complete()),
               any(),
               any(),
-              any(FfvbAcquisitionException.class));
+              any(FfvbAcquisitionException.class),
+              isNull());
     }
     verifyNoMoreInteractions(http, observations);
   }
@@ -444,10 +558,155 @@ class FfvbPassageTest {
             argThat(value -> value.complete() && value.matches().size() == 1),
             any(),
             any(),
+            isNull(),
             isNull());
     verify(http).page(url);
     verify(http).postExport(eq(EXPORT), anyList(), any());
     verifyNoMoreInteractions(http);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"score", "identity"})
+  @DisplayName("A conflicting export cannot confirm an earlier agreement with a blank")
+  void comparesCompletedRows(String field) {
+    // Given
+    URI shared = publication("TEST");
+    URI individual = URI.create(shared.toString().replace("division=DIV", "poule=AX&coddiv=DIV"));
+    String form =
+        FORM.replace("value=DIV", "value=''")
+            .replace("name=cal_codpoule value=''", "name=cal_codpoule value=AX");
+    Target pool = target(individual, "AX");
+    String current =
+        withoutClubs(group("AX", "M1"))
+            .replace(
+                "<td>3</td><td>0</td><td>25-20,25-19,25-21</td>", "<td></td><td></td><td></td>");
+    String previous = group("AX", "M1");
+    byte[] csv =
+        new String(FfvbCalendarFixture.export("TEST", "M1"), FfvbPage.CHARSET)
+            .replace(field.equals("score") ? "3/0" : "001", field.equals("score") ? "0/3" : "009")
+            .getBytes(FfvbPage.CHARSET);
+    FfvbCalendar page =
+        new FfvbCalendar(FfvbPage.parse(previous.getBytes(FfvbPage.CHARSET), shared), shared);
+    comparisons.put(new FfvbRead.Key(pool), page.comparison(individual, "AX"));
+    when(http.page(individual))
+        .thenReturn(new ProviderResponse((form + current).getBytes(FfvbPage.CHARSET), individual));
+    when(http.postExport(eq(EXPORT), anyList(), any()))
+        .thenReturn(new ProviderResponse(csv, EXPORT));
+
+    // When
+    Runnable export = read(10, List.of(pool));
+    assertThat(export).isNotNull();
+    export.run();
+
+    // Then
+    verify(observations)
+        .acquisitionFailed(
+            eq(pool),
+            eq(10L),
+            any(),
+            eq(new Publication(pool.poolId(), individual, shared, false, true)));
+    verifyNoMoreInteractions(observations);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("An interrupted or locally refused export cannot submit its pending calendar")
+  void stopsPendingExport(boolean cancelled) {
+    // Given
+    URI url = publication("TEST");
+    String html = FORM + withoutClubs(group("AX", "M1"));
+    when(http.page(url))
+        .thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url, HTML));
+    RuntimeException stopped =
+        cancelled ? new CancellationException() : new PermitUnavailable(null);
+    when(http.postExport(eq(EXPORT), anyList(), any())).thenThrow(stopped);
+    Runnable export = read(10, List.of(target(url, "AX")));
+    assertThat(export).isNotNull();
+
+    // When / Then
+    assertThatThrownBy(export::run).isSameAs(stopped);
+    verifyNoInteractions(observations);
+    assertThat(meters.get("collection.ffvb.export").tag("outcome", "cancelled").counter().count())
+        .isOne();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("An empty export or failed route preserves verified HTML results at their read time")
+  void preservesTimeWhenNoExportRowApplies(boolean routeFailed) {
+    // Given
+    URI url = publication("TEST");
+    String html =
+        FORM
+            + group("AX", "M1")
+            + withoutClubs(FfvbCalendarFixture.fixtures("M2").replace("Journée 01", "Journée 02"));
+    when(http.page(url))
+        .thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url, HTML));
+    UncheckedIOException failure =
+        routeFailed ? new UncheckedIOException(new ConnectException()) : null;
+    if (routeFailed) {
+      when(http.postExport(eq(EXPORT), anyList(), any())).thenThrow(new PermitUnavailable(failure));
+    } else {
+      when(http.postExport(eq(EXPORT), anyList(), any()))
+          .thenReturn(
+              new ProviderResponse(
+                  FfvbCalendarFixture.export("TEST"), EXPORT, HTML.plusSeconds(14)));
+    }
+    Target calendar = target(url, "AX");
+    Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
+
+    // When
+    Runnable export = read(10, List.of(calendar, table));
+    assertThat(export).isNotNull();
+    verify(observations).collectStandings(eq(table), eq(10L), any(), isNull());
+    verifyNoMoreInteractions(observations);
+    export.run();
+
+    // Then
+    ArgumentCaptor<Calendar> capture = ArgumentCaptor.captor();
+    verify(observations)
+        .submitCalendar(
+            eq(calendar), eq(10L), capture.capture(), eq(HTML), any(), eq(failure), isNull());
+    assertThat(capture.getValue().complete()).isFalse();
+    assertThat(capture.getValue().matches())
+        .extracting(match -> match.nativeMatchReference())
+        .containsExactly("M1");
+    verify(http).postExport(eq(EXPORT), anyList(), any());
+    assertThat(
+            meters
+                .get("collection.ffvb.export")
+                .tag("outcome", routeFailed ? "failed" : "success")
+                .counter()
+                .count())
+        .isOne();
+    verifyNoMoreInteractions(observations);
+  }
+
+  @Test
+  @DisplayName("An oversized calendar cannot request a futile CSV or block its official table")
+  void rejectsOversizeBeforeExport() {
+    // Given
+    URI url = publication("TEST");
+    Target calendar = target(url, "AX");
+    Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
+    StringBuilder body = new StringBuilder(FORM + group("AX", "M0"));
+    for (int i = 1; i <= 1000; i++) {
+      body.append(FfvbCalendarFixture.fixtures("M" + i).replace("Journée 01", "Journée X" + i));
+    }
+    when(http.page(url))
+        .thenReturn(
+            new ProviderResponse(withoutClubs(body.toString()).getBytes(FfvbPage.CHARSET), url));
+
+    // When
+    Runnable export = read(10, List.of(calendar, table));
+
+    // Then
+    assertThat(export).isNull();
+    verify(observations)
+        .acquisitionFailed(eq(calendar), eq(10L), any(CalendarTooLargeException.class));
+    verify(observations).collectStandings(eq(table), eq(10L), any(), isNull());
+    verify(http).page(url);
+    verifyNoMoreInteractions(http, observations);
   }
 
   @Test
@@ -478,10 +737,11 @@ class FfvbPassageTest {
             argThat(value -> !value.complete() && value.matches().isEmpty()),
             any(),
             any(),
-            eq(unavailable));
+            eq(unavailable),
+            isNull());
     ArgumentCaptor<Function<Target, ProviderObservation<Standings>>> capture =
         ArgumentCaptor.captor();
-    verify(observations).collectStandings(eq(table), eq(10L), capture.capture());
+    verify(observations).collectStandings(eq(table), eq(10L), capture.capture(), isNull());
     ProviderObservation<Standings> result = capture.getValue().apply(table);
     assertThat(result.observedAt()).isEqualTo(HTML.plusSeconds(5));
     assertThat(result.observation().rows()).hasSize(2);
@@ -519,7 +779,8 @@ class FfvbPassageTest {
             argThat(value -> !value.complete()),
             any(),
             any(),
-            any(FfvbAcquisitionException.class));
+            any(FfvbAcquisitionException.class),
+            isNull());
   }
 
   @Test
@@ -553,12 +814,13 @@ class FfvbPassageTest {
             capture.capture(),
             any(),
             any(),
-            any(FfvbAcquisitionException.class));
+            any(FfvbAcquisitionException.class),
+            isNull());
     assertThat(capture.getValue().complete()).isFalse();
     assertThat(capture.getValue().matches())
         .extracting(match -> match.nativeMatchReference())
         .containsExactly("M1");
-    verify(observations).collectStandings(eq(table), eq(10L), any());
+    verify(observations).collectStandings(eq(table), eq(10L), any(), isNull());
     assertThat(meters.get("collection.ffvb.export").tag("outcome", "unavailable").counter().count())
         .isEqualTo(1);
   }
@@ -573,29 +835,5 @@ class FfvbPassageTest {
         Set.of(),
         ignored -> observations,
         unused -> assertThat(unused).isEmpty());
-  }
-
-  private static URI publication(String organizer) {
-    return FfvbPage.complete(
-        ROOT.resolve(
-            "vbspo_calendrier.php?saison=2026/2027&codent=" + organizer + "&division=DIV"));
-  }
-
-  private static String withoutClubs(String html) {
-    return html.replaceAll("<input type=hidden name=id_club value=[0-9]+>", "");
-  }
-
-  private static Target target(URI url, String pool) {
-    UUID scope = UUID.randomUUID();
-    return Target.builder()
-        .scopeId(scope)
-        .url(url)
-        .kind(CollectionTargetKindEnum.CALENDAR)
-        .poolId(scope)
-        .seasonLabel("2026/2027")
-        .organizerReference(FfvbPage.fields(url).get("codent"))
-        .poolReference(pool)
-        .competitionReference("DIV")
-        .build();
   }
 }

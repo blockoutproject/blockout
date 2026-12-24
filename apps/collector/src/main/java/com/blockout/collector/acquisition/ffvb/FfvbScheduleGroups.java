@@ -63,18 +63,27 @@ final class FfvbScheduleGroups {
       }
       demand.add(need);
       ready.computeIfAbsent(target, ignored -> new ArrayList<>()).add(need);
+    }
+
+    // An alternative must cover every due role sharing the same individual page.
+    Map<Page, Page> candidates = new HashMap<>();
+    for (Target target : ready.keySet()) {
+      Page own = individual(target);
+      candidates.merge(
+          own,
+          alternative(available.get(target)),
+          (first, next) -> first.equals(next) ? first : own);
+    }
+    for (Target target : ready.keySet()) {
       if (target.kind() != CollectionTargetKindEnum.DISCOVERY) {
-        register(individual(target), target.scopeId());
-        if (fact.sharedReference() != null) {
-          register(alternative(fact), target.scopeId());
-        }
+        register(candidates.get(individual(target)), target.scopeId());
       }
     }
 
     Map<Page, List<Target>> pages = new LinkedHashMap<>();
     List<Role> selection = new ArrayList<>();
     for (Target target : ready.keySet()) {
-      Page common = alternative(available.get(target));
+      Page common = candidates.get(individual(target));
       Page selected = shared.contains(common) ? common : individual(target);
       pages.computeIfAbsent(selected, ignored -> new ArrayList<>()).add(target);
       selection.add(role(target, selected, false));

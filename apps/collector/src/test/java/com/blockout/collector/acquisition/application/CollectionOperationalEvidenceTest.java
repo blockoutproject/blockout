@@ -162,6 +162,47 @@ class CollectionOperationalEvidenceTest {
   }
 
   @Test
+  @DisplayName("A lost acquisition acknowledgement cannot establish a shared publication")
+  void requiresConfirmedAcquisition() {
+    // Given
+    PassageObservations observations =
+        new PassageObservations(
+            backend, sporting, cycle, clock, new CollectionStageMapperImpl(), Tracer.NOOP);
+    CollectionBackend.Target target =
+        CollectionBackend.Target.builder()
+            .scopeId(CLUB)
+            .poolId(CLUB)
+            .kind(CollectionTargetKindEnum.CALENDAR)
+            .provider(CollectionProviderEnum.FFVB)
+            .build();
+    SportingObservation.Calendar complete =
+        new SportingObservation.Calendar(true, List.of(), List.of(), List.of());
+    doThrow(new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null))
+        .doNothing()
+        .when(backend)
+        .record(any(), any());
+    when(sporting.calendar(eq(CLUB), any(), eq(complete)))
+        .thenReturn(new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, true));
+    CollectionBackend.Publication proof =
+        new CollectionBackend.Publication(
+            CLUB,
+            URI.create("https://example.test/a"),
+            URI.create("https://example.test/b"),
+            true,
+            null);
+
+    // When
+    observations.submitCalendar(target, 1, complete, NOW, () -> {}, null, proof);
+
+    // Then
+    ArgumentCaptor<CollectionBackend.Result> evidence = ArgumentCaptor.captor();
+    verify(backend, times(2)).record(any(), evidence.capture());
+    assertThat(evidence.getValue().phase()).isEqualTo(CollectionPhaseEnum.INTEGRATION);
+    assertThat(evidence.getValue().sharedPublications()).isNull();
+    verify(sporting).calendar(eq(CLUB), any(), eq(complete));
+  }
+
+  @Test
   @DisplayName("A failed export reports the transport cause and preserves the HTML handoff")
   void separatesSupplementFailure(CapturedOutput output) {
     // Given
@@ -189,7 +230,7 @@ class CollectionOperationalEvidenceTest {
         new UncheckedIOException(new HttpResponseException(429, "private-provider-body"));
 
     // When
-    observations.submitCalendar(target, 1, partial, NOW, () -> {}, refused);
+    observations.submitCalendar(target, 1, partial, NOW, () -> {}, refused, null);
 
     // Then
     ArgumentCaptor<CollectionBackend.Result> evidence = ArgumentCaptor.captor();

@@ -1,8 +1,10 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
+import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
+import com.blockout.collector.acquisition.application.CollectionMetrics;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
@@ -19,12 +21,15 @@ import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpCl
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.StandingsPublicationStateEnum;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
@@ -40,6 +45,7 @@ final class FfvbPassage {
   private final ProviderHttpClient http;
   private final Clock clock;
   private final MeterRegistry meters;
+  private final Map<Key, FfvbComparison> comparisons;
   private final Set<Key> invalidRoles = new HashSet<>();
 
   boolean validStructure(Target target) {
@@ -53,13 +59,13 @@ final class FfvbPassage {
     }
   }
 
-  private record Deferred(Role role, Fixtures fixtures) {}
+  private record CalendarRead(Role role, Fixtures fixtures, Instant receivedAt) {}
 
   /**
    * Read one admitted page, release unused optional roles, then deliver independent observations.
    * The returned continuation performs at most one CSV read, with a new transport reservation.
    */
-  @Nullable Runnable begin(
+  @Nullable PendingExport begin(
       URI url,
       List<Grant> grants,
       Set<UUID> points,
@@ -107,19 +113,22 @@ final class FfvbPassage {
   }
 
   /** Confirm the usable roles before handoff. A table must never hold a ready score. */
-  private @Nullable Runnable publish(
+  private @Nullable PendingExport publish(
       FfvbCalendar calendar, Instant at, List<Role> roles, Consumer<List<UUID>> confirm) {
     Set<UUID> pools =
         roles.stream()
             .filter(role -> !role.optional())
             .map(role -> role.target().poolId())
             .collect(Collectors.toSet());
-    meters
-        .counter("collection.ffvb.publication", "grouped", Boolean.toString(pools.size() > 1))
-        .increment();
+    CollectionMetrics.record(
+        () ->
+            meters
+                .counter(
+                    "collection.ffvb.publication", "grouped", Boolean.toString(pools.size() > 1))
+                .increment());
     List<Runnable> calendars = new ArrayList<>();
     List<Runnable> tables = new ArrayList<>();
-    List<Deferred> deferred = new ArrayList<>();
+    List<CalendarRead> deferred = new ArrayList<>();
     List<UUID> unused = new ArrayList<>();
     for (Role role : roles) {
       Runnable delivery =
@@ -140,7 +149,7 @@ final class FfvbPassage {
   }
 
   private @Nullable Runnable prepare(
-      Role role, Instant at, FfvbCalendar calendar, List<Deferred> deferred) {
+      Role role, Instant at, FfvbCalendar calendar, List<CalendarRead> deferred) {
     Target target = role.target();
     try {
       if (target.kind() == CollectionTargetKindEnum.STANDINGS) {
@@ -149,25 +158,34 @@ final class FfvbPassage {
             && table.publicationState() != StandingsPublicationStateEnum.PUBLISHED) {
           return null;
         }
-        return () ->
-            role.owner()
-                .collectStandings(
-                    target, role.ordinal(), ignored -> new ProviderObservation<>(table, at));
+        FfvbComparison candidate = comparison(target);
+        Publication proof = candidate == null ? null : candidate.compare(target, table);
+        return delivery(
+            role,
+            proof,
+            () ->
+                role.owner()
+                    .collectStandings(
+                        target,
+                        role.ordinal(),
+                        ignored -> new ProviderObservation<>(table, at),
+                        proof));
       }
       if (target.kind() != CollectionTargetKindEnum.CALENDAR) {
         throw new FfvbAcquisitionException("Unsupported FFVB calendar role");
       }
-      if (calendar.needsExport(target)) {
+      CalendarRead read = new CalendarRead(role, calendar.fixtures(target), at);
+      // Keep attributable neighbors even when the page cannot account for every fixture.
+      if (read.fixtures().incompleteStructure()) {
+        invalidRoles.add(new Key(target));
+      }
+      if (read.fixtures().needsExport()) {
         if (!role.optional()) {
-          deferred.add(new Deferred(role, calendar.fixtures(target)));
+          deferred.add(read);
         }
         return null;
       }
-      Calendar facts = calendar.calendar(target, null);
-      if (role.optional() && (!facts.acquisitionSuccessful() || facts.matches().isEmpty())) {
-        return null;
-      }
-      return () -> role.owner().submitCalendar(target, role.ordinal(), facts, at, () -> {}, null);
+      return calendarDelivery(read, at, null, null);
     } catch (FfvbAcquisitionException | CalendarTooLargeException invalid) {
       if (role.optional()) {
         return null;
@@ -177,14 +195,67 @@ final class FfvbPassage {
     }
   }
 
-  private @Nullable Runnable supplement(
-      FfvbCalendar calendar, Instant at, List<Deferred> deferred) {
+  private @Nullable FfvbComparison comparison(Target target) {
+    FfvbComparison candidate = comparisons.get(new Key(target));
+    return candidate != null && candidate.individual().equals(target.url()) ? candidate : null;
+  }
+
+  /** Decide once from the complete evidence available for this role, immediately before handoff. */
+  private @Nullable Runnable calendarDelivery(
+      CalendarRead read,
+      Instant at,
+      @Nullable FfvbExport export,
+      @Nullable RuntimeException failure) {
+    Role role = read.role();
+    Fixtures fixtures = read.fixtures();
+    Calendar facts = fixtures.calendar(export);
+    if (role.optional() && (!facts.acquisitionSuccessful() || facts.matches().isEmpty())) {
+      return null;
+    }
+    FfvbComparison candidate = comparison(role.target());
+    Publication proof =
+        candidate == null ? null : candidate.compare(role.target(), fixtures, export);
+    Instant observedAt = export != null && export.contributesTo(facts) ? at : read.receivedAt();
+    return delivery(
+        role,
+        proof,
+        () ->
+            role.owner()
+                .submitCalendar(
+                    role.target(), role.ordinal(), facts, observedAt, () -> {}, failure, proof));
+  }
+
+  /**
+   * Consume a comparison only for a used role. A later specific read can establish a correction.
+   */
+  private Runnable delivery(Role role, @Nullable Publication proof, Runnable submit) {
+    if (proof == null) {
+      return submit;
+    }
+    return () -> {
+      comparisons.remove(new Key(role.target()));
+      if (proof.compared()) {
+        submit.run();
+      } else {
+        role.owner()
+            .acquisitionFailed(
+                role.target(),
+                role.ordinal(),
+                new FfvbAcquisitionException("Contradictory FFVB publications"),
+                proof);
+      }
+    };
+  }
+
+  private @Nullable PendingExport supplement(
+      FfvbCalendar calendar, Instant at, List<CalendarRead> deferred) {
     if (deferred.isEmpty()) {
       return null;
     }
+    String reason = exportReason(deferred);
     ExportForm form = calendar.exportForm();
     if (form == null) {
-      meters.counter("collection.ffvb.export", "outcome", "unavailable").increment();
+      countExport(reason, "unavailable");
       finishExport(
           deferred,
           at,
@@ -193,11 +264,54 @@ final class FfvbPassage {
       return null;
     }
     ExportContext context = calendar.exportContext();
-    return () -> export(form, context, at, deferred);
+    return new PendingExport(
+        deferred.stream()
+            .map(read -> new Key(read.role().target()))
+            .collect(Collectors.toUnmodifiableSet()),
+        () -> export(form, context, at, deferred, reason),
+        () -> {
+          countExport(reason, "cancelled");
+          finishExport(deferred, at, null, new PermitUnavailable(null));
+        });
+  }
+
+  /** An independent access restriction can end this GET without ever starting its export. */
+  record PendingExport(Set<Key> keys, Runnable fetch, Runnable retainHtml) implements Runnable {
+    boolean requires(Target target) {
+      return keys.contains(new Key(target));
+    }
+
+    @Override
+    public void run() {
+      fetch.run();
+    }
+  }
+
+  private static String exportReason(List<CalendarRead> deferred) {
+    for (CalendarRead item : deferred) {
+      if (item.role().target().pointsFollowUp()
+          && item.fixtures().rows().stream().anyMatch(FfvbFacts.Row::needsPoints)) {
+        return "identity_and_points";
+      }
+    }
+    return "identity";
+  }
+
+  private void countExport(String reason, String outcome) {
+    CollectionMetrics.record(
+        () ->
+            meters
+                .counter("collection.ffvb.export", "reason", reason, "outcome", outcome)
+                .increment());
   }
 
   /** One shared attempt. Missing support must not discard independently attributable HTML rows. */
-  private void export(ExportForm form, ExportContext context, Instant at, List<Deferred> deferred) {
+  private void export(
+      ExportForm form,
+      ExportContext context,
+      Instant at,
+      List<CalendarRead> deferred,
+      String reason) {
     String outcome = "failed";
     FfvbExport export;
     Instant received;
@@ -207,6 +321,9 @@ final class FfvbPassage {
       if (!form.action().equals(response.url())) {
         throw new FfvbAcquisitionException("Unexpected FFVB export destination");
       }
+      CollectionMetrics.record(
+          () ->
+              meters.timer("collection.ffvb.export.delay").record(Duration.between(at, received)));
       export = context.read(response.body());
       outcome = "success";
     } catch (CancellationException | CollectionBackendFailure stopped) {
@@ -214,36 +331,41 @@ final class FfvbPassage {
       outcome = stopped instanceof FfvbRequestBudget.NextHop ? null : "cancelled";
       throw stopped;
     } catch (RuntimeException failure) {
+      RuntimeException diagnostic = failure;
       if (failure instanceof PermitUnavailable refused && !refused.isExchangeStarted()) {
-        outcome = "cancelled";
-        throw refused;
+        if (!(refused.getCause() instanceof UncheckedIOException routeFailure)) {
+          outcome = "cancelled";
+          throw refused;
+        }
+        // A confirmed route failure leaves the original GET valid for partial delivery.
+        diagnostic = routeFailure;
       }
-      finishExport(deferred, at, null, failure);
+      finishExport(deferred, at, null, diagnostic);
       return;
     } finally {
       if (outcome != null) {
-        meters.counter("collection.ffvb.export", "outcome", outcome).increment();
+        countExport(reason, outcome);
       }
     }
     finishExport(deferred, received, export, null);
   }
 
-  private static void finishExport(
-      List<Deferred> deferred,
+  private void finishExport(
+      List<CalendarRead> deferred,
       Instant observedAt,
       @Nullable FfvbExport export,
       @Nullable RuntimeException failure) {
-    for (Deferred item : deferred) {
-      Role role = item.role();
-      Calendar facts;
+    for (CalendarRead item : deferred) {
+      Runnable delivery;
       try {
-        facts = item.fixtures().calendar(export);
-      } catch (RuntimeException invalid) {
-        role.fail(invalid);
+        delivery = calendarDelivery(item, observedAt, export, failure);
+      } catch (FfvbAcquisitionException | CalendarTooLargeException invalid) {
+        item.role().fail(invalid);
         continue;
       }
-      role.owner()
-          .submitCalendar(role.target(), role.ordinal(), facts, observedAt, () -> {}, failure);
+      if (delivery != null) {
+        delivery.run();
+      }
     }
   }
 }

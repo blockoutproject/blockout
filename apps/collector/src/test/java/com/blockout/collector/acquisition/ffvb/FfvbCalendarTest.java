@@ -21,7 +21,6 @@ import org.jsoup.Jsoup;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("FFVB complete page attribution")
@@ -45,56 +44,129 @@ class FfvbCalendarTest {
     FfvbCalendar later = page(second.url(), group("AX", "M001").replace("value=001", "value=007"));
 
     // When / Then
-    assertThat(earlier.calendar(first, null).matches().getFirst().home().clubReference())
+    assertThat(earlier.fixtures(first).calendar(null).matches().getFirst().home().clubReference())
         .isEqualTo("001");
-    assertThat(later.calendar(second, null).matches().getFirst().home().clubReference())
+    assertThat(later.fixtures(second).calendar(null).matches().getFirst().home().clubReference())
         .isEqualTo("007");
-    assertThatThrownBy(() -> earlier.calendar(second, null))
+    assertThatThrownBy(() -> earlier.fixtures(second).calendar(null))
         .isInstanceOf(FfvbAcquisitionException.class);
     assertThatThrownBy(() -> later.standings(first)).isInstanceOf(FfvbAcquisitionException.class);
   }
 
-  @ParameterizedTest
-  @CsvSource({
-    "M1, M1, true",
-    "M1, M2, false",
-    "Home<input, Away<input, false",
-    ">3</td><td>1, >2</td><td>1, false",
-    "25-21, 25-22, false"
-  })
-  @DisplayName("Individual and shared pages preserve differences in fixtures and official tables")
-  void preservesDistinctFacts(String original, String replacement, boolean agrees) {
+  @Test
+  @DisplayName("Blank and conventional unknown schedules give identical comparison evidence")
+  void normalizesUnknownSchedules() {
     // Given
-    Target shared = pool("AX");
-    Target individual =
-        shared.toBuilder().url(URI.create(BASE + "poule=AX&coddiv=DIV&tour=01")).build();
-    String html = group("AX", "M1");
-    FfvbCalendar round = page(shared.url(), html);
-    FfvbCalendar single = page(individual.url(), html.replace(original, replacement));
+    String html = group("AX", "M001");
+    FfvbCalendar blank = page(SINGLE, html.replace("20/12/26", "").replace("14:30", ""));
+    FfvbCalendar zero =
+        page(ROUND, html.replace("20/12/26", "0000-00-00").replace("14:30", "00:00"));
 
-    // When
-    FfvbCalendar.Fixtures fixtures = single.fixtures(individual);
-    Standings table = single.standings(individual);
-
-    // Then
-    assertThat(fixtures.equals(round.fixtures(shared)) && table.equals(round.standings(shared)))
-        .isEqualTo(agrees);
+    // When / Then
+    assertThat(blank.fixtures(single())).isEqualTo(zero.fixtures(pool("AX")));
   }
 
   @Test
-  @DisplayName("A missing set breakdown requests an export only on an admitted points check")
+  @DisplayName("An explicit unit span never hides the second fixture or its export requirement")
+  void accountsForUnitSpans() {
+    // Given
+    String second =
+        fixtures("M002").replace("Journée 01", "Journée 02").replace("name=id_club", "name=other");
+    String html = group("AX", "M001") + second;
+    FfvbCalendar plain = page(SINGLE, html);
+    FfvbCalendar spanned = page(SINGLE, html.replace("pt>M002", "pt colspan=1>M002"));
+    Target target = single();
+
+    // When / Then
+    assertThat(spanned.fixtures(target).needsExport()).isTrue();
+    assertThat(spanned.fixtures(target)).isEqualTo(plain.fixtures(target));
+    assertThat(spanned.fixtures(target).calendar(null).complete()).isFalse();
+    assertThat(spanned.standings(target)).isEqualTo(plain.standings(target));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"<td colspan=2>M002</td>", "<th>M002</th>"})
+  @DisplayName("A truncated fixture prevents withdrawals while its neighbor and table stay usable")
+  void retainsUnresolvedRows(String reference) {
+    // Given
+    String html =
+        group("AX", "M001")
+            + "<table><tr><td>Journée 02</td></tr><tr><td colspan=12>Note</td></tr>"
+            + "<tr>"
+            + reference
+            + "<td>20/12/26</td></tr></table>";
+    FfvbCalendar page = page(SINGLE, html);
+
+    // When
+    Calendar calendar = page.fixtures(single()).calendar(null);
+
+    // Then
+    assertThat(calendar.complete()).isFalse();
+    assertThat(calendar.failures())
+        .extracting(failure -> failure.sourceReference())
+        .containsExactly("M002");
+    assertThat(calendar.matches()).extracting(Match::nativeMatchReference).containsExactly("M001");
+    assertThat(page.standings(single()).rows()).hasSize(2);
+  }
+
+  @Test
+  @DisplayName("A match on two different days is isolated before requesting an export")
+  void isolatesConflictingMatchdays() {
+    // Given
+    String disputed = fixtures("M001").replace("name=id_club", "name=other");
+    String html =
+        marker("AX")
+            + disputed
+            + disputed.replace("Journée 01", "Journée 02")
+            + fixtures("M002").replace("Journée 01", "Journée 03");
+    FfvbCalendar page = page(ROUND, html);
+
+    // When
+    Calendar calendar = page.fixtures(pool("AX")).calendar(null);
+
+    // Then
+    assertThat(page.fixtures(pool("AX")).needsExport()).isFalse();
+    assertThat(calendar.complete()).isFalse();
+    assertThat(calendar.matches()).extracting(Match::nativeMatchReference).containsExactly("M002");
+    assertThat(calendar.failures())
+        .extracting(failure -> failure.sourceReference())
+        .containsExactly("M001");
+  }
+
+  @Test
+  @DisplayName("Identical repeats count once and a later repeat cannot settle a club conflict")
+  void isolatesRepeatedReferences() {
+    // Given
+    String first = fixtures("M001");
+    String conflict = first.replace("value=001", "value=008");
+    String second = fixtures("M002");
+    FfvbCalendar page = page(SINGLE, marker("AX") + first + conflict + first + second + second);
+
+    // When
+    Calendar calendar = page.fixtures(single()).calendar(null);
+
+    // Then
+    assertThat(calendar.complete()).isFalse();
+    assertThat(calendar.matches()).extracting(Match::nativeMatchReference).containsExactly("M002");
+    assertThat(calendar.failures())
+        .extracting(failure -> failure.sourceReference())
+        .containsExactly("M001");
+  }
+
+  @Test
+  @DisplayName("A missing set breakdown leaves the HTML calendar complete and usable")
   void distinguishesMissingPointsFromAnIdentityCheck() {
     // Given
     FfvbCalendar page =
         page(SINGLE, marker("AX") + fixtures("M001").replace("25-20,25-19,25-21", ""));
 
     // When / Then
-    assertThat(page.needsExport(single())).isFalse();
+    assertThat(page.fixtures(single()).needsExport()).isFalse();
     Target points = single().toBuilder().pointsFollowUp(true).build();
-    assertThat(page.needsExport(points)).isTrue();
-    Calendar unresolved = page.calendar(points, null);
+    assertThat(page.fixtures(points).needsExport()).isFalse();
+    Calendar unresolved = page.fixtures(points).calendar(null);
     assertThat(unresolved.complete()).isTrue();
-    assertThat(unresolved.acquisitionSuccessful()).isFalse();
+    assertThat(unresolved.acquisitionSuccessful()).isTrue();
     assertThat(unresolved.matches().getFirst().facts().result().get().homeSets()).isEqualTo(3);
   }
 
@@ -109,14 +181,14 @@ class FfvbCalendarTest {
             group("AX", "M001") + ambiguous + standings() + fixtures("M002") + group("DX", "M003"));
 
     // When / Then
-    assertThat(page.calendar(pool("AX"), null).matches())
+    assertThat(page.fixtures(pool("AX")).calendar(null).matches())
         .extracting(Match::nativeMatchReference)
         .containsExactly("M001");
-    assertThatThrownBy(() -> page.calendar(pool("BX"), null))
+    assertThatThrownBy(() -> page.fixtures(pool("BX")).calendar(null))
         .isInstanceOf(FfvbAcquisitionException.class);
     assertThatThrownBy(() -> page.standings(pool("CX")))
         .isInstanceOf(FfvbAcquisitionException.class);
-    assertThat(page.calendar(pool("DX"), null).matches())
+    assertThat(page.fixtures(pool("DX")).calendar(null).matches())
         .extracting(Match::nativeMatchReference)
         .containsExactly("M003");
     assertThatThrownBy(page::groups).isInstanceOf(FfvbAcquisitionException.class);
@@ -129,7 +201,7 @@ class FfvbCalendarTest {
     FfvbCalendar page = page(ROUND, group("AX", "M001") + standings() + fixtures("M002"));
 
     // When / Then
-    assertThat(page.calendar(pool("AX"), null).matches())
+    assertThat(page.fixtures(pool("AX")).calendar(null).matches())
         .extracting(Match::nativeMatchReference)
         .containsExactly("M001");
     assertThatThrownBy(() -> page.standings(pool("BX")))
@@ -144,29 +216,34 @@ class FfvbCalendarTest {
     FfvbCalendar page = page(ROUND, group("AX", "M001") + fixtures("M002") + group("CX", "M003"));
 
     // When / Then
-    assertThatThrownBy(() -> page.calendar(pool("AX"), null))
+    assertThatThrownBy(() -> page.fixtures(pool("AX")).calendar(null))
         .isInstanceOf(FfvbAcquisitionException.class);
-    assertThat(page.calendar(pool("CX"), null).matches())
+    assertThat(page.fixtures(pool("CX")).calendar(null).matches())
         .extracting(Match::nativeMatchReference)
         .containsExactly("M003");
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(strings = {"", " colspan=1", " colspan=2"})
   @DisplayName("An unselected, unsupported group still disqualifies a shared match reference")
-  void checksReferencesAcrossTheWholePage() {
+  void checksReferencesAcrossTheWholePage(String span) {
     // Given
+    String firstDay = group("AX", "M001").replace("name=id_club", "name=other");
     String secondDay = fixtures("M002").replace("Journée 01", "Journée 02");
     String unknown =
         "<table><tr><td class=lienblanc_pt colspan=12>Phase 1</td></tr>"
-            + "<tr><td>M001</td><td>20/12/26</td>"
+            + "<tr><td"
+            + span
+            + ">M001</td><td>20/12/26</td>"
             + "<td></td>".repeat(11)
             + "</tr></table>";
-    FfvbCalendar page = page(ROUND, group("AX", "M001") + secondDay + marker("BX") + unknown);
+    FfvbCalendar page = page(ROUND, firstDay + secondDay + marker("BX") + unknown);
 
     // When
-    Calendar calendar = page.calendar(pool("AX"), null);
+    Calendar calendar = page.fixtures(pool("AX")).calendar(null);
 
     // Then
+    assertThat(page.fixtures(pool("AX")).needsExport()).isFalse();
     assertThat(calendar.complete()).isFalse();
     assertThat(calendar.matches()).extracting(Match::nativeMatchReference).containsExactly("M002");
     assertThat(calendar.failures())
@@ -187,7 +264,7 @@ class FfvbCalendarTest {
     FfvbExport csv = page.exportContext().read(export("TEST", "M001", "M002", reference));
 
     // When
-    Calendar calendar = page.calendar(pool("AX"), csv);
+    Calendar calendar = page.fixtures(pool("AX")).calendar(csv);
 
     // Then
     assertThat(calendar.complete()).isFalse();
@@ -211,7 +288,7 @@ class FfvbCalendarTest {
     FfvbCalendar page = page(SINGLE, marker("AX") + extra + fixtures("M001"));
 
     // When
-    Calendar calendar = page.calendar(single(), null);
+    Calendar calendar = page.fixtures(single()).calendar(null);
 
     // Then
     assertThat(calendar.acquisitionSuccessful()).isTrue();
@@ -228,7 +305,7 @@ class FfvbCalendarTest {
     FfvbCalendar page = page(SINGLE, html.replace("<td class=lienquestion_pt>", referenceCell));
 
     // When / Then
-    assertThatThrownBy(() -> page.needsExport(single()))
+    assertThatThrownBy(() -> page.fixtures(single()).needsExport())
         .isInstanceOfSatisfying(
             FfvbAcquisitionException.class,
             failure ->
@@ -279,7 +356,7 @@ class FfvbCalendarTest {
       FfvbCalendar page = page(SINGLE, marker("AX") + table + fixtures("M001"));
       assertThatThrownBy(() -> page.standings(single()))
           .isInstanceOf(FfvbAcquisitionException.class);
-      assertThat(page.calendar(single(), null).complete()).isTrue();
+      assertThat(page.fixtures(single()).calendar(null).complete()).isTrue();
     }
   }
 
@@ -294,14 +371,14 @@ class FfvbCalendarTest {
         page(SINGLE, empty.replace("</td><td", "</td></tr></table><table><tr><td"));
 
     // When / Then
-    assertThatThrownBy(() -> unrelated.calendar(single(), null))
+    assertThatThrownBy(() -> unrelated.fixtures(single()).calendar(null))
         .isInstanceOf(FfvbAcquisitionException.class);
     assertThatThrownBy(() -> unrelated.standings(single()))
         .isInstanceOf(FfvbAcquisitionException.class);
-    assertThat(page.calendar(single(), null).complete()).isTrue();
+    assertThat(page.fixtures(single()).calendar(null).complete()).isTrue();
     assertThat(page.standings(single()).publicationState())
         .isEqualTo(StandingsPublicationStateEnum.NOT_PUBLISHED);
-    assertThatThrownBy(() -> unknown.calendar(single(), null))
+    assertThatThrownBy(() -> unknown.fixtures(single()).calendar(null))
         .isInstanceOf(FfvbAcquisitionException.class);
     assertThatThrownBy(() -> unknown.standings(single()))
         .isInstanceOf(FfvbAcquisitionException.class);
@@ -315,12 +392,25 @@ class FfvbCalendarTest {
     FfvbCalendar unmarked = page(SINGLE, fixtures("M001"));
 
     // When / Then
-    assertThatThrownBy(() -> unmarked.calendar(single(), null))
+    assertThatThrownBy(() -> unmarked.fixtures(single()).calendar(null))
         .isInstanceOf(FfvbAcquisitionException.class);
     for (String filter : List.of("journee=01", "jo=2", "club=001", "equipe=Home", "poule=BX")) {
       assertThatThrownBy(() -> page(URI.create(SINGLE + "&" + filter), html))
           .isInstanceOf(FfvbAcquisitionException.class);
     }
+  }
+
+  @Test
+  @DisplayName("The division remains binding outside a numbered round")
+  void refusesUnrelatedDivision() {
+    // Given
+    URI other = URI.create(BASE + "division=OTHER");
+    FfvbCalendar page = page(other, group("AX", "M01"));
+    Target target = single().toBuilder().url(other).competitionReference("DIV").build();
+
+    // When / Then
+    assertThatThrownBy(() -> page.fixtures(target).calendar(null))
+        .isInstanceOf(FfvbAcquisitionException.class);
   }
 
   @Test
@@ -332,7 +422,7 @@ class FfvbCalendarTest {
     Target target = single().toBuilder().url(other).build();
 
     // When / Then
-    assertThatThrownBy(() -> page.calendar(target, null))
+    assertThatThrownBy(() -> page.fixtures(target).calendar(null))
         .isInstanceOf(FfvbAcquisitionException.class);
     assertThatThrownBy(() -> page.standings(target)).isInstanceOf(FfvbAcquisitionException.class);
   }
@@ -357,7 +447,7 @@ class FfvbCalendarTest {
     FfvbCalendar page = page(SINGLE, "<input name=cal_codpoule value=AX>" + fixtures("M1"));
 
     // When / Then
-    assertThatThrownBy(() -> page.calendar(single(), null))
+    assertThatThrownBy(() -> page.fixtures(single()).calendar(null))
         .isInstanceOf(FfvbAcquisitionException.class);
   }
 

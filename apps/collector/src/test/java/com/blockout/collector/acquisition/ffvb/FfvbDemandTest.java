@@ -13,6 +13,8 @@ import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
+import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
+import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Plan;
@@ -29,6 +31,9 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("FFVB demand observations")
 class FfvbDemandTest {
@@ -136,6 +141,60 @@ class FfvbDemandTest {
         .isEqualTo(1);
   }
 
+  @ParameterizedTest(name = "GET offset {0}s, export released at +{1}s, extra read = {2}")
+  @CsvSource({
+    "-1,960,false",
+    "299,901,true",
+    "300,960,false",
+    "240,900,false",
+    "240,1786,true",
+    "240,1787,false"
+  })
+  @DisplayName(
+      "Only the first decision after an export blocking the whole points window can use its release")
+  void releasesBlockedPoints(long start, long end, boolean expected) {
+    // Given
+    Instant observed = NOW.minusSeconds(end + 14);
+    Instant startedAt = observed.plusSeconds(start);
+    Fact calendar =
+        candidate(1, CollectionTargetKindEnum.CALENDAR)
+            .verified(true)
+            .readStartedAt(startedAt)
+            .lastVerifiedStart(startedAt)
+            .missingSetPointsSince(observed)
+            .build();
+    Fact other =
+        calendar.toBuilder()
+            .target(candidate(2, CollectionTargetKindEnum.CALENDAR).build().target())
+            .build();
+    Facts page = new Facts(List.of(calendar, other), null);
+    Instant extended = NOW.minusSeconds(1800).minusNanos(1000);
+    when(backend.facts(INCARNATION, CONTEXT, 7, FROM, THROUGH, extended, BEFORE, null))
+        .thenReturn(page);
+    when(backend.facts(
+            INCARNATION,
+            CONTEXT,
+            7,
+            FROM.plusSeconds(14),
+            THROUGH.plusSeconds(14),
+            AFTER.plusSeconds(14),
+            BEFORE.plusSeconds(14),
+            null))
+        .thenReturn(page);
+    Grant held = new Grant(new UUID(0, 105), 1, 1, calendar.target(), false);
+    demand.released(CONTEXT, List.of(held), startedAt, observed.plusSeconds(end));
+
+    // When
+    Plan first = demand.evaluate(INCARNATION, List.of(CONTROL), NOW).get(CONTEXT);
+    Plan missed = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(14)).get(CONTEXT);
+
+    // Then
+    assertThat(first.needs())
+        .extracting(Need::target)
+        .containsExactlyElementsOf(expected ? List.of(calendar.target()) : List.of());
+    assertThat(missed.needs()).isEmpty();
+  }
+
   @Test
   @DisplayName("A missing continuation aborts the decision before publishing any sample")
   void refusesIncompleteFacts() {
@@ -196,6 +255,110 @@ class FfvbDemandTest {
   }
 
   @Test
+  @DisplayName(
+      "A replacement verified before its first periodic evaluation keeps its next due time")
+  void honorsVerifiedReplacement() {
+    // Given
+    Fact previous =
+        candidate(1, CollectionTargetKindEnum.CALENDAR)
+            .verified(true)
+            .hasFixtures(false)
+            .lastVerifiedStart(NOW.minusSeconds(30))
+            .build();
+    Instant verifiedAt = NOW.plusSeconds(30);
+    Fact changed =
+        previous.toBuilder()
+            .target(replacement(previous.target()))
+            .lastVerifiedStart(verifiedAt)
+            .build();
+    when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
+        .thenReturn(new Facts(List.of(previous), null), new Facts(List.of(changed), null));
+    demand.evaluate(INCARNATION, List.of(CONTROL), NOW);
+
+    // When
+    Plan next = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(60)).get(CONTEXT);
+
+    // Then
+    assertThat(next.needs()).isEmpty();
+    assertThat(next.nextDue()).isEqualTo(verifiedAt.plus(Duration.ofDays(1)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName(
+      "A changed link or round clears isolation and starts its own wait for a verified read")
+  void requalifiesChangedScope(boolean changedLink) {
+    // Given
+    Fact previous = candidate(1, CollectionTargetKindEnum.CALENDAR).build();
+    Fact sibling =
+        candidate(2, CollectionTargetKindEnum.CALENDAR)
+            .verified(true)
+            .lastVerifiedStart(NOW)
+            .build();
+    Fact changed =
+        previous.toBuilder()
+            .target(
+                changedLink
+                    ? replacement(previous.target())
+                    : previous.target().toBuilder().tourReference("02").build())
+            .build();
+    Fact verified =
+        changed.toBuilder().verified(true).lastVerifiedStart(NOW.plusSeconds(90)).build();
+    Facts pending = new Facts(List.of(changed, sibling), null);
+    when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
+        .thenReturn(
+            new Facts(List.of(previous, sibling), null),
+            pending,
+            pending,
+            new Facts(List.of(verified, sibling), null));
+
+    // When
+    Plan initial = demand.evaluate(INCARNATION, List.of(CONTROL), NOW).get(CONTEXT);
+    demand.structure(previous.target(), false, NOW.plusSeconds(10));
+    demand.structure(previous.target(), false, NOW.plusSeconds(30));
+    Plan first = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(60)).get(CONTEXT);
+    Plan waiting = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(90)).get(CONTEXT);
+    Plan served = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(120)).get(CONTEXT);
+
+    // Then
+    assertThat(initial.needs()).extracting(Need::due).containsExactly(NOW);
+    assertThat(first.needs()).extracting(Need::target).containsExactly(changed.target());
+    assertThat(waiting.needs()).extracting(Need::due).containsExactly(NOW.plusSeconds(60));
+    assertThat(served.needs()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("After a pause only failures on the same link count towards isolation")
+  void countsFailuresOnTheSameLinkAcrossPause(boolean changedLink) {
+    // Given
+    Fact menu =
+        candidate(100, CollectionTargetKindEnum.DISCOVERY)
+            .verified(true)
+            .lastVerifiedStart(NOW)
+            .build();
+    Fact page = candidate(1, CollectionTargetKindEnum.CALENDAR).build();
+    Fact resumed = changedLink ? page.toBuilder().target(replacement(page.target())).build() : page;
+    Facts afterPause = new Facts(List.of(menu, resumed), null);
+    when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
+        .thenReturn(new Facts(List.of(menu, page), null), afterPause, afterPause);
+    demand.evaluate(INCARNATION, List.of(CONTROL), NOW);
+    demand.structure(page.target(), false, NOW.plusSeconds(5));
+    demand.evaluate(INCARNATION, List.of(), NOW.plusSeconds(10));
+
+    // When
+    Plan first = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(60)).get(CONTEXT);
+    demand.structure(resumed.target(), false, NOW.plusSeconds(65));
+    Plan second = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(70)).get(CONTEXT);
+
+    // Then
+    assertThat(first.needs()).extracting(Need::target).containsExactly(resumed.target());
+    assertThat(second.needs())
+        .extracting(Need::target)
+        .containsExactly(changedLink ? resumed.target() : menu.target());
+  }
+
+  @Test
   @DisplayName("Only a second structural failure isolates a role until verified menu evidence")
   void requalifiesAfterTwoFailures() {
     // Given
@@ -234,6 +397,10 @@ class FfvbDemandTest {
     assertThat(recovered.selection())
         .singleElement()
         .satisfies(role -> assertThat(role.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR));
+  }
+
+  private static Target replacement(Target target) {
+    return target.toBuilder().url(target.url().resolve("/updated")).build();
   }
 
   private double due(String role, String outcome) {

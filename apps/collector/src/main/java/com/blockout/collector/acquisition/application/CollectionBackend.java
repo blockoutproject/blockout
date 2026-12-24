@@ -302,7 +302,8 @@ public interface CollectionBackend {
   }
 
   /** A qualified pair can retain a prior comparison. Only matching contents establish a new one. */
-  record Publication(UUID poolId, URI individualUrl, URI sharedUrl, boolean compared) {}
+  record Publication(
+      UUID poolId, URI individualUrl, URI sharedUrl, boolean compared, Boolean contradicted) {}
 
   /** Independent actual evidence; null counts mean unmeasured. */
   record Result(
@@ -318,7 +319,7 @@ public interface CollectionBackend {
       Long rejectedCount,
       Instant sportingDetailAttemptedAt,
       List<Publication> sharedPublications) {
-    /** Keep optional discovery evidence off all other requests. */
+    /** Omitted comparisons have no effect on a previously verified pair. */
     public Result {
       sharedPublications =
           sharedPublications == null || sharedPublications.isEmpty()

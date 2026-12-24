@@ -103,6 +103,17 @@ For shared publications (A65–A66), distinguish **not compared**, **confirmed**
 
 Revoke affected sharing on changed scope or established contradiction. Compare before submitting disputed facts. First presence after a blank is distinct from conflicting non-empty values. Retain the last certain facts and confirm on the most specific source before sending a correction. Requalify changed references promptly. Report the first structural defect. Isolate the scope after two consecutive defects or a withdrawn page and revisit its menu. Leave unrelated work eligible. Distinguish unavailable evaluation from zero demand. Measure actual sends, local refusals, due-to-start delay and observation-to-acceptance delay separately with bounded dimensions (FR-040–043).
 
+The existing F01 result operation carries these decisions in `sharedPublications`. Omit the list when there is no evidence to report. Only a successful discovery integration may register pairs. On an individual sporting read, use at most one registered pair for the exact pool, binding and role.
+
+| Evidence                                        | Phase and outcome                                                           | Effect                                                                       |
+| ----------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Discovery with `compared=false`                 | Successful discovery integration                                            | Register the candidate. Keep proof only for an identical pair.               |
+| Discovery with `compared=true`                  | Successful discovery integration                                            | Retain the existing contract for authorization based on both verified roles. |
+| Role with `compared=true`                       | Successful calendar or standings integration after acknowledged acquisition | Confirm that role only.                                                      |
+| Role with `compared=false`, `contradicted=true` | Failed calendar or standings acquisition                                    | Revoke that role only. Withhold the disputed observation.                    |
+
+Only the last case sets `contradicted`. An omitted flag means false. Reporting an unavailable comparison as a contradiction or asserting both flags is invalid.
+
 ### Coordinated F01 delivery
 
 Lint and bundle the ingestion root with Redocly. Regenerate the Spring interfaces and Java collector client from the same reviewed OpenAPI source. Verify generated bindings and paired behavior, including stale grants, lost replies and retained data. Deploy compatible schema and backend changes before the collector. Keep FFVB disabled across any incompatible upgrade or rollback and run only one arbiter. No fallback to target-only admission.

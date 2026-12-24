@@ -22,8 +22,9 @@ public record RecordCollectionResult(
     Long rejectedCount,
     Instant sportingDetailAttemptedAt,
     List<Publication> sharedPublications) {
-  /** Two qualified URLs for the same accepted catalogue entry. */
-  public record Publication(UUID poolId, URI individualUrl, URI sharedUrl, boolean compared) {}
+  /** One catalogue pair and the outcome of an authorized comparison, if performed. */
+  public record Publication(
+      UUID poolId, URI individualUrl, URI sharedUrl, boolean compared, boolean contradicted) {}
 
   public RecordCollectionResult {
     sharedPublications = sharedPublications == null ? List.of() : List.copyOf(sharedPublications);

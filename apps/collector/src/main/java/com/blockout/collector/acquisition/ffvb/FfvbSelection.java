@@ -2,7 +2,6 @@ package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.ScopeFailure;
 import com.blockout.collector.acquisition.ffvb.FfvbRead.Priority;
-import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import java.net.URI;
 import java.time.Instant;
 import java.util.HashMap;
@@ -34,9 +33,7 @@ final class FfvbSelection {
     // A catalogue may lead back to a division already waiting for its export.
     Set<URI> awaiting = new HashSet<>();
     for (FfvbRead visit : choices) {
-      if (visit.supplement != null
-          && visit.group.needs().stream()
-              .anyMatch(need -> need.target().kind() == CollectionTargetKindEnum.CALENDAR)) {
+      if (visit.supplement instanceof FfvbPassage.PendingExport) {
         awaiting.add(FfvbPage.complete(URI.create(visit.group.reference())));
       }
     }
