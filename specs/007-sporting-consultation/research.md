@@ -40,6 +40,14 @@ FR-008 consumes [F13’s shared-route/anchored-Stack composition](../003-shared-
 
 **Alternatives considered**: A fixed card clips distinguishing words. Replacing the whole pager also discards the position in Infos. Three screen wrappers would duplicate the same layout without simplifying the reads.
 
+## Home calendar
+
+**Decision**: Use the existing single-column path in `SportingCalendarView` for both Home tabs. Keep the date, pool heading and match card in the sporting feature, independent of Home controls.
+
+**Rationale**: [Legend List](https://legendapp.com/open-source/list/v3/api/#stickyheaderconfig) already pins date rows at the offset supplied by `PageList`. A separate cell per match keeps long days virtualized. [React Native Flexbox](https://reactnative.dev/docs/0.88/flexbox) lets the two teams share the remaining width and stretch to the taller column. Reserve space around the slanted fill because [transforms](https://reactnative.dev/docs/0.88/transforms) leave layout bounds unchanged.
+
+**Alternatives considered**: A floating overlay would duplicate scroll tracking. Selecting the design by column count would also change Club, Team and Pool at large text sizes. Measuring every name in JavaScript would add a second layout pass.
+
 ## Sporting list rows
 
 **Decision**: Replace the two entity card layouts in the sporting feature with one open row and its loading presentation. Derive the visible facts from [existing summaries](data-model.md#sporting-list-rows) at render time. Keep list behavior with the scene.
