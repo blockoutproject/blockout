@@ -107,10 +107,15 @@ class FfvbPassageTest {
     verifyNoMoreInteractions(observations);
   }
 
-  @Test
-  @DisplayName("One necessary identity export can cover the same pool's points check")
-  void sharesIdentityExportWithPoints() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("One identity export covers the points check even when its timing is unavailable")
+  void sharesIdentityExportWithPoints(boolean unavailable) {
     // Given
+    if (unavailable) {
+      meters.timer("collection.ffvb.publication", "grouped", "false");
+      meters.counter("collection.ffvb.export.delay");
+    }
     URI url = publication("TEST");
     String html = FORM + withoutClubs(group("AX", "M1")).replace("25-20,25-19,25-21", "");
     when(http.page(url))
