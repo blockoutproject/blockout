@@ -410,6 +410,9 @@ public interface CollectionStore {
   /** Returns only the roles still owned by this exact outstanding exchange. */
   List<Held> reservationRoles(UUID reservationId);
 
+  /** Stage a newly authorized additional target with its exchange. */
+  void addGrant(Held role);
+
   /** Attach or release an exchange without replacing the authorized target context. */
   void saveGrant(Held role);
 

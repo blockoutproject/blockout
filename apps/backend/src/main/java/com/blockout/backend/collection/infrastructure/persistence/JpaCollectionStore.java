@@ -642,7 +642,7 @@ class JpaCollectionStore implements CollectionStore {
     // Snapshot inserts are queued until flush in the admission session.
     entityManager.unwrap(Session.class).setJdbcBatchSize(TARGET_INSERT_BATCH_SIZE);
     for (CollectionState.Target value : values) {
-      persistTarget(cycleId, value);
+      entityManager.persist(newTarget(cycleId, value));
     }
   }
 
@@ -677,14 +677,13 @@ class JpaCollectionStore implements CollectionStore {
     return targets.findByReservationId(reservationId).stream().map(mapper::toHeld).toList();
   }
 
-  private CollectionTargetEntity persistTarget(UUID cycleId, CollectionState.Target target) {
+  private CollectionTargetEntity newTarget(UUID cycleId, CollectionState.Target target) {
     CollectionTargetEntity row = mapper.toEntity(target);
     row.setCycleId(cycleId);
     if (target.afterFinalScoreOnly()) {
       row.setKind(CollectionTargetEntity.Kind.STANDINGS_AFTER_FINAL_SCORE);
     }
     // Admission creates new snapshot keys. Merge would read each assigned key unnecessarily.
-    entityManager.persist(row);
     return row;
   }
 
@@ -699,15 +698,25 @@ class JpaCollectionStore implements CollectionStore {
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
+  public void addGrant(Held role) {
+    CollectionTargetEntity row = newTarget(role.cycleId(), role.target());
+    row.setAdditional(true);
+    grant(row, role);
+    entityManager.persist(row);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
   public void saveGrant(Held role) {
-    CollectionTargetEntity row = targets.findById(key(role.cycleId(), role.target())).orElse(null);
-    if (row == null) {
-      if (!role.additional()) {
-        throw CollectionConflictException.invalidContext();
-      }
-      row = persistTarget(role.cycleId(), role.target());
-      row.setAdditional(true);
-    }
+    CollectionTargetEntity row =
+        targets
+            .findById(key(role.cycleId(), role.target()))
+            .orElseThrow(CollectionConflictException::invalidContext);
+    grant(row, role);
+  }
+
+  private void grant(CollectionTargetEntity row, Held role) {
+    entityManager.unwrap(Session.class).setJdbcBatchSize(TARGET_INSERT_BATCH_SIZE);
     row.setReservationId(role.reservationId());
     row.setReadOrdinal(role.readOrdinal());
     row.setOptional(role.optional());

@@ -251,7 +251,7 @@ class CollectionGrantIntegrationTest {
   void preservesInitialCoverage() {
     // Given
     Target optional = TARGET.toBuilder().scopeId(new UUID(0, 1006)).build();
-    store.saveGrant(new Held(cycle.id(), optional, true, null, 1L, true, null, null));
+    store.addGrant(new Held(cycle.id(), optional, true, null, 1L, true, null, null));
     grantFirstRead(START);
     recordSuccess();
 

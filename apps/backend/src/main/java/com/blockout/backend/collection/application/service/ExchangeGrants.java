@@ -39,7 +39,11 @@ public class ExchangeGrants {
   private final Clock clock;
 
   public List<Grant> assign(
-      Request request, UUID reservation, Control control, CollectionSeasonView season) {
+      Request request,
+      UUID reservation,
+      Control control,
+      CollectionSeasonView season,
+      AdmissionTiming timing) {
     Cycle primary = current(control.currentCycleId(), request.incarnationId());
     Cycle extra = current(control.currentFastCycleId(), request.incarnationId());
     if ((primary == null && extra == null)
@@ -63,6 +67,19 @@ public class ExchangeGrants {
     Set<UUID> scopes = roles.stream().map(Role::scopeId).collect(Collectors.toSet());
     Map<Key, Held> initial = available(primary, scopes, reference);
     Map<Key, Held> additional = available(extra, scopes, reference);
+    boolean expanding =
+        periodic
+            && roles.stream()
+                .anyMatch(
+                    role ->
+                        !role.optional()
+                            && !pending(initial.get(new Key(role.scopeId(), role.kind()))));
+    if (expanding) {
+      timing.prepare();
+      timing.selecting();
+    } else {
+      timing.alreadyAdmitted();
+    }
     List<Target> targets =
         periodic ? facts.resolve(control, season, roles) : frozen(roles, primary);
     if (targets.size() != roles.size()
@@ -121,8 +138,15 @@ public class ExchangeGrants {
               optional,
               role.reference(),
               null);
-      store.saveGrant(held);
+      if (previous == null) {
+        store.addGrant(held);
+      } else {
+        store.saveGrant(held);
+      }
       result.add(new Grant(owner.id(), owner.cycleOrder(), order, target, optional));
+    }
+    if (expanding) {
+      timing.selected();
     }
     return result;
   }

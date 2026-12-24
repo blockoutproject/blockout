@@ -18,6 +18,7 @@ import com.blockout.backend.generated.ingestion.model.ExchangePurposeEnum;
 import com.blockout.backend.generated.ingestion.model.SourceValidationStateEnum;
 import com.blockout.backend.sporting.application.model.SportingViews.CollectionSeasonView;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -37,6 +38,7 @@ public class CollectionExchanges {
   private final CollectionStore store;
   private final ChangeCollectionSeasons seasons;
   private final ExchangeGrants grants;
+  private final MeterRegistry meters;
 
   @Transactional
   public ProviderAccess.Status access(UUID incarnationId, CollectionProviderEnum provider) {
@@ -47,32 +49,38 @@ public class CollectionExchanges {
   @Transactional
   public Reservation reserve(Request request) {
     validatePurpose(request);
-    UUID id =
-        access.reserve(request.provider(), request.incarnationId(), request.validationCycleId());
-    List<Grant> assigned =
-        switch (request.purpose()) {
-          case DIRECTORY -> List.of();
-          case VALIDATION -> {
-            validation(
-                request.validationCycleId(), request.incarnationId(), request.provider(), null);
-            yield List.of();
-          }
-          case PUBLICATION, CONTINUATION -> {
-            ControlScope scope = store.controlScope(request.controlId());
-            if (!scope.evidenceProvider().equals(request.provider().getValue())) {
-              throw invalidContext();
+    try (AdmissionTiming timing =
+        request.purpose() == ExchangePurposeEnum.PUBLICATION ? new AdmissionTiming(meters) : null) {
+      UUID id =
+          access.reserve(request.provider(), request.incarnationId(), request.validationCycleId());
+      List<Grant> assigned =
+          switch (request.purpose()) {
+            case DIRECTORY -> List.of();
+            case VALIDATION -> {
+              validation(
+                  request.validationCycleId(), request.incarnationId(), request.provider(), null);
+              yield List.of();
             }
-            CollectionSeasonView season =
-                scope.seasonId() == null
-                    ? null
-                    : seasons.lockCollectionStateForShare(scope.seasonId());
-            CollectionLifecycle.requireOpen(season);
-            Control control = store.lockControl(request.controlId());
-            CollectionRevision.requireRevision(request.revision(), control.revision());
-            yield grants.assign(request, id, control, season);
-          }
-        };
-    return new Reservation(id, assigned);
+            case PUBLICATION, CONTINUATION -> {
+              ControlScope scope = store.controlScope(request.controlId());
+              if (timing != null) {
+                timing.family(scope.family().getValue());
+              }
+              if (!scope.evidenceProvider().equals(request.provider().getValue())) {
+                throw invalidContext();
+              }
+              CollectionSeasonView season =
+                  scope.seasonId() == null
+                      ? null
+                      : seasons.lockCollectionStateForShare(scope.seasonId());
+              CollectionLifecycle.requireOpen(season);
+              Control control = store.lockControl(request.controlId());
+              CollectionRevision.requireRevision(request.revision(), control.revision());
+              yield grants.assign(request, id, control, season, timing);
+            }
+          };
+      return new Reservation(id, assigned);
+    }
   }
 
   private void validatePurpose(Request request) {
