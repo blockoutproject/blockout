@@ -4407,9 +4407,10 @@ class CollectionAdmissionIntegrationTest {
     }
   }
 
-  @Test
-  @DisplayName("Admission waits for the lifecycle owner and observes its committed closure")
-  void serializesWithClosure() {
+  @ParameterizedTest(name = "pause = {0}, conflict = {1}")
+  @CsvSource({"false, invalid-cycle-context", "true, stale-revision"})
+  @DisplayName("Admission waits for a concurrent pause or season closure and respects its commit")
+  void serializesWithPauseOrClosure(boolean pause, String conflictType) {
     // Given
     StartCycle command = new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null);
 
@@ -4419,10 +4420,14 @@ class CollectionAdmissionIntegrationTest {
           new TransactionTemplate(transactions)
               .execute(
                   status -> {
-                    seasons.lockCollectionState(season);
-                    sql.update(
-                        "UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?",
-                        season);
+                    if (pause) {
+                      controlChanges.setActivity(collectionOperator(), CONTROL, false);
+                    } else {
+                      seasons.lockCollectionState(season);
+                      sql.update(
+                          "UPDATE sporting_season SET collection_state = 'CLOSED' WHERE id = ?",
+                          season);
+                    }
                     return submitBlockedTransaction(worker, () -> cycles.admit(command));
                   });
 
@@ -4431,7 +4436,7 @@ class CollectionAdmissionIntegrationTest {
           .cause()
           .isInstanceOfSatisfying(
               CollectionConflictException.class,
-              conflict -> assertThat(conflict.getType()).isEqualTo("invalid-cycle-context"));
+              conflict -> assertThat(conflict.getType()).isEqualTo(conflictType));
     }
     assertThat(sql.queryForObject("SELECT COUNT(*) FROM collection_cycle", Long.class)).isZero();
   }
