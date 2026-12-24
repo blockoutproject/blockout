@@ -526,7 +526,8 @@ class FfvbCollectorTest {
                   false,
                   null,
                   uncertain ? null : ExchangeHoldEnum.REVIEW,
-                  null));
+                  null,
+                  List.of()));
       if (stop == ExportStop.LOST_OWNER) {
         when(lifecycle.work()).thenReturn(new Work(List.of(), List.of()));
       }

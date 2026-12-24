@@ -50,7 +50,7 @@ class FfvbSelectionTest {
     FfvbRead page =
         new FfvbRead(
             active.control,
-            new Group(background.key(), List.of(), List.of(served, pending), Set.of()));
+            new Group(background.group.reference(), List.of(), List.of(served, pending), Set.of()));
 
     // When
     page.supplement =
