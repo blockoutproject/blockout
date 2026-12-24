@@ -31,6 +31,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -160,9 +161,11 @@ class CollectionGrantIntegrationTest {
             });
   }
 
-  @Test
-  @DisplayName("A later result without a grant cannot inherit an earlier departure")
-  void keepsOnlyTheProvenStart() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "A failed read on a new link cannot reuse a verification, or claim an unproven start")
+  void keepsOnlyTheProvenStart(boolean replacement) {
     // Given
     grantFirstRead(START);
     recordSuccess();
@@ -176,7 +179,13 @@ class CollectionGrantIntegrationTest {
     Cycle next =
         store.createCycle(command, CollectionModeEnum.PERIODIC, null, START.plusSeconds(299));
     store.startControl(control, next);
-    store.addTargets(next.id(), List.of(TARGET));
+    Target target = replacement ? TARGET.toBuilder().url("replacement").build() : TARGET;
+    store.addTargets(next.id(), List.of(target));
+    Instant retry = START.plusSeconds(299);
+    if (replacement) {
+      store.saveGrant(
+          new Held(next.id(), target, false, new UUID(0, 1005), 2L, false, null, retry));
+    }
     results.record(
         next.id(), evidence(2, CollectionPhaseEnum.ACQUISITION, CollectionOutcomeEnum.FAILED));
 
@@ -185,8 +194,8 @@ class CollectionGrantIntegrationTest {
         .singleElement()
         .satisfies(
             attempt -> {
-              assertThat(attempt.readStartedAt()).isNull();
-              assertThat(attempt.lastVerifiedStart()).isEqualTo(START);
+              assertThat(attempt.readStartedAt()).isEqualTo(replacement ? retry : null);
+              assertThat(attempt.lastVerifiedStart()).isEqualTo(replacement ? null : START);
             });
   }
 

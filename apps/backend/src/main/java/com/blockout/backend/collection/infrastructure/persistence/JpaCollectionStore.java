@@ -744,6 +744,11 @@ class JpaCollectionStore implements CollectionStore {
       return;
     }
     // The cycle can rotate before the next selection, including after a failed attempt.
+    // The individual link owns the evidence, even when transport used a verified alternative.
+    if (!Objects.equals(acquisition.getReadReference(), target.url())) {
+      acquisition.setReadReference(target.url());
+      acquisition.setLastVerifiedStart(null);
+    }
     acquisition.setReadStartedAt(startedAt);
     if (acquisition.getOutcome() != CollectionOutcomeEnum.FAILED) {
       CollectionResultEntity integration = phase(cycle, command, CollectionPhaseEnum.INTEGRATION);

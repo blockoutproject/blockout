@@ -31,7 +31,7 @@ interface CollectionResultRepository
       SELECT NEW com.blockout.backend.collection.application.model.CollectionAttempt(
           r.scopeId, r.stage, r.lastAttemptAt, r.lastSuccessAt, r.outcome, i.outcome,
           r.cycleOrder, r.readOrdinal, r.lastSportingDetailAttemptAt,
-          r.readStartedAt, r.lastVerifiedStart)
+          r.readReference, r.readStartedAt, r.lastVerifiedStart)
       FROM CollectionResultEntity r
       LEFT JOIN CollectionResultEntity i ON i.controlId = r.controlId AND i.scopeId = r.scopeId
           AND i.stage = r.stage AND i.cycleOrder = r.cycleOrder AND i.readOrdinal = r.readOrdinal

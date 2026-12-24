@@ -551,6 +551,54 @@ class CollectionAdmissionIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "A retained pool keeps verification only for the role whose individual link is unchanged")
+  void attributesVerificationToTheReadLink() {
+    // Given
+    UUID pool = classifiedPoolWithStandings();
+    Role calendar = calendarRole();
+    Role table =
+        new Role(pool, CollectionTargetKindEnum.STANDINGS, SOURCE, calendar.reference(), false);
+    List<Role> roles = List.of(calendar, table);
+    prepareExchange();
+    cycles.admit(new StartCycle(CYCLE, STARTUP, CONTROL, null, 0, null, roles));
+    Reservation page = exchanges.reserve(publication(roles, 1));
+    report(page.reservationId(), NOW, Outcome.VALID, false, List.of());
+    long ordinal = page.grants().getFirst().readOrdinal();
+    recordObserved(CYCLE, pool, CollectionStageEnum.CALENDAR, ordinal, NOW.plusSeconds(1));
+    recordObserved(CYCLE, pool, CollectionStageEnum.STANDINGS, ordinal, NOW.plusSeconds(1));
+    results.complete(CYCLE, NOW.plusSeconds(2));
+
+    // When
+    sql.update(
+        "UPDATE sporting_pool SET calendar_url = calendar_url || '&changed=1' WHERE id = ?", pool);
+    runtimes.register(1, REPLACEMENT);
+    long revision =
+        collectionWork.work(REPLACEMENT).controls().stream()
+            .filter(c -> CONTROL.equals(c.id()))
+            .findFirst()
+            .orElseThrow()
+            .revision();
+    Page current = facts.page(REPLACEMENT, CONTROL, revision, null, NOW, NOW, NOW, NOW);
+
+    // Then
+    assertThat(current.items())
+        .filteredOn(item -> pool.equals(item.target().scopeId()))
+        .hasSize(2)
+        .allSatisfy(
+            item -> {
+              if (item.target().kind() == CollectionTargetKindEnum.CALENDAR) {
+                assertThat(item.readStartedAt()).isNull();
+                assertThat(item.lastVerifiedStart()).isNull();
+                assertThat(item.verified()).isFalse();
+              } else {
+                assertThat(item.lastVerifiedStart()).isEqualTo(NOW);
+                assertThat(item.verified()).isTrue();
+              }
+            });
+  }
+
+  @Test
   @DisplayName("A stale reservation rolls back and a proven non-send preserves the original role")
   void restoresUnsent() {
     // Given
@@ -3383,11 +3431,53 @@ class CollectionAdmissionIntegrationTest {
         .containsExactlyElementsOf(shared ? List.of(tuple(second, true)) : List.of());
   }
 
+  @Test
+  @DisplayName("Correcting set points alone does not reopen a confirmed result or its standings")
+  void acceptsSetPointCorrectionWithoutAnotherFinal() {
+    // Given
+    UUID pool = classifiedPoolWithStandings();
+    UUID cycle = admitFfvbAt(0);
+    assertThat(acceptCalendar(cycle, pool, 1, true, finalWithPoints()).acceptedCount()).isOne();
+    recordObserved(cycle, pool, CollectionStageEnum.CALENDAR, 1, NOW);
+    assertThat(ingestion.standings(pool, table(cycle, NOW, "3")).outcome())
+        .isEqualTo(ObservationOutcomeEnum.ACCEPTED);
+    recordObserved(cycle, pool, CollectionStageEnum.STANDINGS, 1, NOW);
+
+    // When
+    Instant later = NOW.plusSeconds(480);
+    Mockito.when(clock.instant()).thenReturn(later);
+    ObservationOutcome.Calendar correction =
+        acceptCalendar(cycle, pool, 2, true, finalWithPoints(18));
+    recordObserved(cycle, pool, CollectionStageEnum.CALENDAR, 2, later);
+    results.complete(cycle, later);
+
+    // Then
+    assertThat(correction.acceptedCount()).isOne();
+    assertThat(correction.outcomes().getFirst().finalResultChanged()).isFalse();
+    long revision = collectionWork.work(STARTUP).controls().getFirst().revision();
+    Page page =
+        facts.page(STARTUP, CONTROL, revision, null, NOW, later, NOW.minusSeconds(1), later);
+    assertThat(page.items())
+        .filteredOn(item -> item.target().kind() == CollectionTargetKindEnum.CALENDAR)
+        .singleElement()
+        .satisfies(
+            item -> {
+              assertThat(item.finalChanges()).containsExactly(NOW);
+              assertThat(item.doubtSince()).isNull();
+              assertThat(item.missingSetPointsSince()).isNull();
+            });
+  }
+
   private CalendarObservation.Match finalWithPoints() {
+    return finalWithPoints(20);
+  }
+
+  private CalendarObservation.Match finalWithPoints(int firstSetAway) {
     TeamCandidate home = new TeamCandidate(null, "Synthetic home", "99990", null);
     TeamCandidate away = new TeamCandidate(null, "Synthetic away", "99991", null);
     MatchObservation.Result score = new MatchObservation.Result(ResultStateEnum.FINAL, 3, 0, null);
-    List<SetScore> sets = List.of(new SetScore(25, 20), new SetScore(25, 22), new SetScore(25, 23));
+    List<SetScore> sets =
+        List.of(new SetScore(25, firstSetAway), new SetScore(25, 22), new SetScore(25, 23));
     return new CalendarObservation.Match("M1", home, away, resultFacts(score, sets), null);
   }
 
