@@ -1,6 +1,7 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSource;
@@ -13,9 +14,11 @@ import com.blockout.collector.acquisition.application.ProviderException.PermitUn
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.acquisition.ffvb.FfvbCatalog.Link;
+import com.blockout.collector.acquisition.ffvb.FfvbRead.Key;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
@@ -30,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
@@ -61,6 +65,7 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
 
   private record Refresh(Instant due, Duration interval) {}
 
+  private final Map<Key, FfvbComparison> comparisons = new HashMap<>();
   private final Map<Entry, Refresh> nextRefresh = new HashMap<>();
   private final ProviderHttpClient http;
   private final CollectorLifecycle lifecycle;
@@ -89,7 +94,7 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
   }
 
   FfvbPassage passage() {
-    return new FfvbPassage(http, clock, meters);
+    return new FfvbPassage(http, clock, meters, comparisons);
   }
 
   /** Keep the original deadline during a walk. Only a finished directory moves its next visit. */
@@ -278,6 +283,22 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
           observedAt,
           firstFailure,
           catalog.sharedPages());
+    }
+
+    /** Replace one binding's pending comparisons only after acknowledged discovery. */
+    void register(UUID binding, List<Publication> pairs) {
+      comparisons.keySet().removeIf(key -> binding.equals(key.binding()));
+      for (Publication pair : pairs) {
+        FfvbComparison comparison = catalog.comparison(pair.individualUrl());
+        if (!comparison.rows().isEmpty()) {
+          comparisons.put(
+              new Key(binding, pair.poolId(), CollectionTargetKindEnum.CALENDAR), comparison);
+        }
+        if (comparison.table() != null) {
+          comparisons.put(
+              new Key(binding, pair.poolId(), CollectionTargetKindEnum.STANDINGS), comparison);
+        }
+      }
     }
 
     private void interpret(Link link, PageRead read) {

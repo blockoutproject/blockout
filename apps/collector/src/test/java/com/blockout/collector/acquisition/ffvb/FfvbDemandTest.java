@@ -29,6 +29,8 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("FFVB demand observations")
 class FfvbDemandTest {
@@ -193,6 +195,53 @@ class FfvbDemandTest {
     // Then
     assertThat(waiting.needs()).extracting(Need::due).containsExactly(NOW);
     assertThat(returned.needs()).extracting(Need::due).containsExactly(NOW.plusSeconds(180));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("A changed individual link or round stays due until a new qualified read")
+  void requalifiesChangedScope(boolean changedLink) {
+    // Given
+    Fact previous =
+        candidate(1, CollectionTargetKindEnum.CALENDAR)
+            .verified(true)
+            .hasFixtures(false)
+            .lastVerifiedStart(NOW.minusSeconds(30))
+            .build();
+    Fact sibling =
+        candidate(2, CollectionTargetKindEnum.CALENDAR)
+            .verified(true)
+            .lastVerifiedStart(NOW)
+            .build();
+    Fact changed =
+        previous.toBuilder()
+            .target(
+                changedLink
+                    ? previous.target().toBuilder()
+                        .url(previous.target().url().resolve("/updated"))
+                        .build()
+                    : previous.target().toBuilder().tourReference("02").build())
+            .build();
+    Fact verified = changed.toBuilder().lastVerifiedStart(NOW.plusSeconds(90)).build();
+    Facts pending = new Facts(List.of(changed, sibling), null);
+    when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
+        .thenReturn(
+            new Facts(List.of(previous, sibling), null),
+            pending,
+            pending,
+            new Facts(List.of(verified, sibling), null));
+
+    // When
+    Plan initial = demand.evaluate(INCARNATION, List.of(CONTROL), NOW).get(CONTEXT);
+    Plan first = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(60)).get(CONTEXT);
+    Plan waiting = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(90)).get(CONTEXT);
+    Plan served = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(120)).get(CONTEXT);
+
+    // Then
+    assertThat(initial.needs()).isEmpty();
+    assertThat(first.needs()).extracting(Need::target).containsExactly(changed.target());
+    assertThat(waiting.needs()).extracting(Need::due).containsExactly(NOW.plusSeconds(60));
+    assertThat(served.needs()).isEmpty();
   }
 
   @Test

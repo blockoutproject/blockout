@@ -65,6 +65,8 @@ For A65, repeat a two-match calendar with and without explicit `colspan="1"` on 
 
 Change a matchday, group assignment, score or table on one link. Distinguish a first score after a blank from two conflicting values. Withhold the disputed change, preserve reliable values and suspend only affected sharing. Verify against the most precise source before correction. Reauthorize sharing only after a new comparison proves equivalence. An unreadable table cannot replace a verified table with an empty one.
 
+For a focused replay run `FfvbSourceDiscoveryTest`, `FfvbCalendarTest`, `FfvbFactsTest`, `FfvbPassageTest`, `FfvbDemandTest` and `FfvbPublicationIntegrationTest`. Check the role permissions with `CollectionAdmissionIntegrationTest` and the retained-pair upgrade in `DatabaseConfigurationIntegrationTest`. In the [local sporting boundary](../002-sporting-data/quickstart.md#collector-to-sporting-boundary) run `CollectorSportingBoundaryIntegrationTest` methods `correctsOnlyVerifiedFfvbFixtures` and `preservesIndependentFfvbStandings` plus `CollectorPartialSuccessIntegrationTest.preservesCommittedScoreWhenFinalizationFails`. Use the same public match ID for all three score versions. Verify a standings-only penalty, one calendar write after a lost reply and the committed score alongside unconfirmed absence reconciliation.
+
 ### Source preparation and seasons
 
 Exercise valid qualification, a refused source and a closed season. Verify that closing admission retains accepted sporting reads.
@@ -198,6 +200,8 @@ Run `FfvbPublicationIntegrationTest` to check the four exchange counts with loca
 ### Grafana verification
 
 For A66, check a periodic selection spanning several pages. Compare free, committed and served needs by level and role. Count one overdue confirmation once per evaluation. Ten identical observations of one overdue role give a mean demand of one. Compare `collection.ffvb.admission.last.success.time` with `collection.ffvb.admission.oldest.delay`. The time is unknown until the first complete evaluation. An empty evaluation advances it. A failed page leaves it unchanged. Distinguish zero demand, a failed evaluation, a poll without evaluation and missing telemetry.
+
+With `FfvbPassageTest` compare the existing `collection.ffvb.export` count by reason and outcome with `collection.ffvb.export.delay`. An unavailable form increments only the counter. Two equivalent forms in different field orders still produce a single POST and one delay sample. Keep the table's original HTML time. An export that supplies no usable rows leaves the pool's evidence time unchanged.
 
 Use `ProviderHttpClientIntegrationTest` to compare physical GET and POST starts with logical fetches. A pre-send refusal adds no exchange. A 429 adds a throttling event and the corresponding exchange. Separate gateway failures, local refusal, ordinary waiting and cancellation. Check that failed exports affect dependent calendars only and malformed IGN data remains distinct from a valid empty result. Report each error once where its impact is known, with bounded categories and no provider content, addresses or private identifiers.
 

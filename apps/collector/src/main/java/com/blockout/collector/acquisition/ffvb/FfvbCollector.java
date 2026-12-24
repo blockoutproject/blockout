@@ -425,7 +425,12 @@ final class FfvbCollector {
           }
           Read read = visit.traversal.next(grant::readOrdinal);
           if (read != null) {
-            Set<UUID> present = owner.submitCatalog(grant.target(), grant.readOrdinal(), read);
+            Set<UUID> present =
+                owner.submitCatalog(
+                    grant.target(),
+                    grant.readOrdinal(),
+                    read,
+                    pairs -> visit.traversal.register(grant.target().sourceBindingId(), pairs));
             pending.addAll(cycles.afterMenu(visit, grant.cycleId(), present));
             visit.done = true;
           }

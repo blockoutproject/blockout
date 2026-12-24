@@ -194,11 +194,17 @@ class FfvbScheduleTest {
     // When
     Plan single = plan(List.of(calendar, table, fresh), now);
     Plan shared = plan(List.of(calendar, table, second, fresh), now);
+    Plan calendarOnly =
+        plan(List.of(calendar, table.toBuilder().sharedReference(null).build(), second), now);
 
     // Then
     assertThat(single.groups())
         .extracting(Group::reference)
         .containsExactly(calendar.target().url().toString());
+    assertThat(calendarOnly.groups())
+        .extracting(Group::reference)
+        .containsExactly(calendar.target().url().toString(), second.target().url().toString());
+    assertThat(calendarOnly.groups().getFirst().roles()).hasSize(2);
     assertThat(shared.groups()).extracting(Group::reference).containsExactly(COMMON);
     assertThat(shared.groups().getFirst().roles()).containsExactlyElementsOf(shared.selection());
     assertThat(shared.selection())

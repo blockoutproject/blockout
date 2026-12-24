@@ -3,6 +3,7 @@ package com.blockout.collector.acquisition.application;
 import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
+import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -81,7 +83,7 @@ public final class PassageObservations {
       Calendar observation,
       Instant observedAt,
       Runnable onFinalChange) {
-    return submitCalendar(target, ordinal, observation, observedAt, onFinalChange, null);
+    return submitCalendar(target, ordinal, observation, observedAt, onFinalChange, null, null);
   }
 
   /** A failed supplement affects acquisition evidence only. Keep independently verified rows. */
@@ -91,7 +93,8 @@ public final class PassageObservations {
       Calendar observation,
       Instant observedAt,
       Runnable onFinalChange,
-      @Nullable RuntimeException supplementFailure) {
+      @Nullable RuntimeException supplementFailure,
+      @Nullable Publication comparison) {
     CollectionOutcomeEnum acquisition =
         supplementFailure == null && observation.acquisitionSuccessful()
             ? CollectionOutcomeEnum.SUCCESS
@@ -114,18 +117,20 @@ public final class PassageObservations {
           .addKeyValue("affected_count", observation.matches().size())
           .addKeyValue("partial_count", observation.failures().size())
           .log("Calendar observation read");
+      boolean acquired = false;
       if (supplementFailure == null) {
-        record(
-            target,
-            ordinal,
-            CollectionPhaseEnum.ACQUISITION,
-            acquisition,
-            (long) observation.matches().size(),
-            (long) observation.failures().size(),
-            observedAt,
-            AcquisitionFailure.calendarReason(observation.failures()));
+        acquired =
+            record(
+                target,
+                ordinal,
+                CollectionPhaseEnum.ACQUISITION,
+                acquisition,
+                (long) observation.matches().size(),
+                (long) observation.failures().size(),
+                observedAt,
+                AcquisitionFailure.calendarReason(observation.failures()));
       } else {
-        recordFailure(target, ordinal, observedAt, supplementFailure, observation);
+        recordFailure(target, ordinal, observedAt, supplementFailure, observation, null);
       }
       CollectionStageEnum stage = stageMapper.toStage(target.kind());
       SportingObservation.CalendarOutcome outcome =
@@ -143,6 +148,18 @@ public final class PassageObservations {
         }
         long accepted = outcome.acceptedCount() + outcome.unchangedCount();
         long rejected = outcome.rejectedCount() + outcome.staleCount();
+        if (rejected == 0 && !outcome.absenceReconciled() && requiresReconciliation(observation)) {
+          record(
+              target,
+              ordinal,
+              CollectionPhaseEnum.INTEGRATION,
+              CollectionOutcomeEnum.UNCONFIRMED,
+              accepted,
+              rejected,
+              integratedAt,
+              "Calendar absence reconciliation was not confirmed");
+          return outcome;
+        }
         recordIntegration(
             target.scopeId(),
             stage,
@@ -151,12 +168,27 @@ public final class PassageObservations {
             measuredOutcome(accepted, rejected),
             accepted,
             rejected,
-            firstRefusal(outcome.outcomes()));
+            firstRefusal(outcome.outcomes()),
+            acquired
+                    && acquisition == CollectionOutcomeEnum.SUCCESS
+                    && rejected == 0
+                    && comparison != null
+                ? List.of(comparison)
+                : List.of());
       }
       return outcome;
     } finally {
       submission.end();
     }
+  }
+
+  /** F02 preserves history for a wholly empty reconstruction, including no context slots. */
+  private boolean requiresReconciliation(Calendar observation) {
+    boolean emptyReconstruction =
+        context.getCycle().mode() == CollectionModeEnum.INITIAL_IMPORT
+            && observation.matches().isEmpty()
+            && observation.contextSlots().isEmpty();
+    return observation.complete() && !emptyReconstruction;
   }
 
   /**
@@ -170,6 +202,15 @@ public final class PassageObservations {
       Target target,
       long ordinal,
       Function<Target, ProviderObservation<SportingObservation.Standings>> readStandings) {
+    collectStandings(target, ordinal, readStandings, null);
+  }
+
+  /** Only accepted, independently compared tables can confirm a shared reference. */
+  public void collectStandings(
+      Target target,
+      long ordinal,
+      Function<Target, ProviderObservation<SportingObservation.Standings>> readStandings,
+      @Nullable Publication comparison) {
     ProviderObservation<SportingObservation.Standings> read;
     try {
       read = readStandings.apply(target);
@@ -179,15 +220,16 @@ public final class PassageObservations {
     }
     SportingObservation.Standings observation = read.observation();
     Instant observedAt = read.observedAt();
-    record(
-        target,
-        ordinal,
-        CollectionPhaseEnum.ACQUISITION,
-        CollectionOutcomeEnum.SUCCESS,
-        (long) observation.rows().size(),
-        0L,
-        observedAt,
-        null);
+    boolean acquired =
+        record(
+            target,
+            ordinal,
+            CollectionPhaseEnum.ACQUISITION,
+            CollectionOutcomeEnum.SUCCESS,
+            (long) observation.rows().size(),
+            0L,
+            observedAt,
+            null);
     CollectionStageEnum stage = stageMapper.toStage(target.kind());
     SportingObservation.Outcome outcome =
         submitOnce(
@@ -206,26 +248,37 @@ public final class PassageObservations {
           accepted(outcome) ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.FAILED,
           null,
           null,
-          outcome.reasonType());
+          outcome.reasonType(),
+          acquired && accepted(outcome) && comparison != null ? List.of(comparison) : List.of());
     }
   }
 
   /** Submits the qualified catalog and returns pools only after F02 reconciles absence. */
   public Set<UUID> submitCatalog(Target target, long ordinal, DiscoverSeasonSources.Read read) {
-    record(
-        new CollectionBackend.Result(
-            target.scopeId(),
-            CollectionStageEnum.DISCOVERY,
-            CollectionPhaseEnum.ACQUISITION,
-            ordinal,
-            read.observedAt(),
-            read.catalog().complete()
-                ? CollectionOutcomeEnum.SUCCESS
-                : CollectionOutcomeEnum.PARTIAL,
-            read.reasonType(),
-            read.reason(),
-            (long) read.catalog().pools().size(),
-            null));
+    return submitCatalog(target, ordinal, read, ignored -> {});
+  }
+
+  /** Expose eligible comparisons only after both discovery acknowledgements. */
+  public Set<UUID> submitCatalog(
+      Target target,
+      long ordinal,
+      DiscoverSeasonSources.Read read,
+      Consumer<List<Publication>> registered) {
+    boolean acquired =
+        record(
+            new CollectionBackend.Result(
+                target.scopeId(),
+                CollectionStageEnum.DISCOVERY,
+                CollectionPhaseEnum.ACQUISITION,
+                ordinal,
+                read.observedAt(),
+                read.catalog().complete()
+                    ? CollectionOutcomeEnum.SUCCESS
+                    : CollectionOutcomeEnum.PARTIAL,
+                read.reasonType(),
+                read.reason(),
+                (long) read.catalog().pools().size(),
+                null));
     SportingObservation.CatalogOutcome outcome =
         submitOnce(
             target.scopeId(),
@@ -247,16 +300,21 @@ public final class PassageObservations {
             .map(SportingObservation.Outcome::resourceId)
             .filter(Objects::nonNull)
             .collect(Collectors.toUnmodifiableSet());
-    recordIntegration(
-        target.scopeId(),
-        CollectionStageEnum.DISCOVERY,
-        ordinal,
-        clock.instant(),
-        measuredOutcome(accepted, rejected),
-        accepted,
-        rejected,
-        firstRefusal(outcome.outcomes()),
-        sharedPublications(read, outcome, pools));
+    List<Publication> pairs = acquired ? sharedPublications(read, outcome, pools) : List.of();
+    boolean integrated =
+        recordIntegration(
+            target.scopeId(),
+            CollectionStageEnum.DISCOVERY,
+            ordinal,
+            clock.instant(),
+            measuredOutcome(accepted, rejected),
+            accepted,
+            rejected,
+            firstRefusal(outcome.outcomes()),
+            pairs);
+    if (acquired && integrated && outcome.absenceReconciled() && rejected == 0) {
+      registered.accept(pairs);
+    }
     return outcome.absenceReconciled() ? pools : null;
   }
 
@@ -283,7 +341,7 @@ public final class PassageObservations {
       URI shared = read.sharedPages().get(individual);
       if (shared != null) {
         // Discovery alone can retain an identical pair, never establish a comparison.
-        publications.add(new Publication(item.resourceId(), individual, shared, false));
+        publications.add(new Publication(item.resourceId(), individual, shared, false, null));
       }
     }
     return publications;
@@ -335,7 +393,13 @@ public final class PassageObservations {
    * @param failure absorbed failure; raw messages and causes are never logged
    */
   public void acquisitionFailed(Target target, long ordinal, RuntimeException failure) {
-    recordFailure(target, ordinal, clock.instant(), failure, null);
+    acquisitionFailed(target, ordinal, failure, null);
+  }
+
+  /** A proven contradiction is distinct from an unavailable comparison or transport failure. */
+  public void acquisitionFailed(
+      Target target, long ordinal, RuntimeException failure, @Nullable Publication contradiction) {
+    recordFailure(target, ordinal, clock.instant(), failure, null, contradiction);
   }
 
   private void recordFailure(
@@ -343,7 +407,8 @@ public final class PassageObservations {
       long ordinal,
       Instant observedAt,
       RuntimeException failure,
-      @Nullable Calendar partial) {
+      @Nullable Calendar partial,
+      @Nullable Publication contradiction) {
     record(
         new CollectionBackend.Result(
             target.scopeId(),
@@ -355,7 +420,9 @@ public final class PassageObservations {
             AcquisitionFailure.reasonType(failure),
             AcquisitionFailure.reason(failure),
             partial == null ? null : (long) partial.matches().size(),
-            partial == null ? null : (long) partial.failures().size()),
+            partial == null ? null : (long) partial.failures().size(),
+            null,
+            contradiction == null ? List.of() : List.of(contradiction)),
         failure);
   }
 
@@ -420,7 +487,7 @@ public final class PassageObservations {
         scope, stage, ordinal, integratedAt, outcome, obtained, rejected, reasonType, null);
   }
 
-  private void recordIntegration(
+  private boolean recordIntegration(
       UUID scope,
       CollectionStageEnum stage,
       long ordinal,
@@ -430,7 +497,7 @@ public final class PassageObservations {
       Long rejected,
       URI reasonType,
       List<Publication> sharedPublications) {
-    record(
+    return record(
         new CollectionBackend.Result(
             scope,
             stage,
@@ -458,7 +525,7 @@ public final class PassageObservations {
    * @param observedAt actual completion of this phase
    * @param reason safe provider or integration diagnostic, absent on success
    */
-  void record(
+  boolean record(
       Target target,
       long ordinal,
       CollectionPhaseEnum phase,
@@ -467,7 +534,7 @@ public final class PassageObservations {
       Long rejected,
       Instant observedAt,
       String reason) {
-    record(
+    return record(
         target.scopeId(),
         stageMapper.toStage(target.kind()),
         ordinal,
@@ -492,7 +559,7 @@ public final class PassageObservations {
    * @param observedAt actual phase time
    * @param reason safe diagnostic
    */
-  private void record(
+  private boolean record(
       UUID scope,
       CollectionStageEnum stage,
       long ordinal,
@@ -502,7 +569,7 @@ public final class PassageObservations {
       Long rejected,
       Instant observedAt,
       String reason) {
-    record(
+    return record(
         new CollectionBackend.Result(
             scope,
             stage,
@@ -523,14 +590,17 @@ public final class PassageObservations {
    * exchange once, with the original acquisition diagnostic when available.
    *
    * @param result safe typed evidence including its original reason category
+   * @return whether the backend acknowledged this evidence
    */
-  public void record(CollectionBackend.Result result) {
-    record(result, null);
+  public boolean record(CollectionBackend.Result result) {
+    return record(result, null);
   }
 
-  private void record(CollectionBackend.Result result, RuntimeException acquisitionFailure) {
+  private boolean record(
+      CollectionBackend.Result result, @Nullable RuntimeException acquisitionFailure) {
     try {
       backend.record(context.activeId(), result);
+      return true;
     } catch (CollectionBackendFailure failure) {
       String outcome =
           switch (failure.getKind()) {
@@ -555,6 +625,7 @@ public final class PassageObservations {
               "reason",
               acquisitionFailure == null ? null : AcquisitionFailure.diagnostic(acquisitionFailure))
           .log("Collection evidence write failed");
+      return false;
     }
   }
 }

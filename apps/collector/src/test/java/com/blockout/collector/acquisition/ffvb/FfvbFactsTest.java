@@ -97,7 +97,7 @@ class FfvbFactsTest {
     Row third = read(NO_CODE.replace("M01", "M03"));
 
     // When
-    Calendar calendar = calendar(parse(csv), first, second, second, third);
+    Calendar calendar = calendar(parse(csv), first, second, third);
 
     // Then
     assertThat(calendar.complete()).isFalse();
@@ -176,16 +176,14 @@ class FfvbFactsTest {
   }
 
   @Test
-  @DisplayName("Context slots and conflicting HTML rows never create participants")
-  void isolatesSlotsAndConflicts() {
+  @DisplayName("Context slots never create participants")
+  void isolatesSlots() {
     // Given
     Row bye = read(NO_CODE.replace("Home", "xxxxx").replace(SCORE_CELLS, EMPTY_SCORE));
     Row pending = read(NO_CODE.replace("M01", "M02").replace("Home", "A déterminer"));
-    Row match = read(HTML.replace("M01", "M03"));
-    Row conflict = read(HTML.replace("M01", "M03").replace("001", "008"));
 
     // When
-    Calendar calendar = calendar(null, bye, pending, match, conflict);
+    Calendar calendar = calendar(null, bye, pending);
 
     // Then
     assertThat(bye.needsExport()).isFalse();
@@ -194,9 +192,7 @@ class FfvbFactsTest {
     assertThat(calendar.contextSlots())
         .extracting(slot -> slot.kind())
         .containsExactly(ContextSlotKindEnum.BYE, ContextSlotKindEnum.UNDETERMINED_QUALIFIER);
-    assertThat(calendar.failures())
-        .singleElement()
-        .satisfies(failure -> assertThat(failure.sourceReference()).isEqualTo("M03"));
+    assertThat(calendar.failures()).isEmpty();
   }
 
   @ParameterizedTest
@@ -343,7 +339,7 @@ class FfvbFactsTest {
     Element row = Jsoup.parse(HTML.replace("20/12/26", "20/12/99")).select("tr").last();
 
     // When
-    Calendar calendar = calendar(null, FfvbFacts.read(row, "1999/2000", "TEST"));
+    Calendar calendar = calendar(null, FfvbFacts.read(row, "Journée 01", "1999/2000", "TEST"));
 
     // Then
     assertThat(calendar.matches().getFirst().facts().localDate().get())
@@ -371,6 +367,83 @@ class FfvbFactsTest {
   }
 
   @Test
+  @DisplayName("An export can fill a conventional unknown time without changing the agreed day")
+  void fillsUnknownTime() {
+    // Given
+    Row row = read(NO_CODE.replace("14:30", "00:00"));
+
+    // When
+    Calendar calendar = calendar(parse(export("M01")), row);
+
+    // Then
+    assertThat(calendar.acquisitionSuccessful()).isTrue();
+    assertThat(calendar.matches().getFirst().facts().localTime())
+        .isEqualTo(JsonNullable.of("14:30"));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "Journée 01, 02, false",
+    "Journée 01, 1, true",
+    "Tour 01, 02, true",
+    "Journée retour, 02, true",
+    "Journée 01, '', true"
+  })
+  @DisplayName("Only two explicit numeric matchdays can contradict an otherwise matched export")
+  void checksComparableMatchdays(String heading, String day, boolean compatible) {
+    // Given
+    Element fixture = Jsoup.parse(NO_CODE).select("tr").last();
+    Row row = FfvbFacts.read(fixture, heading, "2026/2027", "TEST");
+    Row neighbor = read(HTML.replace("M01", "M02"));
+    FfvbExport export = parse(export("M01").replace(";01;", ";" + day + ";"));
+
+    // When
+    Calendar calendar = calendar(export, row, neighbor);
+
+    // Then
+    assertThat(calendar.complete()).isEqualTo(compatible);
+    assertThat(calendar.matches())
+        .extracting(Match::nativeMatchReference)
+        .containsExactlyElementsOf(compatible ? List.of("M01", "M02") : List.of("M02"));
+  }
+
+  @Test
+  @DisplayName("A conventional zero date can be completed by an already required agreeing export")
+  void fillsUnknownDate() {
+    // Given
+    Row row = read(NO_CODE.replace("20/12/26", "0000-00-00"));
+
+    // When
+    Calendar calendar = calendar(parse(export("M01")), row);
+
+    // Then
+    assertThat(calendar.acquisitionSuccessful()).isTrue();
+    assertThat(calendar.matches().getFirst().facts().localDate())
+        .isEqualTo(JsonNullable.of(LocalDate.of(2026, 12, 20)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "0000-00-00"})
+  @DisplayName("An unknown day needs no export and cannot be supplied by a conflicting start time")
+  void requiresCompatibleTimeForDay(String day) {
+    // Given
+    Row row = read(HTML.replace("20/12/26", day));
+    FfvbExport differentTime = parse(export("M01").replace("14:30", "15:30"));
+
+    // When
+    Calendar unknown = calendar(null, row);
+    Calendar conflict = calendar(differentTime, row);
+
+    // Then
+    assertThat(row.needsExport()).isFalse();
+    assertThat(unknown.acquisitionSuccessful()).isTrue();
+    assertThat(unknown.matches().getFirst().facts().localDate()).isEqualTo(JsonNullable.of(null));
+    assertThat(conflict.acquisitionSuccessful()).isFalse();
+    assertThat(conflict.matches().getFirst().facts().localDate()).isNull();
+    assertThat(conflict.matches().getFirst().facts().result().get().homeSets()).isEqualTo(3);
+  }
+
+  @Test
   @DisplayName("A rescheduled export cannot supply a start time on the original day")
   void avoidsMixingSchedules() {
     // Given
@@ -390,7 +463,7 @@ class FfvbFactsTest {
 
   private static Row read(String html) {
     Element row = Jsoup.parse(html, "https://www.ffvbbeach.org/").select("tr").last();
-    return FfvbFacts.read(row, "2026/2027", "TEST");
+    return FfvbFacts.read(row, "Journée 01", "2026/2027", "TEST");
   }
 
   private static Calendar calendar(FfvbExport export, Row... rows) {

@@ -13,6 +13,7 @@ import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -23,6 +24,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -35,7 +37,7 @@ import lombok.extern.slf4j.Slf4j;
 final class FfvbDemand {
   private final CollectionBackend backend;
   private final MeterRegistry meters;
-  private Map<Key, Instant> firstSeen = Map.of();
+  private Map<Key, Scope> firstSeen = Map.of();
   private final Set<Key> invalid = new HashSet<>();
   private final Map<Key, Instant> isolated = new HashMap<>();
 
@@ -90,22 +92,48 @@ final class FfvbDemand {
     return pending;
   }
 
+  /** Only the current individual reference matters. A shared read does not change it. */
+  private record Scope(URI link, String tour, Instant since, boolean replaced) {}
+
+  /** F01 dates belong to the role and can predate a change to its individual link or round. */
+  private Fact qualify(Fact fact, Map<Key, Scope> current, Instant now) {
+    Target target = fact.target();
+    Key key = new Key(target);
+    Scope scope = firstSeen.get(key);
+    if (scope == null) {
+      scope = new Scope(target.url(), target.tourReference(), now, false);
+    } else if (target.kind() != CollectionTargetKindEnum.DISCOVERY
+        && (!Objects.equals(scope.link(), target.url())
+            || !Objects.equals(scope.tour(), target.tourReference()))) {
+      scope = new Scope(target.url(), target.tourReference(), now, true);
+      invalid.remove(key);
+      isolated.remove(key);
+    }
+    current.put(key, scope);
+    Instant last = fact.lastVerifiedStart();
+    if (scope.replaced() && (last == null || last.isBefore(scope.since()))) {
+      return fact.toBuilder()
+          .firstEligibleAt(scope.since())
+          .lastVerifiedStart(null)
+          .verified(false)
+          .sharedReference(null)
+          .build();
+    }
+    return fact;
+  }
+
   /** Failed reads leave the previous ages intact and publish no partial demand samples. */
   Map<UUID, Plan> evaluate(UUID incarnationId, List<ControlWork> controls, Instant now) {
-    Map<Key, Instant> current = new HashMap<>();
+    Map<Key, Scope> current = new HashMap<>();
     Map<UUID, Plan> plans = new LinkedHashMap<>();
     List<Fact> all = new ArrayList<>();
     for (ControlWork control : controls) {
       List<Fact> facts = read(incarnationId, control, now);
-      for (Fact fact : facts) {
-        if (fact.firstEligibleAt() == null && fact.lastVerifiedStart() == null) {
-          Key key = new Key(fact.target());
-          current.put(key, firstSeen.getOrDefault(key, now));
-        }
-      }
+      facts.replaceAll(fact -> qualify(fact, current, now));
       Map<UUID, Instant> recheck = recheck(facts);
       facts.removeIf(fact -> isolated.containsKey(new Key(fact.target())));
-      Plan plan = FfvbSchedule.plan(facts, now, target -> current.get(new Key(target)), recheck);
+      Plan plan =
+          FfvbSchedule.plan(facts, now, target -> current.get(new Key(target)).since(), recheck);
       plans.put(control.id(), plan);
       all.addAll(facts);
     }

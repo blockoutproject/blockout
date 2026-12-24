@@ -55,7 +55,7 @@ public class DiscoverSeasonSources {
      * @param catalog discovered, contextual pools
      * @param observedAt actual end of the last discovery read
      * @param failure first failure, or null for a complete traversal
-     * @param sharedPages individual calendar URL to a page eligible to retain existing sharing
+     * @param sharedPages individual calendar URL to its candidate for independent role comparison
      *     evidence
      */
     public Read(

@@ -111,9 +111,7 @@ final class FfvbPage {
         || !Objects.equals(Objects.requireNonNullElse(tour, ""), query.getOrDefault("tour", ""))
         || !competition.isBlank() && !competition.equals(target.competitionReference())
         || !pool.isEmpty() && !pool.equals(target.poolReference())
-        || pool.isEmpty()
-            && tour != null
-            && !Objects.equals(query.get("division"), target.competitionReference())
+        || pool.isEmpty() && !Objects.equals(query.get("division"), target.competitionReference())
         || !url.equals(target.url()) && !url.equals(complete(target.url()))) {
       throw invalid();
     }
@@ -160,17 +158,20 @@ final class FfvbPage {
       if (!values.equals(expected)) {
         continue;
       }
-      ExportForm candidate =
+      // Values already match the entire selection. Field order cannot create another export.
+      if (selected != null) {
+        if (!selected.action().equals(action)) {
+          return null;
+        }
+        continue;
+      }
+      selected =
           new ExportForm(
               action,
               values.entrySet().stream()
                   .<NameValuePair>map(
                       field -> new BasicNameValuePair(field.getKey(), field.getValue()))
                   .toList());
-      if (selected != null && !selected.equals(candidate)) {
-        return null;
-      }
-      selected = candidate;
     }
     return selected;
   }

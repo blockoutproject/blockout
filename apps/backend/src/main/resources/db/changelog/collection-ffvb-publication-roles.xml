@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+  <changeSet id="collection-ffvb-publication-roles" author="blockout">
+    <!-- Earlier rows required both comparisons. New candidates grant neither role by default. -->
+    <addColumn tableName="collection_ffvb_publication">
+      <column name="calendar_verified" type="BOOLEAN" defaultValueBoolean="true"><constraints nullable="false"/></column>
+      <column name="standings_verified" type="BOOLEAN" defaultValueBoolean="true"><constraints nullable="false"/></column>
+    </addColumn>
+    <addDefaultValue tableName="collection_ffvb_publication" columnName="calendar_verified" columnDataType="BOOLEAN" defaultValueBoolean="false"/>
+    <addDefaultValue tableName="collection_ffvb_publication" columnName="standings_verified" columnDataType="BOOLEAN" defaultValueBoolean="false"/>
+  </changeSet>
+</databaseChangeLog>

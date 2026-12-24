@@ -785,8 +785,10 @@ class JpaCollectionStore implements CollectionStore {
     return entityManager
         .createQuery(
             """
-        SELECT p.sourceBindingId, p.poolId, p.individualUrl, p.sharedUrl
+        SELECT p.sourceBindingId, p.poolId, p.individualUrl, p.sharedUrl,
+               p.calendarVerified, p.standingsVerified
         FROM FfvbPublicationEntity p WHERE p.sourceBindingId IN :bindings
+          AND (p.calendarVerified OR p.standingsVerified)
         """,
             CollectionState.FfvbPublication.class)
         .setParameter("bindings", bindings)
@@ -794,28 +796,41 @@ class JpaCollectionStore implements CollectionStore {
   }
 
   @Override
-  public void replaceFfvbPublications(UUID binding, Set<CollectionState.FfvbPublication> proofs) {
-    entityManager
-        .createQuery("DELETE FROM FfvbPublicationEntity p WHERE p.sourceBindingId = :binding")
-        .setParameter("binding", binding)
-        .executeUpdate();
-    for (CollectionState.FfvbPublication proof : proofs) {
-      entityManager.persist(new FfvbPublicationEntity(proof));
+  public void recordFfvbPublications(UUID binding, List<RecordCollectionResult.Publication> pairs) {
+    Map<UUID, FfvbPublicationEntity> existing =
+        entityManager
+            .createQuery(
+                """
+                SELECT p FROM FfvbPublicationEntity p
+                WHERE p.sourceBindingId = :binding AND p.poolId IN :pools
+                """,
+                FfvbPublicationEntity.class)
+            .setParameter("binding", binding)
+            .setParameter(
+                "pools", pairs.stream().map(RecordCollectionResult.Publication::poolId).toList())
+            .getResultList()
+            .stream()
+            .collect(Collectors.toMap(FfvbPublicationEntity::poolId, row -> row));
+    for (RecordCollectionResult.Publication pair : pairs) {
+      FfvbPublicationEntity row = existing.get(pair.poolId());
+      if (row == null) {
+        entityManager.persist(new FfvbPublicationEntity(binding, pair));
+      } else {
+        row.observe(pair);
+      }
     }
   }
 
   @Override
-  public void revokeFfvbPublication(UUID binding, UUID pool, String url) {
-    entityManager
-        .createQuery(
-            """
-        DELETE FROM FfvbPublicationEntity p
-        WHERE p.sourceBindingId = :binding AND p.poolId = :pool AND p.sharedUrl = :url
-        """)
-        .setParameter("binding", binding)
-        .setParameter("pool", pool)
-        .setParameter("url", url)
-        .executeUpdate();
+  public void updateFfvbRole(
+      UUID binding, RecordCollectionResult.Publication pair, CollectionStageEnum stage) {
+    FfvbPublicationEntity row =
+        entityManager.find(
+            FfvbPublicationEntity.class, new FfvbPublicationEntity.Key(binding, pair.poolId()));
+    if (row == null) {
+      throw CollectionConflictException.invalidContext();
+    }
+    row.updateRole(pair, stage);
   }
 
   /** {@inheritDoc} */

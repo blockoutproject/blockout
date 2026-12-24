@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
+import com.blockout.collector.acquisition.application.SportingObservation.CalendarTooLargeException;
 import com.blockout.collector.acquisition.application.SportingObservation.Failure;
 import com.blockout.collector.acquisition.application.SportingObservation.Standings;
 import com.blockout.collector.acquisition.ffvb.FfvbFacts.Row;
@@ -22,11 +23,7 @@ import org.jspecify.annotations.Nullable;
 
 /** One complete HTML response. Only explicit boundaries may partition a shared publication. */
 final class FfvbCalendar {
-  private enum Section {
-    NONE,
-    SUPPORTED,
-    UNSUPPORTED
-  }
+  private record Fixture(Element row, String matchday) {}
 
   private final Document document;
   private final URI url;
@@ -117,7 +114,7 @@ final class FfvbCalendar {
 
   /** Keep references from discarded groups and unsupported sections in the uniqueness check. */
   private Group index(List<Element> rows, Group group, boolean shared) {
-    Section section = Section.NONE;
+    String section = "";
     for (Element row : rows) {
       List<Element> cells = FfvbPage.cells(row);
       if (cells.isEmpty()) {
@@ -127,19 +124,15 @@ final class FfvbCalendar {
       String text = first.text();
       boolean heading = supported(text);
       if (heading || first.is("td.lienblanc_pt[colspan=12]")) {
-        section = heading ? Section.SUPPORTED : Section.UNSUPPORTED;
+        section = text;
         if (shared && heading && !group.days.add(text)) {
           // A restarted schedule can be the only trace of a missing group boundary.
           group.ambiguous = true;
           group = unattributed;
         }
-      } else if (first.is("td:not([colspan])")
-          && row.hasText()
-          && (section != Section.NONE
-              || first.hasClass("lienquestion_pt")
-              || resemblesFixture(cells))) {
-        group.unsupported |= section != Section.SUPPORTED;
-        group.fixtures.add(row);
+      } else if (row.hasText() && resemblesFixture(cells, !section.isEmpty())) {
+        group.unsupported |= !supported(section);
+        group.fixtures.add(new Fixture(row, section));
         if (!text.isBlank()) {
           references.merge(text, group, (left, right) -> left == right ? left : unattributed);
         }
@@ -148,7 +141,15 @@ final class FfvbCalendar {
     return group;
   }
 
-  private static boolean resemblesFixture(List<Element> cells) {
+  private static boolean resemblesFixture(List<Element> cells, boolean inSection) {
+    Element first = cells.getFirst();
+    if (first.hasClass("lienquestion_pt")) {
+      return true;
+    }
+    // Only a full-width note is presentation. Leave ambiguous spans to the row parser.
+    if (inSection) {
+      return cells.size() > 1 || !first.is("[colspan=12]");
+    }
     // Before any heading, wide layout rows can repeat links without either team.
     return cells.size() >= 6 && cells.size() <= 12
         || cells.size() > 3 && cells.get(3).hasText()
@@ -177,19 +178,29 @@ final class FfvbCalendar {
     return group;
   }
 
-  /** Check unadmitted groups structurally, without parsing or keeping their sporting facts. */
-  boolean hasBothRoles(String name) {
+  /** Keep only attributable facts for an explicit alternative, never the source document. */
+  FfvbComparison comparison(URI individual, String name) {
     Group group = groups.get(name);
-    return !group.unsupported
-        && !group.ambiguous
-        && !group.fixtures.isEmpty()
-        && group.tables.size() == 1
-        && group.tables.getFirst().size() > 1;
-  }
-
-  boolean needsExport(Target target) {
-    return group(target).rows(target).stream()
-        .anyMatch(row -> row.needsExport() || target.pointsFollowUp() && row.needsPoints());
+    List<Row> rows = List.of();
+    Standings table = null;
+    try {
+      List<Row> parsed = group.rows();
+      if (group.failures.isEmpty()
+          && parsed.stream().noneMatch(row -> row.facts() == null)
+          && (parsed.stream().noneMatch(Row::needsExport) || exportForm() != null)) {
+        rows = parsed;
+      }
+    } catch (FfvbAcquisitionException | CalendarTooLargeException invalid) {
+      // A table on the same page can still be compared.
+    }
+    if (group.tables.size() == 1) {
+      try {
+        table = FfvbStandings.read(group.tables.getFirst());
+      } catch (FfvbAcquisitionException invalid) {
+        // An unreadable table cannot invalidate a separately attributable schedule.
+      }
+    }
+    return new FfvbComparison(individual, url, rows, table);
   }
 
   /** A form used to identify an individual page also authorizes the same scoped export. */
@@ -212,22 +223,16 @@ final class FfvbCalendar {
   }
 
   /** Row evidence detached from the document, including exclusions for this pool only. */
-  record Fixtures(List<Row> rows, List<Failure> rejected, boolean pointsFollowUp) {
+  record Fixtures(List<Row> rows, List<Failure> rejected) {
+    /** A pool-level follow-up cannot prove that all totals on the page were already accepted. */
+    boolean needsExport() {
+      return rows.stream().anyMatch(Row::needsExport);
+    }
+
     Calendar calendar(@Nullable FfvbExport export) {
       List<Failure> failures = new ArrayList<>(rejected);
       if (export != null) {
         failures.addAll(export.unattributed());
-      }
-      if (pointsFollowUp) {
-        for (Row row : rows) {
-          if (row.needsPoints()
-              && !row.needsExport()
-              && (export == null || !export.references().contains(row.reference()))) {
-            failures.add(
-                new Failure(
-                    row.reference(), URI.create("urn:blockout:acquisition:missing-match"), false));
-          }
-        }
       }
       return FfvbFacts.calendar(rows, export, failures);
     }
@@ -235,12 +240,7 @@ final class FfvbCalendar {
 
   Fixtures fixtures(Target target) {
     Group group = group(target);
-    return new Fixtures(
-        List.copyOf(group.rows(target)), List.copyOf(group.failures), target.pointsFollowUp());
-  }
-
-  Calendar calendar(Target target, @Nullable FfvbExport export) {
-    return fixtures(target).calendar(export);
+    return new Fixtures(group.rows(), List.copyOf(group.failures));
   }
 
   Standings standings(Target target) {
@@ -257,7 +257,7 @@ final class FfvbCalendar {
   private final class Group {
     private final Set<String> days = new HashSet<>();
     private final List<List<Element>> tables = new ArrayList<>();
-    private final List<Element> fixtures = new ArrayList<>();
+    private final List<Fixture> fixtures = new ArrayList<>();
     private final List<Failure> failures = new ArrayList<>();
     private List<Row> rows;
     private boolean unsupported;
@@ -267,7 +267,7 @@ final class FfvbCalendar {
     /**
      * Discovery and standings alone do not require interpreting fixture facts or document forms.
      */
-    private List<Row> rows(Target target) {
+    private List<Row> rows() {
       if (unsupported) {
         throw FfvbAcquisitionException.unsupportedCalendar();
       }
@@ -275,18 +275,31 @@ final class FfvbCalendar {
         throw new FfvbAcquisitionException("Missing or ambiguous FFVB calendar");
       }
       if (rows == null) {
-        List<Row> parsed = new ArrayList<>();
-        for (Element fixture : fixtures) {
-          Row row = FfvbFacts.read(fixture, target.seasonLabel(), target.organizerReference());
+        // A CSV cannot resolve a reference assigned to conflicting HTML rows or groups.
+        Map<String, Row> unique = new LinkedHashMap<>();
+        Set<String> conflicts = new HashSet<>();
+        for (Fixture fixture : fixtures) {
+          Row row =
+              FfvbFacts.read(
+                  fixture.row(),
+                  fixture.matchday(),
+                  selection.get("saison"),
+                  selection.get("codent"));
           String reference = row.reference();
-          if (!reference.isBlank() && references.get(reference) != this) {
+          if (reference.isBlank()) {
+            failures.add(FfvbFacts.failure("row", "invalid-row"));
+            continue;
+          }
+          Row previous = unique.putIfAbsent(reference, row);
+          if ((references.get(reference) != this || previous != null && !previous.equals(row))
+              && conflicts.add(reference)) {
             failures.add(FfvbFacts.failure(reference, "contradictory-match"));
-          } else {
-            parsed.add(row);
           }
         }
-        rows = parsed;
+        unique.keySet().removeAll(conflicts);
+        rows = List.copyOf(unique.values());
       }
+      Calendar.requireCapacity(rows.size() + failures.size());
       return rows;
     }
   }

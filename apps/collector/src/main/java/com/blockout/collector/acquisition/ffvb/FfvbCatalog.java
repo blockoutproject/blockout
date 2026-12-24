@@ -38,7 +38,7 @@ final class FfvbCatalog {
   private final Set<Key> conflicts = new HashSet<>();
   private final Map<URI, String> sharedPacks = new HashMap<>();
   private final Map<URI, Pool> alternatives = new HashMap<>();
-  private final Set<Pool> groupsWithBothRoles = new HashSet<>();
+  private final Map<URI, FfvbComparison> comparisons = new HashMap<>();
 
   @Getter(AccessLevel.PACKAGE)
   private String organizer;
@@ -61,16 +61,14 @@ final class FfvbCatalog {
     return List.copyOf(pools.values());
   }
 
-  /** Keep conflicts visible during discovery, then retain only groups with both sporting roles. */
   Map<URI, URI> sharedPages() {
     Map<URI, URI> pages = new HashMap<>();
-    alternatives.forEach(
-        (individual, shared) -> {
-          if (groupsWithBothRoles.contains(shared)) {
-            pages.put(individual, shared.calendarUrl());
-          }
-        });
+    comparisons.forEach((individual, comparison) -> pages.put(individual, comparison.shared()));
     return pages;
+  }
+
+  FfvbComparison comparison(URI individual) {
+    return comparisons.get(individual);
   }
 
   /** Refuse contradictions on both sides of a redirect, before interpreting any child. */
@@ -258,8 +256,13 @@ final class FfvbCatalog {
           new Pool(
               link.label(), division, group, tour, tour == null ? null : group, url, url, group);
       add(pool);
-      if (calendar.hasBothRoles(group)) {
-        groupsWithBothRoles.add(pool);
+      Pool retained = pools.get(new Key(division, tour, group));
+      if (retained != null && pool.equals(alternatives.get(retained.calendarUrl()))) {
+        URI individual = retained.calendarUrl();
+        FfvbComparison comparison = calendar.comparison(individual, group);
+        if (!comparison.rows().isEmpty() || comparison.table() != null) {
+          comparisons.put(individual, comparison);
+        }
       }
     }
   }

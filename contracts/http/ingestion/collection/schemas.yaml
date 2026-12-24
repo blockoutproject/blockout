@@ -436,7 +436,10 @@ CollectionPublicationInternalRequest:
       description: Qualified complete division or round page that explicitly identifies the same group.
     compared:
       type: boolean
-      description: True after matching both calendars, ordered participants and tables. False can only retain an identical previously verified pair. Omit contradicted pairs.
+      description: True for a successful comparison of both roles at discovery or of the single integrated role. False at discovery registers the pair without granting new coverage.
+    contradicted:
+      type: boolean
+      description: True only for a proven mismatch reported on failed acquisition of one role. Requires compared to be false. Omitted means no contradiction.
   required:
     - poolId
     - individualUrl
@@ -468,9 +471,10 @@ RecordCollectionResultInternalRequest:
     sharedPublications:
       type: array
       description: >
-        At most one pair per accepted pool, only for successful integration of a complete
-        FFVB discovery. This list replaces prior coverage for the binding. Omitted pairs lose
-        coverage. An absent or empty list grants none.
+        Successful FFVB discovery integration registers at most one pair per accepted pool.
+        A change of either link invalidates its old coverage. Successful calendar or standings
+        integration can confirm its registered pair for that role. A failed acquisition can
+        contradict it. Omitted pairs and absent or empty lists leave existing proof unchanged.
       items:
         $ref: "#/CollectionPublicationInternalRequest"
     sportingDetailAttemptedAt:

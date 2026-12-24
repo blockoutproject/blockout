@@ -60,6 +60,9 @@ public class RecordCollectionResults {
       return cycle;
     }
     Instant startedAt = store.requireRead(cycle, target, command.readOrdinal());
+    if (startedAt == null && !command.sharedPublications().isEmpty()) {
+      throw CollectionConflictException.invalidContext();
+    }
     Instant sportingAttempt = command.sportingDetailAttemptedAt();
     if (sportingAttempt != null) {
       if (target.provider() == null) {

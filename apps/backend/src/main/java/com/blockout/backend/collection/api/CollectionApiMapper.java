@@ -14,6 +14,7 @@ import com.blockout.backend.generated.ingestion.model.CollectionFactInternalResp
 import com.blockout.backend.generated.ingestion.model.CollectionFactsInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionGrantInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
+import com.blockout.backend.generated.ingestion.model.CollectionPublicationInternalRequest;
 import com.blockout.backend.generated.ingestion.model.CollectionReservationInternalResponse;
 import com.blockout.backend.generated.ingestion.model.CollectionRoleInternalRequest;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
@@ -214,6 +215,9 @@ public interface CollectionApiMapper {
    * @return independent application evidence
    */
   RecordCollectionResult toCommand(RecordCollectionResultInternalRequest source);
+
+  @Mapping(target = "contradicted", defaultValue = "false")
+  RecordCollectionResult.Publication toCommand(CollectionPublicationInternalRequest source);
 
   CollectionOutcomeEnum toOutcome(
       com.blockout.backend.generated.mobile.model.CollectionOutcomeEnum source);

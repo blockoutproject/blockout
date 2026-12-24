@@ -83,25 +83,7 @@ class DatabaseConfigurationIntegrationTest {
       UUID season = UUID.fromString("00000000-0000-4000-8000-000000000001");
       UUID pack = UUID.fromString("00000000-0000-4000-8000-000000000002");
       UUID pool = UUID.fromString("00000000-0000-4000-8000-000000000003");
-      sql.update(
-          "INSERT INTO sporting_season(id, start_year, label) VALUES (?, 2026, '2026/2027')",
-          season);
-      sql.update(
-          """
-          INSERT INTO sporting_pack(id, season_id, provider, organizer_reference, reference)
-          VALUES (?, ?, 'FFVB', 'synthetic', 'pack')
-          """,
-          pack,
-          season);
-      sql.update(
-          """
-          INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference,
-                                    competition_reference, reference, source_name)
-          VALUES (?, ?, ?, 'FFVB', 'synthetic', 'competition', 'pool', 'Existing pool')
-          """,
-          pool,
-          season,
-          pack);
+      insertPool(sql, season, pack, pool);
 
       // When
       applyMasterTwice("upgrade");
@@ -166,6 +148,77 @@ class DatabaseConfigurationIntegrationTest {
                   Boolean.class))
           .isTrue();
     }
+  }
+
+  @Test
+  @DisplayName("Retained publication pairs prove both roles and new candidates default to neither")
+  void upgradesPublicationRoles() throws Exception {
+    // Given a proven pair recorded before independent role comparisons
+    String schema = "publication_roles";
+    createSchema(schema);
+    try (Connection connection = migrationConnection(schema);
+        Liquibase liquibase = openChangelog(connection, MASTER)) {
+      liquibase.update(13, new Contexts(), new LabelExpression());
+    }
+    try (Connection connection = applicationConnection(schema)) {
+      JdbcTemplate sql = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+      UUID season = new UUID(0, 1);
+      UUID pool = new UUID(0, 2);
+      UUID binding = new UUID(0, 3);
+      insertPool(sql, season, new UUID(0, 4), pool);
+      sql.update(
+          """
+          INSERT INTO collection_source_binding(id, season_id, provider, organizer_reference,
+                                                validation_state, locked, launched)
+          VALUES (?, ?, 'FFVB', 'synthetic', 'QUALIFIED', TRUE, TRUE)
+          """,
+          binding,
+          season);
+      String insert =
+          """
+          INSERT INTO collection_ffvb_publication(source_binding_id, pool_id, individual_url, shared_url)
+          VALUES (?, ?, 'individual', 'shared')
+          """;
+      sql.update(insert, binding, pool);
+
+      // When
+      applyMasterTwice(schema);
+
+      // Then
+      assertThat(
+              sql.queryForObject(
+                  "SELECT calendar_verified AND standings_verified FROM collection_ffvb_publication",
+                  Boolean.class))
+          .isTrue();
+      sql.update("DELETE FROM collection_ffvb_publication WHERE pool_id = ?", pool);
+      sql.update(insert, binding, pool);
+      assertThat(
+              sql.queryForObject(
+                  "SELECT calendar_verified OR standings_verified FROM collection_ffvb_publication",
+                  Boolean.class))
+          .isFalse();
+    }
+  }
+
+  private static void insertPool(JdbcTemplate sql, UUID season, UUID pack, UUID pool) {
+    sql.update(
+        "INSERT INTO sporting_season(id, start_year, label) VALUES (?, 2026, '2026/2027')", season);
+    sql.update(
+        """
+        INSERT INTO sporting_pack(id, season_id, provider, organizer_reference, reference)
+        VALUES (?, ?, 'FFVB', 'synthetic', 'pack')
+        """,
+        pack,
+        season);
+    sql.update(
+        """
+        INSERT INTO sporting_pool(id, season_id, pack_id, provider, organizer_reference,
+                                  competition_reference, reference, source_name)
+        VALUES (?, ?, ?, 'FFVB', 'synthetic', 'competition', 'pool', 'Existing pool')
+        """,
+        pool,
+        season,
+        pack);
   }
 
   private void applyMasterTwice(String schema) throws Exception {

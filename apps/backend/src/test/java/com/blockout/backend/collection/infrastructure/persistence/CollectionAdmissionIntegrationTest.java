@@ -156,6 +156,8 @@ class CollectionAdmissionIntegrationTest {
   private static final String TARGET_PREPARATION = "target_preparation";
   private static final String TARGET_SELECTION = "target_selection";
   private static final String TRANSACTION_COMPLETION = "transaction_completion";
+  private static final String FFVB_CALENDAR =
+      "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
 
   private static final UUID STARTUP = UUID.fromString("00000000-0000-4000-8000-000000000149");
   private static final UUID REPLACEMENT = UUID.fromString("00000000-0000-4000-8000-000000000150");
@@ -1726,15 +1728,16 @@ class CollectionAdmissionIntegrationTest {
   }
 
   private Fact calendarFact(UUID pool) {
+    return poolFact(pool, CollectionTargetKindEnum.CALENDAR);
+  }
+
+  private Fact poolFact(UUID pool, CollectionTargetKindEnum role) {
     long revision = controlRevision();
     return facts
         .page(STARTUP, CONTROL, revision, null, NOW, NOW, NOW.minusSeconds(1), NOW)
         .items()
         .stream()
-        .filter(
-            fact ->
-                fact.target().scopeId().equals(pool)
-                    && fact.target().kind() == CollectionTargetKindEnum.CALENDAR)
+        .filter(fact -> fact.target().scopeId().equals(pool) && fact.target().kind() == role)
         .findFirst()
         .orElseThrow();
   }
@@ -2279,11 +2282,9 @@ class CollectionAdmissionIntegrationTest {
   void requiresEvidenceForSharedFfvbCalendars() throws Exception {
     // Given
     createSyntheticDivision();
-    String base =
-        "https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026%2F2027&codent=ABCCS";
-    URI shared = URI.create(base + "&division=N2&calend=COMPLET");
-    URI a = URI.create(base + "&coddiv=N2&poule=A&calend=COMPLET");
-    URI b = URI.create(base + "&coddiv=N2&poule=B&calend=COMPLET");
+    URI shared = URI.create(FFVB_CALENDAR + "&division=N2&calend=COMPLET");
+    URI a = URI.create(FFVB_CALENDAR + "&coddiv=N2&poule=A&calend=COMPLET");
+    URI b = URI.create(FFVB_CALENDAR + "&coddiv=N2&poule=B&calend=COMPLET");
     UUID first = classifiedPool("A", a.toString());
     UUID second = classifiedPool("B", b.toString());
     UUID seed = admitFfvbAt(0);
@@ -2301,6 +2302,9 @@ class CollectionAdmissionIntegrationTest {
             .formatted(SOURCE, NOW, first, a, shared, second, b, shared);
     postResult(seed, evidence.replace("division=N2", "division=OTHER"))
         .andExpect(status().isConflict());
+    postResult(
+            seed, evidence.replace("\"compared\":true", "\"compared\":false,\"contradicted\":true"))
+        .andExpect(status().isConflict());
     String unchanged = evidence.replace("true", "false");
     postResult(seed, unchanged).andExpect(status().isOk());
     assertThat(store.ffvbPublications(List.of(SOURCE))).isEmpty();
@@ -2317,6 +2321,20 @@ class CollectionAdmissionIntegrationTest {
         seed, SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION, 3, NOW);
     postResult(seed, unchanged.replace("\"readOrdinal\":1", "\"readOrdinal\":3"))
         .andExpect(status().isOk());
+    CollectionSelectionFixture.startRead(
+        sql, seed, SOURCE, CollectionTargetKindEnum.DISCOVERY, 4, clock.instant());
+    recordObserved(seed, SOURCE, CollectionStageEnum.DISCOVERY, 4, NOW);
+    CollectionSelectionFixture.startRead(
+        sql, seed, SOURCE, CollectionTargetKindEnum.DISCOVERY, 5, clock.instant());
+    recordPhase(
+        seed,
+        SOURCE,
+        CollectionStageEnum.DISCOVERY,
+        CollectionPhaseEnum.ACQUISITION,
+        5,
+        NOW,
+        CollectionOutcomeEnum.FAILED);
+    assertThat(store.ffvbPublications(List.of(SOURCE))).hasSize(2);
     results.complete(seed, NOW);
 
     // When
@@ -2352,6 +2370,131 @@ class CollectionAdmissionIntegrationTest {
     StartCycle stale =
         new StartCycle(UUID.randomUUID(), STARTUP, CONTROL, null, controlRevision(), null, aliases);
     assertThatThrownBy(() -> cycles.admit(stale)).isInstanceOf(CollectionConflictException.class);
+  }
+
+  @Test
+  @DisplayName("An individual and a shared link cannot agree on a round absent from the pool")
+  void rejectsWrongPublicationRound() throws Exception {
+    // Given
+    createSyntheticDivision();
+    String individual = FFVB_CALENDAR + "&coddiv=N2&poule=A&tour=02&calend=COMPLET";
+    String shared = FFVB_CALENDAR + "&division=N2&tour=02&calend=COMPLET";
+    UUID pool = classifiedPool("A", individual);
+    UUID cycle = admitFfvbAt(0);
+    CollectionSelectionFixture.startRead(
+        sql, cycle, SOURCE, CollectionTargetKindEnum.DISCOVERY, 1, NOW);
+    recordPhase(
+        cycle, SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION, 1, NOW);
+
+    // When / Then
+    postResult(cycle, discoveryPair(pool, individual, shared, true))
+        .andExpect(status().isConflict());
+    assertThat(store.ffvbPublications(List.of(SOURCE))).isEmpty();
+  }
+
+  @ParameterizedTest(name = "confirm {0}, leave {1} unverified")
+  @CsvSource({"CALENDAR,STANDINGS", "STANDINGS,CALENDAR"})
+  @DisplayName("Only the granted sporting role can confirm its registered pair")
+  void confirmsOnePublicationRole(CollectionTargetKindEnum selected, CollectionTargetKindEnum other)
+      throws Exception {
+    // Given
+    createSyntheticDivision();
+    String individual = FFVB_CALENDAR + "&coddiv=N2&poule=A&calend=COMPLET";
+    String shared = FFVB_CALENDAR + "&division=N2&calend=COMPLET";
+    UUID pool = classifiedPool("A", individual);
+    sql.update("UPDATE sporting_pool SET standings_url = calendar_url WHERE id = ?", pool);
+    UUID cycle = admitFfvbAt(0);
+    CollectionSelectionFixture.startRead(
+        sql, cycle, SOURCE, CollectionTargetKindEnum.DISCOVERY, 1, NOW);
+    recordPhase(
+        cycle, SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION, 1, NOW);
+    postResult(cycle, discoveryPair(pool, individual, shared, false)).andExpect(status().isOk());
+    assertThat(poolFact(pool, selected).target().aliasUrl()).isNull();
+    CollectionSelectionFixture.startRead(sql, cycle, pool, selected, 2, NOW);
+    CollectionStageEnum stage = CollectionStageEnum.valueOf(selected.name());
+    String confirmation =
+        """
+        {"scopeId":"%s","stage":"%s","phase":"integration","readOrdinal":2,
+         "observedAt":"%s","outcome":"success","sharedPublications":[
+          {"poolId":"%s","individualUrl":"%s","sharedUrl":"%s","compared":true}]}
+        """
+            .formatted(pool, stage.getValue(), NOW, pool, individual, shared);
+    postResult(cycle, confirmation).andExpect(status().isConflict());
+    recordPhase(cycle, pool, stage, CollectionPhaseEnum.ACQUISITION, 2, NOW);
+    postResult(cycle, confirmation.replace("division=N2", "division=N3"))
+        .andExpect(status().isConflict());
+
+    // When
+    postResult(cycle, confirmation).andExpect(status().isOk());
+    results.complete(cycle, NOW);
+
+    // Then
+    assertThat(poolFact(pool, selected).target().aliasUrl()).isEqualTo(shared);
+    assertThat(poolFact(pool, other).target().aliasUrl()).isNull();
+    Role unproven = new Role(pool, other, SOURCE, shared, false);
+    StartCycle widened =
+        new StartCycle(CYCLE, STARTUP, CONTROL, null, controlRevision(), null, List.of(unproven));
+    assertThatThrownBy(() -> cycles.admit(widened)).isInstanceOf(CollectionConflictException.class);
+    Role proven = new Role(pool, selected, SOURCE, shared, false);
+    cycles.admit(
+        new StartCycle(CYCLE, STARTUP, CONTROL, null, controlRevision(), null, List.of(proven)));
+  }
+
+  @Test
+  @DisplayName("Only an explicit calendar contradiction suspends calendar sharing")
+  void keepsOtherRoleAndIgnoresUnexaminedFailures() throws Exception {
+    // Given
+    createSyntheticDivision();
+    String individual = FFVB_CALENDAR + "&coddiv=N2&poule=A&calend=COMPLET";
+    String shared = FFVB_CALENDAR + "&division=N2&calend=COMPLET";
+    UUID pool = classifiedPool("A", individual);
+    sql.update("UPDATE sporting_pool SET standings_url = calendar_url WHERE id = ?", pool);
+    UUID cycle = admitFfvbAt(0);
+    CollectionSelectionFixture.startRead(
+        sql, cycle, SOURCE, CollectionTargetKindEnum.DISCOVERY, 1, NOW);
+    recordPhase(
+        cycle, SOURCE, CollectionStageEnum.DISCOVERY, CollectionPhaseEnum.ACQUISITION, 1, NOW);
+    postResult(cycle, discoveryPair(pool, individual, shared, true)).andExpect(status().isOk());
+    CollectionSelectionFixture.startRead(
+        sql, cycle, pool, CollectionTargetKindEnum.CALENDAR, 2, NOW);
+    recordPhase(
+        cycle,
+        pool,
+        CollectionStageEnum.CALENDAR,
+        CollectionPhaseEnum.ACQUISITION,
+        2,
+        NOW,
+        CollectionOutcomeEnum.FAILED);
+    assertThat(calendarFact(pool).target().aliasUrl()).isEqualTo(shared);
+
+    // When
+    CollectionSelectionFixture.startRead(
+        sql, cycle, pool, CollectionTargetKindEnum.CALENDAR, 3, NOW);
+    String contradiction =
+        """
+        {"scopeId":"%s","stage":"calendar","phase":"acquisition","readOrdinal":3,
+         "observedAt":"%s","outcome":"failed","sharedPublications":[
+          {"poolId":"%s","individualUrl":"%s","sharedUrl":"%s","compared":false,"contradicted":true}]}
+        """
+            .formatted(pool, NOW, pool, individual, shared);
+    postResult(cycle, contradiction.replace("\"contradicted\":true", "\"contradicted\":false"))
+        .andExpect(status().isConflict());
+    postResult(cycle, contradiction).andExpect(status().isOk());
+
+    // Then
+    assertThat(calendarFact(pool).target().aliasUrl()).isNull();
+    assertThat(poolFact(pool, CollectionTargetKindEnum.STANDINGS).target().aliasUrl())
+        .isEqualTo(shared);
+  }
+
+  private static String discoveryPair(
+      UUID pool, String individual, String shared, boolean compared) {
+    return """
+        {"scopeId":"%s","stage":"discovery","phase":"integration","readOrdinal":1,
+         "observedAt":"%s","outcome":"success","obtainedCount":1,"sharedPublications":[
+          {"poolId":"%s","individualUrl":"%s","sharedUrl":"%s","compared":%s}]}
+        """
+        .formatted(SOURCE, NOW, pool, individual, shared, compared);
   }
 
   @Test
@@ -2896,8 +3039,9 @@ class CollectionAdmissionIntegrationTest {
     if (shared) {
       sql.update(
           """
-          INSERT INTO collection_ffvb_publication(source_binding_id, pool_id, individual_url, shared_url)
-          SELECT ?, id, calendar_url, ? FROM sporting_pool WHERE id IN (?, ?) AND calendar_url <> ?
+          INSERT INTO collection_ffvb_publication(source_binding_id, pool_id, individual_url, shared_url,
+                                                   calendar_verified)
+          SELECT ?, id, calendar_url, ?, TRUE FROM sporting_pool WHERE id IN (?, ?) AND calendar_url <> ?
           """,
           SOURCE,
           division,

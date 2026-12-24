@@ -47,6 +47,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -229,6 +230,59 @@ class CollectorPartialSuccessIntegrationTest {
         .isTrue();
     assertThat(writes.stream().filter(path -> path.endsWith("/calendar-observations")).count())
         .isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName(
+      "A failed withdrawal leaves the new score public and calendar finalization unconfirmed")
+  void preservesCommittedScoreWhenFinalizationFails() throws Exception {
+    // Given
+    Read seed = calendarRead();
+    sporting.calendar(
+        POOL,
+        seed.context(POOL, CollectionTargetKindEnum.CALENDAR, NOW),
+        complete(ffvbMatch("RETAINED", ORIGINAL_DATE)));
+    seed.finish();
+    Read read = calendarRead();
+    SportingObservation.Calendar calendar = complete(scoredMatch("M1", JsonNullable.undefined()));
+    try (Connection migration = runtime.migrationConnection();
+        Statement fault = migration.createStatement()) {
+      fault.execute(
+          "ALTER TABLE sporting_match ADD CONSTRAINT qualification_keep_presence CHECK (present)");
+      try {
+        // When
+        passage(read, calendar).execute(read.cycle());
+      } finally {
+        fault.execute("ALTER TABLE sporting_match DROP CONSTRAINT qualification_keep_presence");
+      }
+    }
+
+    // Then
+    UUID match =
+        runtime.sql.queryForObject(
+            "SELECT id FROM sporting_match WHERE reference='M1'", UUID.class);
+    String body =
+        RestClient.create(runtime.baseUrl())
+            .get()
+            .uri("/matches/{id}", match)
+            .retrieve()
+            .body(String.class);
+    JsonNode score = transport.api().getJsonMapper().readTree(body).at("/match/result");
+    assertThat(score.get("homeSets").asInt()).isEqualTo(3);
+    assertThat(score.get("awaySets").asInt()).isZero();
+    assertThat(
+            runtime.sql.queryForObject(
+                "SELECT present FROM sporting_match WHERE reference='RETAINED'", Boolean.class))
+        .isTrue();
+    assertThat(calendarBodies).hasSize(2);
+    assertThat(result(POOL, "CALENDAR", "ACQUISITION")).isEqualTo("SUCCESS");
+    assertThat(
+            runtime.sql.queryForMap(
+                "SELECT outcome,obtained_count,rejected_count FROM collection_result WHERE scope_id=? AND stage='CALENDAR' AND phase='INTEGRATION'",
+                POOL))
+        .containsEntry("outcome", "UNCONFIRMED")
+        .containsEntry("obtained_count", 1L)
+        .containsEntry("rejected_count", 0L);
   }
 
   @Test

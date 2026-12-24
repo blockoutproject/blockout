@@ -113,6 +113,13 @@ public final class SportingObservation {
       List<Match> matches,
       List<ContextSlot> contextSlots,
       List<Failure> failures) {
+    /** The same envelope limit applies before requesting any supplemental document. */
+    public static void requireCapacity(long items) {
+      if (items > 1_000) {
+        throw new CalendarTooLargeException();
+      }
+    }
+
     /**
      * Detaches parsed rows and prevents later scope changes.
      *
@@ -128,9 +135,7 @@ public final class SportingObservation {
       failures = List.copyOf(failures);
       // Only coverage failures cross the ingestion boundary. Splitting would imply false absence.
       long blocking = failures.stream().filter(Failure::blocksCoverage).count();
-      if (blocking + matches.size() + contextSlots.size() > 1_000) {
-        throw new CalendarTooLargeException();
-      }
+      requireCapacity(blocking + matches.size() + contextSlots.size());
     }
 
     /** Whether the acquisition established coverage without any recorded defect. */

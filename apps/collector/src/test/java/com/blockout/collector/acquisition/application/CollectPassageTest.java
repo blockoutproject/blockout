@@ -34,6 +34,7 @@ import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.collector.generated.ingestion.model.ContextSlotKindEnum;
 import com.blockout.collector.generated.ingestion.model.GeocodingOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ResultStateEnum;
@@ -354,7 +355,7 @@ class CollectPassageTest {
       assertThat(integration.phase()).isEqualTo(CollectionPhaseEnum.INTEGRATION);
       if (expected) {
         assertThat(integration.sharedPublications())
-            .containsExactly(new CollectionBackend.Publication(POOL, second, shared, false));
+            .containsExactly(new CollectionBackend.Publication(POOL, second, shared, false, null));
       } else {
         assertThat(integration.sharedPublications()).isNull();
       }
@@ -1455,6 +1456,45 @@ class CollectPassageTest {
       verify(lnv).read(SOURCE);
       verify(sporting, never()).calendar(any(), any(), any());
       verify(sporting).standings(eq(POOL), any(), eq(standings));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "PERIODIC,       true,  false, UNCONFIRMED",
+      "PERIODIC,       false, false, SUCCESS",
+      "INITIAL_IMPORT, true,  false, SUCCESS",
+      "INITIAL_IMPORT, true,  true,  UNCONFIRMED"
+    })
+    @DisplayName(
+        "Only applicable absence reconciliation needs confirmation for a calendar without matches")
+    void distinguishesEmptyCalendarFinalization(
+        CollectionModeEnum mode, boolean complete, boolean hasBye, CollectionOutcomeEnum expected) {
+      // Given
+      CollectorLifecycle.AdmittedCycle admitted = admitControl(mode);
+      CollectionBackend.Target target = target(CollectionTargetKindEnum.CALENDAR);
+      List<SportingObservation.ContextSlot> slots =
+          hasBye
+              ? List.of(new SportingObservation.ContextSlot("BYE", ContextSlotKindEnum.BYE))
+              : List.of();
+      SportingObservation.Calendar calendar =
+          new SportingObservation.Calendar(complete, List.of(), slots, List.of());
+      when(sporting.calendar(eq(POOL), any(), eq(calendar)))
+          .thenReturn(new SportingObservation.CalendarOutcome(List.of(), 0, 0, 0, 0, false));
+
+      // When
+      passage.observations(admitted).submitCalendar(target, 1, calendar, NOW, () -> {});
+
+      // Then
+      ArgumentCaptor<CollectionBackend.Result> results =
+          ArgumentCaptor.forClass(CollectionBackend.Result.class);
+      verify(backend, times(2)).record(eq(admitted.getCycle().id()), results.capture());
+      assertThat(results.getAllValues())
+          .extracting(CollectionBackend.Result::phase, CollectionBackend.Result::outcome)
+          .containsExactly(
+              tuple(
+                  CollectionPhaseEnum.ACQUISITION,
+                  complete ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.PARTIAL),
+              tuple(CollectionPhaseEnum.INTEGRATION, expected));
     }
 
     @Test

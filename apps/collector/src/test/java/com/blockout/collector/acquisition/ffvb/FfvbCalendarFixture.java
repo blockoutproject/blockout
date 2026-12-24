@@ -15,6 +15,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -30,7 +31,11 @@ public final class FfvbCalendarFixture {
     ProviderHttpClient http = mock(ProviderHttpClient.class);
     when(http.page(url)).thenReturn(new ProviderResponse(page.getBytes(FfvbPage.CHARSET), url));
     FfvbPassage passage =
-        new FfvbPassage(http, Clock.fixed(observedAt, ZoneOffset.UTC), new SimpleMeterRegistry());
+        new FfvbPassage(
+            http,
+            Clock.fixed(observedAt, ZoneOffset.UTC),
+            new SimpleMeterRegistry(),
+            new HashMap<>());
     Runnable continuation =
         passage.begin(
             url, grants, Set.of(), ignored -> observations, unused -> assertThat(unused).isEmpty());
