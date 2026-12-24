@@ -871,7 +871,7 @@ class CollectionAdmissionIntegrationTest {
     exchanges.report(
         STARTUP,
         CollectionProviderEnum.FFVB,
-        new ProviderAccess.Report(id, start, outcome, null, null),
+        new ProviderAccess.Report(id, start, outcome, null, null, null),
         redirected,
         unused);
   }
