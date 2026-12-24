@@ -322,6 +322,13 @@ class CollectorSportingBoundaryIntegrationTest {
 
     // Then
     assertThat(visible).hasSize(200);
+    assertThat(
+            meters
+                .get("collection.passage.duration")
+                .tags("mode", "periodic", "outcome", "completed")
+                .timer()
+                .count())
+        .isOne();
     for (String role : List.of("calendar", "standings")) {
       assertThat(
               meters

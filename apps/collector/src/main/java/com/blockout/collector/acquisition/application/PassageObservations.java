@@ -216,21 +216,16 @@ public final class PassageObservations {
     if (integratedAt.isBefore(observedAt)) {
       return;
     }
-    try {
-      meters
-          .timer(
-              "collection.integration.delay",
-              "provider",
-              target.provider().getValue(),
-              "role",
-              target.kind().getValue())
-          .record(Duration.between(observedAt, integratedAt));
-    } catch (RuntimeException failure) {
-      log.atWarn()
-          .addKeyValue("operation", "collection_integration_delay")
-          .addKeyValue("error.type", failure.getClass().getName())
-          .log("Collection handoff measurement unavailable");
-    }
+    CollectionMetrics.record(
+        () ->
+            meters
+                .timer(
+                    "collection.integration.delay",
+                    "provider",
+                    target.provider().getValue(),
+                    "role",
+                    target.kind().getValue())
+                .record(Duration.between(observedAt, integratedAt)));
   }
 
   /** Only accepted, independently compared tables can confirm a shared reference. */

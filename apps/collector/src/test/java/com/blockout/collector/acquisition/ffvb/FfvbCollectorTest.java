@@ -283,17 +283,21 @@ class FfvbCollectorTest {
   }
 
   private static ControlWork ownedControl(ControlWork open, UUID cycle) {
+    return ownedControl(open, cycle, null);
+  }
+
+  private static ControlWork ownedControl(ControlWork open, UUID cycle, UUID follow) {
     return new ControlWork(
         open.id(),
         open.family(),
         open.seasonId(),
-        2,
+        follow == null ? 2 : 3,
         true,
         open.seasonState(),
         null,
         null,
         cycle,
-        null);
+        follow);
   }
 
   @ParameterizedTest
@@ -492,26 +496,10 @@ class FfvbCollectorTest {
     UUID primary = UUID.randomUUID();
     UUID follow = UUID.randomUUID();
     Work running = new Work(List.of(ownedControl(open, primary)), List.of());
-    ControlWork both =
-        new ControlWork(
-            control,
-            open.family(),
-            open.seasonId(),
-            3,
-            true,
-            open.seasonState(),
-            null,
-            null,
-            primary,
-            follow);
+    Work both = new Work(List.of(ownedControl(open, primary, follow)), List.of());
     when(source.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
     when(source.directories(any(), any())).thenReturn(List.of());
-    when(lifecycle.work())
-        .thenReturn(
-            new Work(List.of(open), List.of()),
-            running,
-            running,
-            new Work(List.of(both), List.of()));
+    when(lifecycle.work()).thenReturn(new Work(List.of(open), List.of()), running, running, both);
     AdmittedCycle initial = periodic(control, primary, 1);
     when(lifecycle.begin(eq(control), isNull(), eq(1L), isNull(), any())).thenReturn(initial);
     when(lifecycle.proposeFollowUp()).thenReturn(follow);
@@ -547,6 +535,7 @@ class FfvbCollectorTest {
             new Reservation(UUID.randomUUID(), List.of(wins ? selected : pending)));
     FfvbPassage reader = mock(FfvbPassage.class);
     when(source.passage()).thenReturn(reader);
+    when(reader.validStructure(any())).thenReturn(true);
     when(attempt.startedAt()).thenAnswer(_ -> clock.instant());
     when(attempt.send(any(), any()))
         .thenReturn(new ProviderResponse(new byte[0], first.target().url()));
@@ -570,6 +559,9 @@ class FfvbCollectorTest {
     // Then
     ArgumentCaptor<ReserveExchange> requests = ArgumentCaptor.captor();
     verify(backend, times(3)).reserve(requests.capture());
+    assertThat(requests.getAllValues().subList(0, 2))
+        .extracting(command -> command.roles().getFirst().scopeId())
+        .containsExactly(first.target().scopeId(), export.target().scopeId());
     verify(lifecycle).proposeFollowUp();
     ReserveExchange last = requests.getValue();
     assertThat(last.followUpId()).isNull();

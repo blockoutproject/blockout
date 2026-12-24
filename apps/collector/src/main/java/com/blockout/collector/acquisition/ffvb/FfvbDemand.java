@@ -7,6 +7,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
+import com.blockout.collector.acquisition.application.CollectionMetrics;
 import com.blockout.collector.acquisition.ffvb.FfvbRead.Key;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Group;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
@@ -31,13 +32,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Reads one complete decision for the dispatcher. Remember ages and failures, never permissions.
  */
-@Slf4j
 final class FfvbDemand {
   private final CollectionBackend backend;
   private final MeterRegistry meters;
@@ -51,24 +50,25 @@ final class FfvbDemand {
   FfvbDemand(CollectionBackend backend, MeterRegistry meters) {
     this.backend = backend;
     this.meters = meters;
-    try {
-      Gauge.builder(
-              "collection.ffvb.admission.last.success.time", this, demand -> demand.lastSuccess)
-          .description("Latest complete FFVB demand evaluation across all controls, in Unix time")
-          .baseUnit("seconds")
-          .register(meters);
-      Gauge.builder("collection.ffvb.access.next.start.time", this, demand -> demand.nextStart)
-          .description("Earliest possible FFVB start at the last access check, in Unix time")
-          .baseUnit("seconds")
-          .register(meters);
-      for (String reason : List.of("reserved", "temporary", "review")) {
-        Gauge.builder("collection.ffvb.access.suspended", this, demand -> demand.suspended(reason))
-            .tag("reason", reason)
-            .register(meters);
-      }
-    } catch (RuntimeException failure) {
-      unavailable(failure);
-    }
+    CollectionMetrics.record(
+        () -> {
+          Gauge.builder(
+                  "collection.ffvb.admission.last.success.time", this, demand -> demand.lastSuccess)
+              .description(
+                  "Latest complete FFVB demand evaluation across all controls, in Unix time")
+              .baseUnit("seconds")
+              .register(meters);
+          Gauge.builder("collection.ffvb.access.next.start.time", this, demand -> demand.nextStart)
+              .description("Earliest possible FFVB start at the last access check, in Unix time")
+              .baseUnit("seconds")
+              .register(meters);
+          for (String reason : List.of("reserved", "temporary", "review")) {
+            Gauge.builder(
+                    "collection.ffvb.access.suspended", this, demand -> demand.suspended(reason))
+                .tag("reason", reason)
+                .register(meters);
+          }
+        });
   }
 
   private double suspended(String reason) {
@@ -175,21 +175,12 @@ final class FfvbDemand {
       all.addAll(facts);
     }
     firstSeen = current;
-    try {
-      measure(all, plans.values(), now);
-      lastSuccess = now.getEpochSecond();
-    } catch (RuntimeException failure) {
-      unavailable(failure);
-    }
+    CollectionMetrics.record(
+        () -> {
+          measure(all, plans.values(), now);
+          lastSuccess = now.getEpochSecond();
+        });
     return plans;
-  }
-
-  private static void unavailable(RuntimeException failure) {
-    log.atWarn()
-        .addKeyValue("operation", "ffvb_admission_demand")
-        .addKeyValue("outcome", "unavailable")
-        .addKeyValue("error.type", failure.getClass().getName())
-        .log("FFVB admission telemetry is unavailable");
   }
 
   private List<Fact> read(UUID incarnationId, ControlWork control, Instant now) {
@@ -238,26 +229,25 @@ final class FfvbDemand {
     if (start == null) {
       return;
     }
-    try {
-      Map<Target, Need> earliest = new HashMap<>();
-      for (Need need : group.needs()) {
-        if (need.target().kind() != CollectionTargetKindEnum.DISCOVERY) {
-          keepEarliest(earliest, need);
-        }
-      }
-      for (Need need : earliest.values()) {
-        meters
-            .timer(
-                "collection.ffvb.admission.start.delay",
-                "level",
-                level(group.level()),
-                "role",
-                need.target().kind().getValue())
-            .record(Duration.between(need.due(), start));
-      }
-    } catch (RuntimeException failure) {
-      unavailable(failure);
-    }
+    CollectionMetrics.record(
+        () -> {
+          Map<Target, Need> earliest = new HashMap<>();
+          for (Need need : group.needs()) {
+            if (need.target().kind() != CollectionTargetKindEnum.DISCOVERY) {
+              keepEarliest(earliest, need);
+            }
+          }
+          for (Need need : earliest.values()) {
+            meters
+                .timer(
+                    "collection.ffvb.admission.start.delay",
+                    "level",
+                    level(group.level()),
+                    "role",
+                    need.target().kind().getValue())
+                .record(Duration.between(need.due(), start));
+          }
+        });
   }
 
   /** Count a role once, at its oldest due reason, across every evaluated control and page. */
