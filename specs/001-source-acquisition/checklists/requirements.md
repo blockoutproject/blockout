@@ -33,10 +33,10 @@
 
 - Automatic read-only catalog discovery, season activation, the effective pool rules and controlled historical reconstruction have separate acceptance scenarios. The [plan](../plan.md#design-acceptance) records the scoped design compositions. Provider samples and documentation do not establish exhaustive coverage or runtime qualification.
 
-- FR-037 retains bounded provider work, the accepted retry limit and honest failure outcomes; A45 covers these obligations. Transport mechanisms remain technical-planning choices. Historical corpus review is not a new planning gate.
+- A45, A58 and A64 distinguish waiting, physical attempts, provider suspension and affected-scope recovery. FR-037 keeps non-FFVB provider limits separate.
 
 - FR-047 and A36 preserve historical team-logo evidence and require an independent qualifying failure for a targeted sporting retry before closure.
 
-- actionable current observations remain distinct from positive affected-scope acquisition/integration recovery evidence. No external notification or reminder policy is selected.
+- A50–A57 and A63 cover independent progress, finite primary coverage, current authority and role ownership. A59, A60 and A65 cover identity, complete calendars, points, corrections and independent official tables. The conditional FFVB right is limited to the same pool and read.
 
-- A59–A62 and SC-010–SC-011 cover current identity evidence, independent official tables, provider isolation and equal-coverage load comparisons. The five-minute goal and the [Grafana checks](../quickstart.md#grafana-verification) require separate qualification.
+- A61, A62, A64 and A66 make route isolation, measured demand, actual cost and missing evidence explicit. SC-010–SC-013 separate controlled verification from the live five-minute goal. The [Grafana checks](../quickstart.md#grafana-verification) and provider qualification remain open in [tasks](../tasks.md#ffvb-request-policy).
