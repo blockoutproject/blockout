@@ -78,7 +78,8 @@ public class CollectPassage {
     return new SeasonlessAcquisition(sporting, clock, stageMapper, observations);
   }
 
-  private enum PassageOutcome {
+  /** One terminal outcome per admitted control passage, including readers that yield. */
+  public enum PassageOutcome {
     COMPLETED,
     CANCELLED,
     REFUSED,
@@ -86,6 +87,18 @@ public class CollectPassage {
     FAILED;
 
     private final String tag = name().toLowerCase(Locale.ROOT);
+
+    public static PassageOutcome failure(RuntimeException failure) {
+      return switch (failure) {
+        case CancellationException _ -> CANCELLED;
+        case CollectionBackendFailure rejected ->
+            switch (rejected.getKind()) {
+              case CONFLICT, REJECTED -> REFUSED;
+              case UNCONFIRMED -> UNCONFIRMED;
+            };
+        default -> FAILED;
+      };
+    }
   }
 
   /**
@@ -103,31 +116,33 @@ public class CollectPassage {
     try {
       new SelectedReads(context).collect();
       outcome = PassageOutcome.COMPLETED;
-    } catch (CancellationException stopped) {
-      outcome = PassageOutcome.CANCELLED;
-      throw stopped;
-    } catch (CollectionBackendFailure failure) {
-      outcome =
-          switch (failure.getKind()) {
-            case CONFLICT, REJECTED -> PassageOutcome.REFUSED;
-            case UNCONFIRMED -> PassageOutcome.UNCONFIRMED;
-          };
-      if (failure.getKind() != CollectionBackendFailure.Kind.CONFLICT) {
+    } catch (RuntimeException failure) {
+      outcome = PassageOutcome.failure(failure);
+      if (!(failure instanceof CollectionBackendFailure conflict)
+          || conflict.getKind() != CollectionBackendFailure.Kind.CONFLICT) {
         throw failure;
       }
-      lifecycle.inspectConflict(failure);
+      lifecycle.inspectConflict(conflict);
       log.atWarn()
           .addKeyValue("operation", "collection_passage")
           .addKeyValue("cycleId", context.getCycle().id())
           .addKeyValue("outcome", "refused")
           .log("Backend refused an operation in the admitted passage");
     } finally {
-      duration.stop(
-          Timer.builder("collection.passage.duration")
-              .description("Admitted control passage duration through closure or failure")
-              .tags("mode", context.getCycle().mode().getValue(), "outcome", outcome.tag)
-              .register(meters));
+      recordDuration(context, duration, outcome);
     }
+  }
+
+  /** Record closure once, independently of the success of individual observations. */
+  public void recordDuration(
+      CollectorLifecycle.AdmittedCycle context, Timer.Sample duration, PassageOutcome outcome) {
+    CollectionMetrics.record(
+        () ->
+            duration.stop(
+                Timer.builder("collection.passage.duration")
+                    .description("Admitted control passage duration through closure or failure")
+                    .tags("mode", context.getCycle().mode().getValue(), "outcome", outcome.tag)
+                    .register(meters)));
   }
 
   /** Composes the supported readers and routes the snapshot before making supplier reads. */

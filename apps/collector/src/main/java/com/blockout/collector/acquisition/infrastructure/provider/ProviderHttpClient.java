@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
+import com.blockout.collector.acquisition.application.CollectionMetrics;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderPages;
 import com.blockout.collector.acquisition.application.ProviderResponse;
@@ -172,7 +173,8 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
     } catch (PermitUnavailable refused) {
       // A dispatcher can decline a read before entering the physical transport.
       if (!first.attempted && refused.getCause() == null) {
-        fetchTimer(FetchOutcome.PERMIT_REFUSED).record(Duration.ZERO);
+        CollectionMetrics.record(
+            () -> fetchTimer(FetchOutcome.PERMIT_REFUSED).record(Duration.ZERO));
       }
       throw refused;
     }
@@ -362,14 +364,15 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
       throw failure;
     } finally {
       if (outcome != null) {
-        sample.stop(fetchTimer(outcome));
+        FetchOutcome recorded = outcome;
+        CollectionMetrics.record(() -> sample.stop(fetchTimer(recorded)));
       }
     }
   }
 
   private Timer fetchTimer(FetchOutcome outcome) {
     return Timer.builder("collection.provider.fetch.duration")
-        .description("Elapsed time of a complete logical provider read")
+        .description("Provider transport duration excluding separately authorized redirects")
         .tags("provider", provider, "outcome", outcome.tag)
         .register(meters);
   }
