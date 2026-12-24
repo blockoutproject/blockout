@@ -234,14 +234,20 @@ class GeneratedClientIntegrationTest {
     body =
         """
         {"minimumSpacingMillis":1234,"starts":17,"consecutiveFailures":2,"reserved":true,
-         "probe":false,"nextStart":"2026-10-16T14:00:00+02:00"}
-        """;
+         "probe":false,"nextStart":"2026-10-16T14:00:00+02:00",
+         "scopeFailures":[{"scopeKey":"%s","failures":2,"failedAt":"2026-10-16T13:59:00+02:00"}]}
+        """
+            .formatted(new UUID(0, 7));
 
     // When
     CollectionBackend.Access access = backend.access(new UUID(0, 1), CollectionProviderEnum.LNV);
 
     // Then
     assertThat(access.minimumSpacingMillis()).isEqualTo(1234);
+    assertThat(access.scopeFailures())
+        .containsExactly(
+            new CollectionBackend.ScopeFailure(
+                new UUID(0, 7), 2, Instant.parse("2026-10-16T11:59:00Z")));
     assertThat(access.starts()).isEqualTo(17);
     assertThat(access.nextStart()).isEqualTo(Instant.parse("2026-10-16T12:00:00Z"));
     assertThat(access.reserved()).isTrue();
@@ -290,7 +296,8 @@ class GeneratedClientIntegrationTest {
             null,
             null,
             false,
-            List.of()));
+            List.of(),
+            new UUID(0, 7)));
 
     // Then
     assertThat(response.grants())
@@ -303,7 +310,9 @@ class GeneratedClientIntegrationTest {
     assertThat(proposal)
         .contains(scope.toString(), "source")
         .doesNotContain("previousReservationId");
-    assertThat(request).contains(reservation.toString(), "startedAt", "valid");
+    assertThat(request)
+        .contains(
+            reservation.toString(), "startedAt", "valid", "scopeKey", new UUID(0, 7).toString());
     assertThat(calls).hasValue(2);
   }
 

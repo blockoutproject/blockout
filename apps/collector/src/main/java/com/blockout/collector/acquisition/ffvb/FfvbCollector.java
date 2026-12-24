@@ -67,7 +67,6 @@ final class FfvbCollector {
   private final FfvbRequestBudget budget;
   private final FfvbDemand demand;
   private final FfvbCycles cycles;
-  private final FfvbSelection selection = new FfvbSelection();
   private final TaskScheduler timer;
   private final TaskExecutor executor;
   private final Clock clock;
@@ -269,6 +268,7 @@ final class FfvbCollector {
         cycles.close(controls.get(proposed.getKey()).runningCycleId());
       }
     }
+    FfvbSelection selection = new FfvbSelection(access.scopeFailures());
     FfvbRead visit = selection.next(choices, clock.instant(), access.starts());
     if (visit == null) {
       return selection.wake(choices, now, wake);
@@ -298,19 +298,12 @@ final class FfvbCollector {
   }
 
   private void execute(FfvbRead visit, Access access, ControlWork control, UUID follow) {
-    String key = visit.key();
     Turn turn = null;
     try {
       ReserveExchange command = request(visit, control, follow);
-      turn = budget.reserve(backend, access, command, visit.redirect);
+      turn = budget.reserve(backend, access, command, visit.redirect, visit.scopeKey());
       turn.run(current -> advance(visit, current));
       visit.redirect = turn.redirect();
-      if (turn.failed()) {
-        selection.failed(key, clock.instant());
-      } else if (visit.redirect == null && !turn.suspended()) {
-        // A redirect or restriction proves no recovery for the requested page.
-        selection.accepted(key);
-      }
       if (visit.done) {
         finish(visit);
       }
@@ -325,10 +318,6 @@ final class FfvbCollector {
       cycles.abandon(control.id(), PassageOutcome.REFUSED);
       reportFailure(failure, "FFVB reservation refused for the selected control");
     } catch (PermitUnavailable refused) {
-      // Only a failed route incurs a retry delay. A local refusal leaves the need due.
-      if (refused.getCause() != null) {
-        selection.failed(key, clock.instant());
-      }
       if (visit.directory == null) {
         finish(visit);
       }

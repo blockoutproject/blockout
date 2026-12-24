@@ -36,7 +36,7 @@ class FfvbRequestBudgetTest {
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final FfvbRequestBudget budget =
       new FfvbRequestBudget(Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
-  private final Access access = new Access(14000, 4, 0, false, false, null, null, null);
+  private final Access access = new Access(14000, 4, 0, false, false, null, null, null, List.of());
   private final ReserveExchange request =
       new ReserveExchange(
           UUID.randomUUID(),
@@ -54,7 +54,7 @@ class FfvbRequestBudgetTest {
       "An unconfirmed reservation cannot start a send or release somebody else's reservation")
   void refusesUncertainGrant() {
     when(backend.reserve(request)).thenThrow(new IllegalStateException());
-    assertThatThrownBy(() -> budget.reserve(backend, access, request, null))
+    assertThatThrownBy(() -> budget.reserve(backend, access, request, null, UUID.randomUUID()))
         .isInstanceOf(IllegalStateException.class);
     verify(backend, never()).report(any());
     assertThatThrownBy(() -> budget.beforeStart(() -> {})).isInstanceOf(PermitUnavailable.class);
@@ -65,7 +65,7 @@ class FfvbRequestBudgetTest {
   void reportsNonSend() {
     Reservation reservation = new Reservation(UUID.randomUUID(), List.of());
     when(backend.reserve(request)).thenReturn(reservation);
-    FfvbRequestBudget.Turn turn = budget.reserve(backend, access, request, null);
+    FfvbRequestBudget.Turn turn = budget.reserve(backend, access, request, null, UUID.randomUUID());
     turn.run(current -> assertThat(current.reservation()).isEqualTo(reservation));
     assertThatThrownBy(() -> turn.run(_ -> fail("a spent grant cannot be reused")))
         .isInstanceOf(PermitUnavailable.class);
@@ -81,10 +81,12 @@ class FfvbRequestBudgetTest {
   @Test
   @DisplayName("A future access time dominates any idle credit and a blocked provider has no slot")
   void respectsSharedAccess() {
-    Access later = new Access(14000, 0, 0, false, false, NOW.plusSeconds(18), null, null);
+    Access later =
+        new Access(14000, 0, 0, false, false, NOW.plusSeconds(18), null, null, List.of());
     assertThat(budget.delay(later)).isEqualTo(Duration.ofSeconds(18));
-    Access held = new Access(14000, 0, 0, false, false, null, ExchangeHoldEnum.REVIEW, null);
-    assertThatThrownBy(() -> budget.reserve(backend, held, request, null))
+    Access held =
+        new Access(14000, 0, 0, false, false, null, ExchangeHoldEnum.REVIEW, null, List.of());
+    assertThatThrownBy(() -> budget.reserve(backend, held, request, null, UUID.randomUUID()))
         .isInstanceOf(PermitUnavailable.class);
     verifyNoInteractions(backend);
   }

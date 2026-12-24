@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.application.CollectionBackend.ScopeFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Group;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
@@ -21,7 +22,7 @@ import org.junit.jupiter.api.Test;
 @DisplayName("FFVB next start with a pending export")
 class FfvbSelectionTest {
   private static final Instant NOW = Instant.parse("2026-10-24T16:00:00Z");
-  private final FfvbSelection selector = new FfvbSelection();
+  private final FfvbSelection selector = new FfvbSelection(List.of());
   private final FfvbRead active = visit("a", FfvbRead.Role.ACTIVE, 4, 8);
   private final FfvbRead background = visit("b", FfvbRead.Role.MONITORING, 60, 30);
 
@@ -54,29 +55,28 @@ class FfvbSelectionTest {
   @DisplayName("One failed page waits one, five then fifteen minutes without blocking a neighbor")
   void isolatesFailures() {
     List<FfvbRead> choices = List.of(active, background);
-    Instant at = NOW;
+    int failures = 0;
     for (int wait : List.of(1, 5, 15, 15)) {
-      selector.failed(active.key(), at);
-      at = at.plus(Duration.ofMinutes(wait));
-      assertThat(selector.next(choices, at.minusMillis(1), 5)).isSameAs(background);
-      assertThat(selector.next(choices, at, 5)).isSameAs(active);
+      FfvbSelection replacement =
+          new FfvbSelection(List.of(new ScopeFailure(active.scopeKey(), ++failures, NOW)));
+      Instant eligible = NOW.plus(Duration.ofMinutes(wait));
+      assertThat(replacement.next(choices, eligible.minusMillis(1), 5)).isSameAs(background);
+      assertThat(replacement.next(choices, eligible, 5)).isSameAs(active);
     }
-    selector.accepted(active.key());
-    selector.failed(active.key(), at);
-    assertThat(selector.next(choices, at.plusSeconds(60), 5)).isSameAs(active);
   }
 
   @Test
   @DisplayName("An idle poll wakes for a due retry only if that page is still needed")
   void wakesForRetry() {
     // Given
-    selector.failed(active.key(), NOW);
+    FfvbSelection replacement =
+        new FfvbSelection(List.of(new ScopeFailure(active.scopeKey(), 1, NOW)));
     Instant poll = NOW.plusSeconds(74);
 
     // When / Then
-    assertThat(selector.wake(List.of(active), NOW, poll)).isEqualTo(NOW.plusSeconds(60));
-    assertThat(selector.wake(List.of(background), NOW, poll)).isEqualTo(poll);
-    assertThat(selector.wake(List.of(active), NOW, NOW.plusSeconds(14)))
+    assertThat(replacement.wake(List.of(active), NOW, poll)).isEqualTo(NOW.plusSeconds(60));
+    assertThat(replacement.wake(List.of(background), NOW, poll)).isEqualTo(poll);
+    assertThat(replacement.wake(List.of(active), NOW, NOW.plusSeconds(14)))
         .isEqualTo(NOW.plusSeconds(14));
   }
 

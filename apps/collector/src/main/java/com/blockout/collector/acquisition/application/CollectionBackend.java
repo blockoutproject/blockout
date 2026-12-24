@@ -158,7 +158,14 @@ public interface CollectionBackend {
       boolean probe,
       Instant nextStart,
       ExchangeHoldEnum hold,
-      Instant retryAfter) {}
+      Instant retryAfter,
+      List<ScopeFailure> scopeFailures) {
+    public Access {
+      scopeFailures = List.copyOf(scopeFailures);
+    }
+  }
+
+  record ScopeFailure(UUID scopeKey, int failures, Instant failedAt) {}
 
   /** A continuation refers to an existing observation instead of proposing new roles. */
   record ReserveExchange(
@@ -195,7 +202,8 @@ public interface CollectionBackend {
       ExchangeHoldEnum hold,
       Instant retryAfter,
       boolean redirected,
-      List<UUID> unusedOptionalScopes) {
+      List<UUID> unusedOptionalScopes,
+      UUID scopeKey) {
     public ReportExchange {
       unusedOptionalScopes =
           unusedOptionalScopes == null ? null : List.copyOf(unusedOptionalScopes);

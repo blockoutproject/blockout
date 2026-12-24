@@ -56,11 +56,12 @@ public class FfvbRequestBudget {
       CollectionBackend backend,
       Access access,
       ReserveExchange request,
-      @Nullable FfvbExchange redirect) {
+      @Nullable FfvbExchange redirect,
+      UUID scopeKey) {
     if (access.reserved() || access.hold() != null || !delay(access).isZero()) {
       throw refused();
     }
-    return new Turn(backend, access, request, backend.reserve(request), redirect);
+    return new Turn(backend, access, request, backend.reserve(request), redirect, scopeKey);
   }
 
   /** Called after connection establishment, immediately before sending to the provider. */
@@ -141,6 +142,7 @@ public class FfvbRequestBudget {
     private final CollectionBackend backend;
     private final Access access;
     private final ReserveExchange request;
+    private final UUID scopeKey;
     @Getter private final Reservation reservation;
     private final long admitted = System.nanoTime();
     @Getter private @Nullable FfvbExchange redirect;
@@ -155,10 +157,12 @@ public class FfvbRequestBudget {
         Access access,
         ReserveExchange request,
         Reservation reservation,
-        FfvbExchange redirect) {
+        @Nullable FfvbExchange redirect,
+        UUID scopeKey) {
       this.backend = backend;
       this.access = access;
       this.request = request;
+      this.scopeKey = scopeKey;
       this.reservation = reservation;
       this.redirect = redirect;
     }
@@ -214,7 +218,8 @@ public class FfvbRequestBudget {
               hold,
               after,
               redirected,
-              unused));
+              unused,
+              scopeKey));
     }
   }
 }

@@ -10,6 +10,7 @@ import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Directory;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Traversal;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -63,7 +64,12 @@ final class FfvbRead {
     }
   }
 
-  String key() {
+  /** Correlate transport failures without storing provider links or granting any rights. */
+  UUID scopeKey() {
+    return UUID.nameUUIDFromBytes(key().getBytes(StandardCharsets.UTF_8));
+  }
+
+  private String key() {
     if (group != null) {
       return group.reference();
     }
