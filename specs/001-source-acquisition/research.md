@@ -4,6 +4,12 @@
 
 [F01](spec.md) owns acquisition behavior. [F02](../002-sporting-data/plan.md) owns sporting integration and [F12](../013-administration-app-configuration/plan.md) owns authorization. Supplier samples inform supported formats. Keep raw samples and live qualification records in the authorized operating documentation.
 
+## Ownership of collection decisions
+
+A correction observed at 16:02 can require a check at 16:06. The durable fact is the accepted correction at 16:02. The four-minute rule belongs to the reader. A contract returning only the deadline would make each source cadence a backend release and would lose the cause needed to recalculate after restart. A passive ingestion endpoint alone cannot prevent a stale sender, enforce season closure or remember a refused request. Keep F01 as the common authority on accepted facts and access. Keep the next decision in the enabled adapter.
+
+Do not hide the former dispatch policy behind a generic route name. Adding an ordinary championship source must reuse the same control and evidence semantics. An identity, a configured route or a safety limit can differ. A new business object requires explicit domain review. Preserve existing LNV and IGN behavior without manufacturing extra implementation paths to demonstrate reuse.
+
 ## Runtime and bounded transport
 
 Use Spring scheduling for ordinary and explicitly admitted collection and Apache HttpClient for bounded transport. Use jsoup for complete HTML documents and Commons CSV for supported exports. An incomplete or oversized response is a failed observation. Retain native connection pools for all providers and native retries where the provider allows them.
@@ -32,7 +38,7 @@ A fast need can overtake delayed hourly monitoring while a page waits. Freezing 
 
 Freezing a second list blocks newly due confirmations whenever both lists remain busy. A third list would repeat the problem. Keep the primary set finite for whole-control proof, update its waiting roles in place and grant additional winning groups incrementally to one follow-up. Reserving one physical response can satisfy roles in both cycles. Keep separate ownership and observation order. One successful follow-up cannot establish whole-control coverage.
 
-A complete read-only demand projection is the simplest way to compare all eligible work. Grant and record only the selected exchange. Measure projection size, SQL work and impact on other providers before considering an index or cache. An uncertain sporting write remains unconfirmed. Re-evaluate accepted facts on the next permissible read without retaining or replaying the observation body.
+Compute demand in the collector from a complete read-only set of eligible facts. Grant and record only the selected exchange. Measure projection size, SQL work and impact on other providers before considering an index or cache. An uncertain sporting write remains unconfirmed. Re-evaluate accepted facts on the next permissible read without retaining or replaying the observation body.
 
 ### FFVB capacity and freshness
 

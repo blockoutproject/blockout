@@ -73,13 +73,64 @@ contracts/http/     # authoritative mobile and ingestion OpenAPI sources
 
 An automatically discovered season/provider exposes qualified root bindings and their retained catalogue under the existing collection grant. Seasonal catalogue reads remain read-only and available before activation. FFVB lists native packs and their contextual pools. LNV uses the discovered phases of each championship and retains native phase references across grouped entries. A source links to the same stable binding UUID used by the Bilan filter.
 
-Use feature-owned packages within these applications. Provider adapters own FFVB, LNV and IGN interpretation; do not introduce an adapter registry, generic scraping language or service per collection family. Keep ordinary admission, cycle ownership, transport accounting and typed observation handoff shared. Keep source selection, proof of coverage, reading order and timing rules inside each provider's adapter and F01 policy. Use Spring conditions on the existing clients and network readers. Build the competition source map from enabled adapters and filter controls and pending validations before admission. A disabled adapter has no scheduled work and makes no requests. Other adapters work independently. Include FFVB club and historical paths and both IGN lookups. Maven/npm/Nx responsibilities and generation remain under F13.
+Use the existing Spring adapter composition. Keep the two applications and the direction of calls. Disable a module before submitting its work, including its validations and non-seasonal reads. A new source with existing capabilities supplies its own reader and registration. It should need no new control operation, provider branch in the dispatcher or copy of the HTTP stack. Provider identity remains explicit for provenance, permissions and independent budgets. Adding a supported identity to a closed contract, or extending a genuinely new business capability, is a separate decision.
+
+| Owner            | Decisions and evidence                                                                                                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Backend F01      | Desired activity, manual scope, season and source authority, current revision, ownership, order, accepted facts and durable access limits. Recheck a proposed scope under lock.                                          |
+| Collector        | Poll work, run enabled adapters, request authority, perform bounded transport on the selected route, report each attempt and submit normalized observations. Keep cancellation, technical errors and measurement common. |
+| Provider adapter | Interpret source references, derive due work from facts, decide grouping, next request, pacing, required proof, retries and response meaning. Return the next wake time to the collector.                                |
+| Backend F02      | Preserve the seven writes, sporting identities, committed changes, idempotency and visibility. Source navigation never enters this interface.                                                                            |
+
+The collector calls F01 and F02. The backend never invokes an adapter. Use the existing typed interfaces and generated HTTP clients. Do not send executable instructions, query strings to construct, extra configuration languages, raw responses or opaque provider state to the backend. Retain a qualified reference as evidence without interpreting native form fields in the backend. Use one strategy per reader and the existing scheduler.
+
+### One collection decision
+
+```mermaid
+sequenceDiagram
+    participant B as F01 control
+    participant C as Collector
+    participant A as Provider adapter
+    participant H as Shared HTTP client
+    participant S as Official source
+    participant I as F02 ingestion
+    loop On wake or ordinary poll
+        C->>B: Read eligible facts, commitments and limits
+        B-->>C: Bounded pages, revision and access state
+        C->>A: Evaluate complete facts and pending continuations
+        A-->>C: Next wake or proposed roles and selected read
+        opt New periodic passage
+            C->>B: Propose all required role keys once
+            B-->>C: Frozen scope and effective revision
+        end
+        opt One ready exchange
+            C->>B: Reserve exact roles under current authority
+            alt Stale, blocked or uncertain
+                C->>C: No send, refresh or await clearance
+            else Confirmed reservation
+                C->>H: Send once on configured route
+                H->>S: Direct or proxy, no fallback
+                S-->>H: Status, allowed headers and bounded body
+                H-->>A: Send evidence and native outcome
+                A-->>C: Restriction, verified facts or pending continuation
+                C->>B: Report actual start and access outcome
+                opt Independently qualified observations
+                    C->>I: Submit each observation once in granted order
+                    I-->>C: Accepted changes or unconfirmed outcome
+                    C->>B: Report evidence per role and phase
+                end
+            end
+        end
+    end
+```
+
+This sequence describes the provider-selected path. Apply stops immediately at headers. A missing send acknowledgement keeps the reservation unresolved. No database lock waits for HTTP. A continuation, including an export or redirect, returns to selection. Keep the cycle owned between wakes so reconciliation cannot interrupt a live reader. A control paused between evaluations prevents new grants. Existing authorized observations retain their own terminal path.
 
 ## Acquisition and scheduling
 
 Spring `TaskScheduler` runs the competition poll, the manual and seasonless poll and current-entry wake-ups. Retain the four timer threads, bounded `ThreadPoolTaskExecutor` with `2 * ordinaryConcurrency` callers, no pending queue and native shutdown. Startup registers the collector before work. Lenient triggers skip overruns. Keep timer callbacks and LNV execution free while FFVB waits for its next start. Use the existing scheduler to wake one FFVB selection when due. No thread per waiting page.
 
-Use stable identity to order ordinary poll submissions. FFVB request order is decided separately at each possible start. LNV remembers the last successful submission on saturation for each of the 24 five-minute positions in two UTC hours. This gives each recurring phase a turn even when the intervening hour is fully served. A position without a pending turn resumes after the position an hour earlier, then falls back to the preceding tick. Clear that position after serving the entire nonempty list. Keep the existing hourly slot number in diagnostics. Other minute work has one position shared by candidate validations and collection controls. Resume after that identity in the fresh list, including when the preceding identity has disappeared. At the first executor refusal, stop this tick's submission loop and retain the last successful position. Ordinary minute reconciliation still runs. Restart starts with empty positions and fresh work. The executor has no backlog, and F01 admission still decides which targets are due and eligible.
+Use stable identity to order ordinary poll submissions. FFVB request order is decided separately at each possible start. LNV remembers the last successful submission on saturation for each of the 24 five-minute positions in two UTC hours. This gives each recurring phase a turn even when the intervening hour is fully served. A position without a pending turn resumes after the position an hour earlier, then falls back to the preceding tick. Clear that position after serving the entire nonempty list. Keep the existing hourly slot number in diagnostics. Other minute work has one position shared by candidate validations and collection controls. Resume after that identity in the fresh list, including when the preceding identity has disappeared. At the first executor refusal, stop this tick's submission loop and retain the last successful position. Ordinary minute reconciliation still runs. Restart starts with empty positions and fresh work. The executor has no backlog, and F01 rechecks the authority of each proposed target.
 
 At the existing five-minute reporting opportunity only, count enabled controls in active seasons from the current competition work response before filtering for available workers or pending requests. Emit the [provider counts](../003-shared-quality/contracts/README.md#sporting-diagnostics) without additional calls or retained state. Report local reader availability separately through the `collection.family.enabled` gauge with one series per control family.
 
@@ -91,21 +142,21 @@ On the ordinary minute poll evaluate FFVB demand even while both passages are op
 
 For each seasonal control batch discovery attempts and page eligible pools by ID across selected organizers. Each pool's organizer identifies the binding for its targets, including match details.
 
-[CompetitionPolicy](../../apps/backend/src/main/java/com/blockout/backend/collection/application/service/CompetitionPolicy.java) resolves source, URLs, discovery scope, grants and evidence. Keep locked controls, bounded pages, attempt lookup and [initial target selection](../../apps/backend/src/main/java/com/blockout/backend/collection/application/service/FreezeCollectionTargets.java). LNV selects phase work and match details independently and reserves exact pages. Both providers retain original references and source identities. Validate the admitted target before recording its sporting attempt. Later document outcomes preserve that attempt time.
+Keep the existing locked controls, batch reads, exact initial snapshot, shared transaction fence and current LNV behavior. The FFVB path must no longer invoke a backend competition strategy to choose due work or construct a read URL. Move the calendar query, sharing decisions, ordering and overdue calculations to the FFVB adapter. Preserve independent LNV phase selection and IGN behavior. Existing provider-specific representations in stored references need no rewrite merely to rename them.
 
 ### FFVB demand and admission
 
-F01 returns a compact read-only projection of eligible needs across seasons, levels and families. Include due times and periods, verified links, permitted sharing, dependencies, work already committed and the next known deadline. Read every page of the projection before choosing. Never rewrite the full selection for each start. If any page is missing, report unavailable demand and wait for ordinary polling when F01 remains unavailable. At zero demand, wake at the next known deadline or the minute poll, whichever comes first.
+F01 returns typed [facts](contracts/README.md#collection-facts-and-authority) across eligible controls. The collector consumes every page at one evaluation time before deciding. A partial response, changed revision or failed read invalidates the affected decision. Never report that as zero demand. Compare current authority again when reserving. Avoid writes on evaluation and avoid reloading the entire season under the grant lock. On idle, use the earlier of the adapter's next wake time and the next minute poll. When F01 remains unavailable, wait for the ordinary poll.
 
-Read accepted facts in bounded batches. For each present match retain all relevant [FR-030](spec.md#cadence-and-controls) deadlines, including monitoring that overlaps a faster window. Carry eligibility, deadline and period separately until dispatch. Persist the first due time of an unserved need across evaluations. A match with an uncertain start stays on monitoring. Keep LNV phase membership across pages, reliable starts, latest qualifying window end, detail windows and local quiet hours. Manual and initial imports retain their explicit selections.
+The FFVB adapter derives all current reasons and their original due times, periods and activity classes from accepted facts, including monitoring that overlaps a faster window. Carry eligibility and priority separately until dispatch. Use a stable first-eligible time for work never served. A retry or repeated poll cannot make it younger. An uncertain kickoff stays on monitoring. Preserve LNV phase membership across pages, reliable starts, latest qualifying window end, detail windows and local quiet hours. Manual and initial imports retain their explicit selections.
 
 On a cold start propose the three FFVB directories through the shared selection. Reuse valid seasonal references on a warm start. Stagger successful directory refreshes at two, four and six hours and repeat each every six hours. Spread menu checks by binding over six hours. Retry a failed directory or incomplete menu at the next half-hour opportunity subject to provider and scope restrictions. A local refusal before sending leaves discovery due.
 
-The FFVB pool query returns distinct pending kickoffs in the configured window and evidence of any present fixture. Apply the daily interval only to a verified empty calendar. Check other calendars and tables independently under FR-030. Keep previous successful coverage and unresolved deadlines through incomplete reads. [F01 scheduling evidence](contracts/README.md#ffvb-scheduling-evidence)
+The fact query returns distinct pending kickoffs in the requested bounded observation window and evidence of any present fixture. Apply the daily interval only to a verified empty calendar. Check other calendars and tables independently under FR-030. Keep previous successful coverage and unresolved deadlines through incomplete reads. [F01 scheduling evidence](contracts/README.md#ffvb-scheduling-evidence)
 
 Anchor the next ordinary interval to the exact start of the successful useful GET, including when a required export completes the calendar later. Keep document receipt, verification and integration times separately. Keep fixed match windows and one-off checks anchored to their triggering events. A qualifying read can cover elapsed checks due by its start once. A deadline reached after that start still needs a subsequent read. Keep retry eligibility separate from the original deadline. [F01 scheduling state](data-model.md#ffvb-scheduling)
 
-For periodic FFVB work retain a finite, stably paged set of initial roles for the primary's success evidence. Refresh the priority of an unstarted primary role in place. For new due work create at most one follow-up per control when its first additional group wins. Attach subsequent winning groups directly to that follow-up, including while it awaits an export or outlives the primary. Close it once its committed work ends, even if proposals remain. A later selection can open another. Close the primary on its own evidence. Neither passage waits for the whole season to be current.
+At periodic admission the collector proposes the complete, finite set of due role keys for the control once. F01 resolves them against its own qualified references and revision, rejects stale or unverifiable scope and freezes the primary snapshot in stable page order. Only that snapshot defines whole-control coverage. Record a demand and coverage discrepancy separately if the adapter missed work. No single winning page can establish control success. Refresh the priority of an unstarted primary role in place. For new due work create at most one follow-up per control when its first additional group wins. Attach subsequent winning groups directly to that follow-up, including while it awaits an export or outlives the primary. Close it once its committed work ends, even if proposals remain. A later selection can open another. Close the primary on its own evidence. Neither passage waits for the whole season to be current.
 
 One short F01 transaction checks incarnation, current control revision, season, activation, binding and exact context, roles and reservations. Confirm only the selected group and one exchange. A shared GET may serve both passages under one reservation. Assign each role to one owner and attribute evidence to its own cycle and read order. Reuse a target only in identical context with a fresh order for each subsequent read. A changed link needs fresh qualification. On conflict reconsider current demand. A lost acknowledgement permits no request. No SQL lock spans transport.
 
@@ -155,7 +206,7 @@ Keep the shared Apache client factory, STRICT pools, finite lease and connection
 
 ### FFVB request selection
 
-Use one selector in the FFVB module. Replace competing budget waiters and nested HTTP calls. At a possible start combine current F01 demand with bounded continuations known only to the reader. Include directories, menus, frames, clubs, validation, manual work, initial imports, exports, redirects and retries. Every continuation yields to the next selection. Do not select ahead while transport is occupied. No new queue or cross-provider scheduling abstraction.
+Use one selector in the FFVB module. Replace competing budget waiters and nested HTTP calls. At a possible start combine needs derived from current facts with bounded continuations known only to the reader. Include directories, menus, frames, clubs, validation, manual work, initial imports, exports, redirects and retries. Every continuation yields to the next selection. Do not select ahead while transport is occupied. No new queue or cross-provider scheduling abstraction.
 
 1. Exclude work in flight, not yet due, isolated, delayed or outside scope. A page awaiting essential evidence cannot start a second GET. Group compatible needs by proven response across all projection pages. Prefer a qualified individual link at equal cost. Use a verified alternative when it saves requests for at least two distinct due pools. A necessary continuation inherits its parent's urgency. Recheck all dependencies at each decision.
 2. On each fifth physical start choose the oldest ready background need if present. Otherwise maximize `(now − deadline) / period` over current due reasons. Use 60 minutes for the pre-match check and 4, 8 and 18 minutes for the three standings checks. A page with any due active need is active. Break ties by active, monitoring, discovery, supplement, earliest deadline and stable link order.
@@ -165,7 +216,7 @@ Use one selector in the FFVB module. Replace competing budget waiters and nested
 
 Use the [single pilot profile](research.md#ffvb-request-starts) everywhere, including activation. Allow one transfer and at least 14 seconds between actual starts. Check both elapsed monotonic time and the persisted earliest start. There is no peak override, rolling-minute credit or burst after idle time. Retire the superseded FFVB settings and their dedicated tests after checking consumers. Time HTML and export attempts from connection attempt through full response against total limits of 15 and 40 seconds respectively. Exclude waiting for a turn. Verify cancellation before releasing a timed-out transfer.
 
-Reserve the exchange in the same short transaction as the grant, including for directory reads outside sporting cycles. A second short F01 transaction records the actual start if sent, outcome and next eligible time and releases the reservation. Keep one current FFVB state per environment with the start bound, position modulo five, suspension and its bound, consecutive failures and any unresolved reservation. Count failed requests that started. Waiting is never a permit failure. A confirmed local refusal or connection failure before sending spends no start and advances no source evidence, candidate validation, club refresh, reminder or sharing proof. Report route failures separately.
+Reserve the exchange in the same short transaction as the grant, including for directory reads outside sporting cycles. A second transaction records the correlated outcome and releases the reservation. Use one access record per configured provider in each environment. F01 supplies the minimum spacing from its trusted profile and enforces it across replacements. The reader enforces it locally with monotonic time. The adapter uses the absolute start count for the fifth turn and converts native conditions to common restrictions. Do not put an HTTP status switch, modulo, retry schedule or publication rule in the backend. A proven refusal before transmission spends no start and advances no evidence or intent. Record route failures separately.
 
 For A64 stop new starts if the state or acknowledgement is uncertain. Persisted restrictions survive collector replacement. Verify the previous sender has stopped before releasing an unresolved reservation. Require an authorized decision through the existing non-web backend operator channel for uncertain or indefinite stops. A restart, season resume or route change cannot lift a provider suspension. Deliver already verified facts and release blocked work without fabricating coverage.
 
@@ -261,7 +312,7 @@ Reuse the existing Micrometer registry and [F13 diagnostics](../003-shared-quali
 
 For all providers, `collection.provider.fetch.duration` separates a local `permit_refused` from `http_error`, `io_error`, `cancelled`, other `failed` reads and `success`. A refusal on a redirect or retry does not remove earlier physical exchanges. `collection.passage.duration` also separates cancellation from a failed passage. Parser and integration outcomes belong to their own evidence even when HTTP succeeds.
 
-For each periodic FFVB demand evaluation, `collection.ffvb.admission.due` samples due pool roles, including zero, across all pages. Split by source `level`, `role` (calendar or standings) and `outcome` (available or committed). For each nonempty group, `collection.ffvb.admission.oldest.delay` measures time since the oldest deadline at evaluation. Include reserved-only evaluations, even during suspension or when both passages are open. Exclude unsettled bindings and optional roles. Distinguish no usable evaluation from an evaluated zero. Separate these demand samples from actual service.
+In the collector, for each periodic FFVB demand evaluation, `collection.ffvb.admission.due` samples due pool roles, including zero, across all pages. Split by source `level`, `role` (calendar or standings) and `outcome` (available or committed). For each nonempty group, `collection.ffvb.admission.oldest.delay` measures time since the oldest deadline at evaluation. Include reserved-only evaluations, even during suspension or when both passages are open. Exclude unsettled bindings and optional roles. Distinguish no usable evaluation from an evaluated zero. Separate these demand samples from actual service.
 
 At the same evaluation, `collection.ffvb.acquisition.age` records a timer sample per eligible calendar or table since its last successful check, even when it is still current. `collection.ffvb.acquisition.missing` samples the number without a usable success timestamp, including zero. Split both by `level` and `role`. An unchanged verified table can be recent while its expected update is still missing.
 
