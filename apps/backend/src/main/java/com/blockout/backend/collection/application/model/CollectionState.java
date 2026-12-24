@@ -286,29 +286,13 @@ public final class CollectionState {
     }
   }
 
-  /** Only the latest dispatch survives for a target. A continuation retains its read order. */
-  public record FfvbRole(
-      UUID cycleId,
-      Target target,
-      boolean dispatchOnly,
-      UUID reservationId,
-      Long grantOrdinal,
-      boolean optional,
-      boolean aliasSelected,
-      Instant startedAt) {}
-
   /** The frozen identity and publication of an unfinished calendar or catalogue role. */
   public record UnfinishedPublicationTarget(
       UUID scopeId, CollectionTargetKindEnum kind, String url, String aliasUrl) {}
 
   /** Latest verified links for one pool in a seasonal catalogue. */
   public record FfvbPublication(
-      UUID sourceBindingId,
-      UUID poolId,
-      String individualUrl,
-      String sharedUrl,
-      boolean calendar,
-      boolean standings) {}
+      UUID sourceBindingId, UUID poolId, String individualUrl, String sharedUrl) {}
 
   /** The owning pool and supplier URL of a retained work item. */
   public record PoolReservation(UUID poolId, String url) {}

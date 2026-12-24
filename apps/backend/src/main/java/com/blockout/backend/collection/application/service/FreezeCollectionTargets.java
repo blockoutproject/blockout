@@ -6,41 +6,32 @@ import com.blockout.backend.collection.application.model.CollectionStageMapper;
 import com.blockout.backend.collection.application.model.CollectionState.Control;
 import com.blockout.backend.collection.application.model.CollectionState.Cycle;
 import com.blockout.backend.collection.application.model.CollectionState.FfvbPublication;
-import com.blockout.backend.collection.application.model.CollectionState.FfvbRole;
 import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.model.CollectionWorkMapper;
 import com.blockout.backend.collection.application.model.InitialCoverage;
 import com.blockout.backend.collection.application.port.CollectionStore;
-import com.blockout.backend.collection.application.service.FfvbCollectionPolicy.Demand;
-import com.blockout.backend.collection.application.service.FfvbCollectionPolicy.Role;
-import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
-import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionReference;
 import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import com.blockout.backend.sporting.application.model.SportingViews.CollectionSeasonView;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
-import java.time.Duration;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -60,6 +51,7 @@ public class FreezeCollectionTargets {
   private final CollectionStageMapper stages;
   private final CollectionCadence cadence;
   private final FfvbChecks checks;
+  private final MeterRegistry meters;
 
   /**
    * Persists the due or explicitly requested scope inside the admission transaction. Mutable club
@@ -198,137 +190,10 @@ public class FreezeCollectionTargets {
             ? PointsWindow.ALL
             : new PointsWindow(
                 missingPointsAfter, CollectionCadence.missingPointsThrough(cycle.startedAt()));
-    if (provider == CollectionProviderEnum.FFVB && cycle.mode() == CollectionModeEnum.PERIODIC) {
-      points =
-          new PointsWindow(CollectionCadence.ffvbPointsAfter(cycle.startedAt()), points.through());
-    }
     AcquisitionWindow window = cadence.window(provider, cycle.startedAt());
-    Passage passage =
-        new Passage(cycle, control, followUp, bindings, season, window, points, cycle.startedAt());
-    if (provider == CollectionProviderEnum.FFVB
-        && cycle.mode() == CollectionModeEnum.PERIODIC
-        && primary == null) {
-      passage.loadReservations();
-    }
+    Passage passage = new Passage(cycle, control, followUp, bindings, season, window, points);
     policy.select(passage);
     return passage.selected;
-  }
-
-  /** Recheck links against current qualification without scheduling or widening a frozen read. */
-  Map<Role, Target> ffvbReferences(
-      Control control, CollectionSeasonView season, Cycle owner, List<Target> selected) {
-    if (owner == null || selected.isEmpty()) {
-      return Map.of();
-    }
-    boolean initial = owner.mode() == CollectionModeEnum.INITIAL_IMPORT;
-    Set<UUID> scope = selected.stream().map(Target::sourceBindingId).collect(Collectors.toSet());
-    List<Source> sources =
-        initial
-            ? store.sources(season.id())
-            : store.ordinarySources(season.id(), CollectionProviderEnum.FFVB);
-    Map<String, Source> bindings = new LinkedHashMap<>();
-    Map<Role, Target> current = new HashMap<>();
-    for (Source source : sources) {
-      if (scope.contains(source.id())
-          && source.provider() == CollectionProviderEnum.FFVB
-          && source.locked()
-          && source.hasQualifiedReference()) {
-        bindings.put(source.organizerReference(), source);
-        Target menu = mapper.toDiscoveryTarget(source, season);
-        current.put(new Role(menu), menu);
-      }
-    }
-    if (bindings.isEmpty()
-        || (!initial && !CollectionLifecycle.activeOrSeasonless(season))
-        || selected.stream().noneMatch(target -> target.poolId() != null)) {
-      return current;
-    }
-    Passage passage =
-        new Passage(
-            owner,
-            control,
-            null,
-            bindings,
-            season,
-            cadence.window(CollectionProviderEnum.FFVB, owner.startedAt()),
-            PointsWindow.ALL,
-            owner.startedAt());
-    Set<Role> requested = selected.stream().map(Role::new).collect(Collectors.toSet());
-    FfvbSharing sharing = passage.ffvbSharing();
-    passage.pools(
-        Set.of(),
-        references -> {
-          for (AcquisitionReference reference : references) {
-            Role role = new Role(reference.scopeId(), reference.kind());
-            if (requested.contains(role)) {
-              current.put(role, sharing.withAlias(passage.target(reference)));
-            }
-          }
-        });
-    return current;
-  }
-
-  /** A projection cannot lock a new binding, append targets, or advance the control. */
-  List<Demand> ffvbDemand(
-      Control control,
-      CollectionSeasonView season,
-      Instant now,
-      FfvbAdmissionMetrics recordMetrics) {
-    Map<String, Source> bindings = new LinkedHashMap<>();
-    for (Source source : store.ordinarySources(season.id(), CollectionProviderEnum.FFVB)) {
-      if (source.hasQualifiedReference()) {
-        bindings.put(source.organizerReference(), source);
-      }
-    }
-    if (bindings.isEmpty()) {
-      return List.of();
-    }
-    PointsWindow points =
-        new PointsWindow(
-            CollectionCadence.ffvbPointsAfter(now), CollectionCadence.missingPointsThrough(now));
-    Passage passage =
-        new Passage(
-            null,
-            control,
-            null,
-            bindings,
-            season,
-            cadence.window(CollectionProviderEnum.FFVB, now),
-            points,
-            now);
-    passage.loadReservations();
-    List<Demand> offers = new ArrayList<>();
-    List<Target> discovery =
-        bindings.values().stream().map(source -> mapper.toDiscoveryTarget(source, season)).toList();
-    Map<AttemptKey, CollectionAttempt> attempts =
-        readAttempts(control, discovery.stream().map(Target::scopeId).toList());
-    for (Target menu : discovery) {
-      CollectionAttempt attempt = attempt(menu, attempts);
-      Target target = withAttempt(menu, attempt);
-      if (attempt != null
-          && attempt.complete()
-          && attempt.lastSuccessAt() != null
-          && passage.primaryStartedAt != null
-          && !attempt.lastSuccessAt().isBefore(passage.primaryStartedAt)) {
-        // A newly discovered eligible pool may not appear in the original primary snapshot.
-        passage.discoveredAt.put(menu.scopeId(), attempt.lastSuccessAt());
-      }
-      Instant first = passage.firstDueAt(target);
-      FfvbDeadline due =
-          cadence.ffvbDiscovery(
-              target, first == null ? now : first, attempt != null && attempt.complete());
-      offers.add(new Demand(target, List.of(due), passage.committed(target)));
-    }
-    if (CollectionLifecycle.activeOrSeasonless(season)) {
-      if (recordMetrics != null) {
-        recordMetrics.sources(bindings);
-      }
-      for (Demand demand : FfvbCollectionPolicy.INSTANCE.demand(passage, recordMetrics)) {
-        Target target = FfvbRoleGrants.forRead(demand.target());
-        offers.add(new Demand(target, demand.deadlines(), demand.committed()));
-      }
-    }
-    return offers;
   }
 
   /** One admission's authorized bindings, timing and bounded evidence lookups. */
@@ -341,78 +206,10 @@ public class FreezeCollectionTargets {
     private final CollectionSeasonView season;
     private final AcquisitionWindow window;
     private final PointsWindow points;
-    private final Instant evaluatedAt;
-    private final Map<Role, FfvbRole> retained = new HashMap<>();
-    private final Set<UUID> discovering = new HashSet<>();
-    private final FfvbRoleGrants.Reservations occupied = new FfvbRoleGrants.Reservations();
-    private final Map<UUID, Instant> discoveredAt = new HashMap<>();
-    private Instant primaryStartedAt;
     private int selected;
 
-    private void loadReservations() {
-      List<UUID> ids =
-          Stream.of(control.currentCycleId(), control.currentFastCycleId())
-              .filter(Objects::nonNull)
-              .toList();
-      Map<UUID, Cycle> cycles = store.cycles(ids);
-      for (UUID id : ids) {
-        Cycle owner = cycles.get(id);
-        if (owner == null) {
-          continue;
-        }
-        boolean running = owner.state() == CollectionCycleStateEnum.RUNNING;
-        if (running && id.equals(control.currentCycleId())) {
-          primaryStartedAt = owner.startedAt();
-        }
-        if (running) {
-          store
-              .unfinishedPublicationTargets(owner, Set.of(CollectionTargetKindEnum.DISCOVERY))
-              .forEach(menu -> discovering.add(menu.scopeId()));
-        }
-        for (FfvbRole role : store.ffvbRoles(id)) {
-          Target target = role.target();
-          retained.put(new Role(target), role);
-          if (running) {
-            occupied.add(role);
-          }
-        }
-      }
-    }
-
-    Instant firstDueAt(Target target) {
-      FfvbRole role = retained.get(new Role(target));
-      if (role != null
-          && role.target().dueAt() != null
-          && FfvbRoleGrants.sameContext(role.target(), target)) {
-        return role.target().dueAt();
-      }
-      return target.kind() == CollectionTargetKindEnum.DISCOVERY
-          ? bindings.get(target.organizerReference()).validatedAt()
-          : discoveredAt.get(target.sourceBindingId());
-    }
-
-    boolean discovering(Target target) {
-      return cycle == null
-          && target.kind() != CollectionTargetKindEnum.DISCOVERY
-          && discovering.contains(target.sourceBindingId());
-    }
-
-    boolean committed(Target target) {
-      return discovering(target) || (cycle == null && occupied.contains(target));
-    }
-
-    boolean pointsBlocked(Target target, Instant missingSince) {
-      FfvbRole role = retained.get(new Role(target));
-      return role != null
-          && role.startedAt() != null
-          && target.lastAttemptAt() != null
-          && !target.lastAttemptAt().isBefore(missingSince.plus(Duration.ofMinutes(15)))
-          && !role.startedAt().isAfter(missingSince.plus(Duration.ofMinutes(5)))
-          && FfvbRoleGrants.sameContext(role.target(), target);
-    }
-
     boolean periodic() {
-      return cycle == null || cycle.mode() == CollectionModeEnum.PERIODIC;
+      return cycle.mode() == CollectionModeEnum.PERIODIC;
     }
 
     boolean overlapping() {
@@ -424,11 +221,11 @@ public class FreezeCollectionTargets {
     }
 
     boolean due(Target target) {
-      return !periodic() || cadence.due(target, now());
+      return !periodic() || cadence.due(target, cycle.startedAt());
     }
 
     Instant now() {
-      return evaluatedAt;
+      return cycle.startedAt();
     }
 
     CompetitionScheduleProperties.Ffvb ffvb() {
@@ -455,6 +252,10 @@ public class FreezeCollectionTargets {
               : acquisitionReads.ffvbPools(season.id(), bindings.keySet(), pools, sharedUrls));
     }
 
+    FfvbAdmissionMetrics ffvbDemand() {
+      return new FfvbAdmissionMetrics(meters, now(), bindings);
+    }
+
     /** Advances by the last visited pool even when the policy selects no work on a page. */
     void pools(Set<UUID> sharedWithPoints, Consumer<List<AcquisitionReference>> select) {
       UUID afterPool = null;
@@ -464,7 +265,7 @@ public class FreezeCollectionTargets {
                 season.id(),
                 control.competitionProvider(),
                 bindings.keySet(),
-                cycle != null && cycle.mode() == CollectionModeEnum.INITIAL_IMPORT,
+                cycle.mode() == CollectionModeEnum.INITIAL_IMPORT,
                 window,
                 afterPool,
                 points.after(),
@@ -484,12 +285,7 @@ public class FreezeCollectionTargets {
 
     boolean missingPointsDue(Instant missingSince, Instant lastAttempt) {
       return CollectionCadence.dueForMissingPoints(
-          lastAttempt, missingSince, points.after(), now());
-    }
-
-    private Target target(AcquisitionReference reference) {
-      return mapper.toTarget(
-          reference, bindings.get(reference.poolKey().organizerReference()), season);
+          lastAttempt, missingSince, points.after(), cycle.startedAt());
     }
 
     /** FFVB also needs attempt evidence to distinguish overdue reservations from future work. */
@@ -497,7 +293,9 @@ public class FreezeCollectionTargets {
       List<Candidate> candidates = new ArrayList<>();
       Set<UUID> scopes = new LinkedHashSet<>();
       for (AcquisitionReference reference : references) {
-        Target target = target(reference);
+        Target target =
+            mapper.toTarget(
+                reference, bindings.get(reference.poolKey().organizerReference()), season);
         if (requested(control, target)) {
           boolean free = free(target);
           candidates.add(new Candidate(target, reference, free, null));

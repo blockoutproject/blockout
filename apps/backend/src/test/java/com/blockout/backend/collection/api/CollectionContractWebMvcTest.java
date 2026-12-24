@@ -13,13 +13,9 @@ import com.blockout.backend.collection.application.exception.CollectionConflictE
 import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.service.AcceptSourceValidation;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
-import com.blockout.backend.collection.application.service.FfvbAccess;
-import com.blockout.backend.collection.application.service.FfvbDispatch;
-import com.blockout.backend.collection.application.service.FfvbSelection;
 import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
-import com.blockout.backend.collection.application.service.ReadFfvbDemand;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.config.HttpConfiguration;
@@ -30,9 +26,6 @@ import com.blockout.backend.generated.ingestion.model.CollectionInterruptionReas
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
-import com.blockout.backend.generated.ingestion.model.FfvbHoldEnum;
-import com.blockout.backend.generated.ingestion.model.FfvbOutcomeEnum;
-import com.blockout.backend.generated.ingestion.model.FfvbPurposeEnum;
 import com.blockout.backend.generated.ingestion.model.SourceValidationStateEnum;
 import java.time.Instant;
 import java.util.List;
@@ -59,7 +52,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Exercises producer serialization and request refusal through real generated MVC contracts. */
-@WebMvcTest({CollectorOperationsController.class, FfvbDispatchController.class})
+@WebMvcTest(CollectorOperationsController.class)
 @Import({
   HttpConfiguration.class,
   SecurityConfiguration.class,
@@ -86,8 +79,6 @@ class CollectionContractWebMvcTest {
 
   @MockitoBean private RegisterCollectorRuntime runtimes;
   @MockitoBean private ReadCollectionWork collectionWork;
-  @MockitoBean private FfvbDispatch dispatch;
-  @MockitoBean private ReadFfvbDemand demand;
   @MockitoBean private AcceptSourceValidation sourceValidation;
 
   @Test
@@ -526,83 +517,6 @@ class CollectionContractWebMvcTest {
   }
 
   /** Supplies only the synthetic service identity accepted by the test's native security chain. */
-  @Test
-  @DisplayName("An FFVB request without an incarnation or purpose cannot acquire a reservation")
-  void refusesIncompleteSelection() throws Exception {
-    mvc.perform(
-            MockMvcRequestBuilders.post("/ingestion/ffvb-reservations")
-                .with(collector())
-                .contentType("application/json")
-                .content("{}"))
-        .andExpect(status().isBadRequest());
-  }
-
-  @Test
-  @DisplayName("The FFVB demand read requires the current registration")
-  void requiresIncarnation() throws Exception {
-    mvc.perform(get("/ingestion/ffvb-demand").with(collector())).andExpect(status().isBadRequest());
-  }
-
-  @Test
-  @DisplayName("An evaluated FFVB hold is visible without reserving any supplier work")
-  void reportsHold() throws Exception {
-    FfvbAccess.Status held =
-        new FfvbAccess.Status(null, 5, false, FfvbHoldEnum.REVIEW, null, false);
-    when(demand.evaluate(INCARNATION))
-        .thenReturn(new ReadFfvbDemand.Evaluation(STARTED, null, held, List.of(), List.of()));
-
-    mvc.perform(
-            get("/ingestion/ffvb-demand")
-                .param("incarnationId", INCARNATION.toString())
-                .with(collector()))
-        .andExpect(status().isOk())
-        .andExpect(header().string("Cache-Control", "no-store"))
-        .andExpect(jsonPath("$.access.hold").value("review"))
-        .andExpect(jsonPath("$.access.reserved").value(false))
-        .andExpect(jsonPath("$.controls").isEmpty());
-    verifyNoInteractions(dispatch);
-  }
-
-  @Test
-  @DisplayName("A directory grant carries no sporting rights and records one correlated outcome")
-  void grantsDirectory() throws Exception {
-    UUID reservation = UUID.randomUUID();
-    FfvbSelection selection =
-        new FfvbSelection(
-            INCARNATION, FfvbPurposeEnum.DIRECTORY, null, null, null, null, null, null, null);
-    when(dispatch.reserve(selection))
-        .thenReturn(new FfvbDispatch.Reservation(reservation, List.of()));
-
-    mvc.perform(
-            MockMvcRequestBuilders.post("/ingestion/ffvb-reservations")
-                .with(collector())
-                .contentType("application/json")
-                .content(
-                    """
-                {"incarnationId":"%s","purpose":"directory"}
-                """
-                        .formatted(INCARNATION)))
-        .andExpect(status().isOk())
-        .andExpect(header().string("Cache-Control", "no-store"))
-        .andExpect(jsonPath("$.reservationId").value(reservation.toString()))
-        .andExpect(jsonPath("$.grants").isEmpty());
-    mvc.perform(
-            MockMvcRequestBuilders.post("/ingestion/ffvb-outcomes")
-                .with(collector())
-                .contentType("application/json")
-                .content(
-                    """
-                {"incarnationId":"%s","reservationId":"%s","outcome":"rate-limited","startedAt":"%s"}
-                """
-                        .formatted(INCARNATION, reservation, STARTED)))
-        .andExpect(status().isNoContent());
-
-    Mockito.verify(dispatch)
-        .report(
-            new FfvbDispatch.Report(
-                INCARNATION, reservation, FfvbOutcomeEnum.RATE_LIMITED, STARTED, null, null));
-  }
-
   private RequestPostProcessor collector() {
     return jwt()
         .jwt(token -> token.claim("azp", "collector-test"))

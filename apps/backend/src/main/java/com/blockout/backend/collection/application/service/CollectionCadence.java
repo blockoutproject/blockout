@@ -7,7 +7,6 @@ import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.service.CompetitionSchedule.Opportunity;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
-import com.blockout.backend.generated.ingestion.model.FfvbReasonEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,7 +21,6 @@ import org.springframework.stereotype.Service;
 @EnableConfigurationProperties(CompetitionScheduleProperties.class)
 class CollectionCadence {
   private static final Opportunity DISCOVERY = new Opportunity(Duration.ofMinutes(30), 0);
-  private static final Duration CLUB_INTERVAL = Duration.ofDays(1);
   private static final Duration SET_POINTS_WAIT = Duration.ofMinutes(5);
   private static final Duration SET_POINTS_WINDOW = Duration.ofMinutes(15);
   private static final Duration SET_POINTS_OVERRUN_CAP = Duration.ofMinutes(30);
@@ -85,24 +83,10 @@ class CollectionCadence {
                 && competitionOpportunity(now) > competitionOpportunity(lastAttempt)));
   }
 
-  /** Include possible release slots. Only proof of a blocked window can extend eligibility. */
-  static Instant ffvbPointsAfter(Instant now) {
-    return now.minus(SET_POINTS_OVERRUN_CAP);
-  }
-
-  /** A late confirmation can collect points at the same time, independently of LNV's grid. */
-  static FfvbDeadline ffvbPoints(
-      Instant missingSince, Instant now, Instant lastStart, boolean blockedWindow) {
-    if (missingSince == null
-        || !missingSince.isAfter(ffvbPointsAfter(now))
-        || (!blockedWindow && !missingSince.isAfter(missingPointsAfter(now)))) {
-      return null;
-    }
-    Instant at = missingSince.plus(SET_POINTS_WAIT);
-    if (lastStart != null && !lastStart.isBefore(at)) {
-      return null;
-    }
-    return new FfvbDeadline(at, SET_POINTS_WAIT, FfvbReasonEnum.POINTS, null);
+  /** A delayed replacement gets one chance on release, even between five-minute polls. */
+  static boolean ffvbPointsOpportunity(Instant missingSince, Instant now) {
+    return !missingSince.isAfter(missingPointsAfter(now))
+        || Math.floorMod(now.getEpochSecond() / 60, TICK.toMinutes()) == 0;
   }
 
   CompetitionScheduleProperties.Ffvb ffvb() {
@@ -114,38 +98,14 @@ class CollectionCadence {
     if (menu.provider() != CollectionProviderEnum.FFVB) {
       return due(menu, now) ? menu : null;
     }
-    FfvbDeadline deadline = ffvbDiscovery(menu, now, complete);
-    if (!deadline.due(now)) {
-      return null;
-    }
-    return menu.toBuilder()
-        .dueAt(deadline.at())
-        .intervalMinutes(deadline.intervalMinutes())
-        .active(false)
-        .build();
-  }
-
-  FfvbDeadline ffvbDiscovery(Target menu, Instant firstDueAt, boolean complete) {
-    Instant last = menu.lastAttemptAt();
-    Duration period = last == null || complete ? ffvb().discovery() : DISCOVERY.interval();
-    Instant at = firstDueAt;
-    if (last != null) {
-      at = complete ? nextMenu(menu) : last.plus(period);
-    }
-    return new FfvbDeadline(at, period, FfvbReasonEnum.DISCOVERY, null);
-  }
-
-  /** Explicit work is ready at admission. Use its own family's period for relative delay. */
-  FfvbDeadline admittedFfvb(Target target, Instant admittedAt) {
-    return switch (target.kind()) {
-      case DISCOVERY ->
-          new FfvbDeadline(admittedAt, ffvb().discovery(), FfvbReasonEnum.DISCOVERY, null);
-      case CLUB_SHEET ->
-          new FfvbDeadline(admittedAt, CLUB_INTERVAL, FfvbReasonEnum.SUPPLEMENTAL, null);
-      case CALENDAR, STANDINGS ->
-          new FfvbDeadline(admittedAt, ffvb().monitoring(), FfvbReasonEnum.SUPPLEMENTAL, null);
-      default -> throw new IllegalArgumentException("Expected an FFVB target");
-    };
+    FfvbDeadline deadline =
+        complete && menu.lastAttemptAt() != null
+            ? new FfvbDeadline(nextMenu(menu), ffvb().discovery(), false, null, false)
+            : FfvbDeadline.periodic(
+                menu,
+                now,
+                menu.lastAttemptAt() == null ? ffvb().discovery() : DISCOVERY.interval());
+    return deadline.due(now) ? deadline.freeze(menu) : null;
   }
 
   /** FFVB roles use their own per-match deadlines. Only LNV uses the five-minute phase grid. */
@@ -154,7 +114,7 @@ class CollectionCadence {
       return true;
     }
     return switch (target.kind()) {
-      case CLUB_SHEET -> !now.isBefore(target.lastAttemptAt().plus(CLUB_INTERVAL));
+      case CLUB_SHEET -> !now.isBefore(target.lastAttemptAt().plus(Duration.ofDays(1)));
       case GEOCODING -> !now.isBefore(target.lastAttemptAt().plus(Duration.ofHours(1)));
       case DISCOVERY -> scheduled(target, now, DISCOVERY);
       case CALENDAR, STANDINGS, DETAILS ->

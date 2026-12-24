@@ -85,16 +85,6 @@ public class ReadCollectionWork {
    */
   @Transactional
   public Work work(UUID incarnationId) {
-    return snapshot(incarnationId).work();
-  }
-
-  record Snapshot(
-      Work work,
-      List<Control> configuration,
-      Map<UUID, Cycle> cycles,
-      Map<UUID, CollectionSeasonView> seasons) {}
-
-  Snapshot snapshot(UUID incarnationId) {
     runtimeAccess.requireCurrent(incarnationId);
     List<Control> configuration = store.controls();
     List<Source> pending =
@@ -138,11 +128,7 @@ public class ReadCollectionWork {
                         != CollectionSeasonStateEnum.CLOSED)
             .map(source -> mapper.toCandidate(source, seasonStates.get(source.seasonId())))
             .toList();
-    return new Snapshot(
-        new Work(controls, candidates, store.runningValidationCycleIds(incarnationId)),
-        configuration,
-        contexts,
-        seasonStates);
+    return new Work(controls, candidates, store.runningValidationCycleIds(incarnationId));
   }
 
   private UUID runningId(Map<UUID, Cycle> contexts, UUID cycleId) {

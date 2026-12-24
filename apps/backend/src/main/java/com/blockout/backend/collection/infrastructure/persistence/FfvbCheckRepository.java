@@ -1,6 +1,5 @@
 package com.blockout.backend.collection.infrastructure.persistence;
 
-import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -18,12 +17,13 @@ public interface FfvbCheckRepository extends JpaRepository<FfvbCheckEntity, UUID
    */
   @Query(
       """
-      SELECT r.lastVerifiedStart
+      SELECT CASE WHEN COUNT(r) > 0 THEN TRUE ELSE FALSE END
       FROM CollectionResultEntity r
       JOIN CollectionCycleEntity c ON c.controlId = r.controlId
       WHERE c.id = :cycleId AND r.scopeId = :poolId
-        AND r.stage = :stage
+        AND r.stage = com.blockout.backend.generated.ingestion.model.CollectionStageEnum.STANDINGS
         AND r.phase = com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum.ACQUISITION
+        AND r.lastAttemptAt >= :deadline
       """)
-  Instant lastVerifiedStart(UUID cycleId, UUID poolId, CollectionStageEnum stage);
+  boolean standingsAttemptedSince(UUID cycleId, UUID poolId, Instant deadline);
 }

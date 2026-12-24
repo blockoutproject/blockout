@@ -3,7 +3,7 @@ package com.blockout.backend.collection.infrastructure.persistence;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
 import com.blockout.backend.collection.application.model.CollectionResult;
 import com.blockout.backend.collection.application.model.CollectionState;
-import com.blockout.backend.collection.application.port.FfvbAccessStore;
+import com.blockout.backend.collection.application.port.ProviderAccessStore;
 import com.blockout.backend.config.MappingConfiguration;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
@@ -47,7 +47,6 @@ interface CollectionPersistenceMapper {
    * @return complete current-state row
    */
   @Mapping(target = "lastAttemptAt", source = "source.observedAt")
-  @Mapping(target = "lastVerifiedStart", ignore = true)
   CollectionResultEntity toEntity(UUID controlId, CollectionResult source);
 
   /**
@@ -61,12 +60,7 @@ interface CollectionPersistenceMapper {
   @Mapping(target = "stage", ignore = true)
   @Mapping(target = "phase", ignore = true)
   @Mapping(target = "lastAttemptAt", source = "observedAt")
-  @Mapping(target = "lastVerifiedStart", ignore = true)
   void update(CollectionResult source, @MappingTarget CollectionResultEntity target);
-
-  FfvbAccessStore.State toView(FfvbAccessEntity source);
-
-  void update(FfvbAccessStore.State source, @MappingTarget FfvbAccessEntity target);
 
   /**
    * Detaches current registration.
@@ -75,6 +69,10 @@ interface CollectionPersistenceMapper {
    * @return detached runtime state
    */
   CollectionState.Runtime toView(CollectorRuntimeEntity source);
+
+  ProviderAccessStore.State toView(ProviderAccessEntity source);
+
+  void update(ProviderAccessStore.State source, @MappingTarget ProviderAccessEntity target);
 
   /**
    * Detaches current control configuration.
@@ -127,12 +125,6 @@ interface CollectionPersistenceMapper {
    */
   @Mapping(target = "cycleId", ignore = true)
   @Mapping(target = "nativeTeamReference", ignore = true)
-  @Mapping(target = "dispatchOnly", ignore = true)
-  @Mapping(target = "reservationId", ignore = true)
-  @Mapping(target = "grantOrdinal", ignore = true)
-  @Mapping(target = "optionalGrant", ignore = true)
-  @Mapping(target = "aliasSelected", ignore = true)
-  @Mapping(target = "readStartedAt", ignore = true)
   CollectionTargetEntity toEntity(CollectionState.Target source);
 
   /**

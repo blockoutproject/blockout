@@ -10,7 +10,6 @@ import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnu
 import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
-import com.blockout.collector.generated.ingestion.model.FfvbComparisonEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
 import java.net.URI;
 import java.time.Instant;
@@ -164,12 +163,7 @@ public interface CollectionBackend {
   }
 
   /** A qualified pair can retain a prior comparison. Only matching contents establish a new one. */
-  record Publication(
-      UUID poolId,
-      URI individualUrl,
-      URI sharedUrl,
-      FfvbComparisonEnum calendar,
-      FfvbComparisonEnum standings) {}
+  record Publication(UUID poolId, URI individualUrl, URI sharedUrl, boolean compared) {}
 
   /** Independent actual evidence; null counts mean unmeasured. */
   record Result(

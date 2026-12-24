@@ -14,7 +14,6 @@ import com.blockout.collector.acquisition.ffvb.FfvbCalendar.Content;
 import com.blockout.collector.acquisition.ffvb.FfvbPage.ExportForm;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
-import com.blockout.collector.generated.ingestion.model.FfvbComparisonEnum;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.time.Clock;
@@ -132,13 +131,7 @@ final class FfvbPassage implements CompetitionPassage {
     }
     List<Target> targets = pending.get(individual);
     if (targets == null) {
-      return Optional.of(
-          new Publication(
-              poolId,
-              individual,
-              shared,
-              FfvbComparisonEnum.NOT_COMPARED,
-              FfvbComparisonEnum.NOT_COMPARED));
+      return Optional.of(new Publication(poolId, individual, shared, false));
     }
     Content content = group.content();
     if (content == null || targets.stream().anyMatch(target -> !poolId.equals(target.poolId()))) {
@@ -150,13 +143,7 @@ final class FfvbPassage implements CompetitionPassage {
     if (calendar == null || !content.equals(calendar.content(targets.getFirst()))) {
       return Optional.empty();
     }
-    return Optional.of(
-        new Publication(
-            poolId,
-            individual,
-            shared,
-            FfvbComparisonEnum.CONFIRMED,
-            FfvbComparisonEnum.CONFIRMED));
+    return Optional.of(new Publication(poolId, individual, shared, true));
   }
 
   @Override

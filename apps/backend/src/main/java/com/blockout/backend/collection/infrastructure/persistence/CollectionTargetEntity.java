@@ -54,13 +54,6 @@ class CollectionTargetEntity {
   @Enumerated(EnumType.STRING)
   private SportGenderEnum gender;
 
-  // A grant can extend a live follow-up without changing the initial snapshot pages.
-  @Setter private boolean dispatchOnly;
-  @Setter private UUID reservationId;
-  @Setter private boolean aliasSelected;
-  @Setter private Long grantOrdinal;
-  @Setter private boolean optionalGrant;
-  @Setter private Instant readStartedAt;
   @Setter private Instant lastAttemptAt;
   @Setter private Instant lastSuccessAt;
   @Setter private Instant fastWindowEndsAt;

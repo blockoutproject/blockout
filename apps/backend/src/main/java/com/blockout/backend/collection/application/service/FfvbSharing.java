@@ -3,7 +3,6 @@ package com.blockout.backend.collection.application.service;
 import com.blockout.backend.collection.application.model.CollectionState.FfvbPublication;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.collection.application.service.FreezeCollectionTargets.Passage;
-import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.port.SportingStore.FfvbPool;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -34,10 +33,7 @@ final class FfvbSharing {
       }
       proofs.put(new Pool(proof.sourceBindingId(), proof.poolId()), proof);
       Page page = new Page(pool.key().organizerReference(), proof.sharedUrl());
-      List<FfvbPool> calendars = members.computeIfAbsent(page, ignored -> new ArrayList<>());
-      if (proof.calendar()) {
-        calendars.add(pool);
-      }
+      members.computeIfAbsent(page, ignored -> new ArrayList<>()).add(pool);
     }
     // A group listed directly on the common page needs no alternative link.
     for (FfvbPool pool : current.values()) {
@@ -63,11 +59,7 @@ final class FfvbSharing {
   /** Match the exact current role URL before considering a wider scope. */
   Target withAlias(Target target) {
     FfvbPublication proof = proofs.get(new Pool(target.sourceBindingId(), target.poolId()));
-    if (proof == null
-        || !proof.individualUrl().equals(target.url())
-        || !(target.kind() == CollectionTargetKindEnum.CALENDAR
-            ? proof.calendar()
-            : proof.standings())) {
+    if (proof == null || !proof.individualUrl().equals(target.url())) {
       return target;
     }
     return target.toBuilder().aliasUrl(proof.sharedUrl()).build();

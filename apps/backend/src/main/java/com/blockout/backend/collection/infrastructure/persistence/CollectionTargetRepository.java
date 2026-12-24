@@ -20,20 +20,12 @@ interface CollectionTargetRepository
    * @param page bounded requested page
    * @return stable kind/scope order without a count query
    */
-  Slice<CollectionTargetEntity> findByCycleIdAndDispatchOnlyFalseOrderByKindAscScopeIdAsc(
-      UUID cycleId, Pageable page);
-
-  List<CollectionTargetEntity> findByCycleId(UUID cycleId);
-
-  boolean existsByCycleIdAndReservationIdIsNotNullAndOptionalGrantFalse(UUID cycleId);
-
-  List<CollectionTargetEntity> findByReservationId(UUID reservationId);
+  Slice<CollectionTargetEntity> findByCycleIdOrderByKindAscScopeIdAsc(UUID cycleId, Pageable page);
 
   /**
    * Finds unreleased roles under the primary's season lock. Later evidence proves prior release
    * even when a follow-up overwrote only one phase before it ended. A conditional table shares the
-   * calendar's release, even if discovery has since changed the pool's URL. Additional rights
-   * reserve work only while a matching observation is outstanding.
+   * calendar's release, even if discovery has since changed the pool's URL.
    *
    * @param cycleId primary competition cycle
    * @param controlId its immutable control
@@ -48,16 +40,15 @@ interface CollectionTargetRepository
       FROM CollectionTargetEntity t
       WHERE t.cycleId = :cycleId
         AND t.kind IN :kinds
-        AND (t.reservationId IS NOT NULL OR (t.dispatchOnly = false
-          AND NOT EXISTS (SELECT 1 FROM CollectionResultEntity r
-            WHERE r.controlId = :controlId AND r.scopeId = t.scopeId
-              AND (r.stage = t.kind
-                OR (t.kind = STANDINGS_AFTER_FINAL_SCORE AND r.stage = CollectionStageEnum.CALENDAR))
-              AND (r.cycleOrder > :cycleOrder
-                OR (r.cycleOrder = :cycleOrder
-                  AND (r.phase = CollectionPhaseEnum.INTEGRATION
-                    OR (r.phase = CollectionPhaseEnum.ACQUISITION
-                      AND r.outcome = CollectionOutcomeEnum.FAILED)))))))
+        AND NOT EXISTS (SELECT 1 FROM CollectionResultEntity r
+          WHERE r.controlId = :controlId AND r.scopeId = t.scopeId
+            AND (r.stage = t.kind
+              OR (t.kind = STANDINGS_AFTER_FINAL_SCORE AND r.stage = CollectionStageEnum.CALENDAR))
+            AND (r.cycleOrder > :cycleOrder
+              OR (r.cycleOrder = :cycleOrder
+                AND (r.phase = CollectionPhaseEnum.INTEGRATION
+                  OR (r.phase = CollectionPhaseEnum.ACQUISITION
+                    AND r.outcome = CollectionOutcomeEnum.FAILED)))))
       """)
   List<UnfinishedPublicationRole> unfinishedPublicationTargets(
       UUID cycleId, UUID controlId, long cycleOrder, Set<CollectionTargetEntity.Kind> kinds);

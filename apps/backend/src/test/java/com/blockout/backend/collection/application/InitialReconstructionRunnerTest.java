@@ -5,9 +5,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
-import com.blockout.backend.collection.application.service.FfvbAccess;
 import com.blockout.backend.collection.application.service.InitialReconstructionService;
 import com.blockout.backend.collection.application.service.PrepareCollectionSources;
+import com.blockout.backend.collection.application.service.ProviderAccess;
 import com.blockout.backend.collection.operations.InitialReconstructionProperties;
 import com.blockout.backend.collection.operations.InitialReconstructionRunner;
 import java.util.Set;
@@ -109,7 +109,7 @@ class InitialReconstructionRunnerTest {
                     service,
                     mock(PrepareCollectionSources.class),
                     mock(CloseCollectionSeason.class),
-                    mock(FfvbAccess.class),
+                    mock(ProviderAccess.class),
                     JsonMapper.builder().build())
                 .run(new DefaultApplicationArguments()));
 
@@ -118,30 +118,19 @@ class InitialReconstructionRunnerTest {
   }
 
   @Test
-  @DisplayName("Rearms FFVB only through an explicit non-web operator action")
-  void rearmFfvb() {
+  @DisplayName("Rearming access requires an explicit provider")
+  void requiresProviderForRecovery() {
     // Given
-    UUID operator = UUID.randomUUID();
-    FfvbAccess access = mock(FfvbAccess.class);
+    ApplicationContextRunner recovery =
+        context.withPropertyValues(
+            "blockout.reconstruction.operator=" + UUID.randomUUID(),
+            "blockout.reconstruction.action=rearm-provider");
 
-    // When
-    context
-        .withPropertyValues(
-            "blockout.reconstruction.operator=" + operator,
-            "blockout.reconstruction.action=rearm-ffvb")
-        .run(
-            application ->
-                new InitialReconstructionRunner(
-                        application.getBean(InitialReconstructionProperties.class),
-                        mock(InitialReconstructionService.class),
-                        mock(PrepareCollectionSources.class),
-                        mock(CloseCollectionSeason.class),
-                        access,
-                        JsonMapper.builder().build())
-                    .run(new DefaultApplicationArguments()));
-
-    // Then
-    verify(access).rearm(operator);
+    // When / Then
+    recovery.run(application -> assertThat(application).hasFailed());
+    recovery
+        .withPropertyValues("blockout.reconstruction.provider=FFVB")
+        .run(application -> assertThat(application).hasNotFailed());
   }
 
   /** Imports only the native configuration binder and Bean Validation. */

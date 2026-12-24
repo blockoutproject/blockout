@@ -127,10 +127,10 @@ class DatabaseConfigurationIntegrationTest {
   }
 
   @Test
-  @DisplayName("An existing FFVB control and runtime grant no provider access on upgrade")
-  void upgradesFfvbAccess() throws Exception {
+  @DisplayName("An existing control and runtime grant no provider access on upgrade")
+  void upgradesProviderAccess() throws Exception {
     // Given the deployed schema through collection-ffvb-admission
-    String schema = "ffvb_access";
+    String schema = "provider_access";
     createSchema(schema);
     try (Connection connection = migrationConnection(schema);
         Liquibase liquibase = openChangelog(connection, MASTER)) {
@@ -150,7 +150,10 @@ class DatabaseConfigurationIntegrationTest {
       applyMasterTwice(schema);
 
       // Then
-      assertThat(sql.queryForObject("SELECT hold FROM collection_ffvb_access", String.class))
+      assertThat(
+              sql.queryForObject(
+                  "SELECT hold FROM collection_provider_access WHERE provider = 'FFVB'",
+                  String.class))
           .isEqualTo("REVIEW");
       assertThat(sql.queryForObject("SELECT incarnation_id FROM collector_runtime", UUID.class))
           .isEqualTo(runtime);

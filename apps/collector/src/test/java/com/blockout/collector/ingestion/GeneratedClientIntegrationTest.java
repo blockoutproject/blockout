@@ -12,23 +12,13 @@ import com.blockout.collector.acquisition.infrastructure.backend.CollectionBacke
 import com.blockout.collector.generated.ingestion.ApiClient;
 import com.blockout.collector.generated.ingestion.api.CollectionApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
-import com.blockout.collector.generated.ingestion.api.FfvbDispatchApi;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
-import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionWorkInternalResponse;
 import com.blockout.collector.generated.ingestion.model.CollectorRuntimeInternalResponse;
-import com.blockout.collector.generated.ingestion.model.FfvbDemandInternalResponse;
-import com.blockout.collector.generated.ingestion.model.FfvbHoldEnum;
-import com.blockout.collector.generated.ingestion.model.FfvbOutcomeEnum;
-import com.blockout.collector.generated.ingestion.model.FfvbPurposeEnum;
-import com.blockout.collector.generated.ingestion.model.FfvbReservationInternalResponse;
-import com.blockout.collector.generated.ingestion.model.FfvbRoleInternalRequest;
 import com.blockout.collector.generated.ingestion.model.RegisterCollectorRuntimeInternalRequest;
-import com.blockout.collector.generated.ingestion.model.ReportFfvbOutcomeInternalRequest;
-import com.blockout.collector.generated.ingestion.model.ReserveFfvbInternalRequest;
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler;
@@ -36,7 +26,6 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -55,7 +44,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.web.client.RestClientException;
-import tools.jackson.databind.JsonNode;
 
 /** Exercises real generated serialization and decoding against an isolated HTTP server. */
 @DisplayName("Generated ingestion client boundary")
@@ -67,8 +55,7 @@ class GeneratedClientIntegrationTest {
 
   private HttpServer server;
   private CollectorOperationsApi api;
-  private volatile String body;
-  private volatile byte[] received;
+  private String body;
   private final AtomicInteger calls = new AtomicInteger();
   private boolean stall;
   private final CountDownLatch releaseResponse = new CountDownLatch(1);
@@ -87,18 +74,13 @@ class GeneratedClientIntegrationTest {
         "/ingestion",
         exchange -> {
           calls.incrementAndGet();
-          received = exchange.getRequestBody().readAllBytes();
+          exchange.getRequestBody().readAllBytes();
           if (stall) {
             try {
               releaseResponse.await(3, TimeUnit.SECONDS);
             } catch (InterruptedException exception) {
               Thread.currentThread().interrupt();
             }
-            exchange.close();
-            return;
-          }
-          if (body == null) {
-            exchange.sendResponseHeaders(204, -1);
             exchange.close();
             return;
           }
@@ -160,114 +142,6 @@ class GeneratedClientIntegrationTest {
     // Then
     assertThat(result.getRevision()).isZero();
     assertThat(result.getIncarnationId()).isNull();
-  }
-
-  @Test
-  @DisplayName("Reads the FFVB hold without inventing a deadline or access")
-  void readsSuspendedDemand() {
-    // Given
-    body =
-        """
-        {
-          "evaluatedAt": "2026-10-16T12:00:00Z",
-          "access": {
-            "startsUntilBackground": 1,
-            "reserved": false,
-            "hold": "rate-limited",
-            "probe": false
-          },
-          "controls": [],
-          "validations": []
-        }
-        """;
-
-    // When
-    FfvbDemandInternalResponse demand =
-        new FfvbDispatchApi(api.getApiClient()).getFfvbDemand(UUID.randomUUID());
-
-    // Then
-    assertThat(demand.getNextDueAt()).isNull();
-    assertThat(demand.getAccess().getHold()).isEqualTo(FfvbHoldEnum.RATE_LIMITED);
-    assertThat(demand.getAccess().getRetryAfter()).isNull();
-    assertThat(demand.getAccess().getStartsUntilBackground()).isOne();
-    assertThat(demand.getAccess().getProbe()).isFalse();
-  }
-
-  @Test
-  @DisplayName("Transmits the selected FFVB role and reads its granted observation order")
-  void exchangesPublicationGrant() {
-    // Given
-    UUID source = UUID.randomUUID();
-    UUID reservation = UUID.randomUUID();
-    URI url = URI.create("https://example.invalid/catalogue");
-    ReserveFfvbInternalRequest request =
-        new ReserveFfvbInternalRequest()
-            .incarnationId(UUID.randomUUID())
-            .purpose(FfvbPurposeEnum.PUBLICATION)
-            .controlId(UUID.randomUUID())
-            .revision(7L)
-            .url(url)
-            .addRolesItem(
-                new FfvbRoleInternalRequest()
-                    .sourceBindingId(source)
-                    .scopeId(source)
-                    .kind(CollectionTargetKindEnum.DISCOVERY));
-    body =
-        """
-        {
-          "reservationId": "%s",
-          "grants": [{
-            "cycleId": "%s",
-            "cycleOrder": 8,
-            "readOrdinal": 12,
-            "optional": false,
-            "target": {
-              "scopeId": "%s",
-              "kind": "discovery",
-              "sourceBindingId": "%s",
-              "url": "%s"
-            }
-          }]
-        }
-        """
-            .formatted(reservation, UUID.randomUUID(), source, source, url);
-
-    // When
-    FfvbReservationInternalResponse result =
-        new FfvbDispatchApi(api.getApiClient()).reserveFfvbRequest(request);
-
-    // Then
-    JsonNode sent = api.getApiClient().getJsonMapper().readTree(received);
-    assertThat(sent.get("purpose").asText()).isEqualTo("publication");
-    assertThat(sent.at("/roles/0/sourceBindingId").asText()).isEqualTo(source.toString());
-    assertThat(sent.at("/roles/0/kind").asText()).isEqualTo("discovery");
-    assertThat(sent.has("previousReservationId")).isFalse();
-    assertThat(result.getReservationId()).isEqualTo(reservation);
-    assertThat(result.getGrants().getFirst().getReadOrdinal()).isEqualTo(12L);
-    assertThat(result.getGrants().getFirst().getTarget().getUrl()).isEqualTo(url);
-  }
-
-  @Test
-  @DisplayName("Reports a pre-send refusal once without an invented start or delay")
-  void reportsUnusedReservation() {
-    // Given
-    UUID reservation = UUID.randomUUID();
-    ReportFfvbOutcomeInternalRequest outcome =
-        new ReportFfvbOutcomeInternalRequest()
-            .incarnationId(UUID.randomUUID())
-            .reservationId(reservation)
-            .outcome(FfvbOutcomeEnum.LOCAL_REFUSAL);
-
-    // When
-    new FfvbDispatchApi(api.getApiClient()).reportFfvbOutcome(outcome);
-
-    // Then
-    JsonNode sent = api.getApiClient().getJsonMapper().readTree(received);
-    assertThat(sent.get("reservationId").asText()).isEqualTo(reservation.toString());
-    assertThat(sent.get("outcome").asText()).isEqualTo("local-refusal");
-    assertThat(sent.has("startedAt")).isFalse();
-    assertThat(sent.has("retryAfter")).isFalse();
-    assertThat(calls).hasValue(1);
   }
 
   @Test

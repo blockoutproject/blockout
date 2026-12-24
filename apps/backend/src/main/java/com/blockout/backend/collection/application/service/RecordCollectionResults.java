@@ -10,7 +10,6 @@ import com.blockout.backend.collection.application.model.RecordCollectionResult;
 import com.blockout.backend.collection.application.port.CollectionStore;
 import com.blockout.backend.collection.application.service.CollectionCycleAccess.AdmittedScope;
 import com.blockout.backend.generated.ingestion.model.CollectionCycleStateEnum;
-import com.blockout.backend.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
@@ -96,12 +95,6 @@ public class RecordCollectionResults {
             command.obtainedCount(),
             command.rejectedCount(),
             lastSportingAttempt));
-    // A team's logo or a match detail can use its calendar without completing that page.
-    if (target.scopeId().equals(command.scopeId())
-        && (target.provider() == CollectionProviderEnum.FFVB
-            || control.family() == CollectionFamilyEnum.CLUB_SHEETS)) {
-      store.recordFfvbOutcome(cycle, target, command);
-    }
     if (cycle.mode() == CollectionModeEnum.INITIAL_IMPORT) {
       recordInitial(cycle, target, command);
     }
@@ -163,11 +156,6 @@ public class RecordCollectionResults {
     }
     if (cycle.state() != CollectionCycleStateEnum.RUNNING
         || completedAt.isBefore(cycle.startedAt())) {
-      throw CollectionConflictException.invalidContext();
-    }
-    CollectionFamilyEnum family = passage.scope().family();
-    if ((family == CollectionFamilyEnum.FFVB || family == CollectionFamilyEnum.CLUB_SHEETS)
-        && store.hasRequiredFfvbGrant(cycleId)) {
       throw CollectionConflictException.invalidContext();
     }
     if (cycle.mode() == CollectionModeEnum.INITIAL_IMPORT) {

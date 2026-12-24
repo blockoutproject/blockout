@@ -26,7 +26,6 @@ import com.blockout.collector.acquisition.application.SportingObservation.Calend
 import com.blockout.collector.acquisition.application.SportingObservation.Standings;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
-import com.blockout.collector.generated.ingestion.model.FfvbComparisonEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -303,14 +302,7 @@ class FfvbPassageTest {
 
     // Then
     if (agrees) {
-      assertThat(result)
-          .contains(
-              new Publication(
-                  target.poolId(),
-                  individual,
-                  shared,
-                  FfvbComparisonEnum.CONFIRMED,
-                  FfvbComparisonEnum.CONFIRMED));
+      assertThat(result).contains(new Publication(target.poolId(), individual, shared, true));
     } else {
       assertThat(result).isEmpty();
     }
@@ -338,14 +330,7 @@ class FfvbPassageTest {
 
     // Then
     if (complete) {
-      assertThat(result)
-          .contains(
-              new Publication(
-                  pool,
-                  individual,
-                  shared,
-                  FfvbComparisonEnum.NOT_COMPARED,
-                  FfvbComparisonEnum.NOT_COMPARED));
+      assertThat(result).contains(new Publication(pool, individual, shared, false));
     } else {
       assertThat(result).isEmpty();
     }
@@ -384,14 +369,7 @@ class FfvbPassageTest {
 
     // Then
     if (eligible) {
-      assertThat(result)
-          .contains(
-              new Publication(
-                  target.poolId(),
-                  individual,
-                  shared,
-                  FfvbComparisonEnum.CONFIRMED,
-                  FfvbComparisonEnum.CONFIRMED));
+      assertThat(result).contains(new Publication(target.poolId(), individual, shared, true));
     } else {
       assertThat(result).isEmpty();
     }

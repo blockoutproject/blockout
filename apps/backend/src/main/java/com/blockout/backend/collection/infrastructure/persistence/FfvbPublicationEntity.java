@@ -20,16 +20,12 @@ class FfvbPublicationEntity {
   @Id private UUID poolId;
   private String individualUrl;
   private String sharedUrl;
-  private boolean calendar;
-  private boolean standings;
 
   FfvbPublicationEntity(FfvbPublication proof) {
     sourceBindingId = proof.sourceBindingId();
     poolId = proof.poolId();
     individualUrl = proof.individualUrl();
     sharedUrl = proof.sharedUrl();
-    calendar = proof.calendar();
-    standings = proof.standings();
   }
 
   public record Key(UUID sourceBindingId, UUID poolId) implements Serializable {}

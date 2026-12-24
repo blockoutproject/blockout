@@ -3,7 +3,6 @@ package com.blockout.backend.collection.application.service;
 import com.blockout.backend.collection.infrastructure.persistence.FfvbCheckEntity;
 import com.blockout.backend.collection.infrastructure.persistence.FfvbCheckRepository;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
-import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.model.SportingPublicationChange;
 import java.time.Duration;
@@ -64,29 +63,18 @@ public class FfvbChecks {
       checks.save(new FfvbCheckEntity(poolId, observed));
       return;
     }
-    if (!state.getFinalChanges().add(observed)) {
-      return;
-    }
-    // A GET preceding a deadline can finish after it, especially when it requires an export.
-    if (state.getFinalChanges().stream()
-        .anyMatch(time -> !time.plus(CONFIRMATION).isAfter(observed))) {
-      Instant start = checks.lastVerifiedStart(cycleId, poolId, CollectionStageEnum.CALENDAR);
-      if (start != null) {
-        state.getFinalChanges().removeIf(time -> !time.plus(CONFIRMATION).isAfter(start));
-      }
-    }
+    // The calendar yielding this change also covered every already due calendar check.
+    Instant coveredThrough = observed.minus(CONFIRMATION);
+    state.getFinalChanges().removeIf(time -> !time.isAfter(coveredThrough));
+    state.getFinalChanges().add(observed);
 
+    // A late final must not postpone a check still waiting for its first available slot.
     Instant first = state.getDoubtSince();
-    if (first == null) {
+    Instant deadline = first == null ? null : first.plus(STANDINGS.getLast());
+    if (deadline == null
+        || (!observed.isBefore(deadline)
+            && checks.standingsAttemptedSince(cycleId, poolId, deadline))) {
       state.setDoubtSince(observed);
-      return;
-    }
-    Instant deadline = first.plus(STANDINGS.getLast());
-    if (!observed.isBefore(deadline)) {
-      Instant start = checks.lastVerifiedStart(cycleId, poolId, CollectionStageEnum.STANDINGS);
-      if (start != null && !start.isBefore(deadline)) {
-        state.setDoubtSince(observed);
-      }
     }
   }
 
@@ -107,12 +95,14 @@ public class FfvbChecks {
       finalChanges = Set.copyOf(finalChanges);
     }
 
-    /** Only deadlines elapsed by the start of a useful, verified read are covered. */
-    Check next(CollectionTargetKindEnum role, Instant verifiedStart) {
+    /**
+     * The last actual attempt covers all elapsed deadlines for that role, including ordinary reads.
+     */
+    Check next(CollectionTargetKindEnum role, Instant lastAttemptAt) {
       if (role == CollectionTargetKindEnum.CALENDAR) {
         return finalChanges.stream()
             .map(time -> time.plus(CONFIRMATION))
-            .filter(at -> verifiedStart == null || at.isAfter(verifiedStart))
+            .filter(at -> lastAttemptAt == null || at.isAfter(lastAttemptAt))
             .min(Instant::compareTo)
             .map(at -> new Check(at, CONFIRMATION))
             .orElse(null);
@@ -121,7 +111,7 @@ public class FfvbChecks {
         Duration previous = Duration.ZERO;
         for (Duration offset : STANDINGS) {
           Instant at = doubtSince.plus(offset);
-          if (verifiedStart == null || at.isAfter(verifiedStart)) {
+          if (lastAttemptAt == null || at.isAfter(lastAttemptAt)) {
             return new Check(at, offset.minus(previous));
           }
           previous = offset;

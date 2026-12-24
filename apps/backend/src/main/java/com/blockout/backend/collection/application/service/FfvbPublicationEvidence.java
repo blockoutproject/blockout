@@ -12,7 +12,6 @@ import com.blockout.backend.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.CollectionStageEnum;
-import com.blockout.backend.generated.ingestion.model.FfvbComparisonEnum;
 import com.blockout.backend.sporting.application.port.SportingStore.FfvbPool;
 import com.blockout.backend.sporting.application.service.ReadSportingAcquisition;
 import java.net.URI;
@@ -59,11 +58,19 @@ class FfvbPublicationEvidence {
           || acquired.outcome() != CollectionOutcomeEnum.SUCCESS) {
         throw CollectionConflictException.invalidContext();
       }
-      applyComparisons(season, target, command.sharedPublications());
+      replace(season, target, command.sharedPublications());
+    } else if (catalogue
+        && (command.phase() == CollectionPhaseEnum.INTEGRATION
+            || command.outcome() != CollectionOutcomeEnum.SUCCESS)) {
+      store.replaceFfvbPublications(target.sourceBindingId(), Set.of());
+    } else if (ffvb
+        && target.aliasUrl() != null
+        && command.outcome() != CollectionOutcomeEnum.SUCCESS) {
+      store.revokeFfvbPublication(target.sourceBindingId(), target.poolId(), target.url());
     }
   }
 
-  private void applyComparisons(UUID season, Target target, List<Publication> submitted) {
+  private void replace(UUID season, Target target, List<Publication> submitted) {
     UUID binding = target.sourceBindingId();
     Set<UUID> ids = new HashSet<>();
     for (Publication pair : submitted) {
@@ -74,40 +81,22 @@ class FfvbPublicationEvidence {
     Map<UUID, FfvbPool> pools =
         reads.ffvbPools(season, Set.of(target.organizerReference()), ids, Set.of());
     Set<FfvbPublication> previous = Set.copyOf(store.ffvbPublications(List.of(binding)));
-    Map<UUID, FfvbPublication> current = new HashMap<>();
-    previous.forEach(proof -> current.put(proof.poolId(), proof));
+    Set<FfvbPublication> current = new HashSet<>();
     for (Publication pair : submitted) {
       FfvbPool pool = pools.get(pair.poolId());
       if (pool == null || !matches(target, pair, pool)) {
         throw CollectionConflictException.invalidContext();
       }
-      String shared = pair.sharedUrl().toString();
-      FfvbPublication old = current.remove(pair.poolId());
-      boolean unchanged =
-          old != null
-              && old.individualUrl().equals(pool.calendarUrl())
-              && old.sharedUrl().equals(shared);
-      boolean calendar = proven(pair.calendar(), unchanged && old.calendar());
-      boolean standings = proven(pair.standings(), unchanged && old.standings());
-      if (calendar || standings) {
-        current.put(
-            pair.poolId(),
-            new FfvbPublication(
-                binding, pair.poolId(), pool.calendarUrl(), shared, calendar, standings));
+      FfvbPublication proof =
+          new FfvbPublication(
+              binding, pair.poolId(), pool.calendarUrl(), pair.sharedUrl().toString());
+      if (pair.compared() || previous.contains(proof)) {
+        current.add(proof);
       }
     }
-    Set<FfvbPublication> updated = Set.copyOf(current.values());
-    if (!previous.equals(updated)) {
-      store.replaceFfvbPublications(binding, updated);
+    if (!previous.equals(current)) {
+      store.replaceFfvbPublications(binding, current);
     }
-  }
-
-  private static boolean proven(FfvbComparisonEnum comparison, boolean previouslyVerified) {
-    return switch (comparison) {
-      case CONFIRMED -> true;
-      case NOT_COMPARED -> previouslyVerified;
-      case CONTRADICTED -> false;
-    };
   }
 
   private static boolean matches(Target target, Publication pair, FfvbPool pool) {

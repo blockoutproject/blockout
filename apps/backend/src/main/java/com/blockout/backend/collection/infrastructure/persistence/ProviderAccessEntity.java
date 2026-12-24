@@ -1,6 +1,8 @@
 package com.blockout.backend.collection.infrastructure.persistence;
 
-import com.blockout.backend.generated.ingestion.model.FfvbHoldEnum;
+import com.blockout.backend.collection.application.port.ProviderAccessStore.Hold;
+import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -16,20 +18,32 @@ import lombok.Setter;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
-@Table(name = "collection_ffvb_access")
-class FfvbAccessEntity {
-  @Id private int id;
+@Table(name = "collection_provider_access")
+class ProviderAccessEntity {
+  @Id
+  @Enumerated(EnumType.STRING)
+  private CollectionProviderEnum provider;
+
   @Setter private UUID reservationId;
   @Setter private UUID incarnationId;
-  @Setter private UUID validationCycleId;
+  @Setter private Instant reservedAt;
   @Setter private Instant nextStart;
-  @Setter private int startsUntilBackground;
-  @Setter private int consecutiveFailures;
+
+  @Setter
+  @Column(nullable = false)
+  private long starts;
+
+  @Setter
+  @Column(nullable = false)
+  private int consecutiveFailures;
 
   @Setter
   @Enumerated(EnumType.STRING)
-  private FfvbHoldEnum hold;
+  private Hold hold;
 
   @Setter private Instant retryAfter;
-  @Setter private boolean probe;
+
+  @Setter
+  @Column(nullable = false)
+  private boolean probe;
 }

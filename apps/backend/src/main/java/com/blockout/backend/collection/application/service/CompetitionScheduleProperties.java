@@ -2,7 +2,6 @@ package com.blockout.backend.collection.application.service;
 
 import com.blockout.backend.collection.application.model.CollectionState.Target;
 import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
-import com.blockout.backend.generated.ingestion.model.FfvbReasonEnum;
 import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
@@ -12,7 +11,6 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -72,48 +70,43 @@ public record CompetitionScheduleProperties(@Valid @NotNull Ffvb ffvb, @Valid @N
       return new AcquisitionWindow(now, preMatch, activeUntil);
     }
 
-    /** Keep monitoring alongside match windows so their relative urgency can change in flight. */
-    List<FfvbDeadline> calendar(
+    /**
+     * Fixed boundaries follow the verified kickoff. Only periodic checks follow the read minute.
+     */
+    FfvbDeadline calendar(
+        Target target,
         Instant now,
-        Instant firstDueAt,
-        Instant verifiedStart,
-        boolean verifiedEmpty,
-        List<Instant> pendingStarts) {
-      List<FfvbDeadline> needs = new ArrayList<>();
-      Duration ordinary = verifiedEmpty ? empty : monitoring;
-      needs.add(FfvbDeadline.monitoring(verifiedStart, firstDueAt, ordinary));
+        boolean hasFixtures,
+        List<Instant> pendingStarts,
+        boolean verified) {
+      FfvbDeadline next =
+          FfvbDeadline.periodic(target, now, hasFixtures || !verified ? monitoring : empty);
       for (Instant start : pendingStarts) {
         Instant first = start.plus(fastFrom);
         Instant transition = start.plus(fastUntil);
         Instant end = start.plus(activeUntil);
-        Instant check = start.minus(preMatch);
-        if (now.isBefore(first)
-            && (verifiedStart == null || !verifiedStart.isAfter(check.minus(preMatch)))) {
-          needs.add(new FfvbDeadline(check, monitoring, FfvbReasonEnum.PRE_MATCH, null));
-        }
-        if (now.isBefore(transition)) {
-          pending(needs, verifiedStart, first, transition, fast);
-        }
-        if (now.isBefore(end)) {
-          pending(needs, verifiedStart, transition, end, active);
+        if (now.isBefore(first)) {
+          Instant check = start.minus(preMatch);
+          Instant success = verified ? target.lastSuccessAt() : null;
+          if (!now.isBefore(check)
+              && (success == null || !success.isAfter(check.minus(preMatch)))
+              && (target.lastAttemptAt() == null || target.lastAttemptAt().isBefore(check))) {
+            next = next.include(now, check, monitoring, false, null);
+          }
+        } else if (now.isBefore(end)) {
+          boolean rapid = now.isBefore(transition);
+          Instant entry = rapid ? first : transition;
+          Duration interval = rapid ? fast : active;
+          Instant attempt = target.lastAttemptAt();
+          Instant due =
+              attempt == null || attempt.isBefore(entry)
+                  ? entry
+                  : attempt.truncatedTo(ChronoUnit.MINUTES).plus(interval);
+          Instant windowEnd = rapid ? transition : end;
+          next = next.include(now, due, interval, true, windowEnd);
         }
       }
-      return needs;
-    }
-
-    private void pending(
-        List<FfvbDeadline> needs,
-        Instant verifiedStart,
-        Instant entry,
-        Instant end,
-        Duration interval) {
-      Instant due =
-          verifiedStart == null || verifiedStart.isBefore(entry)
-              ? entry
-              : verifiedStart.plus(interval);
-      if (due.isBefore(end)) {
-        needs.add(new FfvbDeadline(due, interval, FfvbReasonEnum.PENDING, end));
-      }
+      return next;
     }
   }
 
