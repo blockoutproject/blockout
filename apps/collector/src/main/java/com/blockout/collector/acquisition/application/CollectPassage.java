@@ -62,7 +62,7 @@ public class CollectPassage {
 
   /** Share the existing handoff and evidence rules with readers that yield between exchanges. */
   public PassageObservations observations(CollectorLifecycle.AdmittedCycle context) {
-    return new PassageObservations(backend, sporting, context, clock, stageMapper, tracer);
+    return new PassageObservations(backend, sporting, context, clock, stageMapper, meters, tracer);
   }
 
   /** A previously authorized sheet keeps its assigned read order. */

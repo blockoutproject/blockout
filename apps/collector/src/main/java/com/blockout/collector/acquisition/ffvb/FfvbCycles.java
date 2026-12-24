@@ -165,7 +165,7 @@ final class FfvbCycles {
     }
     return new FfvbRead(
         owner.context().getCycle().controlId(),
-        new Group(pageKey(first), List.copyOf(roles), List.copyOf(needs), Set.of()));
+        new Group(pageKey(first), List.copyOf(roles), List.copyOf(needs), Set.of(), null));
   }
 
   void assign(UUID control, List<Grant> grants) {

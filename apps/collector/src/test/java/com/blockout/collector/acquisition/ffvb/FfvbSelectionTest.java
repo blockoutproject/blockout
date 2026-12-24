@@ -55,7 +55,8 @@ class FfvbSelectionTest {
     FfvbRead page =
         new FfvbRead(
             active.control,
-            new Group(background.group.reference(), List.of(), List.of(served, pending), Set.of()));
+            new Group(
+                background.group.reference(), List.of(), List.of(served, pending), Set.of(), null));
 
     // When
     page.supplement = export(pending.target());
@@ -74,7 +75,7 @@ class FfvbSelectionTest {
     Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
     Need served = new Need(table, due.due(), due.period(), due.role(), false);
     FfvbRead page =
-        new FfvbRead(active.control, new Group("page", List.of(), List.of(served), Set.of()));
+        new FfvbRead(active.control, new Group("page", List.of(), List.of(served), Set.of(), null));
     page.periodicGetStartedAt = NOW.minusSeconds(14);
     page.supplement = export(calendar);
     FfvbRead menu = visit("menu", FfvbRead.Role.DISCOVERY, 360, 90);
@@ -198,6 +199,6 @@ class FfvbSelectionTest {
                         type,
                         false))
             .toList();
-    return new FfvbRead(UUID.randomUUID(), new Group(link, List.of(), needs, Set.of()));
+    return new FfvbRead(UUID.randomUUID(), new Group(link, List.of(), needs, Set.of(), null));
   }
 }

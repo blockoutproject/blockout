@@ -31,6 +31,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
 import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.Reservation;
+import com.blockout.collector.acquisition.application.CollectionBackend.ReserveExchange;
 import com.blockout.collector.acquisition.application.CollectionBackend.ScopeFailure;
 import com.blockout.collector.acquisition.application.CollectionBackend.Work;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
@@ -48,11 +49,13 @@ import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
 import com.blockout.collector.generated.ingestion.model.ExchangeOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.ExchangePurposeEnum;
 import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnum;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -65,6 +68,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.message.BasicHttpResponse;
@@ -287,17 +291,21 @@ class FfvbCollectorTest {
   }
 
   private static ControlWork ownedControl(ControlWork open, UUID cycle) {
+    return ownedControl(open, cycle, null);
+  }
+
+  private static ControlWork ownedControl(ControlWork open, UUID cycle, UUID follow) {
     return new ControlWork(
         open.id(),
         open.family(),
         open.seasonId(),
-        2,
+        follow == null ? 2 : 3,
         true,
         open.seasonState(),
         null,
         null,
         cycle,
-        null);
+        follow);
   }
 
   @ParameterizedTest
@@ -605,6 +613,7 @@ class FfvbCollectorTest {
     CollectionBackend.Fact fact =
         CollectionBackend.Fact.builder()
             .target(target)
+            .level(CollectionSourceScopeEnum.REGIONAL)
             .firstEligibleAt(NOW.minusSeconds(60))
             .missingSetPointsSince(points ? NOW.minusSeconds(300) : null)
             .pendingStarts(List.of())
@@ -614,13 +623,14 @@ class FfvbCollectorTest {
         .thenReturn(new CollectionBackend.Facts(List.of(fact), null));
     CollectionBackend.Role role =
         new CollectionBackend.Role(pool, target.kind(), sourceId, target.url().toString(), false);
-    AdmittedCycle context = periodic(control, cycle, 1);
+    AdmittedCycle context = periodic(control, cycle, 1L);
     when(lifecycle.begin(control, null, 1L, null, List.of(role))).thenReturn(context);
     List<CollectionBackend.Grant> grants =
         List.of(new CollectionBackend.Grant(cycle, 1L, 9L, target, false));
     when(backend.reserve(any())).thenReturn(new Reservation(reservation, grants));
     FfvbPassage reader = mock(FfvbPassage.class);
     when(source.passage()).thenReturn(reader);
+    when(attempt.startedAt()).thenReturn(NOW.plusSeconds(7));
     when(reader.begin(any(), any(), any(), any(), any()))
         .thenAnswer(
             _ -> {
@@ -638,6 +648,13 @@ class FfvbCollectorTest {
     collector.step();
 
     // Then
+    Timer delay =
+        meters
+            .get("collection.ffvb.admission.start.delay")
+            .tags("level", "regional", "role", "calendar")
+            .timer();
+    assertThat(delay.count()).isEqualTo(1);
+    assertThat(delay.totalTime(TimeUnit.SECONDS)).isEqualTo(67);
     InOrder order = inOrder(backend, reader, lifecycle);
     verify(lifecycle, never()).proposeFollowUp();
     order.verify(lifecycle).begin(control, null, 1L, null, List.of(role));
@@ -656,6 +673,107 @@ class FfvbCollectorTest {
     order.verify(backend).report(argThat(report -> report.outcome() == ExchangeOutcomeEnum.VALID));
     order.verify(lifecycle).complete(context, NOW);
     order.verify(lifecycle).release(cycle);
+  }
+
+  @ParameterizedTest(name = "unstarted primary role = {0}, seconds overdue = {1}")
+  @CsvSource({"false,112,false", "false,140,true", "true,112,false", "true,140,true"})
+  @DisplayName("With both owners open, a confirmation competes against the outstanding export")
+  void reconsidersConfirmation(boolean unstarted, int overdue, boolean wins) {
+    // Given
+    ControlWork open = openControl(null);
+    UUID control = open.id();
+    UUID primary = UUID.randomUUID();
+    UUID follow = UUID.randomUUID();
+    Work running = new Work(List.of(ownedControl(open, primary)), List.of());
+    Work both = new Work(List.of(ownedControl(open, primary, follow)), List.of());
+    when(source.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
+    when(source.directories(any(), any())).thenReturn(List.of());
+    when(lifecycle.work()).thenReturn(new Work(List.of(open), List.of()), running, running, both);
+    AdmittedCycle initial = periodic(control, primary, 1);
+    when(lifecycle.begin(eq(control), isNull(), eq(1L), isNull(), any())).thenReturn(initial);
+    when(lifecycle.proposeFollowUp()).thenReturn(follow);
+
+    // The export's hourly check is 31 minutes overdue when the four-minute confirmation falls due.
+    Fact first = calendar(1, 100);
+    Fact waiting = calendar(2, 90);
+    Fact export = calendar(3, 91);
+    Fact confirmation =
+        (unstarted ? waiting : calendar(4, 5))
+            .toBuilder().finalChanges(List.of(NOW.minusSeconds(240))).build();
+    Fact committed = export.toBuilder().committed(true).build();
+    when(backend.facts(eq(runtime), eq(control), anyLong(), any(), any(), any(), any(), isNull()))
+        .thenReturn(
+            new Facts(List.of(first, waiting), null),
+            new Facts(List.of(waiting, export), null),
+            new Facts(
+                unstarted
+                    ? List.of(confirmation, committed)
+                    : List.of(confirmation, waiting, committed),
+                null));
+
+    Grant pending = new Grant(follow, 2, 1, export.target(), false);
+    AdmittedCycle additional = periodic(control, follow, 2);
+    when(lifecycle.followUp(control, pending)).thenReturn(additional);
+    Grant selected =
+        new Grant(unstarted ? primary : follow, unstarted ? 1 : 2, 2, confirmation.target(), false);
+    when(backend.reserve(any()))
+        .thenReturn(
+            new Reservation(
+                UUID.randomUUID(), List.of(new Grant(primary, 1, 1, first.target(), false))),
+            new Reservation(reservation, List.of(pending)),
+            new Reservation(UUID.randomUUID(), List.of(wins ? selected : pending)));
+    FfvbPassage reader = mock(FfvbPassage.class);
+    when(source.passage()).thenReturn(reader);
+    when(reader.validStructure(any())).thenReturn(true);
+    when(attempt.startedAt()).thenAnswer(_ -> clock.instant());
+    when(attempt.send(any(), any()))
+        .thenReturn(new ProviderResponse(new byte[0], first.target().url()));
+    when(reader.begin(any(), any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              budget.read(attempt, 3);
+              List<Grant> grants = invocation.getArgument(1);
+              return grants.contains(pending)
+                  ? new FfvbPassage.PendingExport(
+                      Set.of(new FfvbRead.Key(pending.target())),
+                      () -> budget.read(attempt, 3),
+                      () -> {})
+                  : null;
+            });
+    when(clock.instant()).thenReturn(NOW.minusSeconds(270));
+    collector.step();
+    when(clock.instant()).thenReturn(NOW.minusSeconds(256));
+    collector.step();
+
+    // When
+    when(clock.instant()).thenReturn(NOW.plusSeconds(overdue));
+    collector.step();
+
+    // Then
+    ArgumentCaptor<ReserveExchange> requests = ArgumentCaptor.captor();
+    verify(backend, times(3)).reserve(requests.capture());
+    assertThat(requests.getAllValues().subList(0, 2))
+        .extracting(command -> command.roles().getFirst().scopeId())
+        .containsExactly(first.target().scopeId(), export.target().scopeId());
+    verify(lifecycle).proposeFollowUp();
+    ReserveExchange last = requests.getValue();
+    assertThat(last.followUpId()).isNull();
+    if (wins) {
+      assertThat(last.roles())
+          .extracting(CollectionBackend.Role::scopeId)
+          .containsExactly(confirmation.target().scopeId());
+      verify(lifecycle, never()).complete(eq(additional), any());
+    } else {
+      assertThat(last.previousReservationId()).isEqualTo(reservation);
+      verify(lifecycle).complete(additional, NOW.plusSeconds(overdue));
+    }
+  }
+
+  private static Fact calendar(int scope, int minutesAgo) {
+    return FfvbScheduleFixture.candidate(scope, CollectionTargetKindEnum.CALENDAR)
+        .lastVerifiedStart(NOW.minusSeconds(minutesAgo * 60L))
+        .verified(true)
+        .build();
   }
 
   @ParameterizedTest
@@ -704,9 +822,69 @@ class FfvbCollectorTest {
 
     // When / Then
     assertThat(collector.step()).isEqualTo(NOW.plusSeconds(60));
+    assertThat(
+            meters
+                .get("collection.ffvb.access.suspended")
+                .tag("reason", "reserved")
+                .gauge()
+                .value())
+        .isEqualTo(1);
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value()).isNaN();
     assertThat(collector.step()).isEqualTo(NOW.plusSeconds(8));
+    assertThat(
+            meters
+                .get("collection.ffvb.access.suspended")
+                .tag("reason", "reserved")
+                .gauge()
+                .value())
+        .isZero();
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value())
+        .isEqualTo(NOW.plusSeconds(8).getEpochSecond());
     verify(backend, never()).reserve(any());
     verify(directory, never()).next();
+  }
+
+  @Test
+  @DisplayName("A review hold keeps periodic demand visible without promising a start")
+  void measuresSuspendedDemand() {
+    // Given
+    when(backend.access(runtime, CollectionProviderEnum.FFVB))
+        .thenReturn(
+            new Access(
+                14000,
+                1,
+                0,
+                false,
+                false,
+                null,
+                ExchangeHoldEnum.REVIEW,
+                NOW.plusSeconds(90),
+                List.of()));
+    ControlWork open = openControl(null);
+    when(source.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
+    when(lifecycle.work())
+        .thenReturn(new Work(List.of(open, openControl(UUID.randomUUID())), List.of()));
+    CollectionBackend.Fact page =
+        FfvbScheduleFixture.candidate(1, CollectionTargetKindEnum.CALENDAR).build();
+    when(backend.facts(eq(runtime), eq(open.id()), anyLong(), any(), any(), any(), any(), isNull()))
+        .thenReturn(new CollectionBackend.Facts(List.of(page), null));
+
+    // When
+    collector.step();
+
+    // Then
+    verify(backend, never()).reserve(any());
+    assertThat(
+            meters.get("collection.ffvb.access.suspended").tag("reason", "review").gauge().value())
+        .isEqualTo(1);
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value()).isNaN();
+    assertThat(
+            meters
+                .get("collection.ffvb.admission.due")
+                .tags("role", "calendar", "outcome", "available")
+                .summary()
+                .mean())
+        .isEqualTo(1);
   }
 
   @Test
@@ -812,6 +990,15 @@ class FfvbCollectorTest {
                 NOW.plusSeconds(16),
                 List.of()));
     assertThat(collector.step()).isEqualTo(NOW.plusSeconds(16));
+    assertThat(
+            meters
+                .get("collection.ffvb.access.suspended")
+                .tag("reason", "temporary")
+                .gauge()
+                .value())
+        .isEqualTo(1);
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value())
+        .isEqualTo(NOW.plusSeconds(16).getEpochSecond());
     verify(backend, never()).reserve(any());
   }
 }

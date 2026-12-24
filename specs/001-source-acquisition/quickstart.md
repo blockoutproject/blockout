@@ -139,6 +139,8 @@ Compare an origin refusal with a tunnel refusal and a connection failure. Only t
 
 Use a controlled clock, loopback origins and one shared FFVB pilot setting for A58 and A64. Check one transfer at a time and at least 14 seconds between actual starts across all seasons and request families. Include manual imports and standalone reads. Hold a slow response, then idle the collector. No saved starts or faster mode is available. Waiting for an ordinary turn is neither refusal nor failure.
 
+Run `FfvbSelectionTest` with active pages, a redirect, a club sheet, discovery, validation and an import across two seasons. With controlled time the fourth active read can leave a shared export pending. At 56 seconds the older monitoring need wins. At 70 seconds the export can win again. A CSV retained after its calendar's points window expires must still compete as background work without borrowing a served table's urgency. Use `AcquisitionSchedulerTest.preservesBlockedFfvbPassage` for concurrent one-minute and five-minute polls during a held cycle. Check LNV progress before release and a single completion afterwards.
+
 Refuse a menu, club sheet, candidate validation and export locally before transmission. Count no physical start or fifth turn. Preserve deadlines, sharing evidence and pending candidates. Refuse the initial validation before and after the reservation. Verify that only a proven non-send preserves the same eligible pending candidate after admission. Contrast with interruption or an unknown outcome. Check the candidate revision before and after a local refusal. Repeat after an emitted redirect. That validation has already started and cannot be returned as unsent. If the route fails before a club form, manual export or validation, expose the retry time and preserve the original deadline. A local refusal alone cannot postpone menu or club work. A verified GET and its independent standings remain valid when its export is refused. Distinguish a failed connection to the chosen route from an origin response. Verify neither hidden retry nor direct fallback.
 
 Simulate the following incidents only on local origins. Check the request count at the peer and independent LNV progress throughout.
@@ -195,9 +197,60 @@ Use 100 simultaneous scores and 100 official tables available in HTML. Compare 2
 
 At most 22 starts fit in five minutes. Even the cheapest isolated wave can reach at most 88 scores and 88 tables by then. Measure table availability independently when scores need an export. Repeat with slow responses and sustained waves every four minutes for 30 minutes across two seasons. Delay tables by four minutes and add discovery, a two-minute 429 and corrections. Check pending work, coverage and actual acceptance through the real boundary.
 
-Run `FfvbPublicationIntegrationTest` to check the four exchange counts with local peers. The shared case uses 100 individual pool links with 25 verified alternatives. This test isolates the number of transfers with a synthetic allowance. It does not measure elapsed time or backend acceptance. Use `FfvbCollectorTest` and `FfvbSelectionTest` for reservation, suspension and turn selection. Use the [coupled tests](../002-sporting-data/quickstart.md#collector-to-sporting-boundary) for actual F01 grants. Qualify sustained load and end-to-end delay separately before activation.
+#### Reproduce the local comparison
+
+Run `FfvbPublicationIntegrationTest` for exchange counts and the held response with immediate synthetic grants. To measure elapsed time, use the [paired rehearsal](#paired-collector-and-backend-rehearsal) with the packaged backend and disposable PostgreSQL. Keep its database, authentication and opt-in settings. For each profile use these additional Maven options, replacing the profile with `25-html`, `25-csv`, `100-html` or `100-csv`.
+
+```sh
+'-Dit.test=CollectorSportingBoundaryIntegrationTest#measuresFfvbWave' \
+-Dblockout.qualify-ffvb-wave=25-html
+```
+
+Each profile publishes 32 national, 32 regional and 36 departmental scores and official tables together just before selection. The fixture supplies previously verified shared references for 25-page profiles. It isolates the first scan by excluding discovery and already verified roles from candidate facts. It drives one real collector decision at its scheduled time. F01 grants, HTTP exchanges on loopback, parsing, F02 integration and public HTTP reads use the application code. The four isolated scans incur zero additional requests for discovery, retries, clubs or rechecks. The test compares the exact requests, reported starts and spacing, registry counts, pool identities and accepted rows. Never use a provider or shared database for this exercise.
+
+Group the synthetic `A62` output by profile, level and role. From publication, `observedMs` ends at receipt of the required document, `acceptedMs` at the F02 acknowledgement and `publicMs` at the first successful public check after the wake. That last value bounds visibility from above. Source publication, device display and notification latency outside this simulation remain unknown. Count all 100 eligible changes per role. Sort each delay independently and take rank ⌈p × n⌉. An absent observation cannot count as on time.
+
+#### Local evidence
+
+The following local run used Java 25, PostgreSQL 18 and an isolated loopback peer per profile. All 400 scores and 400 tables were accepted and verified publicly. Zero roles were missing or indeterminate at completion. The four scans made 375 physical starts in total, each at least 14 seconds from the previous start on the same bench. All durations below are seconds from simultaneous availability. Read each pair as median / p95.
+
+| Profile  | Role   | Starts per scan | Accepted by 300 s |           Receipt |        Acceptance |      Public check |
+| -------- | ------ | --------------: | ----------------: | ----------------: | ----------------: | ----------------: |
+| 25-html  | Scores |              25 |            88/100 |   169.13 / 323.82 |   169.20 / 323.91 |   169.36 / 324.05 |
+| 25-html  | Tables |          Shared |            88/100 |   169.13 / 323.82 |   169.29 / 323.99 |   169.35 / 324.06 |
+| 25-csv   | Scores |              50 |            44/100 |   353.32 / 663.07 |   353.38 / 663.16 |   353.46 / 663.21 |
+| 25-csv   | Tables |          Shared |            44/100 |   339.24 / 649.00 |   339.33 / 649.06 |   339.40 / 649.11 |
+| 100-html | Scores |             100 |            22/100 |  690.15 / 1323.35 |  690.19 / 1323.38 |  690.24 / 1323.41 |
+| 100-html | Tables |          Shared |            22/100 |  690.15 / 1323.35 |  690.21 / 1323.39 |  690.23 / 1323.40 |
+| 100-csv  | Scores |             200 |            11/100 | 1395.12 / 2659.68 | 1395.16 / 2659.72 | 1395.18 / 2659.74 |
+| 100-csv  | Tables |          Shared |            11/100 | 1381.06 / 2645.61 | 1381.09 / 2645.64 | 1381.12 / 2645.66 |
+
+Both roles had the same five-minute counts in this run.
+
+| Profile  | National | Regional | Departmental |
+| -------- | -------: | -------: | -----------: |
+| 25-html  |    32/32 |    20/32 |        36/36 |
+| 25-csv   |     8/32 |     0/32 |        36/36 |
+| 100-html |     0/32 |     0/32 |        22/36 |
+| 100-csv  |     0/32 |     0/32 |        11/36 |
+
+The fixture orders otherwise tied pages by synthetic references. These differences do not estimate geographic service quality. The 95% goal is missed even with the cheapest profile. A table available in HTML can be accepted one slot before a score requiring CSV.
+
+In a separate 30-minute paired experiment one season used the same 25 shared pages and actual confirmation history. Every four minutes the peer alternated winners and varied set points, then changed the official points a wave behind. The second response took five seconds and the ninth start returned a 120-second 429. Discovery was excluded. Of 101 starts, 100 returned pages. Within closed windows F02 acknowledged 392/700 score versions and 356/600 table versions in time. Public reads confirmed them. Count 308 and 244 missing versions respectively, including overwritten corrections. A further 8 score versions and 8 tables were visible in open windows. The p95 for received versions alone excludes the missing versions.
+
+The three further gaps between arrivals at the peer lasted 99.20, 113.30, 113.29 seconds. At both wakes in each gap the collector had no due work. The next request arrived about four minutes after the preceding read of that same page. On 15 occasions a missed intermediate version left the same winner and set total with different points. A points-only correction did not trigger a new final confirmation. Check `CollectionAdmissionIntegrationTest.acceptsSetPointCorrectionWithoutAnotherFinal` independently. These pauses do not establish spare capacity. The four named profiles reproduce only the isolated scans.
+
+For the sustained selection test run `FfvbLoadTest`. Two simulated seasons share a clock with 100 pools changing every four minutes for 30 minutes. Tables trail by one wave. Each new read injects a fresh confirmation need. The scenario supplies a slow response, two menus and one refused ninth start followed by 120 seconds of suspension. The 121 starts include the menus and refusal. With grouped pages the selector sees 440/700 score versions and 412/600 table versions whose five-minute windows have closed. Individual pages yield 110/700 and 103/600. A further 32 or 8 versions of each role are seen in still-open windows. At cutoff 32 versus 83 pools have overdue roles, with maximum delays of 108 versus 1,158 seconds. This test exercises selection and visibility of versions at the source. It cannot measure F02 acceptance or persist the history of unresolved tables.
+
+`CollectionAdmissionIntegrationTest` opens 601 primary calendar roles and adds two to one follow-up. It checks both completion orders and stale authority. `FfvbLoadTest` separately checks a confirmation competing with 600 other pages. Run the paired `CollectorSportingBoundaryIntegrationTest` without a wave profile for lost acknowledgements, corrections, independent tables and `recoversFfvbAccess`. The latter returns 429 with 18 and 15 second instructions on loopback. A replacement collector must wait for the later bound. The early attempt emits nothing. Two physical requests, one throttling event and one successful probe reconcile with F01. Check indefinite holds and route isolation with `ProviderAccessIntegrationTest`, `ProviderHttpClientIntegrationTest` and `ProviderProxyIntegrationTest`.
+
+In `CollectorUncertaintyIntegrationTest.separatesUnconfirmedOutcomeFromCommit`, lose the outcome response before and after the backend commit. Check one physical request and no replay after replacement. Without the commit the reservation remains unresolved. After commit the recorded start and spacing survive. In `CollectionAdmissionIntegrationTest.fencesQueuedReservation`, commit runtime replacement ahead of a waiting reservation. The old request must receive no right to send.
 
 ### Grafana verification
+
+Reconcile [registry signals](plan.md#grafana-measurements) by emitting service. Check `collection.ffvb.access.suspended`, `collection.ffvb.access.next.start.time`, `collection.ffvb.admission.start.delay` and `collection.integration.delay` on the collector. Keep the FFVB demand, acquisition age, missing checks, unresolved tables and export delay on that service as well. F01 admission duration stays on the backend. A local registry proves emission only. Validate the active service filters, exported names, bounded dimensions and actual dashboard delivery separately before enabling collection.
+
+Compare the sum and count of each distribution over the same interval. Keep the ratio undefined if no sample was recorded. Derive percentiles only from individual observations or suitable histogram buckets. The integration timer includes confirmed unchanged handoffs. It cannot count source versions missed between reads. Admission selection and transaction completion are included in preparation. Compare guard plus preparation with the enclosing operation.
 
 For A66, check a periodic selection spanning several pages. Compare free, committed and served needs by level and role. Count one overdue confirmation once per evaluation. Ten identical observations of one overdue role give a mean demand of one. Compare `collection.ffvb.admission.last.success.time` with `collection.ffvb.admission.oldest.delay`. The time is unknown until the first complete evaluation. An empty evaluation advances it. A failed page leaves it unchanged. Distinguish zero demand, a failed evaluation, a poll without evaluation and missing telemetry.
 

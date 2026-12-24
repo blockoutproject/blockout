@@ -172,6 +172,7 @@ final class FfvbCollector {
     }
     Instant now = clock.instant();
     Duration wait = budget.delay(access);
+    demand.access(access, now.plus(wait));
     if (!wait.isZero()) {
       return now.plus(wait.compareTo(POLL) < 0 ? wait : POLL);
     }
@@ -302,7 +303,8 @@ final class FfvbCollector {
     }
     ControlWork control = controls.get(visit.control);
     UUID follow = null;
-    if (!pending.contains(visit)) {
+    boolean periodic = !pending.contains(visit);
+    if (periodic) {
       if (control.runningCycleId() == null && control.runningFastCycleId() == null) {
         cycles.begin(control, plans.get(visit.control).selection());
       } else if (control.runningFastCycleId() == null) {
@@ -310,7 +312,7 @@ final class FfvbCollector {
       }
       pending.add(visit);
     }
-    execute(visit, access, control, follow);
+    execute(visit, access, control, follow, periodic);
     return clock.instant().plus(budget.delay(access));
   }
 
@@ -324,7 +326,8 @@ final class FfvbCollector {
         && cycles.owns(control.runningFastCycleId());
   }
 
-  private void execute(FfvbRead visit, Access access, ControlWork control, UUID follow) {
+  private void execute(
+      FfvbRead visit, Access access, ControlWork control, UUID follow, boolean periodic) {
     Turn turn = null;
     try {
       ReserveExchange command = request(visit, control, follow);
@@ -353,6 +356,9 @@ final class FfvbCollector {
         finish(visit);
       }
     } finally {
+      if (periodic && turn != null) {
+        demand.started(visit.group, turn.startedAt());
+      }
       if (follow != null && !cycles.owns(follow)) {
         lifecycle.release(follow);
       }

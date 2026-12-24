@@ -317,6 +317,7 @@ class CollectPassageTest {
               admitted,
               Clock.fixed(NOW, ZoneOffset.UTC),
               new CollectionStageMapperImpl(),
+              meters,
               Tracer.NOOP);
       URI first = URI.create("https://example.org/calendar?poule=AX&tour=1");
       URI second = URI.create("https://example.org/calendar?poule=AX&tour=2");

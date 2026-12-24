@@ -21,6 +21,7 @@ import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Plan;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
+import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -196,6 +197,59 @@ class FfvbDemandTest {
   }
 
   @Test
+  @DisplayName("One committed table with several deadlines counts once on each evaluation")
+  void measuresOutstandingWorkWithoutAccumulatingIt() {
+    // Given
+    Fact table =
+        candidate(1, CollectionTargetKindEnum.STANDINGS)
+            .verified(true)
+            .lastVerifiedStart(NOW.minusSeconds(3600))
+            .doubtSince(NOW.minusSeconds(1800))
+            .committed(true)
+            .build();
+    when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
+        .thenReturn(new Facts(List.of(table), null));
+
+    // When
+    for (int i = 0; i < 10; i++) {
+      demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(i));
+    }
+
+    // Then
+    DistributionSummary due =
+        meters
+            .get("collection.ffvb.admission.due")
+            .tags("level", "regional", "role", "standings", "outcome", "committed")
+            .summary();
+    assertThat(due.count()).isEqualTo(10);
+    assertThat(due.mean()).isEqualTo(1);
+    assertThat(due("standings", "available")).isZero();
+    assertThat(meters.get("collection.ffvb.standings.unresolved").summary().mean()).isEqualTo(1);
+    assertThat(meters.get("collection.ffvb.admission.oldest.delay").timer().count()).isEqualTo(10);
+  }
+
+  @Test
+  @DisplayName("A failed measurement preserves the decision and leaves the evaluation stale")
+  void ignoresTelemetryFailure() {
+    // Given
+    demand.evaluate(INCARNATION, List.of(), NOW);
+    Fact page = candidate(1, CollectionTargetKindEnum.CALENDAR).build();
+    when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
+        .thenReturn(new Facts(List.of(page), null));
+    // The same name and tags cannot be registered as both a counter and a summary.
+    meters.counter("collection.ffvb.standings.unresolved", "level", "regional");
+
+    // When
+    Plan plan = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(60)).get(CONTEXT);
+
+    // Then
+    assertThat(plan.selection()).hasSize(1);
+    assertThat(meters.find("collection.ffvb.admission.due").meters()).isEmpty();
+    assertThat(meters.get("collection.ffvb.admission.last.success.time").gauge().value())
+        .isEqualTo(NOW.getEpochSecond());
+  }
+
+  @Test
   @DisplayName("A missing continuation aborts the decision before publishing any sample")
   void refusesIncompleteFacts() {
     // Given
@@ -211,7 +265,7 @@ class FfvbDemandTest {
     // When / Then
     assertThatThrownBy(() -> demand.evaluate(INCARNATION, List.of(CONTROL), NOW))
         .isSameAs(conflict);
-    assertThat(meters.getMeters()).hasSize(1);
+    assertThat(meters.getMeters()).allMatch(Gauge.class::isInstance);
     assertThat(meters.get("collection.ffvb.admission.last.success.time").gauge().value()).isNaN();
   }
 
@@ -230,7 +284,7 @@ class FfvbDemandTest {
     // When / Then
     assertThatThrownBy(() -> demand.evaluate(INCARNATION, List.of(CONTROL), NOW))
         .isInstanceOf(CollectionBackendFailure.class);
-    assertThat(meters.getMeters()).hasSize(1);
+    assertThat(meters.getMeters()).allMatch(Gauge.class::isInstance);
     assertThat(meters.get("collection.ffvb.admission.last.success.time").gauge().value()).isNaN();
   }
 
