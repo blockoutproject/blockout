@@ -83,6 +83,11 @@ final class FfvbRead {
           group.needs().stream()
               .filter(need -> export.keys().contains(new Key(need.target())))
               .toList();
+      // A frozen calendar can outlive its points window. Only its mandatory CSV remains.
+      if (remaining.isEmpty()) {
+        return new Priority(
+            0, Role.SUPPLEMENT, periodicGetStartedAt, URI.create(group.reference()));
+      }
       return group.priority(now, fifth, remaining);
     }
     if (group != null) {

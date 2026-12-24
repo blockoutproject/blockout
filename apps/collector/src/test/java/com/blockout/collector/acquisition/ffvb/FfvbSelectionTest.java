@@ -33,7 +33,7 @@ class FfvbSelectionTest {
     FfvbRead menu = visit("menu", FfvbRead.Role.DISCOVERY, 360, 90);
     menu.traversal = mock(Traversal.class);
     when(menu.traversal.url()).thenReturn(FfvbPage.complete(URI.create(active.group.reference())));
-    active.supplement = () -> {};
+    active.supplement = export(active.group.needs().getFirst().target());
 
     // When / Then
     assertThat(selector.next(List.of(active, menu, background), NOW, 4)).isSameAs(background);
@@ -53,13 +53,34 @@ class FfvbSelectionTest {
             new Group(background.group.reference(), List.of(), List.of(served, pending), Set.of()));
 
     // When
-    page.supplement =
-        new FfvbPassage.PendingExport(
-            Set.of(new FfvbRead.Key(pending.target())), () -> {}, () -> {});
+    page.supplement = export(pending.target());
 
     // Then
     assertThat(page.priority(NOW, true)).isEqualTo(background.priority(NOW, true));
     assertThat(page.priority(NOW, false)).isEqualTo(background.priority(NOW, false));
+  }
+
+  @Test
+  @DisplayName("An admitted calendar outliving its points window still gets a background export")
+  void keepsOutstandingCalendar() {
+    // Given
+    Need due = active.group.needs().getFirst();
+    Target calendar = due.target();
+    Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
+    Need served = new Need(table, due.due(), due.period(), due.role(), false);
+    FfvbRead page =
+        new FfvbRead(active.control, new Group("page", List.of(), List.of(served), Set.of()));
+    page.periodicGetStartedAt = NOW.minusSeconds(14);
+    page.supplement = export(calendar);
+    FfvbRead menu = visit("menu", FfvbRead.Role.DISCOVERY, 360, 90);
+    menu.traversal = mock(Traversal.class);
+    when(menu.traversal.url()).thenReturn(FfvbPage.complete(URI.create(page.group.reference())));
+
+    // When / Then
+    assertThat(selector.next(List.of(page, active), NOW, 3)).isSameAs(active);
+    assertThat(selector.next(List.of(page, active, menu), NOW, 4)).isSameAs(page);
+    assertThat(selector.next(List.of(page, background), NOW, 4)).isSameAs(background);
+    assertThat(page.priority(NOW.plusSeconds(28), true).due()).isEqualTo(page.periodicGetStartedAt);
   }
 
   @Test
@@ -99,6 +120,10 @@ class FfvbSelectionTest {
     assertThat(replacement.wake(List.of(background), NOW, poll)).isEqualTo(poll);
     assertThat(replacement.wake(List.of(active), NOW, NOW.plusSeconds(14)))
         .isEqualTo(NOW.plusSeconds(14));
+  }
+
+  private static FfvbPassage.PendingExport export(Target calendar) {
+    return new FfvbPassage.PendingExport(Set.of(new FfvbRead.Key(calendar)), () -> {}, () -> {});
   }
 
   private static FfvbRead visit(String link, FfvbRead.Role type, int minutes, int overdue) {
