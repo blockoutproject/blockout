@@ -1,5 +1,6 @@
 package com.blockout.collector.acquisition.ffvb;
 
+import com.blockout.collector.acquisition.application.CollectionMetrics;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient.Attempt;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -62,7 +63,8 @@ final class FfvbExchange {
           if (status == 429 || review()) {
             retryAfter = latestInstruction(response, receivedAt);
             if (status == 429) {
-              meters.counter("collection.ffvb.throttled").increment();
+              CollectionMetrics.record(
+                  () -> meters.counter("collection.ffvb.throttled").increment());
             }
           }
           return redirected();

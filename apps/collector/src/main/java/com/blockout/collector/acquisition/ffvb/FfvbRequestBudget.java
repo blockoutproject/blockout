@@ -5,6 +5,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Access;
 import com.blockout.collector.acquisition.application.CollectionBackend.ReportExchange;
 import com.blockout.collector.acquisition.application.CollectionBackend.Reservation;
 import com.blockout.collector.acquisition.application.CollectionBackend.ReserveExchange;
+import com.blockout.collector.acquisition.application.CollectionMetrics;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient.Attempt;
@@ -72,9 +73,11 @@ public class FfvbRequestBudget {
     turn.sent = true;
     started = true;
     lastStart = System.nanoTime();
-    meters
-        .timer("collection.ffvb.permit.wait", "outcome", "started")
-        .record(lastStart - turn.admitted, TimeUnit.NANOSECONDS);
+    CollectionMetrics.record(
+        () ->
+            meters
+                .timer("collection.ffvb.permit.wait", "outcome", "started")
+                .record(lastStart - turn.admitted, TimeUnit.NANOSECONDS));
   }
 
   private Turn authorized() {
@@ -85,7 +88,11 @@ public class FfvbRequestBudget {
   }
 
   PermitUnavailable refused() {
-    meters.timer("collection.ffvb.permit.wait", "outcome", "refused").record(Duration.ZERO);
+    CollectionMetrics.record(
+        () ->
+            meters
+                .timer("collection.ffvb.permit.wait", "outcome", "refused")
+                .record(Duration.ZERO));
     return new PermitUnavailable(null);
   }
 

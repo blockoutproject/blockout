@@ -4,6 +4,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
+import com.blockout.collector.acquisition.application.CollectionMetrics;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
@@ -119,9 +120,12 @@ final class FfvbPassage {
             .filter(role -> !role.optional())
             .map(role -> role.target().poolId())
             .collect(Collectors.toSet());
-    meters
-        .counter("collection.ffvb.publication", "grouped", Boolean.toString(pools.size() > 1))
-        .increment();
+    CollectionMetrics.record(
+        () ->
+            meters
+                .counter(
+                    "collection.ffvb.publication", "grouped", Boolean.toString(pools.size() > 1))
+                .increment());
     List<Runnable> calendars = new ArrayList<>();
     List<Runnable> tables = new ArrayList<>();
     List<CalendarRead> deferred = new ArrayList<>();
@@ -270,7 +274,11 @@ final class FfvbPassage {
   }
 
   private void countExport(String reason, String outcome) {
-    meters.counter("collection.ffvb.export", "reason", reason, "outcome", outcome).increment();
+    CollectionMetrics.record(
+        () ->
+            meters
+                .counter("collection.ffvb.export", "reason", reason, "outcome", outcome)
+                .increment());
   }
 
   /** One shared attempt. Missing support must not discard independently attributable HTML rows. */
@@ -289,7 +297,9 @@ final class FfvbPassage {
       if (!form.action().equals(response.url())) {
         throw new FfvbAcquisitionException("Unexpected FFVB export destination");
       }
-      meters.timer("collection.ffvb.export.delay").record(Duration.between(at, received));
+      CollectionMetrics.record(
+          () ->
+              meters.timer("collection.ffvb.export.delay").record(Duration.between(at, received)));
       export = context.read(response.body());
       outcome = "success";
     } catch (CancellationException | CollectionBackendFailure stopped) {

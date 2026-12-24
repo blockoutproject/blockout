@@ -1,5 +1,6 @@
 package com.blockout.collector.config;
 
+import com.blockout.collector.acquisition.application.CollectionMetrics;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSource;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
@@ -377,24 +378,34 @@ public class AcquisitionConfiguration {
                     return response;
                   } finally {
                     if (!ProviderConnection.proxyChallenge(scope, status)) {
-                      meters
-                          .counter(
-                              "collection.provider.exchange",
-                              "provider",
-                              name,
-                              "operation",
-                              ProviderHttpClient.operation(scope.clientContext),
-                              "method",
-                              request.getMethod(),
-                              "status",
-                              status)
-                          .increment();
+                      recordExchange(
+                          name,
+                          ProviderHttpClient.operation(scope.clientContext),
+                          request.getMethod(),
+                          status);
                     }
                   }
                 })
             .build();
     return new ProviderHttpClient(
         http, origins, properties.maxResponseBytes(), pageHeaders, name, meters, dispatch);
+  }
+
+  private void recordExchange(String provider, String operation, String method, String status) {
+    CollectionMetrics.record(
+        () ->
+            meters
+                .counter(
+                    "collection.provider.exchange",
+                    "provider",
+                    provider,
+                    "operation",
+                    operation,
+                    "method",
+                    method,
+                    "status",
+                    status)
+                .increment());
   }
 
   /** Supersession or cancellation takes precedence over a local permit refusal. */
