@@ -24,6 +24,11 @@ public class QualifySource {
     }
     context.nextReadOrdinal();
     Qualification evidence = discovery.qualify(context.getCycle().candidate());
+    submit(context, evidence);
+  }
+
+  /** Submit the terminal evidence once after the adapter finishes its last exchange. */
+  public void submit(CollectorLifecycle.AdmittedCycle context, Qualification evidence) {
     lifecycle.validate(
         context,
         new CollectionBackend.Validation(

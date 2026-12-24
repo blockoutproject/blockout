@@ -1,36 +1,84 @@
 package com.blockout.collector.acquisition.ffvb;
 
+import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.CollectionBackend.ValidationWork;
+import com.blockout.collector.acquisition.application.CollectorLifecycle.AdmittedCycle;
+import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Group;
+import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Directory;
+import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Traversal;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.function.BooleanSupplier;
-import org.jspecify.annotations.Nullable;
+import java.util.UUID;
 
-/** One eligible HTTP page and its already admitted needs. Re-evaluate lateness at each start. */
-record FfvbRead(
-    URI url,
-    List<Target> targets,
-    BooleanSupplier ready,
-    Runnable fetch,
-    @Nullable Instant queuedAt,
-    Role fallback) {
+/** One proposed read and only the state necessary to resume it at another authorized start. */
+final class FfvbRead {
+  final UUID control;
+  final Group group;
+  final Directory directory;
+  final ValidationWork validation;
+  final Instant due;
+  AdmittedCycle candidate;
+  List<Grant> initial;
+  FfvbPassage reader;
+  UUID previous;
+  FfvbExchange redirect;
+  Traversal traversal;
+  Runnable supplement;
+  boolean done;
 
-  FfvbRead(URI url, List<Target> targets, BooleanSupplier ready, Runnable fetch) {
-    this(url, targets, ready, fetch, null, Role.SUPPLEMENT);
+  FfvbRead(UUID control, Group group) {
+    this(control, group, null, null, null);
   }
 
-  /** Entries and club sheets outside a competition admission age from the actual request. */
-  static FfvbRead external(URI url, Instant queuedAt, boolean discovery) {
-    return new FfvbRead(
-        url,
-        List.of(),
-        () -> true,
-        () -> {},
-        queuedAt,
-        discovery ? Role.DISCOVERY : Role.SUPPLEMENT);
+  FfvbRead(Directory directory) {
+    this(null, null, directory, null, directory.due());
+  }
+
+  FfvbRead(ValidationWork candidate, Instant due) {
+    this(null, null, null, candidate, due);
+  }
+
+  private FfvbRead(
+      UUID control, Group group, Directory directory, ValidationWork validation, Instant due) {
+    this.control = control;
+    this.group = group;
+    this.directory = directory;
+    this.validation = validation;
+    this.due = due;
+  }
+
+  /** A role has the same identity whether its page is individual or shared. */
+  record Key(UUID binding, UUID scope, CollectionTargetKindEnum kind) {
+    Key(Target target) {
+      this(target.sourceBindingId(), target.scopeId(), target.kind());
+    }
+
+    Key(CollectionBackend.Role role) {
+      this(role.sourceBindingId(), role.scopeId(), role.kind());
+    }
+  }
+
+  String key() {
+    if (group != null) {
+      return group.reference();
+    }
+    return directory != null ? directory.url().toString() : validation.sourceBindingId().toString();
+  }
+
+  Priority priority(Instant now, boolean fifth) {
+    if (group != null) {
+      return group.priority(now, fifth);
+    }
+    return new Priority(
+        (double) Duration.between(due, now).toMillis() / 360,
+        FfvbRead.Role.DISCOVERY,
+        due,
+        URI.create(key()));
   }
 
   enum Role {
@@ -59,46 +107,5 @@ record FfvbRead(
       }
       return due.equals(other.due) ? url.compareTo(other.url) < 0 : due.isBefore(other.due);
     }
-  }
-
-  Priority priority(Instant now, boolean fifth) {
-    if (queuedAt != null) {
-      int period = fallback == Role.DISCOVERY ? 360 : 1440;
-      return new Priority(
-          (double) Duration.between(queuedAt, now).toMillis() / period, fallback, queuedAt, url);
-    }
-    Role role = Role.SUPPLEMENT;
-    double delay = 0;
-    Instant due = now;
-    Instant oldest = now;
-    for (Target target : targets) {
-      Role need = role(target);
-      if (need.compareTo(role) < 0) {
-        role = need;
-      }
-      if (target.dueAt() == null || target.intervalMinutes() == null) {
-        continue;
-      }
-      Instant at = target.dueAt();
-      double relative = (double) Duration.between(at, now).toMillis() / target.intervalMinutes();
-      if (relative > delay || relative == delay && at.isBefore(due)) {
-        delay = relative;
-        due = at;
-      }
-      if (at.isBefore(oldest)) {
-        oldest = at;
-      }
-    }
-    return new Priority(delay, role, fifth && role != Role.ACTIVE ? oldest : due, url);
-  }
-
-  private static Role role(Target target) {
-    if (Boolean.TRUE.equals(target.active())) {
-      return Role.ACTIVE;
-    }
-    if (target.kind() == CollectionTargetKindEnum.DISCOVERY) {
-      return Role.DISCOVERY;
-    }
-    return target.pointsFollowUp() ? Role.SUPPLEMENT : Role.MONITORING;
   }
 }

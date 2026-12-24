@@ -1,13 +1,14 @@
 package com.blockout.collector.acquisition.infrastructure.provider;
 
+import static com.blockout.collector.acquisition.ffvb.FfvbBudgetFixture.budget;
 import static com.blockout.collector.config.AcquisitionFixture.acquisitionConfiguration;
-import static com.blockout.collector.config.AcquisitionFixture.ffvbBudget;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.mockito.Mockito.mock;
 
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.config.AcquisitionConfiguration;
 import com.blockout.collector.config.AcquisitionProperties;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
@@ -38,6 +39,7 @@ import org.apache.hc.core5.http.impl.bootstrap.HttpServer;
 import org.apache.hc.core5.http.impl.bootstrap.ServerBootstrap;
 import org.apache.hc.core5.http.io.HttpRequestHandler;
 import org.apache.hc.core5.http.io.entity.EntityTemplate;
+import org.assertj.core.api.AbstractThrowableAssert;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -77,7 +79,7 @@ class ProviderProxyIntegrationTest {
       AcquisitionProperties settings =
           settings(base, proxies.get(ffvbRoute), proxies.get(lnvRoute), proxies.get(ignRoute));
       try (ProviderHttpClient ffvb =
-              configuration.ffvbProviderClient(settings, lifecycle, ffvbBudget(settings, meters));
+              configuration.ffvbProviderClient(settings, lifecycle, budget(meters));
           ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle);
           ProviderHttpClient ign = configuration.ignProviderClient(settings, lifecycle)) {
         // When
@@ -154,7 +156,7 @@ class ProviderProxyIntegrationTest {
       AcquisitionProperties settings = settings(base, url(proxy), null, url(proxy));
       try (ProviderHttpClient client =
           discovery
-              ? configuration.ffvbProviderClient(settings, lifecycle, ffvbBudget(settings, meters))
+              ? configuration.ffvbProviderClient(settings, lifecycle, budget(meters))
               : configuration.ignProviderClient(settings, lifecycle)) {
         // When / Then
         if (discovery) {
@@ -222,12 +224,13 @@ class ProviderProxyIntegrationTest {
               null);
       AcquisitionProperties settings = settings(origin, url(proxy), url(proxy), url(proxy));
       try (ProviderHttpClient ffvb =
-              configuration.ffvbProviderClient(settings, lifecycle, ffvbBudget(settings, meters));
+              configuration.ffvbProviderClient(settings, lifecycle, budget(meters));
           ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle);
           ProviderHttpClient ign = configuration.ignProviderClient(settings, lifecycle)) {
         // When / Then
         assertThatThrownBy(() -> ffvb.page(origin.resolve("/calendar")))
-            .isInstanceOf(UncheckedIOException.class);
+            .isInstanceOf(PermitUnavailable.class)
+            .hasCauseInstanceOf(UncheckedIOException.class);
         assertThatThrownBy(() -> lnv.page(origin.resolve("/standings")))
             .isInstanceOf(UncheckedIOException.class);
         assertThatThrownBy(() -> ign.readStatus(origin.resolve("/address"), List.of(), Set.of(200)))
@@ -248,12 +251,16 @@ class ProviderProxyIntegrationTest {
 
   @ParameterizedTest
   @CsvSource({
-    "http,407,proxy_auth_required",
-    "https,403,tunnel_refused",
-    "https,407,tunnel_refused"
+    "lnv,http,407,proxy_auth_required",
+    "lnv,https,403,tunnel_refused",
+    "lnv,https,407,tunnel_refused",
+    "ffvb,http,407,proxy_auth_required",
+    "ffvb,https,403,tunnel_refused",
+    "ffvb,https,407,tunnel_refused"
   })
   @DisplayName("A proxy refusal aborts without draining an open response body")
-  void abortsProxyRefusal(String scheme, int status, String reason) throws IOException {
+  void abortsProxyRefusal(String provider, String scheme, int status, String reason)
+      throws IOException {
     // Given
     CountDownLatch release = new CountDownLatch(1);
     EntityTemplate openBody =
@@ -277,21 +284,33 @@ class ProviderProxyIntegrationTest {
                   response.setEntity(openBody);
                 })) {
       URI base = URI.create(scheme + "://127.0.0.1:" + origin.getLocalPort());
-      AcquisitionProperties settings = settings(base, null, url(proxy), null);
-      try (ProviderHttpClient lnv = configuration.lnvProviderClient(settings, lifecycle)) {
+      AcquisitionProperties settings = settings(base, url(proxy), url(proxy), null);
+      try (ProviderHttpClient client =
+          provider.equals("ffvb")
+              ? configuration.ffvbProviderClient(settings, lifecycle, budget(meters))
+              : configuration.lnvProviderClient(settings, lifecycle)) {
         // When / Then
         assertTimeout(
             Duration.ofSeconds(2),
             () -> {
-              assertThatThrownBy(() -> lnv.page(base.resolve("/calendar")))
-                  .isInstanceOf(UncheckedIOException.class);
+              AbstractThrowableAssert<?, ? extends Throwable> refused =
+                  assertThatThrownBy(() -> client.page(base.resolve("/calendar")));
+              if (provider.equals("ffvb")) {
+                refused
+                    .isInstanceOfSatisfying(
+                        PermitUnavailable.class,
+                        failure -> assertThat(failure.isExchangeStarted()).isFalse())
+                    .hasCauseInstanceOf(UncheckedIOException.class);
+              } else {
+                refused.isInstanceOf(UncheckedIOException.class);
+              }
             });
         assertThat(requests)
             .containsExactly(
                 scheme.equals("https")
                     ? "proxy CONNECT " + base.getAuthority()
                     : "proxy GET /calendar");
-        assertConnectionFailure("lnv", "proxy", reason, Integer.toString(status));
+        assertConnectionFailure(provider, "proxy", reason, Integer.toString(status));
       } finally {
         release.countDown();
       }
@@ -389,7 +408,6 @@ class ProviderProxyIntegrationTest {
         10,
         null,
         Duration.ZERO,
-        null,
         null,
         null,
         List.of(),

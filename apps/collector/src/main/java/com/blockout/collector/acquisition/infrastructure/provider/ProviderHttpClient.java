@@ -8,19 +8,30 @@ import io.micrometer.core.instrument.Timer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.Charset;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
+import org.apache.hc.client5.http.impl.DefaultRedirectStrategy;
 import org.apache.hc.client5.http.impl.DefaultSchemePortResolver;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.protocol.HttpClientContext;
@@ -29,10 +40,13 @@ import org.apache.hc.client5.http.routing.RoutingSupport;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpHost;
+import org.apache.hc.core5.http.HttpResponse;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.apache.hc.core5.http.message.StatusLine.StatusClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Synchronous provider reads through native pooled connections; parsing requires complete bounded
@@ -61,6 +75,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
   private final List<Header> pageHeaders;
   private final String provider;
   private final MeterRegistry meters;
+  private final Function<Attempt, ProviderResponse> dispatch;
 
   private enum FetchOutcome {
     SUCCESS,
@@ -106,14 +121,19 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
     requireOrigin(uri, origins);
     HttpGet request = new HttpGet(uri);
     headers.forEach(request::setHeader);
-    return execute(
-        request,
-        HttpClientContext.create(),
-        response -> {
-          int status = response.getCode();
-          return new StatusResponse(
-              status, boundedBody(request, response, acceptedStatuses.contains(status), false));
-        });
+    HttpClientContext context = HttpClientContext.create();
+    return measure(
+        context,
+        () ->
+            execute(
+                request,
+                context,
+                response -> {
+                  int status = response.getCode();
+                  return new StatusResponse(
+                      status,
+                      boundedBody(request, response, acceptedStatuses.contains(status), false));
+                }));
   }
 
   /**
@@ -146,25 +166,123 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
   }
 
   private ProviderResponse pageResponse(HttpUriRequestBase request, Operation operation) {
-    HttpClientContext context = HttpClientContext.create();
-    context.setAttribute(Operation.class.getName(), operation);
-    request.setHeader("Cache-Control", "no-store");
-    boolean page = operation != Operation.EXPORT;
-    if (page) {
-      pageHeaders.forEach(request::setHeader);
+    Attempt first = new Attempt(request, operation);
+    return measure(first.context, () -> dispatch.apply(first));
+  }
+
+  /** A request on this client's route. A permitted redirect produces another unsent request. */
+  public final class Attempt {
+    private final HttpUriRequestBase request;
+    private final HttpClientContext context = HttpClientContext.create();
+    private final Operation operation;
+
+    private Attempt(HttpUriRequestBase request, Operation operation) {
+      this.request = request;
+      this.operation = operation;
+      context.setAttribute(Operation.class.getName(), operation);
+      request.setHeader("Cache-Control", "no-store");
+      if (operation != Operation.EXPORT) {
+        pageHeaders.forEach(request::setHeader);
+      }
     }
-    return execute(
-        request,
-        context,
-        response -> {
-          byte[] body = boundedBody(request, response, isSuccessful(response), page);
-          RedirectLocations redirects = context.getRedirectLocations();
-          URI actual =
-              redirects == null || redirects.size() == 0
-                  ? requestUri(request)
-                  : redirects.get(redirects.size() - 1);
-          return new ProviderResponse(body, actual);
-        });
+
+    public String operation() {
+      return operation.tag;
+    }
+
+    public URI url() {
+      try {
+        return request.getUri();
+      } catch (URISyntaxException invalid) {
+        throw new IllegalArgumentException("Invalid provider URL", invalid);
+      }
+    }
+
+    /** Absent on a pre-send failure, including a refused proxy tunnel. */
+    public @Nullable Instant startedAt() {
+      return (Instant) context.getAttribute(ProviderConnection.EXCHANGE_STARTED);
+    }
+
+    /** Resolve and validate the native destination without following it or replaying a form. */
+    public @Nullable Attempt redirect(HttpResponse response) {
+      DefaultRedirectStrategy strategy = DefaultRedirectStrategy.INSTANCE;
+      try {
+        if (!strategy.isRedirected(request, response, context)) {
+          return null;
+        }
+        URI destination = strategy.getLocationURI(request, response, context);
+        requireOrigin(destination, origins);
+        if (destination.equals(url())) {
+          return null;
+        }
+        if (request instanceof HttpPost
+            && (response.getCode() == 307 || response.getCode() == 308)) {
+          return null;
+        }
+        return new Attempt(new HttpGet(destination), operation);
+      } catch (HttpException | IllegalArgumentException invalid) {
+        return null;
+      }
+    }
+
+    /** Ordinary clients delegate retries and redirects to Apache. */
+    public ProviderResponse read() {
+      return receive(response -> false);
+    }
+
+    /**
+     * Execute one exchange with an overall deadline including connection and decoded body. The
+     * native call and its cancellation must both finish before the caller releases the turn. Return
+     * no content if the reader identified a permissible redirect at the headers.
+     */
+    public @Nullable ProviderResponse send(Duration limit, Predicate<HttpResponse> redirect) {
+      try (ScheduledExecutorService timer =
+          Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory())) {
+        long timeout = limit.toNanos();
+        long started = System.nanoTime();
+        ScheduledFuture<Boolean> stop =
+            timer.schedule(request::cancel, timeout, TimeUnit.NANOSECONDS);
+        IOException aborted = null;
+        try {
+          ProviderResponse result = receive(redirect);
+          if (System.nanoTime() - started < timeout) {
+            return result;
+          }
+        } catch (UncheckedIOException failure) {
+          if (System.nanoTime() - started < timeout) {
+            throw failure;
+          }
+          // Apache reports either an aborted request or a closed socket depending on the phase.
+          aborted = failure.getCause();
+        } finally {
+          stop.cancel(false);
+        }
+        SocketTimeoutException expired = new SocketTimeoutException("Provider exchange timed out");
+        expired.initCause(aborted);
+        throw new UncheckedIOException(expired);
+      }
+    }
+
+    private @Nullable ProviderResponse receive(Predicate<HttpResponse> redirect) {
+      return execute(
+          request,
+          context,
+          response -> {
+            if (redirect.test(response)) {
+              request.cancel();
+              return null;
+            }
+            byte[] body =
+                boundedBody(
+                    request, response, isSuccessful(response), operation != Operation.EXPORT);
+            RedirectLocations redirects = context.getRedirectLocations();
+            URI actual =
+                redirects == null || redirects.size() == 0
+                    ? url()
+                    : redirects.get(redirects.size() - 1);
+            return new ProviderResponse(body, actual);
+          });
+    }
   }
 
   /**
@@ -193,13 +311,21 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
     }
   }
 
-  /** Measures a logical read through native waits, retries and body consumption. */
   private <T> T execute(
       HttpUriRequestBase request, HttpClientContext context, HttpClientResponseHandler<T> read) {
+    try {
+      return http.execute(request, context, read);
+    } catch (IOException failure) {
+      throw new UncheckedIOException("Provider read failed", failure);
+    }
+  }
+
+  /** Measures one logical read including selection, route, retries and complete body. */
+  private <T> T measure(HttpClientContext context, Supplier<T> read) {
     Timer.Sample sample = Timer.start(meters);
     FetchOutcome outcome = FetchOutcome.FAILED;
     try {
-      T result = http.execute(request, context, read);
+      T result = read.get();
       outcome = FetchOutcome.SUCCESS;
       return result;
     } catch (PermitUnavailable refused) {
@@ -211,12 +337,12 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
     } catch (CancellationException stopped) {
       outcome = FetchOutcome.CANCELLED;
       throw stopped;
-    } catch (IOException failure) {
+    } catch (UncheckedIOException failure) {
       outcome =
-          failure instanceof HttpResponseException
+          failure.getCause() instanceof HttpResponseException
               ? FetchOutcome.HTTP_ERROR
               : FetchOutcome.IO_ERROR;
-      throw new UncheckedIOException("Provider read failed", failure);
+      throw failure;
     } finally {
       sample.stop(
           Timer.builder("collection.provider.fetch.duration")
@@ -228,14 +354,6 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
 
   private boolean isSuccessful(ClassicHttpResponse response) {
     return StatusClass.from(response.getCode()) == StatusClass.SUCCESSFUL;
-  }
-
-  private URI requestUri(HttpUriRequestBase request) throws IOException {
-    try {
-      return request.getUri();
-    } catch (URISyntaxException failure) {
-      throw new IOException("Invalid source URL", failure);
-    }
   }
 
   /**

@@ -14,6 +14,7 @@ import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpCl
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.function.Supplier;
 import org.apache.hc.core5.http.message.BasicNameValuePair;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -66,9 +67,12 @@ class FfvbClubSheetsTest {
         """);
 
     // When
-    Club club = clubs.read("0001");
+    Supplier<Club> lookup = clubs.lookup("0001");
 
     // Then
+    verify(http).page(LOOKUP);
+    verify(http, never()).postPage(any(), any(), any());
+    Club club = lookup.get();
     assertThat(club.sourceName()).isEqualTo("Club exemple");
     assertThat(club.address().get()).isEqualTo("First Second");
     assertThat(club.postalCode().get()).isEqualTo("00123");

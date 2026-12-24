@@ -156,7 +156,7 @@ class FfvbCalendarTest {
     FfvbCalendar page =
         page(
             ROUND, group("AX", "M001").replace("name=id_club", "name=other") + group("BX", "M002"));
-    FfvbExport csv = page.readExport(export("TEST", "M001", "M002", reference));
+    FfvbExport csv = page.exportContext().read(export("TEST", "M001", "M002", reference));
 
     // When
     Calendar calendar = page.calendar(pool("AX"), csv);

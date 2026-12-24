@@ -45,40 +45,21 @@ interface CollectionTargetRepository
 
   List<CollectionTargetEntity> findByReservationId(UUID reservationId);
 
-  /**
-   * Finds unreleased roles under the primary's season lock. Later evidence proves prior release
-   * even when a follow-up overwrote only one phase before it ended. A conditional table shares the
-   * calendar's release, even if discovery has since changed the pool's URL.
-   *
-   * @param cycleId primary competition cycle
-   * @param controlId its immutable control
-   * @param cycleOrder its logical order
-   * @param kinds retained roles to check for release
-   * @return roles without any evidence that ends their work
-   */
+  /** A later cycle also proves the primary released the binding, even after a phase overwrite. */
   @Query(
       """
-      SELECT NEW com.blockout.backend.collection.infrastructure.persistence.CollectionTargetRepository$UnfinishedPublicationRole(
-        t.scopeId, t.kind, t.url, t.aliasUrl)
-      FROM CollectionTargetEntity t
-      WHERE t.cycleId = :cycleId
-        AND t.kind IN :kinds
+      SELECT t.scopeId FROM CollectionTargetEntity t
+      WHERE t.cycleId = :cycleId AND t.kind = DISCOVERY
         AND NOT EXISTS (SELECT 1 FROM CollectionResultEntity r
           WHERE r.controlId = :controlId AND r.scopeId = t.scopeId
-            AND (r.stage = t.kind
-              OR (t.kind = STANDINGS_AFTER_FINAL_SCORE AND r.stage = CollectionStageEnum.CALENDAR))
+            AND r.stage = CollectionStageEnum.DISCOVERY
             AND (r.cycleOrder > :cycleOrder
               OR (r.cycleOrder = :cycleOrder
                 AND (r.phase = CollectionPhaseEnum.INTEGRATION
                   OR (r.phase = CollectionPhaseEnum.ACQUISITION
                     AND r.outcome = CollectionOutcomeEnum.FAILED)))))
       """)
-  List<UnfinishedPublicationRole> unfinishedPublicationTargets(
-      UUID cycleId, UUID controlId, long cycleOrder, Set<CollectionTargetEntity.Kind> kinds);
-
-  /** Narrow projection for publication exclusion during a follow-up admission. */
-  record UnfinishedPublicationRole(
-      UUID scopeId, CollectionTargetEntity.Kind kind, String url, String aliasUrl) {}
+  Set<UUID> unfinishedDiscoveryBindings(UUID cycleId, UUID controlId, long cycleOrder);
 
   @Query(
       """

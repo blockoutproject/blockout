@@ -159,7 +159,6 @@ class LnvSeasonEvidenceTest {
                 Duration.ZERO,
                 null,
                 null,
-                null,
                 List.of(),
                 null,
                 null,

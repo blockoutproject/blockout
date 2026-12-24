@@ -12,7 +12,6 @@ import com.blockout.backend.collection.application.model.CollectionState;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.ChangeCollectionControls;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
-import com.blockout.backend.collection.application.service.CompetitionScheduleProperties;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
@@ -20,6 +19,7 @@ import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.SportFormatEnum;
 import com.blockout.backend.generated.ingestion.model.SportGenderEnum;
 import com.blockout.backend.generated.ingestion.model.StandingsPublicationStateEnum;
+import com.blockout.backend.sporting.application.model.AcquisitionWindow;
 import com.blockout.backend.sporting.application.model.CalendarObservation;
 import com.blockout.backend.sporting.application.model.CatalogObservation;
 import com.blockout.backend.sporting.application.model.MatchObservation;
@@ -40,9 +40,11 @@ import com.blockout.backend.sporting.ingestion.AcceptCalendar;
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import jakarta.persistence.EntityManagerFactory;
 import java.net.URI;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -94,7 +96,6 @@ class SportingVisibilityIntegrationTest {
   @Autowired private SportingIngestion ingestion;
   @Autowired private ReadSportingData reads;
   @Autowired private ReadSportingAcquisition acquisitionReads;
-  @Autowired private CompetitionScheduleProperties schedules;
   @Autowired private CloseCollectionSeason closure;
   @Autowired private RecordCollectionResults results;
 
@@ -284,7 +285,7 @@ class SportingVisibilityIntegrationTest {
                 CollectionProviderEnum.FFVB,
                 Set.of("SYNTHETIC"),
                 false,
-                schedules.ffvb().window(NOW.toInstant()),
+                new AcquisitionWindow(NOW.toInstant(), Duration.ofMinutes(30), Duration.ofHours(5)),
                 null,
                 null,
                 null,
@@ -672,7 +673,17 @@ class SportingVisibilityIntegrationTest {
             () ->
                 cycles.admit(
                     new CollectionState.StartCycle(
-                        UUID.randomUUID(), cycle.incarnationId(), CONTROL, null, 1, null)))
+                        UUID.randomUUID(),
+                        cycle.incarnationId(),
+                        CONTROL,
+                        null,
+                        sql.queryForObject(
+                            "SELECT revision FROM collection_control WHERE id=?",
+                            Long.class,
+                            CONTROL),
+                        null,
+                        CollectionSelectionFixture.discovery(
+                            sql, SportingIngestionFixture.SOURCE))))
         .isInstanceOf(CollectionConflictException.class);
   }
 

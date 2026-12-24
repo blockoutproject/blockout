@@ -59,13 +59,13 @@ public class AdmitCollectionCycle {
     if ((command.controlId() == null) == (command.sourceBindingId() == null)
         || (command.selection() != null
             && (command.controlId() == null
-                || command.requestId() != null
                 || command.selection().isEmpty()
                 || command.selection().stream().anyMatch(Objects::isNull)))) {
       throw CollectionConflictException.invalidContext();
     }
     try (GuardTiming guards = new GuardTiming()) {
       runtimeAccess.requireCurrent(command.incarnationId());
+      ControlScope scope = requiredScope(command);
       Optional<Cycle> existing = store.cycle(command.cycleId());
       if (existing.isPresent()) {
         Cycle cycle = existing.orElseThrow();
@@ -87,8 +87,24 @@ public class AdmitCollectionCycle {
       }
       return command.controlId() == null
           ? admitValidation(command, guards)
-          : admitControl(command, guards);
+          : admitControl(command, scope, guards);
     }
+  }
+
+  /** The same selection rule applies to admission and replay of an existing passage. */
+  private ControlScope requiredScope(StartCycle command) {
+    if (command.controlId() == null) {
+      return null;
+    }
+    ControlScope scope = store.controlScope(command.controlId());
+    boolean needsSelection =
+        command.requestId() == null
+            && scope.competitionProvider() != null
+            && CompetitionPolicy.forProvider(scope.competitionProvider()).collectorSelected();
+    if (needsSelection != (command.selection() != null)) {
+      throw CollectionConflictException.invalidContext();
+    }
+    return scope;
   }
 
   /**
@@ -125,11 +141,11 @@ public class AdmitCollectionCycle {
    * Consumes pending intent while freezing its authorized scope.
    *
    * @param command control admission after its runtime has been fenced
+   * @param scope control identity validated against the command purpose
    * @param guards elapsed admission guard acquisition
-   * @return immutable backend-selected scope; pending intent is consumed atomically
+   * @return immutable admitted scope; pending intent is consumed atomically
    */
-  private Admission admitControl(StartCycle command, GuardTiming guards) {
-    ControlScope scope = store.controlScope(command.controlId());
+  private Admission admitControl(StartCycle command, ControlScope scope, GuardTiming guards) {
     guards.family = scope.family().getValue();
     CollectionSeasonView season =
         scope.seasonId() == null ? null : seasons.lockCollectionStateForShare(scope.seasonId());

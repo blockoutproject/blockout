@@ -427,15 +427,8 @@ public interface CollectionStore {
    */
   void recordRead(Cycle cycle, Target target, RecordCollectionResult command, Instant startedAt);
 
-  /**
-   * Identifies unfinished primary roles, including conditional tables with their calendar.
-   *
-   * @param kinds roles whose release depends on completion evidence
-   * @param cycle running primary under the current season and control locks
-   * @return unfinished frozen roles without terminal evidence from this or a later cycle
-   */
-  List<CollectionState.UnfinishedPublicationTarget> unfinishedPublicationTargets(
-      Cycle cycle, Set<CollectionTargetKindEnum> kinds);
+  /** Source bindings still awaiting terminal discovery evidence in a primary passage. */
+  Set<UUID> unfinishedDiscoveryBindings(Cycle cycle);
 
   /** Loads current link evidence for the authorized bindings in one read. */
   List<CollectionState.FfvbPublication> ffvbPublications(List<UUID> bindings);

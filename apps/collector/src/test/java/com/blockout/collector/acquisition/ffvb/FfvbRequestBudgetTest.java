@@ -2,181 +2,93 @@ package com.blockout.collector.acquisition.ffvb;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.fail;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.argThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
-import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.Access;
+import com.blockout.collector.acquisition.application.CollectionBackend.Reservation;
+import com.blockout.collector.acquisition.application.CollectionBackend.ReserveExchange;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
-import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
+import com.blockout.collector.generated.ingestion.model.ExchangeOutcomeEnum;
+import com.blockout.collector.generated.ingestion.model.ExchangePurposeEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CancellationException;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-@DisplayName("Shared FFVB request dispatch")
+@DisplayName("FFVB physical exchanges under backend authority")
 class FfvbRequestBudgetTest {
   private static final Instant NOW = Instant.parse("2026-10-24T16:00:00Z");
-  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final CollectionBackend backend = mock(CollectionBackend.class);
   private final FfvbRequestBudget budget =
-      FfvbBudgetFixture.budget(Clock.fixed(NOW, ZoneOffset.UTC), meters);
-  private final List<String> starts = new ArrayList<>();
+      new FfvbRequestBudget(Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
+  private final Access access = new Access(14000, 4, 0, false, false, null, null, null);
+  private final ReserveExchange request =
+      new ReserveExchange(
+          UUID.randomUUID(),
+          CollectionProviderEnum.FFVB,
+          ExchangePurposeEnum.DIRECTORY,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
 
   @Test
-  @DisplayName("Only actual transport starts count toward the fifth background turn")
-  void reservesTheFifthStart() {
-    // Given
-    List<FfvbRead> work = new ArrayList<>();
-    work.add(page("ordinary", target(30, 60, false)));
-    work.add(page("older", target(40, 120, false)));
-    for (String link : List.of("d", "c", "b", "a", "e")) {
-      work.add(page(link, target(2, 4, true)));
-    }
-    work.add(page("urgent", target(45, 60, false)));
-    // A failed connection never starts a request.
-    budget.beforeConnect("/calendar", "ordinary");
-    budget.release();
-
-    // When
-    budget.dispatch(work, 1);
-
-    // Then
-    assertThat(starts).containsExactly("urgent", "a", "b", "c", "older", "d", "e", "ordinary");
+  @DisplayName(
+      "An unconfirmed reservation cannot start a send or release somebody else's reservation")
+  void refusesUncertainGrant() {
+    when(backend.reserve(request)).thenThrow(new IllegalStateException());
+    assertThatThrownBy(
+            () -> budget.run(backend, access, request, null, turn -> fail("no read authorized")))
+        .isInstanceOf(IllegalStateException.class);
+    verify(backend, never()).report(any());
+    assertThatThrownBy(() -> budget.beforeStart(() -> {})).isInstanceOf(PermitUnavailable.class);
   }
 
   @Test
-  @DisplayName("A mixed page takes its greatest relative delay and remains active")
-  void combinesDueNeeds() {
-    // Given
-    List<FfvbRead> work = new ArrayList<>();
-    work.add(page("single", target(2, 4, true)));
-    work.add(page("combined", target(1, 4, true), target(45, 60, false)));
-    work.add(page("other", target(50, 60, false)));
-
-    // When
-    budget.dispatch(work, 1);
-
-    // Then
-    assertThat(starts).containsExactly("other", "combined", "single");
+  @DisplayName("A proven non-send preserves the fifth turn across unrelated work")
+  void reportsNonSend() {
+    Reservation reservation = new Reservation(UUID.randomUUID(), List.of());
+    when(backend.reserve(request)).thenReturn(reservation);
+    budget.run(
+        backend,
+        access,
+        request,
+        null,
+        turn -> assertThat(turn.reservation()).isEqualTo(reservation));
+    verify(backend)
+        .report(
+            argThat(
+                r ->
+                    r.reservationId().equals(reservation.reservationId())
+                        && r.startedAt() == null
+                        && r.outcome() == ExchangeOutcomeEnum.NOT_SENT));
   }
 
   @Test
-  @DisplayName("A scheduled page waits for a normal refill longer than its permit timeout")
-  void waitsForScheduledStart() {
-    // Given
-    FfvbRequestBudget paced =
-        FfvbBudgetFixture.budget(
-            Clock.systemUTC(), meters, Duration.ofMillis(200), Duration.ofMillis(5));
-    Runnable read =
-        () -> {
-          paced.beforeConnect("/calendar", "ordinary");
-          paced.beforeStart(() -> {});
-        };
-    FfvbRead first =
-        new FfvbRead(URI.create("/first"), List.of(target(5, 4, true)), () -> true, read);
-    FfvbRead second =
-        new FfvbRead(URI.create("/second"), List.of(target(4, 4, true)), () -> true, read);
-
-    // When
-    long start = System.nanoTime();
-    paced.dispatch(new ArrayList<>(List.of(first, second)), 1);
-
-    // Then
-    assertThat(Duration.ofNanos(System.nanoTime() - start))
-        .isGreaterThanOrEqualTo(Duration.ofMillis(200));
-    assertThat(meters.get("collection.ffvb.permit.wait").tag("outcome", "started").timer().count())
-        .isEqualTo(2);
-  }
-
-  @Test
-  @DisplayName("An interrupted reader leaves the queue without starting a blocked page")
-  void cancelsBlockedReader() {
-    // Given
-    FfvbRead blocked =
-        new FfvbRead(
-            URI.create("/blocked"),
-            List.of(target(5, 4, true)),
-            () -> false,
-            () -> starts.add("blocked"));
-    List<FfvbRead> work = new ArrayList<>(List.of(blocked));
-
-    // When / Then
-    Thread.currentThread().interrupt();
-    try {
-      assertThatThrownBy(() -> budget.dispatch(work, 1))
-          .isInstanceOf(CancellationException.class)
-          .hasCauseInstanceOf(InterruptedException.class);
-      assertThat(Thread.currentThread().isInterrupted()).isTrue();
-    } finally {
-      Thread.interrupted();
-    }
-    assertThat(work).containsExactly(blocked);
-    assertThat(starts).isEmpty();
-  }
-
-  @Test
-  @DisplayName("A shorter second 429 cannot reopen the budget before the first pause")
-  void refusesExcessiveWait() {
-    // Given
-    budget.pause(Duration.ofMinutes(2));
-    budget.pause(Duration.ofSeconds(1));
-
-    // When / Then
-    assertThatThrownBy(() -> budget.beforeConnect("/calendar", "ordinary"))
+  @DisplayName("A future access time dominates any idle credit and a blocked provider has no slot")
+  void respectsSharedAccess() {
+    Access later = new Access(14000, 0, 0, false, false, NOW.plusSeconds(18), null, null);
+    assertThat(budget.delay(later)).isEqualTo(Duration.ofSeconds(18));
+    Access held = new Access(14000, 0, 0, false, false, null, ExchangeHoldEnum.REVIEW, null);
+    assertThatThrownBy(() -> budget.run(backend, held, request, null, turn -> fail("no transfer")))
         .isInstanceOf(PermitUnavailable.class);
-    assertThat(meters.get("collection.ffvb.throttled").counter().count()).isEqualTo(2);
-    assertThat(meters.get("collection.ffvb.permit.wait").tag("outcome", "refused").timer().count())
-        .isOne();
-  }
-
-  @Test
-  @DisplayName("An older discovery outranks monitoring on a reserved turn, including across reads")
-  void keepsThePhysicalCountAcrossPassages() {
-    // Given
-    for (int i = 0; i < 4; i++) {
-      budget.beforeConnect("/club", "ordinary");
-      budget.beforeStart(() -> {});
-    }
-    List<FfvbRead> work = new ArrayList<>();
-    work.add(page("monitor", target(60, 60, false)));
-    work.add(page("active", target(6, 4, true)));
-    work.add(
-        page(
-            "menu",
-            target(90, 360, false).toBuilder().kind(CollectionTargetKindEnum.DISCOVERY).build()));
-
-    // When
-    budget.dispatch(work, 1);
-
-    // Then
-    assertThat(starts).containsExactly("menu", "active", "monitor");
-    assertThat(meters.get("collection.ffvb.permit.wait").tag("outcome", "started").timer().count())
-        .isEqualTo(7);
-  }
-
-  private Target target(int age, int period, boolean active) {
-    return Target.builder()
-        .kind(CollectionTargetKindEnum.CALENDAR)
-        .dueAt(NOW.minus(Duration.ofMinutes(age)))
-        .intervalMinutes(period)
-        .active(active)
-        .build();
-  }
-
-  private FfvbRead page(String link, Target... targets) {
-    return new FfvbRead(
-        URI.create("https://example.org/" + link),
-        List.of(targets),
-        () -> true,
-        () -> {
-          budget.beforeConnect("/calendar", "ordinary");
-          budget.beforeStart(() -> {});
-          starts.add(link);
-          budget.release();
-        });
+    verifyNoInteractions(backend);
   }
 }

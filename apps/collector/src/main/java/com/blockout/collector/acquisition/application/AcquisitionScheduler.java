@@ -4,7 +4,6 @@ import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -23,10 +22,9 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.support.CronTrigger;
-import org.springframework.scheduling.support.PeriodicTrigger;
 import org.springframework.stereotype.Component;
 
-/** Native skip-on-overrun ticks; the backend alone admits and freezes due targets. */
+/** Ordinary ticks skip overruns and leave provider-owned scheduling to its dispatcher. */
 @Component
 @Slf4j
 public class AcquisitionScheduler {
@@ -98,22 +96,27 @@ public class AcquisitionScheduler {
    */
   public void start() {
     for (CollectionProviderEnum provider : discovery.getSources().keySet()) {
-      timer.schedule(
-          () -> safely(() -> discovery.currentEntries(provider)),
-          provider == CollectionProviderEnum.FFVB
-              ? new PeriodicTrigger(Duration.ofMinutes(30))
-              : CronTrigger.forLenientExecution("0 */30 * * * *"));
+      if (ordinary(provider)) {
+        timer.schedule(
+            () -> safely(() -> discovery.currentEntries(provider)),
+            CronTrigger.forLenientExecution("0 */30 * * * *"));
+      }
     }
     timer.schedule(
         () -> safely(() -> poll(false)), CronTrigger.forLenientExecution("0 */5 * * * *"));
     timer.schedule(() -> safely(() -> poll(true)), CronTrigger.forLenientExecution("0 * * * * *"));
   }
 
+  private boolean ordinary(CollectionProviderEnum provider) {
+    CompetitionSource source = discovery.getSources().get(provider);
+    return source != null && !source.schedules(source.family());
+  }
+
   /**
    * Reads fresh intent on each tick; overrun cycles and ineligible work are skipped, never queued.
    *
-   * @param minute true for FFVB, requests, validation and seasonless work. The five-minute tick
-   *     admits periodic LNV work and reports backend demand for both providers.
+   * @param minute true for requests, validation, seasonless work and ownership reconciliation. The
+   *     five-minute tick reports active controls for every provider.
    */
   private void poll(boolean minute) {
     CollectionBackend.Work work = lifecycle.work();
@@ -126,7 +129,7 @@ public class AcquisitionScheduler {
     List<Opportunity> opportunities = new ArrayList<>();
     if (minute) {
       for (CollectionBackend.ValidationWork candidate : work.validations()) {
-        if (discovery.getSources().containsKey(candidate.provider())) {
+        if (ordinary(candidate.provider())) {
           opportunities.add(new Opportunity(candidate));
         }
       }
@@ -168,8 +171,9 @@ public class AcquisitionScheduler {
     boolean initial =
         control.requestedMode() == CollectionModeEnum.INITIAL_IMPORT && control.requestId() != null;
     boolean periodicCompetition = control.requestId() == null && control.seasonId() != null;
-    boolean minuteWork = !periodicCompetition || control.family() == CollectionFamilyEnum.FFVB;
-    if (minuteWork != minute
+    if (periodicCompetition == minute
+        || discovery.getSources().values().stream()
+            .anyMatch(source -> source.schedules(control.family()))
         || control.seasonState() == CollectionSeasonStateEnum.CLOSED
         || (!initial && !control.enabled())) {
       return false;

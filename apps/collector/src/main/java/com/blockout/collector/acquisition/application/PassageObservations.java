@@ -5,7 +5,6 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
-import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
 import com.blockout.collector.generated.ingestion.model.ObservationOutcomeEnum;
 import io.micrometer.tracing.ScopedSpan;
@@ -212,7 +211,7 @@ public final class PassageObservations {
   }
 
   /** Submits the qualified catalog and returns pools only after F02 reconciles absence. */
-  Set<UUID> submitCatalog(
+  public Set<UUID> submitCatalog(
       Target target, long ordinal, DiscoverSeasonSources.Read read, CompetitionPassage reader) {
     record(
         new CollectionBackend.Result(
@@ -270,8 +269,7 @@ public final class PassageObservations {
       Set<UUID> acceptedPools,
       CompetitionPassage reader) {
     List<SportingObservation.Pool> pools = read.catalog().pools();
-    if (target.provider() != CollectionProviderEnum.FFVB
-        || read.sharedPages().isEmpty()
+    if (read.sharedPages().isEmpty()
         || !outcome.absenceReconciled()
         || outcome.outcomes().size() != pools.size()
         || acceptedPools.size() != pools.size()) {

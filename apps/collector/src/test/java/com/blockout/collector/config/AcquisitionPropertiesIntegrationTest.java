@@ -46,8 +46,6 @@ class AcquisitionPropertiesIntegrationTest {
           assertThat(properties.ignProxy()).isNullOrEmpty();
           assertThat(context.getBean(SportsUserAgentProperties.class))
               .isEqualTo(new SportsUserAgentProperties("blockout", ""));
-          assertThat(context.getBean(FfvbLimits.class))
-              .isEqualTo(new FfvbLimits(Duration.ofMillis(200), null, null));
           assertThat(properties.timeout()).isEqualTo(Duration.ofSeconds(15));
           assertThat(properties.maxResponseBytes()).isEqualTo(8 * 1024 * 1024);
           assertThat(properties.maxRedirects()).isEqualTo(3);
@@ -73,9 +71,6 @@ class AcquisitionPropertiesIntegrationTest {
             Map.of(
                 "BLOCKOUT_ACQUISITION_TIMEOUT", "250ms",
                 "BLOCKOUT_ACQUISITION_CONCURRENCY", "1",
-                "BLOCKOUT_ACQUISITION_FFVB_PEAK_PERIOD", "3350ms",
-                "BLOCKOUT_ACQUISITION_FFVB_STARTS_PER_MINUTE", "18",
-                "BLOCKOUT_ACQUISITION_FFVB_CONCURRENCY", "1",
                 "BLOCKOUT_ACQUISITION_REFRESH_PERIOD", "1500ms",
                 "BLOCKOUT_ACQUISITION_FFVB_PROXY", "http://ffvb.example.invalid:3128",
                 "BLOCKOUT_ACQUISITION_LNV_PROXY", "http://lnv.example.invalid:8080",
@@ -90,8 +85,6 @@ class AcquisitionPropertiesIntegrationTest {
           AcquisitionProperties properties = context.getBean(AcquisitionProperties.class);
           assertThat(properties.timeout()).isEqualTo(Duration.ofMillis(250));
           assertThat(properties.ordinaryConcurrency()).isEqualTo(1);
-          assertThat(context.getBean(FfvbLimits.class))
-              .isEqualTo(new FfvbLimits(Duration.ofMillis(3350), 18, 1));
           assertThat(properties.ordinaryRefreshPeriod()).isEqualTo(Duration.ofMillis(1500));
           assertThat(properties.permitTimeout()).isEqualTo(Duration.ofSeconds(5));
           assertThat(properties.lnvOrigins()).containsExactly("https://source.example.invalid");
@@ -102,7 +95,7 @@ class AcquisitionPropertiesIntegrationTest {
   }
 
   @Test
-  @DisplayName("Shares overrides across providers unless the provider sets its own value")
+  @DisplayName("Shares ordinary overrides unless LNV or IGN sets its own value")
   void inheritsSharedSpringProperties() {
     // Given
     ApplicationContextRunner configured =
@@ -138,9 +131,6 @@ class AcquisitionPropertiesIntegrationTest {
     "concurrency-per-provider=0, concurrencyPerProvider",
     "permits-per-period=0, permitsPerPeriod",
     "refresh-period=0s, refreshPeriod",
-    "ffvb-budget.peak-period=199ms, peakPeriod",
-    "ffvb-budget.starts-per-minute=0, startsPerMinute",
-    "ffvb-budget.concurrency=5, concurrency",
     "lnv-budget.refresh-period=0s, lnvBudget.refreshPeriod",
     "ign-budget.refresh-period=0s, ignBudget.refreshPeriod",
     "lnv-budget.permit-timeout=-1s, lnvBudget.permitTimeout",
@@ -373,10 +363,6 @@ class AcquisitionPropertiesIntegrationTest {
 
   /** Enables only native binding and validation for the acquisition settings. */
   @Configuration(proxyBeanMethods = false)
-  @EnableConfigurationProperties({
-    AcquisitionProperties.class,
-    SportsUserAgentProperties.class,
-    FfvbLimits.class
-  })
+  @EnableConfigurationProperties({AcquisitionProperties.class, SportsUserAgentProperties.class})
   static class BindingConfiguration {}
 }

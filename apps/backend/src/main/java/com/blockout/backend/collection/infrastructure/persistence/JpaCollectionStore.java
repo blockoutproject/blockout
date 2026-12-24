@@ -22,7 +22,6 @@ import com.blockout.backend.shared.pagination.PageOffset;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -775,26 +774,8 @@ class JpaCollectionStore implements CollectionStore {
 
   /** {@inheritDoc} */
   @Override
-  public List<CollectionState.UnfinishedPublicationTarget> unfinishedPublicationTargets(
-      CollectionState.Cycle cycle, Set<CollectionTargetKindEnum> kinds) {
-    Set<CollectionTargetEntity.Kind> retained = EnumSet.noneOf(CollectionTargetEntity.Kind.class);
-    for (CollectionTargetKindEnum kind : kinds) {
-      retained.add(mapper.persistedKind(kind));
-    }
-    if (kinds.contains(CollectionTargetKindEnum.STANDINGS)) {
-      retained.add(CollectionTargetEntity.Kind.STANDINGS_AFTER_FINAL_SCORE);
-    }
-    return targets
-        .unfinishedPublicationTargets(cycle.id(), cycle.controlId(), cycle.cycleOrder(), retained)
-        .stream()
-        .map(
-            target ->
-                new CollectionState.UnfinishedPublicationTarget(
-                    target.scopeId(),
-                    mapper.activeKind(target.kind()),
-                    target.url(),
-                    target.aliasUrl()))
-        .toList();
+  public Set<UUID> unfinishedDiscoveryBindings(CollectionState.Cycle cycle) {
+    return targets.unfinishedDiscoveryBindings(cycle.id(), cycle.controlId(), cycle.cycleOrder());
   }
 
   @Override

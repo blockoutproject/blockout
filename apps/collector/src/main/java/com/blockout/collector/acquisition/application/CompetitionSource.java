@@ -12,6 +12,11 @@ import java.util.function.LongSupplier;
 public interface CompetitionSource {
   CollectionFamilyEnum family();
 
+  /** A provider with its own dispatcher takes exclusive responsibility for these families. */
+  default boolean schedules(CollectionFamilyEnum family) {
+    return false;
+  }
+
   /** Reports each entry independently, including incomplete reads with usable neighbors. */
   void currentEntries(Entries entries);
 

@@ -12,6 +12,7 @@ import com.blockout.backend.sporting.application.model.PoolKey;
 import com.blockout.backend.sporting.application.model.SportingClassification;
 import com.blockout.backend.sporting.application.model.TeamCandidate;
 import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
@@ -120,10 +121,15 @@ public final class SportingIngestionFixture {
     runtimes.register(
         sql.queryForObject("SELECT revision FROM collector_runtime WHERE id = 1", Long.class),
         startup);
+    UUID request =
+        provider == CollectionProviderEnum.FFVB
+            ? CollectionSelectionFixture.manual(sql, CONTROL)
+            : null;
     CollectionState.Cycle cycle =
         cycles
             .admit(
-                new CollectionState.StartCycle(UUID.randomUUID(), startup, CONTROL, null, 0, null))
+                new CollectionState.StartCycle(
+                    UUID.randomUUID(), startup, CONTROL, null, 0, request))
             .cycle();
     return new Scope(season, pool, cycle);
   }

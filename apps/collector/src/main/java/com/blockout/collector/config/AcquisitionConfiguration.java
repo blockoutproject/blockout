@@ -3,6 +3,7 @@ package com.blockout.collector.config;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSource;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
+import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.ffvb.FfvbRequestBudget;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderConnection;
@@ -27,6 +28,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.hc.client5.http.config.ConnectionConfig;
@@ -66,17 +68,10 @@ import org.springframework.util.StringUtils;
 
 /** Native, independent provider budgets shared across seasons and acquisition families. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({
-  AcquisitionProperties.class,
-  SportsUserAgentProperties.class,
-  FfvbLimits.class
-})
+@EnableConfigurationProperties({AcquisitionProperties.class, SportsUserAgentProperties.class})
 @RequiredArgsConstructor
 public class AcquisitionConfiguration {
   private static final String PROVIDER_CONNECTION = "provider-connection";
-  private static final DefaultHttpRequestRetryStrategy FFVB_RETRY_AFTER =
-      new DefaultHttpRequestRetryStrategy(2, TimeValue.ofMinutes(1));
-
   private static final List<Header> UTC_PAGE_HEADERS =
       List.of(new BasicHeader("Cookie", "timezoneoffset=0"));
 
@@ -183,9 +178,8 @@ public class AcquisitionConfiguration {
   /** Share the same physical start budget between passage dispatch and the transport. */
   @Bean
   @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
-  FfvbRequestBudget ffvbRequestBudget(
-      AcquisitionProperties properties, FfvbLimits limits, Clock clock) {
-    return new FfvbRequestBudget(properties, limits, clock, meters);
+  FfvbRequestBudget ffvbRequestBudget(Clock clock) {
+    return new FfvbRequestBudget(clock, meters);
   }
 
   /** One transport for FFVB discovery, club sheets and competition reads across all seasons. */
@@ -196,35 +190,19 @@ public class AcquisitionConfiguration {
     HttpClientBuilder builder =
         providerClientBuilder("ffvb", properties.ffvbProxy(), userAgents.ffvb())
             .disableAutomaticRetries()
-            .addExecInterceptorBefore(
-                PROVIDER_CONNECTION,
-                "ffvb-reservation",
-                (request, scope, chain) -> {
-                  lifecycle.requireActive();
-                  budget.beforeConnect(
-                      request.getRequestUri(), ProviderHttpClient.operation(scope.clientContext));
-                  try {
-                    ClassicHttpResponse response = chain.proceed(request, scope);
-                    if (response.getCode() == HttpStatus.SC_TOO_MANY_REQUESTS) {
-                      // Pause on provider headers even if the body cannot be consumed.
-                      budget.pause(
-                          FFVB_RETRY_AFTER
-                              .getRetryInterval(response, 1, scope.clientContext)
-                              .toDuration());
-                    }
-                    return response;
-                  } finally {
-                    budget.release();
-                  }
-                });
+            .disableRedirectHandling();
     return client(
         "ffvb",
         properties,
         properties.ffvbOrigins(),
         List.of(),
         builder,
-        budget.concurrency(),
-        () -> budget.beforeStart(lifecycle::requireActive));
+        1,
+        () -> budget.beforeStart(lifecycle::requireActive),
+        attempt -> {
+          lifecycle.requireActive();
+          return budget.read(attempt, properties.maxRedirects());
+        });
   }
 
   /**
@@ -333,7 +311,8 @@ public class AcquisitionConfiguration {
         pageHeaders,
         builder,
         properties.ordinaryConcurrency(),
-        () -> awaitPermit(limiter, lifecycle));
+        () -> awaitPermit(limiter, lifecycle),
+        ProviderHttpClient.Attempt::read);
   }
 
   /** Each client owns a pool and a budget even when two providers share a proxy. */
@@ -344,7 +323,8 @@ public class AcquisitionConfiguration {
       List<Header> pageHeaders,
       HttpClientBuilder builder,
       int connections,
-      Runnable permit) {
+      Runnable permit,
+      Function<ProviderHttpClient.Attempt, ProviderResponse> dispatch) {
     Set<HttpHost> origins =
         allowedOrigins.stream()
             .map(URI::create)
@@ -414,7 +394,7 @@ public class AcquisitionConfiguration {
                 })
             .build();
     return new ProviderHttpClient(
-        http, origins, properties.maxResponseBytes(), pageHeaders, name, meters);
+        http, origins, properties.maxResponseBytes(), pageHeaders, name, meters, dispatch);
   }
 
   /** Supersession or cancellation takes precedence over a local permit refusal. */

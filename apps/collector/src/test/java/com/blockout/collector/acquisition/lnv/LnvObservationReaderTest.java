@@ -668,7 +668,6 @@ class LnvObservationReaderTest {
             Duration.ZERO,
             null,
             null,
-            null,
             associations,
             null,
             null,

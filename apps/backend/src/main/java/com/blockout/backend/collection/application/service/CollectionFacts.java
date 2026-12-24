@@ -9,6 +9,7 @@ import com.blockout.backend.collection.application.model.CollectionExchange.Page
 import com.blockout.backend.collection.application.model.CollectionExchange.Role;
 import com.blockout.backend.collection.application.model.CollectionState.Control;
 import com.blockout.backend.collection.application.model.CollectionState.Cycle;
+import com.blockout.backend.collection.application.model.CollectionState.FfvbPublication;
 import com.blockout.backend.collection.application.model.CollectionState.SnapshotPage;
 import com.blockout.backend.collection.application.model.CollectionState.Source;
 import com.blockout.backend.collection.application.model.CollectionState.Target;
@@ -32,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -80,7 +82,7 @@ public class CollectionFacts {
     if (bindings.isEmpty()) {
       return new Page(List.of(), null);
     }
-    FfvbSharing sharing = targets.sharing(bindings, season);
+    FfvbSharing sharing = sharing(bindings, season);
     List<AcquisitionReference> references =
         !CollectionLifecycle.activeOrSeasonless(season)
             ? List.of()
@@ -217,7 +219,7 @@ public class CollectionFacts {
             .distinct()
             .toList();
     if (!pools.isEmpty() && !bindings.isEmpty() && CollectionLifecycle.activeOrSeasonless(season)) {
-      FfvbSharing sharing = targets.sharing(bindings, season);
+      FfvbSharing sharing = sharing(bindings, season);
       for (int start = 0; start < pools.size(); start += PAGE_SIZE) {
         Set<UUID> ids = Set.copyOf(pools.subList(start, Math.min(start + PAGE_SIZE, pools.size())));
         for (AcquisitionReference reference :
@@ -255,6 +257,19 @@ public class CollectionFacts {
       }
     }
     return List.copyOf(selected);
+  }
+
+  private FfvbSharing sharing(Map<String, Source> bindings, CollectionSeasonView season) {
+    List<FfvbPublication> proofs =
+        store.ffvbPublications(bindings.values().stream().map(Source::id).toList());
+    Set<UUID> pools = proofs.stream().map(FfvbPublication::poolId).collect(Collectors.toSet());
+    Set<String> sharedUrls =
+        proofs.stream().map(FfvbPublication::sharedUrl).collect(Collectors.toSet());
+    return new FfvbSharing(
+        proofs,
+        pools.isEmpty()
+            ? Map.of()
+            : sporting.ffvbPools(season.id(), bindings.keySet(), pools, sharedUrls));
   }
 
   private Map<String, Source> bindings(Control control, CollectionSeasonView season) {

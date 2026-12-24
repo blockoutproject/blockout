@@ -60,6 +60,22 @@ public class CollectPassage {
     };
   }
 
+  /** Share the existing handoff and evidence rules with readers that yield between exchanges. */
+  public PassageObservations observations(CollectorLifecycle.AdmittedCycle context) {
+    return new PassageObservations(backend, sporting, context, clock, stageMapper, tracer);
+  }
+
+  /** A previously authorized sheet keeps its assigned read order. */
+  public void collectSheet(
+      CollectionBackend.Target target,
+      PassageObservations observations,
+      long ordinal,
+      ClubSheets reader) {
+    new SeasonlessAcquisition(
+            reader, null, sporting, clock, stageMapper, observations, () -> ordinal)
+        .collect(target);
+  }
+
   private enum PassageOutcome {
     COMPLETED,
     CANCELLED,
@@ -125,8 +141,7 @@ public class CollectPassage {
 
     private SelectedReads(CollectorLifecycle.AdmittedCycle context) {
       this.context = context;
-      observations =
-          new PassageObservations(backend, sporting, context, clock, stageMapper, tracer);
+      observations = observations(context);
       LongSupplier nextOrdinal = context::nextReadOrdinal;
       sources.forEach(
           (provider, source) ->

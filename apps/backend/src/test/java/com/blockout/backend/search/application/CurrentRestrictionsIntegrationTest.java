@@ -44,6 +44,7 @@ import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingImageFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.time.Clock;
 import java.time.Instant;
@@ -446,7 +447,7 @@ class CurrentRestrictionsIntegrationTest {
                     null,
                     sql.queryForObject(
                         "SELECT revision FROM collection_control WHERE id=?", Long.class, CONTROL),
-                    null))
+                    CollectionSelectionFixture.manual(sql, CONTROL)))
             .cycle();
     scope = new SportingIngestionFixture.Scope(scope.season(), scope.pool(), cycle);
     ObservationOutcome first =
@@ -514,7 +515,8 @@ class CurrentRestrictionsIntegrationTest {
                             "SELECT revision FROM collection_control WHERE id=?",
                             Long.class,
                             CONTROL),
-                        null)))
+                        null,
+                        CollectionSelectionFixture.discovery(sql, SOURCE))))
         .isInstanceOf(CollectionConflictException.class);
     projection.rebuild();
     events.clear();

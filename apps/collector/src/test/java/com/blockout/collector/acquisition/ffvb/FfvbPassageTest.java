@@ -8,15 +8,19 @@ import static org.mockito.Mockito.anyList;
 import static org.mockito.Mockito.anyLong;
 import static org.mockito.Mockito.argThat;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
@@ -30,18 +34,14 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CancellationException;
 import java.util.function.Function;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +50,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 @DisplayName("FFVB admitted publications")
 class FfvbPassageTest {
@@ -61,42 +62,81 @@ class FfvbPassageTest {
   private final PassageObservations observations = mock(PassageObservations.class);
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final Clock clock = Clock.fixed(HTML.plusSeconds(5), ZoneOffset.UTC);
-  private final FfvbRequestBudget budget = FfvbBudgetFixture.budget(clock, meters);
-  private final FfvbPassage passage =
-      new FfvbPassage(http, observations, () -> 10L, clock, meters, budget);
+  private final FfvbPassage passage = new FfvbPassage(http, observations, () -> 10L, clock, meters);
 
   @Test
-  @DisplayName("Discovery closes after serving the last page without waiting for another start")
-  void releasesConsumedPage() throws Exception {
+  @DisplayName("Only the calendar due for points waits for a shared export")
+  void restrictsPointsToTheEligiblePool() {
     // Given
-    FfvbRequestBudget slow =
-        FfvbBudgetFixture.budget(clock, meters, Duration.ofMinutes(1), Duration.ofMinutes(2));
-    FfvbPassage reader = new FfvbPassage(http, observations, () -> 1L, clock, meters, slow);
-    UUID binding = new UUID(1, 1);
     URI url = publication("TEST");
-    Target pool = target(url, "AX").toBuilder().sourceBindingId(binding).build();
-    Target menu =
-        pool.toBuilder().kind(CollectionTargetKindEnum.DISCOVERY).url(ROOT.resolve("menu")).build();
-    reader.add(pool);
-    reader.discover(
-        menu,
-        () -> {
-          slow.beforeConnect("/calendar", "ordinary");
-          slow.beforeStart(() -> {});
-          reader.reuse(
-              new PageRead(
-                  FfvbPage.parse(group("AX", "M1").getBytes(FfvbPage.CHARSET), url), url, HTML, 1));
-        });
+    String html = FORM + (group("AX", "M1") + group("BX", "M2")).replace("25-20,25-19,25-21", "");
+    when(http.page(url)).thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url));
+    Target eligible = target(url, "AX");
+    Target neighbor = target(url, "BX");
+    UUID owner = UUID.randomUUID();
 
     // When
-    try (ExecutorService worker = Executors.newVirtualThreadPerTaskExecutor()) {
-      Future<?> collection = worker.submit(() -> reader.collect(true, target -> true));
-      try {
-        collection.get(5, TimeUnit.SECONDS);
-      } finally {
-        collection.cancel(true);
-      }
-    }
+    Runnable export =
+        passage.begin(
+            url,
+            List.of(
+                new Grant(owner, 1, 1, eligible, false), new Grant(owner, 1, 1, neighbor, false)),
+            Set.of(eligible.scopeId()),
+            ignored -> observations,
+            ignored -> {});
+
+    // Then
+    assertThat(export).isNotNull();
+    verify(observations).submitCalendar(eq(neighbor), eq(1L), any(), any(), any(), isNull());
+    verifyNoMoreInteractions(observations);
+  }
+
+  @Test
+  @DisplayName("An invalid calendar does not count against the table on the same page")
+  void separatesStructuralFailures() {
+    // Given
+    URI url = publication("TEST");
+    String html = FORM + FfvbCalendarFixture.marker("AX") + FfvbCalendarFixture.standings();
+    when(http.page(url)).thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url));
+    Target calendar = target(url, "AX");
+    Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
+    UUID owner = UUID.randomUUID();
+
+    // When
+    passage.begin(
+        url,
+        List.of(new Grant(owner, 1, 1, calendar, false), new Grant(owner, 1, 2, table, false)),
+        Set.of(),
+        ignored -> observations,
+        ignored -> {});
+
+    // Then
+    assertThat(passage.validStructure(calendar)).isFalse();
+    assertThat(passage.validStructure(table)).isTrue();
+    verify(observations).collectStandings(eq(table), eq(2L), any());
+  }
+
+  @Test
+  @DisplayName("Discovery reuses the admitted group without a second calendar read")
+  void releasesConsumedPage() {
+    // Given
+    URI url = publication("TEST");
+    Target pool = target(url, "AX");
+    Target menu =
+        pool.toBuilder().kind(CollectionTargetKindEnum.DISCOVERY).url(ROOT.resolve("menu")).build();
+    passage.add(pool);
+    passage.discover(
+        menu,
+        () ->
+            passage.reuse(
+                new PageRead(
+                    FfvbPage.parse(group("AX", "M1").getBytes(FfvbPage.CHARSET), url),
+                    url,
+                    HTML,
+                    1)));
+
+    // When
+    passage.collect(true, target -> true);
 
     // Then
     verify(observations)
@@ -105,104 +145,143 @@ class FfvbPassageTest {
   }
 
   @Test
-  @DisplayName("Only the last fast passage restores ordinary pacing")
-  void holdsFastPaceThroughClosure() {
+  @DisplayName("A shared GET delivers ready roles to their owners before the one deferred CSV")
+  void returnsSupplementToSelection() {
     // Given
-    FfvbRequestBudget shared =
-        FfvbBudgetFixture.budget(clock, meters, Duration.ofMinutes(1), Duration.ofSeconds(2));
-    FfvbPassage first = new FfvbPassage(http, observations, () -> 1L, clock, meters, shared);
-    FfvbPassage second = new FfvbPassage(http, observations, () -> 2L, clock, meters, shared);
-    Target fast =
-        target(publication("TEST"), "AX").toBuilder()
-            .fastWindowEndsAt(HTML.plusSeconds(60))
-            .build();
-    first.add(fast);
-    second.add(fast.toBuilder().url(publication("NEXT")).build());
-    first.collect(true, target -> false);
-    second.collect(true, target -> false);
+    URI url = publication("TEST");
+    String html = FORM + group("AX", "M1") + withoutClubs(group("BX", "M2"));
+    when(http.page(url)).thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url));
+    when(http.postExport(eq(EXPORT), anyList(), any()))
+        .thenReturn(new ProviderResponse(FfvbCalendarFixture.export("TEST", "M1", "M2"), EXPORT));
+    PassageObservations other = mock(PassageObservations.class);
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    Target ready = target(url, "AX");
+    Target deferred = target(url, "BX");
+    Target table = deferred.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
+    List<Grant> grants =
+        List.of(
+            new Grant(first, 1, 7, ready, false),
+            new Grant(second, 2, 4, deferred, false),
+            new Grant(second, 2, 5, table, true));
+    List<List<UUID>> confirmations = new ArrayList<>();
 
     // When
-    shared.beforeConnect("/entry", "current_entry");
-    shared.beforeStart(() -> {});
-    first.finish();
-    shared.beforeConnect("/entry", "current_entry");
-    shared.beforeStart(() -> {});
-    second.finish();
+    Runnable export =
+        passage.begin(
+            url,
+            grants,
+            Set.of(),
+            cycle -> first.equals(cycle) ? observations : other,
+            unused -> {
+              verifyNoInteractions(observations, other);
+              confirmations.add(unused);
+            });
 
     // Then
-    assertThatThrownBy(() -> shared.beforeConnect("/entry", "current_entry"))
-        .isInstanceOf(PermitUnavailable.class);
-    assertThat(meters.get("collection.ffvb.permit.wait").tag("outcome", "started").timer().count())
-        .isEqualTo(2);
+    assertThat(confirmations).containsExactly(List.of());
+    verify(observations)
+        .submitCalendar(eq(ready), eq(7L), argThat(Calendar::complete), any(), any(), isNull());
+    verify(other).collectStandings(eq(table), eq(5L), any());
+    verify(http).page(url);
+    verifyNoMoreInteractions(http, observations, other);
+    assertThat(export).isNotNull();
+    export.run();
+    verify(http).postExport(eq(EXPORT), anyList(), any());
+    verify(other)
+        .submitCalendar(eq(deferred), eq(4L), argThat(Calendar::complete), any(), any(), isNull());
+    verifyNoMoreInteractions(http, observations, other);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("A table check delivers a ready calendar first without requesting an optional CSV")
+  void acceptsOnlyIndependentCalendars(boolean missing) {
+    // Given
+    URI url = publication("TEST");
+    String html = FORM + group("AX", "M1");
+    if (missing) {
+      html = withoutClubs(html);
+    }
+    when(http.page(url)).thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url));
+    UUID cycle = UUID.randomUUID();
+    Target calendar = target(url, "AX");
+    Target table =
+        calendar.toBuilder()
+            .kind(CollectionTargetKindEnum.STANDINGS)
+            .scopeId(UUID.randomUUID())
+            .build();
+    List<Grant> grants =
+        List.of(new Grant(cycle, 1, 2, table, false), new Grant(cycle, 1, 2, calendar, true));
+    List<List<UUID>> confirmations = new ArrayList<>();
+
+    // When
+    Runnable export =
+        passage.begin(url, grants, Set.of(), ignored -> observations, confirmations::add);
+
+    // Then
+    assertThat(export).isNull();
+    InOrder deliveries = inOrder(observations);
+    if (missing) {
+      assertThat(confirmations).containsExactly(List.of(calendar.scopeId()));
+    } else {
+      assertThat(confirmations).containsExactly(List.of());
+      deliveries
+          .verify(observations)
+          .submitCalendar(
+              eq(calendar), eq(2L), argThat(Calendar::complete), any(), any(), isNull());
+    }
+    deliveries.verify(observations).collectStandings(eq(table), eq(2L), any());
+    verify(http).page(url);
+    verifyNoMoreInteractions(http, observations);
   }
 
   @Test
-  @DisplayName("Discovery holds only its own binding and shares a page read during traversal")
-  void publishesAnotherBindingDuringDiscovery() throws Exception {
+  @DisplayName("An unconfirmed transport report stops every business write")
+  void stopsOnUnconfirmedReport() {
     // Given
-    UUID binding = new UUID(1, 1);
-    Target menu =
-        Target.builder()
-            .sourceBindingId(binding)
-            .kind(CollectionTargetKindEnum.DISCOVERY)
-            .url(ROOT.resolve("menu"))
-            .dueAt(HTML.minusSeconds(3600))
-            .intervalMinutes(360)
-            .build();
-    Target held = target(publication("FIRST"), "AX").toBuilder().sourceBindingId(binding).build();
-    Target ready =
-        target(publication("SECOND"), "BX").toBuilder().sourceBindingId(new UUID(1, 2)).build();
-    CountDownLatch started = new CountDownLatch(1);
-    CountDownLatch release = new CountDownLatch(1);
-    CountDownLatch delivered = new CountDownLatch(1);
-    when(http.page(held.url()))
-        .thenAnswer(
-            call -> {
-              // The real transport releases the departure turn before waiting for the response.
-              budget.beforeConnect("/calendar", "ordinary");
-              budget.beforeStart(() -> {});
-              started.countDown();
-              assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
-              return new ProviderResponse(group("AX", "M1").getBytes(FfvbPage.CHARSET), held.url());
-            });
-    when(http.page(ready.url()))
-        .thenReturn(
-            new ProviderResponse(group("BX", "M2").getBytes(FfvbPage.CHARSET), ready.url()));
-    when(observations.submitCalendar(eq(ready), anyLong(), any(), any(), any(), isNull()))
-        .thenAnswer(
-            call -> {
-              delivered.countDown();
-              return null;
-            });
-    passage.add(held);
-    passage.add(ready);
-    passage.discover(
-        menu,
-        () -> passage.reuse(PageRead.read(http, held.url(), () -> 7L, clock, FfvbPage::parse)));
+    URI url = publication("TEST");
+    String html = group("AX", "M1");
+    when(http.page(url)).thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url));
+    Grant grant = new Grant(UUID.randomUUID(), 1, 2, target(url, "AX"), false);
+    CollectionBackendFailure unconfirmed =
+        new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null);
 
-    // When
-    try (ExecutorService worker = Executors.newVirtualThreadPerTaskExecutor()) {
-      Future<?> collection = worker.submit(() -> passage.collect(true, target -> true));
-      try {
-        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(delivered.await(5, TimeUnit.SECONDS)).isTrue();
-        verify(observations)
-            .submitCalendar(
-                eq(ready), anyLong(), argThat(Calendar::complete), any(), any(), isNull());
-        verifyNoMoreInteractions(observations);
-      } finally {
-        release.countDown();
-      }
-      collection.get(5, TimeUnit.SECONDS);
-    }
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                passage.begin(
+                    url,
+                    List.of(grant),
+                    Set.of(),
+                    ignored -> observations,
+                    unused -> {
+                      throw unconfirmed;
+                    }))
+        .isSameAs(unconfirmed);
+    verifyNoInteractions(observations);
+  }
 
-    // Then
-    verify(observations)
-        .submitCalendar(
-            eq(held), eq(7L), argThat(Calendar::complete), eq(clock.instant()), any(), isNull());
-    verify(http).page(held.url());
-    verify(http).page(ready.url());
-    verifyNoMoreInteractions(http, observations);
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("A local refusal or interruption does not report an attempted page")
+  void preservesUnsentGrant(boolean cancelled) {
+    // Given
+    URI url = publication("TEST");
+    RuntimeException stopped =
+        cancelled ? new CancellationException() : new PermitUnavailable(null);
+    when(http.page(url)).thenThrow(stopped);
+    Grant grant = new Grant(UUID.randomUUID(), 1, 2, target(url, "AX"), false);
+    List<List<UUID>> confirmations = new ArrayList<>();
+
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                passage.begin(
+                    url, List.of(grant), Set.of(), ignored -> observations, confirmations::add))
+        .isSameAs(stopped);
+    assertThat(confirmations).isEmpty();
+    verifyNoInteractions(observations);
   }
 
   @ParameterizedTest
@@ -577,10 +656,12 @@ class FfvbPassageTest {
   }
 
   private static Target target(URI url, String pool) {
+    UUID scope = UUID.randomUUID();
     return Target.builder()
+        .scopeId(scope)
         .url(url)
         .kind(CollectionTargetKindEnum.CALENDAR)
-        .poolId(UUID.randomUUID())
+        .poolId(scope)
         .seasonLabel("2026/2027")
         .organizerReference(FfvbPage.fields(url).get("codent"))
         .poolReference(pool)

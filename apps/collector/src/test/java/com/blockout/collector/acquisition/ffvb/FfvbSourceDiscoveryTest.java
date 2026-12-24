@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -14,10 +15,14 @@ import com.blockout.collector.acquisition.application.CollectionBackend.SourcePr
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
+import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Entries;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Read;
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.SportingObservation.Pool;
+import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Directory;
+import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery.Traversal;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
@@ -25,7 +30,9 @@ import com.blockout.collector.generated.ingestion.model.SourceValidationStateEnu
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -47,15 +54,94 @@ class FfvbSourceDiscoveryTest {
   private final ProviderHttpClient http = mock(ProviderHttpClient.class);
   private final CollectorLifecycle lifecycle = mock(CollectorLifecycle.class);
   private final Clock clock = Clock.systemUTC();
-  private final FfvbSourceDiscovery source =
-      new FfvbSourceDiscovery(
-          http,
-          lifecycle,
-          clock,
-          new SimpleMeterRegistry(),
-          FfvbBudgetFixture.budget(clock, new SimpleMeterRegistry()));
+  private final FfvbSourceDiscovery source = reader(clock);
   private final Target target =
       Target.builder().url(MENU).seasonLabel("2026/2027").organizerReference("ORG").build();
+
+  private FfvbSourceDiscovery reader(Clock time) {
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    return new FfvbSourceDiscovery(http, lifecycle, time, meters);
+  }
+
+  @Test
+  @DisplayName("Directory discovery yields between links and a local refusal keeps the same turn")
+  void yieldsToOtherDirectories() {
+    // Given
+    Entries entries = mock(Entries.class);
+    URI root = FfvbSourceDiscovery.ENTRIES.getFirst().url();
+    PermitUnavailable refused = new PermitUnavailable(null);
+    when(http.currentEntryPage(root))
+        .thenReturn(page(root, "<iframe src='" + MENU + "'></iframe>"));
+    when(http.currentEntryPage(MENU)).thenThrow(refused).thenReturn(page(MENU, selector(OPTION)));
+    when(entries.propose(any(), any(), any())).thenReturn(true);
+    Directory first = source.directories(entries, Instant.EPOCH).getFirst();
+
+    // When / Then
+    assertThat(first.due()).isEqualTo(Instant.EPOCH);
+    assertThat(first.url()).isEqualTo(root);
+    assertThat(first.next()).isFalse();
+    verify(http).currentEntryPage(root);
+    verifyNoMoreInteractions(http);
+    assertThat(first.url()).isEqualTo(MENU);
+    assertThatThrownBy(first::next).isSameAs(refused);
+    assertThat(first.url()).isEqualTo(MENU);
+    verifyNoInteractions(entries);
+    assertThat(first.next()).isTrue();
+    verify(http, times(2)).currentEntryPage(MENU);
+    verify(entries).report("ffvb-" + CollectionSourceScopeEnum.NATIONAL.getValue(), true);
+  }
+
+  @Test
+  @DisplayName("An unsuccessful directory becomes eligible again at thirty minutes")
+  void retriesOnlyFailedDirectories() {
+    // Given
+    FfvbSourceDiscovery reader = reader(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+    Entries entries = mock(Entries.class);
+    Directory first = reader.directories(entries, Instant.EPOCH).getFirst();
+    URI root = first.url();
+    when(http.currentEntryPage(root)).thenReturn(page(root, ""));
+
+    // When
+    assertThat(first.next()).isTrue();
+
+    // Then
+    Instant retry = Instant.EPOCH.plus(Duration.ofMinutes(30));
+    assertThat(reader.directories(entries, retry.minusMillis(1)))
+        .extracting(Directory::url)
+        .doesNotContain(root);
+    assertThat(reader.directories(entries, retry))
+        .filteredOn(directory -> root.equals(directory.url()))
+        .extracting(Directory::due)
+        .containsExactly(retry);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Validation keeps the current link after an interruption or a local refusal")
+  void keepsCurrentValidationLink(boolean cancelled) {
+    // Given
+    URI root = ROOT.resolve("root.php");
+    CollectionBackend.Candidate candidate =
+        new CollectionBackend.Candidate(root, "2026/2027", CollectionProviderEnum.FFVB, "ORG");
+    RuntimeException stopped =
+        cancelled ? new CancellationException() : new PermitUnavailable(null);
+    when(http.page(root)).thenReturn(page(root, "<iframe src='" + MENU + "'></iframe>"));
+    when(http.page(MENU)).thenThrow(stopped).thenReturn(page(MENU, selector(OPTION)));
+    Traversal traversal = source.traversal(candidate);
+
+    // When / Then
+    assertThat(traversal.url()).isEqualTo(root);
+    assertThat(traversal.next(() -> 1, ignored -> {})).isNull();
+    verify(http).page(root);
+    verifyNoMoreInteractions(http);
+    assertThat(traversal.url()).isEqualTo(MENU);
+    assertThatThrownBy(() -> traversal.next(() -> 2, ignored -> {})).isSameAs(stopped);
+    assertThat(traversal.url()).isEqualTo(MENU);
+    Read read = traversal.next(() -> 3, ignored -> {});
+    assertThat(source.qualification(candidate, read).state())
+        .isEqualTo(SourceValidationStateEnum.QUALIFIED);
+    verify(http, times(2)).page(MENU);
+  }
 
   @Test
   @DisplayName("Three directories lead to distinct current menus without fetching every calendar")
@@ -133,13 +219,7 @@ class FfvbSourceDiscoveryTest {
     // Given
     Clock time = mock(Clock.class);
     CollectionBackend backend = mock(CollectionBackend.class);
-    FfvbSourceDiscovery reader =
-        new FfvbSourceDiscovery(
-            http,
-            lifecycle,
-            time,
-            new SimpleMeterRegistry(),
-            FfvbBudgetFixture.budget(time, new SimpleMeterRegistry()));
+    FfvbSourceDiscovery reader = reader(time);
     DiscoverSeasonSources discovery =
         new DiscoverSeasonSources(
             Map.of(CollectionProviderEnum.FFVB, reader), backend, lifecycle, time);

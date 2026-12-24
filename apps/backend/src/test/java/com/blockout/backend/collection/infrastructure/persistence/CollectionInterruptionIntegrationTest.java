@@ -13,6 +13,7 @@ import com.blockout.backend.collection.application.model.CollectionState.ServedT
 import com.blockout.backend.collection.application.model.CollectionState.StartCycle;
 import com.blockout.backend.collection.application.model.RecordCollectionResult;
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
+import com.blockout.backend.collection.application.service.CollectionFacts;
 import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ReadCollectionWork;
 import com.blockout.backend.collection.application.service.RecordCollectionResults;
@@ -29,6 +30,7 @@ import com.blockout.backend.sporting.application.service.ChangeCollectionSeasons
 import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import com.blockout.backend.testsupport.PostgresTestDatabase;
 import java.sql.Timestamp;
@@ -69,6 +71,7 @@ class CollectionInterruptionIntegrationTest {
 
   @MockitoBean private Clock clock;
   @Autowired private PostgreSQLContainer database;
+  @Autowired private CollectionFacts facts;
   @Autowired private JdbcTemplate sql;
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private SportingIdentityFixture identities;
@@ -86,7 +89,7 @@ class CollectionInterruptionIntegrationTest {
   private Cycle cycle;
 
   @BeforeEach
-  void admitPeriodicCycle() throws Exception {
+  void admitControlCycle() throws Exception {
     Mockito.when(clock.instant()).thenReturn(STARTED_AT);
     SportingIngestionFixture.reset(database);
     scope = SportingIngestionFixture.admit(sql, seasons, identities, admission, runtime);
@@ -207,14 +210,9 @@ class CollectionInterruptionIntegrationTest {
   @DisplayName("An exact replay leaves both the interrupted cycle and other running work intact")
   void replaysExactTerminalIntent(CollectionModeEnum mode) {
     // Given
-    if (mode == CollectionModeEnum.MANUAL) {
+    if (mode == CollectionModeEnum.PERIODIC) {
       results.complete(cycle.id(), STARTED_AT);
-      UUID request = UUID.randomUUID();
-      sql.update(
-          "UPDATE collection_control SET request_id = ?, requested_mode = 'MANUAL' WHERE id = ?",
-          request,
-          CONTROL);
-      cycle = admit(CONTROL, controlRevision(CONTROL), request);
+      cycle = admit(CONTROL, controlRevision(CONTROL), null);
     }
     Cycle other = admitOtherControl();
     assertThat(cycle.mode()).isEqualTo(mode);
@@ -310,8 +308,11 @@ class CollectionInterruptionIntegrationTest {
   private Cycle admit(UUID control, long revision, UUID request) {
     return admission
         .admit(
-            new StartCycle(
-                UUID.randomUUID(), cycle.incarnationId(), control, null, revision, request))
+            CONTROL.equals(control) && request == null
+                ? CollectionSelectionFixture.select(
+                    facts, UUID.randomUUID(), cycle.incarnationId(), control, revision)
+                : new StartCycle(
+                    UUID.randomUUID(), cycle.incarnationId(), control, null, revision, request))
         .cycle();
   }
 

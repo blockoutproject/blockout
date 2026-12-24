@@ -61,16 +61,6 @@ blockout:
       minimum-spacing:
         ffvb: 14s
     schedules:
-      ffvb:
-        pre-match: 30m
-        fast-from: 45m
-        fast-until: 180m
-        active-until: 300m
-        fast: 4m
-        active: 10m
-        monitoring: 1h
-        empty: 24h
-        discovery: 6h
       lnv:
         hours:
           zone: Europe/Paris

@@ -108,7 +108,12 @@ public class DiscoverSeasonSources {
 
   /** Each independently scheduled source reports evidence under its own provider key. */
   public void currentEntries(CollectionProviderEnum provider) {
-    sources.get(provider).currentEntries(new Entries(provider));
+    sources.get(provider).currentEntries(entries(provider));
+  }
+
+  /** Keep discovery reporting tied to the same entry across consecutive reads. */
+  public Entries entries(CollectionProviderEnum provider) {
+    return new Entries(provider);
   }
 
   /**

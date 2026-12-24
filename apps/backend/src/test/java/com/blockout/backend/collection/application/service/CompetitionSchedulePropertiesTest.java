@@ -20,14 +20,12 @@ class CompetitionSchedulePropertiesTest {
           .withUserConfiguration(CollectionCadence.class);
 
   @Test
-  @DisplayName("Non-nested FFVB minute intervals are independent from LNV quiet hours")
+  @DisplayName("LNV quiet hours are independently configurable")
   void bindsProviderOverrides() {
     // Given
     ApplicationContextRunner configured =
         withEnvironment(
             Map.of(
-                "BLOCKOUT_COLLECTION_SCHEDULES_FFVB_FAST", "3m",
-                "BLOCKOUT_COLLECTION_SCHEDULES_FFVB_ACTIVE", "7m",
                 "BLOCKOUT_COLLECTION_SCHEDULES_LNV_HOURS_AFTER", "3h",
                 "BLOCKOUT_COLLECTION_SCHEDULES_LNV_HOURS_QUIETSTART", "22:30",
                 "BLOCKOUT_COLLECTION_SCHEDULES_LNV_HOURS_QUIETEND", "03:30"));
@@ -40,12 +38,6 @@ class CompetitionSchedulePropertiesTest {
               application.getBean(CompetitionScheduleProperties.class);
 
           // Then
-          assertThat(properties.ffvb().fast()).isEqualTo(Duration.ofMinutes(3));
-          assertThat(properties.ffvb().active()).isEqualTo(Duration.ofMinutes(7));
-          assertThat(properties.ffvb().window(now).fastThrough())
-              .isEqualTo(now.plus(Duration.ofMinutes(30)));
-          assertThat(properties.ffvb().window(now).fastFrom())
-              .isEqualTo(now.minus(Duration.ofHours(5)));
           assertThat(properties.lnv().window(now).fastFrom())
               .isEqualTo(now.minus(Duration.ofHours(3)));
           assertThat(properties.lnv().hours().quietAt(now)).isTrue();
@@ -71,12 +63,6 @@ class CompetitionSchedulePropertiesTest {
         "lnv.hours.quiet-start=06:00",
         "lnv.hours.quiet-end=25:30",
         "lnv.hours.before=-1h",
-        "ffvb.fast=0s",
-        "ffvb.active=70s",
-        "ffvb.fast-until=45m",
-        "ffvb.active-until=180m",
-        "ffvb.empty=0m",
-        "ffvb.monitoring=-1m",
         "lnv.fast=0s",
         "lnv.day=10m1s",
         "lnv.details=2m",

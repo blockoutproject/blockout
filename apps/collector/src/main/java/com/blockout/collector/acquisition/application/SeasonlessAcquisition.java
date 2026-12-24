@@ -54,7 +54,14 @@ final class SeasonlessAcquisition {
       } else {
         throw new IllegalArgumentException("Unsupported seasonless target");
       }
+    } catch (java.util.concurrent.CancellationException | CollectionBackendFailure stopped) {
+      throw stopped;
     } catch (RuntimeException failure) {
+      if (failure instanceof ProviderException.PermitUnavailable refused
+          && !refused.isExchangeStarted()
+          && target.kind() == CollectionTargetKindEnum.CLUB_SHEET) {
+        throw refused;
+      }
       observations.acquisitionFailed(target, ordinal, failure);
       return;
     }

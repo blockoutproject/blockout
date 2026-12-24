@@ -18,6 +18,7 @@ import com.blockout.backend.collection.application.service.AcceptSourceValidatio
 import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.ChangeCollectionControls;
 import com.blockout.backend.collection.application.service.CloseCollectionSeason;
+import com.blockout.backend.collection.application.service.CollectionFacts;
 import com.blockout.backend.collection.application.service.InitialReconstructionService;
 import com.blockout.backend.collection.application.service.InterruptCollectionCycle;
 import com.blockout.backend.collection.application.service.ObserveCollectionSource;
@@ -68,6 +69,7 @@ import com.blockout.backend.sporting.ingestion.SportingIngestion;
 import com.blockout.backend.sporting.support.SportingIdentityFixture;
 import com.blockout.backend.sporting.support.SportingImageFixture;
 import com.blockout.backend.sporting.support.SportingIngestionFixture;
+import com.blockout.backend.testsupport.CollectionSelectionFixture;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.net.URI;
 import java.nio.file.Files;
@@ -117,6 +119,7 @@ class InitialReconstructionIntegrationTest {
   private static final UUID DIVISION = UUID.fromString("00000000-0000-4000-8000-000000000259");
   private static final Instant NOW = Instant.parse("2026-10-27T10:00:00Z");
   @Autowired private PostgreSQLContainer database;
+  @Autowired private CollectionFacts facts;
   @Autowired private JdbcTemplate sql;
   @Autowired private ApplicationEvents events;
   @MockitoBean private Clock clock;
@@ -908,7 +911,6 @@ class InitialReconstructionIntegrationTest {
     controls.setActivity(OPERATOR, current.id(), true);
     current = configuration.control(OPERATOR, initial.id()).control();
 
-    // A failed initial read keeps this calendar on hourly monitoring.
     Instant periodicTick = NOW.plusSeconds(3600);
     when(clock.instant()).thenReturn(periodicTick);
 
@@ -916,9 +918,11 @@ class InitialReconstructionIntegrationTest {
     Cycle periodic =
         admission
             .admit(
-                new CollectionState.StartCycle(
-                    UUID.randomUUID(), STARTUP, current.id(), null, current.revision(), null))
+                CollectionSelectionFixture.select(
+                    facts, UUID.randomUUID(), STARTUP, current.id(), current.revision()))
             .cycle();
+    CollectionSelectionFixture.startRead(
+        sql, periodic.id(), pool, CollectionTargetKindEnum.CALENDAR, 1, periodicTick);
     results.record(
         periodic.id(),
         new RecordCollectionResult(

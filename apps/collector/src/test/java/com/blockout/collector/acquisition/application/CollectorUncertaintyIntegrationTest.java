@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.application;
 
 import static com.blockout.collector.acquisition.application.CollectionCycleFixture.poll;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
@@ -42,6 +44,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
@@ -55,7 +58,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openapitools.jackson.nullable.JsonNullable;
-import org.springframework.core.task.TaskRejectedException;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.scheduling.TaskScheduler;
 
@@ -72,7 +74,7 @@ class CollectorUncertaintyIntegrationTest {
   private static final UUID SOURCE = UUID.fromString("00000000-0000-4000-8000-000000000196");
   private static final UUID CONTROL = UUID.fromString("00000000-0000-4000-8000-000000000197");
   private static final UUID REQUEST = UUID.fromString("00000000-0000-4000-8000-000000000198");
-  private static final UUID CLUBS = UUID.fromString("00000000-0000-4000-8000-000000000199");
+  private static final UUID GEOCODING = UUID.fromString("00000000-0000-4000-8000-000000000199");
   private static final String WORK = "/ingestion/collection-work";
   private static final String ADMISSION = "/ingestion/collection-cycles";
   private static final String VALIDATION = "/ingestion/source-bindings/" + SOURCE + "/validation";
@@ -88,10 +90,10 @@ class CollectorUncertaintyIntegrationTest {
   private IngestionTestClient transport;
   private CollectionBackend backend;
   private CollectorLifecycle lifecycle;
+  private FfvbControlFixture ffvb;
   private volatile Predicate<String> lostPath = path -> false;
   private volatile Predicate<String> unavailable = path -> false;
   private volatile boolean afterCommit;
-  private volatile boolean workersAvailable = true;
 
   /** Starts the existing suite-owned executable and local signing endpoint. */
   @BeforeAll
@@ -142,6 +144,7 @@ class CollectorUncertaintyIntegrationTest {
     backend = transport.collectionBackend();
     lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
+    ffvb = new FfvbControlFixture(backend, lifecycle);
   }
 
   /** Releases this scenario's connection pools, listener and workers. */
@@ -169,7 +172,7 @@ class CollectorUncertaintyIntegrationTest {
     Runnable minute = minutePoll(passages);
     lose(ADMISSION, committed);
 
-    minute.run();
+    runControl(passages::execute);
 
     assertLostExchange();
     UUID attempted = cycleId(matching().getFirst());
@@ -185,7 +188,7 @@ class CollectorUncertaintyIntegrationTest {
     assertThat(received(interruption(attempted))).hasSize(committed ? 1 : 0);
     verify(passages, never()).execute(any());
     assertThat(currentControl().runningCycleId()).isNull();
-    minute.run();
+    runControl(passages::execute);
     assertThat(received(ADMISSION)).hasSize(2);
     UUID later = cycleId(received(ADMISSION).getLast());
     assertThat(later).isNotEqualTo(attempted);
@@ -217,10 +220,18 @@ class CollectorUncertaintyIntegrationTest {
       }
       default -> {}
     }
-    Runnable minute = minutePoll(passage(() -> matchCalendar("M1", true)));
+    CollectPassage passage = passage(() -> matchCalendar("M1", true));
+    Runnable minute = minutePoll(passage);
     lose(path -> path.endsWith("/completion"), committed);
 
-    minute.run();
+    assertThatThrownBy(
+            () ->
+                runControl(
+                    cycle -> {
+                      ffvb.authorize(cycle);
+                      passage.execute(cycle);
+                    }))
+        .isInstanceOf(CollectionBackendFailure.class);
 
     assertLostExchange();
     UUID cycle = cycleId(received(ADMISSION).getFirst());
@@ -232,8 +243,7 @@ class CollectorUncertaintyIntegrationTest {
     assertThat(received(interruption(cycle))).isEmpty();
     assertThat(exchanges).noneMatch(exchange -> exchange.path().equals(ADMISSION + "/" + cycle));
 
-    // Keep recovery observable across two polls without starting another periodic passage.
-    workersAvailable = false;
+    // The ordinary minute poll only reconciles this provider-owned cycle.
     minute.run();
     minute.run();
 
@@ -290,7 +300,7 @@ class CollectorUncertaintyIntegrationTest {
     Runnable minute = minutePoll(mock(CollectPassage.class), qualification);
     lose(VALIDATION, committed);
 
-    minute.run();
+    assertThatThrownBy(() -> validate(qualification)).isInstanceOf(CollectionBackendFailure.class);
 
     assertLostExchange();
     UUID cycle = cycleId(received(ADMISSION).getFirst());
@@ -321,7 +331,7 @@ class CollectorUncertaintyIntegrationTest {
     Runnable minute = minutePoll(mock(CollectPassage.class), qualification);
     lose(ADMISSION, true);
 
-    minute.run();
+    validate(qualification);
     assertLostExchange();
     UUID cycle = cycleId(matching().getFirst());
     assertThat(completed(cycle)).isFalse();
@@ -343,8 +353,7 @@ class CollectorUncertaintyIntegrationTest {
     LateAdmission delayed = new LateAdmission(new CountDownLatch(1), new CountDownLatch(1));
     lateAdmission.set(delayed);
     try {
-      minute.run();
-      workersAvailable = false;
+      runControl(passages::execute);
       minute.run();
       assertThat(currentControl().runningCycleId()).isNull();
       assertThat(exchanges).noneMatch(exchange -> exchange.path().endsWith("/interruption"));
@@ -355,7 +364,6 @@ class CollectorUncertaintyIntegrationTest {
     UUID late = cycleId(received(ADMISSION).getFirst());
     assertThat(currentControl().runningCycleId()).isEqualTo(late);
 
-    workersAvailable = true;
     minute.run();
 
     assertInterrupted(late);
@@ -384,11 +392,10 @@ class CollectorUncertaintyIntegrationTest {
     heldAcknowledgement.set(acknowledgement);
 
     try (ExecutorService ticker = Executors.newSingleThreadExecutor()) {
-      Future<?> active = ticker.submit(minute);
+      Future<?> active = ticker.submit(() -> runControl(passages::execute));
       try {
         assertThat(acknowledgement.received().await(10, TimeUnit.SECONDS)).isTrue();
         UUID cycle = cycleId(received(ADMISSION).getFirst());
-        workersAvailable = false;
         minute.run();
         assertThat(completed(cycle)).isFalse();
         assertThat(received(interruption(cycle))).isEmpty();
@@ -415,13 +422,11 @@ class CollectorUncertaintyIntegrationTest {
   @DisplayName(
       "A backend outage leaves the exact interruption retryable and other work independent")
   void reconcilesAfterBackendOutage() throws Exception {
+    CollectPassage passages = completingPassages();
     Runnable minute =
-        minutePoll(
-            completingPassages(),
-            mock(QualifySource.class),
-            Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+        minutePoll(passages, mock(QualifySource.class), Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     lose(ADMISSION, true);
-    minute.run();
+    runControl(passages::execute);
     UUID abandoned = cycleId(received(ADMISSION).getFirst());
     String cyclePath = ADMISSION + "/" + abandoned;
     String interruption = interruption(abandoned);
@@ -429,7 +434,7 @@ class CollectorUncertaintyIntegrationTest {
     int startupRequests = received("/ingestion/collector-runtime").size();
 
     runtime.sql.update(
-        "INSERT INTO collection_control(id,family,enabled) VALUES (?,'CLUB_SHEETS',TRUE)", CLUBS);
+        "INSERT INTO collection_control(id,family,enabled) VALUES (?,'GEOCODING',TRUE)", GEOCODING);
     unavailable = WORK::equals;
     minute.run();
     assertThat(received(interruption)).isEmpty();
@@ -446,7 +451,7 @@ class CollectorUncertaintyIntegrationTest {
             runtime.sql.queryForObject(
                 "SELECT COUNT(*) FROM collection_cycle WHERE control_id=? AND completed_at IS NOT NULL",
                 Integer.class,
-                CLUBS))
+                GEOCODING))
         .isEqualTo(1);
     unavailable = path -> false;
     lose(interruption, true);
@@ -460,6 +465,7 @@ class CollectorUncertaintyIntegrationTest {
                 abandoned))
         .isTrue();
     minute.run();
+    runControl(passages::execute);
 
     assertThat(received(cyclePath)).singleElement().extracting(Exchange::status).isEqualTo(200);
     List<Exchange> interruptions = received(interruption);
@@ -483,7 +489,7 @@ class CollectorUncertaintyIntegrationTest {
   void separatesUnconfirmedSportingFromCommit(boolean committed) throws Exception {
     // Given
     grantOperator();
-    CollectorLifecycle.AdmittedCycle cycle = lifecycle.admit(CONTROL, null, 0, null);
+    CollectorLifecycle.AdmittedCycle cycle = ffvb.admitCalendar(currentControl(), POOL);
     AtomicReference<String> reference = new AtomicReference<>("POOL001");
     CollectPassage passage = passage(() -> matchCalendar(reference.get(), false));
     lose(CALENDAR, committed);
@@ -664,6 +670,27 @@ class CollectorUncertaintyIntegrationTest {
         "SELECT validation_state FROM collection_source_binding WHERE id=?", String.class, SOURCE);
   }
 
+  /** The FFVB worker owns admission before the ordinary minute poll can reconcile it. */
+  private void runControl(Consumer<CollectorLifecycle.AdmittedCycle> worker) {
+    CollectionBackend.ControlWork control = currentControl();
+    List<CollectionBackend.Role> selection =
+        control.requestId() == null ? ffvb.calendar(control, POOL) : null;
+    lifecycle.runCycle(CONTROL, null, control.revision(), control.requestId(), selection, worker);
+  }
+
+  private void validate(QualifySource qualification) {
+    CollectionBackend.ValidationWork candidate = lifecycle.work().validations().getFirst();
+    lifecycle.runCycle(
+        null,
+        candidate.sourceBindingId(),
+        candidate.revision(),
+        null,
+        cycle -> {
+          ffvb.authorize(cycle);
+          qualification.execute(cycle);
+        });
+  }
+
   private Runnable minutePoll(CollectPassage passages) {
     return minutePoll(passages, mock(QualifySource.class));
   }
@@ -675,20 +702,16 @@ class CollectorUncertaintyIntegrationTest {
   private Runnable minutePoll(CollectPassage passages, QualifySource qualification, Clock clock) {
     TaskScheduler timer = mock(TaskScheduler.class);
     when(timer.getClock()).thenReturn(clock);
+    CompetitionSource reader = mock(CompetitionSource.class);
+    when(reader.family()).thenReturn(CollectionFamilyEnum.FFVB);
+    when(reader.schedules(CollectionFamilyEnum.FFVB)).thenReturn(true);
+    when(reader.schedules(CollectionFamilyEnum.CLUB_SHEETS)).thenReturn(true);
     new AcquisitionScheduler(
             timer,
-            task -> {
-              if (!workersAvailable) {
-                throw new TaskRejectedException("All passage workers are busy");
-              }
-              task.run();
-            },
+            Runnable::run,
             lifecycle,
             new DiscoverSeasonSources(
-                Map.of(CollectionProviderEnum.FFVB, mock(CompetitionSource.class)),
-                backend,
-                lifecycle,
-                clock),
+                Map.of(CollectionProviderEnum.FFVB, reader), backend, lifecycle, clock),
             passages,
             qualification)
         .start();
@@ -714,7 +737,7 @@ class CollectorUncertaintyIntegrationTest {
   }
 
   private void seedScheduledMatch() {
-    CollectorLifecycle.AdmittedCycle planned = lifecycle.admit(CONTROL, null, 0, null);
+    CollectorLifecycle.AdmittedCycle planned = ffvb.admitCalendar(currentControl(), POOL);
     transport
         .sportingBackend()
         .calendar(
@@ -776,7 +799,10 @@ class CollectorUncertaintyIntegrationTest {
    */
   private CollectorLifecycle.AdmittedCycle requestManualPassage() throws Exception {
     CollectionBackend.ControlWork pending = requestManual();
-    return lifecycle.admit(CONTROL, null, pending.revision(), pending.requestId());
+    CollectorLifecycle.AdmittedCycle cycle =
+        lifecycle.admit(CONTROL, null, pending.revision(), pending.requestId());
+    ffvb.authorize(cycle);
+    return cycle;
   }
 
   private CollectionBackend.ControlWork requestManual() throws Exception {

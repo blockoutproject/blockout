@@ -115,20 +115,66 @@ public class CollectorLifecycle {
       UUID requestId,
       List<CollectionBackend.Role> selection,
       Consumer<AdmittedCycle> execute) {
+    AdmittedCycle context;
+    try {
+      context = begin(controlId, sourceBindingId, revision, requestId, selection);
+    } catch (CollectionBackendFailure alreadyReported) {
+      return;
+    }
+    try {
+      execute.accept(context);
+    } finally {
+      release(context.getCycle().id());
+    }
+  }
+
+  /** Keep a scheduled admission owned between wakes. A lost reply leaves it to reconciliation. */
+  public AdmittedCycle begin(
+      UUID controlId,
+      UUID sourceBindingId,
+      long revision,
+      UUID requestId,
+      List<CollectionBackend.Role> selection) {
     CollectionBackend.StartCycle command =
         newAdmission(controlId, sourceBindingId, revision, requestId, selection);
     ownedCycles.add(command.cycleId());
     try {
-      AdmittedCycle context;
-      try {
-        context = admit(command);
-      } catch (CollectionBackendFailure alreadyReported) {
-        return;
-      }
-      execute.accept(context);
-    } finally {
-      ownedCycles.remove(command.cycleId());
+      return admit(command);
+    } catch (RuntimeException failure) {
+      release(command.cycleId());
+      throw failure;
     }
+  }
+
+  /** Protect this candidate identity before the reservation can commit a new cycle. */
+  public UUID proposeFollowUp() {
+    requireActive();
+    UUID id = UUID.randomUUID();
+    ownedCycles.add(id);
+    return id;
+  }
+
+  /** A follow-up only exists if a returned grant confirms its identity and order. */
+  public AdmittedCycle followUp(UUID controlId, CollectionBackend.Grant grant) {
+    requireActive();
+    if (!ownsCycle(grant.cycleId())) {
+      throw new IllegalStateException("Unowned collection grant");
+    }
+    return new AdmittedCycle(
+        new CollectionBackend.Cycle(
+            grant.cycleId(),
+            incarnationId,
+            controlId,
+            null,
+            grant.cycleOrder(),
+            com.blockout.collector.generated.ingestion.model.CollectionModeEnum.PERIODIC,
+            CollectionCycleStateEnum.RUNNING,
+            null));
+  }
+
+  /** Allow ordinary reconciliation after completion, cancellation or an unconfirmed response. */
+  public void release(UUID cycleId) {
+    ownedCycles.remove(cycleId);
   }
 
   boolean ownsCycle(UUID cycleId) {

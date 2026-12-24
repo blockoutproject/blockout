@@ -1,0 +1,246 @@
+package com.blockout.collector.acquisition.ffvb;
+
+import static com.blockout.collector.acquisition.ffvb.FfvbScheduleFixture.candidate;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.blockout.collector.acquisition.application.CollectionBackend;
+import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
+import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
+import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
+import com.blockout.collector.acquisition.application.CollectionBackendFailure;
+import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
+import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Plan;
+import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionSeasonStateEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+@DisplayName("FFVB demand observations")
+class FfvbDemandTest {
+  private static final UUID INCARNATION = new UUID(0, 100);
+  private static final UUID CONTEXT = new UUID(0, 101);
+  private static final UUID CURSOR = new UUID(0, 103);
+  private static final Instant NOW = Instant.parse("2026-10-25T14:00:00Z");
+  private static final Instant FROM = NOW.minus(Duration.ofHours(6));
+  private static final Instant THROUGH = NOW.plus(Duration.ofMinutes(31));
+  private static final Instant AFTER = NOW.minusSeconds(900).minusNanos(1000);
+  private static final Instant BEFORE = NOW.minusSeconds(300);
+  private static final ControlWork CONTROL =
+      new ControlWork(
+          CONTEXT,
+          CollectionFamilyEnum.FFVB,
+          new UUID(0, 104),
+          7,
+          true,
+          CollectionSeasonStateEnum.ACTIVE,
+          null,
+          null,
+          null,
+          null);
+
+  private final CollectionBackend backend = mock(CollectionBackend.class);
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final FfvbDemand demand = new FfvbDemand(backend, meters);
+
+  @Test
+  @DisplayName("An empty evaluation is observable and an incomplete refresh cannot replace it")
+  void distinguishesIdleFromUnavailable() {
+    // Given
+    demand.evaluate(INCARNATION, List.of(), NOW);
+    Gauge last = meters.get("collection.ffvb.admission.last.success.time").gauge();
+
+    // When / Then
+    assertThat(last.value()).isEqualTo(NOW.getEpochSecond());
+    assertThatThrownBy(() -> demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(60)))
+        .isInstanceOf(CollectionBackendFailure.class);
+    assertThat(last.value()).isEqualTo(NOW.getEpochSecond());
+    assertThat(meters.find("collection.ffvb.admission.due").meters()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("All pages use fixed evidence windows and one count per due role")
+  void measuresCompleteDemand() {
+    // Given
+    Fact active =
+        candidate(1, CollectionTargetKindEnum.CALENDAR)
+            .verified(true)
+            .lastVerifiedStart(NOW.minusSeconds(5400))
+            .pendingStarts(List.of(NOW.minusSeconds(3600)))
+            .build();
+    Fact table =
+        candidate(1, CollectionTargetKindEnum.STANDINGS)
+            .verified(true)
+            .lastVerifiedStart(NOW.minusSeconds(120))
+            .doubtSince(NOW.minusSeconds(600))
+            .build();
+    Fact held =
+        candidate(2, CollectionTargetKindEnum.CALENDAR)
+            .firstEligibleAt(NOW.minusSeconds(300))
+            .committed(true)
+            .build();
+    when(backend.facts(INCARNATION, CONTEXT, 7, FROM, THROUGH, AFTER, BEFORE, null))
+        .thenReturn(new Facts(List.of(active, table), CURSOR));
+    when(backend.facts(INCARNATION, CONTEXT, 7, FROM, THROUGH, AFTER, BEFORE, CURSOR))
+        .thenReturn(new Facts(List.of(held), null));
+
+    // When
+    Map<UUID, Plan> plans = demand.evaluate(INCARNATION, List.of(CONTROL), NOW);
+
+    // Then
+    assertThat(plans.get(CONTEXT).selection()).hasSize(1);
+    assertThat(due("calendar", "available")).isEqualTo(1);
+    assertThat(due("calendar", "committed")).isEqualTo(1);
+    assertThat(due("standings", "available")).isZero();
+    assertThat(
+            meters
+                .get("collection.ffvb.admission.oldest.delay")
+                .tags("level", "regional", "role", "calendar", "outcome", "available")
+                .timer()
+                .totalTime(TimeUnit.MINUTES))
+        .isEqualTo(30);
+    assertThat(
+            meters
+                .get("collection.ffvb.acquisition.age")
+                .tags("role", "standings")
+                .timer()
+                .totalTime(TimeUnit.MINUTES))
+        .isEqualTo(2);
+    assertThat(
+            meters
+                .get("collection.ffvb.acquisition.missing")
+                .tags("role", "calendar")
+                .summary()
+                .totalAmount())
+        .isEqualTo(1);
+    assertThat(
+            meters
+                .get("collection.ffvb.standings.unresolved")
+                .tags("level", "regional")
+                .summary()
+                .totalAmount())
+        .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("A missing continuation aborts the decision before publishing any sample")
+  void refusesIncompleteFacts() {
+    // Given
+    Facts first =
+        new Facts(List.of(candidate(1, CollectionTargetKindEnum.CALENDAR).build()), CURSOR);
+    CollectionBackendFailure conflict =
+        new CollectionBackendFailure(CollectionBackendFailure.Kind.CONFLICT, null);
+    when(backend.facts(INCARNATION, CONTEXT, 7, FROM, THROUGH, AFTER, BEFORE, null))
+        .thenReturn(first);
+    when(backend.facts(INCARNATION, CONTEXT, 7, FROM, THROUGH, AFTER, BEFORE, CURSOR))
+        .thenThrow(conflict);
+
+    // When / Then
+    assertThatThrownBy(() -> demand.evaluate(INCARNATION, List.of(CONTROL), NOW))
+        .isSameAs(conflict);
+    assertThat(meters.getMeters()).hasSize(1);
+    assertThat(meters.get("collection.ffvb.admission.last.success.time").gauge().value()).isNaN();
+  }
+
+  @Test
+  @DisplayName("A repeated cursor cannot produce a partial decision or an infinite loop")
+  void rejectsRepeatedCursor() {
+    // Given
+    Facts page =
+        new Facts(List.of(candidate(1, CollectionTargetKindEnum.CALENDAR).build()), CURSOR);
+    when(backend.facts(INCARNATION, CONTEXT, 7, FROM, THROUGH, AFTER, BEFORE, null))
+        .thenReturn(page);
+    when(backend.facts(INCARNATION, CONTEXT, 7, FROM, THROUGH, AFTER, BEFORE, CURSOR))
+        .thenReturn(page)
+        .thenThrow(IllegalStateException.class);
+
+    // When / Then
+    assertThatThrownBy(() -> demand.evaluate(INCARNATION, List.of(CONTROL), NOW))
+        .isInstanceOf(CollectionBackendFailure.class);
+    assertThat(meters.getMeters()).hasSize(1);
+    assertThat(meters.get("collection.ffvb.admission.last.success.time").gauge().value()).isNaN();
+  }
+
+  @Test
+  @DisplayName("Only currently eligible unserved roles keep their first observed time")
+  void retainsCurrentAges() {
+    // Given
+    Facts page = new Facts(List.of(candidate(1, CollectionTargetKindEnum.CALENDAR).build()), null);
+    when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
+        .thenReturn(page);
+    demand.evaluate(INCARNATION, List.of(CONTROL), NOW);
+
+    // When
+    Plan waiting = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(60)).get(CONTEXT);
+    demand.evaluate(INCARNATION, List.of(), NOW.plusSeconds(120));
+    Plan returned =
+        demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(180)).get(CONTEXT);
+
+    // Then
+    assertThat(waiting.needs()).extracting(Need::due).containsExactly(NOW);
+    assertThat(returned.needs()).extracting(Need::due).containsExactly(NOW.plusSeconds(180));
+  }
+
+  @Test
+  @DisplayName("Only a second structural failure isolates a role until verified menu evidence")
+  void requalifiesAfterTwoFailures() {
+    // Given
+    Fact page = candidate(1, CollectionTargetKindEnum.CALENDAR).firstEligibleAt(NOW).build();
+    Fact menu =
+        candidate(100, CollectionTargetKindEnum.DISCOVERY)
+            .verified(true)
+            .lastVerifiedStart(NOW)
+            .build();
+    Fact verified =
+        candidate(100, CollectionTargetKindEnum.DISCOVERY)
+            .verified(true)
+            .lastVerifiedStart(NOW.plusSeconds(5))
+            .build();
+    when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
+        .thenReturn(
+            new Facts(List.of(menu, page), null),
+            new Facts(List.of(menu, page), null),
+            new Facts(List.of(verified, page), null));
+
+    // When
+    demand.structure(page.target(), false, NOW);
+    Plan first = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(1)).get(CONTEXT);
+    demand.structure(page.target(), false, NOW.plusSeconds(2));
+    Plan second = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(3)).get(CONTEXT);
+    Plan recovered =
+        demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(6)).get(CONTEXT);
+
+    // Then
+    assertThat(first.selection())
+        .singleElement()
+        .satisfies(role -> assertThat(role.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR));
+    assertThat(second.selection())
+        .singleElement()
+        .satisfies(role -> assertThat(role.kind()).isEqualTo(CollectionTargetKindEnum.DISCOVERY));
+    assertThat(recovered.selection())
+        .singleElement()
+        .satisfies(role -> assertThat(role.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR));
+  }
+
+  private double due(String role, String outcome) {
+    return meters
+        .get("collection.ffvb.admission.due")
+        .tags("level", "regional", "role", role, "outcome", outcome)
+        .summary()
+        .totalAmount();
+  }
+}

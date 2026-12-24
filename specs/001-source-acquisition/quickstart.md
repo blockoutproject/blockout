@@ -178,7 +178,7 @@ For [SC-011](spec.md#measurable-outcomes), timestamp availability on each synthe
 
 Evaluate the 95% goal for acceptance within five minutes over all eligible changes whose windows have elapsed. Include misses. Show sample sizes, pending work, open windows and median and p95 delays for observed changes. If publication time is unknown, use the last comparable absence N and first presence P. Acceptance at A gives a delay between A − P and A − N. An upper bound within five minutes qualifies. A lower bound above five minutes is late. Report overlapping bounds or missing evidence as indeterminate. Never credit an unmeasured delay as a success.
 
-Check the [observed control counts and calendar reads](../003-shared-quality/contracts/README.md#sporting-diagnostics) separately. Use the deployed backend settings to verify intervals and time zones. Compare collector `collection_schedule` skips and saturation with backend `collection.admission.duration` and collector `collection.provider.exchange` counts. Match the provider and window before interpreting totals. Exchanges include retries and redirects.
+Check the [observed control counts and calendar reads](../003-shared-quality/contracts/README.md#sporting-diagnostics) separately. Use the FFVB collector deadlines and the minimum spacing from F01. Check the LNV schedule and time zone in the backend settings. Compare collector `collection_schedule` skips and saturation with backend `collection.admission.duration` and collector `collection.provider.exchange` counts. Match the provider and window before interpreting totals. Exchanges include retries and redirects.
 
 ### Synthetic FFVB load
 
@@ -193,18 +193,11 @@ Use 100 simultaneous scores and 100 official tables available in HTML. Compare 2
 
 At most 22 starts fit in five minutes. Even the cheapest isolated wave can reach at most 88 scores and 88 tables by then. Measure table availability independently when scores need an export. Repeat with slow responses and sustained waves every four minutes for 30 minutes across two seasons. Delay tables by four minutes and add discovery, a two-minute 429 and corrections. Check pending work, coverage and actual acceptance through the real boundary.
 
-**Historical synthetic model only.** The following results used instantaneous transfers, three initial credits, 18 starts per rolling minute with a 3.35-second refill and 15 per minute after a two-minute 429 on attempt 90. Every page needed an export. Four discovery requests joined each wave. Delayed pages retained earlier changes. This retired model omitted backend readmission and measured the final required start, so its figures cannot qualify the pilot or SC-011.
-
-| Pages per wave | Starts (HTML + CSV + discovery + 429) | Scores within 5 min | Tables within 5 min | Pending scores / tables at 30 min |
-| -------------- | ------------------------------------- | ------------------- | ------------------- | --------------------------------- |
-| 25 shared      | 393 (180 + 180 + 32 + 1)              | 692/700             | 592/600             | 48/800 · 48/700                   |
-| 100 separate   | 438 (203 + 202 + 32 + 1)              | 227/700             | 192/600             | 184/800 · 180/700                 |
-
-The historical five-minute columns include misses and exclude the last 100 scores and 100 tables with open windows. Pending totals include all windows.
+Run `FfvbPublicationIntegrationTest` to check the four exchange counts with local peers. The shared case uses 100 individual pool links with 25 verified alternatives. This test isolates the number of transfers with a synthetic allowance. It does not measure elapsed time or backend acceptance. Use `FfvbCollectorTest` and `FfvbSelectionTest` for reservation, suspension and turn selection. Use the [coupled tests](../002-sporting-data/quickstart.md#collector-to-sporting-boundary) for actual F01 grants. Qualify sustained load and end-to-end delay separately before activation.
 
 ### Grafana verification
 
-For A66, check a periodic selection spanning several pages. Compare free, committed and served needs by level and role. Count one overdue confirmation once per evaluation. Ten identical observations of one overdue role give a mean demand of one. Track last successful evaluation and oldest due age. Distinguish zero demand, a failed evaluation, a poll without evaluation and missing telemetry.
+For A66, check a periodic selection spanning several pages. Compare free, committed and served needs by level and role. Count one overdue confirmation once per evaluation. Ten identical observations of one overdue role give a mean demand of one. Compare `collection.ffvb.admission.last.success.time` with `collection.ffvb.admission.oldest.delay`. The time is unknown until the first complete evaluation. An empty evaluation advances it. A failed page leaves it unchanged. Distinguish zero demand, a failed evaluation, a poll without evaluation and missing telemetry.
 
 Use `ProviderHttpClientIntegrationTest` to compare physical GET and POST starts with logical fetches. A pre-send refusal adds no exchange. A 429 adds a throttling event and the corresponding exchange. Separate gateway failures, local refusal, ordinary waiting and cancellation. Check that failed exports affect dependent calendars only and malformed IGN data remains distinct from a valid empty result. Report each error once where its impact is known, with bounded categories and no provider content, addresses or private identifiers.
 

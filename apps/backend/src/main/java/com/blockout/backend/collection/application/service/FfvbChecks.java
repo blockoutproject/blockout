@@ -3,9 +3,7 @@ package com.blockout.backend.collection.application.service;
 import com.blockout.backend.collection.infrastructure.persistence.FfvbCheckEntity;
 import com.blockout.backend.collection.infrastructure.persistence.FfvbCheckRepository;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
-import com.blockout.backend.generated.ingestion.model.CollectionTargetKindEnum;
 import com.blockout.backend.sporting.application.model.SportingPublicationChange;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
@@ -26,10 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(propagation = Propagation.MANDATORY)
 public class FfvbChecks {
-  private static final Duration CONFIRMATION = Duration.ofMinutes(4);
-  private static final List<Duration> STANDINGS =
-      List.of(CONFIRMATION, Duration.ofMinutes(12), Duration.ofMinutes(30));
-
   private final FfvbCheckRepository checks;
 
   /** Record accepted changes synchronously, under the same collection lock and transaction. */
@@ -43,7 +37,7 @@ public class FfvbChecks {
     switch (change.kind()) {
       case POOL_WITHDRAWN -> checks.deleteById(change.poolId());
       case OFFICIAL_STANDINGS -> resolveTable(change.poolId(), observed);
-      case FINAL_RESULT -> recordFinal(change.poolId(), change.context().cycleId(), observed);
+      case FINAL_RESULT -> recordFinal(change.poolId(), observed);
     }
   }
 
@@ -57,23 +51,16 @@ public class FfvbChecks {
     }
   }
 
-  private void recordFinal(UUID poolId, UUID cycleId, Instant observed) {
+  private void recordFinal(UUID poolId, Instant observed) {
     FfvbCheckEntity state = checks.findById(poolId).orElse(null);
     if (state == null) {
       checks.save(new FfvbCheckEntity(poolId, observed));
       return;
     }
-    // The calendar yielding this change also covered every already due calendar check.
-    Instant coveredThrough = observed.minus(CONFIRMATION);
-    state.getFinalChanges().removeIf(time -> !time.isAfter(coveredThrough));
+    // A later observation cannot prove when the calendar request started. Keep each change
+    // independently and leave elapsed checks to the reader with verified start evidence.
     state.getFinalChanges().add(observed);
-
-    // A late final must not postpone a check still waiting for its first available slot.
-    Instant first = state.getDoubtSince();
-    Instant deadline = first == null ? null : first.plus(STANDINGS.getLast());
-    if (deadline == null
-        || (!observed.isBefore(deadline)
-            && checks.standingsAttemptedSince(cycleId, poolId, deadline))) {
+    if (state.getDoubtSince() == null) {
       state.setDoubtSince(observed);
     }
   }
@@ -87,37 +74,10 @@ public class FfvbChecks {
     return result;
   }
 
-  record Check(Instant at, Duration interval) {}
-
   /** A resolved or exhausted table check does not cancel an independent calendar check. */
   record Pending(Instant doubtSince, Set<Instant> finalChanges) {
     Pending {
       finalChanges = Set.copyOf(finalChanges);
-    }
-
-    /**
-     * The last actual attempt covers all elapsed deadlines for that role, including ordinary reads.
-     */
-    Check next(CollectionTargetKindEnum role, Instant lastAttemptAt) {
-      if (role == CollectionTargetKindEnum.CALENDAR) {
-        return finalChanges.stream()
-            .map(time -> time.plus(CONFIRMATION))
-            .filter(at -> lastAttemptAt == null || at.isAfter(lastAttemptAt))
-            .min(Instant::compareTo)
-            .map(at -> new Check(at, CONFIRMATION))
-            .orElse(null);
-      }
-      if (role == CollectionTargetKindEnum.STANDINGS && doubtSince != null) {
-        Duration previous = Duration.ZERO;
-        for (Duration offset : STANDINGS) {
-          Instant at = doubtSince.plus(offset);
-          if (lastAttemptAt == null || at.isAfter(lastAttemptAt)) {
-            return new Check(at, offset.minus(previous));
-          }
-          previous = offset;
-        }
-      }
-      return null;
     }
   }
 }
