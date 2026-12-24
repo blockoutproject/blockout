@@ -34,4 +34,15 @@
       <column name="read_reference" type="TEXT"/>
     </addColumn>
   </changeSet>
+  <changeSet id="collection-provider-scope-failure" author="blockout">
+    <!-- Only unresolved transport failures. The provider owns the identity and retry delay. -->
+    <createTable tableName="collection_provider_scope_failure">
+      <column name="provider" type="VARCHAR(255)"><constraints nullable="false"/></column>
+      <column name="scope_key" type="UUID"><constraints nullable="false"/></column>
+      <column name="failures" type="INTEGER"><constraints nullable="false"/></column>
+      <column name="failed_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+    </createTable>
+    <addPrimaryKey tableName="collection_provider_scope_failure" columnNames="provider,scope_key" constraintName="pk_collection_provider_scope_failure"/>
+    <addForeignKeyConstraint baseTableName="collection_provider_scope_failure" baseColumnNames="provider" referencedTableName="collection_provider_access" referencedColumnNames="provider" constraintName="fk_collection_provider_scope_failure_access"/>
+  </changeSet>
 </databaseChangeLog>

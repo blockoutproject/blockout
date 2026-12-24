@@ -55,6 +55,9 @@ public final class CollectionExchange {
 
   public record Page(List<Fact> items, UUID nextAfterId) {}
 
+  /** Current transport evidence. The collector determines scope identity and retry eligibility. */
+  public record ScopeFailure(UUID scopeKey, int failures, Instant failedAt) {}
+
   public record Request(
       UUID incarnationId,
       CollectionProviderEnum provider,

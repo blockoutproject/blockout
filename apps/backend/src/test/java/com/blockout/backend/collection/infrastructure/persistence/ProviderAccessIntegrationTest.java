@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 
 import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.collection.application.exception.CollectionConflictException;
+import com.blockout.backend.collection.application.model.CollectionExchange.ScopeFailure;
 import com.blockout.backend.collection.application.port.ProviderAccessStore.Hold;
 import com.blockout.backend.collection.application.service.ProviderAccess;
 import com.blockout.backend.collection.application.service.ProviderAccess.Outcome;
@@ -118,12 +119,12 @@ class ProviderAccessIntegrationTest {
 
     // When
     access.complete(
-        PROVIDER, collector, new Report(first, START, Outcome.FAILURE, Hold.REVIEW, null));
-    access.complete(other, collector, new Report(second, START, Outcome.VALID, null, null));
+        PROVIDER, collector, new Report(first, START, Outcome.FAILURE, Hold.REVIEW, null, null));
+    access.complete(other, collector, new Report(second, START, Outcome.VALID, null, null, null));
     Instant next = START.plusSeconds(2);
     when(clock.instant()).thenReturn(next);
     UUID followUp = access.reserve(other, collector);
-    access.complete(other, collector, new Report(followUp, next, Outcome.VALID, null, null));
+    access.complete(other, collector, new Report(followUp, next, Outcome.VALID, null, null, null));
 
     // Then
     Status suspended = access.status(PROVIDER);
@@ -139,14 +140,63 @@ class ProviderAccessIntegrationTest {
   }
 
   @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  @DirtiesContext
+  @DisplayName("An independent success and collector replacement preserve a failed scope")
+  void retainsScopeUntilVerified() {
+    // Given
+    access.rearm(PROVIDER, operator);
+    UUID page = UUID.randomUUID();
+    UUID other = UUID.randomUUID();
+    recordExchange(collector, other, START, Outcome.VALID);
+    Instant first = START.plusSeconds(14);
+    when(clock.instant()).thenReturn(first);
+    recordExchange(collector, page, null, Outcome.FAILURE);
+    recordExchange(collector, other, first, Outcome.VALID);
+
+    // When
+    UUID replacement = UUID.randomUUID();
+    runtimes.register(1, replacement);
+    Status current = access.status(PROVIDER);
+
+    // Then
+    assertThat(current.starts()).isEqualTo(2);
+    assertThat(current.consecutiveFailures()).isZero();
+    assertThat(current.scopeFailures()).containsExactly(new ScopeFailure(page, 1, first));
+    Instant retry = first.plusSeconds(60);
+    Instant failedAt = retry.plusSeconds(4);
+    when(clock.instant()).thenReturn(retry, failedAt);
+    recordExchange(replacement, page, retry, Outcome.FAILURE);
+    when(clock.instant()).thenReturn(failedAt.plusSeconds(300));
+    recordExchange(replacement, page, null, Outcome.NOT_SENT);
+    recordExchange(replacement, page, clock.instant(), Outcome.INCONCLUSIVE);
+    assertThat(access.status(PROVIDER).scopeFailures())
+        .containsExactly(new ScopeFailure(page, 2, failedAt));
+    when(clock.instant()).thenReturn(failedAt.plusSeconds(314));
+    recordExchange(replacement, page, clock.instant(), Outcome.VALID);
+    assertThat(access.status(PROVIDER).scopeFailures()).isEmpty();
+  }
+
+  private void recordExchange(UUID runtime, UUID scope, Instant startedAt, Outcome outcome) {
+    TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+    UUID reservation = transactions.execute(tx -> access.reserve(PROVIDER, runtime));
+    transactions.executeWithoutResult(
+        tx ->
+            access.complete(
+                PROVIDER, runtime, new Report(reservation, startedAt, outcome, null, null, scope)));
+  }
+
+  @Test
   @DisplayName("Only actual starts advance spacing and the absolute count")
   void countsEmissions() {
     // Given
     access.rearm(PROVIDER, operator);
     UUID local = access.reserve(PROVIDER, collector);
-    access.complete(PROVIDER, collector, new Report(local, null, Outcome.NOT_SENT, null, null));
+    access.complete(
+        PROVIDER, collector, new Report(local, null, Outcome.NOT_SENT, null, null, null));
     UUID route = access.reserve(PROVIDER, collector);
-    access.complete(PROVIDER, collector, new Report(route, null, Outcome.FAILURE, null, null));
+    access.complete(
+        PROVIDER, collector, new Report(route, null, Outcome.FAILURE, null, null, null));
     assertThat(access.status(PROVIDER).starts()).isZero();
     assertThat(access.status(PROVIDER).consecutiveFailures()).isOne();
     UUID transfer = access.reserve(PROVIDER, collector);
@@ -154,7 +204,8 @@ class ProviderAccessIntegrationTest {
     when(clock.instant()).thenReturn(sent.plusSeconds(1));
 
     // When
-    access.complete(PROVIDER, collector, new Report(transfer, sent, Outcome.FAILURE, null, null));
+    access.complete(
+        PROVIDER, collector, new Report(transfer, sent, Outcome.FAILURE, null, null, null));
 
     // Then
     Status status = access.status(PROVIDER);
@@ -175,7 +226,7 @@ class ProviderAccessIntegrationTest {
     access.complete(
         PROVIDER,
         collector,
-        new Report(request, START, Outcome.INCONCLUSIVE, Hold.TEMPORARY, expires));
+        new Report(request, START, Outcome.INCONCLUSIVE, Hold.TEMPORARY, expires, null));
     UUID replacement = UUID.randomUUID();
     runtimes.register(1, replacement);
     when(clock.instant()).thenReturn(expires.minusSeconds(1));
@@ -186,7 +237,8 @@ class ProviderAccessIntegrationTest {
     when(clock.instant()).thenReturn(expires);
     assertThat(access.status(PROVIDER).probe()).isTrue();
     UUID probe = access.reserve(PROVIDER, replacement);
-    access.complete(PROVIDER, replacement, new Report(probe, expires, Outcome.VALID, null, null));
+    access.complete(
+        PROVIDER, replacement, new Report(probe, expires, Outcome.VALID, null, null, null));
 
     // Then
     Status restored = access.status(PROVIDER);
@@ -206,10 +258,10 @@ class ProviderAccessIntegrationTest {
     access.complete(
         PROVIDER,
         collector,
-        new Report(request, START, Outcome.INCONCLUSIVE, Hold.TEMPORARY, expires));
+        new Report(request, START, Outcome.INCONCLUSIVE, Hold.TEMPORARY, expires, null));
     when(clock.instant()).thenReturn(expires);
     UUID probe = access.reserve(PROVIDER, collector);
-    Report stale = new Report(probe, expires.minusSeconds(14), Outcome.VALID, null, null);
+    Report stale = new Report(probe, expires.minusSeconds(14), Outcome.VALID, null, null, null);
 
     // When / Then
     assertThatThrownBy(() -> access.complete(PROVIDER, collector, stale))
@@ -230,7 +282,7 @@ class ProviderAccessIntegrationTest {
     access.complete(
         PROVIDER,
         collector,
-        new Report(request, START, Outcome.INCONCLUSIVE, Hold.REVIEW, expires));
+        new Report(request, START, Outcome.INCONCLUSIVE, Hold.REVIEW, expires, null));
 
     // When
     Status cleared = access.rearm(PROVIDER, operator);
@@ -239,7 +291,8 @@ class ProviderAccessIntegrationTest {
     assertThat(cleared.nextStart()).isEqualTo(expires);
     when(clock.instant()).thenReturn(expires);
     UUID probe = access.reserve(PROVIDER, collector);
-    access.complete(PROVIDER, collector, new Report(probe, expires, Outcome.FAILURE, null, null));
+    access.complete(
+        PROVIDER, collector, new Report(probe, expires, Outcome.FAILURE, null, null, null));
     assertThat(access.status(PROVIDER).probe()).isTrue();
   }
 
@@ -250,7 +303,9 @@ class ProviderAccessIntegrationTest {
     access.rearm(PROVIDER, operator);
     UUID request = access.reserve(PROVIDER, collector);
     access.complete(
-        PROVIDER, collector, new Report(request, START, Outcome.INCONCLUSIVE, Hold.REVIEW, null));
+        PROVIDER,
+        collector,
+        new Report(request, START, Outcome.INCONCLUSIVE, Hold.REVIEW, null, null));
 
     // When
     UUID replacement = UUID.randomUUID();
@@ -270,8 +325,8 @@ class ProviderAccessIntegrationTest {
     access.rearm(PROVIDER, operator);
     UUID reservation = access.reserve(PROVIDER, collector);
     Report missingBound =
-        new Report(reservation, START, Outcome.INCONCLUSIVE, Hold.TEMPORARY, null);
-    Report foreign = new Report(UUID.randomUUID(), START, Outcome.VALID, null, null);
+        new Report(reservation, START, Outcome.INCONCLUSIVE, Hold.TEMPORARY, null, null);
+    Report foreign = new Report(UUID.randomUUID(), START, Outcome.VALID, null, null, null);
 
     // When / Then
     assertThatThrownBy(() -> access.complete(PROVIDER, collector, missingBound))
