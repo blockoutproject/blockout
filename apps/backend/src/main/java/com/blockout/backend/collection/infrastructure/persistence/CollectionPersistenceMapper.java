@@ -48,6 +48,7 @@ interface CollectionPersistenceMapper {
    * @return complete current-state row
    */
   @Mapping(target = "lastAttemptAt", source = "source.observedAt")
+  @Mapping(target = "readReference", ignore = true)
   @Mapping(target = "readStartedAt", ignore = true)
   @Mapping(target = "lastVerifiedStart", ignore = true)
   CollectionResultEntity toEntity(UUID controlId, CollectionResult source);
@@ -63,6 +64,7 @@ interface CollectionPersistenceMapper {
   @Mapping(target = "stage", ignore = true)
   @Mapping(target = "phase", ignore = true)
   @Mapping(target = "lastAttemptAt", source = "observedAt")
+  @Mapping(target = "readReference", ignore = true)
   @Mapping(target = "readStartedAt", ignore = true)
   @Mapping(target = "lastVerifiedStart", ignore = true)
   void update(CollectionResult source, @MappingTarget CollectionResultEntity target);

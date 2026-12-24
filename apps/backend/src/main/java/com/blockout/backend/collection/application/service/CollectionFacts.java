@@ -147,6 +147,9 @@ public class CollectionFacts {
       CollectionAttempt attempt,
       FfvbChecks.Pending pending,
       Set<Key> committed) {
+    if (attempt != null && !Objects.equals(target.url(), attempt.readReference())) {
+      attempt = null;
+    }
     return new Fact(
         FreezeCollectionTargets.withAttempt(target, attempt),
         source.scope(),
