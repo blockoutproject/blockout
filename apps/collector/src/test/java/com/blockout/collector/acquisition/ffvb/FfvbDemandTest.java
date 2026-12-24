@@ -13,6 +13,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
+import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Need;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Plan;
@@ -197,10 +198,10 @@ class FfvbDemandTest {
     assertThat(returned.needs()).extracting(Need::due).containsExactly(NOW.plusSeconds(180));
   }
 
-  @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  @DisplayName("A changed individual link or round stays due until a new qualified read")
-  void requalifiesChangedScope(boolean changedLink) {
+  @Test
+  @DisplayName(
+      "A replacement verified before its first periodic evaluation keeps its next due time")
+  void honorsVerifiedReplacement() {
     // Given
     Fact previous =
         candidate(1, CollectionTargetKindEnum.CALENDAR)
@@ -208,6 +209,31 @@ class FfvbDemandTest {
             .hasFixtures(false)
             .lastVerifiedStart(NOW.minusSeconds(30))
             .build();
+    Instant verifiedAt = NOW.plusSeconds(30);
+    Fact changed =
+        previous.toBuilder()
+            .target(replacement(previous.target()))
+            .lastVerifiedStart(verifiedAt)
+            .build();
+    when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
+        .thenReturn(new Facts(List.of(previous), null), new Facts(List.of(changed), null));
+    demand.evaluate(INCARNATION, List.of(CONTROL), NOW);
+
+    // When
+    Plan next = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(60)).get(CONTEXT);
+
+    // Then
+    assertThat(next.needs()).isEmpty();
+    assertThat(next.nextDue()).isEqualTo(verifiedAt.plus(Duration.ofDays(1)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName(
+      "A changed link or round clears isolation and starts its own wait for a verified read")
+  void requalifiesChangedScope(boolean changedLink) {
+    // Given
+    Fact previous = candidate(1, CollectionTargetKindEnum.CALENDAR).build();
     Fact sibling =
         candidate(2, CollectionTargetKindEnum.CALENDAR)
             .verified(true)
@@ -217,12 +243,11 @@ class FfvbDemandTest {
         previous.toBuilder()
             .target(
                 changedLink
-                    ? previous.target().toBuilder()
-                        .url(previous.target().url().resolve("/updated"))
-                        .build()
+                    ? replacement(previous.target())
                     : previous.target().toBuilder().tourReference("02").build())
             .build();
-    Fact verified = changed.toBuilder().lastVerifiedStart(NOW.plusSeconds(90)).build();
+    Fact verified =
+        changed.toBuilder().verified(true).lastVerifiedStart(NOW.plusSeconds(90)).build();
     Facts pending = new Facts(List.of(changed, sibling), null);
     when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
         .thenReturn(
@@ -233,15 +258,48 @@ class FfvbDemandTest {
 
     // When
     Plan initial = demand.evaluate(INCARNATION, List.of(CONTROL), NOW).get(CONTEXT);
+    demand.structure(previous.target(), false, NOW.plusSeconds(10));
+    demand.structure(previous.target(), false, NOW.plusSeconds(30));
     Plan first = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(60)).get(CONTEXT);
     Plan waiting = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(90)).get(CONTEXT);
     Plan served = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(120)).get(CONTEXT);
 
     // Then
-    assertThat(initial.needs()).isEmpty();
+    assertThat(initial.needs()).extracting(Need::due).containsExactly(NOW);
     assertThat(first.needs()).extracting(Need::target).containsExactly(changed.target());
     assertThat(waiting.needs()).extracting(Need::due).containsExactly(NOW.plusSeconds(60));
     assertThat(served.needs()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("After a pause only failures on the same link count towards isolation")
+  void countsFailuresOnTheSameLinkAcrossPause(boolean changedLink) {
+    // Given
+    Fact menu =
+        candidate(100, CollectionTargetKindEnum.DISCOVERY)
+            .verified(true)
+            .lastVerifiedStart(NOW)
+            .build();
+    Fact page = candidate(1, CollectionTargetKindEnum.CALENDAR).build();
+    Fact resumed = changedLink ? page.toBuilder().target(replacement(page.target())).build() : page;
+    Facts afterPause = new Facts(List.of(menu, resumed), null);
+    when(backend.facts(eq(INCARNATION), eq(CONTEXT), eq(7L), any(), any(), any(), any(), isNull()))
+        .thenReturn(new Facts(List.of(menu, page), null), afterPause, afterPause);
+    demand.evaluate(INCARNATION, List.of(CONTROL), NOW);
+    demand.structure(page.target(), false, NOW.plusSeconds(5));
+    demand.evaluate(INCARNATION, List.of(), NOW.plusSeconds(10));
+
+    // When
+    Plan first = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(60)).get(CONTEXT);
+    demand.structure(resumed.target(), false, NOW.plusSeconds(65));
+    Plan second = demand.evaluate(INCARNATION, List.of(CONTROL), NOW.plusSeconds(70)).get(CONTEXT);
+
+    // Then
+    assertThat(first.needs()).extracting(Need::target).containsExactly(resumed.target());
+    assertThat(second.needs())
+        .extracting(Need::target)
+        .containsExactly(changedLink ? resumed.target() : menu.target());
   }
 
   @Test
@@ -283,6 +341,10 @@ class FfvbDemandTest {
     assertThat(recovered.selection())
         .singleElement()
         .satisfies(role -> assertThat(role.kind()).isEqualTo(CollectionTargetKindEnum.CALENDAR));
+  }
+
+  private static Target replacement(Target target) {
+    return target.toBuilder().url(target.url().resolve("/updated")).build();
   }
 
   private double due(String role, String outcome) {

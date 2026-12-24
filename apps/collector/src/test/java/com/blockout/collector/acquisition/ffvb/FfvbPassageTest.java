@@ -32,6 +32,7 @@ import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpCl
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.UncheckedIOException;
+import java.net.ConnectException;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
@@ -583,9 +584,32 @@ class FfvbPassageTest {
     verifyNoMoreInteractions(observations);
   }
 
-  @Test
-  @DisplayName("An empty export preserves the original read time of independent HTML results")
-  void preservesTimeWhenNoExportRowApplies() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("An interrupted or locally refused export cannot submit its pending calendar")
+  void stopsPendingExport(boolean cancelled) {
+    // Given
+    URI url = publication("TEST");
+    String html = FORM + withoutClubs(group("AX", "M1"));
+    when(http.page(url))
+        .thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url, HTML));
+    RuntimeException stopped =
+        cancelled ? new CancellationException() : new PermitUnavailable(null);
+    when(http.postExport(eq(EXPORT), anyList(), any())).thenThrow(stopped);
+    Runnable export = read(10, List.of(target(url, "AX")));
+    assertThat(export).isNotNull();
+
+    // When / Then
+    assertThatThrownBy(export::run).isSameAs(stopped);
+    verifyNoInteractions(observations);
+    assertThat(meters.get("collection.ffvb.export").tag("outcome", "cancelled").counter().count())
+        .isOne();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("An empty export or failed route preserves verified HTML results at their read time")
+  void preservesTimeWhenNoExportRowApplies(boolean routeFailed) {
     // Given
     URI url = publication("TEST");
     String html =
@@ -594,25 +618,43 @@ class FfvbPassageTest {
             + withoutClubs(FfvbCalendarFixture.fixtures("M2").replace("Journée 01", "Journée 02"));
     when(http.page(url))
         .thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url, HTML));
-    when(http.postExport(eq(EXPORT), anyList(), any()))
-        .thenReturn(
-            new ProviderResponse(FfvbCalendarFixture.export("TEST"), EXPORT, HTML.plusSeconds(14)));
+    UncheckedIOException failure =
+        routeFailed ? new UncheckedIOException(new ConnectException()) : null;
+    if (routeFailed) {
+      when(http.postExport(eq(EXPORT), anyList(), any())).thenThrow(new PermitUnavailable(failure));
+    } else {
+      when(http.postExport(eq(EXPORT), anyList(), any()))
+          .thenReturn(
+              new ProviderResponse(
+                  FfvbCalendarFixture.export("TEST"), EXPORT, HTML.plusSeconds(14)));
+    }
+    Target calendar = target(url, "AX");
+    Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
 
     // When
-    Runnable export = read(10, List.of(target(url, "AX")));
+    Runnable export = read(10, List.of(calendar, table));
     assertThat(export).isNotNull();
+    verify(observations).collectStandings(eq(table), eq(10L), any(), isNull());
+    verifyNoMoreInteractions(observations);
     export.run();
 
     // Then
+    ArgumentCaptor<Calendar> capture = ArgumentCaptor.captor();
     verify(observations)
         .submitCalendar(
-            any(),
-            eq(10L),
-            argThat(value -> !value.complete() && value.matches().size() == 1),
-            eq(HTML),
-            any(),
-            isNull(),
-            isNull());
+            eq(calendar), eq(10L), capture.capture(), eq(HTML), any(), eq(failure), isNull());
+    assertThat(capture.getValue().complete()).isFalse();
+    assertThat(capture.getValue().matches())
+        .extracting(match -> match.nativeMatchReference())
+        .containsExactly("M1");
+    verify(http).postExport(eq(EXPORT), anyList(), any());
+    assertThat(
+            meters
+                .get("collection.ffvb.export")
+                .tag("outcome", routeFailed ? "failed" : "success")
+                .counter()
+                .count())
+        .isOne();
     verifyNoMoreInteractions(observations);
   }
 
