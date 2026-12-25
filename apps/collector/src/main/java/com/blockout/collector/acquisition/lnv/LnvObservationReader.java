@@ -135,6 +135,7 @@ public class LnvObservationReader implements LnvAcquisition {
       CollectionBackend.Target target, DocumentTab tab, LnvDocumentReferences.Form form) {
     return () -> {
       ProviderResponse document = http.postPage(form.action(), form.fields(), LnvPage.CHARSET);
+      Instant observedAt = clock.instant();
       requireMatch(document.url(), target);
       Document published = LnvPage.parse(document.body(), document.url());
       requireSeason(LnvPage.seasonHeading(published), target);
@@ -152,7 +153,7 @@ public class LnvObservationReader implements LnvAcquisition {
             case DATA_VOLLEY ->
                 SportingObservation.Facts.builder().statisticsUrl(JsonNullable.of(pdf)).build();
           };
-      return new Detail(facts, clock.instant());
+      return new Detail(facts, observedAt);
     };
   }
 
