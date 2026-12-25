@@ -1264,6 +1264,9 @@ it("opens a source-filtered Bilan and returns from the attributed source to the 
   const bilan = `/collection/${seasonId}/controls/lnv/bilan`;
   await act(async () => router.push(`${detail}?phaseReference=137`));
   expect(await screen.findAllByText("Phase régulière")).toHaveLength(1);
+  expect(
+    screen.getByRole("header", { name: "Phases découvertes" }),
+  ).toBeOnTheScreen();
   expect(screen.getByText("Phase 138")).toBeOnTheScreen();
   expect(screen.queryByText("Groupe A")).not.toBeOnTheScreen();
   await user.press(
@@ -1349,6 +1352,9 @@ it("opens multiple FFVB packs from the source read without a loading state or an
     name: "N2F, 1 poule",
     expanded: false,
   });
+  expect(
+    screen.getByRole("header", { name: "Packs découverts (2)" }),
+  ).toBeOnTheScreen();
   expect(screen.queryByText("Poule A")).not.toBeOnTheScreen();
 
   // When

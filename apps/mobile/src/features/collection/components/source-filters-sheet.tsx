@@ -8,7 +8,7 @@ import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
 import { SelectField } from "@/shared/components/select-field";
 import { SelectionList } from "@/shared/components/selection-list";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
-import { supportsSourceScopeFilter } from "../model/collection-operator-source";
+import { collectionOperatorSources } from "../model/collection-operator-source";
 import {
   sourceCatalogLabels,
   sourceScopeLabels,
@@ -88,7 +88,7 @@ export function SourceFiltersSheet({
               }
               onPress={() => setChoice("status")}
             />
-            {supportsSourceScopeFilter(provider) && (
+            {collectionOperatorSources[provider].groupByScope && (
               <SelectField
                 label="Périmètre"
                 value={
