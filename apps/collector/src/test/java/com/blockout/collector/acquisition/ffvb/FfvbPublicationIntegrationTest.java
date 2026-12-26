@@ -100,7 +100,7 @@ class FfvbPublicationIntegrationTest {
       FfvbPassage passage =
           new FfvbPassage(
               FfvbWaveFixture.localRoute(transport, origin), clock, meters, new HashMap<>());
-      Map.Entry<URI, List<Grant>> first = fixture.prepareWave(4, false, false).firstEntry();
+      Map.Entry<URI, List<Grant>> first = fixture.prepareWave(4, false).firstEntry();
 
       // When
       assertThatThrownBy(() -> transport.currentEntryPage(origin.resolve("/entry")))
@@ -133,11 +133,10 @@ class FfvbPublicationIntegrationTest {
     verifyNoInteractions(observations);
   }
 
-  @ParameterizedTest(name = "{0} pages, missing clubs {1}, active need {2}, {3} requests")
-  @CsvSource({"25,false,false,25", "25,true,true,50", "100,false,true,100", "100,true,false,200"})
+  @ParameterizedTest(name = "{0} pages, missing clubs {1}, {2} requests")
+  @CsvSource({"25,false,25", "25,true,50", "100,false,100", "100,true,200"})
   @DisplayName("One slow transfer holds the next start without losing scores or set points")
-  void collectsOneHundredResults(int pages, boolean missingClubs, boolean active, int exchanges)
-      throws Exception {
+  void collectsOneHundredResults(int pages, boolean missingClubs, int exchanges) throws Exception {
     // Given
     InetAddress loopback = InetAddress.getLoopbackAddress();
     HttpServer peer = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
@@ -190,7 +189,7 @@ class FfvbPublicationIntegrationTest {
       FfvbPassage passage =
           new FfvbPassage(
               FfvbWaveFixture.localRoute(client, origin), clock, meters, new HashMap<>());
-      Map<URI, List<Grant>> wave = fixture.prepareWave(100 / pages, missingClubs, active);
+      Map<URI, List<Grant>> wave = fixture.prepareWave(100 / pages, missingClubs);
       peer.createContext("/", this::respond);
       peer.setExecutor(workers);
       peer.start();

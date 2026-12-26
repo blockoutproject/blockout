@@ -62,10 +62,9 @@ public final class FfvbWaveFixture {
   final Map<String, byte[]> responses = new HashMap<>();
 
   /** Keep exactly the same 32 national, 32 regional and 36 departmental pools in every run. */
-  LinkedHashMap<URI, List<Grant>> prepareWave(int width, boolean missingClubs, boolean active) {
+  LinkedHashMap<URI, List<Grant>> prepareWave(int width, boolean missingClubs) {
     LinkedHashMap<URI, List<Grant>> wave = new LinkedHashMap<>();
     UUID cycle = UUID.randomUUID();
-    Instant due = clock.instant();
     for (int first = 0; first < 100; first += width) {
       String organizer = first < 32 ? "NAT" : first < 64 ? "REG" : "DEP";
       String division = "D" + first;
@@ -103,16 +102,8 @@ public final class FfvbWaveFixture {
                 .seasonLabel("2026/2027")
                 .poolReference("P" + i)
                 .competitionReference(division)
-                .dueAt(due)
-                .intervalMinutes(active ? 4 : 60)
-                .active(active)
                 .build();
-        Target table =
-            calendar.toBuilder()
-                .kind(CollectionTargetKindEnum.STANDINGS)
-                .intervalMinutes(60)
-                .active(false)
-                .build();
+        Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
         grants.add(new Grant(cycle, 1, ordinal, calendar, false));
         grants.add(new Grant(cycle, 1, ordinal, table, false));
         matches.add("M" + i);
@@ -246,7 +237,7 @@ public final class FfvbWaveFixture {
       throws Exception {
     int width = profile.startsWith("25-") ? 4 : 1;
     boolean csv = profile.endsWith("-csv");
-    prepareWave(width, csv, false)
+    prepareWave(width, csv)
         .forEach(
             (url, grants) ->
                 grants.stream()
