@@ -2,10 +2,14 @@ package com.blockout.collector.acquisition.infrastructure.provider;
 
 import com.blockout.collector.acquisition.application.CollectionMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.io.EOFException;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.security.cert.CertPathBuilderException;
+import java.security.cert.CertPathValidatorException;
+import java.security.cert.CertificateException;
 import java.time.Instant;
 import javax.net.ssl.SSLException;
 import org.apache.hc.client5.http.classic.ExecChain;
@@ -14,6 +18,7 @@ import org.apache.hc.core5.http.ClassicHttpRequest;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ConnectionRequestTimeoutException;
 import org.apache.hc.core5.http.HttpException;
+import org.springframework.core.NestedExceptionUtils;
 
 /** Separates connection failures and proxy replies from provider exchanges. */
 public record ProviderConnection(String provider, MeterRegistry meters)
@@ -41,7 +46,7 @@ public record ProviderConnection(String provider, MeterRegistry meters)
               case UnknownHostException _ -> "dns";
               case SocketTimeoutException _ -> "timeout";
               case ConnectException _ -> "connect";
-              case SSLException _ -> "tls";
+              case SSLException tls -> tlsReason(tls);
               case HttpException _ -> "protocol";
               default -> "io";
             };
@@ -63,6 +68,16 @@ public record ProviderConnection(String provider, MeterRegistry meters)
       }
     }
     return response;
+  }
+
+  private static String tlsReason(SSLException failure) {
+    return switch (NestedExceptionUtils.getMostSpecificCause(failure)) {
+      case CertPathBuilderException _, CertPathValidatorException _, CertificateException _ ->
+          "tls_certificate";
+      case EOFException _ -> "tls_eof";
+      case SocketTimeoutException _ -> "tls_timeout";
+      default -> "tls";
+    };
   }
 
   public static void transportStarted(ExecChain.Scope scope) {

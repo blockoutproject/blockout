@@ -135,6 +135,8 @@ In the [Grafana measurements](plan.md#grafana-measurements), reconcile the logic
 
 Compare an origin refusal with a tunnel refusal and a connection failure. Only the origin refusal supplies an origin HTTP status. Have the proxy refuse CONNECT with a 403 or 407 and leave its response body open. Confirm that the client reports the refusal status and releases the connection without waiting for the body. Keep all diagnostics independent of the endpoint names.
 
+For a failed TLS handshake, expect one connection failure with `status=no_response` and no origin exchange. Check `tls_certificate` for a certificate or path failure, `tls_eof` for an unexpected end of stream, `tls_timeout` for a socket timeout inside TLS and `tls` for an unrecognized cause. A socket timeout outside TLS remains `timeout`. An end of stream does not identify which peer closed the connection.
+
 ### FFVB request budget and rollback
 
 Use a controlled clock, loopback origins and one shared FFVB pilot setting for A58 and A64. Check one transfer at a time and at least 14 seconds between actual starts across all seasons and request families. Include manual imports and standalone reads. Hold a slow response, then idle the collector. No saved starts or faster mode is available. Waiting for an ordinary turn is neither refusal nor failure.
