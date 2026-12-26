@@ -1,6 +1,10 @@
 import { StyleSheet } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
 
+export type CalendarPresentation = "detail" | "home";
+
+export const calendarLogo = { pool: 58, team: 44 };
+
 /** Keep the unframed time column aligned with the team inset as text grows. */
 export function calendarTimeWidth(fontScale: number) {
   return (
@@ -10,6 +14,14 @@ export function calendarTimeWidth(fontScale: number) {
 
 /** Layout shared by the virtualized calendar and its initial placeholders. */
 export const calendarStyles = StyleSheet.create({
+  floatingDate: {
+    alignSelf: "center",
+    paddingHorizontal: tokens.spacing.lg,
+    paddingVertical: tokens.spacing.tight,
+    marginVertical: tokens.spacing.compact,
+    borderRadius: tokens.radius.full,
+    alignItems: "center",
+  },
   dateHeading: {
     gap: tokens.spacing.xs,
     paddingTop: tokens.spacing.sm,
@@ -43,6 +55,10 @@ export const calendarStyles = StyleSheet.create({
     paddingTop: tokens.spacing.md,
   },
   poolCopy: { flex: 1, minWidth: 0, gap: tokens.spacing.xs },
+  homePoolCopy: { alignItems: "flex-start" },
+  homeInset: { paddingHorizontal: tokens.spacing.tight },
+  homeEnd: { paddingBottom: tokens.spacing.tight },
+  homeCard: { borderRadius: tokens.radius.lg, overflow: "hidden" },
   matchInset: {
     paddingHorizontal: tokens.layout.surface.inset,
     // Adjacent virtual rows contribute half of the same list gap.
@@ -54,6 +70,15 @@ export const calendarStyles = StyleSheet.create({
     borderRadius: tokens.radius.control,
     overflow: "hidden",
   },
+  faceOff: {
+    flexDirection: "row",
+    paddingHorizontal: tokens.spacing.xs,
+    paddingVertical: tokens.spacing.compact,
+    gap: tokens.spacing.xs,
+  },
+  side: { flex: 1, alignItems: "center", gap: tokens.spacing.tight },
+  teamName: { flexGrow: 1, justifyContent: "center", maxWidth: "100%" },
+  center: { alignSelf: "center", maxWidth: "40%" },
   matchContent: { flexDirection: "row", alignItems: "stretch" },
   matchTeams: {
     flex: 1,

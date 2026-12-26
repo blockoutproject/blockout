@@ -95,6 +95,7 @@ interface IdentityLogoProps {
   kind: "club" | "team" | "pool";
   division?: SportingDivisionResponse;
   compact?: boolean;
+  size?: number;
 }
 
 /** A pool uses the division's artwork, never the pool ID as an artwork source. */
@@ -103,11 +104,11 @@ export function IdentityLogo({
   kind,
   division,
   compact,
+  size = compact
+    ? tokens.size.media.sportingCompact
+    : tokens.size.media.sportingIdentity,
 }: Readonly<IdentityLogoProps>) {
   const logo = kind === "pool" ? division : identity;
-  const size = compact
-    ? tokens.size.media.sportingCompact
-    : tokens.size.media.sportingIdentity;
   if (!logo) {
     return (
       <SportingMedia
@@ -136,7 +137,7 @@ export function IdentityBadge({
   color,
 }: Readonly<{
   label: string;
-  variant?: "division" | "compact" | "fact" | "neutral" | "club";
+  variant?: "division" | "compact" | "fact" | "neutral" | "club" | "value";
   color?: string;
 }>) {
   const { colors, scheme } = useTheme();
@@ -153,7 +154,11 @@ export function IdentityBadge({
   return (
     <View
       pointerEvents="none"
-      style={[styles.badge, compact && styles.compact]}
+      style={[
+        styles.badge,
+        compact && styles.compact,
+        variant === "value" && styles.value,
+      ]}
     >
       <View style={[styles.slant, { backgroundColor }]} />
       <Text
@@ -163,6 +168,7 @@ export function IdentityBadge({
         style={[
           styles.label,
           division && tokens.typography.strong,
+          variant === "value" && tokens.typography.title,
           compact && styles.small,
           { color: ink },
         ]}
@@ -305,6 +311,10 @@ const styles = StyleSheet.create({
     transform: [{ skewX: "-6deg" }],
   },
   label: { ...tokens.typography.label, flexShrink: 1, textAlign: "center" },
+  value: {
+    paddingHorizontal: tokens.spacing.tight,
+    paddingVertical: tokens.spacing.tight,
+  },
   compact: {
     alignSelf: "flex-start",
     paddingHorizontal: tokens.spacing.sm,

@@ -106,7 +106,12 @@ export function PersonalScreen() {
       <PageScrollView>
         <FeedbackLayout>
           <AccountSessionFeedback
-            loadingContent={<CalendarLoading label="Chargement de l'accueil" />}
+            loadingContent={
+              <CalendarLoading
+                presentation="home"
+                label="Chargement de l'accueil"
+              />
+            }
           />
         </FeedbackLayout>
       </PageScrollView>
@@ -203,7 +208,7 @@ function PersonalSpace({
               <FollowedListsPreview sections={sections} />
             ) : (
               <PageContent>
-                <CalendarLoading category={id} />
+                <CalendarLoading presentation="home" />
               </PageContent>
             )
           ) : undefined,
@@ -223,7 +228,7 @@ function PersonalSpace({
                           <SportingEntityRowLoading label="Chargement des suivis" />
                         ) : (
                           <CalendarLoading
-                            category={id}
+                            presentation="home"
                             label={
                               scope ? undefined : "Chargement de l'accueil"
                             }

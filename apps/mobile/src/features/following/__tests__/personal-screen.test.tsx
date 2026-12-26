@@ -155,6 +155,10 @@ const team = {
   type: "team",
   id: "00000000-0000-4000-8000-000000000004",
 } as const;
+const pool = {
+  id: "00000000-0000-4000-8000-000000000005",
+  name: "Poule A",
+};
 const profile = accountResponse({
   accountId,
   username: "Synthetic",
@@ -277,7 +281,7 @@ async function transport(url: string, request?: RequestInit) {
     return Response.json({
       items: [
         {
-          pool: { id: newer.id, name: "Poule A" },
+          pool,
           season: older,
           classification: {},
         },
@@ -285,16 +289,27 @@ async function transport(url: string, request?: RequestInit) {
     });
   }
   if (new URL(url).pathname === `/accounts/${accountId}/matches`) {
+    const { searchParams } = new URL(url);
+    const match = matchDetail().match;
+    match.pool.season =
+      searchParams.get("seasonId") === newer.id ? newer : older;
+    match.pool.pool = pool;
+    if (searchParams.get("category") === "completed") {
+      match.id = "00000000-0000-4000-8000-000000000006";
+      match.category = "completed";
+    } else {
+      match.schedule.localDate = "2026-10-29";
+    }
     return Response.json({
       hasAvailableFollows: true,
       calendar: {
-        category: new URL(url).searchParams.get("category"),
-        timeZone: new URL(url).searchParams.get("timeZone"),
+        category: match.category,
+        timeZone: searchParams.get("timeZone"),
         evaluatedAt: "2026-10-28T12:00:00Z",
         days: [
           {
-            date: "2026-10-29",
-            pools: [{ poolId: team.id, matches: [matchDetail().match] }],
+            date: match.schedule.localDate,
+            pools: [{ poolId: pool.id, matches: [match] }],
           },
         ],
       },
@@ -1668,35 +1683,104 @@ it.each([403, 404])(
   },
 );
 
-it("opens each personal encounter through the existing sporting navigation after native paging", async () => {
+it("opens the pool and each simultaneous match separately and keeps the selected season when paging", async () => {
   // Given
+  const pending = Promise.withResolvers<void>();
+  const secondId = "00000000-0000-4000-8000-000000000007";
+  mockFetch.mockImplementation(async (url, request) => {
+    const { pathname, searchParams } = new URL(url);
+    const response = await transport(url, request);
+    if (
+      pathname !== `/accounts/${accountId}/matches` ||
+      searchParams.get("seasonId") !== newer.id ||
+      searchParams.get("category") !== "upcoming"
+    ) {
+      return response;
+    }
+    await pending.promise;
+    const feed: PersonalMatchCalendarResponse = await response.json();
+    const matches = feed.calendar.days[0].pools[0].matches;
+    const first = matches[0];
+    first.schedule.timeZone = feed.calendar.timeZone;
+    first.schedule.instant = new Date(
+      `${first.schedule.localDate}T15:00:00`,
+    ).toISOString();
+    matches.push({
+      ...first,
+      id: secondId,
+      home: { id: "00000000-0000-4000-8000-000000000008", name: "Rives" },
+      away: { id: "00000000-0000-4000-8000-000000000009", name: "Lacs" },
+    });
+    return Response.json(feed);
+  });
   await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
-  await layoutNativeTabs();
-  const match = await screen.findByRole("link", {
-    name: /Ouvrir le match Home - Away/,
-  });
+  const user = userEvent.setup();
+  await user.press(
+    await screen.findByRole("button", {
+      name: "Saison des suivis",
+      disabled: false,
+    }),
+  );
 
   // When
-  await userEvent.press(match);
-  await scrollNativeTabs(1, true);
+  await user.press(await screen.findByRole("radio", { name: newer.label }));
+  await layoutNativeTabs();
 
   // Then
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/matches/[matchId]",
-    params: { matchId: matchDetail().match.id },
+  expect(
+    await screen.findByRole("progressbar", {
+      name: "Chargement des matchs",
+      busy: true,
+    }),
+  ).toBeOnTheScreen();
+  expect(screen.queryByRole("link", { name: /Ouvrir le match/ })).toBeNull();
+
+  // When
+  await act(() => pending.resolve());
+  const first = await screen.findByRole("link", {
+    name: /Ouvrir le match Home - Away, 15h00/,
   });
+  const second = screen.getByRole("link", {
+    name: /Ouvrir le match Rives - Lacs, 15h00/,
+  });
+  mockPush.mockClear();
+  await user.press(screen.getByRole("link", { name: "Poule A" }));
+  await user.press(within(first).getByText("15h00"));
+  await user.press(within(second).getByText("Rives"));
+  await user.press(within(second).getByText("Lacs"));
+
+  // Then
+  expect(screen.getByText("Jeudi 29 octobre")).toBeOnTheScreen();
+  expect(
+    screen.queryByRole("progressbar", { name: "Chargement des matchs" }),
+  ).toBeNull();
+  expect(mockPush.mock.calls).toEqual([
+    [{ pathname: "/pools/[poolId]", params: { poolId: pool.id } }],
+    [
+      {
+        pathname: "/matches/[matchId]",
+        params: { matchId: matchDetail().match.id },
+      },
+    ],
+    [{ pathname: "/matches/[matchId]", params: { matchId: secondId } }],
+    [{ pathname: "/matches/[matchId]", params: { matchId: secondId } }],
+  ]);
+
+  // When
+  await scrollNativeTabs(1, true);
   await screen.findByRole("tab", { name: "Terminés", selected: true });
-  await waitFor(() =>
-    expect(
-      mockFetch.mock.calls.filter(
-        ([url]) => new URL(url).searchParams.get("category") === "completed",
-      ),
-    ).toHaveLength(1),
-  );
+
+  // Then
+  expect(await screen.findByText("Dimanche 25 octobre")).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", { name: "Saison des suivis" }),
+  ).toHaveAccessibilityValue({ text: newer.label });
+  expect(
+    mockFetch.mock.calls
+      .map(([url]) => new URL(url).searchParams)
+      .filter((params) => params.get("category") === "completed")
+      .map((params) => params.get("seasonId")),
+  ).toEqual([newer.id]);
 });
 
 it.each([false, true])(
@@ -2056,7 +2140,7 @@ it("restarts the selected completed traversal after a confirmed follow change an
             date: day,
             pools: [
               {
-                poolId: team.id,
+                poolId: match.pool.pool.id,
                 matches: [
                   {
                     ...match,

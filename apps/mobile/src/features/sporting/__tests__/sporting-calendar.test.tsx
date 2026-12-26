@@ -31,8 +31,12 @@ import {
   matchDetail,
   sportingId,
 } from "../test-support/consultation-data";
+import { useSportingCalendar } from "../api/use-sporting-calendar";
 import { CalendarMatch } from "../components/calendar-match";
-import { SportingCalendar } from "../components/sporting-calendar";
+import {
+  SportingCalendar,
+  SportingCalendarView,
+} from "../components/sporting-calendar";
 import { TeamScreen } from "../screens/team-screen";
 import { ClubScreen } from "../screens/club-screen";
 
@@ -142,6 +146,178 @@ function CalendarTab({ children }: Readonly<PropsWithChildren>) {
     />
   );
 }
+
+function mockDeviceZone(readZone: () => string) {
+  const DateTimeFormat = Intl.DateTimeFormat;
+  jest.spyOn(Intl, "DateTimeFormat").mockImplementation((locales, options) => {
+    const formatter = new DateTimeFormat(locales, options);
+    const resolved = formatter.resolvedOptions();
+    jest.spyOn(formatter, "resolvedOptions").mockImplementation(() => ({
+      ...resolved,
+      timeZone: readZone(),
+    }));
+    return formatter;
+  });
+}
+
+/** Supplies the shared Home view with a real calendar read independent of personal selection. */
+function HomeCalendar() {
+  const { setTimeZone, ...read } = useSportingCalendar({
+    teamId: sportingId,
+    category: "upcoming",
+  });
+  return (
+    <SportingCalendarView
+      {...read}
+      presentation="home"
+      category="upcoming"
+      onTimeZoneChange={setTimeZone}
+    />
+  );
+}
+
+it.each([
+  {
+    zone: "Europe/Paris",
+    day: "2026-09-20",
+    visible: "Dimanche 20 septembre",
+    spoken: "20 septembre 2026",
+    time: "00h30",
+  },
+  {
+    zone: "America/New_York",
+    day: "2026-09-19",
+    visible: "Samedi 19 septembre",
+    spoken: "19 septembre 2026",
+    time: "18h30",
+  },
+])(
+  "presents the same Home kickoff under the local date in $zone",
+  async ({ zone, day, visible, spoken, time }) => {
+    // Given
+    mockDeviceZone(() => zone);
+    calendar.timeZone = zone;
+    calendar.days[0].date = day;
+    calendar.days[0].pools[0].matches[0].schedule = {
+      localDate: "2026-09-20",
+      timeZone: "Europe/Paris",
+      instant: "2026-09-20T00:30:00+02:00",
+      observedAt: calendar.evaluatedAt,
+    };
+
+    // When
+    await render(
+      <CalendarTab>
+        <HomeCalendar />
+      </CalendarTab>,
+      { wrapper: Providers },
+    );
+    await layoutNativeTabs();
+
+    // Then
+    expect(await screen.findByText(visible)).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: spoken })).toBeOnTheScreen();
+    expect(screen.getByText(time)).toBeOnTheScreen();
+    expect(
+      screen.getByRole("link", {
+        name: `Ouvrir le match Home - Away, ${time}`,
+      }),
+    ).toBeOnTheScreen();
+  },
+);
+
+it.each([
+  ["upcoming", undefined, "Heure à confirmer"],
+  ["completed", "2026-10-25T18:00:00+01:00", "Résultat indisponible"],
+] as const)(
+  "shows and announces the Home fallback in %s without a result",
+  async (category, instant, fallback) => {
+    // Given
+    const match = matchDetail().match;
+    match.category = category;
+    match.schedule.instant = instant;
+
+    // When
+    await render(
+      <CalendarMatch
+        presentation="home"
+        match={match}
+        displayTimeZone="Europe/Paris"
+      />,
+      { wrapper: Providers },
+    );
+
+    // Then
+    expect(screen.getByText(fallback)).toBeOnTheScreen();
+    expect(screen.queryByText(/\d+h\d+/)).toBeNull();
+    expect(screen.getByRole("link")).toHaveAccessibleName(
+      `Ouvrir le match Home - Away, ${fallback}`,
+    );
+  },
+);
+
+const sets = { homeSets: 3, awaySets: 0 };
+const forfeit = { specialLabel: "3/F" };
+
+it.each([
+  ["completed", "final", "3 - 0", sets, "3 à 0", undefined],
+  ["completed", "final", "3/F", forfeit, "3/F", undefined],
+  ["upcoming", "provisional", "3 - 0", sets, "3 à 0", "Score provisoire"],
+  ["upcoming", "unconfirmed", "3/F", forfeit, "3/F", "Résultat non confirmé"],
+  [
+    "completed",
+    "provisional",
+    "3 - 0",
+    sets,
+    "3 à 0",
+    "Score provisoire - Résultat définitif indisponible",
+  ],
+  [
+    "completed",
+    "unconfirmed",
+    "3/F",
+    forfeit,
+    "3/F",
+    "Résultat non confirmé - Résultat définitif indisponible",
+  ],
+] as const)(
+  "shows the %s Home match's %s result %s and announces its qualification once",
+  async (category, state, badge, result, spoken, banner) => {
+    // Given
+    const match = matchDetail().match;
+    match.category = category;
+    match.schedule.instant = "2026-10-25T18:00:00+01:00";
+    match.result = {
+      state,
+      ...result,
+      observedAt: "2026-10-25T20:00:00+01:00",
+    };
+
+    // When
+    await render(
+      <CalendarMatch
+        presentation="home"
+        match={match}
+        displayTimeZone="Europe/Paris"
+      />,
+      { wrapper: Providers },
+    );
+
+    // Then
+    expect(screen.getByText(badge)).toBeOnTheScreen();
+    expect(screen.queryByText("18h00")).toBeNull();
+    if (banner) {
+      expect(screen.getByText(banner)).toBeOnTheScreen();
+    } else {
+      expect(
+        screen.queryByText(/provisoire|non confirmé|indisponible/),
+      ).toBeNull();
+    }
+    expect(screen.getByRole("link")).toHaveAccessibleName(
+      `Ouvrir le match Home - Away, ${spoken}${banner ? `, ${banner}` : ""}`,
+    );
+  },
+);
 
 it.each([
   [undefined, "Résultat indisponible"],
@@ -559,16 +735,7 @@ it("keeps a disabled calendar idle without a loading announcement or an admitted
 it("uses the device zone on the first active calendar attempt after a deferred mount", async () => {
   // Given: the real calendar stays mounted but inactive while the device travels.
   let deviceZone = "Europe/Paris";
-  const DateTimeFormat = Intl.DateTimeFormat;
-  jest.spyOn(Intl, "DateTimeFormat").mockImplementation((locales, options) => {
-    const formatter = new DateTimeFormat(locales, options);
-    const resolved = formatter.resolvedOptions();
-    jest.spyOn(formatter, "resolvedOptions").mockImplementation(() => ({
-      ...resolved,
-      timeZone: deviceZone,
-    }));
-    return formatter;
-  });
+  mockDeviceZone(() => deviceZone);
   mockFetch.mockImplementation(async (url: string) =>
     new URL(url).pathname.endsWith("/application-access")
       ? Response.json(applicationAccessResponse())
@@ -618,16 +785,7 @@ it("uses the device zone on the first active calendar attempt after a deferred m
 it("retains the first attempted zone through departure, failure and explicit Retry despite travel", async () => {
   // Given: the first active attempt is held at the HTTP boundary after a deferred mount.
   let deviceZone = "Europe/Paris";
-  const DateTimeFormat = Intl.DateTimeFormat;
-  jest.spyOn(Intl, "DateTimeFormat").mockImplementation((locales, options) => {
-    const formatter = new DateTimeFormat(locales, options);
-    const resolved = formatter.resolvedOptions();
-    jest.spyOn(formatter, "resolvedOptions").mockImplementation(() => ({
-      ...resolved,
-      timeZone: deviceZone,
-    }));
-    return formatter;
-  });
+  mockDeviceZone(() => deviceZone);
   const pending = Promise.withResolvers<Response>();
   let firstAttempt = true;
   let unavailable = true;
@@ -850,16 +1008,7 @@ it("keeps pagination unavailable while a successful first-page replacement is pe
 it("selects normal new-zone loading and error before an explicit retry", async () => {
   // Given
   let deviceZone = "Europe/Paris";
-  const DateTimeFormat = Intl.DateTimeFormat;
-  jest.spyOn(Intl, "DateTimeFormat").mockImplementation((locales, options) => {
-    const formatter = new DateTimeFormat(locales, options);
-    const resolved = formatter.resolvedOptions();
-    jest.spyOn(formatter, "resolvedOptions").mockImplementation(() => ({
-      ...resolved,
-      timeZone: deviceZone,
-    }));
-    return formatter;
-  });
+  mockDeviceZone(() => deviceZone);
   await render(
     <CalendarTab>
       <SportingCalendar

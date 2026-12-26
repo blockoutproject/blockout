@@ -32,7 +32,11 @@ import { Button } from "@/shared/components/button";
 import { EmptyState } from "@/shared/components/state-card";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { CalendarLoading } from "./calendar-loading";
-import { calendarStyles } from "./calendar-styles";
+import {
+  calendarLogo,
+  calendarStyles,
+  type CalendarPresentation,
+} from "./calendar-styles";
 import { useCalendarLayout } from "../hooks/use-calendar-layout";
 import { ScreenState } from "@/shared/components/screen-state";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
@@ -51,10 +55,10 @@ import {
   currentSportingTimeZone,
   formatSportingDay,
 } from "../model/sporting-time";
-import { genderLabel } from "../classification-presentation";
+import { formatLabel, genderLabel } from "../classification-presentation";
 import { SportingLink } from "../link";
 import { CalendarMatch } from "./calendar-match";
-import { SportingLogo } from "./sporting-identity";
+import { IdentityBadge, IdentityLogo, SportingLogo } from "./sporting-identity";
 import { SportingMedia } from "./sporting-media";
 
 /** One native tab owns its exact calendar traversal; inactive panels keep data without issuing reads. */
@@ -95,6 +99,7 @@ export function SportingCalendar({
 
 /** Native calendar read state; validated DTOs and their query lifecycle remain with the caller. */
 export interface SportingCalendarViewProps {
+  presentation?: CalendarPresentation;
   queryKey: QueryKey;
   calendar: Pick<
     UseInfiniteQueryResult<InfiniteData<MatchCalendarResponse>, Error>,
@@ -143,6 +148,7 @@ export function SportingCalendarView(
 }
 
 function CalendarViewport({
+  presentation,
   queryKey,
   calendar,
   category,
@@ -165,7 +171,10 @@ function CalendarViewport({
   const list = useRef<LegendListRef>(null);
   const offset = useRef(0);
   const [listWidth, setListWidth] = useState(0);
-  const { stacked, columns } = useCalendarLayout(listWidth);
+  const home = presentation === "home";
+  const layout = useCalendarLayout(listWidth);
+  const stacked = home || layout.stacked;
+  const columns = home ? 1 : layout.columns;
   const days = useMemo(() => calendarDays(calendar.data), [calendar.data]);
   const rows = useMemo(() => calendarRows(days, stacked), [days, stacked]);
   const stickyHeaderIndices = useMemo(
@@ -291,7 +300,11 @@ function CalendarViewport({
       // Re-evaluate retained cells after travel without replacing their grouping or viewport.
       extraData={displayZone}
       numColumns={columns}
-      onLayout={({ nativeEvent }) => setListWidth(nativeEvent.layout.width)}
+      onLayout={
+        home
+          ? undefined
+          : ({ nativeEvent }) => setListWidth(nativeEvent.layout.width)
+      }
       overrideItemLayout={(layout, item, _index, columns) => {
         const singleSpan =
           item.kind === "date" || item.kind === "space" || columns === 1;
@@ -314,6 +327,7 @@ function CalendarViewport({
         active: loading,
         content: (
           <CalendarLoading
+            presentation={presentation}
             category={category}
             columns={columns}
             stacked={stacked}
@@ -334,17 +348,27 @@ function CalendarViewport({
           return null;
         }
         if (item.kind === "date") {
-          return <CalendarDate row={item} stacked={stacked} reveal={reveal} />;
+          return (
+            <CalendarDate
+              row={item}
+              home={home}
+              stacked={stacked}
+              reveal={reveal}
+            />
+          );
         }
         const match = (
           <View
             style={[
               calendarStyles.matchInset,
+              home && calendarStyles.homeInset,
               item.first && calendarStyles.firstMatch,
-              item.last && calendarStyles.lastMatch,
+              item.last &&
+                (home ? calendarStyles.homeEnd : calendarStyles.lastMatch),
             ]}
           >
             <CalendarMatch
+              presentation={presentation}
               key={item.match.id}
               match={item.match}
               displayTimeZone={displayZone}
@@ -354,6 +378,7 @@ function CalendarViewport({
         );
         return item.first ? (
           <CalendarPoolGroupStart
+            home={home}
             pool={item.match.pool}
             linked={
               item.match.pool.pool.id.toLowerCase() !==
@@ -402,10 +427,12 @@ function CalendarViewport({
 /** The full spoken heading retains the server-grouped civil day without a relative prefix. */
 function CalendarDate({
   row: { date, groupKey },
+  home,
   stacked,
   reveal,
 }: Readonly<{
   row: Extract<CalendarRow, { kind: "date" }>;
+  home: boolean;
   stacked: boolean;
   reveal: ContentReveal;
 }>) {
@@ -417,22 +444,38 @@ function CalendarDate({
       accessible
       accessibilityRole="header"
       accessibilityLabel={formatSportingDay(date)}
-      style={stacked ? { backgroundColor } : styles.lateralDate}
+      style={
+        home ? undefined : stacked ? { backgroundColor } : styles.lateralDate
+      }
     >
       <ContentRevealBlock
         reveal={reveal}
         blockKey={groupKey}
-        style={[
-          calendarStyles.dateHeading,
-          stacked && calendarStyles.stackedDate,
-        ]}
+        style={
+          home
+            ? [colors.card.raised, calendarStyles.floatingDate]
+            : [
+                calendarStyles.dateHeading,
+                stacked && calendarStyles.stackedDate,
+              ]
+        }
       >
-        <Text style={[styles.date, { color: colors.text }]}>
-          {dayFormat.format(value)}
-        </Text>
-        <Text
-          style={[styles.dateMeta, { color: colors.secondaryText }]}
-        >{`${weekdayFormat.format(value)}\n${monthFormat.format(value)}`}</Text>
+        {home ? (
+          <Text style={[styles.homeDate, { color: colors.text }]}>
+            {homeDateFormat
+              .format(value)
+              .replace(/^./, (letter) => letter.toUpperCase())}
+          </Text>
+        ) : (
+          <>
+            <Text style={[styles.date, { color: colors.text }]}>
+              {dayFormat.format(value)}
+            </Text>
+            <Text
+              style={[styles.dateMeta, { color: colors.secondaryText }]}
+            >{`${weekdayFormat.format(value)}\n${monthFormat.format(value)}`}</Text>
+          </>
+        )}
       </ContentRevealBlock>
     </View>
   );
@@ -477,6 +520,7 @@ function CalendarGroupPart({
 /** A group's first virtual cell clips the shared halo behind its heading and first match. */
 function CalendarPoolGroupStart({
   pool,
+  home,
   linked,
   active,
   last,
@@ -484,6 +528,7 @@ function CalendarPoolGroupStart({
 }: Readonly<
   PropsWithChildren<{
     pool: MatchSummaryResponse["pool"];
+    home: boolean;
     linked: boolean;
     active: boolean;
     last: boolean;
@@ -491,28 +536,47 @@ function CalendarPoolGroupStart({
 >) {
   const { colors } = useTheme();
   const division = pool.classification.division;
-  const metadata = [division?.name, genderLabel(pool.classification.gender)]
-    .filter(Boolean)
-    .join(" ");
+  const gender = genderLabel(pool.classification.gender);
+  const format = home ? formatLabel(pool.classification.format) : undefined;
+  const metadata = [division?.name, format, gender].filter(Boolean).join(" ");
 
   function renderGroup(logo: ReactNode, atmosphere?: ReactNode) {
     const heading = (
       <>
         {atmosphere}
         {logo}
-        <View style={calendarStyles.poolCopy}>
+        <View
+          style={[calendarStyles.poolCopy, home && calendarStyles.homePoolCopy]}
+        >
           <Text
             accessibilityRole="header"
             accessibilityLabel={pool.pool.name}
-            numberOfLines={2}
+            numberOfLines={home ? undefined : 2}
             ellipsizeMode="tail"
-            style={[styles.poolName, { color: colors.text }]}
+            style={[
+              home ? tokens.typography.heading : styles.poolName,
+              { color: colors.text },
+            ]}
           >
             {pool.pool.name}
           </Text>
-          <Text style={[styles.metadata, { color: colors.secondaryText }]}>
-            {metadata}
-          </Text>
+          {home ? (
+            <>
+              {division && (
+                <IdentityBadge label={division.name} color={division.color} />
+              )}
+              {(format || gender) && (
+                <View style={styles.facts}>
+                  {format && <IdentityBadge label={format} />}
+                  {gender && <IdentityBadge label={gender} />}
+                </View>
+              )}
+            </>
+          ) : (
+            <Text style={[styles.metadata, { color: colors.secondaryText }]}>
+              {metadata}
+            </Text>
+          )}
         </View>
       </>
     );
@@ -543,6 +607,16 @@ function CalendarPoolGroupStart({
     );
   }
 
+  if (home) {
+    return renderGroup(
+      <IdentityLogo
+        identity={pool.pool}
+        kind="pool"
+        division={division}
+        size={calendarLogo.pool}
+      />,
+    );
+  }
   return division ? (
     <SportingLogo
       identity={division}
@@ -554,6 +628,12 @@ function CalendarPoolGroupStart({
   );
 }
 
+const homeDateFormat = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "UTC",
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
 const dayFormat = new Intl.DateTimeFormat("fr-FR", {
   timeZone: "UTC",
   day: "numeric",
@@ -575,6 +655,8 @@ const styles = StyleSheet.create({
   stateAfterHeader: { paddingTop: 0 },
   sceneHeader: { gap: tokens.spacing.lg, marginBottom: tokens.spacing.lg },
   date: { ...tokens.typography.headingXl },
+  homeDate: { ...tokens.typography.strong, textAlign: "center" },
+  facts: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.tight },
   dateMeta: { ...tokens.typography.metadata },
   lateralDate: { alignSelf: "flex-start" },
   groupClip: {

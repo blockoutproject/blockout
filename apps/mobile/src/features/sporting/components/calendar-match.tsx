@@ -1,63 +1,104 @@
 import { CircleAlert } from "lucide-react-native";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
-import { tokens } from "@/shared/theme/tokens";
+import { appearanceColors, tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { divisionTextColor } from "../presentation";
 import { SportingLink } from "../link";
 import { formatSportingTime } from "../model/sporting-time";
-import { SportingLogo } from "./sporting-identity";
-import { calendarStyles, calendarTimeWidth } from "./calendar-styles";
+import { matchStatusLabel } from "../model/match-presentation";
+import { IdentityBadge, SportingLogo } from "./sporting-identity";
+import {
+  calendarLogo,
+  calendarStyles,
+  calendarTimeWidth,
+  type CalendarPresentation,
+} from "./calendar-styles";
 
 /** Compact calendar row retains server classification and opens the exact encounter. */
 export interface CalendarMatchProps {
   match: MatchSummaryResponse;
   displayTimeZone: string;
+  presentation?: CalendarPresentation;
   /** Mounted native tabs retain their rows; only the active tab can continue an accepted opening. */
   active?: boolean;
 }
 
-/** Approved Match Row: full-width result indication, team rows, then time or supplied scores. */
+/** Keep the same result qualification on Home and the detail calendars. */
+function qualification(match: MatchSummaryResponse) {
+  if (!match.result || match.result.state === "final") {
+    return undefined;
+  }
+  const label = matchStatusLabel(match);
+  return match.category === "completed"
+    ? `${label} - Résultat définitif indisponible`
+    : label;
+}
+
 export function CalendarMatch({
   match,
   displayTimeZone,
+  presentation,
   active = true,
 }: Readonly<CalendarMatchProps>) {
   const { colors, context } = useTheme();
   const { fontScale } = useWindowDimensions();
   const division = match.pool.classification.division;
-  const accent = division?.color ?? context.primary;
-  const foreground = division ? divisionTextColor(accent) : context.onAction;
   const result = match.result;
   const hasScore =
     result?.homeSets !== undefined && result.awaySets !== undefined;
   const instant = match.schedule.instant;
+  const encounter = `${match.home.name} - ${match.away.name}`;
+  const score = hasScore
+    ? `${result.homeSets} à ${result.awaySets}`
+    : undefined;
+  const banner = qualification(match);
+  const missing =
+    match.category === "completed" && !result
+      ? matchStatusLabel(match)
+      : undefined;
+  if (presentation === "home") {
+    const value = hasScore
+      ? `${result.homeSets} - ${result.awaySets}`
+      : (result?.specialLabel ??
+        missing ??
+        (instant
+          ? formatSportingTime(instant, displayTimeZone)
+          : "Heure à confirmer"));
+    const label = [`Ouvrir le match ${encounter}`, score ?? value, banner]
+      .filter(Boolean)
+      .join(", ");
+    return (
+      <SportingLink
+        kind="match"
+        id={match.id}
+        label={label}
+        active={active}
+        style={[calendarStyles.homeCard, { backgroundColor: colors.surface }]}
+      >
+        {banner && <Text style={styles.banner}>{banner}</Text>}
+        <View style={calendarStyles.faceOff}>
+          <CalendarTeam team={match.home} />
+          <View style={calendarStyles.center}>
+            <IdentityBadge
+              label={value}
+              color={division?.color ?? colors.inverse}
+              variant={missing || (!result && !instant) ? "fact" : "value"}
+            />
+          </View>
+          <CalendarTeam team={match.away} />
+        </View>
+      </SportingLink>
+    );
+  }
+  const accent = division?.color ?? context.primary;
+  const foreground = division ? divisionTextColor(accent) : context.onAction;
   const time =
     !hasScore && instant
       ? formatSportingTime(instant, displayTimeZone)
       : undefined;
-  const scoreOrTime = hasScore
-    ? `${result.homeSets} à ${result.awaySets}`
-    : (time ?? "Heure à définir");
-  const unavailable =
-    match.category === "completed" && result?.state !== "final";
-  let status;
-  if (unavailable) {
-    if (result?.state === "provisional") {
-      status = "Score provisoire - Résultat définitif indisponible";
-    } else if (result?.state === "unconfirmed") {
-      status = "Résultat non confirmé - Résultat définitif indisponible";
-    } else {
-      status = "Résultat indisponible";
-    }
-  } else if (result?.state === "provisional") {
-    status = "Score provisoire";
-  } else if (result?.state === "unconfirmed") {
-    status = "Résultat non confirmé";
-  } else {
-    status = undefined;
-  }
-  const encounter = `${match.home.name} - ${match.away.name}`;
+  const scoreOrTime = score ?? time ?? "Heure à définir";
+  const status = banner ?? missing;
   const matchLabel = `Ouvrir le match ${encounter}, ${scoreOrTime}${status ? `, ${status}` : ""}${result?.specialLabel ? `, ${result.specialLabel}` : ""}`;
   return (
     <SportingLink
@@ -142,7 +183,57 @@ export function CalendarMatch({
   );
 }
 
+function CalendarTeam({
+  team,
+}: Readonly<{ team: MatchSummaryResponse["home"] }>) {
+  const { colors, scheme } = useTheme();
+  return (
+    <View style={calendarStyles.side}>
+      <View
+        style={[
+          styles.crest,
+          {
+            backgroundColor:
+              scheme === "light" ? colors.subtle : colors.logoSurface,
+          },
+        ]}
+      >
+        <SportingLogo
+          identity={team}
+          kind="team"
+          presentation="identity"
+          size={tokens.size.media.match}
+        />
+      </View>
+      <View style={calendarStyles.teamName}>
+        <Text style={[styles.sideName, { color: colors.text }]}>
+          {team.name}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  crest: {
+    width: calendarLogo.team,
+    height: calendarLogo.team,
+    borderRadius: tokens.radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  banner: {
+    backgroundColor: appearanceColors.light.surface,
+    color: appearanceColors.light.text,
+    ...tokens.typography.metadata,
+    textAlign: "center",
+    padding: tokens.spacing.tight,
+  },
+  sideName: {
+    ...tokens.typography.strong,
+    lineHeight: tokens.typography.label.lineHeight,
+    textAlign: "center",
+  },
   status: {
     flexDirection: "row",
     gap: tokens.spacing.tight,

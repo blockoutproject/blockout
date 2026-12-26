@@ -54,6 +54,7 @@ export function PersonalCalendar({
 
   return (
     <SportingCalendarView
+      presentation="home"
       queryKey={options.queryKey}
       calendar={calendar}
       category={category}

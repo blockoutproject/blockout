@@ -6,10 +6,16 @@ import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { useCalendarLayout } from "../hooks/use-calendar-layout";
-import { calendarStyles, calendarTimeWidth } from "./calendar-styles";
+import {
+  calendarLogo,
+  calendarStyles,
+  calendarTimeWidth,
+  type CalendarPresentation,
+} from "./calendar-styles";
 
 /** Two initial dated groups use the owning calendar's measured native geometry. */
 export interface CalendarLoadingProps {
+  presentation?: CalendarPresentation;
   category?: CalendarCategoryEnum;
   columns?: number;
   stacked?: boolean;
@@ -31,6 +37,7 @@ export function CalendarLoading({
 /** Reserves the date rail, pool heading and one fixture per group for the initial read or preview. */
 export function CalendarSkeleton({
   category = "upcoming",
+  presentation,
   columns,
   stacked,
 }: Readonly<Omit<CalendarLoadingProps, "label">>) {
@@ -40,6 +47,14 @@ export function CalendarSkeleton({
       ? viewport
       : { columns, stacked };
   const { fontScale } = useWindowDimensions();
+  if (presentation === "home") {
+    return (
+      <>
+        <HomeGroupSkeleton />
+        <HomeGroupSkeleton />
+      </>
+    );
+  }
   return (
     <View>
       {Array.from({ length: 2 }, (_, index) => (
@@ -67,6 +82,69 @@ export function CalendarSkeleton({
           />
         </View>
       ))}
+    </View>
+  );
+}
+
+/** The Home center keeps the same place for a time, a score or an unknown value. */
+function HomeGroupSkeleton() {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.homeGroup}>
+      <View style={[colors.card.raised, calendarStyles.floatingDate]}>
+        <TextSkeleton width={tokens.sporting.dateMinWidth} />
+      </View>
+      <View style={[styles.pool, colors.card.raised]}>
+        <View style={calendarStyles.poolHeading}>
+          <Skeleton
+            width={calendarLogo.pool}
+            height={calendarLogo.pool}
+            radius={tokens.radius.full}
+          />
+          <View style={calendarStyles.poolCopy}>
+            <TextSkeleton role="heading" width="85%" />
+            <TextSkeleton role="label" width="70%" />
+            <TextSkeleton role="label" width="50%" />
+          </View>
+        </View>
+        <View
+          style={[
+            calendarStyles.homeInset,
+            calendarStyles.firstMatch,
+            calendarStyles.homeEnd,
+          ]}
+        >
+          <View
+            style={[
+              calendarStyles.homeCard,
+              calendarStyles.faceOff,
+              { backgroundColor: colors.surface },
+            ]}
+          >
+            <HomeTeamSkeleton />
+            <View style={calendarStyles.center}>
+              <Skeleton
+                width={tokens.sporting.calendarMatch.timeWidth}
+                height={tokens.size.media.match}
+              />
+            </View>
+            <HomeTeamSkeleton />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function HomeTeamSkeleton() {
+  return (
+    <View style={calendarStyles.side}>
+      <Skeleton
+        width={calendarLogo.team}
+        height={calendarLogo.team}
+        radius={tokens.radius.full}
+      />
+      <TextSkeleton width="85%" />
     </View>
   );
 }
@@ -183,6 +261,7 @@ function TeamSkeleton({
 }
 
 const styles = StyleSheet.create({
+  homeGroup: { marginBottom: tokens.layout.list.gap },
   pool: { overflow: "hidden", borderRadius: tokens.radius.panel },
   group: {
     flexDirection: "row",
