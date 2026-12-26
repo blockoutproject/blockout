@@ -4,7 +4,7 @@
 
 **Input**: [spec.md](spec.md), [F02 sporting data](../002-sporting-data/plan.md), [F06 personal selection](../009-following-personal-feed/plan.md), [F09 entitlements](../006-pro-subscriptions/plan.md) and [F13 shared presentation](../003-shared-quality/plan.md).
 
-**Status**: The Home calendar plan is in review. Club, Team and Pool retain their approved plan and [tasks](tasks.md#phase-dependencies).
+**Status**: The Home calendar plan is approved. The [implementation sequence](tasks.md#phase-dependencies) covers both Home tabs.
 
 ## Summary
 
