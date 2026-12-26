@@ -156,7 +156,7 @@ description: "Implementation tasks for F06 following and the personal feed"
 
 **Goal**: Expose honest public counts and ordinary failed-write feedback without undoing confirmed success or replaying a mutation.
 
-**Scope**: A22–A28; FR-001, FR-020, FR-022–028; SC-005–006.
+**Scope**: A22–A30, FR-001–002, FR-008, FR-020, FR-022–029 and SC-005–007.
 
 **Independent Test**: Repeat/hide/restore a relation, lose a write response, refuse another write and fail dependent reads after confirmed success. Check original-session isolation, ordinary settlement reads and F07 current-follow eligibility without promising delivery.
 
