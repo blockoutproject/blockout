@@ -49,6 +49,11 @@ final class FfvbCycles {
     return cycle == null || owners.containsKey(cycle);
   }
 
+  boolean ownsGrant(Grant grant) {
+    Owner owner = owners.get(grant.cycleId());
+    return owner != null && owner.context().getCycle().cycleOrder() == grant.cycleOrder();
+  }
+
   boolean explicit(UUID cycle) {
     Owner owner = owners.get(cycle);
     return owner != null && owner.context().getCycle().mode() != CollectionModeEnum.PERIODIC;

@@ -172,6 +172,12 @@ final class FfvbDemand {
 
   /** Failed reads leave the previous ages intact and publish no partial demand samples. */
   Map<UUID, Plan> evaluate(UUID incarnationId, List<ControlWork> controls, Instant now) {
+    return evaluate(incarnationId, controls, now, null);
+  }
+
+  Map<UUID, Plan> evaluate(
+      UUID incarnationId, List<ControlWork> controls, Instant now, @Nullable FfvbPilot pilot) {
+    List<Fact> selected = List.of();
     // A missed or unconfirmed decision cannot renew the release opportunity.
     ReleasedExport last = released;
     released = null;
@@ -190,6 +196,9 @@ final class FfvbDemand {
       Plan plan =
           FfvbSchedule.plan(
               facts, now, target -> current.get(new Scope(target)), recheck, previous);
+      if (pilot != null && pilot.getControlId().equals(control.id())) {
+        selected = facts;
+      }
       plans.put(control.id(), plan);
       all.addAll(facts);
     }
@@ -199,6 +208,11 @@ final class FfvbDemand {
           measure(all, plans.values(), now);
           lastSuccess = now.getEpochSecond();
         });
+    if (pilot != null) {
+      UUID id = pilot.getControlId();
+      FfvbPilot.require(plans.containsKey(id));
+      return Map.of(id, pilot.getScope().select(selected, plans.get(id)));
+    }
     return plans;
   }
 

@@ -5,6 +5,7 @@ import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSource;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderResponse;
+import com.blockout.collector.acquisition.ffvb.FfvbPilotProperties;
 import com.blockout.collector.acquisition.ffvb.FfvbRequestBudget;
 import com.blockout.collector.acquisition.ffvb.FfvbSourceDiscovery;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderConnection;
@@ -63,6 +64,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProp
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.util.StringUtils;
@@ -176,11 +178,20 @@ public class AcquisitionConfiguration {
     return new CollectorOperationsApi(client);
   }
 
+  @Configuration(proxyBeanMethods = false)
+  @Profile("ffvb-pilot")
+  @EnableConfigurationProperties(FfvbPilotProperties.class)
+  static class PilotConfiguration {}
+
   /** Share the same physical start budget between passage dispatch and the transport. */
   @Bean
   @ConditionalOnBooleanProperty("blockout.acquisition.ffvb-enabled")
-  FfvbRequestBudget ffvbRequestBudget(Clock clock) {
-    return new FfvbRequestBudget(clock, meters);
+  FfvbRequestBudget ffvbRequestBudget(
+      Clock clock, AcquisitionProperties properties, @Nullable FfvbPilotProperties pilot) {
+    if (pilot != null && !StringUtils.hasText(properties.ffvbProxy())) {
+      throw new IllegalStateException("FFVB qualification requires a configured gateway");
+    }
+    return new FfvbRequestBudget(clock, meters, pilot);
   }
 
   /** One transport for FFVB discovery, club sheets and competition reads across all seasons. */

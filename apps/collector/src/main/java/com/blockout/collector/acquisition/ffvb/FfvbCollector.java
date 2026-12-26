@@ -41,9 +41,11 @@ import java.util.concurrent.CancellationException;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
@@ -66,6 +68,7 @@ final class FfvbCollector {
   private final CollectPassage passages;
   private final FfvbClubSheets clubs;
   private final FfvbRequestBudget budget;
+  private final @Nullable FfvbPilot pilot;
   private final FfvbDemand demand;
   private final FfvbCycles cycles;
   private final TaskScheduler timer;
@@ -95,6 +98,7 @@ final class FfvbCollector {
     this.passages = passages;
     this.clubs = clubs;
     this.budget = budget;
+    pilot = budget.getPilot();
     demand = new FfvbDemand(backend, meters);
     cycles = new FfvbCycles(lifecycle, backend, passages, clock);
     this.timer = timer;
@@ -107,6 +111,13 @@ final class FfvbCollector {
     wake(clock.instant());
   }
 
+  @EventListener(ContextClosedEvent.class)
+  void closePilot() {
+    if (pilot != null) {
+      pilot.close();
+    }
+  }
+
   private void wake(Instant at) {
     if (lifecycle.isActive()) {
       timer.schedule(
@@ -114,6 +125,10 @@ final class FfvbCollector {
             try {
               executor.execute(this::run);
             } catch (TaskRejectedException busy) {
+              if (pilot != null) {
+                stopPilot(busy);
+                return;
+              }
               log.atWarn()
                   .addKeyValue("operation", "collection_schedule")
                   .addKeyValue("outcome", "saturated")
@@ -129,12 +144,46 @@ final class FfvbCollector {
 
   private void run() {
     try {
-      wake(step());
+      Instant next = step();
+      if (pilot == null || pilot.canStartAt(next)) {
+        wake(next);
+      } else if (!pilot.getScope().done()) {
+        stopPilot(new IllegalStateException("FFVB qualification limit reached"));
+      }
     } catch (CancellationException stopped) {
+      closePilot();
       abandon(PassageOutcome.CANCELLED);
     } catch (RuntimeException failure) {
+      if (pilot != null) {
+        stopPilot(failure);
+        return;
+      }
       reportFailure(failure, "FFVB selection stopped until the next work poll");
       wake(clock.instant().plus(POLL));
+    }
+  }
+
+  /** Hand off each retained GET at most once, and only while its original owner is current. */
+  private void stopPilot(RuntimeException failure) {
+    closePilot();
+    try {
+      reportFailure(failure, "FFVB qualification stopped");
+      if (lifecycle.isActive()
+          && !(failure instanceof CollectionBackendFailure)
+          && pending.stream()
+              .anyMatch(visit -> visit.supplement instanceof FfvbPassage.PendingExport)
+          && !backend
+              .access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB)
+              .reserved()) {
+        lifecycle.work().controls().stream()
+            .filter(control -> control.id().equals(pilot.getControlId()))
+            .findFirst()
+            .ifPresent(control -> pending.forEach(visit -> retainPendingHtml(visit, control)));
+      }
+    } catch (RuntimeException unconfirmed) {
+      reportFailure(unconfirmed, "FFVB retained observations unconfirmed");
+    } finally {
+      abandon(PassageOutcome.failure(failure));
     }
   }
 
@@ -173,6 +222,9 @@ final class FfvbCollector {
     Instant now = clock.instant();
     Duration wait = budget.delay(access);
     demand.access(access, now.plus(wait));
+    if (pilot != null) {
+      pilot.check(backend, incarnation, access);
+    }
     if (!wait.isZero()) {
       return now.plus(wait.compareTo(POLL) < 0 ? wait : POLL);
     }
@@ -194,7 +246,12 @@ final class FfvbCollector {
                         && c.requestId() == null
                         && !cycles.explicit(c.runningCycleId()))
             .toList();
-    Map<UUID, Plan> plans = demand.evaluate(incarnation, periodic, now);
+    if (pilot != null) {
+      ControlWork selected = controls.get(pilot.getControlId());
+      pilot.requireControl(selected);
+      FfvbPilot.require(eligible(selected));
+    }
+    Map<UUID, Plan> plans = demand.evaluate(incarnation, periodic, now, pilot);
     if (blocked) {
       if (!access.reserved()
           && access.hold() == ExchangeHoldEnum.TEMPORARY
@@ -213,10 +270,14 @@ final class FfvbCollector {
     // A failed read-only poll grants nothing and leaves existing continuations intact.
     // Once admission or delivery starts, an uncertain outcome requires reconciliation.
     try {
-      refresh(work, controls, now);
+      if (pilot == null) {
+        refresh(work, controls, now);
+      }
       return select(controls, plans, access, now);
     } catch (RuntimeException failure) {
-      abandon(PassageOutcome.failure(failure));
+      if (pilot == null) {
+        abandon(PassageOutcome.failure(failure));
+      }
       throw failure;
     }
   }
@@ -298,6 +359,10 @@ final class FfvbCollector {
     }
     FfvbSelection selection = new FfvbSelection(access.scopeFailures());
     FfvbRead visit = selection.next(choices, clock.instant(), access.starts());
+    if (pilot != null) {
+      pilot.requireSlot();
+      FfvbPilot.require(visit != null);
+    }
     if (visit == null) {
       return selection.wake(choices, now, wake);
     }
@@ -333,6 +398,12 @@ final class FfvbCollector {
       ReserveExchange command = request(visit, control, follow);
       turn = budget.reserve(backend, access, command, visit.redirect, visit.scopeKey());
       turn.run(current -> advance(visit, current));
+      if (pilot != null) {
+        FfvbPilot.require(turn.startedAt() != null && !turn.suspended() && !turn.failed());
+        if (visit.done && visit.traversal == null) {
+          pilot.getScope().served(visit.group);
+        }
+      }
       visit.redirect = turn.redirect();
       if (visit.done) {
         finish(visit);
@@ -342,7 +413,8 @@ final class FfvbCollector {
         }
       }
     } catch (CollectionBackendFailure failure) {
-      if (turn != null
+      if (pilot != null
+          || turn != null
           || control == null
           || failure.getKind() != CollectionBackendFailure.Kind.CONFLICT) {
         throw failure;
@@ -352,6 +424,9 @@ final class FfvbCollector {
       cycles.abandon(control.id(), PassageOutcome.REFUSED);
       reportFailure(failure, "FFVB reservation refused for the selected control");
     } catch (PermitUnavailable refused) {
+      if (pilot != null) {
+        throw refused;
+      }
       if (visit.directory == null) {
         finish(visit);
       }
@@ -416,6 +491,9 @@ final class FfvbCollector {
               .findFirst()
               .orElseThrow();
     }
+    if (pilot != null) {
+      pilot.requireControl(control);
+    }
     boolean first = visit.previous == null;
     return new ReserveExchange(
         incarnation,
@@ -440,17 +518,29 @@ final class FfvbCollector {
     }
     visit.previous = turn.reservation().reservationId();
     List<Grant> grants = turn.reservation().grants();
+    if (pilot != null) {
+      pilot.requireSlot();
+      FfvbPilotScope.checkGrants(visit, grants);
+      FfvbPilot.require(cycles.ownsGrant(grants.getFirst()));
+    }
     if (visit.initial == null) {
       cycles.assign(visit.control, grants);
       visit.initial = grants;
     }
     if (visit.supplement != null) {
-      visit.supplement.run();
+      if (pilot == null) {
+        visit.supplement.run();
+      } else {
+        pilot.export(visit, turn);
+        FfvbPilot.require(!cycles.observations(grants.getFirst().cycleId()).isIncomplete());
+      }
       visit.done = true;
       return;
     }
     Grant grant = grants.getFirst();
     PassageObservations owner = cycles.observations(grant.cycleId());
+    Set<UUID> present = null;
+    boolean valid = true;
     try {
       switch (grant.target().kind()) {
         case DISCOVERY -> {
@@ -459,7 +549,7 @@ final class FfvbCollector {
           }
           Read read = visit.traversal.next(grant::readOrdinal);
           if (read != null) {
-            Set<UUID> present =
+            present =
                 owner.submitCatalog(
                     grant.target(),
                     grant.readOrdinal(),
@@ -474,7 +564,7 @@ final class FfvbCollector {
           visit.supplement =
               () -> passages.collectSheet(grant.target(), owner, grant.readOrdinal(), post);
         }
-        case CALENDAR, STANDINGS -> readPage(visit, turn, grants);
+        case CALENDAR, STANDINGS -> valid = readPage(visit, turn, grants);
         default -> throw new IllegalStateException("Unsupported FFVB work");
       }
     } catch (CancellationException | CollectionBackendFailure | PermitUnavailable stopped) {
@@ -484,9 +574,16 @@ final class FfvbCollector {
       pending.addAll(cycles.afterMenu(visit, grant.cycleId(), null));
       visit.done = true;
     }
+    if (pilot != null) {
+      FfvbPilot.require(
+          valid && !owner.isIncomplete() && (visit.traversal == null || !visit.traversal.failed()));
+      if (visit.done && visit.traversal != null) {
+        pilot.getScope().catalogue(grant.target().sourceBindingId(), present);
+      }
+    }
   }
 
-  private void readPage(FfvbRead visit, Turn turn, List<Grant> grants) {
+  private boolean readPage(FfvbRead visit, Turn turn, List<Grant> grants) {
     URI url = FfvbPage.complete(URI.create(visit.group.reference()));
     FfvbPassage reader = source.passage();
     FfvbPassage.PendingExport export =
@@ -506,14 +603,18 @@ final class FfvbCollector {
       cycles.finished(pendingByRole.get(false));
     }
     if (turn.failed() || turn.suspended()) {
-      return;
+      return false;
     }
     Instant now = clock.instant();
+    boolean valid = true;
     for (Grant grant : grants) {
       if (!grant.optional()) {
-        demand.structure(grant.target(), reader.validStructure(grant.target()), now);
+        boolean structure = reader.validStructure(grant.target());
+        demand.structure(grant.target(), structure, now);
+        valid &= structure;
       }
     }
+    return valid;
   }
 
   private void validate(FfvbRead visit) {

@@ -26,6 +26,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -45,6 +46,9 @@ public final class PassageObservations {
   private final Tracer tracer;
   private final Set<UUID> conditionalStandings = new HashSet<>();
   private volatile CollectionBackendFailure missingEvidence;
+
+  /** True if any phase failed or lacked confirmation, including a rejected evidence write. */
+  @Getter private volatile boolean incomplete;
 
   /** An unused conditional table legitimately has no evidence at completion. */
   void registerConditionalStandings(Target table) {
@@ -625,10 +629,14 @@ public final class PassageObservations {
 
   private boolean record(
       CollectionBackend.Result result, @Nullable RuntimeException acquisitionFailure) {
+    if (result.outcome() != CollectionOutcomeEnum.SUCCESS) {
+      incomplete = true;
+    }
     try {
       backend.record(context.activeId(), result);
       return true;
     } catch (CollectionBackendFailure failure) {
+      incomplete = true;
       String outcome =
           switch (failure.getKind()) {
             case CONFLICT -> throw failure;

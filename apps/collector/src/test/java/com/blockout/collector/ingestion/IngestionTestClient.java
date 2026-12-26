@@ -10,6 +10,8 @@ import com.blockout.collector.generated.ingestion.api.CollectionExchangesApi;
 import com.blockout.collector.generated.ingestion.api.CollectorOperationsApi;
 import com.blockout.collector.generated.ingestion.api.SportingApi;
 import io.micrometer.observation.ObservationRegistry;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
 import java.time.Duration;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
@@ -17,7 +19,8 @@ import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 /**
  * Actual configured generated transport for controlled HTTP tests; OAuth has its own real suite.
  */
-public record IngestionTestClient(ApiClient api, HttpComponentsClientHttpRequestFactory factory)
+public record IngestionTestClient(
+    ApiClient api, HttpComponentsClientHttpRequestFactory factory, ValidatorFactory validators)
     implements AutoCloseable {
   /**
    * Creates the production converters, timeout and no-retry transport against a local peer.
@@ -50,7 +53,7 @@ public record IngestionTestClient(ApiClient api, HttpComponentsClientHttpRequest
     ApiClient client =
         configuration.ingestionApiClient(factory, observations, properties, interceptor);
     client.setBearerToken("harmless-test-token");
-    return new IngestionTestClient(client, factory);
+    return new IngestionTestClient(client, factory, Validation.buildDefaultValidatorFactory());
   }
 
   public CollectionBackendClient collectionBackend() {
@@ -67,12 +70,14 @@ public record IngestionTestClient(ApiClient api, HttpComponentsClientHttpRequest
   }
 
   public SportingObservationClient sportingBackend() {
-    return new SportingObservationClient(new SportingApi(api), new SportingObservationMapperImpl());
+    return new SportingObservationClient(
+        new SportingApi(api), new SportingObservationMapperImpl(), validators.getValidator());
   }
 
   /** Releases the native pool after each scenario. */
   @Override
   public void close() throws Exception {
+    validators.close();
     factory.destroy();
   }
 }

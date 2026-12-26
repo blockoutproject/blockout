@@ -39,6 +39,7 @@ import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CollectorLifecycle.AdmittedCycle;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
 import com.blockout.collector.acquisition.application.PassageObservations;
+import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.application.QualifySource;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
@@ -65,6 +66,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -97,25 +99,105 @@ class FfvbCollectorTest {
   private final Attempt attempt = mock(Attempt.class);
   private final UUID runtime = UUID.randomUUID();
   private final UUID reservation = UUID.randomUUID();
-  private final FfvbRequestBudget budget = new FfvbRequestBudget(clock, meters);
+  private final FfvbRequestBudget budget = new FfvbRequestBudget(clock, meters, null);
   private final DiscoverSeasonSources discovery = mock(DiscoverSeasonSources.class);
   private final TaskScheduler timer = mock(TaskScheduler.class);
   private final SyncTaskExecutor executor = spy(new SyncTaskExecutor());
   private final CollectPassage passages = mock(CollectPassage.class);
-  private final FfvbCollector collector =
-      new FfvbCollector(
-          lifecycle,
-          backend,
-          source,
-          discovery,
-          new QualifySource(discovery, lifecycle, clock),
-          passages,
-          mock(FfvbClubSheets.class),
-          budget,
-          meters,
-          timer,
-          executor,
-          clock);
+  private final FfvbCollector collector = collector(budget);
+
+  private FfvbCollector collector(FfvbRequestBudget requests) {
+    return new FfvbCollector(
+        lifecycle,
+        backend,
+        source,
+        discovery,
+        new QualifySource(discovery, lifecycle, clock),
+        passages,
+        mock(FfvbClubSheets.class),
+        requests,
+        meters,
+        timer,
+        executor,
+        clock);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"3, 0, 60, 0", "2, 1, 60, 0", "2, 0, 0, 0", "2, 0, 60, 1"})
+  @DisplayName(
+      "Only the current registration, count and time allow qualification to reach selection")
+  void guardsPilot(long revision, long starts, long remaining, int selections) {
+    // Given
+    when(lifecycle.isActive()).thenReturn(true);
+    when(backend.current()).thenReturn(new CollectionBackend.Runtime(revision, runtime));
+    ArgumentCaptor<Runnable> tick = ArgumentCaptor.forClass(Runnable.class);
+    collector(new FfvbRequestBudget(clock, meters, permission(starts, remaining))).start();
+    verify(timer).schedule(tick.capture(), eq(NOW));
+
+    // When
+    tick.getValue().run();
+
+    // Then
+    verify(lifecycle, times(selections)).work();
+    verify(backend, never()).reserve(any());
+    verify(timer, times(1)).schedule(any(Runnable.class), any(Instant.class));
+  }
+
+  private static FfvbPilotProperties permission(long starts, long remaining) {
+    return new FfvbPilotProperties(
+        2,
+        starts,
+        6,
+        NOW.plusSeconds(remaining),
+        UUID.randomUUID(),
+        Map.of(
+            CollectionSourceScopeEnum.NATIONAL, UUID.randomUUID(),
+            CollectionSourceScopeEnum.REGIONAL, UUID.randomUUID(),
+            CollectionSourceScopeEnum.DEPARTMENTAL, UUID.randomUUID()));
+  }
+
+  @Test
+  @DisplayName("An expired probe after admission is a non-send without a provider hold")
+  void expiresBeforeTransport() {
+    // Given
+    FfvbRequestBudget requests = new FfvbRequestBudget(clock, meters, permission(0, 5));
+    Access probe = new Access(14000, 0, 0, false, true, null, null, null, List.of());
+    when(backend.current()).thenReturn(new CollectionBackend.Runtime(2, runtime));
+    requests.getPilot().check(backend, runtime, probe);
+    ReserveExchange command =
+        new ReserveExchange(
+            runtime,
+            CollectionProviderEnum.FFVB,
+            ExchangePurposeEnum.PUBLICATION,
+            UUID.randomUUID(),
+            1L,
+            null,
+            null,
+            null,
+            List.of());
+    FfvbRequestBudget.Turn turn =
+        requests.reserve(backend, probe, command, null, UUID.randomUUID());
+    when(attempt.startedAt()).thenReturn(null);
+    when(attempt.send(any(), any()))
+        .thenAnswer(
+            _ -> {
+              requests.beforeStart(() -> when(clock.instant()).thenReturn(NOW.plusSeconds(5)));
+              throw new AssertionError("Expired permission reached the provider");
+            });
+
+    // When
+    assertThatThrownBy(() -> turn.run(_ -> requests.read(attempt, 3)))
+        .isInstanceOf(PermitUnavailable.class);
+
+    // Then
+    verify(backend)
+        .report(
+            argThat(
+                r ->
+                    r.outcome() == ExchangeOutcomeEnum.NOT_SENT
+                        && r.startedAt() == null
+                        && r.hold() == null));
+  }
 
   @BeforeEach
   void prepare() {

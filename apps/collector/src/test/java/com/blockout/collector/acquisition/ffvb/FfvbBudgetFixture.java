@@ -36,7 +36,7 @@ public final class FfvbBudgetFixture extends FfvbRequestBudget {
   private boolean suspended;
 
   public FfvbBudgetFixture(Clock clock, MeterRegistry meters, CollectionBackend backend) {
-    super(clock, meters);
+    super(clock, meters, null);
     this.backend = backend;
     when(backend.reserve(any())).thenAnswer(_ -> new Reservation(UUID.randomUUID(), List.of()));
   }

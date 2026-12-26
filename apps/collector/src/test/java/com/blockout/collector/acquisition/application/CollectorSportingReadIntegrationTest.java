@@ -7,12 +7,9 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
 import com.blockout.collector.acquisition.application.FfvbControlFixture.Read;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationClient;
-import com.blockout.collector.acquisition.infrastructure.backend.SportingObservationMapperImpl;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition;
 import com.blockout.collector.acquisition.lnv.LnvPage;
 import com.blockout.collector.acquisition.lnv.LnvStandingsParser;
-import com.blockout.collector.generated.ingestion.api.SportingApi;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionStageEnum;
@@ -125,9 +122,7 @@ class CollectorSportingReadIntegrationTest {
     runtime.sql.update("UPDATE sporting_pool SET standings_url=calendar_url WHERE id=?", POOL);
     transport = runtime.connect((request, body, execution) -> execution.execute(request, body));
     backend = transport.collectionBackend();
-    sporting =
-        new SportingObservationClient(
-            new SportingApi(transport.api()), new SportingObservationMapperImpl());
+    sporting = transport.sportingBackend();
     lifecycle = new CollectorLifecycle(backend);
     lifecycle.start();
     ffvb = new FfvbControlFixture(backend, lifecycle);

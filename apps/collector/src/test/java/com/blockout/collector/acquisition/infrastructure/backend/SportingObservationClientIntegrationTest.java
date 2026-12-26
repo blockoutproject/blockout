@@ -395,6 +395,8 @@ class SportingObservationClientIntegrationTest {
   @CsvSource(
       delimiter = '|',
       value = {
+        "200 | '' | UNCONFIRMED",
+        "200 | {} | UNCONFIRMED",
         "200 | {\"sourceReference\":\"M1\",\"outcome\":\"future\"} | UNCONFIRMED",
         "200 | {\"sourceReference\":\"M1\",\"outcome\":\"accepted\",\"resourceId\":\"invalid-uuid\"} | UNCONFIRMED",
         "409 | {\"type\":\"urn:blockout:problem:conflict\",\"title\":\"Conflict\",\"status\":409} | CONFLICT",
