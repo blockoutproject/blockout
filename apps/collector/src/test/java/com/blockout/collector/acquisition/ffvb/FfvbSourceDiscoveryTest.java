@@ -379,6 +379,15 @@ class FfvbSourceDiscoveryTest {
     "blankStat,true,true",
     "optionalTable,true,false",
     "firstScore,true,true",
+    "missingClubs,,true",
+    "changedClub,false,true",
+    "invalidPoints,,true",
+    "partialConflict,false,true",
+    "noForm,,true",
+    "noFormScore,false,true",
+    "noFormClub,false,true",
+    "partial,,true",
+    "samePoints,true,true",
     "day,false,true",
     "score,false,true",
     "sets,false,true",
@@ -388,7 +397,7 @@ class FfvbSourceDiscoveryTest {
   })
   @DisplayName(
       "Only the next admitted individual read compares each registered role before delivery")
-  void comparesBeforeHandoff(String variation, boolean matches, boolean standings) {
+  void comparesBeforeHandoff(String variation, Boolean matches, boolean standings) {
     // Given
     String round = POOL.replace("poule=01", "division=U18&tour=01");
     String single = POOL.replace("poule=01", "poule=AX&coddiv=U18&tour=01");
@@ -403,6 +412,24 @@ class FfvbSourceDiscoveryTest {
           case "firstScore" ->
               original.replace(
                   "<td>3</td><td>0</td><td>25-20,25-19,25-21</td>", "<td></td><td></td><td></td>");
+          case "missingClubs" ->
+              FfvbCalendarFixture.form("ORG", "U18")
+                      .replace("cal_codtour value=''", "cal_codtour value=01")
+                  + FfvbCalendarFixture.withoutClubs(original);
+          case "noForm" -> FfvbCalendarFixture.withoutClubs(original);
+          case "noFormScore" ->
+              FfvbCalendarFixture.withoutClubs(original)
+                  .replace("<td>3</td><td>0</td>", "<td>3</td><td>1</td>");
+          case "noFormClub" ->
+              original.replace("value=001", "value=009").replace("value=002", "value=''");
+          case "partial", "partialConflict" ->
+              (variation.equals("partial") ? original : original.replace("value=001", "value=009"))
+                  + FfvbCalendarFixture.fixtures("M2")
+                      .replace("Journée 01", "Journée 02")
+                      .replace("Home<input", "<input");
+          case "invalidPoints" -> original.replace("25-21", "invalid");
+          case "changedClub" -> original.replace("value=001", "value=009");
+          case "samePoints" -> original.replace("25-21", "25 : 21");
           case "day" -> original.replace("Journée 01", "Journée 02");
           case "sets" -> original.replace("25-21", "25-22");
           case "score" -> original.replace("<td>3</td><td>0</td>", "<td>3</td><td>1</td>");
@@ -452,7 +479,9 @@ class FfvbSourceDiscoveryTest {
             unused -> assertThat(unused).isEmpty());
 
     // Then
-    if (matches) {
+    if (matches == null) {
+      verify(owner).submitCalendar(eq(calendar), eq(3L), any(), any(), any(), isNull(), isNull());
+    } else if (matches) {
       verify(owner)
           .submitCalendar(eq(calendar), eq(3L), any(), any(), any(), isNull(), eq(verified));
     } else {

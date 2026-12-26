@@ -19,7 +19,6 @@ import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.csv.CSVRecord;
@@ -49,25 +48,15 @@ record FfvbFacts(
   /** A shortened or ambiguous row still reserves its reference against other rows. */
   record Row(String reference, String matchday, @Nullable FfvbFacts facts) {
     /** A later export can fill a blank with a value that disagrees with the other page. */
-    boolean compatible(FfvbExport export) {
+    boolean compatible(Row observed, FfvbExport export) {
       CSVRecord csv = export.row(reference);
-      if (facts == null || csv == null) {
-        return true;
-      }
-      if (!facts.agrees(csv, matchday)) {
-        return false;
-      }
-      String day = knownDay(csv.get("Date").strip());
-      String detail = csv.get("Score").strip();
-      try {
-        return FfvbFacts.compatible(facts.time, knownTime(csv.get("Heure").strip()))
-            && (day.isEmpty() || facts.date.isEmpty() || parseDay(day).equals(parseDay(facts.date)))
-            && (detail.isEmpty()
-                || facts.points.isEmpty()
-                || Objects.equals(sets(detail), sets(facts.points)));
-      } catch (DateTimeParseException invalid) {
-        return true;
-      }
+      // A rejected export row contributes no facts to the individual observation.
+      return csv == null
+          || !observed.facts.agrees(csv, observed.matchday)
+          || facts.agrees(csv, matchday)
+              && FfvbFacts.compatible(facts.time, knownTime(csv.get("Heure").strip()))
+              && compatibleDay(facts.date, knownDay(csv.get("Date").strip()))
+              && compatiblePoints(facts.points, csv.get("Score").strip());
     }
 
     boolean needsExport() {
@@ -197,14 +186,32 @@ record FfvbFacts(
         && sameName(away, other.away.sourceName())
         && compatible(home.clubReference(), other.home.clubReference())
         && compatible(away.clubReference(), other.away.clubReference())
-        && compatible(date, other.date)
+        && compatibleDay(date, other.date)
         && compatible(time, other.time)
         && compatible(result, other.result)
-        && compatible(points, other.points);
+        && compatiblePoints(points, other.points);
   }
 
   private static boolean compatible(String left, String right) {
     return left.isBlank() || right.isBlank() || left.equals(right);
+  }
+
+  private static boolean compatibleDay(String left, String right) {
+    try {
+      return compatible(left, right) || parseDay(left).equals(parseDay(right));
+    } catch (DateTimeParseException invalid) {
+      // An unreadable date says nothing about the remaining fields.
+      return true;
+    }
+  }
+
+  private static boolean compatiblePoints(String left, String right) {
+    if (compatible(left, right)) {
+      return true;
+    }
+    List<SetScore> first = sets(left);
+    List<SetScore> second = sets(right);
+    return first == null || second == null || first.equals(second);
   }
 
   private boolean agrees(CSVRecord csv, String matchday) {

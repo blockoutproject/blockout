@@ -214,7 +214,9 @@ final class FfvbPassage {
     }
     FfvbComparison candidate = comparison(role.target());
     Publication proof =
-        candidate == null ? null : candidate.compare(role.target(), fixtures, export);
+        candidate == null
+            ? null
+            : candidate.compare(role.target(), fixtures, export, facts.acquisitionSuccessful());
     Instant observedAt = export != null && export.contributesTo(facts) ? at : read.receivedAt();
     return delivery(
         role,

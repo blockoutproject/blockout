@@ -260,7 +260,7 @@ final class FfvbCatalog {
       if (retained != null && pool.equals(alternatives.get(retained.calendarUrl()))) {
         URI individual = retained.calendarUrl();
         FfvbComparison comparison = calendar.comparison(individual, group);
-        if (!comparison.rows().isEmpty() || comparison.table() != null) {
+        if (comparison.fixtures() != null || comparison.table() != null) {
           comparisons.put(individual, comparison);
         }
       }

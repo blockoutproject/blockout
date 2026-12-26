@@ -59,8 +59,14 @@ import org.mockito.InOrder;
 
 @DisplayName("FFVB admitted publications")
 class FfvbPassageTest {
-  private static final URI EXPORT = publication("TEST").resolve("vbspo_calendrier_export.php");
   private static final String FORM = FfvbCalendarFixture.form("TEST", "DIV");
+  private static final URI SHARED = publication("TEST");
+  private static final URI EXPORT = SHARED.resolve("vbspo_calendrier_export.php");
+  private static final URI INDIVIDUAL =
+      URI.create(SHARED.toString().replace("division=DIV", "poule=AX&coddiv=DIV"));
+  private static final String INDIVIDUAL_FORM =
+      FORM.replace("value=DIV", "value=''")
+          .replace("name=cal_codpoule value=''", "name=cal_codpoule value=AX");
   private static final Instant HTML = Instant.parse("2026-12-20T14:00:00Z");
   private final ProviderHttpClient http = mock(ProviderHttpClient.class);
   private final PassageObservations observations = mock(PassageObservations.class);
@@ -537,10 +543,7 @@ class FfvbPassageTest {
   void qualifiesIndividualForm() {
     // Given
     URI url = URI.create(publication("TEST").toString().replace("division=DIV", "poule=AX"));
-    String form =
-        FORM.replace("value=DIV", "value=''")
-            .replace("name=cal_codpoule value=''", "name=cal_codpoule value=AX");
-    String html = form + withoutClubs(FfvbCalendarFixture.fixtures("M1"));
+    String html = INDIVIDUAL_FORM + withoutClubs(FfvbCalendarFixture.fixtures("M1"));
     when(http.page(url)).thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), url));
     when(http.postExport(eq(EXPORT), anyList(), eq(FfvbPage.CHARSET)))
         .thenReturn(new ProviderResponse(FfvbCalendarFixture.export("TEST", "M1"), EXPORT));
@@ -566,30 +569,31 @@ class FfvbPassageTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"score", "identity"})
-  @DisplayName("A conflicting export cannot confirm an earlier agreement with a blank")
-  void comparesCompletedRows(String field) {
+  @ValueSource(strings = {"empty", "missingClub"})
+  @DisplayName("An unresolved club leaves the comparison open and delivers the certain neighbor")
+  void retainsUnresolvedComparison(String variation) {
     // Given
-    URI shared = publication("TEST");
-    URI individual = URI.create(shared.toString().replace("division=DIV", "poule=AX&coddiv=DIV"));
-    String form =
-        FORM.replace("value=DIV", "value=''")
-            .replace("name=cal_codpoule value=''", "name=cal_codpoule value=AX");
-    Target pool = target(individual, "AX");
-    String current =
-        withoutClubs(group("AX", "M1"))
-            .replace(
-                "<td>3</td><td>0</td><td>25-20,25-19,25-21</td>", "<td></td><td></td><td></td>");
-    String previous = group("AX", "M1");
-    byte[] csv =
-        new String(FfvbCalendarFixture.export("TEST", "M1"), FfvbPage.CHARSET)
-            .replace(field.equals("score") ? "3/0" : "001", field.equals("score") ? "0/3" : "009")
-            .getBytes(FfvbPage.CHARSET);
+    Target pool = target(INDIVIDUAL, "AX");
+    String first = group("AX", "M1");
+    String second = FfvbCalendarFixture.fixtures("M2").replace("Journée 01", "Journée 02");
     FfvbCalendar page =
-        new FfvbCalendar(FfvbPage.parse(previous.getBytes(FfvbPage.CHARSET), shared), shared);
-    comparisons.put(new FfvbRead.Key(pool), page.comparison(individual, "AX"));
-    when(http.page(individual))
-        .thenReturn(new ProviderResponse((form + current).getBytes(FfvbPage.CHARSET), individual));
+        new FfvbCalendar(
+            FfvbPage.parse((first + second).getBytes(FfvbPage.CHARSET), SHARED), SHARED);
+    comparisons.put(new FfvbRead.Key(pool), page.comparison(INDIVIDUAL, "AX"));
+    String current = INDIVIDUAL_FORM + first + withoutClubs(second);
+    when(http.page(INDIVIDUAL))
+        .thenReturn(
+            new ProviderResponse(current.getBytes(FfvbPage.CHARSET), INDIVIDUAL),
+            new ProviderResponse(
+                (first + second.replace("value=001", "value=009")).getBytes(FfvbPage.CHARSET),
+                INDIVIDUAL));
+    byte[] csv =
+        variation.equals("empty")
+            ? FfvbCalendarFixture.export("TEST")
+            : new String(FfvbCalendarFixture.export("TEST", "M2"), FfvbPage.CHARSET)
+                .replace(";01;", ";02;")
+                .replace(";001;", ";;")
+                .getBytes(FfvbPage.CHARSET);
     when(http.postExport(eq(EXPORT), anyList(), any()))
         .thenReturn(new ProviderResponse(csv, EXPORT));
 
@@ -597,14 +601,78 @@ class FfvbPassageTest {
     Runnable export = read(10, List.of(pool));
     assertThat(export).isNotNull();
     export.run();
+    read(11, List.of(pool));
 
     // Then
+    ArgumentCaptor<Calendar> capture = ArgumentCaptor.captor();
+    verify(observations)
+        .submitCalendar(eq(pool), eq(10L), capture.capture(), any(), any(), isNull(), isNull());
+    assertThat(capture.getValue().complete()).isFalse();
+    assertThat(capture.getValue().matches())
+        .extracting(match -> match.nativeMatchReference())
+        .containsExactly("M1");
     verify(observations)
         .acquisitionFailed(
             eq(pool),
-            eq(10L),
+            eq(11L),
             any(),
-            eq(new Publication(pool.poolId(), individual, shared, false, true)));
+            eq(new Publication(pool.poolId(), INDIVIDUAL, SHARED, false, true)));
+    verifyNoMoreInteractions(observations);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"same", "score", "identity", "pointsWithInvalidDate"})
+  @DisplayName("A required export completes the comparison before delivery")
+  void comparesCompletedRows(String field) {
+    // Given
+    Target pool = target(INDIVIDUAL, "AX");
+    String current =
+        withoutClubs(group("AX", "M1"))
+            .replace(
+                "<td>3</td><td>0</td><td>25-20,25-19,25-21</td>", "<td></td><td></td><td></td>");
+    String previous = group("AX", "M1");
+    String original = new String(FfvbCalendarFixture.export("TEST", "M1"), FfvbPage.CHARSET);
+    String csv =
+        switch (field) {
+          case "same" -> original;
+          case "score" -> original.replace("3/0", "0/3");
+          case "identity" -> original.replace("001", "009");
+          default -> original.replace("25-21", "25-22").replace("2026-12-20", "invalid");
+        };
+    FfvbCalendar page =
+        new FfvbCalendar(FfvbPage.parse(previous.getBytes(FfvbPage.CHARSET), SHARED), SHARED);
+    comparisons.put(new FfvbRead.Key(pool), page.comparison(INDIVIDUAL, "AX"));
+    when(http.page(INDIVIDUAL))
+        .thenReturn(
+            new ProviderResponse(
+                (INDIVIDUAL_FORM + current).getBytes(FfvbPage.CHARSET), INDIVIDUAL));
+    when(http.postExport(eq(EXPORT), anyList(), any()))
+        .thenReturn(new ProviderResponse(csv.getBytes(FfvbPage.CHARSET), EXPORT));
+
+    // When
+    Runnable export = read(10, List.of(pool));
+    assertThat(export).isNotNull();
+    export.run();
+
+    // Then
+    if (field.equals("same")) {
+      verify(observations)
+          .submitCalendar(
+              eq(pool),
+              eq(10L),
+              any(),
+              any(),
+              any(),
+              isNull(),
+              eq(new Publication(pool.poolId(), INDIVIDUAL, SHARED, true, null)));
+    } else {
+      verify(observations)
+          .acquisitionFailed(
+              eq(pool),
+              eq(10L),
+              any(),
+              eq(new Publication(pool.poolId(), INDIVIDUAL, SHARED, false, true)));
+    }
     verifyNoMoreInteractions(observations);
   }
 
