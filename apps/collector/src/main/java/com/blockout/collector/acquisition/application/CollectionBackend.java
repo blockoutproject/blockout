@@ -99,17 +99,6 @@ public interface CollectionBackend {
     public StartCycle {
       selection = selection == null ? null : List.copyOf(selection);
     }
-
-    /** Preserve backend-selected work and validation without sending an empty selection. */
-    public StartCycle(
-        UUID cycleId,
-        UUID incarnationId,
-        UUID controlId,
-        UUID sourceBindingId,
-        long revision,
-        UUID requestId) {
-      this(cycleId, incarnationId, controlId, sourceBindingId, revision, requestId, null);
-    }
   }
 
   /** A qualified reference is opaque to the transport. Optional work never adds a request. */
@@ -272,11 +261,7 @@ public interface CollectionBackend {
       String municipality,
       String postalCode,
       String address,
-      boolean pointsFollowUp,
-      Instant fastWindowEndsAt,
-      Instant dueAt,
-      Integer intervalMinutes,
-      Boolean active) {}
+      boolean pointsFollowUp) {}
 
   /** Bounded snapshot page, without a persistent checkpoint or total count. */
   record TargetPage(
