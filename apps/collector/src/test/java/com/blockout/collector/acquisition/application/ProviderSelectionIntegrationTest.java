@@ -14,6 +14,8 @@ import static org.mockito.Mockito.when;
 import com.blockout.collector.CollectorApplication;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.ValidationWork;
+import com.blockout.collector.acquisition.ffvb.FfvbPilotProperties;
+import com.blockout.collector.acquisition.ffvb.FfvbRequestBudget;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
@@ -26,6 +28,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
@@ -38,6 +41,45 @@ import org.springframework.scheduling.support.SimpleTriggerContext;
 
 @DisplayName("Provider selection at startup and before admission")
 class ProviderSelectionIntegrationTest {
+  @Test
+  @DisplayName("Only a complete pilot with a gateway can start the bounded reader")
+  void requiresExplicitPilot() {
+    // Given
+    ApplicationContextRunner pilot =
+        new ApplicationContextRunner()
+            .withInitializer(new ConfigDataApplicationContextInitializer())
+            .withUserConfiguration(CollectorApplication.class)
+            .withPropertyValues(
+                "spring.profiles.active=ffvb-pilot",
+                "blockout.ffvb-pilot.revision=2",
+                "blockout.ffvb-pilot.starts=0",
+                "blockout.ffvb-pilot.limit=9",
+                "blockout.ffvb-pilot.expires-at=2026-10-24T16:05:00Z",
+                "blockout.ffvb-pilot.control-id=" + new UUID(0, 1),
+                "blockout.ffvb-pilot.pools.national=" + new UUID(0, 2),
+                "blockout.ffvb-pilot.pools.regional=" + new UUID(0, 3),
+                "blockout.ffvb-pilot.pools.departmental=" + new UUID(0, 4));
+    // When
+    pilot.run(
+        context ->
+            assertThat(context.getStartupFailure())
+                .hasRootCauseMessage("FFVB qualification requires a configured gateway"));
+    ApplicationContextRunner routed =
+        pilot.withPropertyValues("BLOCKOUT_ACQUISITION_FFVB_PROXY=http://gateway.test:8888");
+    // Then
+    routed.run(
+        context ->
+            assertThat(context)
+                .hasSingleBean(FfvbRequestBudget.class)
+                .hasSingleBean(FfvbPilotProperties.class));
+    routed
+        .withPropertyValues("blockout.ffvb-pilot.limit=0")
+        .run(
+            context ->
+                assertThat(context.getStartupFailure())
+                    .hasStackTraceContaining("ffvb-pilot.limit"));
+  }
+
   @ParameterizedTest
   @CsvSource({
     "true,true,true", "true,true,false", "true,false,true", "true,false,false",

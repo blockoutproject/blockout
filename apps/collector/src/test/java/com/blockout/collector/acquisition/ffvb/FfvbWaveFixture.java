@@ -201,7 +201,7 @@ public final class FfvbWaveFixture {
       SimpleMeterRegistry meters,
       URI origin)
       throws Exception {
-    FfvbRequestBudget budget = new FfvbRequestBudget(Clock.systemUTC(), meters);
+    FfvbRequestBudget budget = new FfvbRequestBudget(Clock.systemUTC(), meters, null);
     ReserveExchange request =
         new ReserveExchange(
             lifecycle.getIncarnationId(),
@@ -261,7 +261,7 @@ public final class FfvbWaveFixture {
             exchange.getResponseBody().write(body);
           }
         });
-    FfvbRequestBudget budget = new FfvbRequestBudget(clock, meters);
+    FfvbRequestBudget budget = new FfvbRequestBudget(clock, meters, null);
     peer.start();
     try (ProviderHttpClient transport = client(origin, meters, budget, lifecycle)) {
       FfvbSourceDiscovery source =

@@ -254,6 +254,10 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
       return links.first().url();
     }
 
+    boolean failed() {
+      return firstFailure != null;
+    }
+
     /** Return a result only when no other link remains. Never retain the page between reads. */
     @Nullable Read next(LongSupplier nextOrdinal) {
       lifecycle.requireActive();

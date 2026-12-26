@@ -20,21 +20,31 @@ import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Enforce one grant per physical transfer. The scheduler, never a waiting reader, owns the delay.
  */
-@RequiredArgsConstructor
 public class FfvbRequestBudget {
   private final Clock clock;
   private final MeterRegistry meters;
   private final ScopedValue<Turn> current = ScopedValue.newInstance();
   private long lastStart;
   private boolean started;
+
+  @Getter(AccessLevel.PACKAGE)
+  private final @Nullable FfvbPilot pilot;
+
+  /** The optional qualification restriction shares the ordinary FFVB budget. */
+  public FfvbRequestBudget(
+      Clock clock, MeterRegistry meters, @Nullable FfvbPilotProperties settings) {
+    this.clock = clock;
+    this.meters = meters;
+    pilot = settings == null ? null : new FfvbPilot(clock, settings);
+  }
 
   /** Use elapsed time as well as the durable bound across restarts and wall-clock changes. */
   Duration delay(Access access) {
@@ -61,6 +71,9 @@ public class FfvbRequestBudget {
     if (access.reserved() || access.hold() != null || !delay(access).isZero()) {
       throw refused();
     }
+    if (pilot != null) {
+      pilot.requireSlot();
+    }
     return new Turn(backend, access, request, backend.reserve(request), redirect, scopeKey);
   }
 
@@ -71,6 +84,9 @@ public class FfvbRequestBudget {
       throw refused();
     }
     requireActive.run();
+    if (pilot != null) {
+      pilot.consume();
+    }
     turn.sent = true;
     started = true;
     lastStart = System.nanoTime();
@@ -102,6 +118,10 @@ public class FfvbRequestBudget {
     Turn turn = authorized();
     if (turn.exchange != null) {
       throw refused();
+    }
+    if (pilot != null) {
+      pilot.requireSlot();
+      maxRedirects = 0;
     }
     FfvbExchange exchange =
         turn.redirect == null ? new FfvbExchange(request, maxRedirects) : turn.redirect;

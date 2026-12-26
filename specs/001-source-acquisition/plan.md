@@ -162,6 +162,12 @@ One short F01 transaction checks incarnation, current control revision, season, 
 
 For A63, pause or closure prevents new grants. Finish already committed work only as authorized and close blocked primary coverage as incomplete. A provider suspension also prevents pending continuations. Process replacement voids old grants. Opening a follow-up never mutates the paged primary selection or bypasses existing manual and initial scope guards.
 
+### Bounded FFVB qualification
+
+For A67 use the same FFVB reader, scheduler, grants, parsing and evidence paths. An explicit collector profile binds a single startup revision, absolute expiry and provider start budget to three existing pool identities. Verify the gateway and the next startup before authorization. Keep ordinary FFVB disabled outside the session. A stale mandate cannot authorize another registered process. Do not overlap senders or rely on process replacement to cancel an already granted transfer.
+
+Compute full demand before limiting periodic admission. During qualification admit only the three discovery roots and the links needed to finish their catalogues. After confirmed reconciliation, check the unchanged pool identities, levels and links against fresh facts. Admit both due roles per witness on its individual page. Preserve ordinary selection among these reads and required exports. Close on failure, refusal, ambiguity or deadline, including an incomplete walk with pending links. Let existing ownership reconciliation handle interrupted work. Validate generated sporting acknowledgements in the collector before mapping. A missing or invalid acknowledgement leaves integration unconfirmed. Keep the restrictions in the FFVB module. No new backend endpoint, storage, ingress contract or provider scheduler is required.
+
 ### Passage ownership
 
 LNV retains one publication follow-up on a competition tick. Check local ownership, runtime, control, active season, available slot, requested mode and operator activity. Skip bindings still in discovery. Reserve the primary's selected pools and exact page URLs until it ends, including scheduled or conditional standings and match details. A follow-up may select due calendars and missing-points details for present matches in the normal window. Keep qualified standings conditional for detail-only pools. The primary owns discovery and the ordinary detail sweep. Both providers identify live cycles exactly for polling and interruption. A follow-up updates the affected scope evidence.

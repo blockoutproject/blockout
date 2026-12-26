@@ -111,3 +111,13 @@ logging:
         - affected_count
         - partial_count
         - last_success_at
+
+---
+spring:
+  config:
+    activate:
+      on-profile: ffvb-pilot
+
+blockout:
+  acquisition:
+    ffvb-enabled: true

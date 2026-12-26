@@ -35,7 +35,7 @@ class FfvbRequestBudgetTest {
   private static final Instant NOW = Instant.parse("2026-10-24T16:00:00Z");
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final FfvbRequestBudget budget =
-      new FfvbRequestBudget(Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry());
+      new FfvbRequestBudget(Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), null);
   private final Access access = new Access(14000, 4, 0, false, false, null, null, null, List.of());
   private final ReserveExchange request =
       new ReserveExchange(

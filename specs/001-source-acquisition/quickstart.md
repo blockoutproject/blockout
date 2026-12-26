@@ -264,6 +264,14 @@ Check the [measurement definitions](plan.md#grafana-measurements) locally throug
 
 After local checks, propose separately authorized qualification on one standard championship per level. Confirm actual gateway routing, metrics delivery, a real change and its public visibility. Never induce a supplier refusal. Compare equivalent activity, eligible coverage and local time at the same pace. Record requests, bytes, database and process load, queueing delays, errors and skipped work. Keep hosted evidence private. Investigate lost coverage or slower corrections before promotion.
 
+### Bounded preproduction qualification
+
+Use a controlled origin first. Start with three approved source and pool pairs and extra work outside the selection. Compare the full menu acknowledgements with the original catalogues. Count network starts at the peer, including the first probe and any required export. Compare them with durable outcomes, the six separate roles and the public API. Exercise a missing or changed pool, a partial menu with a continuation, an uncertain result and a late wake. Verify that termination leaves LNV operating and that a replacement cannot spend the original authority.
+
+Use the collector profile `ffvb-pilot` for one registration only. Keep the ordinary enable switch off. Supply `blockout.ffvb-pilot` with the expected post-registration `revision`, the current absolute `starts`, the additional `limit`, the exclusive `expires-at` instant, the active `control-id` and `pools` keyed by national, regional and departmental level. Supply these values together through deployment settings. An HTTP gateway must be configured. A stale registration or mismatched count cannot start a transfer. The ordinary reader remains disabled after the profile is removed.
+
+For the approved preproduction session, retain the previous configuration, confirm an exclusive collector, permitted provider access, proxy, identity, current restrictions and recovery authority. Never publish live inputs. Keep the ordinary FFVB reader off. A session is finite even when its last transfer succeeds. Restore the disabled configuration afterwards. Check for an outstanding reservation before any further recovery. Report startup cost separately from detection of a genuine sporting change.
+
 ### Admission timing
 
 Check first and subsequent opportunities, stale choices and refused admissions. Compare [target selection and transaction completion](plan.md#admission-timing) on disposable PostgreSQL at equal scope. Measure projection pages, rows, statements and elapsed time separately from reservation, outcome and handoff. Increase the number of eligible needs and place the winner on the final page. A failed page cannot yield an empty or partial selection.
