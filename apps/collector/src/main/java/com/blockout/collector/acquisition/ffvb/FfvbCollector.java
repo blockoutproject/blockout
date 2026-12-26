@@ -9,6 +9,7 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Grant;
 import com.blockout.collector.acquisition.application.CollectionBackend.ReserveExchange;
 import com.blockout.collector.acquisition.application.CollectionBackend.ValidationWork;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
+import com.blockout.collector.acquisition.application.CollectionMetrics;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Qualification;
@@ -172,9 +173,7 @@ final class FfvbCollector {
           && !(failure instanceof CollectionBackendFailure)
           && pending.stream()
               .anyMatch(visit -> visit.supplement instanceof FfvbPassage.PendingExport)
-          && !backend
-              .access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB)
-              .reserved()) {
+          && !reservationPending()) {
         lifecycle.work().controls().stream()
             .filter(control -> control.id().equals(pilot.getControlId()))
             .findFirst()
@@ -185,6 +184,13 @@ final class FfvbCollector {
     } finally {
       abandon(PassageOutcome.failure(failure));
     }
+  }
+
+  private boolean reservationPending() {
+    Access access = backend.access(lifecycle.getIncarnationId(), CollectionProviderEnum.FFVB);
+    CollectionMetrics.record(
+        () -> budget.observe(access, clock.instant().plus(budget.delay(access))));
+    return access.reserved();
   }
 
   private void reportFailure(RuntimeException failure, String message) {
@@ -221,7 +227,7 @@ final class FfvbCollector {
     }
     Instant now = clock.instant();
     Duration wait = budget.delay(access);
-    demand.access(access, now.plus(wait));
+    budget.observe(access, now.plus(wait));
     if (pilot != null) {
       pilot.check(backend, incarnation, access);
     }

@@ -1,7 +1,6 @@
 package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend;
-import com.blockout.collector.acquisition.application.CollectionBackend.Access;
 import com.blockout.collector.acquisition.application.CollectionBackend.ControlWork;
 import com.blockout.collector.acquisition.application.CollectionBackend.Fact;
 import com.blockout.collector.acquisition.application.CollectionBackend.Facts;
@@ -16,7 +15,6 @@ import com.blockout.collector.acquisition.ffvb.FfvbSchedule.Plan;
 import com.blockout.collector.acquisition.ffvb.FfvbSchedule.ReleasedExport;
 import com.blockout.collector.generated.ingestion.model.CollectionSourceScopeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
-import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
@@ -47,54 +45,20 @@ final class FfvbDemand {
   private @Nullable ReleasedExport released;
 
   private volatile double lastSuccess = Double.NaN;
-  private volatile double nextStart = Double.NaN;
-  private volatile String suspension;
 
   FfvbDemand(CollectionBackend backend, MeterRegistry meters) {
     this.backend = backend;
     this.meters = meters;
     CollectionMetrics.record(
-        () -> {
-          Gauge.builder(
-                  "collection.ffvb.admission.last.success.time", this, demand -> demand.lastSuccess)
-              .description(
-                  "Latest complete FFVB demand evaluation across all controls, in Unix time")
-              .baseUnit("seconds")
-              .register(meters);
-          Gauge.builder("collection.ffvb.access.next.start.time", this, demand -> demand.nextStart)
-              .description("Earliest possible FFVB start at the last access check, in Unix time")
-              .baseUnit("seconds")
-              .register(meters);
-          for (String reason : List.of("reserved", "temporary", "review")) {
+        () ->
             Gauge.builder(
-                    "collection.ffvb.access.suspended", this, demand -> demand.suspended(reason))
-                .tag("reason", reason)
-                .register(meters);
-          }
-        });
-  }
-
-  private double suspended(String reason) {
-    String current = suspension;
-    if (current == null) {
-      return Double.NaN;
-    }
-    return reason.equals(current) ? 1 : 0;
-  }
-
-  /** An outstanding reservation or a review has no known automatic release time. */
-  void access(Access access, Instant earliest) {
-    if (access.reserved() || access.hold() == ExchangeHoldEnum.REVIEW) {
-      suspension = access.reserved() ? "reserved" : access.hold().getValue();
-      nextStart = Double.NaN;
-      return;
-    }
-    suspension = access.hold() == null ? "" : access.hold().getValue();
-    Instant retry = access.retryAfter();
-    nextStart =
-        retry != null && retry.isAfter(earliest)
-            ? retry.getEpochSecond()
-            : earliest.getEpochSecond();
+                    "collection.ffvb.admission.last.success.time",
+                    this,
+                    demand -> demand.lastSuccess)
+                .description(
+                    "Latest complete FFVB demand evaluation across all controls, in Unix time")
+                .baseUnit("seconds")
+                .register(meters));
   }
 
   /** Shared reads leave the individual link and round of each role unchanged. */

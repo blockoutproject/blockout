@@ -11,6 +11,7 @@ import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpClient.Attempt;
 import com.blockout.collector.generated.ingestion.model.ExchangeHoldEnum;
 import com.blockout.collector.generated.ingestion.model.ExchangeOutcomeEnum;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
@@ -34,6 +35,8 @@ public class FfvbRequestBudget {
   private final ScopedValue<Turn> current = ScopedValue.newInstance();
   private long lastStart;
   private boolean started;
+  private volatile double nextStart = Double.NaN;
+  private volatile @Nullable String suspension;
 
   @Getter(AccessLevel.PACKAGE)
   private final @Nullable FfvbPilot pilot;
@@ -44,6 +47,61 @@ public class FfvbRequestBudget {
     this.clock = clock;
     this.meters = meters;
     pilot = settings == null ? null : new FfvbPilot(clock, settings);
+    CollectionMetrics.record(
+        () -> {
+          Gauge.builder("collection.ffvb.access.next.start.time", this, budget -> budget.nextStart)
+              .description(
+                  "Earliest possible FFVB start at the last access check or confirmed outcome, in Unix time")
+              .baseUnit("seconds")
+              .register(meters);
+          for (String reason : List.of("reserved", "temporary", "review")) {
+            Gauge.builder(
+                    "collection.ffvb.access.suspended", this, budget -> budget.suspended(reason))
+                .tag("reason", reason)
+                .register(meters);
+          }
+        });
+  }
+
+  private double suspended(String reason) {
+    String current = suspension;
+    if (current == null) {
+      return Double.NaN;
+    }
+    return reason.equals(current) ? 1 : 0;
+  }
+
+  void observe(Access access, Instant earliest) {
+    if (access.reserved()) {
+      suspension = "reserved";
+      nextStart = Double.NaN;
+      return;
+    }
+    observe(access.hold(), access.retryAfter(), earliest);
+  }
+
+  // A bounded session can end at this report, without a subsequent access check.
+  private void observeReport(Access access, ReportExchange report) {
+    Instant earliest = clock.instant().plus(delay(access));
+    if (report.startedAt() != null) {
+      Instant bound = report.startedAt().plusMillis(access.minimumSpacingMillis());
+      if (bound.isAfter(earliest)) {
+        earliest = bound;
+      }
+    }
+    observe(report.hold(), report.retryAfter(), earliest);
+  }
+
+  private void observe(@Nullable ExchangeHoldEnum hold, @Nullable Instant retry, Instant earliest) {
+    suspension = hold == null ? "" : hold.getValue();
+    if (hold == ExchangeHoldEnum.REVIEW) {
+      nextStart = Double.NaN;
+      return;
+    }
+    nextStart =
+        retry != null && retry.isAfter(earliest)
+            ? retry.getEpochSecond()
+            : earliest.getEpochSecond();
   }
 
   /** Use elapsed time as well as the durable bound across restarts and wall-clock changes. */
@@ -74,7 +132,12 @@ public class FfvbRequestBudget {
     if (pilot != null) {
       pilot.requireSlot();
     }
-    return new Turn(backend, access, request, backend.reserve(request), redirect, scopeKey);
+    // An unconfirmed reservation or report must not leave the previous open state visible.
+    suspension = null;
+    nextStart = Double.NaN;
+    Reservation reservation = backend.reserve(request);
+    suspension = "reserved";
+    return new Turn(backend, access, request, reservation, redirect, scopeKey);
   }
 
   /** Called after connection establishment, immediately before sending to the provider. */
@@ -232,7 +295,7 @@ public class FfvbRequestBudget {
         hold = ExchangeHoldEnum.TEMPORARY;
       }
       suspended = hold != null;
-      backend.report(
+      ReportExchange report =
           new ReportExchange(
               request.incarnationId(),
               request.provider(),
@@ -243,7 +306,10 @@ public class FfvbRequestBudget {
               after,
               redirected,
               unused,
-              scopeKey));
+              scopeKey);
+      suspension = null;
+      backend.report(report);
+      CollectionMetrics.record(() -> observeReport(access, report));
     }
   }
 }
