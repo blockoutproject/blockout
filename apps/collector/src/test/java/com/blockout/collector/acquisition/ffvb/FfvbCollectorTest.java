@@ -667,6 +667,8 @@ class FfvbCollectorTest {
 
     // Then
     verify(backend).report(argThat(report -> report.outcome() == ExchangeOutcomeEnum.VALID));
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value())
+        .isEqualTo(NOW.plusSeconds(14).getEpochSecond());
   }
 
   @ParameterizedTest
@@ -876,9 +878,21 @@ class FfvbCollectorTest {
 
     // When
     collector.step();
-    collector.step();
 
     // Then
+    assertThat(
+            meters
+                .get("collection.ffvb.access.suspended")
+                .tag("reason", hold.getValue())
+                .gauge()
+                .value())
+        .isEqualTo(1);
+    if (hold == ExchangeHoldEnum.TEMPORARY) {
+      assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value())
+          .isEqualTo(NOW.plusSeconds(30).getEpochSecond());
+    }
+
+    collector.step();
     verify(backend, times(1))
         .reserve(argThat(command -> command.purpose() == ExchangePurposeEnum.DIRECTORY));
     Instant expected = instruction.equals("30") ? NOW.plusSeconds(30) : null;
@@ -1027,12 +1041,17 @@ class FfvbCollectorTest {
     verify(backend, times(5)).reserve(any());
   }
 
-  @Test
-  @DisplayName("A third consecutive transfer failure stops all families")
-  void stopsOnThirdFailure() {
+  @ParameterizedTest
+  @CsvSource({"false, 2", "true, 0"})
+  @DisplayName(
+      "A third failure or a failed probe before transmission exposes review without another wake")
+  void stopsOnFailure(boolean probe, int failures) {
     // Given
     when(backend.access(runtime, CollectionProviderEnum.FFVB))
-        .thenReturn(new Access(14000, 2, 2, false, false, null, null, null, List.of()));
+        .thenReturn(
+            new Access(14000, failures, failures, false, probe, null, null, null, List.of()));
+    Instant start = probe ? null : NOW;
+    when(attempt.startedAt()).thenReturn(start);
     when(attempt.send(any(), any())).thenThrow(new UncheckedIOException(new IOException()));
 
     // When
@@ -1044,7 +1063,32 @@ class FfvbCollectorTest {
             argThat(
                 report ->
                     report.outcome() == ExchangeOutcomeEnum.FAILURE
+                        && Objects.equals(report.startedAt(), start)
                         && report.hold() == ExchangeHoldEnum.REVIEW));
+    verify(backend).access(runtime, CollectionProviderEnum.FFVB);
+    assertThat(
+            meters.get("collection.ffvb.access.suspended").tag("reason", "review").gauge().value())
+        .isEqualTo(1);
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value()).isNaN();
+  }
+
+  @Test
+  @DisplayName("An unconfirmed report leaves access unknown without replay")
+  void losesOutcome() {
+    // Given
+    ProviderResponse reply = new ProviderResponse(new byte[0], directory.url());
+    when(attempt.send(any(), any())).thenReturn(reply);
+    CollectionBackendFailure lost =
+        new CollectionBackendFailure(CollectionBackendFailure.Kind.UNCONFIRMED, null);
+    doThrow(lost).when(backend).report(any());
+
+    // When / Then
+    assertThatThrownBy(collector::step).isSameAs(lost);
+    verify(backend).report(any());
+    assertThat(
+            meters.get("collection.ffvb.access.suspended").tag("reason", "review").gauge().value())
+        .isNaN();
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value()).isNaN();
   }
 
   @Test

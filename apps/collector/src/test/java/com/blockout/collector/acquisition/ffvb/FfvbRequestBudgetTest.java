@@ -34,8 +34,9 @@ import org.junit.jupiter.api.Test;
 class FfvbRequestBudgetTest {
   private static final Instant NOW = Instant.parse("2026-10-24T16:00:00Z");
   private final CollectionBackend backend = mock(CollectionBackend.class);
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FfvbRequestBudget budget =
-      new FfvbRequestBudget(Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), null);
+      new FfvbRequestBudget(Clock.fixed(NOW, ZoneOffset.UTC), meters, null);
   private final Access access = new Access(14000, 4, 0, false, false, null, null, null, List.of());
   private final ReserveExchange request =
       new ReserveExchange(
@@ -53,10 +54,19 @@ class FfvbRequestBudgetTest {
   @DisplayName(
       "An unconfirmed reservation cannot start a send or release somebody else's reservation")
   void refusesUncertainGrant() {
+    budget.observe(access, NOW);
     when(backend.reserve(request)).thenThrow(new IllegalStateException());
     assertThatThrownBy(() -> budget.reserve(backend, access, request, null, UUID.randomUUID()))
         .isInstanceOf(IllegalStateException.class);
     verify(backend, never()).report(any());
+    assertThat(
+            meters
+                .get("collection.ffvb.access.suspended")
+                .tag("reason", "reserved")
+                .gauge()
+                .value())
+        .isNaN();
+    assertThat(meters.get("collection.ffvb.access.next.start.time").gauge().value()).isNaN();
     assertThatThrownBy(() -> budget.beforeStart(() -> {})).isInstanceOf(PermitUnavailable.class);
   }
 
