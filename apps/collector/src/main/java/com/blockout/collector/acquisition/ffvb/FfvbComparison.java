@@ -2,19 +2,20 @@ package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.SportingObservation.CalendarTooLargeException;
 import com.blockout.collector.acquisition.application.SportingObservation.Standing;
 import com.blockout.collector.acquisition.application.SportingObservation.Standings;
 import com.blockout.collector.acquisition.ffvb.FfvbCalendar.Fixtures;
 import com.blockout.collector.acquisition.ffvb.FfvbFacts.Row;
 import java.net.URI;
-import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /** A single comparison opportunity per role, detached from an admitted shared page. */
-record FfvbComparison(URI individual, URI shared, List<Row> rows, @Nullable Standings table) {
+record FfvbComparison(
+    URI individual, URI shared, @Nullable Fixtures fixtures, @Nullable Standings table) {
   @Nullable Publication compare(Target target, Standings observed) {
     if (table == null || observed.rows().isEmpty()) {
       return null;
@@ -39,26 +40,44 @@ record FfvbComparison(URI individual, URI shared, List<Row> rows, @Nullable Stan
     return decision(target, true);
   }
 
-  @Nullable Publication compare(Target target, Fixtures observed, @Nullable FfvbExport export) {
+  @Nullable Publication compare(
+      Target target, Fixtures observed, @Nullable FfvbExport export, boolean successful) {
+    if (fixtures == null) {
+      return null;
+    }
     Map<String, Row> current =
         observed.rows().stream().collect(Collectors.toMap(Row::reference, Function.identity()));
-    boolean sameReferences = rows.size() == current.size();
-    for (Row row : rows) {
+    boolean sameReferences = fixtures.rows().size() == current.size();
+    for (Row row : fixtures.rows()) {
       Row other = current.get(row.reference());
       if (other == null) {
         sameReferences = false;
         continue;
       }
-      if (other.facts() == null) {
+      if (row.facts() == null || other.facts() == null) {
         continue;
       }
       if (!row.matchday().equals(other.matchday())
           || !row.facts().compatible(other.facts())
-          || export != null && !row.compatible(export)) {
+          || export != null && !row.compatible(other, export)) {
         return decision(target, false);
       }
     }
-    return observed.incompleteStructure() ? null : decision(target, sameReferences);
+    if (fixtures.incompleteStructure() || observed.incompleteStructure()) {
+      return null;
+    }
+    if (!sameReferences) {
+      return decision(target, false);
+    }
+    // A matching form permits an export but cannot establish a missing club association.
+    try {
+      return successful && fixtures.calendar(null).acquisitionSuccessful()
+          ? decision(target, true)
+          : null;
+    } catch (CalendarTooLargeException oversized) {
+      // Only the alternative exceeded the envelope limit after accounting for its failures.
+      return null;
+    }
   }
 
   private Publication decision(Target target, boolean equal) {

@@ -290,7 +290,7 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
       comparisons.keySet().removeIf(key -> binding.equals(key.binding()));
       for (Publication pair : pairs) {
         FfvbComparison comparison = catalog.comparison(pair.individualUrl());
-        if (!comparison.rows().isEmpty()) {
+        if (comparison.fixtures() != null) {
           comparisons.put(
               new Key(binding, pair.poolId(), CollectionTargetKindEnum.CALENDAR), comparison);
         }

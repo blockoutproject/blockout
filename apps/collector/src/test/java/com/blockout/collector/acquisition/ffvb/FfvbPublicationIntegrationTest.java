@@ -253,32 +253,6 @@ class FfvbPublicationIntegrationTest {
     reportDelays(exchanges, "standings", available, tables);
   }
 
-  @Test
-  @DisplayName("A missing shared export form prevents calendar proof without losing the table")
-  void withholdsUnverifiableCalendars() {
-    // Given
-    Map.Entry<URI, List<Grant>> first = fixture.prepareWave(4, true, true).firstEntry();
-    Target target = first.getValue().getFirst().target();
-    String group =
-        FfvbCalendarFixture.group(target.poolReference(), "M0")
-            .replaceAll("<input type=hidden name=id_club value=[0-9]+>", "");
-    URI shared = first.getKey();
-
-    // When
-    FfvbComparison unavailable =
-        new FfvbCalendar(FfvbPage.parse(group.getBytes(FfvbPage.CHARSET), shared), shared)
-            .comparison(target.url(), target.poolReference());
-    FfvbComparison eligible =
-        new FfvbCalendar(FfvbPage.parse(fixture.responses.get("GET D0"), shared), shared)
-            .comparison(target.url(), target.poolReference());
-
-    // Then
-    assertThat(unavailable.rows()).isEmpty();
-    assertThat(unavailable.table()).isEqualTo(eligible.table()).isNotNull();
-    assertThat(eligible.rows()).extracting(FfvbFacts.Row::reference).containsExactly("M0");
-    assertThat(requests).isEmpty();
-  }
-
   /** Source availability to complete local response. No backend or device timing is inferred. */
   private static void reportDelays(
       int exchanges, String role, Instant available, Map<Read, Instant> readings) {

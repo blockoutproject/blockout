@@ -181,12 +181,13 @@ final class FfvbCalendar {
   /** Keep only attributable facts for an explicit alternative, never the source document. */
   FfvbComparison comparison(URI individual, String name) {
     Group group = groups.get(name);
-    List<Row> rows = List.of();
+    Fixtures fixtures = null;
     Standings table = null;
     try {
       Fixtures parsed = group.readFixtures();
-      if (!parsed.incompleteStructure() && (!parsed.needsExport() || exportForm() != null)) {
-        rows = parsed.rows();
+      // A readable row can contradict its counterpart even without a usable export form.
+      if (parsed.rows().stream().anyMatch(row -> row.facts() != null)) {
+        fixtures = parsed;
       }
     } catch (FfvbAcquisitionException | CalendarTooLargeException invalid) {
       // A table on the same page can still be compared.
@@ -198,7 +199,7 @@ final class FfvbCalendar {
         // An unreadable table cannot invalidate a separately attributable schedule.
       }
     }
-    return new FfvbComparison(individual, url, rows, table);
+    return new FfvbComparison(individual, url, fixtures, table);
   }
 
   /** A form used to identify an individual page also authorizes the same scoped export. */

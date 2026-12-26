@@ -163,13 +163,14 @@ final class FfvbPassage {
         return delivery(
             role,
             proof,
-            () ->
+            proof != null,
+            evidence ->
                 role.owner()
                     .collectStandings(
                         target,
                         role.ordinal(),
                         ignored -> new ProviderObservation<>(table, at),
-                        proof));
+                        evidence));
       }
       if (target.kind() != CollectionTargetKindEnum.CALENDAR) {
         throw new FfvbAcquisitionException("Unsupported FFVB calendar role");
@@ -214,35 +215,40 @@ final class FfvbPassage {
     }
     FfvbComparison candidate = comparison(role.target());
     Publication proof =
-        candidate == null ? null : candidate.compare(role.target(), fixtures, export);
+        candidate == null
+            ? null
+            : candidate.compare(role.target(), fixtures, export, facts.acquisitionSuccessful());
     Instant observedAt = export != null && export.contributesTo(facts) ? at : read.receivedAt();
     return delivery(
         role,
         proof,
-        () ->
+        candidate != null && facts.acquisitionSuccessful(),
+        evidence ->
             role.owner()
                 .submitCalendar(
-                    role.target(), role.ordinal(), facts, observedAt, () -> {}, failure, proof));
+                    role.target(), role.ordinal(), facts, observedAt, () -> {}, failure, evidence));
   }
 
-  /**
-   * Consume a comparison only for a used role. A later specific read can establish a correction.
-   */
-  private Runnable delivery(Role role, @Nullable Publication proof, Runnable submit) {
-    if (proof == null) {
-      return submit;
-    }
+  /** Optional observations can expose a conflict, but cannot confirm or spend a comparison. */
+  private Runnable delivery(
+      Role role,
+      @Nullable Publication proof,
+      boolean completed,
+      Consumer<@Nullable Publication> submit) {
     return () -> {
-      comparisons.remove(new Key(role.target()));
-      if (proof.compared()) {
-        submit.run();
-      } else {
+      boolean conflict = proof != null && !proof.compared();
+      if (conflict || completed && !role.optional()) {
+        comparisons.remove(new Key(role.target()));
+      }
+      if (conflict) {
         role.owner()
             .acquisitionFailed(
                 role.target(),
                 role.ordinal(),
                 new FfvbAcquisitionException("Contradictory FFVB publications"),
                 proof);
+      } else {
+        submit.accept(role.optional() ? null : proof);
       }
     };
   }
