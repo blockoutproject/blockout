@@ -380,7 +380,8 @@ class FfvbSourceDiscoveryTest {
     "optionalTable,true,false",
     "firstScore,true,true",
     "missingClubs,,true",
-    "changedClub,false,true",
+    "unreadableTime,,true",
+    "unreadableTotal,,true",
     "invalidPoints,,true",
     "partialConflict,false,true",
     "noForm,,true",
@@ -427,8 +428,12 @@ class FfvbSourceDiscoveryTest {
                   + FfvbCalendarFixture.fixtures("M2")
                       .replace("Journée 01", "Journée 02")
                       .replace("Home<input", "<input");
+          case "unreadableTime" ->
+              FfvbCalendarFixture.withoutClubs(original.replace("14:30", "invalid"));
+          case "unreadableTotal" ->
+              FfvbCalendarFixture.withoutClubs(
+                  original.replace("<td>3</td><td>0</td>", "<td>?</td><td></td>"));
           case "invalidPoints" -> original.replace("25-21", "invalid");
-          case "changedClub" -> original.replace("value=001", "value=009");
           case "samePoints" -> original.replace("25-21", "25 : 21");
           case "day" -> original.replace("Journée 01", "Journée 02");
           case "sets" -> original.replace("25-21", "25-22");

@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
+import com.blockout.collector.acquisition.application.SportingObservation.CalendarTooLargeException;
 import com.blockout.collector.acquisition.application.SportingObservation.Standing;
 import com.blockout.collector.acquisition.application.SportingObservation.Standings;
 import com.blockout.collector.acquisition.ffvb.FfvbCalendar.Fixtures;
@@ -69,9 +70,14 @@ record FfvbComparison(
       return decision(target, false);
     }
     // A matching form permits an export but cannot establish a missing club association.
-    return successful && fixtures.calendar(null).acquisitionSuccessful()
-        ? decision(target, true)
-        : null;
+    try {
+      return successful && fixtures.calendar(null).acquisitionSuccessful()
+          ? decision(target, true)
+          : null;
+    } catch (CalendarTooLargeException oversized) {
+      // Only the alternative exceeded the envelope limit after accounting for its failures.
+      return null;
+    }
   }
 
   private Publication decision(Target target, boolean equal) {

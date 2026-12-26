@@ -569,6 +569,78 @@ class FfvbPassageTest {
   }
 
   @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("An optional role cannot grant sharing or consume its next comparison")
+  void preservesOptionalComparison(boolean optionalCalendar) {
+    // Given
+    Target calendar = target(INDIVIDUAL, "AX");
+    Target table = calendar.toBuilder().kind(CollectionTargetKindEnum.STANDINGS).build();
+    String html = group("AX", "M1");
+    remember(calendar, html);
+    remember(table, html);
+    String changed =
+        html.replace("value=001", "value=009")
+            .replace("<td>3</td><td>1</td>", "<td>2</td><td>1</td>");
+    when(http.page(INDIVIDUAL)).thenReturn(response(html), response(changed));
+    UUID cycle = UUID.randomUUID();
+    List<Grant> grants =
+        List.of(
+            new Grant(cycle, 1, 1, calendar, optionalCalendar),
+            new Grant(cycle, 1, 1, table, !optionalCalendar));
+    Target optional = optionalCalendar ? calendar : table;
+
+    // When
+    passage.begin(
+        INDIVIDUAL,
+        grants,
+        Set.of(),
+        ignored -> observations,
+        unused -> assertThat(unused).isEmpty());
+    read(2, List.of(optional));
+
+    // Then
+    Publication verified = new Publication(calendar.poolId(), INDIVIDUAL, SHARED, true, null);
+    verify(observations)
+        .submitCalendar(
+            eq(calendar),
+            eq(1L),
+            any(),
+            any(),
+            any(),
+            isNull(),
+            eq(optionalCalendar ? null : verified));
+    verify(observations)
+        .collectStandings(eq(table), eq(1L), any(), eq(optionalCalendar ? verified : null));
+    verify(observations)
+        .acquisitionFailed(
+            eq(optional),
+            eq(2L),
+            any(),
+            eq(new Publication(calendar.poolId(), INDIVIDUAL, SHARED, false, true)));
+    verifyNoMoreInteractions(observations);
+  }
+
+  @Test
+  @DisplayName("A completed individual read leaves no stale comparison with an incomplete division")
+  void releasesUnusableDivision() {
+    // Given
+    Target calendar = target(INDIVIDUAL, "AX");
+    String html = group("AX", "M1");
+    remember(calendar, withoutClubs(html));
+    when(http.page(INDIVIDUAL))
+        .thenReturn(response(html), response(html.replace("25-21", "25-22")));
+
+    // When
+    read(1, List.of(calendar));
+    read(2, List.of(calendar));
+
+    // Then
+    verify(observations, times(2))
+        .submitCalendar(eq(calendar), anyLong(), any(), any(), any(), isNull(), isNull());
+    verifyNoMoreInteractions(observations);
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"empty", "missingClub"})
   @DisplayName("An unresolved club leaves the comparison open and delivers the certain neighbor")
   void retainsUnresolvedComparison(String variation) {
@@ -576,17 +648,11 @@ class FfvbPassageTest {
     Target pool = target(INDIVIDUAL, "AX");
     String first = group("AX", "M1");
     String second = FfvbCalendarFixture.fixtures("M2").replace("Journée 01", "Journée 02");
-    FfvbCalendar page =
-        new FfvbCalendar(
-            FfvbPage.parse((first + second).getBytes(FfvbPage.CHARSET), SHARED), SHARED);
-    comparisons.put(new FfvbRead.Key(pool), page.comparison(INDIVIDUAL, "AX"));
-    String current = INDIVIDUAL_FORM + first + withoutClubs(second);
+    remember(pool, first + second);
     when(http.page(INDIVIDUAL))
         .thenReturn(
-            new ProviderResponse(current.getBytes(FfvbPage.CHARSET), INDIVIDUAL),
-            new ProviderResponse(
-                (first + second.replace("value=001", "value=009")).getBytes(FfvbPage.CHARSET),
-                INDIVIDUAL));
+            response(INDIVIDUAL_FORM + first + withoutClubs(second)),
+            response(first + second.replace("value=001", "value=009")));
     byte[] csv =
         variation.equals("empty")
             ? FfvbCalendarFixture.export("TEST")
@@ -637,15 +703,12 @@ class FfvbPassageTest {
           case "same" -> original;
           case "score" -> original.replace("3/0", "0/3");
           case "identity" -> original.replace("001", "009");
-          default -> original.replace("25-21", "25-22").replace("2026-12-20", "invalid");
+          case "pointsWithInvalidDate" ->
+              original.replace("25-21", "25-22").replace("2026-12-20", "invalid");
+          default -> throw new IllegalArgumentException(field);
         };
-    FfvbCalendar page =
-        new FfvbCalendar(FfvbPage.parse(previous.getBytes(FfvbPage.CHARSET), SHARED), SHARED);
-    comparisons.put(new FfvbRead.Key(pool), page.comparison(INDIVIDUAL, "AX"));
-    when(http.page(INDIVIDUAL))
-        .thenReturn(
-            new ProviderResponse(
-                (INDIVIDUAL_FORM + current).getBytes(FfvbPage.CHARSET), INDIVIDUAL));
+    remember(pool, previous);
+    when(http.page(INDIVIDUAL)).thenReturn(response(INDIVIDUAL_FORM + current));
     when(http.postExport(eq(EXPORT), anyList(), any()))
         .thenReturn(new ProviderResponse(csv.getBytes(FfvbPage.CHARSET), EXPORT));
 
@@ -891,6 +954,16 @@ class FfvbPassageTest {
     verify(observations).collectStandings(eq(table), eq(10L), any(), isNull());
     assertThat(meters.get("collection.ffvb.export").tag("outcome", "unavailable").counter().count())
         .isEqualTo(1);
+  }
+
+  private void remember(Target target, String html) {
+    FfvbCalendar page =
+        new FfvbCalendar(FfvbPage.parse(html.getBytes(FfvbPage.CHARSET), SHARED), SHARED);
+    comparisons.put(new FfvbRead.Key(target), page.comparison(INDIVIDUAL, "AX"));
+  }
+
+  private static ProviderResponse response(String html) {
+    return new ProviderResponse(html.getBytes(FfvbPage.CHARSET), INDIVIDUAL);
   }
 
   private Runnable read(long ordinal, List<Target> targets) {
