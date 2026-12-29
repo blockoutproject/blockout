@@ -4,7 +4,6 @@ import { StyleSheet, Text, View } from "react-native";
 import type {
   CollectionProviderEnum,
   ListCollectionSources200,
-  SourceBindingResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
@@ -19,21 +18,18 @@ import { ScreenState } from "@/shared/components/screen-state";
 import { Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
-import { searchKey } from "@/shared/forms/search-key";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import type { useCollectionSeason } from "../api/use-collection-season";
 import { SourceCatalogBadge } from "../components/source-catalog-badge";
 import { collectionSourceHref } from "../model/collection-hrefs";
-import { collectionOperatorSources } from "../model/collection-operator-source";
 import {
+  providerSourceRows,
   sourceCatalogLabels,
   sourceCatalogStatus,
-  sourceScopes,
   type SourceFilters,
+  type SourceRow,
 } from "../model/source-catalogue";
-
-type SourceRow = { heading: string } | { source: SourceBindingResponse };
 
 export function ProviderSourcesLoading() {
   return (
@@ -101,47 +97,12 @@ export function ProviderSourcesScreen({
     );
   }
 
-  const needle = searchKey(search);
-  const { scope, status: filterStatus } = filters;
-  const hasCriteria = Boolean(needle || filterStatus || scope);
-  const items = sources.data.items.filter((source) => {
-    const status = sourceCatalogStatus(source.catalog);
-    return (
-      source.provider === provider &&
-      !!(source.acceptedUrl || status !== "not-read") &&
-      (!filterStatus || filterStatus === status) &&
-      (!scope || source.scope === scope) &&
-      searchKey(`${source.label} ${source.organizerReference}`).includes(needle)
-    );
-  });
-  const rows: SourceRow[] = [];
-
-  function addSection(heading: string, entries: SourceBindingResponse[]) {
-    if (entries.length) {
-      rows.push({ heading });
-      for (const source of entries) {
-        rows.push({ source });
-      }
-    }
-  }
-
-  switch (collectionOperatorSources[provider].sourceGrouping) {
-    case "championships":
-      addSection("Championnats", items);
-      break;
-    case "scope":
-      for (const scope of sourceScopes) {
-        addSection(
-          scope.label,
-          items.filter((source) => source.scope === scope.value),
-        );
-      }
-      addSection(
-        "Autres sources",
-        items.filter((source) => !source.scope),
-      );
-      break;
-  }
+  const { rows, hasCriteria } = providerSourceRows(
+    provider,
+    sources.data.items,
+    filters,
+    search,
+  );
 
   return (
     <PageList<SourceRow>

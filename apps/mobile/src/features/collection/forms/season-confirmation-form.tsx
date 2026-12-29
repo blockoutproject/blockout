@@ -11,6 +11,7 @@ import { useDiscardChanges } from "@/shared/forms/use-discard-changes";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import type { useCollectionSeasonCommand } from "../api/use-collection-season";
+import { seasonProviderNames } from "../model/collection-operator-source";
 import {
   seasonCommands,
   seasonCommandsByState,
@@ -98,7 +99,7 @@ export function SeasonConfirmationForm({
           <Text style={[tokens.typography.body, { color: colors.text }]}>
             {activating
               ? `Les collectes périodiques des compétitions éligibles de la saison ${label} seront autorisées.`
-              : `Les collectes FFVB et LNV de la saison ${label} seront arrêtées définitivement. Un cycle déjà en cours pourra se terminer. L’historique sera conservé. Aucune réouverture ni nouvelle collecte ne sera possible.`}
+              : `Les collectes ${seasonProviderNames} de la saison ${label} seront arrêtées définitivement. Un cycle déjà en cours pourra se terminer. L’historique sera conservé. Aucune réouverture ni nouvelle collecte ne sera possible.`}
           </Text>
           <Controller
             control={control}

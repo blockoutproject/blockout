@@ -6,7 +6,6 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type {
   SourceCataloguePackResponse,
-  SourceCataloguePhaseResponse,
   SourceCatalogueResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { AccessFeedback, isAccessLoading } from "@/features/access/admission";
@@ -33,16 +32,13 @@ import { collectionBilanHref } from "../model/collection-hrefs";
 import {
   collectionOperatorSources,
   collectionProviderSubtitle,
+  type CatalogueRow,
+  type SourceCatalogueFocus,
 } from "../model/collection-operator-source";
-import type { SourceCatalogueFocus } from "../model/collection-route-params";
 import { formatCollectionTimestamp } from "../model/collection-time";
 import { sourceCatalogStatus } from "../model/source-catalogue";
 
 const loading = <SourceCatalogueLoading />;
-
-type CatalogueRow =
-  | { pack: SourceCataloguePackResponse }
-  | { phase: SourceCataloguePhaseResponse };
 
 export function SourceCatalogueScreen({
   seasonId,
@@ -145,7 +141,9 @@ function SourceCatalogue({
   const router = useRouter();
   const { colors } = useTheme();
   const focused = useIsFocused();
-  const { rows, target, heading, emptyTitle } = catalogueContent(source, focus);
+  const { catalogue } = collectionOperatorSources[source.provider];
+  const { rows, focusId, heading, emptyTitle } = catalogue(source, focus);
+  const target = rows.find(({ id }) => id === focusId)?.id;
   const list = useRef<LegendListRef>(null);
   const positionedRow = useRef<string>(undefined);
   const positionedPool = useRef<string>(undefined);
@@ -182,9 +180,7 @@ function SourceCatalogue({
       ref={list}
       data={rows}
       extraData={expansion}
-      keyExtractor={(row) =>
-        "phase" in row ? row.phase.reference : row.pack.id
-      }
+      keyExtractor={(row) => row.id}
       contentContainerStyle={pageContentStyle}
       alwaysBounceVertical={rows.length > 0}
       refreshControl={
@@ -216,29 +212,27 @@ function SourceCatalogue({
         </View>
       }
       renderItem={({ item }) => {
-        if ("phase" in item) {
-          const { reference, label } = item.phase;
+        const { id } = item;
+        const isTarget = id === target;
+        if (!("pools" in item)) {
           return (
             <Surface
               raised
               style={[
                 collectionLayout.catalogueRow,
-                reference === target && { borderColor: colors.focus },
+                isTarget && { borderColor: colors.focus },
               ]}
             >
               <Text style={[tokens.typography.strong, { color: colors.text }]}>
-                {label ?? `Phase ${reference}`}
+                {item.label}
               </Text>
             </Surface>
           );
         }
-        const { pack } = item;
-        const { id } = pack;
-        const isTarget = id === target;
         const expanded = expansion.get(id) ?? isTarget;
         return (
           <CatalogPack
-            pack={pack}
+            pack={item}
             expanded={expanded}
             highlighted={isTarget && !focus.poolId}
             focusPoolId={isTarget ? focus.poolId : undefined}
@@ -258,30 +252,6 @@ function SourceCatalogue({
       }
     />
   );
-}
-
-function catalogueContent(
-  source: SourceCatalogueResponse,
-  focus: SourceCatalogueFocus,
-) {
-  switch (collectionOperatorSources[source.provider].catalogue) {
-    case "packs":
-      return {
-        rows: source.packs.map((pack) => ({ pack })),
-        target: source.packs.find(({ id }) => id === focus.packId)?.id,
-        heading: `Packs découverts (${source.packs.length})`,
-        emptyTitle: "Pas encore de pack découvert",
-      };
-    case "phases":
-      return {
-        rows: source.phases.map((phase) => ({ phase })),
-        target: source.phases.find(
-          ({ reference }) => reference === focus.phaseReference,
-        )?.reference,
-        heading: "Phases découvertes",
-        emptyTitle: "Pas encore de phase découverte",
-      };
-  }
 }
 
 function CatalogSummary({

@@ -7,7 +7,11 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import type { ClubContacts } from "../api/club-contacts";
 import type { PresentationValues } from "../schemas/presentation-schema";
-import { clubContactKeys, type ClubContactKey } from "./club-contact-values";
+import {
+  clubContactActions,
+  clubContactKeys,
+  type ClubContactKey,
+} from "./club-contact-values";
 
 interface ClubContactFieldsProps {
   form: Pick<UseFormReturn<PresentationValues>, "control" | "resetField">;
@@ -67,7 +71,8 @@ export function ClubContactFields({
                     : (field.value?.value ?? "");
               const hint = original || "Non renseigné";
               const fromSource = mode === "source";
-              const action = fromSource ? "Laisser vide" : "Reprendre FFvolley";
+              const nextMode = fromSource ? "hidden" : "source";
+              const action = clubContactActions[nextMode];
               return (
                 <View style={styles.field}>
                   <TextField
@@ -103,12 +108,13 @@ export function ClubContactFields({
                       accessibilityLabel={`${action} pour ${input.label}`}
                       disabled={disabled}
                       onPress={() => {
-                        if (fromSource) {
-                          field.onChange({ mode: "hidden", value: "" });
-                        } else if (contact.mode === "source") {
+                        if (
+                          nextMode === "source" &&
+                          contact.mode === "source"
+                        ) {
                           form.resetField(name);
                         } else {
-                          field.onChange({ mode: "source", value: "" });
+                          field.onChange({ mode: nextMode, value: "" });
                         }
                       }}
                       style={styles.action}
