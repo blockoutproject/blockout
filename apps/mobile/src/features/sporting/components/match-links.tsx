@@ -8,7 +8,7 @@ import {
   type useContributionEntry,
 } from "@/features/contributions/entry";
 import { ReadFeedback } from "@/shared/components/read-feedback";
-import { Button, type ButtonProps } from "@/shared/components/button";
+import { Button } from "@/shared/components/button";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
@@ -35,11 +35,6 @@ export function MatchLinks({
   ) {
     return null;
   }
-  const division = detail.match.pool.classification.division;
-  const context = {
-    contextColor: division?.color,
-    contextGradient: division?.gradient,
-  };
   let primary;
   if (contribution.publicOwnershipUnknown) {
     // Session restoration can precede the private read. Both retain the exclusive Open/Edit slot.
@@ -50,7 +45,7 @@ export function MatchLinks({
       />
     );
   } else if (contribution.primaryAction) {
-    primary = <Button {...context} {...contribution.primaryAction} fullWidth />;
+    primary = <Button {...contribution.primaryAction} fullWidth />;
   } else if (url) {
     primary = (
       <OpenStreamButton
@@ -61,7 +56,6 @@ export function MatchLinks({
             ? "Regarder la rediffusion"
             : "Regarder le live"
         }
-        {...context}
       />
     );
   }
@@ -121,17 +115,13 @@ export function MatchLinks({
 /** Changing the published target unmounts its native handoff and feedback. */
 function OpenStreamButton({
   url,
-  ...props
-}: Readonly<
-  Pick<ButtonProps, "label" | "contextColor" | "contextGradient"> & {
-    url: string;
-  }
->) {
+  label,
+}: Readonly<{ label: string; url: string }>) {
   const navigation = useNavigation();
   const handoff = useNativeHandoff(url, () => navigation.isFocused());
   return (
     <Button
-      {...props}
+      label={label}
       accessibilityRole="link"
       accessibilityHint="Ouvrir le lien de diffusion en dehors de Blockout"
       leadingIcon={Play}

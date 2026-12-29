@@ -1,7 +1,8 @@
+import { ScoreSkeleton } from "@/shared/components/score-cell";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import type { CalendarCategoryEnum } from "../../../../.generated/schemas/index.zod";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { Skeleton } from "@/shared/components/skeleton";
+import { LogoSkeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -81,13 +82,6 @@ function PoolGroupSkeleton({
 }>) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
-  const scoreHeight = completed
-    ? Math.max(
-        tokens.sporting.scoreSize,
-        tokens.typography.navigation.lineHeight * fontScale +
-          2 * tokens.spacing.xs,
-      )
-    : undefined;
   return (
     <View
       style={[
@@ -97,11 +91,7 @@ function PoolGroupSkeleton({
       ]}
     >
       <View style={calendarStyles.poolHeading}>
-        <Skeleton
-          width={tokens.size.media.row}
-          height={tokens.size.media.row}
-          radius={tokens.media.radius.tile}
-        />
+        <LogoSkeleton size={tokens.size.media.row} />
         <View style={calendarStyles.poolCopy}>
           <TextSkeleton width="85%" />
           <TextSkeleton role="metadata" width="84%" />
@@ -117,8 +107,8 @@ function PoolGroupSkeleton({
         <View style={[calendarStyles.matchCard, colors.card.match]}>
           <View style={calendarStyles.matchContent}>
             <View style={calendarStyles.matchTeams}>
-              <TeamSkeleton scoreHeight={scoreHeight} />
-              <TeamSkeleton divided scoreHeight={scoreHeight} />
+              <TeamSkeleton completed={completed} />
+              <TeamSkeleton divided completed={completed} />
             </View>
             {!completed && (
               <View
@@ -143,10 +133,10 @@ function PoolGroupSkeleton({
 /** Actual 32-point logos and line boxes determine each row's height as text scales. */
 function TeamSkeleton({
   divided = false,
-  scoreHeight,
+  completed,
 }: Readonly<{
   divided?: boolean;
-  scoreHeight?: number;
+  completed: boolean;
 }>) {
   const { colors } = useTheme();
   return (
@@ -160,22 +150,14 @@ function TeamSkeleton({
       ]}
     >
       <View style={calendarStyles.teamIdentity}>
-        <Skeleton
-          width={tokens.size.media.match}
-          height={tokens.size.media.match}
-          radius={tokens.media.radius.list}
-        />
+        <LogoSkeleton size={tokens.size.media.match} />
         <View style={styles.teamCopy}>
           <TextSkeleton width="90%" />
         </View>
       </View>
-      {scoreHeight !== undefined && (
+      {completed && (
         <View style={calendarStyles.scoreSlot}>
-          <Skeleton
-            width={tokens.sporting.scoreSize}
-            height={scoreHeight}
-            radius={tokens.radius.sm}
-          />
+          <ScoreSkeleton />
         </View>
       )}
     </View>

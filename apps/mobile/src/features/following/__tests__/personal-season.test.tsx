@@ -207,6 +207,9 @@ it("omits seasonId for All seasons and resets to the latest successful proposed 
 
   // When
   await user.press(screen.getByRole("button", { name: "Saison des suivis" }));
+  expect(screen.getByRole("radio", { checked: true })).toHaveAccessibleName(
+    "Toutes les saisons",
+  );
   await user.press(
     screen.getByRole("button", {
       name: "Revenir à la saison proposée (2025/2026)",

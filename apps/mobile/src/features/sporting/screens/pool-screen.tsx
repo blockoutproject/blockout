@@ -19,24 +19,17 @@ import { PageHeader } from "@/shared/components/page-header";
 import { PageContent } from "@/shared/components/page";
 import { hashKey, useQuery } from "@tanstack/react-query";
 import { useCallback, useState, type ReactNode } from "react";
-import type {
-  SportingIdentityResponse,
-  SportingSeasonResponse,
-} from "../../../../.generated/schemas/index.zod";
+import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
 import { useConsultationQueries } from "../api/use-consultation-queries";
 
 import { SportingIdentity } from "../components/sporting-identity";
 
-/** Route-owned F06 composition receives the current public identity and season. */
+/** Route-owned F06 composition receives the current season. */
 export interface PoolScreenProps {
   poolId: string;
   /** The single F06 reader is shared with its control, without coupling public count to admission. */
   initialFollow?: SportingInitialRead;
-  renderFollow?: (
-    identity: SportingIdentityResponse,
-    season: SportingSeasonResponse,
-    contextColor?: string,
-  ) => ReactNode;
+  renderFollow?: (season: SportingSeasonResponse) => ReactNode;
 }
 
 /** Opens one exact pool/phase without an entitlement dependency. */
@@ -83,7 +76,7 @@ function PoolPage({
       initialSceneSelected={tab === tabs[0].id}
       detail={pool}
       follow={initialFollow}
-      canvasTint={divisionColor}
+      accent={divisionColor}
       header={
         <PageHeader
           title="La poule"
@@ -120,11 +113,7 @@ function PoolPage({
                   .filter(Boolean)
                   .join(" - ")}
               >
-                {renderFollow?.(
-                  data.pool.pool,
-                  data.pool.season,
-                  divisionColor,
-                )}
+                {renderFollow?.(data.pool.season)}
               </SportingIdentity>
             </PageContent>
           }

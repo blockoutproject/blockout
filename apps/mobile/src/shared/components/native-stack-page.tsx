@@ -1,37 +1,27 @@
-import { Stack, useRoute, useRouter } from "expo-router";
-import {
-  useHeaderHeight,
-  useNavigationState,
-} from "expo-router/react-navigation";
+import { Stack } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useEffect, useState, type PropsWithChildren } from "react";
 import {
   AccessibilityInfo,
-  Image,
-  Platform,
-  Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
-import { backOrHome } from "@/shared/native/home-href";
+import { stackScreenOptions } from "@/shared/native/stack-screen-options";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { supportsScrollEdge } from "./navigation-backdrop";
 import { Page } from "./page";
+import { BackButton } from "./page-header";
 import { PageScrollContext } from "./page-scroll-binding";
 
-const backIcons = {
-  light: require("../../../assets/navigation/back.png"),
-  dark: require("../../../assets/navigation/back-dark.png"),
-};
 const softEdge = { top: "soft" } as const;
 
-function HeaderFade() {
-  const { colors } = useTheme();
-  const [opaque, setOpaque] = useState(Platform.OS === "ios");
+function useScrollEdge() {
+  const [opaque, setOpaque] = useState(true);
   useEffect(() => {
-    if (Platform.OS !== "ios") {
+    if (!supportsScrollEdge) {
       return;
     }
     let pending = true;
@@ -57,71 +47,41 @@ function HeaderFade() {
       subscription.remove();
     };
   }, []);
-  return (
-    <View
-      pointerEvents="none"
-      style={[
-        StyleSheet.absoluteFill,
-        opaque
-          ? { backgroundColor: colors.canvas }
-          : {
-              backgroundImage: `linear-gradient(to bottom, ${colors.canvas}, ${colors.canvas}f5 67%, ${colors.canvas}d9 77%, ${colors.canvas}00)`,
-            },
-      ]}
-    />
-  );
+  return opaque ? stackScreenOptions.scrollEdgeEffects : softEdge;
 }
 
-function AndroidBack({ onPress }: Readonly<{ onPress: () => void }>) {
-  const { scheme } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Retour"
-      onPress={onPress}
-      android_ripple={{
-        borderless: true,
-        foreground: true,
-        radius: tokens.size.control.default / 2,
-      }}
-      style={styles.back}
-    >
-      <Image accessible={false} source={backIcons[scheme]} />
-    </Pressable>
-  );
-}
-
-/** A transparent native bar owns the top safe area, including when the page changes scrollers. */
+/** The native bar owns the top safe area across list and feedback replacements. */
 export function NativeStackPage({
   title,
   children,
 }: PropsWithChildren<{ title: string }>) {
   const { colors } = useTheme();
-  const router = useRouter();
-  const { key } = useRoute();
   const { width } = useWindowDimensions();
-  const contentInset = useHeaderHeight();
-  // UIKit supplies a Back button only for a predecessor in this stack.
-  const localBack = useNavigationState(({ routes }) => routes[0]?.key !== key);
-  const leave = () => backOrHome(router);
-  // UIKit moves oversized toolbar items into the overflow menu before fitting the text.
-  const heading = (
-    <Text
-      accessibilityRole="header"
-      accessibilityLabel={title}
-      numberOfLines={1}
-      adjustsFontSizeToFit
-      maxFontSizeMultiplier={Platform.OS === "ios" ? 1.5 : undefined}
-      style={[
-        styles.title,
-        {
-          color: colors.text,
-          maxWidth: width - 2 * tokens.size.control.default,
-        },
-      ]}
-    >
-      {title}
-    </Text>
+  const headerHeight = useHeaderHeight();
+  const scrollEdgeEffects = useScrollEdge();
+  const soft = scrollEdgeEffects.top === "soft";
+  const leading = (
+    <View style={styles.leading}>
+      <BackButton />
+      <Text
+        accessibilityRole="header"
+        accessibilityLabel={title}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        maxFontSizeMultiplier={
+          tokens.size.control.compact / tokens.typography.navigation.lineHeight
+        }
+        style={[
+          tokens.typography.navigation,
+          {
+            color: colors.text,
+            maxWidth: width - 2 * tokens.size.control.default,
+          },
+        ]}
+      >
+        {title}
+      </Text>
+    </View>
   );
 
   return (
@@ -130,46 +90,29 @@ export function NativeStackPage({
         options={{
           headerShown: true,
           headerTransparent: true,
+          headerStyle: {
+            backgroundColor: soft ? "transparent" : colors.canvas,
+          },
           headerShadowVisible: false,
-          headerTintColor: colors.icon,
-          headerBackground: supportsScrollEdge
-            ? undefined
-            : () => <HeaderFade />,
-          scrollEdgeEffects: softEdge,
-          ...(Platform.OS === "ios"
-            ? {
-                headerBackVisible: localBack,
-                headerTitle: "",
-                headerBackButtonDisplayMode: "minimal",
-              }
-            : {
-                // The automatic arrow uses a different inset from a leading action.
-                headerBackVisible: false,
-                headerLeft: () => <AndroidBack onPress={leave} />,
-                headerTitle: () => heading,
-              }),
+          headerBackVisible: false,
+          headerTitle: "",
+          headerLeft: supportsScrollEdge ? undefined : () => leading,
+          scrollEdgeEffects,
         }}
       />
-      {Platform.OS === "ios" && (
+      {supportsScrollEdge && (
         <Stack.Toolbar placement="left">
-          {!localBack && (
-            <Stack.Toolbar.Button
-              icon="chevron.backward"
-              accessibilityLabel="Retour"
-              onPress={leave}
-            />
-          )}
           <Stack.Toolbar.View hidesSharedBackground>
-            {heading}
+            {leading}
           </Stack.Toolbar.View>
         </Stack.Toolbar>
       )}
-      {/* The soft edge extends below the bar. Keep the first line clear at rest. */}
       <PageScrollContext
         value={{
+          // UIKit softens the first line below the bar. Keep its clearance stable when transparency changes.
           contentInset:
-            contentInset + (supportsScrollEdge ? tokens.spacing.lg : 0),
-          scrollEdgeEffects: softEdge,
+            headerHeight + (supportsScrollEdge ? tokens.spacing.lg : 0),
+          scrollEdgeEffects,
         }}
       >
         {children}
@@ -179,16 +122,9 @@ export function NativeStackPage({
 }
 
 const styles = StyleSheet.create({
-  title: {
-    fontSize: Platform.OS === "android" ? 22 : 20,
-    fontWeight: Platform.OS === "android" ? "500" : "600",
-    maxHeight: tokens.size.control.compact,
-  },
-  back: {
-    marginEnd: tokens.spacing.sm,
-    width: tokens.size.control.default,
-    height: tokens.size.control.default,
+  leading: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: tokens.spacing.md,
   },
 });

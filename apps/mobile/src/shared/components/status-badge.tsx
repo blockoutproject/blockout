@@ -64,6 +64,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.spacing.sm,
     paddingVertical: tokens.spacing.optical,
     borderWidth: tokens.border.thin,
-    borderRadius: tokens.radius.sm,
+    borderRadius: tokens.radius.badge,
+    transform: tokens.slant,
   },
 });

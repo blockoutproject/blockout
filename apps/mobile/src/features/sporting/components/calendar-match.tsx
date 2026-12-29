@@ -1,3 +1,4 @@
+import { ScoreCell } from "@/shared/components/score-cell";
 import { CircleAlert } from "lucide-react-native";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
@@ -107,11 +108,7 @@ export function CalendarMatch({
               </View>
               {hasScore && (
                 <View style={calendarStyles.scoreSlot}>
-                  <View style={[styles.scoreCell, { backgroundColor: accent }]}>
-                    <Text style={[styles.score, { color: foreground }]}>
-                      {score}
-                    </Text>
-                  </View>
+                  <ScoreCell primary={accent} value={score} />
                 </View>
               )}
             </View>
@@ -157,15 +154,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
     textTransform: "uppercase",
   },
-  scoreCell: {
-    minWidth: tokens.sporting.scoreSize,
-    minHeight: tokens.sporting.scoreSize,
-    padding: tokens.spacing.xs,
-    borderRadius: tokens.radius.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  score: { ...tokens.typography.navigation, textAlign: "center" },
   timeText: { ...tokens.typography.strong, textAlign: "center" },
   special: { ...tokens.typography.metadata, padding: tokens.spacing.sm },
 });

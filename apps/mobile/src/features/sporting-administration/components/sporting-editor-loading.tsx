@@ -4,13 +4,16 @@ import { EntryGroup } from "@/shared/components/entry-group";
 import { EntryRowSkeleton } from "@/shared/components/list-loading";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { ButtonSkeleton } from "@/shared/components/button-skeleton";
-import { Skeleton } from "@/shared/components/skeleton";
+import { LogoSkeleton, Skeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { SingleImageFieldSkeleton } from "@/shared/components/single-image-field";
 import { Surface } from "@/shared/components/surface";
 import { tokens } from "@/shared/theme/tokens";
 import type { PresentationTarget } from "../api/presentation";
-import { presentationLayout } from "./presentation-identity";
+import {
+  presentationLayout,
+  presentationLogoSize,
+} from "./presentation-identity";
 import { clubContactKeys } from "../forms/club-contact-values";
 
 /** Keeps the pack and pool sheet's stacked field slots during the first required read. */
@@ -46,14 +49,7 @@ export function PresentationLoading({
           division && presentationLayout.division,
         ]}
       >
-        <Skeleton
-          width={division ? 38 : 64}
-          height={division ? 38 : 64}
-          shape="rectangle"
-          radius={
-            division ? tokens.media.radius.tile : tokens.media.radius.preview
-          }
-        />
+        <LogoSkeleton size={presentationLogoSize(division)} />
         <View style={styles.column}>
           <TextSkeleton width="70%" />
           {division && <TextSkeleton role="metadata" width="40%" />}

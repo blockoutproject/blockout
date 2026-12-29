@@ -5,8 +5,6 @@ import { tokens } from "@/shared/theme/tokens";
 
 export const notificationTeamLines = 2;
 
-export const notificationScoreSize = { width: 30, height: 26 };
-
 /** Equal rows keep the independent match action's scores aligned at the device's text size. */
 export function useNotificationTeamHeight() {
   const { fontScale } = useWindowDimensions();

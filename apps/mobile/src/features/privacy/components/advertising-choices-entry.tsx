@@ -1,8 +1,6 @@
 import { ShieldCheck } from "lucide-react-native";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { EntryRow } from "@/shared/components/entry-row";
-import { useTheme } from "@/shared/theme/theme-provider";
-import { tokens } from "@/shared/theme/tokens";
 
 type AdvertisingChoicesEntryProps = {
   pending: boolean;
@@ -14,7 +12,6 @@ export function AdvertisingChoicesEntry({
   pending,
   showPrivacyOptions,
 }: Readonly<AdvertisingChoicesEntryProps>) {
-  const { colors } = useTheme();
   const handoff = useNativeHandoff({
     open: showPrivacyOptions,
     errorMessage:
@@ -28,13 +25,7 @@ export function AdvertisingChoicesEntry({
       disabled={pending}
       loading={handoff.pending}
       onPress={handoff.open}
-      icon={
-        <ShieldCheck
-          accessible={false}
-          size={tokens.size.icon.md}
-          color={colors.icon}
-        />
-      }
+      icon={ShieldCheck}
     />
   );
 }

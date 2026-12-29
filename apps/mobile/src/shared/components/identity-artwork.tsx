@@ -1,9 +1,10 @@
 import { Image } from "expo-image";
-import { useState, type ReactNode } from "react";
+import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 
-/** One authorized identity source; the caller keys this presentation by URI and supplies its named fallback. */
+/** The profile supplies an authorized portrait and its named fallback. */
 export interface IdentityArtworkProps {
   uri?: string;
   loading?: boolean;
@@ -19,29 +20,25 @@ export function IdentityArtwork({
   fallback,
 }: Readonly<IdentityArtworkProps>) {
   const { colors } = useTheme();
-  const [status, setStatus] = useState<"loading" | "displayed" | "failed">(
-    "loading",
-  );
-  const pending = uri ? status === "loading" : loading;
+  const image = useNativeImageLifecycle(uri);
+  const pending = uri ? image.status === "pending" : loading;
   return (
     <View
-      style={[
-        styles.artwork,
-        { backgroundColor: pending ? undefined : colors.logoSurface },
-      ]}
+      style={[styles.artwork, { backgroundColor: colors.mediaPlaceholder }]}
     >
-      {uri && status !== "failed" ? (
+      {uri && image.status !== "failed" ? (
         <Image
+          key={image.attemptKey}
           accessible
           accessibilityRole="image"
           accessibilityLabel={label}
           accessibilityState={{ busy: pending }}
           source={{ uri }}
           cachePolicy="none"
-          contentFit="contain"
+          contentFit="cover"
           style={StyleSheet.absoluteFill}
-          onDisplay={() => setStatus("displayed")}
-          onError={() => setStatus("failed")}
+          onDisplay={image.onDisplay}
+          onError={image.onError}
         />
       ) : (
         !pending && fallback

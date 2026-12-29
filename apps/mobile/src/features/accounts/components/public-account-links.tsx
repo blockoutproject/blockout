@@ -3,8 +3,6 @@ import { Link } from "expo-router";
 import { FileText } from "lucide-react-native";
 import { StyleSheet, View, type PressableProps } from "react-native";
 import { EntryRow } from "@/shared/components/entry-row";
-import { EntryGroup } from "@/shared/components/entry-group";
-import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { supportHref, type SupportOrigin } from "@/features/support";
 import { useLegalDocuments } from "@/features/privacy/use-legal-documents";
@@ -38,35 +36,26 @@ export function PublicAccountLinks({
 
 /** Existing profile grouping opens the three public documents independently of account and Pro status. */
 export function ProfileLegalLinks() {
-  const { colors } = useTheme();
   const open = useLegalDocuments();
   return (
-    <View style={styles.legalGroup}>
-      <EntryGroup raised>
-        {(
-          [
-            { label: "Mentions légales", kind: "imprint" },
-            { label: "Conditions d’utilisation", kind: "terms" },
-            { label: "Politique de confidentialité", kind: "privacy" },
-          ] as const
-        ).map(({ label, kind }) => (
-          <EntryRow
-            key={label}
-            label={label}
-            accessibilityRole="link"
-            icon={
-              <FileText
-                accessible={false}
-                size={tokens.size.icon.md}
-                color={colors.icon}
-              />
-            }
-            disclosure
-            onPress={() => open(kind)}
-          />
-        ))}
-      </EntryGroup>
-    </View>
+    <>
+      {(
+        [
+          { label: "Mentions légales", kind: "imprint" },
+          { label: "Conditions d’utilisation", kind: "terms" },
+          { label: "Politique de confidentialité", kind: "privacy" },
+        ] as const
+      ).map(({ label, kind }) => (
+        <EntryRow
+          key={label}
+          label={label}
+          accessibilityRole="link"
+          icon={FileText}
+          disclosure
+          onPress={() => open(kind)}
+        />
+      ))}
+    </>
   );
 }
 
@@ -100,5 +89,4 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     maxWidth: "100%",
   },
-  legalGroup: { gap: tokens.spacing.sm },
 });

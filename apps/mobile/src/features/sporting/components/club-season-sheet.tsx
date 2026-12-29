@@ -82,6 +82,7 @@ function ClubSeasonChoices({
   }
   return (
     <SelectionList
+      variant="open"
       options={seasons.map(({ id, label }) => ({ value: id, label }))}
       selected={selected.id}
       onSelect={(id) => {

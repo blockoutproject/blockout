@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { Skeleton } from "@/shared/components/skeleton";
+import { LogoSkeleton, Skeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -82,11 +82,7 @@ function StandingIdentitySkeleton({
         width={rankWidth}
         height={tokens.sporting.standingsRankHeight}
       />
-      <Skeleton
-        width={tokens.size.media.match}
-        height={tokens.size.media.match}
-        radius={tokens.media.radius.list}
-      />
+      <LogoSkeleton size={tokens.size.media.match} />
       <View style={styles.copy}>
         {!compact && <TextSkeleton width="85%" />}
         {!card && <TextSkeleton role="metadata" width="60%" />}
@@ -128,11 +124,7 @@ function StandingCardSkeleton({
               width={podium.podiumRankWidth}
               height={podium.podiumRankHeight}
             />
-            <Skeleton
-              width={tokens.size.media.row}
-              height={tokens.size.media.row}
-              radius={tokens.media.radius.tile}
-            />
+            <LogoSkeleton size={tokens.size.media.row} />
           </View>
           <View style={standingsLayout.podiumName}>
             <TextSkeleton width="80%" />

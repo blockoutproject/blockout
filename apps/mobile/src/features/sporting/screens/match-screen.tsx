@@ -141,7 +141,6 @@ export function MatchScreen({
   const reveal = useSectionContentReveal(focused && !!data && !blockingState);
   return (
     <Page
-      canvasTint={failed ? undefined : division?.color}
       header={
         data && !failed ? (
           <MatchPageHeader

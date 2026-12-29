@@ -229,7 +229,7 @@ export function AnnouncementImages({
           label="Un texte par image"
           accessibilityRole="checkbox"
           accessibilityState={{ checked: individual }}
-          icon={
+          leading={
             <Checkbox
               accessible={false}
               color={colors.icon}

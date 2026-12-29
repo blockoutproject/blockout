@@ -2,7 +2,10 @@ import { useQuery, type QueryFunctionContext } from "@tanstack/react-query";
 import type { SportingIdentityResponse } from "../../../../.generated/schemas/index.zod";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
 import { apiFetch, resolveBackendUrl } from "@/shared/api/api-fetch";
-import { binaryImagePreview } from "@/shared/api/binary-image-preview";
+import {
+  binaryImagePreview,
+  imagePreviewState,
+} from "@/shared/api/binary-image-preview";
 import { consultationOpeningPolicy } from "./consultation-queries";
 import { useConsultationQueries } from "./use-consultation-queries";
 
@@ -32,7 +35,6 @@ export function useSportingLogo(
   const cacheInMemory = publicUrl?.searchParams.has("v") ?? false;
   const decoratedUrl =
     withDecoration && cacheInMemory ? publicUrl?.href : undefined;
-  const directUrl = decoratedUrl ? undefined : publicUrl?.href;
   const readBytes = admitted && (!!decoratedUrl || (!!logoUrl && !!bypass));
   const binary = useQuery({
     ...(decoratedUrl
@@ -53,11 +55,12 @@ export function useSportingLogo(
     enabled: readBytes,
     subscribed: readBytes,
   });
-  const invalidPublicUrl = !!logoUrl && !bypass && !publicUrl;
+  if (readBytes) {
+    return { ...imagePreviewState(binary), cacheInMemory };
+  }
   return {
-    uri: readBytes ? binary.data : directUrl,
+    uri: decoratedUrl ? undefined : publicUrl?.href,
     cacheInMemory,
-    loading: readBytes && binary.isPending,
-    error: withdrawn || invalidPublicUrl || (readBytes && binary.isError),
+    error: withdrawn || (!!logoUrl && !bypass && !publicUrl),
   };
 }

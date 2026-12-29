@@ -1,4 +1,3 @@
-import type { ViewInstance } from "react-native";
 import { BlurTargetView, BlurView } from "expo-blur";
 import {
   createContext,
@@ -7,11 +6,10 @@ import {
   useState,
   type ReactElement,
   type ReactNode,
-  type RefObject,
-  type ComponentProps,
 } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View, type ViewInstance } from "react-native";
 import Animated, {
+  clamp,
   useAnimatedProps,
   useAnimatedStyle,
   useDerivedValue,
@@ -23,10 +21,6 @@ import { PageScrollContext } from "./page-scroll-binding";
 import { stackScreenOptions } from "@/shared/native/stack-screen-options";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-
-const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
-const supportsNavigationBlur =
-  Platform.OS !== "android" || Number(Platform.Version) >= 31;
 
 /** Page publishes the native top inset when its chrome extends behind the status bar. */
 export const NavigationSafeAreaContext = createContext(0);
@@ -55,26 +49,29 @@ export function NavigationScrollMarker({
   );
 }
 
-/** Reveals one shared material with scroll and uses the semantic tint on older Android. */
-export function NavigationBackdrop({
-  target,
-  scrollOffset,
-  style,
+const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
+const supportsBlur =
+  Platform.OS !== "android" || Number(Platform.Version) >= 31;
+
+/** One continuous background for a fixed toolbar, its search field and any tab rail. */
+export function ToolbarBackdrop({
+  children,
+  height,
+  offset,
 }: Readonly<{
-  target: RefObject<ViewInstance | null>;
-  scrollOffset: SharedValue<number>;
-  /** Pagers size their material to the visible header and tab rail. */
-  style?: ComponentProps<typeof Animated.View>["style"];
+  children: ReactNode;
+  height: number;
+  offset: Pick<SharedValue<number>, "get">;
 }>) {
   const { scheme } = useTheme();
+  const target = useRef<ViewInstance>(null);
   const progress = useDerivedValue(() =>
-    Math.min(1, Math.max(0, scrollOffset.get()) / tokens.layout.header),
+    clamp(offset.get() / tokens.layout.header, 0, 1),
   );
-  // UIKit visual effects require full ancestor alpha. Only the fallback fades as a view.
-  const reveal = useAnimatedStyle(() => {
-    const amount = progress.get();
-    return { opacity: supportsNavigationBlur ? Number(amount > 0) : amount };
-  });
+  // UIKit requires full ancestor alpha. Only the older Android fallback fades as a view.
+  const reveal = useAnimatedStyle(() => ({
+    opacity: supportsBlur ? Number(progress.get() > 0) : progress.get(),
+  }));
   const material = useAnimatedProps(() => ({
     intensity: Math.max(
       1,
@@ -82,28 +79,33 @@ export function NavigationBackdrop({
     ),
   }));
   return (
-    <Animated.View
-      pointerEvents="none"
-      style={[
-        StyleSheet.absoluteFill,
-        !supportsNavigationBlur && {
-          backgroundColor: tokens.blur.navigation.headerVeil[scheme],
-        },
-        style,
-        reveal,
-      ]}
-    >
-      {supportsNavigationBlur && (
-        <AnimatedBlurView
-          blurTarget={target}
-          blurMethod="dimezisBlurViewSdk31Plus"
-          tint={tokens.blur.navigation.headerTint[scheme]}
-          animatedProps={material}
-          blurReductionFactor={tokens.blur.navigation.androidReduction}
-          style={StyleSheet.absoluteFill}
-        />
-      )}
-    </Animated.View>
+    <>
+      <BlurTargetView ref={target} style={styles.fill}>
+        {children}
+      </BlurTargetView>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.header,
+          { height },
+          !supportsBlur && {
+            backgroundColor: tokens.blur.navigation.headerVeil[scheme],
+          },
+          reveal,
+        ]}
+      >
+        {supportsBlur && (
+          <AnimatedBlurView
+            blurTarget={target}
+            blurMethod="dimezisBlurViewSdk31Plus"
+            tint={tokens.blur.navigation.headerTint[scheme]}
+            animatedProps={material}
+            blurReductionFactor={tokens.blur.navigation.androidReduction}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+      </Animated.View>
+    </>
   );
 }
 
@@ -112,33 +114,41 @@ export function PageViewport({
   header,
   children,
   headerMinHeight = tokens.layout.header,
+  blurHeader = false,
 }: Readonly<{
   header: ReactNode;
   children: ReactNode;
   headerMinHeight?: number;
+  blurHeader?: boolean;
 }>) {
-  const target = useRef<ViewInstance>(null);
+  const { colors } = useTheme();
   const top = useContext(NavigationSafeAreaContext);
   const scrollOffset = useSharedValue(0);
   const [height, setHeight] = useState(headerMinHeight);
+  const contentInset = top + height;
   return (
     <View style={styles.fill}>
-      <PageScrollContext
-        value={{ offset: scrollOffset, contentInset: top + height }}
-      >
-        <BlurTargetView ref={target} style={styles.fill}>
-          {children}
-        </BlurTargetView>
+      <PageScrollContext value={{ offset: scrollOffset, contentInset }}>
+        {blurHeader ? (
+          <ToolbarBackdrop offset={scrollOffset} height={contentInset}>
+            {children}
+          </ToolbarBackdrop>
+        ) : (
+          children
+        )}
         <View
           style={[
             styles.header,
-            { paddingTop: top, minHeight: top + headerMinHeight },
+            {
+              backgroundColor: blurHeader ? undefined : colors.canvas,
+              paddingTop: top,
+              minHeight: top + headerMinHeight,
+            },
           ]}
           onLayout={({ nativeEvent }) =>
             setHeight(nativeEvent.layout.height - top)
           }
         >
-          <NavigationBackdrop target={target} scrollOffset={scrollOffset} />
           {header}
         </View>
       </PageScrollContext>

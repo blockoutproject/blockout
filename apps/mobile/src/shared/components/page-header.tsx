@@ -1,8 +1,8 @@
 import { backOrHome } from "@/shared/native/home-href";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { ChevronLeft } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { ArrowLeft, ChevronLeft } from "lucide-react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import Animated, {
   clamp,
   Easing,
@@ -45,7 +45,6 @@ export function PageHeader({
   onBack,
   revealOffset,
 }: Readonly<PageHeaderProps>) {
-  const router = useRouter();
   const { colors, reducedMotion } = useTheme();
   const centered = titleAlignment === "center";
   const collapsible = revealOffset !== undefined;
@@ -73,19 +72,7 @@ export function PageHeader({
         : ("auto" as const),
     };
   });
-  const backButton = back ? (
-    <IconButton
-      surface="header"
-      label="Retour"
-      onPress={onBack ?? (() => backOrHome(router))}
-    >
-      <ChevronLeft
-        accessible={false}
-        color={colors.icon}
-        size={tokens.size.icon.lg}
-      />
-    </IconButton>
-  ) : null;
+  const backButton = back ? <BackButton onPress={onBack} /> : null;
   return (
     <View style={[styles.header, !centered && styles.startHeader]}>
       {centered ? (
@@ -146,6 +133,26 @@ export function PageHeader({
   );
 }
 
+const BackIcon = Platform.OS === "android" ? ArrowLeft : ChevronLeft;
+
+export function BackButton({ onPress }: Readonly<{ onPress?: () => void }>) {
+  const router = useRouter();
+  const { colors } = useTheme();
+  return (
+    <IconButton
+      surface="header"
+      label="Retour"
+      onPress={onPress ?? (() => backOrHome(router))}
+    >
+      <BackIcon
+        accessible={false}
+        color={colors.icon}
+        size={tokens.size.icon.lg}
+      />
+    </IconButton>
+  );
+}
+
 const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
@@ -155,6 +162,7 @@ const styles = StyleSheet.create({
   },
   startHeader: { gap: tokens.spacing.sm },
   actions: {
+    gap: tokens.spacing.sm,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",

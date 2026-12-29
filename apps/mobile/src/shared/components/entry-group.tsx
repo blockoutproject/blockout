@@ -4,7 +4,7 @@ import {
   isValidElement,
   type PropsWithChildren,
 } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { Surface } from "./surface";
@@ -14,6 +14,25 @@ export function EntryGroupSeparator() {
   const { colors } = useTheme();
   return (
     <View style={[styles.separator, { backgroundColor: colors.border }]} />
+  );
+}
+
+/** The heading gap belongs to the section, independently of the number of visible rows. */
+export function EntrySection({
+  title,
+  children,
+}: Readonly<PropsWithChildren<{ title: string }>>) {
+  const { colors } = useTheme();
+  return (
+    <View>
+      <Text
+        accessibilityRole="header"
+        style={[styles.title, { color: colors.text }]}
+      >
+        {title}
+      </Text>
+      {children}
+    </View>
   );
 }
 
@@ -35,6 +54,10 @@ export function EntryGroup({
 }
 
 const styles = StyleSheet.create({
+  title: {
+    ...tokens.typography.section,
+    marginBottom: tokens.layout.section.titleGap,
+  },
   group: { padding: 0, paddingHorizontal: tokens.spacing.md, gap: 0 },
   separator: { height: tokens.border.thin },
 });

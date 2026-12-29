@@ -17,10 +17,6 @@ export interface ButtonProps extends LabeledActionProps {
   contentAlignment?: "center" | "space-between";
   /** Selected state is announced independently of the label, colour and busy state. */
   selected?: boolean;
-  /** Effective accent for a contextual action. */
-  contextColor?: string;
-  /** Three qualified authored primary-action stops; null/absence uses the primary-to-8%-darker default. */
-  contextGradient?: readonly string[] | null;
   variant?: ButtonVariant;
   /** Compact actions use this leading slot; when supplied it takes precedence over trailingIcon. */
   leadingIcon?: LucideIcon;
@@ -39,19 +35,12 @@ export function Button({
   accessibilityLabel = label,
   accessibilityHint,
   accessibilityRole = "button",
-  contextColor,
-  contextGradient,
   variant = "primary",
   trailingIcon: TrailingIcon,
   leadingIcon: LeadingIcon,
 }: Readonly<ButtonProps>) {
   const { colors } = useTheme();
-  const { foreground, surface } = buttonPaint(
-    variant,
-    colors,
-    contextColor,
-    contextGradient,
-  );
+  const { foreground, surface, pressedColor } = buttonPaint(variant, colors);
   const compact = size === "compact";
   const width = fullWidth ? styles.container : styles.content;
   const { actions } = tokens.layout;
@@ -73,41 +62,44 @@ export function Button({
       onPress={onPress}
       style={[width, compact && compactTarget]}
     >
-      <View
-        // Keep the label's native parent stable during opacity changes and screen removal.
-        collapsable={false}
-        style={[
-          styles.action,
-          width,
-          {
-            minHeight: compact
-              ? tokens.size.control.compact
-              : tokens.size.control.default,
-            paddingHorizontal: inset,
-            paddingVertical: actions.verticalInset,
-            justifyContent: contentAlignment,
-          },
-          surface,
-          { opacity: controlOpacity(disabled, loading) },
-        ]}
-      >
-        {LeadingIcon && icon}
-        <Text
+      {({ pressed }) => (
+        <View
+          // Keep the label's native parent stable during opacity changes and screen removal.
+          collapsable={false}
           style={[
-            styles.label,
-            { color: foreground, opacity: loading && !Icon ? 0 : 1 },
+            styles.action,
+            width,
+            {
+              minHeight: compact
+                ? tokens.size.control.compact
+                : tokens.size.control.default,
+              paddingHorizontal: inset,
+              paddingVertical: actions.verticalInset,
+              justifyContent: contentAlignment,
+            },
+            surface,
+            pressed && { backgroundColor: pressedColor },
+            { opacity: controlOpacity(disabled, loading) },
           ]}
         >
-          {label}
-        </Text>
-        {!LeadingIcon && icon}
-        {loading && !Icon && (
-          <LoadingIndicator
-            color={foreground}
-            style={StyleSheet.absoluteFill}
-          />
-        )}
-      </View>
+          {LeadingIcon && icon}
+          <Text
+            style={[
+              styles.label,
+              { color: foreground, opacity: loading && !Icon ? 0 : 1 },
+            ]}
+          >
+            {label}
+          </Text>
+          {!LeadingIcon && icon}
+          {loading && !Icon && (
+            <LoadingIndicator
+              color={foreground}
+              style={StyleSheet.absoluteFill}
+            />
+          )}
+        </View>
+      )}
     </Pressable>
   );
 }

@@ -3,16 +3,17 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Text,
+  View,
   type LayoutRectangle,
   type ScrollViewInstance,
 } from "react-native";
 import Animated, {
-  interpolateColor,
   useAnimatedStyle,
+  useDerivedValue,
   type SharedValue,
 } from "react-native-reanimated";
-import { SelectionIndicator } from "./selection-indicator";
-import { tokens } from "@/shared/theme/tokens";
+import { neutralContext, tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { solidForeground } from "@/shared/theme/solid-foreground";
 
@@ -22,30 +23,31 @@ interface NavigationTabBarProps {
   position: SharedValue<number>;
   onTabPress: (index: number) => void;
   contextColor?: string;
+  edgeInset?: number;
 }
 
-/** The indicator and ink follow the same native offset; accessible selection follows settlement. */
+/** The indicator and ink follow the native offset. Accessible selection follows settlement. */
 export function NavigationTabBar({
   tabs,
   selected,
   position,
   onTabPress,
   contextColor,
+  edgeInset = tokens.spacing.screen,
 }: Readonly<NavigationTabBarProps>) {
-  const { colors, membership, reducedMotion } = useTheme();
-  const selection = contextColor
-    ? { fill: contextColor, content: solidForeground(contextColor) }
-    : membership;
+  const { colors, scheme, reducedMotion } = useTheme();
+  const { primary, onAction } = contextColor
+    ? { primary: contextColor, onAction: solidForeground(contextColor) }
+    : neutralContext[scheme];
+  const selection = [styles.indicator, { backgroundColor: primary }];
   const rail = useRef<ScrollViewInstance>(null);
   const [layouts, setLayouts] = useState<Record<string, LayoutRectangle>>({});
   const [width, setWidth] = useState(0);
-  // Use the available rail width: a season picker or header actions can share this row.
-  const compact = width > 0 && width <= tokens.layout.width.compact;
-  // Home's three labels need about 256 points with the usual compact padding.
-  const compactInset =
-    width < tokens.layout.width.narrow
-      ? tokens.spacing.sm
-      : tokens.layout.selection.compactTabInset;
+  // A label can outgrow its equal share without shrinking its neighbors.
+  const minWidth = Math.max(
+    tokens.touch.minimum,
+    (width - 2 * edgeInset) / tabs.length,
+  );
   const rectangles = tabs.map(({ id }) => layouts[id]);
   const target = rectangles[selected];
   useEffect(() => {
@@ -57,32 +59,27 @@ export function NavigationTabBar({
     }
   }, [reducedMotion, target, width]);
 
-  const inset = tokens.layout.selection.tabVerticalInset;
-  const indicator = useAnimatedStyle(() => {
+  const bounds = useDerivedValue(() => {
     const page = reducedMotion ? selected : position.get();
     const index = Math.floor(page);
     const from = rectangles[index] ?? target;
-    const to = rectangles[index + 1] ?? from;
-    if (!from || !to) {
-      return { opacity: 0 };
+    if (!from) {
+      return { left: 0, width: 0 };
     }
+    const to = rectangles[index + 1] ?? from;
     const fraction = page - index;
     return {
-      opacity: 1,
-      left: from.x + (to.x - from.x) * fraction,
-      top: from.y + (to.y - from.y) * fraction + inset,
-      width: from.width + (to.width - from.width) * fraction,
-      height: from.height + (to.height - from.height) * fraction - 2 * inset,
+      left: from.x + (to.x - from.x) * fraction + tokens.spacing.optical,
+      width:
+        from.width +
+        (to.width - from.width) * fraction -
+        2 * tokens.spacing.optical,
     };
   });
-
-  const selectionIndicator = (
-    <SelectionIndicator
-      radius={tokens.layout.selection.tabRadius}
-      style={target ? indicator : styles.initialIndicator}
-      fill={selection.fill}
-    />
-  );
+  const indicator = useAnimatedStyle(() => bounds.get());
+  // Clip the active ink to the moving fill. A single interpolated color
+  // cannot contrast with both backgrounds when the edge crosses a word.
+  const activeInk = useAnimatedStyle(() => ({ left: -bounds.get().left }));
 
   return (
     <ScrollView
@@ -90,104 +87,94 @@ export function NavigationTabBar({
       ref={rail}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.rail}
+      contentContainerStyle={{ paddingHorizontal: edgeInset }}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
-      {target && selectionIndicator}
-      {tabs.map(({ id, label }, index) => (
-        <Pressable
-          key={id}
-          accessibilityRole="tab"
-          accessibilityLabel={label}
-          accessibilityState={{ selected: selected === index }}
-          onPress={() => onTabPress(index)}
-          onLayout={({ nativeEvent }) => {
-            const layout = nativeEvent.layout;
-            setLayouts((current) => {
-              const prior = current[id];
-              return prior?.x === layout.x &&
-                prior.y === layout.y &&
-                prior.width === layout.width &&
-                prior.height === layout.height
-                ? current
-                : { ...current, [id]: layout };
-            });
-          }}
-          style={[styles.tab, compact && { paddingHorizontal: compactInset }]}
-        >
-          {selected === index && !target && selectionIndicator}
-          <NavigationTabLabel
-            index={index}
-            page={reducedMotion ? selected : position}
-            focused={selected === index}
-            activeColor={selection.content}
-            inactiveColor={colors.secondaryText}
+      {tabs.map(({ id, label }, index) => {
+        const initial = selected === index && !target;
+        return (
+          <Pressable
+            key={id}
+            accessibilityRole="tab"
+            accessibilityLabel={label}
+            accessibilityState={{ selected: selected === index }}
+            onPress={() => onTabPress(index)}
+            onLayout={({ nativeEvent: { layout } }) => {
+              setLayouts((current) => {
+                const prior = current[id];
+                return prior?.x === layout.x && prior.width === layout.width
+                  ? current
+                  : { ...current, [id]: layout };
+              });
+            }}
+            style={[styles.tab, { minWidth }]}
           >
-            {label}
-          </NavigationTabLabel>
-        </Pressable>
-      ))}
+            {initial && <View style={[selection, styles.initial]} />}
+            <Text
+              style={[
+                styles.label,
+                styles.slanted,
+                { color: initial ? onAction : colors.secondaryText },
+              ]}
+            >
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+      {target && (
+        <Animated.View
+          aria-hidden
+          pointerEvents="none"
+          style={[selection, indicator]}
+        >
+          <Animated.View style={[styles.activeInk, activeInk]}>
+            {tabs.map(({ id, label }) => {
+              const rect = layouts[id];
+              if (!rect) {
+                return null;
+              }
+              return (
+                <Text
+                  key={id}
+                  style={[
+                    styles.label,
+                    styles.activeLabel,
+                    { color: onAction, left: rect.x, width: rect.width },
+                  ]}
+                >
+                  {label}
+                </Text>
+              );
+            })}
+          </Animated.View>
+        </Animated.View>
+      )}
     </ScrollView>
   );
 }
 
-function NavigationTabLabel({
-  index,
-  page,
-  focused,
-  activeColor,
-  inactiveColor,
-  children,
-}: Readonly<{
-  index: number;
-  page: number | SharedValue<number>;
-  focused: boolean;
-  activeColor: string;
-  inactiveColor: string;
-  children: string;
-}>) {
-  const appearance = useAnimatedStyle(() => ({
-    color: interpolateColor(
-      Math.min(
-        1,
-        Math.abs((typeof page === "number" ? page : page.get()) - index),
-      ),
-      [0, 1],
-      [activeColor, inactiveColor],
-    ),
-  }));
-  return (
-    <Animated.Text
-      style={[
-        tokens.typography.label,
-        { fontWeight: focused ? "600" : "400" },
-        appearance,
-      ]}
-    >
-      {children}
-    </Animated.Text>
-  );
-}
-
 const styles = StyleSheet.create({
-  rail: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: tokens.layout.selection.gap,
-    paddingHorizontal: tokens.spacing.screen,
-  },
-  initialIndicator: {
-    ...StyleSheet.absoluteFill,
-    top: tokens.layout.selection.tabVerticalInset,
-    bottom: tokens.layout.selection.tabVerticalInset,
-  },
   tab: {
-    minWidth: tokens.touch.minimum,
-    alignItems: "center",
     minHeight: tokens.touch.minimum,
-    borderRadius: tokens.layout.selection.tabRadius,
-    paddingHorizontal: tokens.layout.selection.tabInset,
     paddingVertical: tokens.spacing.xs,
     justifyContent: "center",
   },
+  label: {
+    ...tokens.typography.tab,
+    paddingHorizontal: tokens.layout.selection.tabInset,
+    textAlign: "center",
+  },
+  slanted: { transform: tokens.slant },
+  indicator: {
+    position: "absolute",
+    top: tokens.layout.selection.tabVerticalInset,
+    bottom: tokens.layout.selection.tabVerticalInset,
+    borderRadius: tokens.layout.selection.tabRadius,
+    transform: tokens.slant,
+    overflow: "hidden",
+  },
+  initial: { left: tokens.spacing.optical, right: tokens.spacing.optical },
+  activeInk: { ...StyleSheet.absoluteFill, justifyContent: "center" },
+  activeLabel: { position: "absolute" },
 });

@@ -8,11 +8,11 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import {
   MatchSurface,
   SportingLogo,
-  SportingMedia,
   DivisionPaint,
   divisionTextColor,
   formatSportingSchedule,
 } from "@/features/sporting/match-consultation";
+import { SportingMedia } from "@/features/sporting/media";
 
 /** Retained private context preserves unknown date and independent public viewability. */
 export interface ModerationMatchContextProps {
@@ -51,7 +51,7 @@ export function ModerationMatchContext({
             <SportingLogo kind="division" identity={division} />
           </>
         ) : (
-          <SportingMedia kind="division" identity={match.pool.pool} />
+          <SportingMedia identity={match.pool.pool} />
         )}
         <Text
           accessibilityLabel={match.pool.pool.name}

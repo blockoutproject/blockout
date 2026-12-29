@@ -31,7 +31,6 @@ export function ProfileIdentity({
       }
       artwork={
         <IdentityArtwork
-          key={uri}
           uri={uri}
           loading={account.hasPhoto && photo.isFetching}
           label="Photo de profil"
@@ -42,7 +41,6 @@ export function ProfileIdentity({
                   ? "Photo de profil indisponible"
                   : "Photo de profil absente"
               }
-              color={colors.logoInk}
             />
           }
         />

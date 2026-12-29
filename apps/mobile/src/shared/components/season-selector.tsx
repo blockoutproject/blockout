@@ -28,12 +28,16 @@ export function SeasonSelector({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[compactTarget, styles.target]}
+      style={({ pressed }) => [
+        compactTarget,
+        styles.target,
+        pressed && { opacity: tokens.opacity.pressed },
+      ]}
     >
       <View
         style={[
           styles.pill,
-          colors.action.season,
+          colors.command,
           { opacity: controlOpacity(disabled) },
         ]}
       >

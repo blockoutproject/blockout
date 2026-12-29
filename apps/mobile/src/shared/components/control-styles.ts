@@ -1,10 +1,5 @@
 import type { ViewStyle } from "react-native";
-import { accentGradient } from "@/shared/theme/finishes";
-import {
-  actionColorStops,
-  readableGradient,
-  solidForeground,
-} from "@/shared/theme/solid-foreground";
+import { mixHex } from "@/shared/theme/solid-foreground";
 import { tokens } from "@/shared/theme/tokens";
 import type { Theme } from "@/shared/theme/theme-provider";
 
@@ -14,73 +9,35 @@ export const compactTarget = {
   justifyContent: "center",
 } satisfies ViewStyle;
 
-export type ButtonVariant =
-  "primary" | "inverse" | "success" | "destructive" | "secondary";
+export type ButtonVariant = "primary" | "success" | "destructive" | "secondary";
 
-/** Neutral finishes, contextual accents and semantic fills keep their own foregrounds. */
-export function buttonPaint(
-  variant: ButtonVariant,
-  colors: Theme["colors"],
-  contextColor?: string,
-  contextGradient?: readonly string[] | null,
-) {
-  switch (variant) {
-    case "primary":
-    case "inverse":
-      return contextColor
-        ? divisionPaint(contextColor, variant, contextGradient)
-        : {
-            foreground: colors.onInverse,
-            surface: {
-              backgroundColor: colors.inverse,
-              ...colors.action.primary,
-            },
-          };
-    case "success":
-      return {
-        foreground: colors.onSuccessAction,
-        surface: { backgroundColor: colors.successAction },
-      };
-    case "destructive":
-      return {
-        foreground: colors.onDangerAction,
-        surface: { backgroundColor: colors.dangerAction },
-      };
-    case "secondary":
-      return {
-        foreground: colors.text,
-        surface: colors.action.secondary,
-      };
-  }
-}
-
-/** Bounds interpolated opaque colors so the primary ink remains readable across the gradient. */
-function divisionPaint(
-  color: string,
-  variant: "primary" | "inverse",
-  gradient?: readonly string[] | null,
-) {
-  const foreground = solidForeground(color);
-  const surface = { backgroundColor: color };
-  if (variant === "inverse") {
-    return {
-      foreground,
-      surface: { ...surface, backgroundImage: accentGradient(color) },
-    };
-  }
-  const stops = gradient ?? actionColorStops(color);
-  const uniform = stops.every(
-    (stop) => stop.toLowerCase() === color.toLowerCase(),
-  );
-  if (uniform || !readableGradient(foreground, stops)) {
-    return { foreground, surface };
-  }
+export function buttonPaint(variant: ButtonVariant, colors: Theme["colors"]) {
+  const { foreground, surface } = {
+    primary: {
+      foreground: colors.onAccent,
+      surface: { backgroundColor: colors.accentPrimary },
+    },
+    success: {
+      foreground: colors.onSuccessAction,
+      surface: { backgroundColor: colors.successAction },
+    },
+    destructive: {
+      foreground: colors.onDangerAction,
+      surface: { backgroundColor: colors.dangerAction },
+    },
+    secondary: { foreground: colors.text, surface: colors.command },
+  }[variant];
+  // Darken colored fills to preserve white text contrast on light surfaces.
+  const tint =
+    variant === "success" || variant === "destructive" ? "#000000" : foreground;
   return {
     foreground,
-    surface: {
-      ...surface,
-      backgroundImage: `linear-gradient(120deg, ${stops.join(", ")})`,
-    },
+    surface,
+    pressedColor: mixHex(
+      surface.backgroundColor,
+      tint,
+      1 - tokens.opacity.pressed,
+    ),
   };
 }
 

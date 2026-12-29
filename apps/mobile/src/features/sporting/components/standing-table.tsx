@@ -18,7 +18,7 @@ import {
 } from "../model/standing-columns";
 import { useSportingNavigation } from "../navigation";
 import { SportingLogo } from "./sporting-identity";
-import { SportingMedia } from "./sporting-media";
+import { SportingMedia } from "../media";
 import { StandingPerformanceBar } from "./standing-performance-bar";
 
 export type StandingLayout = "list" | "cards";
@@ -347,7 +347,6 @@ function StandingRow({
   ) : (
     <SportingMedia
       identity={{ name: row.sourceName }}
-      kind="team"
       size={size}
       renderWithAtmosphere={renderRow}
     />

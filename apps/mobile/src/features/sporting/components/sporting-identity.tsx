@@ -17,7 +17,7 @@ import {
   SportingMedia,
   SportingCover,
   type SportingMediaProps,
-} from "./sporting-media";
+} from "../media";
 import { ArtworkHalo } from "@/shared/components/artwork-halo";
 import { IdentityCard } from "@/shared/components/identity-card";
 import { SportingIdentityRevealContext } from "./sporting-initial-composition";
@@ -25,26 +25,26 @@ import { SportingIdentityRevealContext } from "./sporting-initial-composition";
 /** Addressed sporting identity; public native artwork and explicit bypass share the owning resource guard. */
 export type SportingLogoProps = Pick<
   SportingMediaProps,
-  | "kind"
   | "size"
   | "nativeSize"
-  | "presentation"
   | "pendingPlaceholder"
   | "onArtworkSettled"
   | "renderWithAtmosphere"
   | "atmosphere"
 > & {
   identity: SportingIdentityResponse;
+  kind: "club" | "team" | "division";
 };
 
 /** Native image failure keeps a readable identity; known resource restriction withdraws foreground and atmosphere. */
 export function SportingLogo({
   identity,
+  kind,
   ...media
 }: Readonly<SportingLogoProps>) {
   const logo = useSportingLogo(
     identity,
-    media.kind,
+    kind,
     !!media.renderWithAtmosphere && media.atmosphere !== false,
   );
   return (
@@ -85,7 +85,7 @@ export function SportingCoveredLogo({
   return (
     <>
       {logo.uri && <SportingCover uri={logo.uri} primary={division.color} />}
-      <SportingMedia identity={division} kind="division" {...logo} />
+      <SportingMedia identity={division} {...logo} />
     </>
   );
 }
@@ -206,7 +206,6 @@ export function SportingIdentity({
       identity={logoIdentity}
       kind={logoKind}
       size={tokens.size.media.profile}
-      presentation="identity"
       atmosphere={kind === "team" ? false : undefined}
       renderWithAtmosphere={renderCard}
     />

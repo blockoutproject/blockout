@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { LoadingGroup } from "./loading-group";
 import { Skeleton } from "./skeleton";
 import { TextSkeleton } from "./text-skeleton";
+import { entryRowStyle } from "./entry-row";
 import { EntryGroupSeparator } from "./entry-group";
 import { tokens } from "@/shared/theme/tokens";
 
@@ -22,14 +23,17 @@ export function ListLoading({ label }: Readonly<{ label: string }>) {
 
 /** Decorative basic-row anatomy, reusable inside an already announced EntryGroup or page skeleton. */
 export function EntryRowSkeleton({
-  inset = true,
   icon = true,
   trailing = true,
-}: Readonly<{ inset?: boolean; icon?: boolean; trailing?: boolean }>) {
+}: Readonly<{ icon?: boolean; trailing?: boolean }>) {
   return (
-    <View style={[styles.row, inset && styles.inset]}>
+    <View style={entryRowStyle}>
       {icon && (
-        <Skeleton width={tokens.size.icon.lg} height={tokens.size.icon.lg} />
+        <Skeleton
+          width={tokens.size.control.compact}
+          height={tokens.size.control.compact}
+          radius={tokens.radius.full}
+        />
       )}
       <View style={styles.copy}>
         <TextSkeleton width="65%" />
@@ -42,13 +46,5 @@ export function EntryRowSkeleton({
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: tokens.size.control.default,
-    paddingVertical: tokens.spacing.md,
-    gap: tokens.spacing.md,
-  },
   copy: { flex: 1, minWidth: 0 },
-  inset: { paddingHorizontal: tokens.spacing.sm },
 });

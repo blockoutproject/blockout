@@ -29,7 +29,7 @@ import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
 import { ProProvider, usePro, type ProContext } from "../pro-provider";
-import { ProProfileEntry } from "../components/pro-profile-entry";
+import { ProEntry } from "../components/pro-entry";
 import * as proSessionModule from "../pro-session";
 import { prepareProNativeIO } from "../test-support/pro-harness";
 import { mockPurchases } from "../test-support/native-purchases";
@@ -130,7 +130,7 @@ function Journey() {
     <ActionFeedbackProvider scopeKey={a.subject ?? "guest"}>
       <Text>Originating screen</Text>
       <Text>Pro: {p.state.status}</Text>
-      <ProProfileEntry />
+      <ProEntry />
     </ActionFeedbackProvider>
   );
 }

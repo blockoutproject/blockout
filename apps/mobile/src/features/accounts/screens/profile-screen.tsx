@@ -11,7 +11,7 @@ import { IconButton } from "@/shared/components/icon-button";
 import type { ReactNode } from "react";
 import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
 import { useProfilePhoto } from "../api/use-profile-editing";
-import { StyleSheet, Text, View } from "react-native";
+import { EntrySection } from "@/shared/components/entry-group";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
@@ -60,7 +60,6 @@ export function ProfileScreen({
     }
   }
 
-  const { colors } = useTheme();
   const { saving, refresh } = useProfileRefresh(account);
   const signIn = useContextualSignIn(admitted);
   const showInvitation = admitted && signIn.visible;
@@ -109,24 +108,10 @@ export function ProfileScreen({
       signingIn={signIn.pending}
     >
       <AdministrationEntry />
-      <View style={styles.group}>
-        <Text
-          accessibilityRole="header"
-          style={[tokens.typography.label, { color: colors.secondaryText }]}
-        >
-          Informations légales
-        </Text>
+      <EntrySection title="Informations légales">
         <ProfileLegalLinks />
-      </View>
-      <View style={styles.group}>
-        <Text
-          accessibilityRole="header"
-          style={[tokens.typography.label, { color: colors.secondaryText }]}
-        >
-          Mon compte
-        </Text>
-        {proEntry}
-      </View>
+      </EntrySection>
+      <EntrySection title="Mon compte">{proEntry}</EntrySection>
       {connected && (
         <ActionGroup>
           <Button
@@ -182,7 +167,7 @@ function ProfileContent({
       }
     >
       <PageScrollView refreshControl={refreshControl}>
-        <PageContent>
+        <PageContent style={{ gap: tokens.layout.section.gap }}>
           {account ? (
             <ProfileIdentity account={account} photo={photo} />
           ) : (
@@ -230,7 +215,3 @@ function ProfileHeader({
     />
   );
 }
-
-const styles = StyleSheet.create({
-  group: { gap: tokens.spacing.md },
-});

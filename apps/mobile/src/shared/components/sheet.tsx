@@ -73,8 +73,6 @@ export function Sheet({
           <Text
             accessibilityRole="header"
             accessibilityLabel={title}
-            numberOfLines={1}
-            ellipsizeMode="tail"
             style={[styles.title, { color: colors.text }]}
           >
             {title}

@@ -1,4 +1,20 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { ApiError } from "./api-fetch";
+
+/** A paused first read has no preview yet. A paused refresh keeps its displayed image. */
+export function imagePreviewState(
+  query: Pick<
+    UseQueryResult<string | null>,
+    "data" | "dataUpdatedAt" | "isLoading" | "isPaused" | "isError"
+  >,
+) {
+  return {
+    uri: query.data ?? undefined,
+    readRevision: query.dataUpdatedAt,
+    loading: query.isLoading,
+    error: query.isError || (query.isPaused && !query.data),
+  };
+}
 
 /** Converts a successful response once in its Query owner; cancellation aborts the native read and releases listeners. */
 export function binaryImagePreview(

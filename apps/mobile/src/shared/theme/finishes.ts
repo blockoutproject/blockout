@@ -3,47 +3,11 @@ import { mixHex, readableGradient, solidForeground } from "./solid-foreground";
 /** The same neutral base supports surface-specific translucency. */
 export const neutralSurface = { light: "#FFFFFF", dark: "#181819" };
 
+export const neutralBorder = { light: "#20212424", dark: "#FFFFFF2E" };
+
+export const lightSelection = "#F1F1F2";
+
 export const raisedDark = neutralSurface.dark + "F5";
-
-/** The announcement rim replaces the ordinary edge. The face and its shadow stay identical. */
-function commandSurface(
-  dark: boolean,
-  kind: "header" | "announcement" | "season",
-) {
-  const season = kind === "season";
-  const gradient = dark
-    ? "#3F424F, #31343E 40%, #22252E 86%, #2A2E37"
-    : "#FFFFFF 16%, #FCFDFF 57%, #F2F6FB 92%, #F8FAFE";
-  const gloss = dark ? "#FFFFFF1C" : "#FFFFFFB5";
-  const edge = dark ? "#D1DEFF31" : "#2538592C";
-  const bevel = dark
-    ? "inset 0px 1.1px 1px #FFFFFF34, inset 0px -0.8px 0.9px #07091423"
-    : "inset 0px 1.2px 1.1px #FFFFFFF9, inset 0px -1.1px 1.1px #AFC1DD40";
-  const shadow = dark
-    ? undefined
-    : season
-      ? "0px 1px 2px #14263D20, 0px 3px 6px #26395E10"
-      : "0px 1.5px 2.5px #14264129, 0px 4px 9px #29456A17";
-  const frame =
-    kind === "announcement"
-      ? undefined
-      : `inset 0px 0px 0px ${season ? 0.74 : 0.64}px ${edge}, ${bevel}`;
-  return {
-    backgroundImage: `radial-gradient(ellipse 75% 56% at 19% 0%, ${gloss}, #FFFFFF00), linear-gradient(${season ? 122 : 146}deg, ${gradient})`,
-    boxShadow: [frame, shadow].filter(Boolean).join(", ") || undefined,
-  };
-}
-
-export const headerSurface = {
-  light: {
-    header: commandSurface(false, "header"),
-    announcement: commandSurface(false, "announcement"),
-  },
-  dark: {
-    header: commandSurface(true, "header"),
-    announcement: commandSurface(true, "announcement"),
-  },
-};
 
 export const announcementRimWidth = 2.5;
 
@@ -107,39 +71,6 @@ export const announcementSurface = {
     byline: "#ECEBF4",
   },
 };
-
-/** A soft edge on neutral actions. */
-export const actionFinish = {
-  light: {
-    primary: {
-      backgroundImage: "linear-gradient(167deg, #393A3F, #202125 48%, #141416)",
-      boxShadow: "inset 0px 1px 1px #FFFFFF38, inset 0px -1px 2px #00000038",
-    },
-    season: commandSurface(false, "season"),
-    secondary: {
-      backgroundColor: neutralSurface.light,
-      backgroundImage: "linear-gradient(145deg, #FFFFFF, #FCFDFF 60%, #F5F8FC)",
-      boxShadow: "inset 0px 0px 0px 0.67px #2538592C",
-    },
-  },
-  dark: {
-    primary: {
-      backgroundImage:
-        "linear-gradient(167deg, #FFFFFF 8%, #F2F3F6 52%, #E0E2E8)",
-      boxShadow: "inset 0px 1px 1px #FFFFFF, inset 0px -1px 2px #171A2426",
-    },
-    season: commandSurface(true, "season"),
-    secondary: {
-      backgroundColor: raisedDark,
-      backgroundImage:
-        "linear-gradient(145deg, #FFFFFF12, #FFFFFF02 62%, #FFFFFF00)",
-      boxShadow: "inset 0px 0px 0px 0.67px #D1DEFF31",
-    },
-  },
-};
-
-/** White selection on the dark neutral rail. */
-export const lightSelection = "#F1F1F2";
 
 /** Both ends of the vertical fade must support the same ink as the original accent. */
 export function accentGradient(fill: string) {

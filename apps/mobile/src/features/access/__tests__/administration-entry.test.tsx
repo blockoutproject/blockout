@@ -5,14 +5,13 @@ import { applicationAccessResponse as mockApplicationAccessResponse } from "@/sh
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   cleanup,
-  fireEvent,
   act,
   render,
   screen,
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { Platform, Pressable, Text } from "react-native";
+import { Pressable, Text } from "react-native";
 import { useLayoutEffect, useState, type PropsWithChildren } from "react";
 import { router, Stack, useRoute } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
@@ -743,13 +742,12 @@ function openHistoryRoute(initialUrl: string) {
 }
 
 it.each([
-  ["ios", announcementPath, "Annonces"],
-  ["android", announcementPath, "Annonces"],
-  ["android", "/profile", "Profil"],
-  ["android", historyPath, "Accueil"],
+  [announcementPath, "Annonces"],
+  ["/profile", "Profil"],
+  [historyPath, "Accueil"],
 ])(
-  "leaves announcement history on %s for the real destination from %s",
-  async (platform, start, destination) => {
+  "returns from announcement history opened at %s to %s",
+  async (start, destination) => {
     // Given
     mockFetch.mockImplementation(async (url) => {
       switch (new URL(String(url)).pathname) {
@@ -764,9 +762,6 @@ it.each([
       }
     });
     const user = userEvent.setup();
-    if (platform === "android") {
-      jest.replaceProperty(Platform, "OS", "android");
-    }
     await openHistoryRoute(start);
     if (start === announcementPath) {
       await user.press(
@@ -779,12 +774,7 @@ it.each([
 
     // When
     expect(screen.getByRole("header", { name: "Historique" })).toBeVisible();
-    if (platform === "ios") {
-      // UIKit owns the local Back button.
-      await act(() => router.back());
-    } else {
-      await fireEvent.press(screen.getByRole("button", { name: "Retour" }));
-    }
+    await user.press(screen.getByRole("button", { name: "Retour" }));
 
     // Then
     expect(await screen.findByText(destination)).toBeVisible();

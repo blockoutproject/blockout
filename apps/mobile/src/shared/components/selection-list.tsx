@@ -1,19 +1,23 @@
+import { View } from "react-native";
 import { EntryGroup } from "./entry-group";
 import { SelectionRow } from "./selection-row";
 
 export function SelectionList<Value extends string | boolean | undefined>({
   options,
   selected,
+  variant = "grouped",
   disabled,
   onSelect,
 }: Readonly<{
   options: readonly { value: Value; label: string }[];
   selected: Value | undefined;
+  variant?: "open" | "grouped";
   disabled?: boolean;
   onSelect: (value: Value) => void;
 }>) {
+  const Group = variant === "open" ? View : EntryGroup;
   return (
-    <EntryGroup>
+    <Group>
       {options.map(({ value, label }) => (
         <SelectionRow
           key={String(value ?? "")}
@@ -23,6 +27,6 @@ export function SelectionList<Value extends string | boolean | undefined>({
           onPress={() => onSelect(value)}
         />
       ))}
-    </EntryGroup>
+    </Group>
   );
 }

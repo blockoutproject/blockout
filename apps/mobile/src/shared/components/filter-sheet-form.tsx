@@ -14,13 +14,13 @@ export function FilterSheetForm({
     <View style={styles.form}>
       {children}
       <ActionGroup>
-        <Button label="Appliquer les filtres" fullWidth onPress={onApply} />
         <Button
           label="Réinitialiser les filtres"
           fullWidth
           variant="secondary"
           onPress={onReset}
         />
+        <Button label="Appliquer les filtres" fullWidth onPress={onApply} />
       </ActionGroup>
     </View>
   );

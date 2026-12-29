@@ -73,7 +73,7 @@ function StateCard({
   description,
   children,
 }: Readonly<EmptyStateProps & { kind: "empty" | "error" }>) {
-  const { colors, scheme } = useTheme();
+  const { colors } = useTheme();
   return (
     <RaisedCard
       icon={
@@ -84,11 +84,7 @@ function StateCard({
         )
       }
       actions={children && <ActionGroup>{children}</ActionGroup>}
-      style={[
-        styles.card,
-        kind === "empty" &&
-          scheme === "light" && { backgroundColor: colors.raised },
-      ]}
+      style={styles.card}
     >
       <Text
         accessibilityRole={kind === "error" ? "alert" : "header"}

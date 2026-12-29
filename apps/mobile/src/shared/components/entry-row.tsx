@@ -1,7 +1,7 @@
 import { actionState } from "./action";
 import { controlOpacity } from "./control-styles";
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronRight, type LucideIcon } from "lucide-react-native";
 import {
   Pressable,
   StyleSheet,
@@ -23,19 +23,22 @@ export interface EntryRowProps extends PressableProps {
   labelContent?: ReactNode;
   /** A non-interactive badge stays beside the label, independently of the trailing disclosure. */
   labelAccessory?: ReactNode;
-  icon?: ReactNode;
+  icon?: LucideIcon;
+  /** Logos and checkboxes supply their own shape instead of a navigation icon. */
+  leading?: ReactNode;
   /** Decorative radio/check or other existing row status; never a separate nested action. */
   trailing?: ReactNode;
   disclosure?: boolean;
   loading?: boolean;
 }
 
-/** Shared 48-point minimum grows with text; Link can forward its native activation unchanged. */
+/** The row grows with text; Link can forward its native activation unchanged. */
 export function EntryRow({
   label,
   labelContent,
   labelAccessory,
-  icon,
+  icon: Icon,
+  leading,
   trailing,
   disclosure = false,
   loading = false,
@@ -44,7 +47,7 @@ export function EntryRow({
   ...props
 }: Readonly<EntryRowProps>) {
   const { colors } = useTheme();
-  const loadingWithoutIcon = loading && !icon;
+  const loadingWithoutIcon = loading && !Icon && !leading;
   let disclosureIcon: ReactNode = null;
   if (typeof props.accessibilityState?.expanded === "boolean" && !trailing) {
     disclosureIcon = (
@@ -66,18 +69,28 @@ export function EntryRow({
       {...props}
       {...actionState(disabled, loading, props.accessibilityState)}
       style={[
-        styles.row,
+        entryRowStyle,
         { opacity: controlOpacity(disabled, loading) },
         style,
       ]}
     >
-      {icon && (
+      {(Icon || leading) && (
         <View
-          style={styles.icon}
+          style={[styles.icon, Icon && { backgroundColor: colors.subtle }]}
           accessible={false}
           importantForAccessibility="no-hide-descendants"
         >
-          {loading ? <LoadingIndicator color={colors.icon} /> : icon}
+          {loading ? (
+            <LoadingIndicator color={colors.icon} />
+          ) : Icon ? (
+            <Icon
+              accessible={false}
+              color={colors.icon}
+              size={tokens.size.icon.entry}
+            />
+          ) : (
+            leading
+          )}
         </View>
       )}
       <View style={[styles.labelGroup, loadingWithoutIcon && styles.hidden]}>
@@ -102,18 +115,21 @@ export function EntryRow({
   );
 }
 
-const styles = StyleSheet.create({
+export const entryRowStyle = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: tokens.size.control.default,
-    paddingHorizontal: tokens.spacing.sm,
-    paddingVertical: tokens.spacing.md,
+    minHeight: tokens.size.control.compact + 2 * tokens.spacing.sm,
+    paddingVertical: tokens.spacing.sm,
     gap: tokens.spacing.md,
   },
+}).row;
+
+const styles = StyleSheet.create({
   icon: {
-    width: tokens.size.icon.lg,
-    height: tokens.size.icon.lg,
+    width: tokens.size.control.compact,
+    height: tokens.size.control.compact,
+    borderRadius: tokens.radius.full,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -126,5 +142,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.sm,
   },
-  label: { ...tokens.typography.strong, flexShrink: 1, minWidth: 0 },
+  label: { ...tokens.typography.row, flexShrink: 1, minWidth: 0 },
 });

@@ -135,16 +135,10 @@ export function PresentationForm({
       : currentLogo?.effectiveUrl;
   const hasLogo = logoTarget !== undefined && remoteUrl != null;
   const artwork = usePresentationLogo(
-    logoTarget,
+    hasLogo && draft.action !== "replace" ? logoTarget : undefined,
     selection,
-    hasLogo && draft.action !== "replace",
   );
-  let uri: string | undefined;
-  if (draft.action === "replace") {
-    uri = draft.prepared.uri;
-  } else if (hasLogo) {
-    uri = artwork?.data ?? undefined;
-  }
+  const uri = draft.action === "replace" ? draft.prepared.uri : artwork?.uri;
 
   useEffect(() => {
     mounted.current = true;
@@ -359,12 +353,10 @@ export function PresentationForm({
     );
   }
 
-  const logoPending =
-    draft.action !== "replace" && hasLogo && artwork?.isLoading === true;
   const identity = (
     <PresentationIdentity
+      {...artwork}
       uri={uri}
-      loading={logoPending}
       isDivision={isDivision}
       name={draftName}
       title={title}
@@ -409,13 +401,9 @@ export function PresentationForm({
                   <SingleImageField
                     label="Logo"
                     image={uri ? { id: "logo", uri, label: "Logo" } : undefined}
-                    readRevision={
-                      draft.action !== "replace"
-                        ? artwork?.dataUpdatedAt
-                        : undefined
-                    }
+                    readRevision={artwork?.readRevision}
                     hasImage={draft.action === "replace" || hasLogo}
-                    loading={logoPending}
+                    loading={artwork?.loading}
                     disabled={busy}
                     helper="PNG/JPEG - 5 Mio maximum"
                     addLabel="Ajouter un logo"

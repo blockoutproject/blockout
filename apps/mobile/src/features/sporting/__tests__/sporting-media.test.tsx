@@ -9,7 +9,7 @@ import {
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { SportingCover, SportingMedia } from "../components/sporting-media";
+import { SportingCover, SportingMedia } from "../media";
 
 // Assert visibility ordering at the native animation boundary. Device recordings cover the blend.
 jest.mock("react-native-reanimated", () =>
@@ -26,7 +26,7 @@ it("uses the neutral missing-image fallback even when a short name is available"
   // When
   await render(
     <ThemeProvider>
-      <SportingMedia identity={identity} kind="team" />
+      <SportingMedia identity={identity} />
     </ThemeProvider>,
   );
 
@@ -50,12 +50,7 @@ it.each([
     // When
     await render(
       <ThemeProvider>
-        <SportingMedia
-          identity={identity}
-          kind="team"
-          loading={loading}
-          error={error}
-        />
+        <SportingMedia identity={identity} loading={loading} error={error} />
       </ThemeProvider>,
     );
 
@@ -78,7 +73,6 @@ it("shows the ordinary fallback and hides an already loaded halo until the logo 
     <ThemeProvider>
       <SportingMedia
         identity={identity}
-        kind="team"
         uri="https://api.example.invalid/logos/team.png"
         renderWithAtmosphere={(logo, atmosphere) => (
           <View>
@@ -122,13 +116,34 @@ it("shows the ordinary fallback and hides an already loaded halo until the logo 
   expect(screen.getByTestId("sporting-logo-atmosphere")).toBeVisible();
 });
 
+it("keeps a displayed logo and announces that it is stale after a failed reread", async () => {
+  // Given
+  const identity = { name: "Volley des Rives" };
+  const uri = "https://api.example.invalid/logos/team.png";
+  const view = await render(<SportingMedia identity={identity} uri={uri} />, {
+    wrapper: ThemeProvider,
+  });
+  await fireEvent(screen.getByTestId("sporting-logo-image"), "display");
+
+  // When
+  await view.rerender(<SportingMedia identity={identity} uri={uri} error />);
+
+  // Then
+  expect(
+    screen.getByRole("image", {
+      name: "Logo non actualisé : Volley des Rives",
+      busy: false,
+    }),
+  ).toBeOnTheScreen();
+  expect(screen.queryByTestId("sporting-logo-fallback")).not.toBeOnTheScreen();
+});
+
 it("retains a non-card media skeleton until a pending logo fails", async () => {
   // Given
   await render(
     <ThemeProvider>
       <SportingMedia
         identity={{ name: "Volley des Rives" }}
-        kind="team"
         uri="https://api.example.invalid/logos/team.png"
         pendingPlaceholder="skeleton"
       />
@@ -182,7 +197,6 @@ it("retains caller content and ignores former events when an image source return
       <ThemeProvider>
         <SportingMedia
           identity={identity}
-          kind="team"
           uri={uri}
           atmosphere={{ withdrawLogoOnError: true }}
           renderWithAtmosphere={(logo, atmosphere) => (
@@ -292,7 +306,6 @@ it("retains the logo when its optional atmosphere fails to decode", async () => 
     <ThemeProvider>
       <SportingMedia
         identity={identity}
-        kind="team"
         uri={uri}
         renderWithAtmosphere={(logo, halo) => (
           <View>
@@ -334,7 +347,6 @@ it.each(["foreground", "atmosphere"] as const)(
       <ThemeProvider>
         <SportingMedia
           identity={identity}
-          kind="team"
           uri={uri}
           atmosphere={{ withdrawLogoOnError: true }}
           renderWithAtmosphere={(logo, atmosphere) => (
@@ -344,11 +356,7 @@ it.each(["foreground", "atmosphere"] as const)(
             </View>
           )}
         />
-        <SportingMedia
-          identity={{ name: "Autre équipe" }}
-          kind="team"
-          uri={uri}
-        />
+        <SportingMedia identity={{ name: "Autre équipe" }} uri={uri} />
       </ThemeProvider>,
     );
     const slot = screen.getByRole("image", {

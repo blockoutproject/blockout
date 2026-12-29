@@ -63,6 +63,7 @@ export function CollectionProviderScreen({
   return (
     <Page fullBleed>
       <PagedTabs
+        blurHeader
         selected={tab}
         onSelect={(tab) => router.setParams({ tab })}
         header={

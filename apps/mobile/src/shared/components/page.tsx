@@ -6,8 +6,6 @@ import {
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
 import { useNativeSplashLayout } from "@/shared/native/native-splash-handoff";
 import {
-  createContext,
-  useContext,
   useImperativeHandle,
   useLayoutEffect,
   type PropsWithChildren,
@@ -23,7 +21,6 @@ import {
   type ViewProps,
 } from "react-native";
 import Animated, {
-  interpolateColor,
   useAnimatedRef,
   useScrollOffset,
 } from "react-native-reanimated";
@@ -41,23 +38,15 @@ import {
   useBottomContentInset,
 } from "./bottom-content-inset";
 
-const PageCanvasBackingContext = createContext<string | undefined>(undefined);
-
-/** Gives sticky content an opaque color close to the canvas behind the leading rail. */
-export function usePageCanvasBacking() {
-  const { colors } = useTheme();
-  return useContext(PageCanvasBackingContext) ?? colors.canvas;
-}
-
 /** The route composes its header and content; native bottom clearance belongs inside the scrolling content. */
 export interface PageProps extends PropsWithChildren {
   edges?: SafeAreaViewProps["edges"];
   /** Pinned shared chrome overlays the scrolling viewport. */
   header?: ReactNode;
+  /** Only administrative toolbars keep their scroll-dependent background. */
+  blurHeader?: boolean;
   /** Initial height of the pinned chrome before its native layout is reported. */
   headerMinHeight?: number;
-  /** Validated six-digit hex accent blended into the page canvas. */
-  canvasTint?: string;
   /** The child composition supplies its own header and consumes the shared top safe area. */
   fullBleed?: boolean;
   /** A native modal covers the tab capsule and keeps its own complete safe-area reservation. */
@@ -70,25 +59,12 @@ export function Page({
   edges,
   accessibilityViewIsModal,
   header,
+  blurHeader,
   headerMinHeight,
-  canvasTint,
   fullBleed = false,
 }: Readonly<PageProps>) {
   const { colors } = useTheme();
   const onLayout = useNativeSplashLayout();
-  const highlight = canvasTint ?? colors.canvasHighlight;
-  const startTint = canvasTint
-    ? colors.canvasTintStart
-    : colors.canvasHighlightStart;
-  const endTint = canvasTint ? colors.canvasTintEnd : colors.canvasHighlightEnd;
-  const mixCanvas = (tint: number) =>
-    interpolateColor(tint, [0, 1], [colors.canvas, highlight], "RGB", {
-      gamma: 1,
-    });
-  const canvasStart = mixCanvas(startTint);
-  const canvasEnd = mixCanvas(endTint);
-  // Sticky dates need a solid fill. Sample the gradient near the leading rail.
-  const canvasBacking = mixCanvas(startTint + (endTint - startTint) / 3);
   const bottomContentInset = useBottomContentInset();
   const safeArea = useSafeAreaInsets();
   const activeEdges: EdgeRecord = Array.isArray(edges)
@@ -119,8 +95,7 @@ export function Page({
       style={[
         styles.page,
         {
-          backgroundColor: canvasStart,
-          backgroundImage: `linear-gradient(to bottom right, ${canvasStart}, ${canvasEnd})`,
+          backgroundColor: colors.canvas,
           paddingTop: ownsTop && !overlay ? tokens.spacing.sm : 0,
         },
       ]}
@@ -131,17 +106,19 @@ export function Page({
         }
       >
         <PageScrollContext value={null}>
-          <PageCanvasBackingContext value={canvasBacking}>
-            <BottomContentInsetContext value={inset}>
-              {header ? (
-                <PageViewport header={header} headerMinHeight={headerMinHeight}>
-                  {children}
-                </PageViewport>
-              ) : (
-                children
-              )}
-            </BottomContentInsetContext>
-          </PageCanvasBackingContext>
+          <BottomContentInsetContext value={inset}>
+            {header ? (
+              <PageViewport
+                header={header}
+                blurHeader={blurHeader}
+                headerMinHeight={headerMinHeight}
+              >
+                {children}
+              </PageViewport>
+            ) : (
+              children
+            )}
+          </BottomContentInsetContext>
         </PageScrollContext>
       </NavigationSafeAreaContext>
     </SafeAreaView>

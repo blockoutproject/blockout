@@ -5,7 +5,7 @@ import {
   ButtonPairSkeleton,
   ButtonSkeleton,
 } from "@/shared/components/button-skeleton";
-import { Skeleton } from "@/shared/components/skeleton";
+import { LogoSkeleton, Skeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { EntryGroupSeparator } from "@/shared/components/entry-group";
 import { Fragment } from "react";
@@ -87,11 +87,7 @@ function MatchPlaceholder({ queue = false }: Readonly<{ queue?: boolean }>) {
           { backgroundColor: colors.skeletonHeader },
         ]}
       >
-        <Skeleton
-          width={tokens.size.media.row}
-          height={tokens.size.media.row}
-          shape="rectangle"
-        />
+        <LogoSkeleton size={tokens.size.media.row} />
         <View style={styles.copy}>
           <TextSkeleton width="85%" />
         </View>
@@ -100,11 +96,7 @@ function MatchPlaceholder({ queue = false }: Readonly<{ queue?: boolean }>) {
         <TextSkeleton role="metadata" width="64%" />
         {[0, 1].map((index) => (
           <View key={index} style={matchContextLayout.team}>
-            <Skeleton
-              width={tokens.size.media.row}
-              height={tokens.size.media.row}
-              shape="rectangle"
-            />
+            <LogoSkeleton size={tokens.size.media.row} />
             <View style={styles.copy}>
               <TextSkeleton width={index === 0 ? "85%" : "72%"} />
             </View>

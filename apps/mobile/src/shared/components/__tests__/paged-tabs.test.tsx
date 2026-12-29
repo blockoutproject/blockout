@@ -9,6 +9,7 @@ import {
   AccessibilityInfo,
   Dimensions,
   Platform,
+  ScrollView,
   Text,
   TextInput,
 } from "react-native";
@@ -140,7 +141,7 @@ it.each([
 );
 
 it.each([false, true])(
-  "requests native tab animation according to reduced motion (%s) while retaining destination content",
+  "reveals an overflowing tab and its page with reduced motion set to %s",
   async (reducedMotion) => {
     // Given
     jest
@@ -148,14 +149,22 @@ it.each([false, true])(
       .mockResolvedValue(reducedMotion);
     await render(<Example />);
     await layoutNativeTabs();
+    const next = screen.getByRole("tab", { name: "Deuxième" });
+    // The label extends beyond the 390-point viewport.
+    await fireEvent.layout(next, { x: 350, width: 100, height: 44 });
     mockPagerCommands.animated.mockClear();
     mockPagerCommands.immediate.mockClear();
     const user = userEvent.setup();
 
     // When
-    await user.press(screen.getByRole("tab", { name: "Deuxième" }));
+    await user.press(next);
 
-    // Then: this native command contract proves no animation geometry or frame rate.
+    // Then the native rail and pager both honor the motion preference.
+    expect(ScrollView.prototype.scrollTo).toHaveBeenCalledWith({
+      x: 205,
+      animated: !reducedMotion,
+    });
+    expect(screen.getByRole("tab", { selected: true })).toBe(next);
     expect(screen.getByLabelText("Note retenue")).toBeOnTheScreen();
     expect(
       reducedMotion ? mockPagerCommands.immediate : mockPagerCommands.animated,
