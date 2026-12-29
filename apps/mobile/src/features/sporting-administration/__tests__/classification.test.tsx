@@ -317,7 +317,9 @@ it("clears Mapping filters and an unsent draft in place, restoring the latest se
   );
   await waitFor(() => expect(reads.at(-1)?.has("search")).toBe(false));
   await screen.findByText("Aucun pack pour ces critères");
-  expect(screen.getByRole("button", { name: "Filtres actifs" })).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: true }),
+  ).toBeEnabled();
   await user.type(search, "brouillon");
   expect(search).toHaveDisplayValue("brouillon");
   expect(reads.at(-1)?.has("search")).toBe(false);
@@ -1347,7 +1349,7 @@ it("hides failed catalogue rows through Retry while retaining criteria and indep
     "inact",
   );
   expect(
-    screen.getByRole("button", { name: "Filtres actifs" }),
+    screen.getByRole("button", { name: "Filtres", selected: true }),
   ).toBeOnTheScreen();
   expect(
     screen.queryByLabelText("Actualiser les données"),
@@ -1395,7 +1397,7 @@ it("hides failed catalogue rows through Retry while retaining criteria and indep
     "inact",
   );
   expect(
-    screen.getByRole("button", { name: "Filtres actifs" }),
+    screen.getByRole("button", { name: "Filtres", selected: true }),
   ).toBeOnTheScreen();
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
 });
@@ -1420,7 +1422,7 @@ it("clears only division text from the field and all criteria from the card with
     "",
   );
   expect(
-    screen.getByRole("button", { name: "Filtres actifs" }),
+    screen.getByRole("button", { name: "Filtres", selected: true }),
   ).toBeOnTheScreen();
   expect(
     await screen.findByRole("link", { name: "Inactive" }),

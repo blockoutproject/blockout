@@ -415,7 +415,9 @@ it("uses the latest season, then retains another season and its criteria after o
   ).toBeOnTheScreen();
   expect(packSearches.at(-1)?.get("seasonId")).toBe(previous.id);
 
-  await user.press(screen.getByRole("button", { name: "Filtres actifs" }));
+  await user.press(
+    screen.getByRole("button", { name: "Filtres", selected: true }),
+  );
   await user.press(await screen.findByRole("button", { name: "Saison" }));
   await user.press(
     await screen.findByRole("radio", { name: "Toutes les saisons" }),

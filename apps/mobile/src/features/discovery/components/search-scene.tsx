@@ -5,7 +5,7 @@ import { useNavigation } from "expo-router";
 import { useSportingNavigation } from "@/features/sporting/navigation";
 import { useSearchVisit } from "../forms/search-visit";
 import type { DiscoveryResource } from "../api/discovery-context";
-import type {
+import {
   useDiscoveryQuery,
   useSearchExamplesQuery,
 } from "../api/use-discovery-query";
@@ -15,66 +15,95 @@ import { ScreenState } from "@/shared/components/screen-state";
 import { ListContinuation } from "@/shared/components/list-continuation";
 import { EmptyState } from "@/shared/components/state-card";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import type { ContentReveal } from "@/shared/components/content-reveal";
+import { useContentReveal } from "@/shared/components/content-reveal";
 
-/** One tab's current queries and criteria; the parent retains the shared text, filters and empty-state actions. */
+/** The fixed controls and the list must follow the same required read, including during Retry. */
+export function useSearchTab(
+  resource: DiscoveryResource,
+  {
+    selected,
+    focused,
+    examples,
+    queryText,
+  }: {
+    selected: DiscoveryResource;
+    focused: boolean;
+    examples: boolean;
+    queryText: string;
+  },
+) {
+  const visit = useSearchVisit();
+  const active = selected === resource;
+  const reveal = useContentReveal(focused && active);
+  const sporting = resource === "club" ? undefined : visit[resource];
+  const filters = sporting?.filters;
+  // Until initialization, the disabled queries can still carry cached All-seasons results.
+  const filtersMissing = !!sporting && !filters;
+  const enabled = active && !filtersMissing;
+  const searchable = !!queryText;
+  const textQuery = useDiscoveryQuery(
+    resource,
+    { q: queryText, ...filters },
+    enabled && searchable,
+  );
+  const exampleQuery = useSearchExamplesQuery(
+    resource,
+    filters ?? {},
+    enabled && examples,
+  );
+  const read = filtersMissing
+    ? sporting.query
+    : examples
+      ? exampleQuery
+      : textQuery;
+  const results = !filtersMissing && searchable ? textQuery : undefined;
+  const failed = hasReadError(read) && !results?.isFetchNextPageError;
+  const pages =
+    examples && exampleQuery.data ? [exampleQuery.data] : results?.data?.pages;
+  return {
+    resource,
+    active,
+    reveal,
+    examples,
+    valid: examples || searchable,
+    read,
+    filtersMissing,
+    failed,
+    pages: filtersMissing || failed ? undefined : pages,
+    continuation: failed ? undefined : results,
+  };
+}
+
 export interface SearchSceneProps {
-  resource: DiscoveryResource;
-  active: boolean;
-  reveal: ContentReveal;
-  searchable: boolean;
-  query: ReturnType<typeof useDiscoveryQuery>;
-  exampleQuery: ReturnType<typeof useSearchExamplesQuery>;
-  examples: boolean;
+  tab: ReturnType<typeof useSearchTab>;
   emptyDescription: string;
   emptyAction: ReactNode;
 }
 
 /** Keeps accepted pages visible when only their continuation fails. */
 export function SearchScene({
-  resource,
-  active,
-  reveal,
-  searchable,
-  query: textQuery,
-  exampleQuery,
-  examples,
+  tab,
   emptyDescription,
   emptyAction,
 }: Readonly<SearchSceneProps>) {
-  const visit = useSearchVisit();
-  const query = examples ? exampleQuery : textQuery;
-  const items = examples
-    ? uniqueSearchResults(exampleQuery.data ? [exampleQuery.data] : undefined)
-    : uniqueSearchResults(textQuery.data?.pages);
+  const { active, examples, read, filtersMissing, failed, continuation } = tab;
   const navigation = useNavigation();
   const sportingNavigation = useSportingNavigation(active);
-  const sporting = resource === "club" ? undefined : visit[resource];
-  const filtersMissing = !!sporting && !sporting.filters;
-  const read = filtersMissing ? sporting.query : query;
-  const continuationFailed =
-    !filtersMissing &&
-    !examples &&
-    !!textQuery.data &&
-    textQuery.isFetchNextPageError;
-  const failed = hasReadError(read) && !continuationFailed;
-  const resultsReady = (searchable || examples) && !filtersMissing;
+  const items = uniqueSearchResults(tab.pages);
   const loading =
-    (searchable || examples) &&
+    tab.valid &&
     !failed &&
     (filtersMissing || read.isPending) &&
     read.isFetching;
 
-  /** Only the selected focused valid text context may continue its current cursor. */
   function loadMore() {
-    fetchNextPageIfReady(
-      textQuery,
-      active && navigation.isFocused() && resultsReady && !examples && !failed,
-    );
+    if (continuation) {
+      fetchNextPageIfReady(continuation, active && navigation.isFocused());
+    }
   }
 
   let emptyContent: ReactElement | null = null;
-  if (searchable || examples) {
+  if (tab.valid) {
     if (failed) {
       emptyContent = (
         <ScreenState style={styles.listState}>
@@ -91,8 +120,8 @@ export function SearchScene({
     } else if (
       !filtersMissing &&
       !read.isPending &&
-      !continuationFailed &&
-      !textQuery.isFetchingNextPage
+      !continuation?.isFetchNextPageError &&
+      !continuation?.isFetchingNextPage
     ) {
       emptyContent = (
         <ScreenState style={styles.listState}>
@@ -100,7 +129,7 @@ export function SearchScene({
             title={
               examples
                 ? "Pas d’exemple pour l’instant"
-                : "Rien trouvé cette fois"
+                : "Aucun résultat pour ces critères"
             }
             description={emptyDescription}
           >
@@ -113,35 +142,31 @@ export function SearchScene({
 
   return (
     <SearchResults
-      resource={resource}
-      reveal={reveal}
+      resource={tab.resource}
+      reveal={tab.reveal}
       onOpen={(kind, id) => {
         Keyboard.dismiss();
         sportingNavigation.navigate(kind, id);
       }}
       examples={examples}
-      items={resultsReady && !failed ? items : []}
+      items={items}
       loading={loading}
       heading={
         failed ? undefined : (
           <SearchHeading
             examples={examples}
-            count={searchable && textQuery.data ? items.length : undefined}
+            count={continuation?.data ? items.length : undefined}
           />
         )
       }
-      onEndReached={() => {
-        if (!textQuery.isFetchNextPageError) {
-          loadMore();
-        }
-      }}
+      onEndReached={continuation?.isFetchNextPageError ? undefined : loadMore}
       emptyComponent={emptyContent}
       continuation={
-        resultsReady && !failed && !examples ? (
+        continuation ? (
           <ListContinuation
-            loading={textQuery.isFetchingNextPage}
-            failed={continuationFailed}
-            disabled={textQuery.isFetching}
+            loading={continuation.isFetchingNextPage}
+            failed={continuation.isFetchNextPageError}
+            disabled={continuation.isFetching}
             onRetry={loadMore}
           />
         ) : undefined

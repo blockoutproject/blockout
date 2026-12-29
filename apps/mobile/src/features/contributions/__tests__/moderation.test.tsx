@@ -1657,14 +1657,14 @@ it("does not announce a failed continuation after leaving its retained scene", a
 });
 
 it.each([
-  { label: "Filtres", filters: { query: "Club %_", state: "all" } },
+  { active: false, filters: { query: "Club %_", state: "all" } },
   {
-    label: "Filtres actifs",
+    active: true,
     filters: { query: "Club %_", state: "all", platform: "twitch" },
   },
 ] as const)(
-  "opens $label with the committed moderation criteria",
-  async ({ label, filters }) => {
+  "opens moderation with the committed criteria (filters active: $active)",
+  async ({ active, filters }) => {
     // Given
     const user = userEvent.setup();
     await mount(<ModerationScreen filters={filters} />);
@@ -1673,7 +1673,9 @@ it.each([
     });
 
     // When
-    await user.press(screen.getByRole("button", { name: label }));
+    await user.press(
+      screen.getByRole("button", { name: "Filtres", selected: active }),
+    );
 
     // Then
     expect(mockPush).toHaveBeenCalledWith({

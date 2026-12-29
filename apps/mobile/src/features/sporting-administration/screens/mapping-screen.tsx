@@ -7,7 +7,6 @@ import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { Page } from "@/shared/components/page";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import { SearchField } from "@/shared/components/search-field";
 import {
   SearchToolbar,
   searchToolbarMinHeight,
@@ -95,6 +94,11 @@ export function MappingScreen() {
           <MappingHeader subtitle={season?.label} />
           {showCriteria && (
             <SearchToolbar
+              field={{
+                ...searchField,
+                label: "Rechercher un pack, une poule ou une source",
+                placeholder: "Pack, poule, source…",
+              }}
               filter={{
                 active: filtered,
                 onPress: () =>
@@ -103,13 +107,7 @@ export function MappingScreen() {
                     params: { ...filters, search },
                   }),
               }}
-            >
-              <SearchField
-                {...searchField}
-                label="Rechercher un pack, une poule ou une source"
-                placeholder="Pack, poule, source…"
-              />
-            </SearchToolbar>
+            />
           )}
         </>
       }

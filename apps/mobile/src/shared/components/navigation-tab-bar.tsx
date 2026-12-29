@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  PixelRatio,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -49,15 +50,20 @@ export function NavigationTabBar({
     (width - 2 * edgeInset) / tabs.length,
   );
   const rectangles = tabs.map(({ id }) => layouts[id]);
+  const last = rectangles[rectangles.length - 1];
+  const scrollable =
+    width > 0 &&
+    !!last &&
+    PixelRatio.roundToNearestPixel(last.x + last.width + edgeInset - width) > 0;
   const target = rectangles[selected];
   useEffect(() => {
-    if (target && width > 0) {
+    if (target && scrollable) {
       rail.current?.scrollTo({
         x: Math.max(0, target.x + (target.width - width) / 2),
         animated: !reducedMotion,
       });
     }
-  }, [reducedMotion, target, width]);
+  }, [reducedMotion, scrollable, target, width]);
 
   const bounds = useDerivedValue(() => {
     const page = reducedMotion ? selected : position.get();
@@ -85,6 +91,7 @@ export function NavigationTabBar({
     <ScrollView
       horizontal
       ref={rail}
+      scrollEnabled={scrollable}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ paddingHorizontal: edgeInset }}

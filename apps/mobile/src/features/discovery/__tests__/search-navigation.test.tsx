@@ -145,7 +145,9 @@ function publicReads(url: string): Promise<Response> {
       Response.json({
         resourceType: parsed.searchParams.get("resourceType"),
         seasons: [season],
-        divisions: [],
+        divisions: [
+          { id: secondId, name: "Nationale", color: "#112233", gradient: null },
+        ],
         formats: ["6x6"],
         genders: ["female"],
       }),
@@ -363,6 +365,52 @@ async function renderSearch() {
   await layoutNativeTabs();
   return result;
 }
+
+it("dismisses the keyboard and keeps edits local through choice selection and Back", async () => {
+  // Given
+  const user = userEvent.setup();
+  await renderSearch();
+  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
+  await screen.findByLabelText("Résultats de recherche");
+  const dismiss = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+
+  // When
+  await user.press(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  );
+
+  // Then
+  expect(dismiss).toHaveBeenCalled();
+  expect(
+    await screen.findByRole("button", { name: "Saison" }),
+  ).toHaveAccessibilityValue({ text: season.label });
+
+  // When
+  await user.press(screen.getByRole("button", { name: "Genre" }));
+  await user.press(await screen.findByRole("radio", { name: "Féminin" }));
+  await user.press(screen.getByRole("button", { name: "Format" }));
+  await user.press(await screen.findByRole("radio", { name: "6 × 6" }));
+  await user.press(screen.getByRole("button", { name: "Division" }));
+  await user.press(await screen.findByRole("radio", { name: "Nationale" }));
+  await user.press(screen.getByRole("button", { name: "Format" }));
+  await user.press(await screen.findByRole("button", { name: "Retour" }));
+
+  // Then
+  expect(
+    screen.getByRole("button", { name: "Division" }),
+  ).toHaveAccessibilityValue({ text: "Nationale" });
+  expect(
+    screen.getByRole("button", { name: "Genre" }),
+  ).toHaveAccessibilityValue({ text: "Féminin" });
+  expect(
+    screen.getByRole("button", { name: "Format" }),
+  ).toHaveAccessibilityValue({ text: "6\u00a0×\u00a06" });
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  ).toBeEnabled();
+  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
+});
 
 it("dismisses the search keyboard before opening the exact team with its club shown as context", async () => {
   // Given: the native keyboard is controlled while Search and sporting navigation remain real.

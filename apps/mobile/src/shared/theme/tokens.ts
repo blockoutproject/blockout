@@ -265,6 +265,7 @@ export const tokens = {
     section: { gap: spacing["2xl"], titleGap: spacing.tight },
     surface: { inset: spacing.lg, gap: spacing.md },
     collection: { toolbarMinHeight: touch.minimum },
+    search: { headingMinHeight: 28 },
     // UI Library Core layout/identity/rail-width and min-height; public card dimensions include its border.
     identity: { railWidth: 84, minHeight: 136 },
   },
@@ -383,6 +384,7 @@ export const tokens = {
   // Select the bundled static face explicitly so approved weights stay consistent across platforms.
   typography: {
     body: { fontFamily: "Outfit-Regular", fontSize: 14, lineHeight: 20 },
+    input: { fontFamily: "Outfit-Regular", fontSize: 16, lineHeight: 22 },
     strong: { fontFamily: "Outfit-SemiBold", fontSize: 14, lineHeight: 20 },
     title: { fontFamily: "Outfit-SemiBold", fontSize: 18, lineHeight: 24 },
     heading: { fontFamily: "Outfit-Bold", fontSize: 20, lineHeight: 26 },

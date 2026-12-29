@@ -1,6 +1,6 @@
 import { IconButton } from "./icon-button";
 import { SlidersHorizontal } from "lucide-react-native";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 
@@ -12,17 +12,13 @@ export function FilterButton({
   onPress: () => void;
 }>) {
   const { colors } = useTheme();
-  const { fontScale } = useWindowDimensions();
-  const size = Math.max(
-    tokens.size.control.default,
-    tokens.typography.body.lineHeight * fontScale + tokens.spacing.md * 2,
-  );
   return (
     <View>
       <IconButton
         surface="header"
-        targetSize={size}
-        label={active ? "Filtres actifs" : "Filtres"}
+        targetSize={tokens.size.control.default}
+        label="Filtres"
+        accessibilityState={{ selected: active }}
         onPress={onPress}
       >
         <SlidersHorizontal
@@ -50,7 +46,7 @@ export function FilterButton({
 const styles = StyleSheet.create({
   indicator: {
     position: "absolute",
-    // Center the dot on the upper-right rim as the touch target grows.
+    // Center the dot on the upper-right rim.
     top: "15%",
     right: "15%",
     transform: [{ translateX: "50%" }, { translateY: "-50%" }],

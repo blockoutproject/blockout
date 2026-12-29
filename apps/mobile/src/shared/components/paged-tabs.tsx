@@ -45,7 +45,7 @@ export interface PagedTab {
   preview?: ReactNode;
   /** A changed reading context replaces only this scene and its native scroll position. */
   resetKey?: string;
-  /** Folds the shared header and reserves the viewport below the pinned controls. */
+  /** Reserves the viewport below the pinned controls, folding any collapsible header. */
   fullHeight?: boolean;
   /** The settled scene owns horizontal touch gestures. */
   swipeDisabled?: boolean;
@@ -124,6 +124,9 @@ export function PagedTabs({
   const position = useSharedValue(selectedIndex);
   const command = useSharedValue<TabCommand | null>(null);
   const lastIndex = Math.max(0, tabs.length - 1);
+  const backgroundColor = tabs.every((tab) => tab.fullHeight)
+    ? colors.canvas
+    : colors.page;
   const hasSportingIdentity = Boolean(header && collapsibleHeader);
   const headerHeight = collapsibleHeader
     ? (collapsibleHeight ?? tokens.layout.header)
@@ -419,7 +422,7 @@ export function PagedTabs({
 
   return (
     <View
-      style={[styles.fill, { backgroundColor: colors.page }]}
+      style={[styles.fill, { backgroundColor }]}
       onLayout={({ nativeEvent: { layout } }) =>
         setViewport((current) =>
           current.width === layout.width && current.height === layout.height
@@ -437,7 +440,7 @@ export function PagedTabs({
           {pager}
           <Animated.View
             pointerEvents="none"
-            style={[styles.top, { backgroundColor: colors.page }, backingStyle]}
+            style={[styles.top, { backgroundColor }, backingStyle]}
           />
         </>
       )}

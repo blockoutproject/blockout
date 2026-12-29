@@ -18,6 +18,7 @@ import {
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { IconButton } from "./icon-button";
+import { BackButton } from "./page-header";
 
 /** Register these options in the owning Expo Router layout before opening a sheet route. */
 export const sheetScreenOptions = {
@@ -50,6 +51,8 @@ interface SheetViewportProps extends PropsWithChildren {
 /** Intrinsic contextual content; callers compose SheetContent and retain their own close, refresh and command state. */
 export interface SheetProps extends SheetViewportProps {
   onClose: () => void;
+  /** A nested choice returns to the previous sheet instead of dismissing the whole panel. */
+  back?: boolean;
   /** Disables the close action while the caller's confirmed command is in progress. */
   closeDisabled?: boolean;
   title: string;
@@ -58,6 +61,7 @@ export interface SheetProps extends SheetViewportProps {
 
 export function Sheet({
   onClose,
+  back = false,
   closeDisabled = false,
   title,
   message,
@@ -70,6 +74,7 @@ export function Sheet({
     <SheetViewport refreshControl={refreshControl} onScroll={onScroll}>
       <View style={styles.introduction}>
         <View style={styles.titleRow}>
+          {back && <BackButton onPress={onClose} />}
           <Text
             accessibilityRole="header"
             accessibilityLabel={title}
@@ -77,18 +82,20 @@ export function Sheet({
           >
             {title}
           </Text>
-          <IconButton
-            surface="header"
-            label="Fermer"
-            onPress={onClose}
-            disabled={closeDisabled}
-          >
-            <X
-              accessible={false}
-              size={tokens.size.icon.lg}
-              color={colors.icon}
-            />
-          </IconButton>
+          {!back && (
+            <IconButton
+              surface="header"
+              label="Fermer"
+              onPress={onClose}
+              disabled={closeDisabled}
+            >
+              <X
+                accessible={false}
+                size={tokens.size.icon.lg}
+                color={colors.icon}
+              />
+            </IconButton>
+          )}
         </View>
         {message && (
           <Text style={[styles.message, { color: colors.secondaryText }]}>
@@ -130,15 +137,27 @@ export function SheetViewport({
       nestedScrollEnabled
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
+      contentInsetAdjustmentBehavior="automatic"
     >
-      <SafeAreaView edges={["bottom"]}>{children}</SafeAreaView>
+      {Platform.OS === "ios" ? (
+        children
+      ) : (
+        <SafeAreaView edges={["bottom"]}>{children}</SafeAreaView>
+      )}
     </ScrollView>
   );
 }
 
 /** Insets contextual content once; bounded lists group their rows inside this body without owning sheet geometry. */
-export function SheetContent({ children }: Readonly<PropsWithChildren>) {
-  return <View style={styles.sheetContent}>{children}</View>;
+export function SheetContent({
+  children,
+  compact,
+}: Readonly<PropsWithChildren<{ compact?: boolean }>>) {
+  return (
+    <View style={[styles.sheetContent, compact && styles.compact]}>
+      {children}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -149,6 +168,7 @@ const styles = StyleSheet.create({
     paddingBottom: tokens.spacing.lg,
     gap: tokens.layout.section.gap,
   },
+  compact: { paddingTop: tokens.spacing.xs },
   // The native grabber owns its own handle; the title keeps the approved 24+8-point content clearance.
   introduction: {
     paddingTop: tokens.spacing["2xl"] + tokens.spacing.sm,

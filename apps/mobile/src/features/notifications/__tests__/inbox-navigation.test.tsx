@@ -754,7 +754,7 @@ it("retains the public search visit through its native sheets and a bottom-tab r
   await user.press(screen.getByRole("button", { name: "Rechercher" }));
   await waitFor(() => expect(screen).toHavePathname("/search"));
   await user.press(
-    await screen.findByRole("button", { name: "Filtres actifs" }),
+    await screen.findByRole("button", { name: "Filtres", selected: true }),
   );
 
   // Then

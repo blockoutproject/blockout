@@ -140,6 +140,63 @@ it.each([
   },
 );
 
+it("keeps a fitted rail and its input in place through a reversed swipe and a settled change", async () => {
+  // Given
+  const onSelect = jest.fn();
+  await render(
+    <ThemeProvider>
+      <PagedTabs
+        selected="Équipes"
+        onSelect={onSelect}
+        renderTabBar={(rail) => (
+          <>
+            <Draft />
+            {rail}
+          </>
+        )}
+        tabs={["Équipes", "Poules", "Clubs"].map((label) => ({
+          id: label,
+          label,
+          fullHeight: true,
+          content: <Text>Résultats {label}</Text>,
+          preview: <Text>Aperçu {label}</Text>,
+        }))}
+      />
+    </ThemeProvider>,
+  );
+  await layoutNativeTabs();
+  const [teams, pools, clubs] = screen.getAllByRole("tab");
+  // Native layout reports a third of the 358-point content width as a float.
+  const cell = { width: 119.33334, height: 44 };
+  await fireEvent.layout(teams, { ...cell, x: 16 });
+  await fireEvent.layout(pools, { ...cell, x: 135.33334 });
+  await fireEvent.layout(clubs, { ...cell, x: 254.66667 });
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Note retenue"), "Volley");
+  jest.mocked(ScrollView.prototype.scrollTo).mockClear();
+
+  // When
+  await scrollNativeTabs(0.9, true);
+  await scrollNativeTabs(0, true);
+
+  // Then
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(screen.getByRole("tab", { selected: true })).toBe(teams);
+  expect(
+    screen.getByText("Aperçu Poules", { includeHiddenElements: true }),
+  ).toBeOnTheScreen();
+
+  // When
+  await scrollNativeTabs(2, true);
+
+  // Then
+  expect(onSelect).toHaveBeenCalledTimes(1);
+  expect(onSelect).toHaveBeenCalledWith("Clubs");
+  expect(screen.getByRole("tab", { selected: true })).toBe(clubs);
+  expect(screen.getByLabelText("Note retenue")).toHaveDisplayValue("Volley");
+  expect(ScrollView.prototype.scrollTo).not.toHaveBeenCalled();
+});
+
 it.each([false, true])(
   "reveals an overflowing tab and its page with reduced motion set to %s",
   async (reducedMotion) => {
@@ -152,6 +209,11 @@ it.each([false, true])(
     const next = screen.getByRole("tab", { name: "Deuxième" });
     // The label extends beyond the 390-point viewport.
     await fireEvent.layout(next, { x: 350, width: 100, height: 44 });
+    await fireEvent.layout(screen.getByRole("tab", { name: "Troisième" }), {
+      x: 450,
+      width: 120,
+      height: 44,
+    });
     mockPagerCommands.animated.mockClear();
     mockPagerCommands.immediate.mockClear();
     const user = userEvent.setup();

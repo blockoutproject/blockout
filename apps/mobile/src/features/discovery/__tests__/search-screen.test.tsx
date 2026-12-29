@@ -392,7 +392,7 @@ it("selects the search resource through native page settlement and retains its s
   expect(
     screen.getByRole("tab", { name: "Clubs", selected: true }),
   ).toBeOnTheScreen();
-  expect(screen.getByPlaceholderText("Rechercher un club…")).toHaveDisplayValue(
+  expect(screen.getByPlaceholderText("Rechercher")).toHaveDisplayValue(
     "Volley",
   );
   expect(screen.queryByText("Volley professionnel")).not.toBeOnTheScreen();
@@ -548,7 +548,9 @@ it("distinguishes initial waiting, retryable failure and established no matches 
       busy: true,
     }),
   ).toBeOnTheScreen();
-  expect(screen.queryByText("Rien trouvé cette fois")).not.toBeOnTheScreen();
+  expect(
+    screen.queryByText("Aucun résultat pour ces critères"),
+  ).not.toBeOnTheScreen();
   // When
   await act(async () => pending.reject(new TypeError("private diagnostic")));
   // Then
@@ -569,7 +571,9 @@ it("distinguishes initial waiting, retryable failure and established no matches 
   // When
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
   // Then
-  expect(await screen.findByText("Rien trouvé cette fois")).toBeOnTheScreen();
+  expect(
+    await screen.findByText("Aucun résultat pour ces critères"),
+  ).toBeOnTheScreen();
 });
 
 it("clears empty search criteria from the card and keeps its focus action free of reads", async () => {
@@ -582,10 +586,7 @@ it("clears empty search criteria from the card and keeps its focus action free o
   const user = userEvent.setup();
   await renderSearch();
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
-  await user.paste(
-    await screen.findByPlaceholderText("Rechercher un club…"),
-    "Volley",
-  );
+  await user.paste(await screen.findByPlaceholderText("Rechercher"), "Volley");
   await screen.findByRole("button", { name: "Effacer les critères" });
 
   // When
@@ -594,9 +595,7 @@ it("clears empty search criteria from the card and keeps its focus action free o
   );
 
   // Then
-  expect(screen.getByPlaceholderText("Rechercher un club…")).toHaveDisplayValue(
-    "",
-  );
+  expect(screen.getByPlaceholderText("Rechercher")).toHaveDisplayValue("");
   expect(
     screen.getByRole("tab", { name: "Clubs", selected: true }),
   ).toBeOnTheScreen();
@@ -662,7 +661,9 @@ it("keeps the search field clearable while a failed Clubs read masks its heading
   expect(
     await screen.findByRole("header", { name: "0 résultats chargés" }),
   ).toBeOnTheScreen();
-  expect(screen.getByText("Rien trouvé cette fois")).toBeOnTheScreen();
+  expect(
+    screen.getByText("Aucun résultat pour ces critères"),
+  ).toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Effacer les critères" }),
   ).toBeEnabled();
@@ -769,7 +770,7 @@ it.each(["empty", "error"])(
     await user.paste(await screen.findByLabelText("Rechercher"), "Volley");
     await user.press(screen.getByRole("tab", { name: "Clubs" }));
     if (state === "empty") {
-      await screen.findByText("Rien trouvé cette fois");
+      await screen.findByText("Aucun résultat pour ces critères");
     } else {
       await screen.findByRole("button", { name: "Réessayer" });
     }
@@ -1097,7 +1098,7 @@ it.each(["content", "empty", "error"] as const)(
       ).toBeEnabled();
     } else if (outcome === "empty") {
       expect(
-        await screen.findByText("Rien trouvé cette fois"),
+        await screen.findByText("Aucun résultat pour ces critères"),
       ).toBeOnTheScreen();
       expect(screen.queryByRole("alert")).toBeNull();
     } else {
@@ -1161,7 +1162,9 @@ it.each(["content", "empty", "error"] as const)(
         screen.getByRole("button", { name: "Réessayer", busy: false }),
       ).toBeEnabled();
     } else if (outcome === "empty") {
-      expect(screen.getByText("Rien trouvé cette fois")).toBeOnTheScreen();
+      expect(
+        screen.getByText("Aucun résultat pour ces critères"),
+      ).toBeOnTheScreen();
       expect(screen.queryByRole("alert")).toBeNull();
     } else {
       expect(screen.getByText("Niort")).toBeOnTheScreen();
@@ -1616,7 +1619,9 @@ it.each([401, 403, 404])(
       await screen.findByRole("button", { name: "Réessayer" }),
     ).toBeEnabled();
     expect(screen.queryByText("Volley professionnel")).not.toBeOnTheScreen();
-    expect(screen.queryByText("Rien trouvé cette fois")).not.toBeOnTheScreen();
+    expect(
+      screen.queryByText("Aucun résultat pour ces critères"),
+    ).not.toBeOnTheScreen();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Oups, une erreur est survenue",
     );

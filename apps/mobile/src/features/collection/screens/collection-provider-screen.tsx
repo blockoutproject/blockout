@@ -7,7 +7,6 @@ import { Page, PageContent } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
 import { PagedTabs } from "@/shared/components/paged-tabs";
 import { hasReadError } from "@/shared/components/read-feedback";
-import { SearchField } from "@/shared/components/search-field";
 import {
   SearchToolbar,
   searchToolbarMinHeight,
@@ -82,6 +81,13 @@ export function CollectionProviderScreen({
             {tabBar}
             {showSourceToolbar && (
               <SearchToolbar
+                field={{
+                  label: "Rechercher une source",
+                  placeholder: "Nom ou référence…",
+                  value: search,
+                  onChangeText: setSearch,
+                  onClear: () => setSearch(""),
+                }}
                 filter={{
                   active: Boolean(filters.status || filters.scope),
                   onPress: () =>
@@ -91,17 +97,7 @@ export function CollectionProviderScreen({
                       params: { seasonId, provider, ...filters },
                     }),
                 }}
-              >
-                <SearchField
-                  label="Rechercher une source"
-                  placeholder="Nom ou référence…"
-                  value={search}
-                  onChangeText={setSearch}
-                  onClear={() => setSearch("")}
-                  autoCorrect={false}
-                  returnKeyType="search"
-                />
-              </SearchToolbar>
+              />
             )}
           </>
         )}

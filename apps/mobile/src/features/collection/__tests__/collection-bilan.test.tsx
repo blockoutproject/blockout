@@ -293,7 +293,7 @@ it("keeps the admitted rows and only retries a failed continuation from its foot
   );
   await screen.findByRole("header", { name: "Nationale 2 \u00B7 Poule A" });
   expect(
-    screen.getByRole("button", { name: "Filtres actifs" }),
+    screen.getByRole("button", { name: "Filtres", selected: true }),
   ).toBeOnTheScreen();
 
   // When: a covered route cannot request another page. The first focused edge then fails.

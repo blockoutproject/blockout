@@ -14,7 +14,6 @@ import { PageList } from "@/shared/components/page-list";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
-import { SearchField } from "@/shared/components/search-field";
 import {
   SearchToolbar,
   searchToolbarMinHeight,
@@ -109,14 +108,13 @@ export function CollectionBilanScreen({
           {header}
           {showCriteria && (
             <SearchToolbar
+              field={{
+                ...searchField,
+                label: "Rechercher dans le bilan",
+                placeholder: searchPlaceholder,
+              }}
               filter={{ active: filtered, onPress: onOpenFilters }}
-            >
-              <SearchField
-                {...searchField}
-                label="Rechercher dans le bilan"
-                placeholder={searchPlaceholder}
-              />
-            </SearchToolbar>
+            />
           )}
         </>
       }
