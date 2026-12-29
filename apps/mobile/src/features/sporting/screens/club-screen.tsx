@@ -8,7 +8,6 @@ import { CalendarLoading } from "../components/calendar-loading";
 import { ClubLocation } from "../components/club-location";
 import { PageList } from "@/shared/components/page-list";
 import { SportingInitialComposition } from "../components/sporting-initial-composition";
-import { SportingSupportAction } from "../components/sporting-actions";
 import { SportingCalendar } from "../components/sporting-calendar";
 import { SportingPageHeader } from "../components/sporting-page-header";
 import { PagedTabs } from "@/shared/components/paged-tabs";
@@ -75,14 +74,7 @@ function ClubPage({ clubId }: Readonly<ClubScreenProps>) {
     <SportingInitialComposition
       detail={club}
       initialSceneSelected={tab === "info"}
-      header={
-        <PageHeader
-          title="Le club"
-          action={
-            <SportingSupportAction target={{ type: "club", id: clubId }} />
-          }
-        />
-      }
+      header={<PageHeader title="Le club" />}
       loading={<SportingClubLoading />}
     >
       <ClubTabs clubId={clubId} club={club} tab={tab} onSelect={setTab} />
@@ -215,15 +207,7 @@ function ClubTabs({
       key={season?.id}
       selected={tab}
       onSelect={onSelect}
-      header={
-        <SportingPageHeader
-          action={
-            <SportingSupportAction target={{ type: "club", id: clubId }} />
-          }
-          identity={data.club}
-          kind="club"
-        />
-      }
+      header={<SportingPageHeader identity={data.club} kind="club" />}
       collapsibleHeader={
         <PageContent>
           <SportingIdentity

@@ -76,7 +76,7 @@ const steps: readonly DiscoveryStep[] = [
     title: "Une info à vérifier ?",
     description:
       "Blockout est indépendante et s’appuie sur les sources officielles FFVB et LNV selon la compétition.",
-    note: "Un souci ? Signale-le depuis la fiche du match.",
+    note: "Secoue ton téléphone pour signaler cet écran ou passe par Aide dans ton profil.",
   },
   {
     icon: LogIn,

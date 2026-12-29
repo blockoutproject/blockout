@@ -14,6 +14,7 @@ import { tokens } from "@/shared/theme/tokens";
 import { toApplicationVersionsRequest } from "../api/application-versions-request";
 import { type useApplicationVersionsSettings } from "../api/use-application-versions-settings";
 import { applicationUpdateMessage } from "../application-update-message";
+import type { SettingsPreview } from "../components/administration-settings-page";
 import { SettingsContent } from "../components/settings-content";
 import {
   VersionPlatformSummary,
@@ -31,6 +32,7 @@ import { useSettingsSaveFeedback } from "./use-settings-save-feedback";
 export interface ApplicationVersionsFormProps {
   settings: ApplicationVersionsResponse;
   editing: ReturnType<typeof useApplicationVersionsSettings>;
+  preview: SettingsPreview;
   disabled?: boolean;
 }
 
@@ -38,6 +40,7 @@ export interface ApplicationVersionsFormProps {
 export function ApplicationVersionsForm({
   settings,
   editing,
+  preview,
   disabled = false,
 }: Readonly<ApplicationVersionsFormProps>) {
   const { colors } = useTheme();
@@ -50,7 +53,9 @@ export function ApplicationVersionsForm({
   const { isDirty, dirtyFields, defaultValues } = useFormState({
     control,
   });
-  const disablePrevention = useDiscardChanges(isDirty, () => reset());
+  const disablePrevention = useDiscardChanges(isDirty && !preview.visible, () =>
+    reset(),
+  );
   const actionFeedback = useSettingsSaveFeedback(disablePrevention);
   const [iosValues, androidValues, message] = useWatch({
     control,
@@ -168,11 +173,11 @@ export function ApplicationVersionsForm({
         busy={busy}
         canSave={canSave}
         saving={editing.content.isPending}
-        onPreview={(open) => {
+        onPreview={() => {
           actionFeedback.clear();
           const platform = Platform.OS === "ios" ? "ios" : "android";
           const valid = applicationVersionsSchema.safeParse(current).success;
-          open({
+          preview.open({
             gate: "update",
             updateMessage: current.message.trim() || null,
             storeUrl: valid ? current[platform].storeUrl || null : null,

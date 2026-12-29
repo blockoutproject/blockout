@@ -3,7 +3,8 @@ import { renderRouter } from "expo-router/testing-library";
 import { Text } from "react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { PublicAccountLinks } from "../components/public-account-links";
-import { useLocalSearchParams } from "expo-router";
+import { Stack } from "expo-router";
+import { SupportProvider, useSupportAccess } from "@/features/support";
 import * as WebBrowser from "expo-web-browser";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
 import type { PropsWithChildren } from "react";
@@ -70,6 +71,11 @@ it("passes only the safe failed-sign-in origin through the shared support link",
   // Given
   await renderRouter(
     {
+      _layout: () => (
+        <SupportProvider>
+          <Stack />
+        </SupportProvider>
+      ),
       index: () => (
         <PublicAccountLinks
           supportOrigin={{
@@ -92,18 +98,18 @@ it("passes only the safe failed-sign-in origin through the shared support link",
   await user.press(screen.getByRole("link", { name: "Besoin d’aide ?" }));
 
   // Then
-  expect(screen).toHavePathname("/support");
+  expect(screen).toHavePathnameWithParams("/support");
   expect(
     await screen.findByText("sign-in / authentication / unavailable"),
   ).toBeOnTheScreen();
 });
 
-/** The destination observes actual Router URL parameters rather than Link implementation props. */
+/** The support visit receives the failed action in memory. */
 function SupportOriginProbe() {
-  const params = useLocalSearchParams();
+  const { origin } = useSupportAccess();
   return (
     <Text>
-      {params.originScreen} / {params.failureStage} / {params.failureReason}
+      {origin?.screen} / {origin?.failureStage} / {origin?.failureReason}
     </Text>
   );
 }

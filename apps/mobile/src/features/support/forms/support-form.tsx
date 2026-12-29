@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { Controller, useFormState, useWatch } from "react-hook-form";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -9,6 +8,7 @@ import { FieldMessage } from "@/shared/components/field-message";
 import { ImageField } from "@/shared/components/image-field";
 import { Button } from "@/shared/components/button";
 import { useActionFeedback } from "@/shared/components/action-feedback";
+import { useFormSubmission } from "@/shared/forms/use-form-submission";
 import { useSupportImages } from "../model/support-images";
 import { tokens } from "@/shared/theme/tokens";
 import { toSupportRequest } from "../api/support-request";
@@ -36,8 +36,8 @@ export function SupportForm({ sending, onSubmit }: Readonly<SupportFormProps>) {
   const kind = useWatch({ control, name: "kind" });
   const router = useRouter();
   const feedback = useActionFeedback();
-  const submitting = useRef(false);
-  const attachments = useSupportImages(form, () => !submitting.current);
+  const submission = useFormSubmission();
+  const attachments = useSupportImages(form, () => !submission.isPending());
   const unready = attachments.images.some((image) => image.status !== "ready");
 
   /** Awaits the preparation consumer once, retaining editable input and ordinary feedback on refusal. */
@@ -51,25 +51,18 @@ export function SupportForm({ sending, onSubmit }: Readonly<SupportFormProps>) {
         }
         files.push(image.file);
       }
-      const attempt = onSubmit(toSupportRequest(values, context), files);
-      attachments.retainUntil(attempt);
-      await attempt;
+      await attachments.retainUntil(
+        onSubmit(toSupportRequest(values, context), files),
+      );
       reset();
     } catch {
       feedback.error();
     }
   }
 
-  /** Serializes native taps before RHF's asynchronous validation can trigger a second send. */
-  async function send() {
-    if (submitting.current || attachments.selection.isPending() || unready) {
-      return;
-    }
-    submitting.current = true;
-    try {
-      await handleSubmit(submit)();
-    } finally {
-      submitting.current = false;
+  function send() {
+    if (!attachments.selection.isPending() && !unready) {
+      void submission.run(handleSubmit(submit));
     }
   }
 
@@ -190,7 +183,7 @@ export function SupportForm({ sending, onSubmit }: Readonly<SupportFormProps>) {
         fullWidth
         loading={sending}
         disabled={isSubmitting || attachments.selection.pending || unready}
-        onPress={() => void send()}
+        onPress={send}
       />
     </View>
   );

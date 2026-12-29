@@ -7,6 +7,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -17,9 +18,11 @@ import { AppState } from "react-native";
 import { useAccessAdmission } from "@/features/access/admission";
 import { useAccountSession } from "@/features/accounts/current-account";
 import type { createInstallationAdvertisingPrivacy } from "@/features/advertising/advertising-privacy";
+import { useSupportAccess } from "@/features/support";
 import { useDiscovery } from "@/features/onboarding/discovery-provider";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { IconButton } from "@/shared/components/icon-button";
+import { ConfirmationVisibility } from "@/shared/forms/use-action-confirmation";
 import { ContentModalVisibility } from "@/shared/native/content-modal";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -50,9 +53,9 @@ function useAutomaticDisplay(enabled: boolean) {
   };
 }
 
-type Host = "home" | "search";
 interface ReaderContext {
-  host?: Host;
+  blocked: boolean;
+  confirming: boolean;
   available: boolean;
   priority: boolean;
   reader: ReactNode;
@@ -86,20 +89,41 @@ export function AnnouncementProvider({
   const segments = useSegments();
   const sheet =
     segments.includes("(sheets)") || segments.includes("sign-in-invitation");
+  const { active: support } = useSupportAccess();
+  const confirming = !!useContext(ConfirmationVisibility)?.visible;
+  const [ordinaryVisit, setOrdinaryVisit] = useState(false);
+  const inOrdinary = segments[0] === "(ordinary)";
+  if (!support && inOrdinary !== ordinaryVisit) {
+    setOrdinaryVisit(inOrdinary);
+  }
   const enabled =
     ordinary &&
     discovery.complete &&
-    segments[0] === "(ordinary)" &&
+    (inOrdinary || (ordinaryVisit && support)) &&
     (status === "guest" || status === "authenticated");
   const [contentModal, setContentModal] = useState(false);
   const display = useAutomaticDisplay(enabled);
   const { query, prefetch } = useCurrentAnnouncement(enabled);
   const announcement = activeAnnouncement(query.data?.announcement);
+  const [expiryCheck, refreshExpiry] = useReducer(
+    (tick: number) => tick + 1,
+    0,
+  );
+  useEffect(() => {
+    if (!announcement) {
+      return;
+    }
+    const timeout = setTimeout(
+      refreshExpiry,
+      Math.min(2_147_483_647, Date.parse(announcement.endsAt) - Date.now()),
+    );
+    return () => clearTimeout(timeout);
+  }, [announcement, expiryCheck]);
   const [opening, setOpening] = useState<{
     announcement: Announcement;
     automatic: boolean;
   }>();
-  const { presentingConsent } = useSyncExternalStore(
+  const { presentingAdOrConsent } = useSyncExternalStore(
     privacy.subscribe,
     privacy.getSnapshot,
   );
@@ -133,7 +157,13 @@ export function AnnouncementProvider({
       ? announcement
       : undefined;
   // Freeze each opening until dismissal, even if a newer publication arrives.
-  const occupied = opening || sheet || contentModal || presentingConsent;
+  const blocked = !!opening || contentModal || presentingAdOrConsent;
+  const occupied =
+    blocked ||
+    sheet ||
+    support ||
+    confirming ||
+    segments.includes("match-document");
   if (!enabled && opening) {
     setOpening(undefined);
   } else if (due && !occupied) {
@@ -143,8 +173,9 @@ export function AnnouncementProvider({
   return (
     <Reader
       value={{
-        host: enabled ? (status === "guest" ? "search" : "home") : undefined,
-        available: !!announcement,
+        blocked,
+        confirming,
+        available: enabled && !!announcement,
         priority:
           enabled &&
           (query.isPending ||
@@ -160,7 +191,9 @@ export function AnnouncementProvider({
           />
         ),
         check() {
-          void prefetch();
+          if (enabled) {
+            void prefetch();
+          }
         },
         async reopen(isCurrent) {
           const result = await query.refetch({ throwOnError: true });
@@ -179,12 +212,15 @@ export function AnnouncementProvider({
   );
 }
 
-export function useAnnouncementEntry(host: Host, focused: boolean) {
+export function useAnnouncementEntry(focused: boolean) {
   const presentation = useAnnouncementPresentation();
   const { colors } = useTheme();
   const feedback = useActionFeedback();
-  const eligible = presentation?.host === host;
-  const enabled = focused && eligible;
+  const enabled =
+    focused &&
+    !!presentation &&
+    !presentation.blocked &&
+    !presentation.confirming;
   const request = useRef<symbol | null>(null);
   const check = useEffectEvent(() => presentation?.check());
 
@@ -223,8 +259,8 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
     }
   }
 
-  return {
-    badge: eligible && presentation.available && (
+  return (
+    presentation?.available && (
       <IconButton
         surface="announcement"
         label="Annonce du moment"
@@ -236,6 +272,6 @@ export function useAnnouncementEntry(host: Host, focused: boolean) {
           size={tokens.size.icon.lg}
         />
       </IconButton>
-    ),
-  };
+    )
+  );
 }

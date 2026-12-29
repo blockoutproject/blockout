@@ -21,7 +21,7 @@ interface AdvertisingContext extends SessionSnapshot {
 type AdvertisingSnapshot = {
   privacyOptionsRequired: boolean;
   privacyOptionsPending: boolean;
-  presentingConsent: boolean;
+  presentingAdOrConsent: boolean;
 };
 
 /** UMP owns installation consent; only live admission and entitlements can use it for an ad. */
@@ -38,7 +38,7 @@ export function createAdvertisingPrivacy(configuration?: {
   let snapshot: AdvertisingSnapshot = {
     privacyOptionsRequired: false,
     privacyOptionsPending: false,
-    presentingConsent: false,
+    presentingAdOrConsent: false,
   };
   const listeners = new Set<() => void>();
   const isFree = () => context?.ordinary === true && context.isFree();
@@ -48,9 +48,11 @@ export function createAdvertisingPrivacy(configuration?: {
     adUnitId,
     isFree,
     canLoad: () => sdk === "ready" && canRequestAds(),
+    onPresentationChange: (visible) =>
+      publish(snapshot.privacyOptionsPending, visible),
   });
 
-  function publish(pending: boolean, presentingConsent = false) {
+  function publish(pending: boolean, presentingAdOrConsent = false) {
     if (disposed) {
       return;
     }
@@ -59,7 +61,7 @@ export function createAdvertisingPrivacy(configuration?: {
         consent?.privacyOptionsRequirementStatus ===
         AdsConsentPrivacyOptionsRequirementStatus.REQUIRED,
       privacyOptionsPending: pending,
-      presentingConsent,
+      presentingAdOrConsent,
     };
     listeners.forEach((listener) => listener());
   }

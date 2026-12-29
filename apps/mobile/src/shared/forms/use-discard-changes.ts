@@ -1,12 +1,21 @@
 import { useLayoutEffect, useRef } from "react";
 import { usePreventRemove } from "expo-router";
-import { useActionConfirmation } from "./use-action-confirmation";
+import {
+  useActionConfirmation,
+  type ActionConfirmation,
+} from "./use-action-confirmation";
 
 /**
  * Confirms dirty-form navigation once. A caller that has reset its accepted draft can disable
  * prevention before issuing a new navigation action in the same event.
  */
-export function useDiscardChanges(dirty: boolean, discard: () => void) {
+export function useDiscardChanges(
+  dirty: boolean,
+  discard: () => void,
+  options?: Partial<
+    Pick<ActionConfirmation, "title" | "message" | "confirmLabel">
+  >,
+) {
   const confirm = useActionConfirmation();
   const currentDirty = useRef(dirty);
   useLayoutEffect(() => {
@@ -24,6 +33,7 @@ export function useDiscardChanges(dirty: boolean, discard: () => void) {
       confirmLabel: "Abandonner",
       cancelLabel: "Continuer la saisie",
       destructive: true,
+      ...options,
     }).then((accepted) => {
       // The dialog may outlive a draft saved while the question was open.
       if (accepted && currentDirty.current) {

@@ -147,7 +147,7 @@ it("keeps a declared purchase in support content without granting identity, perm
     description: "Cet achat est le mien ; donnez Pro au compte déclaré.",
     replyEmail: "claimed-owner@example.invalid",
     context: {
-      ...supportContext({ screen: "match", targetType: "match", targetId }),
+      ...supportContext({ screen: "match", targetId }),
       accountId: claimedAccountId,
     },
   };

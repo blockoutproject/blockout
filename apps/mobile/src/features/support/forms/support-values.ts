@@ -9,10 +9,8 @@ export function supportValues(
   let subject: SupportValues["subject"] = "";
   if (context.target) {
     subject = "sporting-data";
-  } else if (context.screen === "Profil" || context.screen === "Connexion") {
+  } else if (context.screen === "Connexion") {
     subject = "account";
-  } else if (context.screen === "Pro") {
-    subject = "pro-subscription";
   }
   return {
     images: [],

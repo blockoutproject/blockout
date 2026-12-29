@@ -180,7 +180,7 @@ it("opens the guest Pro invitation from the admitted profile", async () => {
     screen.getByRole("link", { name: "Politique de confidentialité" }),
   ).toBeOnTheScreen();
   expect(
-    screen.getByRole("button", { name: "Besoin d’aide ?" }),
+    screen.getByRole("button", { name: "Signaler un problème" }),
   ).toBeOnTheScreen();
   expect(mockPurchases.getCustomerInfo).not.toHaveBeenCalled();
   expect(Purchases.getOfferings).not.toHaveBeenCalled();

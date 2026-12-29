@@ -5,18 +5,19 @@ import {
   documentFiles,
   documentWrite,
 } from "../test-support/native-document-files";
-import type { ReactElement } from "react";
+import { Stack, router } from "expo-router";
+import { renderRouter } from "expo-router/testing-library";
+import { useLayoutEffect } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { AccessibilityInfo, Pressable, Text, View } from "react-native";
+import { Alert, AppState, Linking, Pressable, Text, View } from "react-native";
 import Pdf from "react-native-pdf";
 import {
   mockAuth0,
@@ -24,6 +25,13 @@ import {
 } from "@/features/accounts/test-support/native-auth0";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import { useAccountSession } from "@/features/accounts/current-account";
+import {
+  SupportGesture,
+  SupportProvider,
+  useSupportAccess,
+} from "@/features/support";
+import { shake } from "@/features/support/test-support/motion";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import {
   ConsultationProviders,
@@ -34,9 +42,14 @@ import {
   matchDetail,
   sportingId,
 } from "../test-support/consultation-data";
-import { MatchScreen } from "../screens/match-screen";
+import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/matches/[matchId]";
+import MatchDocumentRoute from "@/app/(ordinary)/match-document";
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
+jest.mock("expo-sensors", () => ({
+  Accelerometer: jest.requireActual("@/features/support/test-support/motion")
+    .mockAccelerometer,
+}));
 jest.mock("@react-native-async-storage/async-storage", () =>
   jest.requireActual(
     "@react-native-async-storage/async-storage/jest/async-storage-mock",
@@ -56,11 +69,6 @@ jest.mock("react-native-auth0", () => {
   ).mockAuth0;
   return jest.requireActual("react-native-auth0");
 });
-jest.mock("expo-router", () => ({
-  ...jest.requireActual("expo-router"),
-  useRouter: () => ({ back: jest.fn(), push: mockPush, canGoBack: () => true }),
-  useNavigation: () => ({ isFocused: () => true }),
-}));
 jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));
@@ -71,7 +79,8 @@ jest.mock(
       .nativeDocumentFiles,
 );
 const mockFetch = jest.fn();
-const mockPush = jest.fn();
+const onSupportOpen = jest.fn();
+const originalState = AppState.currentState;
 const environment = { ...process.env };
 let client: QueryClient;
 let publicClient: QueryClient;
@@ -82,17 +91,53 @@ function captureClient(current: QueryClient) {
   client = current;
 }
 
-/** Renders actual generated transport, access, session, advertising and shared UI owners. */
-function renderPage(content: ReactElement) {
-  return render(content, {
-    wrapper: ({ children }) => (
-      <ConsultationProviders
-        publicClient={publicClient}
-        onClient={captureClient}
-      >
-        {children}
-      </ConsultationProviders>
-    ),
+/** Keep assistance in the parent stack and the native reader in the authorized visit. */
+function renderPage() {
+  return renderRouter(
+    {
+      _layout: () => (
+        <ConsultationProviders
+          publicClient={publicClient}
+          onClient={captureClient}
+        >
+          <SupportProvider>
+            <SupportGesture />
+            <Stack />
+          </SupportProvider>
+        </ConsultationProviders>
+      ),
+      "(ordinary)/_layout": () => <Stack />,
+      "(ordinary)/matches/[matchId]": () => (
+        <>
+          <SwitchAccount />
+          <MatchRoute />
+        </>
+      ),
+      "(ordinary)/match-document": MatchDocumentRoute,
+      support: SupportRoute,
+    },
+    { initialUrl: `/matches/${sportingId}` },
+  );
+}
+
+/** Observe exactly what the form receives from the confirmed visit. */
+function SupportRoute() {
+  const { origin } = useSupportAccess();
+  useLayoutEffect(() => {
+    onSupportOpen(origin);
+  }, [origin]);
+  return <Text>Assistance</Text>;
+}
+
+/** Only the relevant Match identity and opening action reach the support form. */
+async function reportAndCheckOrigin(action?: "stream" | "document") {
+  await shake();
+  await act(nativeAlertAction("Ouvrir"));
+  await screen.findByText("Assistance");
+  expect(onSupportOpen).toHaveBeenLastCalledWith({
+    screen: "match",
+    targetId: sportingId,
+    action,
   });
 }
 
@@ -117,6 +162,8 @@ const originalReader = Object.getOwnPropertyDescriptor(
 );
 
 beforeEach(() => {
+  AppState.currentState = "active";
+  jest.spyOn(Alert, "alert").mockImplementation(() => {});
   Object.defineProperty(globalThis, "FileReader", {
     configurable: true,
     value: DocumentReader,
@@ -155,6 +202,7 @@ beforeEach(() => {
     ));
 });
 afterEach(async () => {
+  AppState.currentState = originalState;
   if (originalReader) {
     Object.defineProperty(globalThis, "FileReader", originalReader);
   }
@@ -193,7 +241,7 @@ it.each([
     detail.venueName = venueName;
     detail.match.category = category;
     const user = userEvent.setup();
-    await renderPage(<MatchScreen matchId={sportingId} />);
+    await renderPage();
 
     // When
     await user.press(await screen.findByRole("link", { name: accessibleName }));
@@ -232,7 +280,7 @@ it("opens the venue sheet and the scoresheet from the same completed match", asy
     url: `/matches/${sportingId}/documents/scoresheet`,
   });
   const user = userEvent.setup();
-  await renderPage(<MatchScreen matchId={sportingId} />);
+  await renderPage();
 
   // When
   await user.press(
@@ -261,29 +309,78 @@ it("opens the venue sheet and the scoresheet from the same completed match", asy
   );
 });
 
-it.each([
-  { reducedMotion: false, animation: "slide" },
-  { reducedMotion: true, animation: "none" },
-])(
-  "requests the native PDF presentation animation $animation",
-  async ({ reducedMotion, animation }) => {
-    // Given: the real theme reads the controlled system accessibility setting.
-    jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockResolvedValue(reducedMotion);
-    await renderPage(<MatchScreen matchId={sportingId} />);
+it("rejects a reader route for a document missing from the current match", async () => {
+  // Given
+  await renderPage();
+  await screen.findByRole("link", { name: "Lieu : Gymnase fictif" });
 
-    // When
-    await userEvent.press(
-      await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
-    );
+  // When
+  await act(() =>
+    router.push({
+      pathname: "/match-document",
+      params: { matchId: sportingId, kind: "scoresheet" },
+    }),
+  );
 
-    // Then: Jest can verify the native host configuration; the simulator owns the transition.
-    const hosts = screen.container.queryAll((node) => node.type === "Modal");
-    expect(hosts).toHaveLength(1);
-    expect(hosts[0]).toHaveProp("animationType", animation);
-  },
-);
+  // Then
+  expect(await screen.findByText("Home")).toBeOnTheScreen();
+  expect(
+    mockFetch.mock.calls.some(([url]) => url.includes("/documents/")),
+  ).toBe(false);
+});
+
+it("reports the open document over a prior stream failure and keeps its native reader mounted", async () => {
+  // Given
+  detail.streamUrl = "https://stream.example.invalid/current";
+  jest.spyOn(Linking, "openURL").mockRejectedValue(new Error());
+  await renderPage();
+  await userEvent.press(
+    await screen.findByRole("link", { name: "Regarder le live" }),
+  );
+  await userEvent.press(
+    await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
+  );
+  const pdf = await screen.findByTestId("native-pdf");
+
+  // When
+  await reportAndCheckOrigin("document");
+  expect(documentFiles[0].exists).toBe(true);
+  await act(() => router.back());
+
+  // Then
+  expect(await screen.findByTestId("native-pdf")).toBe(pdf);
+  expect(documentFiles).toHaveLength(1);
+  await act(() => router.back());
+  await waitFor(() => expect(documentFiles[0].exists).toBe(false));
+  await reportAndCheckOrigin();
+});
+
+it("includes a failed stream action only until the next successful opening and never includes the URL", async () => {
+  // Given
+  detail.streamUrl = "https://stream.example.invalid/current";
+  jest
+    .spyOn(Linking, "openURL")
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValue(undefined);
+  await renderPage();
+
+  // When
+  await userEvent.press(
+    await screen.findByRole("link", { name: "Regarder le live" }),
+  );
+
+  // Then
+  await reportAndCheckOrigin("stream");
+
+  // When
+  await act(() => router.back());
+  await userEvent.press(
+    await screen.findByRole("link", { name: "Regarder le live" }),
+  );
+
+  // Then
+  await reportAndCheckOrigin();
+});
 
 it("keeps ordinary failure retry explicit and preserves the match reporting context", async () => {
   // Given
@@ -294,15 +391,17 @@ it("keeps ordinary failure retry explicit and preserves the match reporting cont
       ? Promise.resolve(new Response(null, { status: 503 }))
       : reads(url),
   );
-  await renderPage(<MatchScreen matchId={sportingId} />);
+  await renderPage();
 
   // When
   await user.press(
     await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
   );
   await screen.findByRole("button", { name: "Réessayer" });
+  await reportAndCheckOrigin("document");
 
   // Then
+  await act(() => router.back());
   expect(pdfReads).toBe(1);
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
   await waitFor(() => expect(documentFiles).toHaveLength(1));
@@ -316,24 +415,14 @@ it("keeps ordinary failure retry explicit and preserves the match reporting cont
   );
   await screen.findByTestId("native-pdf");
   expect(pdfReads).toBe(2);
-  await user.press(
-    screen.getByRole("button", {
-      name: "Signaler un problème avec le document",
-    }),
-  );
-  expect(mockPush).toHaveBeenCalledWith(
-    expect.objectContaining({
-      params: expect.objectContaining({
-        targetId: sportingId,
-        targetType: "match",
-      }),
-    }),
-  );
-  expect(documentFiles.every((file) => !file.exists)).toBe(true);
+  expect(
+    screen.queryByRole("button", { name: /Signaler un problème/ }),
+  ).not.toBeOnTheScreen();
+  expect(documentFiles[0].exists).toBe(true);
 });
 
 it.each(["initial", "retry"])(
-  "cancels a closed %s opening and rejects its obsolete successful completion",
+  "keeps the %s attempt under assistance and cancels it when the reader closes",
   async (opening) => {
     // Given
     const user = userEvent.setup();
@@ -350,7 +439,7 @@ it.each(["initial", "retry"])(
       signal = request.signal ?? undefined;
       return pending.promise;
     });
-    await renderPage(<MatchScreen matchId={sportingId} />);
+    await renderPage();
     await user.press(
       await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
     );
@@ -371,6 +460,14 @@ it.each(["initial", "retry"])(
     ).toBeEnabled();
 
     // When
+    await reportAndCheckOrigin("document");
+    await act(() => router.back());
+
+    // Then
+    expect(signal?.aborted).toBe(false);
+    expect(documentReads).toBe(opening === "retry" ? 2 : 1);
+
+    // When
     await user.press(
       screen.getByRole("button", { name: "Fermer le document" }),
     );
@@ -389,7 +486,7 @@ it.each(["initial", "retry"])(
 it("releases a decoder failure before explicit retry", async () => {
   // Given
   const user = userEvent.setup();
-  await renderPage(<MatchScreen matchId={sportingId} />);
+  await renderPage();
   await user.press(
     await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
   );
@@ -414,7 +511,7 @@ it("retains the reader card through a renewed failed download and native decode"
       ? Promise.resolve(new Response(null, { status: 503 }))
       : reads(url),
   );
-  await renderPage(<MatchScreen matchId={sportingId} />);
+  await renderPage();
   await user.press(
     await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
   );
@@ -473,14 +570,15 @@ it("retains the reader card through a renewed failed download and native decode"
   expect(screen.getByTestId("native-pdf")).toBeOnTheScreen();
 });
 
-it("withdraws an active document on a current match refusal and never reopens it after recovery", async () => {
+it("releases a refused document under assistance without closing the form or reopening after recovery", async () => {
   // Given
   const user = userEvent.setup();
-  await renderPage(<MatchScreen matchId={sportingId} />);
+  await renderPage();
   await user.press(
     await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
   );
   await screen.findByTestId("native-pdf");
+  await reportAndCheckOrigin("document");
   mockFetch.mockImplementation((url: string) =>
     url.endsWith(`/matches/${sportingId}`)
       ? Promise.resolve(new Response(null, { status: 404 }))
@@ -494,6 +592,8 @@ it("withdraws an active document on a current match refusal and never reopens it
 
   // Then
   await waitFor(() => expect(documentFiles[0].exists).toBe(false));
+  expect(screen.getByText("Assistance")).toBeOnTheScreen();
+  await act(() => router.back());
   expect(screen.queryByTestId("native-pdf")).not.toBeOnTheScreen();
   mockFetch.mockImplementation(reads);
   await act(() =>
@@ -533,12 +633,7 @@ it("cancels a pending PDF when the SDK principal replaces the private tree", asy
     return pending.promise;
   });
   const user = userEvent.setup();
-  await renderPage(
-    <>
-      <SwitchAccount />
-      <MatchScreen matchId={sportingId} />
-    </>,
-  );
+  await renderPage();
   await user.press(
     await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
   );
@@ -562,7 +657,7 @@ it("cancels a pending PDF when the SDK principal replaces the private tree", asy
 it("releases the original file when navigation selects another match without automatically opening its document", async () => {
   // Given
   const user = userEvent.setup();
-  const page = await renderPage(<MatchScreen matchId={sportingId} />);
+  await renderPage();
   await user.press(
     await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
   );
@@ -578,7 +673,12 @@ it("releases the original file when navigation selects another match without aut
   };
 
   // When
-  await page.rerender(<MatchScreen matchId={otherId} />);
+  await act(() =>
+    router.replace({
+      pathname: "/matches/[matchId]",
+      params: { matchId: otherId },
+    }),
+  );
 
   // Then
   await screen.findByRole("link", { name: /Lieu.*Autre gymnase/ });

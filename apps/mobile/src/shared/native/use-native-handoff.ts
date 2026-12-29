@@ -1,5 +1,6 @@
 import { useActionFeedback } from "@/shared/components/action-feedback";
-import { useRef, useState } from "react";
+import { NavigationContext } from "expo-router/react-navigation";
+import { use, useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
 
 /**
@@ -15,6 +16,13 @@ export function useNativeHandoff(
   const feedback = useActionFeedback();
   const opening = useRef(false);
   const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const navigation = use(NavigationContext);
+  useEffect(() => {
+    if (failed) {
+      return navigation?.addListener("blur", () => setFailed(false));
+    }
+  }, [navigation, failed]);
 
   /** Dispatches one explicit native opening; failures permit only a later explicit attempt. */
   async function open() {
@@ -23,6 +31,7 @@ export function useNativeHandoff(
     }
     opening.current = true;
     feedback.clear();
+    setFailed(false);
     setPending(true);
     try {
       onAccepted?.();
@@ -33,6 +42,7 @@ export function useNativeHandoff(
       }
     } catch {
       if (isCurrent?.() !== false) {
+        setFailed(true);
         feedback.error(
           typeof destination === "string"
             ? undefined
@@ -45,5 +55,5 @@ export function useNativeHandoff(
     }
   }
 
-  return { open, pending };
+  return { open, pending, failed };
 }

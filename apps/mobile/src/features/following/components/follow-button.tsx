@@ -1,3 +1,4 @@
+import { useSupportOrigin } from "@/features/support";
 import { useOpenSignInInvitation } from "@/features/accounts/current-account";
 import { hashKey } from "@tanstack/react-query";
 import { Check, Plus } from "lucide-react-native";
@@ -41,6 +42,15 @@ export function FollowControl({
 /** Owns one explicit mutation and guest invitation without remounting the adjacent public audience. */
 function FollowAction({ target, season, read }: Readonly<FollowActionProps>) {
   const action = useFollowMutation(target, read);
+  useSupportOrigin(
+    action.isPending || action.isError
+      ? {
+          screen: target.type,
+          targetId: target.id,
+          action: action.variables ? "follow" : "unfollow",
+        }
+      : undefined,
+  );
   const openSignInInvitation = useOpenSignInInvitation();
   const feedback = useActionFeedback();
   const { query, usable, accountUsable, sessionStatus } = read;

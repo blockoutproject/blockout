@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { focusManager, onlineManager } from "@tanstack/react-query";
+import { shake } from "../test-support/motion";
 import { Stack, router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import RootLayout from "@/app/_layout";
@@ -35,6 +36,9 @@ import type { SubmitSupportRequest } from "../../../../.generated/schemas/index.
 
 // Root, F14 initialization, Auth0 JS, F05/Query, F12 guards, RHF and generated transport are real.
 // Only native SDK/storage/manifest/rendering and Fetch I/O are controlled.
+jest.mock("expo-sensors", () => ({
+  Accelerometer: jest.requireActual("../test-support/motion").mockAccelerometer,
+}));
 jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );
@@ -89,6 +93,7 @@ const mockFetch = jest.fn<
 const supportHttp = jest.fn<Promise<Response>, [RequestInit?]>();
 const accountHttp = jest.fn<Promise<Response>, []>();
 const accessHttp = jest.fn<Promise<Response>, []>();
+const originalState = AppState.currentState;
 const environment = { ...process.env };
 const targetId = "00000000-0000-4000-8000-000000000298";
 let access = applicationAccessResponse();
@@ -96,6 +101,7 @@ let account = accountResponse();
 
 beforeEach(async () => {
   jest.useFakeTimers();
+
   Object.assign(process.env, {
     EXPO_PUBLIC_AUTH0_DOMAIN: "identity.example.invalid",
     EXPO_PUBLIC_AUTH0_CLIENT_ID: "support-owner-test",
@@ -147,6 +153,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
   jest.clearAllTimers();
   jest.useRealTimers();
+  AppState.currentState = originalState;
   process.env = { ...environment };
 });
 
@@ -178,6 +185,7 @@ async function openRoute(path: string) {
       "(operations)/administration/mapping/index": () => null,
       "(operations)/administration/mapping/[packId]": () => null,
       "(operations)/administration/mapping/filters": () => null,
+      "(operations)/administration/divisions/filters": () => null,
       "(operations)/administration/divisions/index": () => null,
       "(operations)/administration/divisions/[id]": () => null,
       "(operations)/administration/divisions/new": () => null,
@@ -233,7 +241,9 @@ it("closes Assistance from its header and returns to the originating profile", a
   const user = userEvent.setup();
 
   // When
-  await user.press(screen.getByRole("button", { name: "Besoin d’aide ?" }));
+  await user.press(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  );
 
   // Then
   expect(
@@ -301,7 +311,9 @@ it.each(["guest", "signed-in", "profile-unavailable"])(
     const user = userEvent.setup();
 
     // When
-    await user.press(screen.getByRole("button", { name: "Besoin d’aide ?" }));
+    await user.press(
+      screen.getByRole("button", { name: "Signaler un problème" }),
+    );
     await screen.findByLabelText("Titre");
     expect(screen.getByLabelText("E-mail de réponse")).toHaveDisplayValue(
       identity === "signed-in" ? account.email : "",
@@ -344,7 +356,9 @@ it("lets the pending profile read retry while Support is open", async () => {
   accountHttp.mockReturnValueOnce(firstAccount.promise);
   await openRoute("/profile");
   const user = userEvent.setup();
-  await user.press(screen.getByRole("button", { name: "Besoin d’aide ?" }));
+  await user.press(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  );
   await user.type(await screen.findByLabelText("Titre"), "Demande en cours");
   expect(accountHttp).toHaveBeenCalledTimes(1);
 
@@ -357,6 +371,7 @@ it("lets the pending profile read retry while Support is open", async () => {
   // Then
   expect(await screen.findByDisplayValue(account.email)).toBeOnTheScreen();
   expect(accountHttp).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("Profil")).toBeOnTheScreen();
   expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Demande en cours");
 });
 
@@ -397,8 +412,10 @@ it.each(["directly", "after a confirmed absence"])(
     mockAuth0.hasValidCredentials.mockResolvedValue(true);
     const oldReceipt = Promise.withResolvers<Response>();
     supportHttp.mockReturnValueOnce(oldReceipt.promise);
-    await openRoute("/support");
+    await openRoute("/profile");
+    await userEvent.press(screen.getByLabelText("Signaler un problème"));
     await screen.findByDisplayValue(account.email);
+    expect(screen.getByText("Profil")).toBeOnTheScreen();
     const user = await fillForm();
     await user.press(
       screen.getByRole("button", { name: "Envoyer la demande" }),
@@ -436,6 +453,7 @@ it.each(["directly", "after a confirmed absence"])(
     await waitFor(() =>
       expect(screen.getByLabelText("Titre")).toHaveDisplayValue(""),
     );
+    expect(screen.queryByText("Profil")).toBeNull();
     expect(screen.getByLabelText("Description")).toHaveDisplayValue("");
     await waitFor(() =>
       expect(screen.getByLabelText("E-mail de réponse")).toHaveDisplayValue(
@@ -526,6 +544,7 @@ it("sends a suggestion after actual hosted sign-in failure with only safe failur
 
 it("retains the inaccessible match UUID and editable sporting subject without inventing target details", async () => {
   // Given
+  AppState.currentState = "active";
   await openRoute(`/matches/${targetId}`);
   await waitFor(() =>
     expect(mockFetch).toHaveBeenCalledWith(
@@ -536,12 +555,20 @@ it("retains the inaccessible match UUID and editable sporting subject without in
   await act(async () => jest.advanceTimersByTimeAsync(8_000));
   await screen.findByRole("alert", { name: "Oups, une erreur est survenue" });
   const user = userEvent.setup();
+  mockFetch.mockClear();
 
   // When
-  await user.press(
-    screen.getByRole("button", { name: "Signaler un problème" }),
-  );
+  expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await shake();
+  await shake();
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(alert.mock.calls[0][0]).toBe("Signaler cet écran ?");
+  await act(() => alert.mock.calls[0][2]?.[1].onPress?.());
   await screen.findByLabelText("Titre");
+  await shake();
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(supportHttp).not.toHaveBeenCalled();
   expect(
     screen.getByRole("button", { name: "Sujet (facultatif)" }),
   ).toHaveAccessibilityValue({ text: "données sportives" });
@@ -570,7 +597,7 @@ it("retains the inaccessible match UUID and editable sporting subject without in
 it("treats guest contact and account declarations as content, without identity or permission effects", async () => {
   // Given: untrusted URL declarations cannot establish an account or a target name.
   await openRoute(
-    `/support?originScreen=pro&accountId=${targetId}&name=Camille&targetName=Invented&token=synthetic-token`,
+    `/support?originScreen=match&targetType=match&targetId=${targetId}&failureStage=authentication&accountId=${targetId}&name=Camille&targetName=Invented&token=synthetic-token`,
   );
   const user = await fillForm();
 
@@ -581,15 +608,14 @@ it("treats guest contact and account declarations as content, without identity o
   await screen.findByRole("header", { name: "Demande reçue" });
   const metadata = await sentMetadata();
   expect(metadata).toMatchObject({
-    subject: "pro-subscription",
     replyEmail: "declared@example.invalid",
     description: "Je déclare le compte de Camille et un achat, sans preuve.",
   });
   expect(metadata.context).toEqual({
-    screen: "Pro",
     platform: "ios",
     appVersion: "2.9.0",
   });
+  expect(metadata.subject).toBeUndefined();
   expect(accountHttp).not.toHaveBeenCalled();
   expect(mockAuth0.getCredentials).not.toHaveBeenCalled();
   expect(mockAuth0.webAuth).not.toHaveBeenCalled();
@@ -623,7 +649,11 @@ it.each(["maintenance", "mandatory-update", "access-unavailable"])(
     }
 
     // When
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    AppState.currentState = "active";
     await openRoute("/support?originScreen=profile");
+    await shake();
+    expect(alert).not.toHaveBeenCalled();
 
     // Then
     expect(screen).toHavePathname("/access");
@@ -847,3 +877,129 @@ it("enforces the current minimum after a refusal-triggered complete recheck", as
   expect(screen.queryByLabelText("Titre")).toBeNull();
   expect(supportHttp).toHaveBeenCalledTimes(1);
 });
+
+it("admits only a confirmed report before discovery completes and restores the same step", async () => {
+  AppState.currentState = "active";
+  await AsyncStorage.removeItem("blockout:v2-discovery-complete");
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await openRoute("/support?originScreen=match");
+  const user = userEvent.setup();
+  expect(screen).toHavePathname("/onboarding");
+  await user.press(await screen.findByRole("button", { name: "Suivant" }));
+  await act(async () => jest.advanceTimersByTimeAsync(500));
+  await user.press(screen.getByRole("button", { name: "Suivant" }));
+  await act(async () => jest.advanceTimersByTimeAsync(500));
+  const note = /Secoue ton téléphone/;
+  expect(screen.getByText(note)).toBeOnTheScreen();
+
+  await shake();
+  await act(() => alert.mock.calls[0][2]?.[0].onPress?.());
+  expect(screen.getByText(note)).toBeOnTheScreen();
+  await shake();
+  await act(() => alert.mock.calls[1][2]?.[1].onPress?.());
+  await screen.findByLabelText("Titre");
+  expect(screen.getByText("Découverte")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(await screen.findByText(note)).toBeOnTheScreen();
+  expect(supportHttp).not.toHaveBeenCalled();
+  await act(() => router.push("/support/choice?field=kind"));
+  expect(screen).toHavePathname("/onboarding");
+});
+
+it("keeps a stale prompt occupied after leaving its route and discards its answer", async () => {
+  AppState.currentState = "active";
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await openRoute("/profile");
+  await shake();
+  await act(() => router.push(`/matches/${targetId}`));
+  await act(() => router.back());
+  await shake();
+  expect(alert).toHaveBeenCalledTimes(1);
+  await act(() => alert.mock.calls[0][2]?.[1].onPress?.());
+  expect(screen).toHavePathname("/profile");
+  await shake();
+  expect(alert).toHaveBeenCalledTimes(2);
+  await act(() => alert.mock.calls[1][3]?.onDismiss?.());
+  expect(screen).toHavePathname("/profile");
+});
+
+it("keeps the receipt when the user confirms an exit after the request has completed", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const receipt = Promise.withResolvers<Response>();
+  supportHttp.mockReturnValueOnce(receipt.promise);
+  await openRoute("/profile");
+  await userEvent.press(screen.getByLabelText("Signaler un problème"));
+  await screen.findByLabelText("Titre");
+  const user = await fillForm();
+  await user.press(screen.getByLabelText("Envoyer la demande"));
+  await waitFor(() => expect(supportHttp).toHaveBeenCalledTimes(1));
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  expect(alert.mock.calls[0][0]).toBe("Quitter pendant l’envoi ?");
+  await act(() =>
+    receipt.resolve(Response.json({ requestId: targetId }, { status: 201 })),
+  );
+  await screen.findByRole("header", { name: "Demande reçue" });
+  await act(() => alert.mock.calls[0][2]?.[1].onPress?.());
+  expect(
+    screen.getByRole("header", { name: "Demande reçue" }),
+  ).toBeOnTheScreen();
+  expect(supportHttp).toHaveBeenCalledTimes(1);
+});
+
+it.each(["accept", "invalidate", "foreground"])(
+  "defers a due announcement until dismissal without another read (%s)",
+  async (choice) => {
+    AppState.currentState = "active";
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const response = Promise.withResolvers<Response>();
+    const http = mockFetch.getMockImplementation()!;
+    const foreground = mockForegroundEvent();
+    const reads = jest.fn(() => response.promise);
+    if (choice === "foreground") {
+      reads.mockResolvedValueOnce(Response.json({}));
+    }
+    mockFetch.mockImplementation((url, options) =>
+      String(url).endsWith("/announcements/current")
+        ? reads()
+        : http(url, options),
+    );
+    await openRoute("/profile");
+    await shake();
+    if (choice === "invalidate") {
+      await act(() => router.push(`/matches/${targetId}`));
+    } else if (choice === "foreground") {
+      await act(() => alert.mock.calls[0][2]?.[1].onPress?.());
+      await screen.findByLabelText("Titre");
+      await foreground();
+    }
+    await act(async () => {
+      response.resolve(
+        Response.json({
+          announcement: {
+            id: targetId,
+            endsAt: "2099-12-01T22:00:00Z",
+            message: {
+              wordingMode: "shared",
+              title: "Annonce de saison",
+              images: [],
+            },
+          },
+        }),
+      );
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.queryByTestId("announcement-modal")).toBeNull();
+    if (choice !== "foreground") {
+      await act(() => alert.mock.calls[0][2]?.[1].onPress?.());
+    }
+    if (choice !== "invalidate") {
+      await screen.findByLabelText("Titre");
+      expect(screen.queryByTestId("announcement-modal")).toBeNull();
+      await userEvent.press(screen.getByRole("button", { name: "Fermer" }));
+    } else {
+      expect(screen).toHavePathname(`/matches/${targetId}`);
+    }
+    expect(await screen.findAllByTestId("announcement-modal")).toHaveLength(1);
+    expect(reads).toHaveBeenCalledTimes(choice === "foreground" ? 2 : 1);
+  },
+);

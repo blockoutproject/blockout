@@ -50,7 +50,7 @@ afterEach(() => {
 
 async function edit() {
   let values!: () => AnnouncementValues;
-  let retainUntil!: (attempt: Promise<unknown>) => void;
+  let retainUntil!: (attempt: Promise<void>) => Promise<void>;
 
   function Editor() {
     const form = useForm<AnnouncementValues>({
@@ -153,10 +153,10 @@ it("moves individual wording with the selected image, including a return to a si
   expect(files.get("file:///cache/new.jpg")?.exists).toBe(false);
 });
 
-it("rejects a failed batch, caps mixed selections at five and releases files when the last upload settles", async () => {
+it("rejects a failed batch and caps mixed selections at five", async () => {
   // Given the second image cannot be prepared.
   const user = userEvent.setup();
-  const { values, retainUntil } = await edit();
+  const { values } = await edit();
   const add = screen.getByRole("button", { name: "Ajouter des images" });
   picker.launchImageLibraryAsync.mockResolvedValueOnce({
     canceled: false,
@@ -178,12 +178,14 @@ it("rejects a failed batch, caps mixed selections at five and releases files whe
   expect(values().images).toEqual([expect.objectContaining({ id: "cover" })]);
   expect(files.get("file:///cache/first.jpg")?.exists).toBe(false);
 
-  // When the operator fills the four remaining slots and leaves during upload.
+  // When the operator fills the four remaining slots.
   picker.launchImageLibraryAsync.mockResolvedValueOnce({
     canceled: false,
     assets: Array.from({ length: 4 }, (_, i) => pickedImage(i)),
   });
   await user.press(add);
+
+  // Then
   expect(picker.launchImageLibraryAsync).toHaveBeenLastCalledWith(
     expect.objectContaining({
       allowsMultipleSelection: true,
@@ -198,14 +200,43 @@ it("rejects a failed batch, caps mixed selections at five and releases files whe
   expect(
     screen.getAllByRole("button", { name: /Retirer l’image/ }),
   ).toHaveLength(5);
-  const file = values().images[1].file;
-  const upload = Promise.withResolvers<void>();
-  retainUntil(upload.promise);
-  await cleanup();
-
-  // Then
-  expect(file?.exists).toBe(true);
-  upload.resolve();
-  await upload.promise;
-  expect(file?.exists).toBe(false);
 });
+
+it.each(["success", "failure"])(
+  "releases each prepared file once after upload %s, even when the editor closes",
+  async (outcome) => {
+    // Given
+    const { values, retainUntil } = await edit();
+    picker.launchImageLibraryAsync.mockResolvedValueOnce({
+      canceled: false,
+      assets: [pickedImage(), pickedImage(2)],
+    });
+    await userEvent.press(
+      screen.getByRole("button", { name: "Ajouter des images" }),
+    );
+    const prepared = values()
+      .images.slice(1)
+      .map(({ url }) => files.get(url));
+    expect(prepared).toHaveLength(2);
+    const upload = Promise.withResolvers<void>();
+    const sending = retainUntil(upload.promise);
+
+    // When
+    await cleanup();
+
+    // Then
+    for (const file of prepared) {
+      expect(file?.exists).toBe(true);
+    }
+    if (outcome === "success") {
+      upload.resolve();
+      await sending;
+    } else {
+      upload.reject(new Error("Lost response"));
+      await expect(sending).rejects.toThrow("Lost response");
+    }
+    for (const file of prepared) {
+      expect(file?.delete).toHaveBeenCalledTimes(1);
+    }
+  },
+);

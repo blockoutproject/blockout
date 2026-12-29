@@ -7,7 +7,7 @@ import {
   SquareCheck,
   Trash2,
 } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useFieldArray, useWatch, type UseFormReturn } from "react-hook-form";
 import { Keyboard, StyleSheet, Text, View } from "react-native";
 import { announcementMessageRequestImagesMax as imageLimit } from "../../../../.generated/schemas/index.zod";
@@ -15,7 +15,7 @@ import { EntryRow } from "@/shared/components/entry-row";
 import { IconButton } from "@/shared/components/icon-button";
 import { ImageField } from "@/shared/components/image-field";
 import { Surface } from "@/shared/components/surface";
-import { deleteOwnedImage } from "@/shared/images/delete-owned-image";
+import { usePreparedImages } from "@/shared/images/use-prepared-images";
 import { prepareImage } from "@/shared/images/prepare-image";
 import { useImageSelection } from "@/shared/images/use-image-selection";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -37,29 +37,8 @@ export function useAnnouncementImages(form: Editor, canSelect: () => boolean) {
     name: "images",
     keyName: "key",
   });
-  const active = useRef(false);
-  const files = useRef(new Set<File>());
-  const upload = useRef<Promise<unknown> | undefined>(undefined);
+  const files = usePreparedImages();
   const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    active.current = true;
-    const owned = files.current;
-
-    function release() {
-      owned.forEach(deleteOwnedImage);
-      owned.clear();
-    }
-
-    return () => {
-      active.current = false;
-      if (upload.current) {
-        void upload.current.then(release, release);
-      } else {
-        release();
-      }
-    };
-  }, []);
 
   const selection = useImageSelection({
     mode: "multiple",
@@ -75,24 +54,21 @@ export function useAnnouncementImages(form: Editor, canSelect: () => boolean) {
         for (const asset of assets) {
           const id = randomUUID();
           const prepared = await prepareImage(asset);
-          added.push({ ...prepared, id, url: prepared.file.uri });
-          if (!active.current) {
-            break;
+          if (!files.keep(prepared.file)) {
+            return;
           }
+          added.push({ ...prepared, id, url: prepared.file.uri });
         }
       } catch {
-        if (active.current) {
+        added.forEach(({ file }) => files.release(file));
+        if (files.isActive()) {
           setError(
             "Impossible d’ajouter ces images. Choisissez des images PNG ou JPEG de 5 Mio maximum chacune.",
           );
         }
-      }
-      if (!active.current || added.length !== assets.length) {
-        added.forEach(({ file }) => deleteOwnedImage(file));
         return;
       }
       setError(undefined);
-      added.forEach(({ file }) => files.current.add(file));
       append(added, { shouldFocus: false });
     },
   });
@@ -103,17 +79,14 @@ export function useAnnouncementImages(form: Editor, canSelect: () => boolean) {
     error,
     move,
     remove(index: number) {
-      const file = fields[index].file;
-      if (file) {
-        files.current.delete(file);
-        deleteOwnedImage(file);
+      if (!canSelect() || selection.isPending()) {
+        return;
       }
+      files.release(fields[index].file);
       setError(undefined);
       remove(index);
     },
-    retainUntil(attempt: Promise<unknown>) {
-      upload.current = attempt;
-    },
+    retainUntil: files.retainUntil,
   };
 }
 

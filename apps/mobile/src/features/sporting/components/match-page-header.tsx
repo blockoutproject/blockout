@@ -1,4 +1,4 @@
-import { useContext, type ReactNode } from "react";
+import { useContext } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
 import { PageScrollContext } from "@/shared/components/page-scroll-binding";
@@ -8,17 +8,13 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { matchHeaderLabel } from "../model/match-presentation";
 import { SportingLogo } from "./sporting-identity";
 
-/** Accepted public match facts supply the compact center; contextual actions remain independent. */
+/** Accepted public match facts supply the compact center. */
 export interface MatchPageHeaderProps {
   match: MatchSummaryResponse;
-  action?: ReactNode;
 }
 
 /** The ordinary page's existing native offset reveals ordered logos and accepted result context without measuring the summary. */
-export function MatchPageHeader({
-  match,
-  action,
-}: Readonly<MatchPageHeaderProps>) {
+export function MatchPageHeader({ match }: Readonly<MatchPageHeaderProps>) {
   const offset = useContext(PageScrollContext)?.offset;
   const { colors } = useTheme();
   const label = matchHeaderLabel(match);
@@ -27,7 +23,6 @@ export function MatchPageHeader({
       title={`${match.home.name} - ${label} - ${match.away.name}`}
       titleAlignment="center"
       revealOffset={offset ?? null}
-      action={action}
     >
       <View
         pointerEvents="none"

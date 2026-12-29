@@ -15,8 +15,6 @@ import { Page, PageContent, PageScrollView } from "@/shared/components/page";
 import { useSingleContentReveal } from "@/shared/components/content-reveal";
 import { BrandHeader } from "@/shared/components/brand-header";
 import { IconButton } from "@/shared/components/icon-button";
-import { SupportFlagAction } from "@/features/support";
-import { useAnnouncementEntry } from "@/features/announcements/announcement-provider";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { PagedTabs } from "@/shared/components/paged-tabs";
 import { PersonalCalendar } from "../components/personal-calendar";
@@ -67,7 +65,6 @@ const Instagram = createLucideIcon({
 export function PersonalScreen() {
   const session = useAccountSession();
   const focused = useIsFocused();
-  const announcement = useAnnouncementEntry("home", focused);
   const { motion: guestRevealStyle } = useSingleContentReveal(
     focused && session.status === "guest",
   );
@@ -100,7 +97,6 @@ export function PersonalScreen() {
       <PersonalSpace
         key={`${session.subject}:${scope?.owner.accountId ?? ""}`}
         scope={scope}
-        badge={announcement.badge}
       />
     );
   }
@@ -118,7 +114,7 @@ export function PersonalScreen() {
 }
 
 /** Keeps Home branding and its adjacent actions together in ordinary chrome and the pager's collapsible header. */
-function PersonalHeader({ badge }: Readonly<{ badge?: ReactNode }>) {
+function PersonalHeader() {
   const { colors, proAccent } = useTheme();
   const configuredInstagram = safeWebsite(
     process.env.EXPO_PUBLIC_INSTAGRAM_URL?.trim(),
@@ -132,7 +128,6 @@ function PersonalHeader({ badge }: Readonly<{ badge?: ReactNode }>) {
   return (
     <BrandHeader pro={proAccent}>
       <View style={styles.actions}>
-        {badge}
         {instagram && (
           <IconButton
             surface="header"
@@ -146,7 +141,6 @@ function PersonalHeader({ badge }: Readonly<{ badge?: ReactNode }>) {
             />
           </IconButton>
         )}
-        <SupportFlagAction origin={{ screen: "home" }} />
       </View>
     </BrandHeader>
   );
@@ -155,10 +149,8 @@ function PersonalHeader({ badge }: Readonly<{ badge?: ReactNode }>) {
 /** Keeps the native pager before a business UUID exists; private reads retain their matching personal scope. */
 function PersonalSpace({
   scope,
-  badge,
 }: Readonly<{
   scope: PersonalSeasonScope | null;
-  badge: ReactNode;
 }>) {
   const profile = useCurrentAccount();
   const season = scope?.season;
@@ -202,7 +194,7 @@ function PersonalSpace({
       <PagedTabs
         selected={tab}
         onSelect={setTab}
-        collapsibleHeader={<PersonalHeader badge={badge} />}
+        collapsibleHeader={<PersonalHeader />}
         fadeHeaderOnScroll
         renderTabBar={controls}
         tabBarMinHeight={tokens.spacing.sm + tokens.touch.minimum}

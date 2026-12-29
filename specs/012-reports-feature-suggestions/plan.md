@@ -14,7 +14,7 @@ Offer one private form through Profile, public sign-in help and confirmed screen
 
 **Language/Version**: Java 25 / Spring Boot 4.1.1; TypeScript / Expo SDK 58 / React Native 0.88 / React 19.3.0, under [F13](../003-shared-quality/plan.md).
 
-**Primary Dependencies**: Spring MVC/RestClient, Java ProcessBuilder and ordinary image decoding. The host-run backend invokes the official GitHub CLI 2.102.0 through its explicit `PATH`. Mobile uses React Hook Form/Zod, TanStack Query, Expo ImagePicker/ImageManipulator and Expo Router. The choice of [shake detection](research.md#detect-a-deliberate-shake) remains open.
+**Primary Dependencies**: Spring MVC/RestClient, Java ProcessBuilder and ordinary image decoding. The host-run backend invokes the official GitHub CLI 2.102.0 through its explicit `PATH`. Mobile uses React Hook Form/Zod, TanStack Query, Expo ImagePicker/ImageManipulator, Expo Router and the [Expo accelerometer](research.md#detect-a-deliberate-shake).
 
 **Storage**: GitHub private issues and native attachments only. Current mobile draft and private backend temporary files are transient. No SQL ticket table, parallel image store, support backup or migration.
 
@@ -90,7 +90,7 @@ After complete receipt, attempt a bounded private operator signal with a generic
 
 ### Access and presentation
 
-Limit [gesture detection](research.md#detect-a-deliberate-shake) to eligible foreground screens. Stop on access loss, backgrounding or [Android window blur](https://reactnative.dev/docs/0.88/appstate#blur-android). Resume only with fresh input after focus returns. Never store motion data. Keep Profile help available without motion input. Use no startup prompt, background service or high-rate permission. Provide any required iOS purpose text in French. Exclude unused activity recognition from the merged Android manifest.
+In [use-shake.ts](../../apps/mobile/src/features/support/use-shake.ts), subscribe to the [Expo accelerometer](research.md#detect-a-deliberate-shake) only on eligible foreground screens. Stop on access loss, backgrounding or [Android window blur](https://reactnative.dev/docs/0.88/appstate#blur-android). Resume with fresh input after focus returns. Only the gesture reaches the confirmation owner. Never store motion data. Keep Profile help available without a sensor. Use no startup prompt, background service or high-rate permission. Set the iOS purpose text in French and exclude unused activity recognition from the merged Android manifest.
 
 Derive the screen, action and sporting identity from the focused route and current feature state. Normalize them once in `support-context.ts` under the [origin contract](contracts/README.md#mobile-entry-and-origin). Do not obtain context from previous taps or extra reads. `support-device-context.ts` supplies available platform facts.
 

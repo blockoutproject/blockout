@@ -1,3 +1,4 @@
+import { useRouter } from "expo-router";
 import { useSportingNavigation } from "../navigation";
 import { CalendarDays, FileText } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
@@ -17,16 +18,14 @@ import { MatchSurface } from "./match-surface";
 export interface MatchInformationProps {
   detail: MatchDetailResponse;
   displayTimeZone?: string;
-  /** An explicit document opening uses the screen-owned full-screen reader. */
-  onDocumentOpen(kind: MatchDocumentKindEnum): void;
 }
 
 /** Approved information order: division, schedule, referees, pool, venue and qualified source. */
 export function MatchInformation({
   detail,
   displayTimeZone,
-  onDocumentOpen,
 }: Readonly<MatchInformationProps>) {
+  const router = useRouter();
   const sporting = useSportingNavigation();
   const { colors } = useTheme();
   const match = detail.match;
@@ -38,6 +37,14 @@ export function MatchInformation({
   const venue = [detail.venueName, detail.venueAddress]
     .filter(Boolean)
     .join(" - ");
+
+  function openDocument(kind: MatchDocumentKindEnum) {
+    router.push({
+      pathname: "/match-document",
+      params: { matchId: match.id, kind },
+    });
+  }
+
   return (
     <MatchSurface revealBlock="information">
       <View style={styles.heading}>
@@ -77,7 +84,7 @@ export function MatchInformation({
           value={venue || matchDocumentLabels.information}
           accessibilityHint={venue ? "Ouvre la fiche d’information" : undefined}
           icon={FileText}
-          onPress={() => onDocumentOpen("information")}
+          onPress={() => openDocument("information")}
         />
       ) : (
         <ContactLink
@@ -108,7 +115,7 @@ export function MatchInformation({
             label="Document"
             value={matchDocumentLabels[document.kind]}
             icon={FileText}
-            onPress={() => onDocumentOpen(document.kind)}
+            onPress={() => openDocument(document.kind)}
           />
         ))}
     </MatchSurface>

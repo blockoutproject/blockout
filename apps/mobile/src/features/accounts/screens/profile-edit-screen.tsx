@@ -1,22 +1,18 @@
-import { Page } from "@/shared/components/page";
-import { ScreenState } from "@/shared/components/screen-state";
-import { useNavigation } from "expo-router";
-import { StackActions } from "expo-router/react-navigation";
+import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { FormScrollView } from "@/shared/components/form-scroll-view";
-
+import { Page } from "@/shared/components/page";
+import { PageHeader } from "@/shared/components/page-header";
+import { hasReadError } from "@/shared/components/read-feedback";
+import { ScreenState } from "@/shared/components/screen-state";
+import { useCloseEditor } from "@/shared/forms/use-close-editor";
 import { useCurrentAccount } from "../api/use-current-account";
-import { ProfileForm } from "../forms/profile-form";
+import { useProfileRefresh } from "../api/use-profile-refresh";
 import { ProfileLoading } from "../components/profile-loading";
 import { profileReadFeedback } from "../components/profile-read-feedback";
-import { useAccountSession } from "../session/account-session-provider";
-import { PageHeader } from "@/shared/components/page-header";
-
-import { DataRefreshControl } from "@/shared/components/data-refresh-control";
-import { useProfileRefresh } from "../api/use-profile-refresh";
-import { ProfileSupportAction } from "../components/profile-support-action";
-import { useContextualSignIn } from "../hooks/use-contextual-sign-in";
 import { SignInInvitationCard } from "../components/sign-in-invitation";
-import { hasReadError } from "@/shared/components/read-feedback";
+import { ProfileForm } from "../forms/profile-form";
+import { useContextualSignIn } from "../hooks/use-contextual-sign-in";
+import { useAccountSession } from "../session/account-session-provider";
 
 /** Ordinary admission gates editing independently from identity-only account reads. */
 export interface ProfileEditScreenProps {
@@ -29,13 +25,8 @@ export function ProfileEditScreen({
 }: Readonly<ProfileEditScreenProps>) {
   const session = useAccountSession();
   const account = useCurrentAccount();
-  const navigation = useNavigation();
+  const close = useCloseEditor();
   const { saving, refresh } = useProfileRefresh(account);
-
-  /** Returns this stack to its overview, including an unanchored warm link or a save acknowledged on another tab. */
-  function close() {
-    navigation.dispatch(StackActions.popTo("index"));
-  }
 
   const signIn = useContextualSignIn(admitted);
   const showInvitation = admitted && signIn.visible;
@@ -84,15 +75,7 @@ export function ProfileEditScreen({
     content = <FormScrollView>{blockingContent}</FormScrollView>;
   }
   return (
-    <Page
-      header={
-        <PageHeader
-          title="Modifier mon profil"
-          onBack={close}
-          action={<ProfileSupportAction />}
-        />
-      }
-    >
+    <Page header={<PageHeader title="Modifier mon profil" onBack={close} />}>
       {content}
     </Page>
   );

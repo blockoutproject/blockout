@@ -405,16 +405,15 @@ it.each([
     );
     await refreshOperator(accountId);
     await act(async () => confirm());
-    await waitFor(() => expect(privateClient.isMutating()).toBe(0));
 
     // Then
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Relancer" })).toBeEnabled(),
+    );
     expect(
       mockFetch.mock.calls.filter(([, options]) => options?.method === "POST"),
     ).toHaveLength(requests);
     expect(screen.queryAllByRole("alert")).toHaveLength(requests);
-    expect(
-      await screen.findByRole("button", { name: "Relancer" }),
-    ).toBeEnabled();
     expect(summaryReads()).toHaveLength(1);
   },
 );
@@ -1241,6 +1240,25 @@ it("presents the first Bilan result on return when its read finishes beneath the
   expect(rowsRead).toHaveBeenCalledTimes(1);
 });
 
+it("keeps the Bilan filters available without a support flag during ordinary access", async () => {
+  // Given
+  const serve = responses({ manageCollection: true });
+  mockFetch.mockImplementation(async (url) =>
+    new URL(String(url)).pathname.endsWith("/application-access")
+      ? Response.json(applicationAccessResponse())
+      : serve(url),
+  );
+
+  // When
+  await openRoute(`/collection/${seasonId}/controls/lnv/bilan`);
+
+  // Then
+  expect(await screen.findByRole("button", { name: "Filtres" })).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: "Contacter le support" }),
+  ).not.toBeOnTheScreen();
+});
+
 it("opens a source-filtered Bilan and returns from the attributed source to the same criteria", async () => {
   // Given
   const serve = responses({ manageCollection: true });
@@ -1272,10 +1290,6 @@ it("opens a source-filtered Bilan and returns from the attributed source to the 
   const sourceLink = await screen.findByRole("link", {
     name: "Voir la source",
   });
-  // Maintenance permits this operational read while the ordinary support route is gated.
-  expect(
-    screen.queryByRole("button", { name: "Contacter le support" }),
-  ).not.toBeOnTheScreen();
   await user.press(sourceLink);
   await screen.findByText("Phase régulière");
   expect(screen.getByLabelText("Route courante")).toHaveTextContent(

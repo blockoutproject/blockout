@@ -14,11 +14,12 @@ export function MaintenanceSettingsScreen() {
       query={editing.query}
       saving={editing.content.isPending || editing.activation.isPending}
       loadingContent={<MaintenanceLoading />}
-      renderForm={(settings, disabled) => (
+      renderForm={(settings, disabled, preview) => (
         <MaintenanceForm
           settings={settings}
           editing={editing}
           disabled={disabled}
+          preview={preview}
         />
       )}
     />

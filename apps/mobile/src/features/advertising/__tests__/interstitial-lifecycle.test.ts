@@ -23,6 +23,7 @@ function freeLifecycle() {
     adUnitId: "test-unit",
     isFree: () => free,
     canLoad: () => permitted,
+    onPresentationChange: jest.fn(),
   });
   return {
     ...lifecycle,

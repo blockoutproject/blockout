@@ -8,10 +8,10 @@ export function useSettingsSaveFeedback(disablePrevention: () => void) {
   const feedback = useActionFeedback({ retainSuccessOnUnmount: true });
 
   function saved(resetDraft: () => void) {
+    resetDraft();
     if (!navigation.isFocused()) {
       return;
     }
-    resetDraft();
     disablePrevention();
     feedback.success("Modifications enregistrées.");
     if (router.canGoBack()) {

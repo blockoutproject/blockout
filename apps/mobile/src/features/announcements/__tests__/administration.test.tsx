@@ -1,13 +1,12 @@
 import type { PropsWithChildren } from "react";
-import { Alert } from "react-native";
-import { Stack } from "expo-router";
+import { Alert, Text } from "react-native";
+import { router, Stack } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   renderHook,
   screen,
   userEvent,
@@ -59,14 +58,6 @@ jest.mock("@/shared/images/delete-owned-image", () => ({
 jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );
-const mockDone = jest.fn();
-jest.mock("expo-router", () => ({
-  ...jest.requireActual("expo-router"),
-  useNavigation: () => ({ isFocused: () => true }),
-  useIsFocused: () => true,
-  useRouter: () => ({ dismissTo: mockDone }),
-  usePreventRemove: () => jest.fn(),
-}));
 jest.mock("expo/fetch", () => ({
   fetch: (url: string, init: RequestInit) => mockFetch(url, init),
 }));
@@ -77,6 +68,7 @@ const environment = { ...process.env };
 const client = createQueryClient();
 const imageId = "00000000-0000-4000-8000-000000000022";
 const overviewPath = "/administration/announcements";
+const editorPath = `${overviewPath}/editor`;
 const draftPath = `${overviewPath}/draft`;
 const id = "00000000-0000-4000-8000-000000000033";
 const publicationPath = `${overviewPath}/${id}`;
@@ -226,16 +218,123 @@ it("withdraws the draft and schedule on private media refusal, even during refre
   expect(result.current.overview.error).toMatchObject({ status: 403 });
 });
 
-function renderEditor() {
-  return render(
-    <ThemeProvider>
-      <ActionFeedbackProvider scopeKey="editor">
-        <AnnouncementEditorScreen />
-      </ActionFeedbackProvider>
-    </ThemeProvider>,
-    { wrapper: Providers },
+function renderAdministration(initialUrl: string) {
+  return renderRouter(
+    {
+      _layout: () => <Stack />,
+      "administration/announcements/_layout": () => <Stack />,
+      "administration/announcements/index": AnnouncementOverviewScreen,
+      "administration/announcements/editor": () => <AnnouncementEditorScreen />,
+      "administration/announcements/history": AnnouncementHistoryScreen,
+      support: () => <Text>Assistance</Text>,
+    },
+    {
+      initialUrl,
+      wrapper: ({ children }) => (
+        <Providers>
+          <ThemeProvider>
+            <ActionFeedbackProvider scopeKey="editor">
+              {children}
+            </ActionFeedbackProvider>
+          </ThemeProvider>
+        </Providers>
+      ),
+    },
   );
 }
+
+async function renderEditor() {
+  await renderAdministration(overviewPath);
+  await userEvent.press(
+    await screen.findByRole("button", { name: "Reprendre le brouillon" }),
+  );
+}
+
+it("saves once beneath support and ignores a late discard confirmation", async () => {
+  // Given the operator edits a draft in its own stack.
+  jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const user = userEvent.setup();
+  await renderEditor();
+  await user.type(await screen.findByLabelText("Titre"), " version");
+  const save = screen.getByRole("button", { name: "Enregistrer le brouillon" });
+  const receipt = Promise.withResolvers<Response>();
+  mockFetch.mockClear().mockReturnValueOnce(receipt.promise);
+
+  // When two native events precede validation, then support covers the pending save.
+  await act(() => {
+    save.props.onClick({ nativeEvent: {} });
+    save.props.onClick({ nativeEvent: {} });
+  });
+  await waitFor(() => expect(save).toBeBusy());
+  await act(() => router.back());
+  const leave = nativeAlertAction("Abandonner");
+  await act(() => router.push("/support"));
+  await screen.findByText("Assistance");
+  await act(async () => receipt.resolve(Response.json(draft)));
+  await screen.findByRole("alert", { name: "Brouillon enregistré." });
+  await act(leave);
+
+  // Then closing support reveals the overview, with no second save or discard.
+  expect(screen.getByText("Assistance")).toBeVisible();
+  expect(requests().filter(([method]) => method === "PUT")).toEqual([
+    ["PUT", draftPath],
+  ]);
+  await act(() => router.back());
+  expect(screen).toHavePathname(overviewPath);
+  expect(Alert.alert).toHaveBeenCalledTimes(1);
+});
+
+it("closes only the saved announcement when another editor covers it in the same stack", async () => {
+  // Given a direct editor visit with no previous overview.
+  jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const user = userEvent.setup();
+  await renderAdministration(editorPath);
+  await user.type(await screen.findByLabelText("Titre"), " A");
+  const receipt = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(receipt.promise);
+  const save = screen.getByRole("button", { name: "Enregistrer le brouillon" });
+  await user.press(save);
+  await waitFor(() => expect(save).toBeBusy());
+
+  // When
+  await act(() => router.push(editorPath));
+  await user.type(await screen.findByLabelText("Titre"), " B");
+  await act(() => receipt.resolve(Response.json(draft)));
+  await screen.findByRole("alert", { name: "Brouillon enregistré." });
+
+  // Then
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Nouvelle B");
+  await act(() => router.back());
+  await act(nativeAlertAction("Abandonner"));
+  expect(screen).toHavePathname(overviewPath);
+});
+
+it("leaves a replacement editor open when the abandoned editor's save succeeds", async () => {
+  // Given
+  jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const user = userEvent.setup();
+  await renderEditor();
+  await user.type(await screen.findByLabelText("Titre"), " A");
+  const receipt = Promise.withResolvers<Response>();
+  mockFetch.mockReturnValueOnce(receipt.promise);
+  const save = screen.getByRole("button", { name: "Enregistrer le brouillon" });
+  await user.press(save);
+  await waitFor(() => expect(save).toBeBusy());
+
+  // When the operator abandons the first visit and starts another before the response.
+  await act(() => router.back());
+  await act(nativeAlertAction("Abandonner"));
+  await user.press(
+    await screen.findByRole("button", { name: "Reprendre le brouillon" }),
+  );
+  await user.type(await screen.findByLabelText("Titre"), " B");
+  await act(async () => receipt.resolve(Response.json(draft)));
+
+  // Then
+  expect(screen.getByLabelText("Titre")).toHaveDisplayValue("Nouvelle B");
+  expect(screen.queryByText("Brouillon enregistré.")).toBeNull();
+});
 
 it("checks scheduled overlaps first and sends only the replacement confirmed after cancellation", async () => {
   // Given the shared draft overlaps Stage by a day.
@@ -265,7 +364,7 @@ it("checks scheduled overlaps first and sends only the replacement confirmed aft
   expect(alert).toHaveBeenCalledTimes(1);
   expect(alert.mock.lastCall?.[1]).toMatch(/En ligne.*Nouvelle/);
   await act(nativeAlertAction("Annuler"));
-  expect(mockDone).not.toHaveBeenCalled();
+  expect(screen).toHavePathname(editorPath);
   expect(mockFetch).not.toHaveBeenCalled();
 
   // Then only the newly confirmed content is sent, once, before the schedule refreshes.
@@ -285,7 +384,7 @@ it("checks scheduled overlaps first and sends only the replacement confirmed aft
   expect(save).toBeDisabled();
   await user.press(publish);
   expect(requests()).toEqual([["POST", overviewPath]]);
-  expect(mockDone).not.toHaveBeenCalled();
+  expect(screen).toHavePathname(editorPath);
   expect(await submittedMetadata(mockFetch.mock.calls[0][1])).toMatchObject({
     expectedActiveId: live.id,
     startDate: overview.today,
@@ -314,10 +413,7 @@ it("checks scheduled overlaps first and sends only the replacement confirmed aft
       Response.json({ ...replacement, stage: "active" }, { status: 201 }),
     ),
   );
-  await waitFor(() =>
-    expect(mockDone).toHaveBeenCalledWith("/administration/announcements"),
-  );
-  expect(mockDone).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen).toHavePathname(overviewPath));
   await waitFor(() =>
     expect(requests()).toEqual([
       ["POST", overviewPath],
@@ -342,7 +438,7 @@ it("discards only the shared draft after explicit confirmation", async () => {
   expect(screen.getByLabelText("Titre")).toHaveDisplayValue(
     draft.message.title,
   );
-  expect(mockDone).not.toHaveBeenCalled();
+  expect(screen).toHavePathname(editorPath);
   await user.press(discard);
   expect(alert).toHaveBeenCalledTimes(2);
   expect(mockFetch).not.toHaveBeenCalled();
@@ -352,7 +448,7 @@ it("discards only the shared draft after explicit confirmation", async () => {
   await act(nativeAlertAction("Supprimer"));
 
   // Then
-  await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen).toHavePathname(overviewPath));
   await waitFor(() =>
     expect(requests()).toEqual([
       ["DELETE", draftPath],
@@ -412,7 +508,7 @@ it("keeps an incomplete draft after a lost response and submits only an explicit
     ["GET", overviewPath],
     ["GET", draftPath],
   ]);
-  expect(mockDone).not.toHaveBeenCalled();
+  expect(screen).toHavePathname(editorPath);
   expect(title).toHaveDisplayValue("");
   expect(url).toHaveDisplayValue("https://");
   mockFetch.mockClear();
@@ -421,7 +517,7 @@ it("keeps an incomplete draft after a lost response and submits only an explicit
   const message = { ...draft.message, title: "", url: "https://club.example" };
   mockFetch.mockResolvedValueOnce(Response.json({ ...draft, message }));
   await user.press(save);
-  await waitFor(() => expect(mockDone).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen).toHavePathname(overviewPath));
   await waitFor(() =>
     expect(requests()).toEqual([
       ["PUT", draftPath],
@@ -436,7 +532,7 @@ it("keeps an incomplete draft after a lost response and submits only an explicit
 it("retries each failed editor read before restoring the unsaved wording", async () => {
   // Given both the schedule and draft refreshes fail.
   const user = userEvent.setup();
-  await renderEditor();
+  await renderAdministration(editorPath);
   const label = "Sous-texte (facultatif)";
   await user.type(await screen.findByLabelText(label), "Modifié");
   mockFetch
@@ -612,14 +708,7 @@ it("loads only the cover until selection and retries a failed scheduled preview 
   // Given the scheduled summary is available but its cover returns 404.
   const user = userEvent.setup();
   mockFetch.mockClear();
-  await render(
-    <ThemeProvider>
-      <ActionFeedbackProvider scopeKey="overview">
-        <AnnouncementOverviewScreen />
-      </ActionFeedbackProvider>
-    </ThemeProvider>,
-    { wrapper: Providers },
-  );
+  await renderAdministration(overviewPath);
 
   await screen.findByRole("image", { name: "Image indisponible" });
   const reads = requests();
@@ -657,19 +746,6 @@ it("loads only the cover until selection and retries a failed scheduled preview 
   ).toBeNull();
 });
 
-function renderHistory() {
-  return renderRouter(
-    { _layout: () => <Stack />, index: AnnouncementHistoryScreen },
-    {
-      wrapper: ({ children }) => (
-        <Providers>
-          <ThemeProvider>{children}</ThemeProvider>
-        </Providers>
-      ),
-    },
-  );
-}
-
 it("retries an initial history error, reloads empty results and refreshes the totals", async () => {
   // Given
   const user = userEvent.setup();
@@ -682,7 +758,7 @@ it("retries an initial history error, reloads empty results and refreshes the to
         items: [{ ...ended, totals: { ...ended.totals, linkClicks: 3 } }],
       }),
     );
-  await renderHistory();
+  await renderAdministration(`${overviewPath}/history`);
 
   // When
   const back = await screen.findByRole("button", { name: "Retour" });
@@ -713,7 +789,7 @@ it("withdraws the loaded history when the next page is forbidden", async () => {
       Response.json({ items: [ended], nextCursor: "older" }),
     )
     .mockResolvedValueOnce(new Response(null, { status: 403 }));
-  await renderHistory();
+  await renderAdministration(`${overviewPath}/history`);
   await screen.findByText(ended.label);
   await fireEvent(screen.getByTestId("announcement-history"), "endReached");
   await waitFor(() => expect(screen.queryByText(ended.label)).toBeNull());
@@ -738,7 +814,7 @@ it("keeps the list and retries only the failed cursor before appending older res
     )
     .mockResolvedValueOnce(new Response(null, { status: 400 }))
     .mockResolvedValueOnce(Response.json({ items: [older] }));
-  await renderHistory();
+  await renderAdministration(`${overviewPath}/history`);
   const title = await screen.findByRole("header", { name: ended.label });
   const list = screen.getByTestId("announcement-history");
   await fireEvent(list, "ready");

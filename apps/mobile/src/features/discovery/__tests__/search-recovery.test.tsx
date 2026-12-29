@@ -17,7 +17,9 @@ import { layoutNativeTabs } from "@/shared/native/test-support/tab-view-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { Text } from "react-native";
+import { Alert, AppState, Text } from "react-native";
+import { SupportGesture, SupportProvider } from "@/features/support";
+import { shake } from "@/features/support/test-support/motion";
 import ClubRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/clubs/[clubId]";
 import SupportLayout from "@/app/(recovery)/support/_layout";
 import { SupportScreen } from "@/features/support/screens/support-screen";
@@ -167,6 +169,11 @@ function PrivateQueries({ children }: Readonly<QueryFixtureProps>) {
   return children;
 }
 
+jest.mock("expo-sensors", () => ({
+  Accelerometer: jest.requireActual("@/features/support/test-support/motion")
+    .mockAccelerometer,
+}));
+const originalState = AppState.currentState;
 beforeEach(() => {
   publicClient = createQueryClient();
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
@@ -180,6 +187,7 @@ beforeEach(() => {
   mockFetch.mockReset().mockImplementation(publicReads);
 });
 afterEach(async () => {
+  AppState.currentState = originalState;
   await cleanup();
   client?.clear();
   publicClient.clear();
@@ -193,7 +201,12 @@ afterEach(async () => {
 async function renderSearch() {
   const result = await renderRouter(
     {
-      _layout: SearchJourneyLayout,
+      _layout: () => (
+        <SupportProvider>
+          <SupportGesture />
+          <SearchJourneyLayout />
+        </SupportProvider>
+      ),
       search: SearchScreen,
       "search/(sheets)/filters": SearchFilters,
       "search/(sheets)/choice": SearchFilterChoice,
@@ -318,6 +331,7 @@ it.each([401, 403, 404, "network"] as const)(
 
 it("opens the existing support form from failed Search without publishing the editable query and returns to its context", async () => {
   // Given
+  AppState.currentState = "active";
   mockFetch.mockImplementation((url: string) =>
     new URL(url).pathname.endsWith("/teams") &&
     new URL(url).searchParams.has("gender")
@@ -340,17 +354,18 @@ it("opens the existing support form from failed Search without publishing the ed
   const reads = mockFetch.mock.calls.length;
 
   // When
-  await user.press(
-    screen.getByRole("button", { name: "Signaler un problème" }),
-  );
-
+  expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
+  expect(screen.queryByLabelText("Annonce du moment")).toBeNull();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await shake();
+  await act(() => alert.mock.calls[0][2]?.[1].onPress?.());
   // Then: the real F10 layout/form receives only its allowlisted origin, with no submit effect.
   expect(
     await screen.findByText("Assistance et suggestions"),
   ).toBeOnTheScreen();
   expect(screen.getByText("Recherche")).toBeOnTheScreen();
   expect(screen).toHavePathname("/support");
-  expect(screen).toHaveSearchParams({ originScreen: "search" });
+  expect(screen).toHaveSearchParams({});
   expect(
     screen.queryByDisplayValue("Saisie confidentielle"),
   ).not.toBeOnTheScreen();

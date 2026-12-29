@@ -1,8 +1,6 @@
 import { useRouter } from "expo-router";
 import { Keyboard } from "react-native";
 import type { CollectionProviderEnum } from "../../../../.generated/schemas/index.zod";
-import { useAccessAdmission } from "@/features/access/admission";
-import { SupportFlagAction } from "@/features/support";
 import { PageHeader } from "@/shared/components/page-header";
 import type { CollectionResultCriteria } from "../api/collection-queries";
 import { useCollectionSeason } from "../api/use-collection-season";
@@ -107,19 +105,5 @@ export function CollectionClubBilanVisit({
 }
 
 function CollectionBilanHeader({ subtitle }: Readonly<{ subtitle: string }>) {
-  const { ordinary } = useAccessAdmission();
-  return (
-    <PageHeader
-      title="Bilan"
-      subtitle={subtitle}
-      action={
-        ordinary && (
-          <SupportFlagAction
-            label="Contacter le support"
-            origin={{ screen: "collection-bilan" }}
-          />
-        )
-      }
-    />
-  );
+  return <PageHeader title="Bilan" subtitle={subtitle} />;
 }

@@ -59,7 +59,10 @@ jest.mock("expo-router", () => ({
   usePreventRemove: () => jest.fn(),
   useRoute: () => ({ key: "profile-edit" }),
   useIsFocused: () => true,
-  useNavigation: () => ({ dispatch: mockNavigate }),
+  useNavigation: () => ({
+    getState: () => ({ key: "profile", routes: [{ key: "profile-edit" }] }),
+    dispatch: mockNavigate,
+  }),
   usePathname: () => "/profile/edit",
   useRouter: () => mockRouter,
 }));
@@ -740,7 +743,7 @@ it("keeps optional photo failure at its fallback after explicit refresh without 
   ).toBe(true);
 });
 
-it("blocks refresh and cancellation until the accepted profile replaces the draft", async () => {
+it("saves once on rapid taps and blocks refresh and cancellation until acknowledgement", async () => {
   // Given
   const user = userEvent.setup();
   await mountProfile();
@@ -755,16 +758,21 @@ it("blocks refresh and cancellation until the accepted profile replaces the draf
         ? save.promise
         : json({ ...account, username: "Accepted" }),
     );
-  await user.press(screen.getByRole("button", { name: "Enregistrer" }));
-  await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+  const button = screen.getByRole("button", { name: "Enregistrer" });
+
+  // When both native events arrive before RHF publishes submission state.
+  await act(() => {
+    button.props.onClick({ nativeEvent: {} });
+    button.props.onClick({ nativeEvent: {} });
+  });
+  await waitFor(() => expect(button).toBeBusy());
 
   // When
   await user.press(screen.getByRole("button", { name: "Annuler" }));
 
   // Then
-  expect(
-    screen.getByRole("button", { name: "Enregistrer", busy: true }),
-  ).toBeDisabled();
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+  expect(button).toBeDisabled();
   expect(screen.getByRole("button", { name: "Annuler" })).toBeDisabled();
   expect(screen.getByDisplayValue("Chosen")).toBeOnTheScreen();
   expect(screen.getByLabelText("Actualiser les données")).toBeDisabled();

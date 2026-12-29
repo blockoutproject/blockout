@@ -48,7 +48,7 @@ const mockDiscovery = { complete: true, loading: false };
 let consent = {
   privacyOptionsRequired: false,
   privacyOptionsPending: false,
-  presentingConsent: false,
+  presentingAdOrConsent: false,
 };
 const privacy = {
   getSnapshot: () => consent,
@@ -114,16 +114,13 @@ jest.mock("../api/administration", () => ({}));
 function Host({ focused }: Readonly<{ focused: boolean }>) {
   const guest = useGuestNavigation();
   const presentation = useAnnouncementPresentation();
-  const entry = useAnnouncementEntry(
-    mockSession.status === "guest" ? "search" : "home",
-    focused,
-  );
+  const entry = useAnnouncementEntry(focused);
   return (
     <>
       <Text accessibilityRole="button" onPress={guest.continueAsGuest}>
         Continuer
       </Text>
-      {entry.badge}
+      {entry}
       {presentation?.reader}
       {!presentation?.priority && <Text>Autres demandes</Text>}
     </>
@@ -168,7 +165,7 @@ beforeEach(async () => {
   mockAccess.ordinary = true;
   mockAccess.gate = "ordinary";
   mockAccess.bypass = undefined;
-  consent = { ...consent, presentingConsent: false };
+  consent = { ...consent, presentingAdOrConsent: false };
   mockPath = "/";
   AppState.currentState = "active";
   mockRead
@@ -567,9 +564,15 @@ it.each<[string, () => void]>([
     },
   ],
   [
+    "a match document",
+    () => {
+      mockPath = "match-document";
+    },
+  ],
+  [
     "an existing native consent form",
     () => {
-      consent = { ...consent, presentingConsent: true };
+      consent = { ...consent, presentingAdOrConsent: true };
     },
   ],
 ])("presents the announcement once after %s ends", async (_, arrange) => {
@@ -583,7 +586,7 @@ it.each<[string, () => void]>([
   mockSession.status = "authenticated";
   mockAccess.ordinary = true;
   mockPath = "/";
-  consent = { ...consent, presentingConsent: false };
+  consent = { ...consent, presentingAdOrConsent: false };
   await screen.rerender(<App focused />);
 
   // Then
@@ -810,4 +813,26 @@ it("waits for native preview dismissal before showing the public announcement", 
   expect(await screen.findByText(active.message.title)).toBeVisible();
   expect(mockRead).toHaveBeenCalledTimes(1);
   expect(mockEvent).not.toHaveBeenCalled();
+});
+
+it("removes the shortcut at expiry while Profile stays focused without another read", async () => {
+  jest.useFakeTimers();
+  try {
+    await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
+    mockRead.mockResolvedValueOnce(
+      Response.json({
+        announcement: {
+          ...active,
+          endsAt: new Date(Date.now() + 5000).toISOString(),
+        },
+      }),
+    );
+    await render(<App focused />);
+    await screen.findByLabelText(badge);
+    await act(async () => jest.advanceTimersByTimeAsync(5000));
+    expect(screen.queryByLabelText(badge)).toBeNull();
+    expect(mockRead).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });
