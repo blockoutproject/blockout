@@ -18,7 +18,7 @@ import { LoadingIndicator } from "./loading-indicator";
 
 /** Inline controls stay bare. Isolated navigation actions have an opaque circular face. */
 export interface IconButtonProps extends ActionProps, PropsWithChildren {
-  /** Search actions can match a taller field without enlarging the glyph. */
+  /** Search and sheet actions can use a larger target without enlarging the glyph. */
   targetSize?: number;
   surface?: "header" | "announcement";
   accessibilityState?: AccessibilityState;

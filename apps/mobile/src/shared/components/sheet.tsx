@@ -20,6 +20,9 @@ import { tokens } from "@/shared/theme/tokens";
 import { IconButton } from "./icon-button";
 import { BackButton } from "./page-header";
 
+// UIKit can scale the entire sheet down, including the hit area of its controls.
+const sheetActionSize = tokens.size.control.default;
+
 /** Register these options in the owning Expo Router layout before opening a sheet route. */
 export const sheetScreenOptions = {
   presentation: "formSheet",
@@ -74,7 +77,9 @@ export function Sheet({
     <SheetViewport refreshControl={refreshControl} onScroll={onScroll}>
       <View style={styles.introduction}>
         <View style={styles.titleRow}>
-          {back && <BackButton onPress={onClose} />}
+          {back && (
+            <BackButton onPress={onClose} targetSize={sheetActionSize} />
+          )}
           <Text
             accessibilityRole="header"
             accessibilityLabel={title}
@@ -86,6 +91,7 @@ export function Sheet({
             <IconButton
               surface="header"
               label="Fermer"
+              targetSize={sheetActionSize}
               onPress={onClose}
               disabled={closeDisabled}
             >
