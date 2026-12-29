@@ -10,7 +10,7 @@ description: "Implementation tasks for F08 live contributions and moderation"
 
 **Tests**: A01–A40 and SC-001–007 explicitly require qualification. Write automated cases first and observe meaningful failure before associated implementation. Apply [F13's proportionate qualification](../003-shared-quality/plan.md#proportionate-qualification): deterministic tests cover useful command/consumer effects; representative native compositions and ordinary transitions exercise actual platform boundaries without a mutation × timing × platform × appearance cross-product. Prepare these native cases with actual prerequisites. Shared quota/concurrency cases precede the first submission implementation; later stories exercise integrated journeys without delaying those protections. Unexecuted qualifications remain at their existing owner tasks.
 
-**Organization**: Setup and a bounded foundation precede six P1 stories in specification order. F08 owns versions, reports and moderation; related owners retain sporting truth, identity, permissions, notifications, entitlements and shared quality.
+**Current work**: [T072–T073](#match-entry). Checked tasks record the scope of earlier revisions only.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -91,7 +91,7 @@ description: "Implementation tasks for F08 live contributions and moderation"
 
 - [x] T020 [US2] Implement `apps/backend/src/main/java/com/blockout/backend/contributions/application/ChangeOwnContribution.java` and extend `infrastructure/JpaContributionStore.java` using T012 locks/T013 transitions. Preserve “No-op decisions only return existing state when the exact target is already in the requested terminal state; an incompatible state is a conflict.” Withdraw only own active with current withdrawal permission; remove pending cancellation while preserving historical cancelled values. Withdrawal does not refund quota, promote another proposal or clear independent hold. Make T018 pass.
 - [x] T021 [US2] Implement own member PATCH in `apps/backend/src/main/java/com/blockout/backend/contributions/api/ContributionsController.java` and `ContributionApiMapper.java`: generated exact active withdrawal only, no global-revision input, atomic application/json, 200 current state, Accept-Patch/no-store and canonical conflicts. Reuse owner reads for refresh; no historical-result endpoint or other-account exposure.
-- [x] T022 [US2] Compose the direct proposal and owner-editor routes through the match Media Access card using `contribution-form.tsx`, `own-contributions-screen.tsx` and the existing Query owner. No ellipsis or empty-management detour precedes a first proposal. Use the exact independently projected active member for a prefilled editor, compact confirmed withdrawal action and direct replacement; successful writes return to the match. Keep the exhaustive personal history read-only with an exact all-state total, semantic badges, thin separators and native page parameters. Keep the same RHF owner/native ancestry and retain admissible drafts and authorized pages in their owners behind the required-read error card until recovery, revoke refused data, and never reverse an acknowledged effect or replay a command. Preserve the existing keyboard owners while sharing one virtualized editor/history list. Make T019 pass and qualify the changed native composition using the applicable retained approvals and scoped captures.
+- [x] T022 [US2] Compose the direct proposal and owner-editor routes from Match using `contribution-form.tsx`, `own-contributions-screen.tsx` and the existing Query owner. No ellipsis or empty-management detour precedes a first proposal. Use the exact independently projected active member for a prefilled editor, compact confirmed withdrawal action and direct replacement; successful writes return to the match. Keep the exhaustive personal history read-only with an exact all-state total, semantic badges, thin separators and native page parameters. Keep the same RHF owner/native ancestry and retain admissible drafts and authorized pages in their owners behind the required-read error card until recovery, revoke refused data, and never reverse an acknowledged effect or replay a command. Preserve the existing keyboard owners while sharing one virtualized editor/history list. Make T019 pass and qualify the changed native composition using the applicable retained approvals and scoped captures.
 - [x] T023 [US2] Qualify A10–A16 via `specs/010-live-contributions-moderation/quickstart.md#versions-quotas-and-concurrency` and `#reads-and-mobile`, initially with decision fixtures then actual US5 decisions/US6 erasure. Check active → pending → correction → third submission, retained/resolved hold, refusal preserving both and repeated withdrawal not targeting replacement. Later proofs do not block their prerequisites.
 - [x] T067 [US2] Retire pending `cancel` and `canCancel` in `contracts/http/mobile/contributions/{schemas,paths}.yaml` and affected handwritten backend/mobile consumers/tests. Preserve exact-member PATCH active withdrawal, actor/permission checks, quotas and readable historical cancelled states/decisions; actual submission/moderation revision checks remain. Regenerate actual consumers and prove retired input is refused.
 - [x] T070 [US2] Remove the global-revision input/comparison from exact personal withdrawal in `contracts/http/mobile/contributions/`, `ChangeOwnContribution.java`, its mappings and `apps/mobile/src/features/contributions/`; remove the tautological expected-revision input from `ContributionEligibility.evaluate` and its current-state assessment caller. Keep actual SubmitContribution and moderation revision/version checks. Use existing owner/MVC/mobile suites to prove immutable-UUID targeting, current owner/visibility/admissible-state refusal and repeated withdrawal after a replacement with no new effect, quota use or replacement change. Regenerate affected consumers and retain ordinary confirmation, target/account/draft ownership, read-only history and current error feedback under `quickstart.md#personal-contribution-lifecycle`; no new recovery policy is required.
@@ -213,22 +213,16 @@ description: "Implementation tasks for F08 live contributions and moderation"
 
 ---
 
+## Match entry
+
+- [ ] T072 [P] [US2] Check the [entry rules](spec.md#versions-ownership-and-proposals) in `apps/mobile/src/features/contributions/__tests__/contribution-entry.test.tsx`. Cover absence, proposal, exact owner, another author, guest, professional link, account change and unresolved ownership. Keep `apps/mobile/src/features/contributions/components/contribution-entry.tsx` as the sole role decision. Reuse its existing actions and remove unused presentation code only after checking consumers.
+- [ ] T073 [US4] With [F03 T282](../007-sporting-consultation/tasks.md#match-and-broadcast-access), run [Match entry cases](quickstart.md#reads-and-mobile) on iOS and Android. Check exact-version reporting and separate personal history, then verify return, Retry and no replay after sign-in. Record any unverified handoff.
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
 
-Setup → foundation blocks all stories. Within each story, tests precede associated implementation, models precede services, services precede endpoints and integration follows its actual inputs. Prepare native cases before execution. Polish follows all selected stories; no story is complete solely from documentation.
-
-| Phase      | Immediate order                                                                                                    | Actual integration / evidence boundary                                                                                                                        |
-| ---------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Foundation | T001 → T002 → T003/T004 → T005.                                                                                    | F13 generation, F05 usable original-account context and F12 action definitions.                                                                               |
-| US1        | T006–T009 → T010–T016 → T017. Quotas exist from T011/T012.                                                         | Current F02/F05/F12, F03 entry; T006/T008/T012–T014 and T054 share the F02/F07 atomic delivery before production submission is complete.                      |
-| US2        | US1 state/reads → T018/T019 → T020–T022.                                                                           | T023 closes decision/erasure sequences with US5/T050; no prerequisite cycle.                                                                                  |
-| US3        | US1 quota protections and US2 lifecycle → T026.                                                                    | T026 reuses early backend tests with actual lifecycle decisions/T051.                                                                                         |
-| US4        | US1 revision/hold/submission boundary → T027/T028 → T029–T032.                                                     | T033 needs actual US5 selection/reactivation and T050 for full report-history proof.                                                                          |
-| US5        | US1 direct publication/locks and US4 reports → T034–T037 → T038–T044; dedicated reports follow T060 → T061 → T062. | T045 requires real grants/current sporting reads; erased-owner race completes with T050. The scoped report-page delivery does not close those broader proofs. |
-| US6        | Relevant commands/queries/schema → T046–T049 → T050–T053.                                                          | T054 actual F02/F07; T055 actual owner integrations; T056 native builds.                                                                                      |
-| Polish     | All stories and required proofs → T057–T059.                                                                       | No runtime/provider qualification inferred from documentation or controlled participants.                                                                     |
+T072 can proceed alongside [F03 T279](../007-sporting-consultation/tasks.md#match-and-broadcast-access). F03 T281 owns Match layout and native opening. Run T073 once against their integration. No change to submission, moderation, quotas, notifications or server contracts.
 
 ### Shared Owner Dependencies
 
@@ -238,38 +232,3 @@ Setup → foundation blocks all stories. Within each story, tests precede associ
 - [F03](../007-sporting-consultation/tasks.md) T017/T047/T052 owns contextual entry and opening the displayed link version. F08 supplies current public link and private forms; F03 owns viewability/display time and F11 navigation counting.
 - [F07](../011-notifications-delivery/plan.md#announcement-processing) owns announcement/inbox processing and after-commit push. T013/T054 are specific transaction dependencies, not a full-feature authoring prerequisite. Aggregate concerned accounts before sorted locking and re-read eligibility under locks; no required effect can move to a best-effort job.
 - [F09](../006-pro-subscriptions/plan.md) owns entitlements; [F11](../004-advertising-privacy-legal/plan.md) owns privacy/ads; [F10](../012-reports-feature-suggestions/plan.md) owns general support. None creates an F08 subscription gate, support workflow or private diagnostic exception.
-
-### User Story Dependency Graph
-
-```text
-F13 bounded foundation + F02/F05/F12 inputs → setup/foundation
-foundation → US1 submission/quota/transition boundary
-US1 → US2 personal lifecycle → US3 quota qualification
-US1 → US4 exact-version reports/hold
-US1 + US4 → US5 complete moderation
-actual commands + F05 → US6 erasure/recovery
-F02 + F08 + F07 transactional handler → T054 atomic integration
-all stories + actual native builds → final qualification/polish
-```
-
-US4 may begin after its US1 inputs without US2 screens or US3 qualification. Their final cross-story proofs wait for actual decisions/erasure without blocking those implementations. The first MVP is protected submission, not permission to omit quotas, required F07 effects or remaining P1 journeys.
-
-### Parallel Opportunities
-
-Marked tests use different files after shared inputs. Serialize changes to `contributions.xml`, `JpaContributionStore.java`, `JpaContributionReadAdapter.java`, `ContributionApiMapper.java`, native query modules/forms, F03/F05 integration files and quickstart. A different story label does not make a shared-file edit parallel.
-
-## Parallel Examples by User Story
-
-- **US1**: T006 HTTP + T007 policy + T008 PostgreSQL + T009 mobile cases. T010–T016 follow required inputs; F07 real binding remains T054.
-- **US2**: T018 backend + T019 mobile cases; lifecycle commands/APIs/UI then follow.
-- **US3**: T026 qualifies quota protections already implemented in US1 together with the actual lifecycle inputs; it adds no quota presentation.
-- **US4**: T027 backend/report cases + T028 mobile cases before T029–T032.
-- **US5**: T034 decisions + T035 reads + T036 HTTP + T037 UI. Serialize shared store/mapper/query edits.
-- **US6**: T046 erasure + T047 recovery + T048 diagnostics + T049 native preparation. Real-owner/device proofs follow implementation; no concurrent quickstart edits.
-
-## Implementation Strategy
-
-1. **MVP first**: Complete setup/foundation and US1; prove protected ordinary/moderator submission, current permissions, time/quotas and conditional uniqueness. Controlled F07 tests are not an integrated release gate pass.
-2. **Incremental delivery**: Add personal lifecycle, exact reports/hold and complete moderation; qualify quotas with their actual lifecycle inputs and validate each independent story before claiming completion. Related outcomes remain explicit later proofs.
-3. **Real boundaries**: Integrate F05 erasure, session/current-state recovery and actual F02/F07 atomicity. Qualify representative native compositions, ordinary keyboard/focus and current grants/visibility with no replay, retaining F13 FR-030's exclusion of dedicated screen-reader campaigns.
-4. **Completion**: Execute generated consumers and final quickstart. Retain manual/error limits, report unavailable evidence and keep provider configuration, production operations and deployment separately authorized.

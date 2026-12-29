@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-Follow the [local development setup](../../README.md#local-development). Use synthetic supplier responses and a controlled clock. The [specification](spec.md) owns the expected behavior. The [#189](https://github.com/blockoutproject/blockout/issues/189) scenarios below describe acceptance checks for the corresponding implementation increments. Keep live qualification separate.
+Follow the [local development setup](../../README.md#local-development). Use synthetic supplier responses and a controlled clock. The [specification](spec.md) owns the expected behavior. Keep live qualification separate.
 
 **Keep FFVB disabled outside controlled tests unless explicitly authorized.** The checks below describe the target. [Synthetic timings](#synthetic-ffvb-load) establish neither supplier permission nor live freshness. Use local origins, the actual collector and backend, generated HTTP clients and disposable PostgreSQL for acceptance claims.
 

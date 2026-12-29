@@ -50,7 +50,7 @@ The [specification](spec.md), accepted F13/F05/F02/F11 plans and owner decisions
 
 ## Native versions, stores and optional media
 
-The unsaved full-screen update preview gives its native Modal a local `SafeAreaProvider`, as [documented for modal roots](https://appandflow.github.io/react-native-safe-area-context/docs/api/safe-area-provider/). A modal inheriting the ordinary form’s insets can place its close action under the system rail; local modal insets keep the action reachable. It adds no keyboard or viewport calculation.
+The local full-screen preview uses the authorized stack’s safe area. Native insets keep Close clear of system controls. An independent native modal can hide [assistance on iOS](../012-reports-feature-suggestions/research.md#present-support-over-the-current-visit). Keep the preview in the same navigation hierarchy without passing unsaved settings in route parameters.
 
 At enlarged native text size, the versions editor stacks its platform cards and actions using the existing full-width style. The two-column layout can split platform labels and truncate the save label; stacking keeps labels and the final action reachable with the software keyboard open. `useWindowDimensions().fontScale` supplies the native preference; no keyboard measurement or alternate form shell is needed.
 

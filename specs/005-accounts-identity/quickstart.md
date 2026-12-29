@@ -1,6 +1,10 @@
 # Quickstart: validate account lifecycle
 
-Use the [local development setup](../../README.md#local-development), controlled identity inputs and fictional accounts and media. Use the repository checks for generated contracts, backend behavior and the mobile account flows.
+Use the [local development setup](../../README.md#local-development), controlled identity inputs and fictional accounts and media. Run the account suite alongside the [Pro checks](../006-pro-subscriptions/quickstart.md#current-account-appearance-comparison).
+
+```sh
+npm run test --workspace=@blockout/mobile -- --runInBand src/features/accounts
+```
 
 ## Contracts and profile data
 
@@ -12,7 +16,7 @@ Switch from account A to guest to account B with A's work pending. Check that ea
 
 ### Native entry and account availability
 
-Observe ordinary entry on a compatible native client after identity resolves. Pending or failed account reads affect their dependent destination while guest and allowed navigation remain usable.
+On a compatible native client, verify that explicit guest continuation opens Search by default and a restored session retains its permitted destination. Pending or failed account reads affect their dependent destination while guest and allowed navigation remain usable.
 
 ### Provider and device qualification
 
@@ -24,11 +28,11 @@ Select, crop, cancel, replace and remove a synthetic photo. Verify that only exp
 
 ## Profile overview and editor qualification
 
-Check the profile and editor through their ordinary routes, including failed reads and saves, useful controls, native navigation and accessibility.
+Compare both audiences on iOS and Android in both themes. At 320 with enlarged text, a 32-character username and long email, check the [group order](spec.md#functional-requirements), one known status beneath the email and no gap when unknown. Vary grants, required advertising choices, version and Instagram independently. Open the official profile externally. Cancel guest sign-in. On a member account exercise Back, refused discard and accepted save with one confirmation.
 
 ### Account and photo readiness — A34
 
-Hold the optional photo read. The ready account still renders a usable profile and editor. Required account failure uses its own recovery path.
+Hold or fail the optional photo read. The identity and editor stay usable. Fail the initial account read, then a later refresh. Expect the common error and “Réessayer” in place of the account body, with the footer hidden and navigation, “Aide”, any required advertising choices and active announcement still accessible on the overview. Check that the first failure exposes no editing, a retained authorized account keeps its header action, and refusal removes it. Retry restores the same account’s draft without sending a change.
 
 ## Erasure and return
 
@@ -36,7 +40,7 @@ Follow the [erasure requirements](spec.md#functional-requirements) with fictitio
 
 ### Mobile erasure
 
-Cover refusal, an acknowledged deletion and local cleanup retry. An old callback must leave a replacement account untouched.
+Cover refusal, acknowledged deletion and local cleanup retry. Verify that successful departure opens Search as a guest. An old callback must leave a replacement account untouched.
 
 ### Server erasure
 

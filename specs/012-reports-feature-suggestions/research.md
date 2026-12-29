@@ -71,3 +71,19 @@ The operation-scoped Orval `formData` mutator supplies object-valued metadata as
 Support configuration uses Spring Boot. The destination remains unset until authorized. US4 verifies the private destination and attachment access before activation.
 
 F10 uses the accepted native UTF-16 counting rule for text bounds, without changing their numeric values. Java `@Size` and the support form's explicit length checks count a supplementary emoji as two units. This is an explicit additional application restriction beyond JSON Schema `maxLength` code-point semantics, stated in the canonical request description; it avoids replacing generator validation or maintaining templates. Qualify exact/over-limit supplementary-character cases.
+
+## Detect a deliberate shake
+
+**Decision**: Subscribe once to the [Expo SDK 58 accelerometer](https://docs.expo.dev/versions/v58.0.0/sdk/accelerometer/) while an eligible Blockout screen is active. Recognize one deliberate shake from consecutive samples and their timestamps. Keep only the working values for the current gesture.
+
+**Rationale**: The public API delivers acceleration and timestamps, without a shake event. A single spike can occur when setting down the phone. Qualify detection on both platforms before fixing sensitivity. Neither the development menu gesture nor a simulated prompt proves recognition. Check [iOS shake to undo](https://developer.apple.com/documentation/uikit/uiapplication/applicationsupportsshaketoedit) with an edited field. Preserve system editing behavior and return a reproducible conflict for review before changing the gesture.
+
+**Alternatives considered**: A developer menu hook is unavailable in production. Separate native event bridges add platform maintenance. Continuous background observation serves no screen. General Profile help remains usable without the sensor.
+
+## Present support over the current visit
+
+**Decision**: Put the support route and full-screen document reader in the same [Expo Router stack](https://docs.expo.dev/router/advanced/modals/). Push support over the current presentation. Keep the form and its choice sheet in their own existing visit. Use [protected routes](https://docs.expo.dev/router/advanced/protected/) and keep the in-memory origin with the form. A guard that becomes false removes the protected route, so the onboarding exception lasts until that report closes or admission ends.
+
+**Rationale**: In an isolated native exercise an independent React Native modal and a full-screen reader in another navigator could obscure support on iOS. A common stack allowed return to the reader and to an edited sheet. Native presentation, gesture recognition and route removal still need verification together in the app. A route parameter can be supplied externally and cannot establish confirmation.
+
+**Alternatives considered**: Dismissing then reconstructing a sheet loses local work. A separate form per presenter duplicates account and discard handling. A global last-viewed resource can attach the wrong target to a general request.

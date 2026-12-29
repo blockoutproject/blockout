@@ -4,7 +4,7 @@
 
 **Input**: [spec.md](spec.md), [F13 foundation](../003-shared-quality/plan.md), [F05 account lifecycle](../005-accounts-identity/plan.md) and [F11 advertising](../004-advertising-privacy-legal/plan.md).
 
-**Status**: Approved technical plan; [tasks](tasks.md) track implementation and qualification. The approved guest-entry and Account presentation constraints are defined in the [specification](spec.md#assumptions-and-dependencies).
+**Status**: The provider lifecycle is unchanged. The [tasks](tasks.md) separate the approved presentation from pending implementation and qualification.
 
 ## Summary
 
@@ -34,15 +34,15 @@ No Pro HTTP endpoint, backend rights mirror, gift ledger, webhook, polling, pers
 
 ## Constitution Check
 
-| Principle                    | Evaluation                                                                                                                                                              |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| I — Specification-led intent | Guest entry and shared provider presentation are integrated into F09. F14 records the absence of V1 gifts without weakening continuity for categories actually present. |
-| II — Domain integrity        | F05 owns identity/erasure, F09 Pro consumption, F10 assistance, F11 advertising/privacy and F14 continuity. No new ownership or service boundary.                       |
-| III — Approved design        | Existing scoped approvals remain applicable. The approved prototype and its Figma translation are explicitly approved for the shared invitation and guest Pro entry.    |
-| IV — Contract first          | [Contracts](contracts/README.md) define SDK and consumer agreements. No new HTTP operation or editable copy of the canonical API is needed.                             |
-| V — Simplicity               | Native SDK state/UI and manual intervention satisfy the agreed need. [Research](research.md) explains alternatives and evidence limits.                                 |
+| Principle                    | Evaluation                                                                                                                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I — Specification-led intent | Guest entry and shared provider presentation are integrated into F09. F14 records the absence of V1 gifts without weakening continuity for categories actually present.            |
+| II — Domain integrity        | F05 owns identity/erasure, F09 Pro consumption, F10 assistance, F11 advertising/privacy and F14 continuity. No new ownership or service boundary.                                  |
+| III — Approved design        | The maintainer approved the direction and separately approved the final Profile status, compact signature and offer banner. The shared guest invitation retains its own approvals. |
+| IV — Contract first          | [Contracts](contracts/README.md) define SDK and consumer agreements. No new HTTP operation or editable copy of the canonical API is needed.                                        |
+| V — Simplicity               | Native SDK state/UI and manual intervention satisfy the agreed need. [Research](research.md) explains alternatives and evidence limits.                                            |
 
-The [existing scoped approval](spec.md#assumptions-and-dependencies) and Pro journey remain references for unchanged scope. The [shared-invitation reconciliation](spec.md#assumptions-and-dependencies) covers the shared invitation and guest Pro entry. These approvals do not qualify native authentication or billing.
+The [Profile review](../005-accounts-identity/plan.md#constitution-check) covers the member and guest overviews. [F13](../003-shared-quality/plan.md#constitution-check) owns shared controls and navigation. The [design approval](spec.md#assumptions-and-dependencies) covers app-owned surfaces only. Native authentication, provider actions and billing need separate evidence.
 
 ## Project Structure
 
@@ -67,7 +67,7 @@ apps/mobile/src/features/pro/       # SDK state, provider presentation and accou
 apps/mobile/src/features/accounts/  # existing F05 identity/session and shared guest invitation
 ```
 
-**Structure Decision**: Keep Pro responsibilities in one feature with a narrow state interface to advertising and app chrome. Reuse account/session and navigation owners. No generic billing abstraction, alternate provider implementation or new backend module is justified.
+**Structure Decision**: Keep Pro responsibilities in one feature with a narrow state interface to advertising and Profile. Reuse account/session and navigation owners. No generic billing abstraction, alternate provider implementation or new backend module is justified.
 
 ## Identity and SDK lifecycle
 
@@ -83,9 +83,9 @@ Keep the latest-read marker private to the process-wide adapter. A target change
 
 ## Entitlement and operation presentation
 
-The [data model](data-model.md) separates current entitlement from native operation facts. Presentation and purchase resolution read the same active Pro entitlement from the SDK. A rights update settles outstanding purchase facts only when it establishes SDK-purchased rights. SDK-active rights suppress navigation interstitials and select existing restrained Pro chrome. Inactive rights delegate interstitial eligibility to F11. Unknown rights suppress interstitials and the automatic Pro banner without implying inactivity. All states retain the same [F15 announcements](../015-in-app-announcements/spec.md#functional-requirements), including sponsored content. Never derive inactivity from a transport failure. F11 consumes current rights to retire prepared ads and recalculate loading/presentation eligibility; a Pro-state update does not restart unchanged [installation consent preparation](../004-advertising-privacy-legal/plan.md#runtime-composition). F09 owns no advertising consent persistence or replacement lifecycle.
+The [data model](data-model.md) separates current entitlement from native operation facts. Presentation and purchase resolution read the same active Pro entitlement from the SDK. A rights update settles outstanding purchase facts only when it establishes SDK-purchased rights. SDK-active rights suppress navigation interstitials. Inactive rights delegate interstitial eligibility to F11. Unknown rights suppress interstitials and the automatic Pro banner without implying inactivity. All states retain the same [F15 announcements](../015-in-app-announcements/spec.md#functional-requirements), including sponsored content. Never derive inactivity from a transport failure. F11 consumes current rights to retire prepared ads and recalculate loading/presentation eligibility; a Pro-state update does not restart unchanged [installation consent preparation](../004-advertising-privacy-legal/plan.md#runtime-composition). F09 owns no advertising consent persistence or replacement lifecycle.
 
-Expose current membership to [F13 shared UI](../003-shared-quality/plan.md#tokens-and-appearance) through the existing narrow boundary, with no entitlement Query, second cache or custom expiry clock. Preserve the SDK listener, foreground reads and current supplied CustomerInfo acceptance under the sequential identity owner. An obsolete principal, business UUID or private lifetime cannot publish current rights. Keep the existing global Pro palette for the selected capsule/tab, badge and [F05 Profile card accents](../005-accounts-identity/plan.md#profile-overview-and-editor). Sporting context and neutral page surfaces keep their normal appearance.
+Read membership directly from the existing Pro owner. Expose the optional status through `features/pro/presentation.ts` to [Profile](../005-accounts-identity/plan.md#profile-overview-and-editor). Use [F13 tokens](../003-shared-quality/plan.md#tokens-and-appearance) locally. Remove entitlement-driven theme overrides with F13. Preserve listener and foreground refresh behavior, account isolation and the SDK cache without a second store or expiry clock.
 
 The official Paywall owns purchase/restoration controls and native in-flight concurrency. Its callback outcomes distinguish cancellation, SDK-pending payment, ordinary failure, payment confirmation and entitlement activation. Accept supplied current CustomerInfo without a duplicate read. Announce activation only with active current-account rights; a resolved restore without active rights is not activation. Native pending/confirmed payment facts authorize no automatic Blockout replay; explicit native controls and their standard SDK/store behavior remain authoritative. Ordinary purchase/restore errors keep SDK-owned native feedback without duplicate Blockout toasts and permit another explicit SDK action, without an app Verify state, uncertainty lock or refresh-before-action requirement. An error proves neither a charge nor its absence. Independent gifts remain independent of payment facts.
 
@@ -93,9 +93,11 @@ The Modal lifetime controls presentation and feedback, not the native transactio
 
 ## Entry, offers and assistance
 
-The Profile entry and shared banner both open the existing compact F05 invitation for a guest. Reuse its artwork and short Blockout Pro sign-in copy. The invitation shows no price or provider content and saves no purchase intent. Opening it does not initiate a catalogue read. Dismissal preserves its source; sign-in follows ordinary F05 navigation without reopening Pro.
+Share one compact signature between `components/pro-entry.tsx` and `components/pro-offer.tsx`. Use the same light pearlescent fill in both themes, with pink at lower left and blue at upper right. Use the distinct rim on the banner only. Keep the shared row’s accessible action separate from the passive status under the email.
 
-Existing connected Profile and banner entries call the same Pro owner directly. The Profile entry uses its gold-suffix wordmark as the leading label and keeps the existing membership badge. Use the same banner above the visible tab bar for guests and usable SDK-inactive accounts without unresolved purchase facts. Active, gifted, unknown and unresolved purchase states keep the banner hidden. Pattern / Pro Offer and Search instance remain composition references, including the soft shadow on the raised offer surface, transparent outer group and eight-point gap. Open space separates the compact wordmark from the trailing benefit and chevron. Use the tab capsule’s neutral base and gradient over the opaque raised surface. Reserve gold for the Pro suffix and thin border. Keep the existing minimum touch height and reserve the tallest caption so rotation never moves the tab bar. For guests and eligible signed-in free accounts, the banner reads the same localized monthly price from the explicit RevenueCat offering and uses the same native caption animation. Guest preparation starts only when an eligible mounted banner needs that price. Use “Sans publicité” for the benefit caption and its accessible equivalent. Both audiences see this static benefit when the price is unavailable or Reduce Motion is enabled. [F13 FR-039](../003-shared-quality/spec.md#functional-requirements) owns route coverage, group visibility and one measured bottom reservation; this feature creates no separate visibility store or new banner placement.
+Retain `canShowProOffer` and the [FR-017 captions](spec.md#purchase-and-subscription-consultation). Reserve the tallest caption to keep navigation stable. Keep the accessible benefit constant. Guest price preparation starts only for an eligible mounted banner. [F13 FR-039](../003-shared-quality/spec.md#functional-requirements) owns placement, visibility by route and measured clearance.
+
+Both entries use `useOpenProEntry`. Guest entry opens the compact F05 invitation without a price, catalogue request or saved purchase intent. Dismissal preserves the source and sign-in never reopens Pro.
 
 For every explicit connected entry, establish the useful current usable-account/SDK association prerequisite and resolve the configured `offeringIdentifier` through the installed public SDK to a real offering. Use the existing V1 identifier `default` explicitly through `REVENUECAT_OFFERING_ID`, resolving the same published `Blockout Pro` Paywall with the existing project, products, entitlement and platform keys: no implicit `current`, cached catalogue admission, Query adapter, HTTP endpoint or fixed price. A missing offering or rejected pre-presentation association/resolution gives brief source feedback and allows a later explicit entry. After mounting, native loading/error/return behavior remains SDK-owned; no app callback or translation layer is invented for an error the public component does not expose. There is no commercial route, loading/catalogue/error page, Page/Header, recovery card or intermediate Open/Restore/Manage button.
 
@@ -107,7 +109,7 @@ Configure useful supported restoration, subscription management/Customer Center 
 
 Use the standard configured assistance action where supported and transmit no receipt, CustomerInfo, customer identifier or raw SDK error automatically. Do not promise an authenticated F10 handoff through an absent Paywall callback or add URL interception/navigation to emulate it. The existing independent Profile support entry remains usable after provider opening failure. The missing Paywall Custom Action callback and any provider error/return behavior remain accepted native limits; do not emulate them. No second support form/channel, retention questionnaire or retention offer is introduced.
 
-Prototype and Figma retain only the fictitious text placeholder for provider-owned content. Existing guest invitation, Profile and banner compositions keep their scoped approvals; the current native provider journey requires actual observation and establishes no wider design approval. Any later material Blockout composition change follows the constitution’s maintainer design review.
+Design references use a placeholder for provider content.
 
 ## Environments and continuity
 
@@ -129,6 +131,4 @@ Review the supported gift procedure and beneficiary checks once, preserving priv
 
 Reuse deterministic stale read/listener/operation tests for response ordering and session isolation. Verify an attributed refresh failure with known rights through the existing store and controlled SDK. Observe the SDK call, safe failure diagnostic and zero evidence notifications when rights and other evidence remain unchanged. Check that a newly attached consumer reads the current projection. Native observations retain ordinary account departure/return, process-wide SDK identity ordering/storage, cache/refresh and actual pending-transaction effects. App-owned active/neutral compositions cover both themes, a live transition, narrow/enlarged text and ordinary accessibility semantics across representative cases; no state × appearance × font × OS campaign or dedicated screen-reader campaign is required. Readability, scrolling, dismissal and actual restoration/management/assistance actions inside the native paywall journey remain separate from Blockout design comparison.
 
-Reuse unchanged F05/F11/F13 and native evidence only for the mechanism, configuration and build boundary it demonstrates. Controlled tests establish no actual purchase, restoration, configured offering, gift or account-switch transaction. Missing SDK/provider/configuration/store observations remain in T012/T018/T026/T027/T034/T038/T042 and their owning issues; documentary consistency supplies none of the missing qualification.
-
-The scoped prototype and Figma approvals for unchanged Blockout compositions are recorded in the specification. Check specifications and native planning artifacts together for documentary consistency and owner/consumer coverage. These artifacts establish no provider or runtime qualification.
+Reuse F05, F11, F13 and native evidence within its original build and configuration scope. [T056](tasks.md#implementation-and-qualification-for-user-story-6) covers the revised app-owned surfaces. Keep any missing SDK, store or provider observations explicit.

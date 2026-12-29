@@ -1,6 +1,6 @@
 # Quickstart: validate contributions and moderation
 
-Use the [local development setup](../../README.md#local-development), fictional accounts and stream addresses, and controlled notification inputs. Run focused backend and mobile checks:
+Use the [local development setup](../../README.md#local-development), fictional accounts and stream addresses, and controlled notification inputs. For Match entry, run the focused mobile checks. Use the backend cases for changes to authorization or publication.
 
 ```sh
 ./mvnw -B -ntp -pl apps/backend verify \
@@ -19,7 +19,8 @@ Exercise submissions, replacements and competing decisions using the real local 
 
 ## Reads and mobile
 
-Open the actual match and contribution screens. Exercise authorized entry, initial read failure, explicit Retry and a lost acknowledgement with retained input. A read retry cannot replay a write.
+- On [Match](../007-sporting-consultation/quickstart.md#match-recap-and-missing-facts), verify direct proposal when permitted, “Modifier le lien” alone for the exact owner and viewing for a different account. Only an eligible report targets that displayed version. Guest invitations never replay an action. Professional media grants no contribution rights.
+- Delay then fail mandatory ownership. Verify Match Retry without a premature Open action. Fail optional eligibility separately and keep public facts available. Retain input after a lost acknowledgement. A read retry cannot replay a write.
 
 ### Representative native cases — T049
 

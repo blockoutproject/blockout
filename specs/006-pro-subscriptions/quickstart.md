@@ -28,7 +28,9 @@ Use controlled gift states to verify activation, expiry and revocation without c
 
 ### Current-account appearance comparison
 
-Compare guest entry, free Pro entry, current Pro Profile and ordinary sporting appearance. Compare the banner with the tab bar in both themes. Check the same neutral tone and subtle gradient, a thin gold edge and no show-through from scrolling content. At the default text size, “Sans publicité” and the localized price should fit without changing the banner height. With larger text, allow wrapping and keep the last content reachable. Use the [shared accessibility requirements](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity).
+- On iOS and Android compare the [Profile](../005-accounts-identity/quickstart.md#profile-overview-and-editor-qualification) row with the eligible banner in both themes. Check one shared signature, one accessible action per entry and only the known status under the email. Switch accounts and appearance. Verify unchanged navigation and sporting colors.
+- Exercise the [FR-017 loop](spec.md#purchase-and-subscription-consultation) for guest and free access. Check the static benefit without a price and with Reduce Motion. At narrow width and enlarged text, the last action stays reachable and the bar stays still as captions change.
+- Dismiss guest sign-in and the connected paywall back to the source. Check originating-screen feedback on opening failure. Record provider actions separately.
 
 ## Evidence and release boundary
 
