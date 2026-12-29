@@ -7,7 +7,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { SportingLink } from "../link";
 import { poolLabel } from "../model/resource-sections";
 import { SportingLogo } from "./sporting-identity";
-import { SportingMedia } from "./sporting-media";
+import { SportingMedia } from "../media";
 
 /** One exact participation; the retained scene owns admission of its pool opening. */
 export interface PoolParticipationLinkProps {
@@ -41,7 +41,6 @@ export function PoolParticipationLink({
         ) : (
           <SportingMedia
             identity={{ name: label }}
-            kind="division"
             size={tokens.size.icon.md}
           />
         )}

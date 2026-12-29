@@ -89,6 +89,7 @@ export function MappingScreen() {
 
   return (
     <Page
+      blurHeader
       header={
         <>
           <MappingHeader subtitle={season?.label} />

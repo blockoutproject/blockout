@@ -1,9 +1,5 @@
 import { PageList } from "@/shared/components/page-list";
-import {
-  PageScrollView,
-  pageContentStyle,
-  usePageCanvasBacking,
-} from "@/shared/components/page";
+import { PageScrollView, pageContentStyle } from "@/shared/components/page";
 import { type LegendListRef } from "@legendapp/list/react-native";
 import {
   hashKey,
@@ -55,7 +51,7 @@ import { genderLabel } from "../classification-presentation";
 import { SportingLink } from "../link";
 import { CalendarMatch } from "./calendar-match";
 import { SportingLogo } from "./sporting-identity";
-import { SportingMedia } from "./sporting-media";
+import { SportingMedia } from "../media";
 
 /** One native tab owns its exact calendar traversal; inactive panels keep data without issuing reads. */
 export interface SportingCalendarProps {
@@ -410,14 +406,13 @@ function CalendarDate({
   reveal: ContentReveal;
 }>) {
   const { colors } = useTheme();
-  const backgroundColor = usePageCanvasBacking();
   const value = new Date(`${date}T12:00:00Z`);
   return (
     <View
       accessible
       accessibilityRole="header"
       accessibilityLabel={formatSportingDay(date)}
-      style={stacked ? { backgroundColor } : styles.lateralDate}
+      style={stacked ? { backgroundColor: colors.page } : styles.lateralDate}
     >
       <ContentRevealBlock
         reveal={reveal}
@@ -550,7 +545,7 @@ function CalendarPoolGroupStart({
       renderWithAtmosphere={renderGroup}
     />
   ) : (
-    renderGroup(<SportingMedia identity={pool.pool} kind="division" />)
+    renderGroup(<SportingMedia identity={pool.pool} />)
   );
 }
 

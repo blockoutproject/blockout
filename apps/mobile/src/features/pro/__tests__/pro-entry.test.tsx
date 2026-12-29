@@ -33,7 +33,7 @@ import { mockPurchases } from "../test-support/native-purchases";
 import * as proSessionModule from "../pro-session";
 import { customerInfo, entitlement } from "../test-support/customer-info";
 import { prepareProNativeIO } from "../test-support/pro-harness";
-import { ProProfileEntry } from "../components/pro-profile-entry";
+import { ProEntry } from "../components/pro-entry";
 import { ProProvider } from "../pro-provider";
 
 jest.mock("expo-constants", () => ({
@@ -163,7 +163,7 @@ it("opens the guest Pro invitation from the admitted profile", async () => {
   // Given
   await mount(
     <ProProvider>
-      <ProfileScreen admitted proEntry={<ProProfileEntry />} />
+      <ProfileScreen admitted proEntry={<ProEntry />} />
     </ProProvider>,
   );
   await screen.findByText("Session: guest");
@@ -192,7 +192,7 @@ it("keeps Pro and its direct invitation behind ordinary F12 admission", async ()
   await mount(
     <>
       <ProProvider>
-        <ProfileScreen admitted={admitted} proEntry={<ProProfileEntry />} />
+        <ProfileScreen admitted={admitted} proEntry={<ProEntry />} />
       </ProProvider>
       <SignInInvitationScreen admitted={admitted} message={message} />
     </>,
@@ -265,7 +265,7 @@ it("shows membership only from verified current-session rights and clears it whe
   try {
     await mount(
       <ProProvider>
-        <ProProfileEntry />
+        <ProEntry />
       </ProProvider>,
     );
     await screen.findByText("Session: authenticated");
@@ -334,7 +334,7 @@ it("keeps the signed-in profile after cancelled browser logout, then returns hom
   // Given
   await mount(
     <ProProvider>
-      <ProfileScreen admitted proEntry={<ProProfileEntry />} />
+      <ProfileScreen admitted proEntry={<ProEntry />} />
     </ProProvider>,
   );
   await screen.findByText("Session: guest");

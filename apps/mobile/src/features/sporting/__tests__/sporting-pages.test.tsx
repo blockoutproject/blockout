@@ -1275,9 +1275,9 @@ it("shares the newest/selected club season between teams and both calendar entri
   // Then
   expect(screen).toHavePathname("/club-season");
   expect(screen.getByRole("header", { name: "Saison du club" })).toBeVisible();
-  expect(
-    screen.getByRole("radio", { name: season.label, checked: true }),
-  ).toBeOnTheScreen();
+  expect(screen.getByRole("radio", { checked: true })).toHaveAccessibleName(
+    season.label,
+  );
 
   // When
   await user.press(

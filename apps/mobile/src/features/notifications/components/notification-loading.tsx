@@ -1,12 +1,12 @@
+import { ScoreSkeleton } from "@/shared/components/score-cell";
 import { StyleSheet, View } from "react-native";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
-import { Skeleton } from "@/shared/components/skeleton";
+import { LogoSkeleton } from "@/shared/components/skeleton";
 import { tokens } from "@/shared/theme/tokens";
 import {
   NotificationCard,
   notificationCardLayout as layout,
-  notificationScoreSize,
   useNotificationTeamHeight,
 } from "./notification-card-layout";
 
@@ -18,11 +18,7 @@ export function NotificationLoading() {
       {Array.from({ length: 3 }, (_, index) => (
         <NotificationCard key={index}>
           <View style={[layout.inset, layout.pool]}>
-            <Skeleton
-              width={tokens.size.control.compact}
-              height={tokens.size.control.compact}
-              radius={tokens.media.radius.tile}
-            />
+            <LogoSkeleton size={tokens.size.control.compact} />
             <View style={layout.identity}>
               <TextSkeleton width={198} role="label" />
               <TextSkeleton width={128} role="metadata" />
@@ -34,20 +30,12 @@ export function NotificationLoading() {
                 key={width}
                 style={[layout.team, { minHeight: teamHeight }]}
               >
-                <Skeleton
-                  width={tokens.size.icon.lg}
-                  height={tokens.size.icon.lg}
-                  radius={tokens.media.radius.compact}
-                />
+                <LogoSkeleton size={tokens.size.icon.lg} />
                 <View style={layout.teamCopy}>
                   <TextSkeleton width={width} role="label" />
                 </View>
                 <View style={styles.score}>
-                  <Skeleton
-                    width={notificationScoreSize.width}
-                    height={notificationScoreSize.height}
-                    radius={tokens.radius.sm}
-                  />
+                  <ScoreSkeleton />
                 </View>
               </View>
             ))}

@@ -685,6 +685,7 @@ it("retries an initial history error, reloads empty results and refreshes the to
   await renderHistory();
 
   // When
+  const back = await screen.findByRole("button", { name: "Retour" });
   await user.press(await screen.findByRole("button", { name: "Réessayer" }));
   expect(await screen.findByText("Aucune annonce terminée")).toBeOnTheScreen();
   await user.press(screen.getByRole("button", { name: "Actualiser" }));
@@ -700,6 +701,8 @@ it("retries an initial history error, reloads empty results and refreshes the to
 
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
   expect(await screen.findByLabelText("Clics sur le lien, 3")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Retour" })).toBe(back);
+  expect(screen.getByRole("header", { name: "Historique" })).toBeVisible();
   expect(screen.getByRole("header", { name: ended.label })).toBeVisible();
   expect(screen.queryByLabelText("Clics sur le lien, 2")).toBeNull();
 });

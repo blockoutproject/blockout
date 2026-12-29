@@ -500,7 +500,7 @@ function ParticipantMap({
                         key={team.id}
                         label={team.name}
                         disabled={!active}
-                        icon={
+                        leading={
                           <SportingLogo
                             identity={team}
                             kind="team"
@@ -572,7 +572,6 @@ function ParticipantSummary({
         <SportingLogo
           identity={identity}
           kind="team"
-          presentation="entity"
           size={tokens.size.media.entity}
         />
         <Text
@@ -661,7 +660,6 @@ function ParticipantSummary({
         accessibilityLabel={`Voir l’équipe : ${identity.name}`}
         accessibilityRole="link"
         fullWidth
-        variant="inverse"
         trailingIcon={ChevronRight}
         onPress={() => sporting.navigate("team", identity.id)}
       />

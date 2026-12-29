@@ -14,9 +14,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollViewInstance,
-  type ViewInstance,
 } from "react-native";
-import { BlurTargetView } from "expo-blur";
 import Animated, {
   clamp,
   makeMutable,
@@ -29,9 +27,9 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import {
-  NavigationBackdrop,
   NavigationSafeAreaContext,
   NavigationScrollMarker,
+  ToolbarBackdrop,
 } from "./navigation-backdrop";
 import { NavigationTabBar } from "./navigation-tab-bar";
 import { PageScrollContext } from "./page-scroll-binding";
@@ -59,6 +57,7 @@ export interface PagedTabsProps {
   onSelect: (id: string) => void;
   contextColor?: string;
   header?: ReactNode;
+  blurHeader?: boolean;
   collapsibleHeader?: ReactNode;
   tabBarMinHeight?: number;
   /** The Home brand fades while it folds; sporting cards clip below fixed navigation. */
@@ -76,7 +75,7 @@ interface SceneOffset {
 interface TabCommand {
   target: number;
   instant: boolean;
-  jump?: { start: number; collapse: number; material: number; header: number };
+  jump?: { start: number; collapse: number; header: number };
 }
 
 /** Settled selection admits each scene context, which owns its reading position. */
@@ -86,14 +85,14 @@ export function PagedTabs({
   onSelect,
   contextColor,
   header,
+  blurHeader = false,
   collapsibleHeader,
   tabBarMinHeight = tokens.touch.minimum,
   fadeHeaderOnScroll = false,
   renderTabBar,
 }: Readonly<PagedTabsProps>) {
   const horizontal = useRef<ScrollViewInstance>(null);
-  const blurTarget = useRef<ViewInstance>(null);
-  const { reducedMotion } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const topInset = useContext(NavigationSafeAreaContext);
   const window = useWindowDimensions();
   const [{ width, height }, setViewport] = useState({
@@ -177,33 +176,22 @@ export function PagedTabs({
       "collapse",
     ),
   );
-  const headerOffset = useDerivedValue(() =>
-    projectedOffset(
-      scenes,
-      position.get(),
-      command.get(),
-      tokens.motion.navigation.headerRevealDistance,
-      "header",
-    ),
-  );
-  const materialOffset = useDerivedValue(() => {
+  const headerOffset = useDerivedValue(() => {
     const page = position.get();
     const request = command.get();
-    const limit = tokens.layout.header;
-    const visible = visibleOffset(scenes, page, limit);
-    if (!request?.jump) {
-      return visible;
-    }
-    // A passing scrolled page still needs material behind the fixed identity.
-    return Math.max(
-      visible,
-      projectedOffset(scenes, page, request, limit, "material"),
-    );
+    const limit = blurHeader
+      ? tokens.layout.header
+      : tokens.motion.navigation.headerRevealDistance;
+    const projected = projectedOffset(scenes, page, request, limit, "header");
+    // A passing scrolled page still needs backing during a direct jump.
+    return blurHeader && request?.jump
+      ? Math.max(projected, visibleOffset(scenes, page, limit))
+      : projected;
   });
   const collapseProgress = useDerivedValue(() =>
     headerHeight > 0 ? chromeOffset.get() / headerHeight : 0,
   );
-  const materialStyle = useAnimatedStyle(() => ({
+  const backingStyle = useAnimatedStyle(() => ({
     height: contentInset - chromeOffset.get(),
   }));
   const chromeStyle = useAnimatedStyle(() => ({
@@ -278,7 +266,6 @@ export function PagedTabs({
             ? {
                 start: from,
                 collapse: chromeOffset.get(),
-                material: materialOffset.get(),
                 header: headerOffset.get(),
               }
             : undefined,
@@ -296,7 +283,6 @@ export function PagedTabs({
       command,
       position,
       chromeOffset,
-      materialOffset,
       headerOffset,
       commit,
     ],
@@ -381,12 +367,59 @@ export function PagedTabs({
       position={position}
       onTabPress={goTo}
       contextColor={contextColor}
+      edgeInset={hasSportingIdentity ? tokens.spacing.sm : undefined}
     />
+  );
+
+  const pager = (
+    <NavigationScrollMarker>
+      <Animated.ScrollView
+        ref={horizontal}
+        style={styles.fill}
+        testID="native-tabs-pager"
+        horizontal
+        pagingEnabled
+        scrollEnabled={!tabs[selectedIndex]?.swipeDisabled}
+        removeClippedSubviews={false}
+        bounces={false}
+        directionalLockEnabled
+        showsHorizontalScrollIndicator={false}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustContentInsets={false}
+        contentInsetAdjustmentBehavior="never"
+        scrollEventThrottle={16}
+        contentOffset={initialOffset}
+        onScroll={scrollHandler}
+        onScrollEndDrag={finishDrag}
+        onMomentumScrollEnd={settle}
+      >
+        {tabs.map((tab, index) => (
+          <TabScene
+            key={JSON.stringify([tab.id, tab.resetKey])}
+            scene={scenes[index]}
+            index={index}
+            command={command}
+            collapse={chromeOffset}
+            active={index === selectedIndex && sceneLayoutReady}
+            preview={sceneLayoutReady ? tab.preview : undefined}
+            width={width}
+            height={height}
+            contentInset={contentInset}
+            stickyInset={stickyInset}
+            headerHeight={headerHeight}
+            minContentHeight={minContentHeight}
+          >
+            {tab.content}
+          </TabScene>
+        ))}
+      </Animated.ScrollView>
+    </NavigationScrollMarker>
   );
 
   return (
     <View
-      style={styles.fill}
+      style={[styles.fill, { backgroundColor: colors.page }]}
       onLayout={({ nativeEvent: { layout } }) =>
         setViewport((current) =>
           current.width === layout.width && current.height === layout.height
@@ -395,56 +428,19 @@ export function PagedTabs({
         )
       }
     >
-      <BlurTargetView ref={blurTarget} style={styles.fill}>
-        <NavigationScrollMarker>
-          <Animated.ScrollView
-            ref={horizontal}
-            style={styles.fill}
-            testID="native-tabs-pager"
-            horizontal
-            pagingEnabled
-            scrollEnabled={!tabs[selectedIndex]?.swipeDisabled}
-            removeClippedSubviews={false}
-            bounces={false}
-            directionalLockEnabled
-            showsHorizontalScrollIndicator={false}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            automaticallyAdjustContentInsets={false}
-            contentInsetAdjustmentBehavior="never"
-            scrollEventThrottle={16}
-            contentOffset={initialOffset}
-            onScroll={scrollHandler}
-            onScrollEndDrag={finishDrag}
-            onMomentumScrollEnd={settle}
-          >
-            {tabs.map((tab, index) => (
-              <TabScene
-                key={JSON.stringify([tab.id, tab.resetKey])}
-                scene={scenes[index]}
-                index={index}
-                command={command}
-                collapse={chromeOffset}
-                active={index === selectedIndex && sceneLayoutReady}
-                preview={sceneLayoutReady ? tab.preview : undefined}
-                width={width}
-                height={height}
-                contentInset={contentInset}
-                stickyInset={stickyInset}
-                headerHeight={headerHeight}
-                minContentHeight={minContentHeight}
-              >
-                {tab.content}
-              </TabScene>
-            ))}
-          </Animated.ScrollView>
-        </NavigationScrollMarker>
-      </BlurTargetView>
-      <NavigationBackdrop
-        target={blurTarget}
-        scrollOffset={materialOffset}
-        style={[styles.material, materialStyle]}
-      />
+      {blurHeader ? (
+        <ToolbarBackdrop offset={headerOffset} height={contentInset}>
+          {pager}
+        </ToolbarBackdrop>
+      ) : (
+        <>
+          {pager}
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.top, { backgroundColor: colors.page }, backingStyle]}
+          />
+        </>
+      )}
       <View
         pointerEvents="box-none"
         style={[styles.top, { top: topInset }]}
@@ -618,7 +614,7 @@ function projectedOffset(
   page: number,
   command: TabCommand | null,
   limit: number,
-  source: "collapse" | "header" | "material",
+  source: "collapse" | "header",
 ) {
   "worklet";
   if (!command?.jump) {
@@ -635,5 +631,4 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   top: { position: "absolute", top: 0, left: 0, right: 0 },
   clip: { overflow: "hidden" },
-  material: { bottom: "auto" },
 });

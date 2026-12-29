@@ -9,7 +9,7 @@ import {
 import { SplashScreen, Stack } from "expo-router";
 import { renderRouter, testRouter } from "expo-router/testing-library";
 import { useState } from "react";
-import { AccessibilityInfo, Text, View } from "react-native";
+import { AccessibilityInfo, Platform, Text, View } from "react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import {
   NativeSplashHandoff,
@@ -63,7 +63,10 @@ function NewlyMountedStack() {
 }
 
 it.each([
-  { reducedMotion: false, warmAnimation: "ios_from_right" },
+  {
+    reducedMotion: false,
+    warmAnimation: Platform.OS === "android" ? "ios_from_right" : "default",
+  },
   { reducedMotion: true, warmAnimation: "none" },
 ])(
   "applies $warmAnimation after the splash and on a newly mounted stack",

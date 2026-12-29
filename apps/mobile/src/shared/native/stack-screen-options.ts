@@ -1,6 +1,7 @@
+import { Platform } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 
-/** Hide the Stack’s automatic top edge behind Blockout’s shared material. */
+/** Stack pages opt into a system edge only when the header supports it. */
 export const stackScreenOptions = {
   headerShown: false,
   scrollEdgeEffects: { top: "hidden" },
@@ -8,7 +9,7 @@ export const stackScreenOptions = {
 
 const animatedPages = {
   ...stackScreenOptions,
-  animation: "ios_from_right",
+  animation: Platform.OS === "android" ? "ios_from_right" : "default",
 } as const;
 const stillPages = { ...stackScreenOptions, animation: "none" } as const;
 

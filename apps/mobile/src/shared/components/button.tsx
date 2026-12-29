@@ -17,10 +17,6 @@ export interface ButtonProps extends LabeledActionProps {
   contentAlignment?: "center" | "space-between";
   /** Selected state is announced independently of the label, colour and busy state. */
   selected?: boolean;
-  /** Effective accent for a contextual action. */
-  contextColor?: string;
-  /** Three qualified authored primary-action stops; null/absence uses the primary-to-8%-darker default. */
-  contextGradient?: readonly string[] | null;
   variant?: ButtonVariant;
   /** Compact actions use this leading slot; when supplied it takes precedence over trailingIcon. */
   leadingIcon?: LucideIcon;
@@ -39,19 +35,12 @@ export function Button({
   accessibilityLabel = label,
   accessibilityHint,
   accessibilityRole = "button",
-  contextColor,
-  contextGradient,
   variant = "primary",
   trailingIcon: TrailingIcon,
   leadingIcon: LeadingIcon,
 }: Readonly<ButtonProps>) {
   const { colors } = useTheme();
-  const { foreground, surface } = buttonPaint(
-    variant,
-    colors,
-    contextColor,
-    contextGradient,
-  );
+  const { foreground, surface } = buttonPaint(variant, colors);
   const compact = size === "compact";
   const width = fullWidth ? styles.container : styles.content;
   const { actions } = tokens.layout;
@@ -71,7 +60,11 @@ export function Button({
       accessibilityHint={accessibilityHint}
       {...actionState(disabled || !onPress, loading, { selected })}
       onPress={onPress}
-      style={[width, compact && compactTarget]}
+      style={({ pressed }) => [
+        width,
+        compact && compactTarget,
+        pressed && styles.pressed,
+      ]}
     >
       <View
         // Keep the label's native parent stable during opacity changes and screen removal.
@@ -119,6 +112,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.layout.actions.iconGap,
   },
+  pressed: { opacity: tokens.opacity.pressed },
   container: { alignSelf: "stretch" },
   content: { alignSelf: "flex-start", maxWidth: "100%" },
   label: { ...tokens.typography.strong, flexShrink: 1, textAlign: "center" },

@@ -69,6 +69,7 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
   return (
     <Page fullBleed>
       <PagedTabs
+        blurHeader
         selected={selected}
         onSelect={(state) => router.setParams({ state })}
         header={<PageHeader title="Liens vidéo" />}

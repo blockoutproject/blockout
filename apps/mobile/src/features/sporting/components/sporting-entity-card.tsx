@@ -1,7 +1,7 @@
 import { genderLabel, formatLabel } from "../classification-presentation";
 import { divisionTextColor } from "../presentation";
 import { SportingDivisionAtmosphere, SportingLogo } from "./sporting-identity";
-import { SportingMedia } from "./sporting-media";
+import { SportingMedia } from "../media";
 import type { ReactNode } from "react";
 import {
   Pressable,
@@ -15,7 +15,7 @@ import type { SportingEntityCardData } from "../entity-card-data";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { Skeleton } from "@/shared/components/skeleton";
+import { LogoSkeleton, Skeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 
 /** Entity Card metadata uses a 24-point badge minimum; its loading representation shares this owner. */
@@ -203,9 +203,7 @@ export function SportingEntityCard({
     return (
       <SportingMedia
         identity={identity}
-        kind="division"
         size={logoSize}
-        presentation="entity"
         renderWithAtmosphere={renderCard}
       />
     );
@@ -215,7 +213,6 @@ export function SportingEntityCard({
       identity={logoIdentity}
       kind={kind === "pool" ? "division" : kind}
       size={logoSize}
-      presentation="entity"
       atmosphere={kind === "team" && !clubTeam ? false : undefined}
       renderWithAtmosphere={renderCard}
     />
@@ -265,11 +262,7 @@ function EntityCardSkeleton({
       {clubTeam ? (
         <>
           <View style={styles.clubRail}>
-            <Skeleton
-              width={tokens.sporting.clubTeam.logoSize}
-              height={tokens.sporting.clubTeam.logoSize}
-              radius={tokens.media.radius.tile}
-            />
+            <LogoSkeleton size={tokens.sporting.clubTeam.logoSize} />
           </View>
           <View style={styles.clubCopy}>
             <Skeleton
@@ -287,11 +280,7 @@ function EntityCardSkeleton({
       ) : (
         <>
           <View style={styles.identity}>
-            <Skeleton
-              width={tokens.size.media.entity}
-              height={tokens.size.media.entity}
-              radius={tokens.media.radius.tile}
-            />
+            <LogoSkeleton size={tokens.size.media.entity} />
             <View style={styles.name}>
               <TextSkeleton role="navigation" />
               {kind !== "club" && <TextSkeleton role="metadata" width="75%" />}

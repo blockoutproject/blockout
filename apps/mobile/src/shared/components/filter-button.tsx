@@ -38,7 +38,7 @@ export function FilterButton({
             styles.indicator,
             {
               backgroundColor: colors.accentPrimary,
-              borderColor: colors.surface,
+              borderColor: colors.command.backgroundColor,
             },
           ]}
         />

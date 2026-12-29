@@ -31,8 +31,8 @@ export function cardSurfaces(dark: boolean, borderWidth: number) {
   const raised = {
     backgroundColor: neutral,
     borderWidth,
-    borderColor: dark ? "#FFFFFF20" : "#1725441A",
-    boxShadow: `${shadow} ${dark ? "#03030655" : "#1725441A"}`,
+    borderColor: dark ? "#FFFFFF2E" : "#20212424",
+    boxShadow: `0px 4px 10px ${dark ? "#00000038" : "#0000000F"}`,
   };
 
   function panel(

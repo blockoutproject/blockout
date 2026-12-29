@@ -15,10 +15,7 @@ import { PageHeader } from "@/shared/components/page-header";
 import { PageContent } from "@/shared/components/page";
 import { hashKey, useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import type {
-  SportingIdentityResponse,
-  SportingSeasonResponse,
-} from "../../../../.generated/schemas/index.zod";
+import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
 import { useConsultationQueries } from "../api/use-consultation-queries";
 
 import { SportingIdentity } from "../components/sporting-identity";
@@ -29,16 +26,12 @@ const calendarTabs = [
   { id: "completed", label: "Terminés" },
 ] as const;
 
-/** Route-owned F06 composition receives the current public identity and season. */
+/** Route-owned F06 composition receives the current season. */
 export interface TeamScreenProps {
   teamId: string;
   /** F06 supplies its same usable-holder read to this first composition and the single control. */
   initialFollow?: SportingInitialRead;
-  renderFollow?: (
-    identity: SportingIdentityResponse,
-    season: SportingSeasonResponse,
-    contextColor?: string,
-  ) => ReactNode;
+  renderFollow?: (season: SportingSeasonResponse) => ReactNode;
 }
 
 /** Public team page retains clubless professional teams and exact participation identities. */
@@ -74,7 +67,7 @@ function TeamPage({
       initialSceneSelected={tab.id === calendarTabs[0].id}
       detail={team}
       follow={initialFollow}
-      canvasTint={divisionColor}
+      accent={divisionColor}
       header={
         <PageHeader
           title="L’équipe"
@@ -109,11 +102,7 @@ function TeamPage({
                 season={data.team.season}
                 clubId={data.team.club?.id}
               >
-                {renderFollow?.(
-                  data.team.team,
-                  data.team.season,
-                  divisionColor,
-                )}
+                {renderFollow?.(data.team.season)}
               </SportingIdentity>
             </PageContent>
           }

@@ -1,3 +1,4 @@
+import { ScoreCell, ScoreSkeleton } from "@/shared/components/score-cell";
 import { divisionTextColor } from "../presentation";
 import { SportingLink } from "../link";
 import { Fragment } from "react";
@@ -7,7 +8,7 @@ import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { Skeleton } from "@/shared/components/skeleton";
+import { LogoSkeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import {
   formatSportingSchedule,
@@ -19,7 +20,7 @@ import {
   SportingCoveredLogo,
   SportingLogo,
 } from "./sporting-identity";
-import { SportingMedia } from "./sporting-media";
+import { SportingMedia } from "../media";
 import { DivisionPaint } from "./division-paint";
 import { matchStatusLabel } from "../model/match-presentation";
 
@@ -62,9 +63,7 @@ export function MatchSummary({
       {contextual && division && (
         <DivisionPaint division={division} foreground={onAccent} />
       )}
-      {!division && (
-        <SportingMedia kind="division" identity={match.pool.pool} />
-      )}
+      {!division && <SportingMedia identity={match.pool.pool} />}
       {division &&
         (contextual ? (
           <SportingCoveredLogo key={division.id} division={division} />
@@ -164,24 +163,12 @@ export function MatchSummary({
                 {team.name}
               </Text>
               {(!contextual || score !== undefined) && (
-                <View
-                  style={[
-                    styles.scoreCell,
-                    contextual
-                      ? [styles.contextScore, { borderColor: accent }]
-                      : { backgroundColor: accent },
-                  ]}
-                >
-                  <Text
-                    accessibilityLabel={`Score ${side} : ${score ?? "indisponible"}`}
-                    style={[
-                      styles.score,
-                      { color: contextual ? colors.text : onAccent },
-                    ]}
-                  >
-                    {score ?? "-"}
-                  </Text>
-                </View>
+                <ScoreCell
+                  primary={accent}
+                  outlined={contextual}
+                  value={score}
+                  accessibilityLabel={`Score ${side} : ${score ?? "indisponible"}`}
+                />
               )}
             </>
           );
@@ -226,13 +213,7 @@ export function MatchSummary({
 /** Reserves the pool, schedule and teams without implying a match status. */
 export function MatchSummaryLoading() {
   const { colors } = useTheme();
-  const media = (
-    <Skeleton
-      width={tokens.size.media.row}
-      height={tokens.size.media.row}
-      radius={tokens.media.radius.tile}
-    />
-  );
+  const media = <LogoSkeleton size={tokens.size.media.row} />;
   return (
     <LoadingGroup label="Chargement du match">
       <MatchSurface>
@@ -257,9 +238,7 @@ export function MatchSummaryLoading() {
               <View style={styles.copy}>
                 <TextSkeleton role="navigation" width="80%" />
               </View>
-              <View style={styles.scoreCell}>
-                <TextSkeleton role="heading" width={tokens.spacing.md} />
-              </View>
+              <ScoreSkeleton />
             </View>
           </Fragment>
         ))}
@@ -322,17 +301,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.layout.surface.inset,
     paddingVertical: tokens.spacing.md,
   },
-  scoreCell: {
-    minWidth: tokens.sporting.scoreSize,
-    minHeight: tokens.sporting.scoreSize,
-    paddingHorizontal: tokens.spacing.sm,
-    paddingVertical: tokens.spacing.tight,
-    borderRadius: tokens.radius.control,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  contextScore: { borderWidth: tokens.border.thin },
-  score: { ...tokens.typography.heading, textAlign: "center" },
   separator: {
     height: tokens.border.thin,
   },

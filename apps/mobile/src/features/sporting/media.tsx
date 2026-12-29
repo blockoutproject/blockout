@@ -11,11 +11,10 @@ import { ImageFallback } from "@/shared/components/image-fallback";
 import { useEffect, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
-import type { SportingIdentityResponse } from "../../../../.generated/schemas/index.zod";
+import type { SportingIdentityResponse } from "../../../.generated/schemas/index.zod";
 import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { mediaRadius } from "@/shared/theme/media-radius";
 
 /** Optional sports artwork keeps its fixed slot and native lifecycle; absent or failed artwork uses the nominal fallback. */
 export interface SportingMediaProps {
@@ -26,12 +25,10 @@ export interface SportingMediaProps {
   loading?: boolean;
   /** Failure uses the nominal fallback; only its accessible alternative distinguishes absence. */
   error?: boolean;
-  kind: "club" | "team" | "division";
-  /** The owning composition sizes the slot; Media/Logo and Entity Card retain their approved shapes. */
+  /** Diameter of the circular logo slot. */
   size?: number;
   /** Keep Expo Image's bounds fixed when the same artwork slot is visually resized. */
   nativeSize?: number;
-  presentation?: "logo" | "entity" | "identity";
   /** Non-card presentations can retain their active media skeleton. */
   pendingPlaceholder?: "fallback" | "skeleton";
   /** A native map marker snapshots its child after the fallback or decoded image is committed. */
@@ -56,56 +53,13 @@ export function SportingMedia({
   cacheInMemory = false,
   loading = false,
   error = false,
-  kind,
   size = tokens.size.media.row,
-  nativeSize,
-  presentation = "logo",
+  nativeSize = size,
   pendingPlaceholder = "fallback",
   onArtworkSettled,
   renderWithAtmosphere,
   atmosphere,
 }: Readonly<SportingMediaProps>) {
-  /** Expo Image reloads when its bounds change. Resize the display with the wrapping view. */
-  function renderArtwork() {
-    const fixedSize = nativeSize !== undefined;
-    const radius = artworkScale < 1 ? mediaRadius(size * artworkScale) : 0;
-    const artwork = (
-      <Image
-        key={image.attemptKey}
-        accessible={false}
-        testID="sporting-logo-image"
-        source={{ uri }}
-        cachePolicy={cacheInMemory ? "memory" : "none"}
-        contentFit="contain"
-        onDisplay={image.onDisplay}
-        onError={image.onError}
-        style={{
-          width: nativeImageSize,
-          height: nativeImageSize,
-          borderRadius: fixedSize ? undefined : radius,
-          overflow: fixedSize ? undefined : "hidden",
-        }}
-      />
-    );
-    if (!fixedSize) {
-      return artwork;
-    }
-    const scale = size / nativeSize;
-    return (
-      <View
-        style={{
-          width: nativeImageSize,
-          height: nativeImageSize,
-          borderRadius: radius / scale,
-          overflow: "hidden",
-          transform: [{ scale }],
-        }}
-      >
-        {artwork}
-      </View>
-    );
-  }
-
   const { colors } = useTheme();
   const image = useNativeImageLifecycle(uri);
   const failed = image.status === "failed";
@@ -117,9 +71,8 @@ export function SportingMedia({
       onArtworkSettled?.();
     }
   }, [busy, displayed, onArtworkSettled, uri]);
-  const identityPlate = presentation === "identity";
   const label = available
-    ? identityPlate && error
+    ? error
       ? "Logo non actualisé"
       : "Logo"
     : loading
@@ -127,8 +80,8 @@ export function SportingMedia({
       : error || failed
         ? "Logo indisponible"
         : "Logo absent";
-  const artworkScale = kind === "division" || identityPlate ? 1 : 5 / 6;
-  const nativeImageSize = (nativeSize ?? size) * artworkScale;
+  // An inscribed square keeps even the corners of a square logo inside the circle.
+  const imageSize = nativeSize / Math.SQRT2;
   const showSkeleton = busy && pendingPlaceholder === "skeleton";
   // Updating the slot's accessibility state keeps Expo Image's native props stable after display.
   const logo = (
@@ -142,13 +95,28 @@ export function SportingMedia({
         {
           width: size,
           height: size,
-          // IdentityCard already clips its artwork slot.
-          borderRadius: identityPlate ? undefined : mediaRadius(size),
           backgroundColor: colors.logoSurface,
         },
       ]}
     >
-      {available && renderArtwork()}
+      {available && (
+        <Image
+          key={image.attemptKey}
+          accessible={false}
+          testID="sporting-logo-image"
+          source={{ uri }}
+          cachePolicy={cacheInMemory ? "memory" : "none"}
+          contentFit="contain"
+          onDisplay={image.onDisplay}
+          onError={image.onError}
+          style={{
+            width: imageSize,
+            height: imageSize,
+            transform:
+              nativeSize === size ? undefined : [{ scale: size / nativeSize }],
+          }}
+        />
+      )}
       {!displayed && (
         <View
           pointerEvents="none"
@@ -167,7 +135,7 @@ export function SportingMedia({
             <ImageFallback
               color={colors.logoInk}
               size={
-                presentation === "logo"
+                size <= tokens.size.media.row
                   ? tokens.size.icon.md
                   : tokens.size.icon.lg
               }
@@ -247,8 +215,7 @@ const styles = StyleSheet.create({
   slot: {
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 1,
-    maxWidth: "100%",
+    borderRadius: tokens.radius.full,
     overflow: "hidden",
   },
 });

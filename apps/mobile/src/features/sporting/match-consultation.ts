@@ -8,8 +8,6 @@ export { MatchSurface } from "./components/match-surface";
 
 export { SportingLogo } from "./components/sporting-identity";
 
-export { SportingMedia } from "./components/sporting-media";
-
 export { DivisionPaint } from "./components/division-paint";
 
 export { divisionTextColor } from "./presentation";

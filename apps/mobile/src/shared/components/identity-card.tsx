@@ -64,7 +64,7 @@ const styles = StyleSheet.create({
   artwork: {
     width: tokens.size.media.profile,
     height: tokens.size.media.profile,
-    borderRadius: tokens.media.radius.profile,
+    borderRadius: tokens.radius.full,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",

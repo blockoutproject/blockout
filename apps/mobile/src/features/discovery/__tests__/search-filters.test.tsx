@@ -752,7 +752,7 @@ it.each(["Saison", "Division", "Format", "Genre"])(
     choicesFail = false;
     mockFetch.mockImplementation(publicReads);
     await user.press(screen.getByRole("button", { name: "Réessayer" }));
-    await screen.findAllByRole("radio");
+    await screen.findByRole("radio", { checked: true });
     await user.press(screen.getByRole("button", { name: "Fermer" }));
 
     // Then

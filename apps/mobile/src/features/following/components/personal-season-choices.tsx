@@ -10,7 +10,6 @@ export interface PersonalSeasonChoicesProps {
   onReset: () => void;
 }
 
-/** Shared row/group grammar for the actual offered years, All seasons and the explicit proposed-season reset. */
 export function PersonalSeasonChoices({
   options,
   seasonId,
@@ -23,6 +22,7 @@ export function PersonalSeasonChoices({
   return (
     <>
       <SelectionList
+        variant="open"
         options={[
           ...options.seasons.map(({ id, label }) => ({ value: id, label })),
           { value: undefined, label: "Toutes les saisons" },

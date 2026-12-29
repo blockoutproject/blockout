@@ -5,10 +5,10 @@ import {
   SportGenderEnum,
 } from "../../../../.generated/schemas/index.zod";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
-import { ListLoading } from "@/shared/components/list-loading";
+import { EntryRowSkeleton } from "@/shared/components/list-loading";
+import { LoadingGroup } from "@/shared/components/loading-group";
 import { ErrorState } from "@/shared/components/state-card";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import { EntryGroup } from "@/shared/components/entry-group";
 import { SelectionList } from "@/shared/components/selection-list";
 import {
   formatLabel,
@@ -73,9 +73,11 @@ export function SearchFilterChoice() {
     ];
   }
   const loadingContent = (
-    <EntryGroup>
-      <ListLoading label="Chargement des choix" />
-    </EntryGroup>
+    <LoadingGroup label="Chargement des choix">
+      {Array.from({ length: 3 }, (_, index) => (
+        <EntryRowSkeleton key={index} icon={false} trailing={false} />
+      ))}
+    </LoadingGroup>
   );
   return (
     <Sheet title={title} onClose={() => router.back()}>
@@ -90,6 +92,7 @@ export function SearchFilterChoice() {
       ) : (
         <SheetContent>
           <SelectionList
+            variant="open"
             options={choices}
             selected={values[field]}
             onSelect={(value) => {

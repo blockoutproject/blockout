@@ -12,13 +12,8 @@ export default function TeamRoute() {
     <TeamScreen
       teamId={teamId}
       initialFollow={follow.usable ? follow.query : undefined}
-      renderFollow={(_identity, season, contextColor) => (
-        <SportingActions
-          target={target}
-          season={season}
-          read={follow}
-          contextColor={contextColor}
-        />
+      renderFollow={(season) => (
+        <SportingActions target={target} season={season} read={follow} />
       )}
     />
   );

@@ -1,5 +1,4 @@
 import { StyleSheet, View, useWindowDimensions } from "react-native";
-import { EntryGroup } from "@/shared/components/entry-group";
 import { FieldSkeleton } from "@/shared/components/form-loading";
 import { IdentityCard } from "@/shared/components/identity-card";
 import { EntryRowSkeleton } from "@/shared/components/list-loading";
@@ -21,7 +20,10 @@ export function ProfileLoading({
   editor = false,
 }: Readonly<ProfileLoadingProps>) {
   return (
-    <LoadingGroup label="Chargement du profil" style={styles.body}>
+    <LoadingGroup
+      label="Chargement du profil"
+      style={editor ? styles.form : styles.body}
+    >
       {editor ? (
         <>
           <SingleImageFieldSkeleton />
@@ -31,18 +33,16 @@ export function ProfileLoading({
         <>
           <ProfileIdentitySkeleton />
           <View style={styles.group}>
-            <TextSkeleton role="label" width={144} />
-            <EntryGroup raised>
+            <TextSkeleton role="section" width={144} />
+            <View>
               <EntryRowSkeleton />
               <EntryRowSkeleton />
               <EntryRowSkeleton />
-            </EntryGroup>
+            </View>
           </View>
           <View style={styles.group}>
-            <TextSkeleton role="label" width={144} />
-            <EntryGroup raised>
-              <EntryRowSkeleton icon={false} trailing={false} />
-            </EntryGroup>
+            <TextSkeleton role="section" width={144} />
+            <EntryRowSkeleton icon={false} trailing={false} />
           </View>
         </>
       )}
@@ -90,8 +90,8 @@ function EditorFieldsSkeleton() {
 }
 
 const styles = StyleSheet.create({
-  body: { gap: tokens.spacing.lg },
-  group: { gap: tokens.spacing.md },
+  body: { gap: tokens.layout.section.gap },
+  group: { gap: tokens.layout.section.titleGap },
   version: { alignItems: "center" },
   form: { gap: tokens.layout.form.gap },
   field: { gap: tokens.layout.form.labelGap },

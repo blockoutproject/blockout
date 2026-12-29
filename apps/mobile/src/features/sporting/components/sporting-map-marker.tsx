@@ -1,7 +1,6 @@
 import { useCallback, useRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { Marker, type MapMarker, type MapMarkerProps } from "react-native-maps";
-import { mediaRadius } from "@/shared/theme/media-radius";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { SportingLogo, type SportingLogoProps } from "./sporting-identity";
@@ -42,7 +41,6 @@ export function SportingMapMarker({
             kind={kind}
             pendingPlaceholder="skeleton"
             onArtworkSettled={Platform.OS === "android" ? redraw : undefined}
-            presentation="entity"
             size={tokens.size.media.mapMarker}
           />
         </View>
@@ -53,5 +51,5 @@ export function SportingMapMarker({
 
 const styles = StyleSheet.create({
   marker: { padding: tokens.spacing.sm },
-  plate: { borderRadius: mediaRadius(tokens.size.media.mapMarker) },
+  plate: { borderRadius: tokens.radius.full },
 });

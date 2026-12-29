@@ -33,7 +33,7 @@ export interface SportingInitialCompositionProps {
   initialSceneSelected: boolean;
   detail: SportingInitialRead;
   follow?: SportingInitialRead;
-  canvasTint?: string;
+  accent?: string;
   header: ReactNode;
   loading: ReactNode;
   children: ReactNode;
@@ -44,7 +44,7 @@ export function SportingInitialComposition({
   detail,
   initialSceneSelected,
   follow,
-  canvasTint,
+  accent,
   header,
   loading,
   children,
@@ -71,8 +71,8 @@ export function SportingInitialComposition({
   }
 
   return (
-    <Page fullBleed canvasTint={blocked ? undefined : canvasTint}>
-      <NavigationAccent color={blocked ? undefined : canvasTint} />
+    <Page fullBleed>
+      <NavigationAccent color={blocked ? undefined : accent} />
       <View
         style={[styles.content, blocked && styles.hidden]}
         pointerEvents={blocked ? "none" : "auto"}

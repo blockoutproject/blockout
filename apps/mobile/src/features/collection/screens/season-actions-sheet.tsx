@@ -56,7 +56,7 @@ export function SeasonActionsSheet({
             <EntryRow
               key={command}
               label={seasonCommands[command].label}
-              icon={
+              leading={
                 <Icon
                   color={activating ? colors.icon : colors.error}
                   size={tokens.size.icon.lg}

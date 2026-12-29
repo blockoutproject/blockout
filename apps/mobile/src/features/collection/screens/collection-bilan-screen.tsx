@@ -103,6 +103,7 @@ export function CollectionBilanScreen({
 
   return (
     <Page
+      blurHeader
       header={
         <>
           {header}

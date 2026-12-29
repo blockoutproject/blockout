@@ -1,7 +1,6 @@
-import { Platform, type TextStyle } from "react-native";
+import { Platform, type TextStyle, type ViewStyle } from "react-native";
 import { cardSurfaces } from "./card-surfaces";
 import {
-  actionFinish,
   lightSelection,
   capsuleFinish,
   neutralSurface,
@@ -10,7 +9,7 @@ import {
 
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
 const reference = { white: "#FFFFFF", neutral900: "#171717" };
-const overlayScrim = "#050508AD";
+const overlayScrim = "#1010127A";
 const border = { thin: 1, subtle: 1.5 };
 
 /** Sporting owners supply both approved appearances; the theme never derives division colors. */
@@ -18,6 +17,18 @@ export interface ContextColors {
   primary: string;
   onAction: string;
 }
+
+/** Context Color/Neutral aliases resolved through the current Semantic Color appearance. */
+export const neutralContext: { light: ContextColors; dark: ContextColors } = {
+  light: {
+    primary: reference.neutral900,
+    onAction: reference.white,
+  },
+  dark: {
+    primary: lightSelection,
+    onAction: reference.neutral900,
+  },
+};
 
 /** These action and count badge pairs keep the same contrast in both appearances. */
 const actionColors = {
@@ -30,15 +41,16 @@ const actionColors = {
 /** Semantic color roles retain identical keys in light and dark modes. */
 export const appearanceColors = {
   light: {
-    action: actionFinish.light,
+    command: {
+      backgroundColor: reference.white,
+      borderColor: "#20212424",
+      borderWidth: border.thin,
+    },
+    scoreShadow: "0px 2px 6px #00000014",
     capsule: capsuleFinish.light,
     card: cardSurfaces(false, border.thin),
     canvas: "#FCFCFD",
-    canvasHighlight: "#7E8FB2",
-    canvasHighlightStart: 0.025,
-    canvasTintStart: 0.01,
-    canvasHighlightEnd: 0.05,
-    canvasTintEnd: 0.05,
+    page: reference.white,
     surface: reference.white,
     subtle: "#2021240F",
     // Soft grouped surface approved through the native moderation review; its designated-library projection is tracked by F08.
@@ -62,8 +74,6 @@ export const appearanceColors = {
     skeleton: "#EDEDEE",
     // Published UI Library surface/skeleton-header; ink remains surface/skeleton in both regions.
     skeletonHeader: "#EBEBEB",
-    onDarkAccent: reference.white,
-    onLightAccent: "#000000",
     raised: "#FFFFFFF7",
     // Neutral primary and inverse actions share this contrast pair.
     inverse: reference.neutral900,
@@ -73,14 +83,14 @@ export const appearanceColors = {
     fieldBorder: "#83868D",
     capsuleShadow: "0px 3px 12px #1424412B",
     text: "#1C1C1E",
-    accentPrimary: reference.neutral900,
+    accentPrimary: neutralContext.light.primary,
+    onAccent: neutralContext.light.onAction,
     secondaryText: "#414958",
     icon: "#1C1C1E",
     error: "#B42340",
     ...actionColors,
     focus: "#555555",
     overlayScrim,
-    onScrim: reference.white,
     successSubtle: "#287E6314",
     onSuccessSubtle: "#287E63",
     warning: "#F4C66A",
@@ -98,15 +108,16 @@ export const appearanceColors = {
     successToastSubtle: "#287E6311",
   },
   dark: {
-    action: actionFinish.dark,
+    command: {
+      backgroundColor: "#000000",
+      borderColor: "#FFFFFF2E",
+      borderWidth: border.thin,
+    },
+    scoreShadow: "0px 2px 6px #00000038",
     capsule: capsuleFinish.dark,
     card: cardSurfaces(true, border.thin),
     canvas: "#0D0D0E",
-    canvasHighlight: "#7885A5",
-    canvasHighlightStart: 0.05,
-    canvasTintStart: 0.01,
-    canvasHighlightEnd: 0.075,
-    canvasTintEnd: 0.08,
+    page: "#0D0D0E",
     surface: neutralSurface.dark,
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
@@ -125,8 +136,6 @@ export const appearanceColors = {
     performance: { won: "#76BCA6", lost: "#565A63" },
     skeleton: "#2B2B2D",
     skeletonHeader: "#121212",
-    onDarkAccent: reference.white,
-    onLightAccent: "#000000",
     raised: raisedDark,
     inverse: "#F7F7F8",
     onInverse: reference.neutral900,
@@ -135,14 +144,14 @@ export const appearanceColors = {
     fieldBorder: "#74777F",
     capsuleShadow: "0px 3px 12px #00000073",
     text: "#F7F7F8",
-    accentPrimary: lightSelection,
+    accentPrimary: neutralContext.dark.primary,
+    onAccent: neutralContext.dark.onAction,
     secondaryText: "#E1E4EB",
     icon: "#F7F7F8",
     error: "#FFB3C3",
     ...actionColors,
     focus: "#F7F7F8",
     overlayScrim,
-    onScrim: reference.white,
     // The action remains the same green; subtle feedback follows the dark semantic mode.
     successSubtle: "#76BCA614",
     onSuccessSubtle: "#76BCA6",
@@ -158,27 +167,15 @@ export const appearanceColors = {
   },
 };
 
-/** Context Color/Neutral aliases resolved through the current Semantic Color appearance. */
-export const neutralContext: { light: ContextColors; dark: ContextColors } = {
-  light: {
-    primary: reference.neutral900,
-    onAction: reference.white,
-  },
-  dark: {
-    primary: lightSelection,
-    onAction: reference.neutral900,
-  },
-};
-
 /** Membership aliases retain both Semantic Color appearances; eligibility never changes sporting context. */
 export const membershipColors = {
   light: {
-    fill: reference.neutral900,
+    fill: neutralContext.light.primary,
     content: reference.white,
     border: "#20212424",
   },
   dark: {
-    fill: lightSelection,
+    fill: neutralContext.dark.primary,
     content: reference.neutral900,
     border: "#FFFFFF2E",
   },
@@ -220,13 +217,15 @@ const radius = {
   sm: 8,
   control: 12,
   lg: 16,
-  media: 6,
+  badge: 6,
+  scoreCompact: 10,
   panelInset: 18,
   panel: 22,
   full: 999,
 };
 
-/** Platform touch/minimum: the native OS is fixed for the application's lifetime. */
+const slant = [{ skewX: "-6deg" }];
+const scoreSize = 40;
 const touch = { minimum: Platform.OS === "android" ? 48 : 44 };
 
 /** Core, Typography, Motion and Platform roles share a typed token structure. */
@@ -236,7 +235,7 @@ export const tokens = {
   layout: {
     header: 48,
     accessHeaderClearance: 69,
-    width: { narrow: 256, compact: 320 },
+    width: { compact: 320 },
     content: { start: spacing.sm, end: spacing.lg },
     form: { gap: spacing.lg, labelGap: spacing.tight },
     actions: {
@@ -254,29 +253,25 @@ export const tokens = {
       copyGap: spacing.xs,
     },
     selection: {
-      tabRadius: radius.control,
-      tabInset: spacing.lg,
-      compactTabInset: spacing.md,
-      tabVerticalInset: spacing.optical,
+      tabRadius: radius.scoreCompact,
+      tabInset: 3,
+      tabVerticalInset: (touch.minimum - 40) / 2,
       capsuleRadius: radius.panelInset,
       layoutRadius: radius.control,
       checkedStroke: 2.75,
-      gap: spacing.sm,
     },
     list: { gap: spacing.md },
-    section: { gap: spacing["2xl"] },
+    section: { gap: spacing["2xl"], titleGap: spacing.tight },
     surface: { inset: spacing.lg, gap: spacing.md },
     collection: { toolbarMinHeight: touch.minimum },
     // UI Library Core layout/identity/rail-width and min-height; public card dimensions include its border.
     identity: { railWidth: 84, minHeight: 136 },
   },
   radius,
+  slant,
   media: {
     radius: {
-      inline: radius.xs,
-      compact: radius.media,
       list: radius.sm,
-      tile: radius.control,
       preview: radius.lg,
       profile: radius.panelInset,
     },
@@ -293,13 +288,12 @@ export const tokens = {
   },
   size: {
     control: { default: 48, compact: 36, season: 34 },
-    icon: { sm: 16, md: 20, lg: 24 },
+    icon: { sm: 16, entry: 18, md: 20, lg: 24 },
     media: { row: 40, entity: 48, match: 32, profile: 64, mapMarker: 52 },
   },
   touch,
   border,
-  opacity: { disabled: 0.45 },
-  // Native presets own their tint. The header fallback projects overlay/header-scroll from the UI Library.
+  opacity: { disabled: 0.45, pressed: 0.9 },
   blur: {
     navigation: {
       intensity: 100,
@@ -345,7 +339,15 @@ export const tokens = {
   sporting: {
     headerMinHeight: 72,
     teamMinHeight: 64,
-    scoreSize: 40,
+    scoreCell: {
+      minWidth: scoreSize,
+      minHeight: scoreSize,
+      padding: spacing.xs,
+      borderRadius: radius.scoreCompact,
+      transform: slant,
+      justifyContent: "center",
+      alignItems: "center",
+    } satisfies ViewStyle,
     calendarShadowGutter: 12,
     calendarMatch: { teamMinHeight: 56, timeWidth: 56 },
     dateMinWidth: 120,
@@ -398,7 +400,32 @@ export const tokens = {
       lineHeight: 38,
       letterSpacing: -0.32,
     },
+    score: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 22,
+      lineHeight: 25,
+      letterSpacing: -0.22,
+      textAlign: "center",
+    },
     navigation: { fontFamily: "Outfit-Bold", fontSize: 16, lineHeight: 22 },
+    tab: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 13,
+      lineHeight: 18,
+      letterSpacing: 0.13,
+    },
+    section: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 17,
+      lineHeight: 21,
+      letterSpacing: -0.34,
+    },
+    row: {
+      fontFamily: "Outfit-Medium",
+      fontSize: 15,
+      lineHeight: 20,
+      letterSpacing: -0.15,
+    },
     // Native text scaling supplies enlarged navigation labels.
     navigationLabel: {
       fontFamily: "Outfit-Medium",

@@ -2,12 +2,10 @@ import { ChevronRight } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { DivisionResponse } from "../../../../.generated/schemas/index.zod";
-import {
-  DivisionPaint,
-  SportingMedia,
-} from "@/features/sporting/match-consultation";
+import { DivisionPaint } from "@/features/sporting/match-consultation";
+import { SportingMedia } from "@/features/sporting/media";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { Skeleton } from "@/shared/components/skeleton";
+import { LogoSkeleton, Skeleton } from "@/shared/components/skeleton";
 import { Surface } from "@/shared/components/surface";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -40,7 +38,6 @@ export function DivisionCard({
           <SportingMedia
             key={artwork?.dataUpdatedAt}
             identity={division}
-            kind="division"
             pendingPlaceholder="skeleton"
             size={logoSize}
             uri={artwork?.data ?? undefined}
@@ -86,12 +83,7 @@ export function DivisionsLoading() {
                   { backgroundColor: colors.skeletonHeader },
                 ]}
               />
-              <Skeleton
-                width={logoSize}
-                height={logoSize}
-                shape="rectangle"
-                radius={tokens.media.radius.preview}
-              />
+              <LogoSkeleton size={logoSize} />
             </>
           }
           title={<TextSkeleton width={130} />}

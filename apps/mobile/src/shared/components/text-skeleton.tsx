@@ -7,6 +7,7 @@ export interface TextSkeletonProps {
   role?:
     | "metadata"
     | "label"
+    | "section"
     | "body"
     | "navigation"
     | "title"
@@ -18,6 +19,7 @@ export interface TextSkeletonProps {
 
 const textRoles = {
   metadata: { lineHeight: tokens.typography.metadata.lineHeight, ink: 8 },
+  section: { lineHeight: tokens.typography.section.lineHeight, ink: 12 },
   label: { lineHeight: tokens.typography.label.lineHeight, ink: 9 },
   body: { lineHeight: tokens.typography.body.lineHeight, ink: 10 },
   navigation: { lineHeight: tokens.typography.navigation.lineHeight, ink: 11 },

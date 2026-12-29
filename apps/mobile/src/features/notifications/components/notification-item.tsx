@@ -1,3 +1,4 @@
+import { ScoreCell } from "@/shared/components/score-cell";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
@@ -14,7 +15,6 @@ import {
 import {
   NotificationCard,
   notificationCardLayout as layout,
-  notificationScoreSize,
   notificationTeamLines,
   useNotificationTeamHeight,
 } from "./notification-card-layout";
@@ -163,18 +163,7 @@ export function NotificationItem({
               <View style={layout.scores}>
                 {teams.map(({ value, side }) => (
                   <View key={side} style={layout.scoreSlot}>
-                    <View
-                      style={[styles.score, { backgroundColor: colors.subtle }]}
-                    >
-                      <Text
-                        style={[
-                          tokens.typography.navigation,
-                          { color: colors.text },
-                        ]}
-                      >
-                        {value}
-                      </Text>
-                    </View>
+                    <ScoreCell primary={division.color} value={value} />
                   </View>
                 ))}
               </View>
@@ -209,14 +198,5 @@ const styles = StyleSheet.create({
     width: tokens.spacing.sm,
     height: tokens.spacing.sm,
     borderRadius: tokens.radius.full,
-  },
-  score: {
-    minWidth: notificationScoreSize.width,
-    minHeight: notificationScoreSize.height,
-    borderRadius: tokens.radius.sm,
-    paddingHorizontal: tokens.spacing.xs,
-    paddingVertical: tokens.spacing.optical,
-    alignItems: "center",
-    justifyContent: "center",
   },
 });

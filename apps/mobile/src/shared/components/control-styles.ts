@@ -1,10 +1,4 @@
 import type { ViewStyle } from "react-native";
-import { accentGradient } from "@/shared/theme/finishes";
-import {
-  actionColorStops,
-  readableGradient,
-  solidForeground,
-} from "@/shared/theme/solid-foreground";
 import { tokens } from "@/shared/theme/tokens";
 import type { Theme } from "@/shared/theme/theme-provider";
 
@@ -14,28 +8,15 @@ export const compactTarget = {
   justifyContent: "center",
 } satisfies ViewStyle;
 
-export type ButtonVariant =
-  "primary" | "inverse" | "success" | "destructive" | "secondary";
+export type ButtonVariant = "primary" | "success" | "destructive" | "secondary";
 
-/** Neutral finishes, contextual accents and semantic fills keep their own foregrounds. */
-export function buttonPaint(
-  variant: ButtonVariant,
-  colors: Theme["colors"],
-  contextColor?: string,
-  contextGradient?: readonly string[] | null,
-) {
+export function buttonPaint(variant: ButtonVariant, colors: Theme["colors"]) {
   switch (variant) {
     case "primary":
-    case "inverse":
-      return contextColor
-        ? divisionPaint(contextColor, variant, contextGradient)
-        : {
-            foreground: colors.onInverse,
-            surface: {
-              backgroundColor: colors.inverse,
-              ...colors.action.primary,
-            },
-          };
+      return {
+        foreground: colors.onAccent,
+        surface: { backgroundColor: colors.accentPrimary },
+      };
     case "success":
       return {
         foreground: colors.onSuccessAction,
@@ -49,39 +30,9 @@ export function buttonPaint(
     case "secondary":
       return {
         foreground: colors.text,
-        surface: colors.action.secondary,
+        surface: colors.command,
       };
   }
-}
-
-/** Bounds interpolated opaque colors so the primary ink remains readable across the gradient. */
-function divisionPaint(
-  color: string,
-  variant: "primary" | "inverse",
-  gradient?: readonly string[] | null,
-) {
-  const foreground = solidForeground(color);
-  const surface = { backgroundColor: color };
-  if (variant === "inverse") {
-    return {
-      foreground,
-      surface: { ...surface, backgroundImage: accentGradient(color) },
-    };
-  }
-  const stops = gradient ?? actionColorStops(color);
-  const uniform = stops.every(
-    (stop) => stop.toLowerCase() === color.toLowerCase(),
-  );
-  if (uniform || !readableGradient(foreground, stops)) {
-    return { foreground, surface };
-  }
-  return {
-    foreground,
-    surface: {
-      ...surface,
-      backgroundImage: `linear-gradient(120deg, ${stops.join(", ")})`,
-    },
-  };
 }
 
 /** Keep progress at full contrast while activation is locked. */
