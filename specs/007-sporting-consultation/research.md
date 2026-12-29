@@ -34,7 +34,7 @@ FR-008 consumes [F13’s shared-route/anchored-Stack composition](../003-shared-
 
 ## Club, Team and Pool identities
 
-**Decision**: Compose one `SportingIdentity` and one `SportingPageHeader` per page from its admitted detail. Keep the existing [Expo Router stack](https://docs.expo.dev/router/basics/navigation/) and exact resource links. Use the existing tab reset key for Club Teams and both calendars when their season changes.
+**Decision**: Use one identity and compact header per page from its admitted detail. Keep the existing [Expo Router stack](https://docs.expo.dev/router/basics/navigation/) and exact resource links. A Club season change resets Teams and both calendars while preserving the active tab and Infos position.
 
 **Rationale**: [Native text](https://reactnative.dev/docs/0.88/text#numberoflines) and wrapping rows size the column for the [shared pager](../003-shared-quality/research.md#native-paging-and-navigation). The club and its information remain the same when the season changes. [React keys](https://react.dev/learn/preserving-and-resetting-state#option-2-resetting-state-with-a-key) let only the three dependent scenes start fresh.
 
@@ -128,7 +128,7 @@ The relay uses the existing OkHttp 5.2.1 dependency with connection retries and 
 
 On the installed Expo Fetch/RN 0.88.1 combination, binary responses use React Native's Blob, which lacks `arrayBuffer()`. The temporary-file adapter therefore uses the installed native `FileReader.readAsArrayBuffer`, with the same request signal, rather than adding a Blob dependency or bypassing the generated transport. The existing reader’s download/file operation and native decode callbacks retain lifecycle ownership. A first active load uses the shared skeleton. After failure, explicit Retry intent retains the Error Card while those same native owners re-enter loading; actual operation progress alone occupies its button. Keep Close/Return usable, renewed failure retryable and temporary-file cleanup unchanged. Profile, Support and sporting-editor image fields use passive media without an enlarged viewer; their owners retain selection, drafts, files and authorization. Optional row/identity artwork uses its nominal fallback without expanding notices. No new media manager, download controller or generic recovery abstraction is justified.
 
-The full-screen reader uses the native route’s top and bottom insets for its header and PDF viewport. [F10 presentation research](../012-reports-feature-suggestions/research.md#present-support-over-the-current-visit) explains why the reader shares the root stack with assistance.
+The full-screen reader uses the native route’s top and bottom insets for its header and PDF viewport. Verify [F10 assistance](../012-reports-feature-suggestions/research.md#present-support-over-the-current-visit) on iOS and Android. The form must remain visible and usable above the reader. Returning must preserve the authorized document and reading position.
 
 **Alternatives**: System external readers do not guarantee reading without another installed application. A Google Drive viewer adds a third-party dependency and disclosure of the source URL. A custom PDF renderer or patched dependency would duplicate supported native rendering.
 

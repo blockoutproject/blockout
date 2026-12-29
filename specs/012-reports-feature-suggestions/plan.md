@@ -14,7 +14,7 @@ Offer one private form through Profile, public sign-in help and confirmed screen
 
 **Language/Version**: Java 25 / Spring Boot 4.1.1; TypeScript / Expo SDK 58 / React Native 0.88 / React 19.3.0, under [F13](../003-shared-quality/plan.md).
 
-**Primary Dependencies**: Spring MVC/RestClient, Java ProcessBuilder and ordinary image decoding; official GitHub CLI 2.102.0 available through the host-run backend process's explicit `PATH`. Existing React Hook Form/Zod, TanStack Query and SDK-compatible Expo ImagePicker/ImageManipulator. Expo Router owns navigation. Add the SDK-compatible `expo-sensors` package to the mobile workspace for foreground accelerometer events. The CLI is an invoked binary, not a new service or Java SDK.
+**Primary Dependencies**: Spring MVC/RestClient, Java ProcessBuilder and ordinary image decoding. The host-run backend invokes the official GitHub CLI 2.102.0 through its explicit `PATH`. Mobile uses React Hook Form/Zod, TanStack Query, Expo ImagePicker/ImageManipulator and Expo Router. The choice of [shake detection](research.md#detect-a-deliberate-shake) remains open.
 
 **Storage**: GitHub private issues and native attachments only. Current mobile draft and private backend temporary files are transient. No SQL ticket table, parallel image store, support backup or migration.
 
@@ -32,7 +32,7 @@ Offer one private form through Profile, public sign-in help and confirmed screen
 
 ## Constitution Check
 
-The maintainer approved the shared direction and separately approved the final Profile entries, system confirmation, assistance form and receipt on 2026-12-21. The reader shortcut belongs to [F15](../015-in-app-announcements/plan.md#constitution-check). Before research and after interface design, FR-001, FR-006–007, FR-014 and FR-032 retain one visit and the existing multipart boundary. The only new native dependency supplies motion samples. No new storage or service is required. [Native checks](quickstart.md#screen-reporting-on-phones) remain open.
+The maintainer approved the shared direction and separately approved the final Profile entries, system confirmation, assistance form and receipt on 2026-12-21. The reader shortcut belongs to [F15](../015-in-app-announcements/plan.md#constitution-check). FR-001, FR-006–007, FR-014 and FR-032 retain one visit and the existing multipart boundary. No new storage or service is required. [Native checks](quickstart.md#screen-reporting-on-phones) remain open.
 
 | Principle         | Application                                                                                                                                                                                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -61,9 +61,8 @@ specs/012-reports-feature-suggestions/
 
 ```text
 apps/backend/   # support validation, GitHub/CLI adapter and independent Discord signal
-apps/mobile/app.config.ts  # sensor configuration
-apps/mobile/src/app/       # guarded presentation and route composition
-apps/mobile/src/features/support/  # gesture, origin, visit and request
+apps/mobile/src/app/       # access and navigation
+apps/mobile/src/features/support/  # origin, visit and request
 contracts/http/mobile/support/
 ├── paths.yaml
 └── schemas.yaml
@@ -91,17 +90,17 @@ After complete receipt, attempt a bounded private operator signal with a generic
 
 ### Access and presentation
 
-Use one foreground [Expo Accelerometer](https://docs.expo.dev/versions/v58.0.0/sdk/accelerometer/) subscription in `features/support` under the access, session and announcement providers in `app/_layout.tsx`. Stop sampling on loss of access, backgrounding or [Android window blur](https://reactnative.dev/docs/0.88/appstate#blur-android). Keep tracking Android window focus while sampling is disabled. Resume [gesture detection](research.md#detect-a-deliberate-shake) from fresh samples. Keep motion data out of storage. Configure the [iOS motion description](https://docs.expo.dev/versions/v58.0.0/sdk/sensors/) in French. Use no startup prompt, high-rate permission or background service. [Exclude](https://docs.expo.dev/guides/permissions/#android) unused activity recognition from the merged Android manifest.
+Limit [gesture detection](research.md#detect-a-deliberate-shake) to eligible foreground screens. Stop on access loss, backgrounding or [Android window blur](https://reactnative.dev/docs/0.88/appstate#blur-android). Resume only with fresh input after focus returns. Never store motion data. Keep Profile help available without motion input. Use no startup prompt, background service or high-rate permission. Provide any required iOS purpose text in French. Exclude unused activity recognition from the merged Android manifest.
 
 Derive the screen, action and sporting identity from the focused route and current feature state. Normalize them once in `support-context.ts` under the [origin contract](contracts/README.md#mobile-entry-and-origin). Do not obtain context from previous taps or extra reads. `support-device-context.ts` supplies available platform facts.
 
-Keep one native confirmation pending until dismissal. Losing the originating screen, session or access invalidates its answer without freeing the prompt. Ignore a shake during another report prompt, support, an announcement or its preview. Use existing presentation signals for blocking native UI. Leave system and provider dialogs to their owners. No global dialog manager or delayed gesture replay. F15 defers automatic display until the prompt and form are gone.
+Keep one native confirmation pending until dismissal. Losing the originating screen, session or access invalidates its answer without freeing the prompt. Ignore shakes during confirmation, support, an announcement or its preview, system dialogs and provider presentations. Never replay a blocked gesture. F15 defers automatic display until the prompt and form are gone.
 
-Present `app/support/_layout.tsx` as a [full-screen modal](https://docs.expo.dev/router/advanced/modals/) in the root Stack, with the form as anchor for its choice sheet. Guard ordinary access with [Stack.Protected](https://docs.expo.dev/router/advanced/protected/). Until [discovery](../014-v1-v2-transition/spec.md#functional-requirements) completes, only a confirmed in-app report can open support. A direct link still opens discovery. Returning from support leaves discovery on the same step.
+The existing routes in `apps/mobile/src/app/(recovery)/support/` share a form and choice sheet. Preserve ordinary access checks. Until [discovery](../014-v1-v2-transition/spec.md#functional-requirements) completes, only a confirmed in-app report can open support. A direct link still opens discovery. Returning from support leaves discovery on the same step.
 
-Keep origin and draft in memory for the [same visit and account](data-model.md#state-and-effects). A direct URL supplies no origin. Push over the current route and pop only support on return. Preserve the underlying work in place. Use the shared dirty guard on the visit so a choice sheet keeps the draft and a late exit confirmation preserves a completed receipt.
+Keep origin and draft in memory for the [same visit and account](data-model.md#state-and-effects). A direct URL supplies no trusted origin. Leaving a populated form requires confirmation only for the support draft. Opening a choice preserves that draft. A late exit confirmation must leave a completed receipt visible.
 
-Present the [F03 reader](../007-sporting-consultation/plan.md#mobile-state-and-navigation) at the same stack level. Keep settings previews in the [authorized operations stack](../013-administration-app-configuration/plan.md#responsibilities-and-authorization). This avoids independent native windows obscuring the form on iOS. Existing contextual sheets stay in their own stack.
+Verify that support [opens above the current screen](research.md#present-support-over-the-current-visit), including contextual sheets, the [F03 reader](../007-sporting-consultation/plan.md#mobile-state-and-navigation) and [authorized settings previews](../013-administration-app-configuration/plan.md#responsibilities-and-authorization). Closing support restores the same work, file and position while access remains valid. A save completing underneath must affect only its original editor.
 
 ### Submission
 

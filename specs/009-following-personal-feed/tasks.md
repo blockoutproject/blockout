@@ -16,7 +16,7 @@ description: "Implementation tasks for F06 following and the personal feed"
 
 - **[P]** identifies distinct-file work that may run together after its prerequisites.
 - **[USn]** retains the specification's story number.
-- Checked tasks describe their original implementation and evidence. Reuse an earlier change only after checking the integration baseline. The open tasks cover remaining adoption and qualification.
+- Checked tasks describe their original implementation and evidence. Start open tasks from the approved design and the code on `main`.
 
 ## Path Conventions
 
@@ -195,11 +195,11 @@ description: "Implementation tasks for F06 following and the personal feed"
 
 ## Shared sporting consumers
 
-Integrate these changes with their F03 owners before splitting the personal destinations. Reuse the reviewed changes where present and port only missing behavior. Update consumer tests before replacing imports, styles or props.
+Update consumer tests first. Integrate the shared sporting changes with F03 before splitting the personal destinations.
 
 - [ ] T069 [US3] With [F03 T270–T272](../007-sporting-consultation/tasks.md#common-sporting-rows), migrate `apps/mobile/src/features/following/components/followed-lists.tsx` to the shared sporting rows and loading states. Adapt `__tests__/personal-screen.test.tsx` for exact targets and the [season label](../007-sporting-consultation/data-model.md#sporting-list-rows) only under All seasons, including a single represented season. Retire unused row imports and loaders.
-- [ ] T071 [US1] With [F03 T274–T275](../007-sporting-consultation/tasks.md#identities-club-infos-and-standings), align `apps/mobile/src/features/following/components/follow-button.tsx`, `follower-count.tsx` and the feature’s `index.ts` with the shared sporting identity. Verify `__tests__/follow-recovery.test.tsx`, confirmed selection, guest entry and the independent audience count. Preserve the existing read and write owners.
-- [ ] T070 [US4] With [F03 T276–T278](../007-sporting-consultation/tasks.md#all-calendars), reuse the common calendar and loading states in `apps/mobile/src/features/following/components/personal-calendar.tsx` and `screens/personal-screen.tsx`. Adapt `__tests__/personal-screen.test.tsx` for a single loading announcement, exact pool and match links, simultaneous matches and both [calendar empty states](data-model.md#derived-read-models). Remove any obsolete presentation switch.
+- [ ] T071 [US1] With [F03 T274–T275](../007-sporting-consultation/tasks.md#identities-club-infos-and-standings), align `apps/mobile/src/features/following/components/follow-button.tsx` and `follower-count.tsx` with the shared sporting identity. Verify `__tests__/follow-recovery.test.tsx`, confirmed selection, guest entry and the independent audience count. Preserve the existing read and write owners.
+- [ ] T070 [US4] With [F03 T276–T278](../007-sporting-consultation/tasks.md#all-calendars), check the shared calendar and loading states in `apps/mobile/src/features/following/components/personal-calendar.tsx` and `screens/personal-screen.tsx`. Update `__tests__/personal-screen.test.tsx` for a single loading announcement, exact pool and match links, simultaneous matches and both [calendar empty states](data-model.md#derived-read-models).
 
 ## Home and Following destinations
 

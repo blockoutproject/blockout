@@ -16,7 +16,7 @@ description: "Implementation tasks for F04 search and discovery"
 
 - **[P]** identifies distinct-file work that may run together after its prerequisites.
 - **[USn]** retains the specification's story number.
-- Paths identify implementation or its qualification source. Checked tasks record the completed scope; remaining boxes stay unchecked.
+- Paths identify implementation or its qualification source. Checked tasks record the completed scope. Start open tasks from the approved design and the code on `main`.
 
 ## Path Conventions
 
@@ -102,7 +102,7 @@ description: "Implementation tasks for F04 search and discovery"
 - [ ] T075 [US3] Compose `apps/mobile/src/features/discovery/screens/search-screen.tsx` with `apps/mobile/src/shared/components/search-toolbar.tsx` and `search-field.tsx` via `PagedTabs.renderTabBar`. Place one matte “Rechercher” field with text-only clear above the tabs. Omit Back and shared shortcuts. Show Filters only on the settled Teams or Pools tab, subject to T078. Derive the dot and accessible state from `hasChangedFilters`.
 - [ ] T076 [US3] In `apps/mobile/src/features/discovery/`, let the toolbar dismiss the keyboard on opening, remove the duplicate reset from `screens/search-screen.tsx` and initialize the draft once in `components/search-filters.tsx` from available applied choices. Use `forms/search-visit.tsx` and `model/search-filters.ts` to reconcile [SearchFilters.seasonId, SearchFilters.divisionId, SearchFilters.format and SearchFilters.gender](data-model.md#read-and-mobile-values) only on successful options reads. Preserve explicit All and valid choices. Reset edits the draft, dismissal discards it without confirmation and Apply updates only the originating tab.
 - [ ] T077 [US3] Compose the four open filter rows and selectors in `apps/mobile/src/features/discovery/components/search-filters.tsx` and `search-filter-choice.tsx`. Expose the field name and value on each button, one checked radio option per list and the F03 division logo. Keep the division ring on the row around the borderless image slot through loading, absence or failure. Use the neutral icon for the unrestricted choice. Choosing updates one draft value and returns. Back preserves all previous edits.
-- [ ] T082 [US3] After T074–T079, reuse `apps/mobile/src/shared/components/search-toolbar.tsx` in the administrative consumers, including `apps/mobile/src/features/contributions/screens/moderation-screen.tsx`. Keep their own filters. Remove redundant command wrappers and verify all four selectors against F13 FR-040.
+- [ ] T082 [US3] After T074–T079, check the existing administrative uses of `apps/mobile/src/shared/components/search-toolbar.tsx`, including `apps/mobile/src/features/contributions/screens/moderation-screen.tsx`. Preserve their filters and verify all four Search selectors against F13 FR-040.
 
 ---
 
@@ -130,7 +130,7 @@ description: "Implementation tasks for F04 search and discovery"
 
 - [x] T072 [US4] Implement one hydration per nonempty native batch of at most 200 candidates in `apps/backend/src/main/java/com/blockout/backend/search/application/ReadSearch.java`, preserving examples/order/lookahead/cursor/evaluation-bound/current restrictions. Qualify direct traversal and the real bounded SQL hydration in existing search integration tests; record scoped outcomes in normal delivery evidence.
 
-- [ ] T081 [P] [US4] In `apps/mobile/src/features/discovery/model/search-result.ts`, pass [`season.label` from F03 data-model.md](../007-sporting-consultation/data-model.md#sporting-list-rows) for every team and pool. Use only the club identity and [authorized city](../007-sporting-consultation/data-model.md#sporting-list-rows) for clubs. Use the F03 row and loader in `components/search-results.tsx` for examples, results and previews. Remove loader-only resource props from `components/search-scene.tsx` and `screens/search-screen.tsx`. Update the `SportingLogo` import in `components/search-filter-icon.tsx`. Verify T080 with UUID reconciliation, keyboard dismissal, paging and recovery unchanged.
+- [ ] T081 [P] [US4] In `apps/mobile/src/features/discovery/model/search-result.ts`, include the [season label](../007-sporting-consultation/data-model.md#sporting-list-rows) for every team and pool. Use only the club identity and authorized city for clubs. Use the shared F03 row and loading state in `components/search-results.tsx` for examples, results and previews. Verify T080 with UUID reconciliation, keyboard dismissal, paging and recovery unchanged.
 - [ ] T083 [US4] After T080–T081, remove any remaining duplicate result presentation from `apps/mobile/src/features/discovery/components/search-results.tsx`. Confirm examples and typed results share the same rows and keep the loaded count in the compact heading.
 
 ## Phase 6: User Story 5 — Understand errors and retry search (Priority: P1)
@@ -198,7 +198,7 @@ description: "Implementation tasks for F04 search and discovery"
 
 ### Phase Dependencies
 
-- **Result rows**: Prepare T080 alongside [F03 T270](../007-sporting-consultation/tasks.md). After F03 T271, integrate T081 and T083 in parallel with Club and Following. Use the same [result checks](quickstart.md#result-rows-and-traversal) for examples and typed results in [F13 T283](../003-shared-quality/tasks.md#sporting-rows).
+- **Result rows**: Prepare T080 alongside [F03 T270](../007-sporting-consultation/tasks.md). Integrate T081 and T083 with F03 T271, Club and Following. Use the same [result checks](quickstart.md#result-rows-and-traversal) for examples and typed results in [F13 T283](../003-shared-quality/tasks.md#sporting-rows).
 
 - For Search controls, run T074 alongside [F13 T279–T280](../003-shared-quality/tasks.md#search-controls). Integrate T075 and T076 in order after T074 and the shared controls. T077 follows T076 and F13 T281. Verify recovery with T078, finish the heading with T079, complete T082 and run the combined native journey once under F13 T282. [F10 T082](../012-reports-feature-suggestions/tasks.md) and [F15 T040](../015-in-app-announcements/tasks.md) own shortcut removal and relocation.
 

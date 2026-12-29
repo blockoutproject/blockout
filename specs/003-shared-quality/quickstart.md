@@ -48,7 +48,9 @@ Exercise omitted values, explicit clears, failed submissions and draft retention
 
 ## Native UI and approved design
 
-Compare the changed flow with the [approved design scope](spec.md#evidence-scope) using a compatible native build.
+Compare a representative use of each changed role with its [approved design](spec.md#evidence-scope) on native iOS and Android builds. Match viewport width, text scale, theme, data and interaction state. Compare content bounds, insets, baselines, line breaks, shape and color. Check linked values in the design source before adjusting a token.
+
+Fix shared discrepancies at their owner and recheck affected callers. Include a compact layout with larger text. Keep the reference, matching captures and any justified system differences in the existing delivery evidence.
 
 ### Sporting rows
 

@@ -21,7 +21,7 @@ Tap Send twice before the form updates. Expect one request. Delay the response a
 Use [native builds](../../README.md#mobile) with production-equivalent permissions and development menus off on physical iOS and Android phones.
 
 1. A direct link cannot bypass discovery. Check the gesture explanation and Profile alternative. Confirm and return to the same step.
-2. Compare deliberate shaking with scrolling, walking and putting the phone down. Include the keyboard, shake-to-undo and system dialogs. Expect one prompt, no capture, submission, replay or interruption of protected presentations.
+2. Compare deliberate shaking with scrolling, walking and putting the phone down. Include the keyboard and shake-to-undo. Expect one prompt for a deliberate shake on an eligible screen. During an announcement, its preview, support, a pending confirmation, a system dialog or a provider presentation, expect none. Verify no capture, submission or replay.
 3. Cover a dirty editor, Search choice, settings preview and PDF. Cancel, discard or send support. Preserve input, selection, file and position without saving. Revoke access or change account and check isolation.
 4. Complete a pending settings or announcement save beneath Support. Keep Support open and avoid a second save on return.
 5. Inspect [metadata](contracts/README.md#mobile-entry-and-origin) after failed Match, link and document reads, follow actions, Search, contribution and general help. Check “Signaler ce lien” still opens version-specific moderation.

@@ -10,7 +10,7 @@ description: "Implementation tasks for F03 sporting consultation and navigation"
 
 **Tests**: A01–A35, FR-036 and SC-001–008 explicitly require qualification. Write automated tests first with meaningful failures before associated implementation. Prepare manual/native cases before their setup and execute only with actual prerequisites and authorization. Synthetic fixtures, generated compilation, PostgreSQL execution, native devices and real source evidence establish distinct boundaries.
 
-**Current work**: [T270–T282](#approved-sporting-presentation). Earlier checks record evidence on the reviewed revisions only. Verify each integration against the approved composition.
+**Current work**: [T270–T282](#approved-sporting-presentation). Start from the approved design and the code on `main`. Earlier checks cover only the revisions tested.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -272,20 +272,20 @@ Checked tasks above cover their original scope. The following work uses [F13 fou
 
 ### Common sporting rows
 
-- [ ] T270 [US1] Adapt the reviewed cases in `apps/mobile/src/features/sporting/__tests__/sporting-pages.test.tsx` and `sporting-media.test.tsx`. Cover full labels, missing or replaced artwork, wrapping badges, busy state, one exact link and no repeated season on Club (A04, FR-008).
-- [ ] T271 [US1] Adapt the reviewed [row projection and layout](plan.md#sporting-list-rows) under `apps/mobile/src/features/sporting/`. Replace `entity-card-data.ts`, `entity-card.ts` and `components/sporting-entity-card.tsx` with `entity-row-data.ts`, `entity-row.ts` and `components/sporting-entity-row.tsx`. Reuse `components/sporting-media.tsx` for circular logos. Migrate `screens/club-screen.tsx`, [F04 T083](../008-search-discovery/tasks.md) and [F06 T069](../009-following-personal-feed/tasks.md) together before removing unused styles and exports.
+- [ ] T270 [US1] Extend `apps/mobile/src/features/sporting/__tests__/sporting-pages.test.tsx` and `sporting-media.test.tsx`. Cover full labels, missing or replaced artwork, wrapping badges, busy state, one exact link and no repeated season on Club (A04, FR-008).
+- [ ] T271 [US1] Replace the entity card layouts in `apps/mobile/src/features/sporting/` with the [shared row and loading state](plan.md#sporting-list-rows). Reuse the sporting media handling for circular logos. Update `screens/club-screen.tsx`, [F04 T081 and T083](../008-search-discovery/tasks.md) and [F06 T069](../009-following-personal-feed/tasks.md) together. Remove unused styles and exports.
 - [ ] T272 [US1] Run affected checks and [shared row cases](../003-shared-quality/quickstart.md#sporting-rows) on both platforms. Verify all six uses with long names, both themes, enlarged text, exact destinations and a retained Club season. Record limits.
 
 ### Identities, Club Infos and standings
 
 - [ ] T273 [US1] Update `apps/mobile/src/features/sporting/__tests__/sporting-pages.test.tsx`, `contact-link.test.tsx`, `pool-map.test.tsx` and `pool-standings.test.tsx` for A01–A05, A18–A22 and A35. Retain the recovery cases in `apps/mobile/src/features/sporting/__tests__/sporting-recovery.test.tsx`. Cover conditional contacts and location, exact participation, a single ordered list, absent statistics and the independent Map record.
-- [ ] T274 [US1] Adapt the reviewed identities in `apps/mobile/src/features/sporting/components/` and `apps/mobile/src/features/sporting/screens/{team,pool,club}-screen.tsx`. Share `sporting-identity.tsx`, `sporting-page-header.tsx` and loading geometry. Keep one pager and restore independent collapse, restricted edits, refusal feedback and Club’s season reset. Wire `sporting-actions.tsx` to [F06 T071](../009-following-personal-feed/tasks.md). Use open rows in `contact-link.tsx` and the passive preview in `club-location.tsx`. Compose `club-season-sheet.tsx` from the common open selection rows. Verify season, rights and selection on Club (FR-002–FR-004).
+- [ ] T274 [US1] Update the shared identity, compact header and loading states in `apps/mobile/src/features/sporting/` for Team, Pool and Club (FR-002–FR-004). Preserve independent collapse per tab, authorized edits and refusal feedback. Integrate Follow and the independent count with [F06 T071](../009-following-personal-feed/tasks.md). Use open contact rows, a passive location preview and the shared choice rows for Club’s own seasons. Verify rights and selection. Changing the season must reset Teams and both calendars while preserving the active tab and Infos position.
 - [ ] T275 [US4] In `apps/mobile/src/features/sporting/components/`, align `pool-participation-link.tsx`, `pool-standings.tsx`, `standing-table.tsx` and `standings-loading.tsx` with FR-020. Remove the layout switch, podium and related state. In `pool-map.tsx`, put rank on the crest and points under the name per FR-024. Keep the missing-record action, markers and map gestures. Run the affected checks and [Club to Pool journey](quickstart.md#compact-sporting-headers), including [standings](quickstart.md#official-standings-and-participant-reads) and [Map](quickstart.md#participant-map-checks) on both platforms (SC-001, SC-005).
 
 ### All calendars
 
 - [ ] T276 [US3] Extend `apps/mobile/src/features/sporting/__tests__/sporting-calendar.test.tsx` for both categories across all four contexts. Cover equal times, missing values, qualified and special results, accessible day headings, exact links and the passive current Pool (A07, A13, A16–A17).
-- [ ] T277 [US3] Adapt the reviewed Home layout for all callers. In `apps/mobile/src/features/sporting/components/`, unify `sporting-calendar.tsx`, `calendar-match.tsx`, `calendar-loading.tsx` and `calendar-styles.ts` under [FR-016](spec.md#time-visibility-and-calendar-classification). Retire the grid, width observer and `apps/mobile/src/features/sporting/hooks/use-calendar-layout.ts`. Connect Home with [F06 T070](../009-following-personal-feed/tasks.md) without a separate presentation flag. Keep grouping, pagination, reveal keys and season ownership intact.
+- [ ] T277 [US3] Update the shared calendar and loading states in `apps/mobile/src/features/sporting/` for all eight views under [FR-016](spec.md#time-visibility-and-calendar-classification). Replace the lateral date rail and its grid calculations with the single-column layout. Verify the Home integration with [F06 T070](../009-following-personal-feed/tasks.md). Keep grouping, pagination, reveal keys and season ownership intact.
 - [ ] T278 [US3] Run the affected mobile checks and [calendar cases](quickstart.md#complete-day-calendar-qualification) on iOS and Android. Verify SC-004 in both themes, large text, sticky dates, full names, refresh and return. Record untested cases.
 
 ### Match and broadcast access
