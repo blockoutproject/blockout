@@ -1,11 +1,14 @@
 import { usePreventRemove } from "expo-router";
+import { ListChecks, MapPin } from "lucide-react-native";
 import { useState } from "react";
 import {
   SourceCatalogStatusEnum,
   type CollectionProviderEnum,
 } from "../../../../.generated/schemas/index.zod";
-import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
-import { SelectField } from "@/shared/components/select-field";
+import {
+  FilterField,
+  FilterSheetForm,
+} from "@/shared/components/filter-sheet-form";
 import { SelectionList } from "@/shared/components/selection-list";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
 import { supportsSourceScopeFilter } from "../model/collection-operator-source";
@@ -22,6 +25,24 @@ const statuses: SourceCatalogStatusEnum[] = [
   "not-read",
 ];
 
+const fields = {
+  status: {
+    label: "Statut",
+    icon: ListChecks,
+    all: "Tous les statuts",
+    options: statuses.map((value) => ({
+      value,
+      label: sourceCatalogLabels[value],
+    })),
+  },
+  scope: {
+    label: "Périmètre",
+    icon: MapPin,
+    all: "Tous les périmètres",
+    options: sourceScopes,
+  },
+};
+
 export function SourceFiltersSheet({
   provider,
   initial,
@@ -37,43 +58,24 @@ export function SourceFiltersSheet({
   const [choice, setChoice] = useState<keyof SourceFilters>();
   const closeChoice = () => setChoice(undefined);
   usePreventRemove(choice !== undefined, closeChoice);
-  const statusLabel = "Tous les statuts";
-  const scopeLabel = "Tous les périmètres";
+  const field = choice && fields[choice];
 
   return (
     <Sheet
-      title={
-        choice === "status"
-          ? "Statut"
-          : choice === "scope"
-            ? "Périmètre"
-            : "Filtres"
-      }
+      title={field?.label ?? "Filtres"}
+      back={!!choice}
       onClose={choice ? closeChoice : onClose}
     >
-      <SheetContent>
-        {choice === "status" ? (
+      <SheetContent compact>
+        {choice && field ? (
           <SelectionList
-            options={[
-              { value: undefined, label: statusLabel },
-              ...statuses.map((value) => ({
-                value,
-                label: sourceCatalogLabels[value],
-              })),
-            ]}
-            selected={draft.status}
-            onSelect={(status) => {
-              setDraft({ ...draft, status });
-              setChoice(undefined);
-            }}
-          />
-        ) : choice === "scope" ? (
-          <SelectionList
-            options={[{ value: undefined, label: scopeLabel }, ...sourceScopes]}
-            selected={draft.scope}
-            onSelect={(scope) => {
-              setDraft({ ...draft, scope });
-              setChoice(undefined);
+            variant="open"
+            icon={field.icon}
+            options={[{ value: undefined, label: field.all }, ...field.options]}
+            selected={draft[choice]}
+            onSelect={(value) => {
+              setDraft({ ...draft, [choice]: value });
+              closeChoice();
             }}
           />
         ) : (
@@ -81,18 +83,24 @@ export function SourceFiltersSheet({
             onApply={() => onApply(draft)}
             onReset={() => setDraft({})}
           >
-            <SelectField
-              label="Statut"
+            <FilterField
+              label={fields.status.label}
+              icon={fields.status.icon}
               value={
-                draft.status ? sourceCatalogLabels[draft.status] : statusLabel
+                draft.status
+                  ? sourceCatalogLabels[draft.status]
+                  : fields.status.all
               }
               onPress={() => setChoice("status")}
             />
             {supportsSourceScopeFilter(provider) && (
-              <SelectField
-                label="Périmètre"
+              <FilterField
+                label={fields.scope.label}
+                icon={fields.scope.icon}
                 value={
-                  draft.scope ? sourceScopeLabels[draft.scope] : scopeLabel
+                  draft.scope
+                    ? sourceScopeLabels[draft.scope]
+                    : fields.scope.all
                 }
                 onPress={() => setChoice("scope")}
               />

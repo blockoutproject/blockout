@@ -26,33 +26,28 @@ function useSportingSelection(
     filters: SearchFilters;
     initialKey: string;
   }>();
-  const [catalogue, setCatalogue] = useState<typeof query.data>();
+  const filters = selection?.filters;
 
-  function apply(filters: SearchFilters) {
+  function apply(next: SearchFilters) {
     setSelection((current) => ({
-      filters,
-      initialKey: current?.initialKey ?? hashKey([filters]),
+      filters: next,
+      initialKey: current?.initialKey ?? hashKey([next]),
     }));
   }
 
-  // Persist successful disappearance before a later reappearance can revive an obsolete choice.
-  // Adjusting this component's state during render prevents issuing a read with obsolete criteria.
-  // A new visit waits for the re-enabled read rather than initializing from the paused catalogue.
+  // Wait for this visit's successful read and drop obsolete choices before the list can request them.
   if (
     enabled &&
     query.isSuccess &&
     query.isFetchedAfterMount &&
-    query.fetchStatus === "idle" &&
-    query.data !== catalogue
+    query.fetchStatus === "idle"
   ) {
-    setCatalogue(query.data);
-    apply(reconcileSearchFilters(selection?.filters, query.data));
+    const next = reconcileSearchFilters(filters, query.data);
+    if (next !== filters) {
+      apply(next);
+    }
   }
-  const reset = useCallback(() => {
-    setSelection(undefined);
-    setCatalogue(undefined);
-  }, []);
-  const filters = selection?.filters;
+  const reset = useCallback(() => setSelection(undefined), []);
   const key = hashKey([filters]);
   // Resolving this visit's first filters continues the existing initial list.
   const listFilterKey =

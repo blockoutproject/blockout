@@ -35,7 +35,7 @@ Restrict a previously indexed resource and verify that current access rules win,
 
 ## Mobile journey
 
-1. As guest and member, scroll Search, change appearance, jump tabs and cancel a swipe. The field and tabs stay fixed. Examples, pending results and the loaded count scroll. Check the neutral indicator, no root Back or shortcut and no Filters on Clubs. Verify administrative Back and scrolling separately.
+1. As guest and member, scroll Search, change appearance, jump tabs and cancel a swipe. The field and tabs stay fixed. Examples, pending results and the loaded count scroll. Check the neutral indicator, no root Back or shortcut and no Filters on Clubs. With the relevant permissions, compare the [administrative search headers and filters](../003-shared-quality/quickstart.md#paging-chrome-and-navigation) at the same width, text size and theme.
 2. Open Filters while typing. The keyboard closes. Check fitted summary badges and plain choices, including the unrestricted value. Select a division without changing format or gender. Back from another choice preserves edits.
 3. Reset and dismiss by Close, Back or supported gesture. Reopen without confirmation. Only Apply commits. Keep a no-match combination and verify independent filters through Clubs and text clearing. Apply Reset and check the [current default](#current-options-and-retained-filters).
 4. Cover a choice with [support](contracts/README.md#existing-support-navigation-boundary) and return. Open a result and go back. Preserve position without an extra options request.

@@ -135,13 +135,17 @@ export function PageHeader({
 
 const BackIcon = Platform.OS === "android" ? ArrowLeft : ChevronLeft;
 
-export function BackButton({ onPress }: Readonly<{ onPress?: () => void }>) {
+export function BackButton({
+  onPress,
+  targetSize,
+}: Readonly<{ onPress?: () => void; targetSize?: number }>) {
   const router = useRouter();
   const { colors } = useTheme();
   return (
     <IconButton
       surface="header"
       label="Retour"
+      targetSize={targetSize}
       onPress={onPress ?? (() => backOrHome(router))}
     >
       <BackIcon

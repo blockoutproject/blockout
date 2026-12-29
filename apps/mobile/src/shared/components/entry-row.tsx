@@ -21,8 +21,10 @@ export interface EntryRowProps extends PressableProps {
   label: string;
   /** Optional visible text inside the row label. The string label remains its accessible name. */
   labelContent?: ReactNode;
-  /** A non-interactive badge stays beside the label, independently of the trailing disclosure. */
+  /** A non-interactive badge sits beside the label or underneath it for open choices. */
   labelAccessory?: ReactNode;
+  /** Open choices have compact insets, a larger leading slot and stacked wording. */
+  choice?: boolean;
   icon?: LucideIcon;
   /** Logos and checkboxes supply their own shape instead of a navigation icon. */
   leading?: ReactNode;
@@ -37,6 +39,7 @@ export function EntryRow({
   label,
   labelContent,
   labelAccessory,
+  choice = false,
   icon: Icon,
   leading,
   trailing,
@@ -70,15 +73,25 @@ export function EntryRow({
       {...actionState(disabled, loading, props.accessibilityState)}
       style={[
         entryRowStyle,
+        choice && styles.choice,
         { opacity: controlOpacity(disabled, loading) },
         style,
       ]}
     >
       {(Icon || leading) && (
         <View
-          style={[styles.icon, Icon && { backgroundColor: colors.subtle }]}
-          accessible={false}
-          importantForAccessibility="no-hide-descendants"
+          style={[
+            styles.icon,
+            choice && styles.choiceIcon,
+            Icon &&
+              (choice
+                ? {
+                    borderWidth: tokens.border.subtle,
+                    borderColor: colors.border,
+                  }
+                : { backgroundColor: colors.subtle }),
+          ]}
+          aria-hidden
         >
           {loading ? (
             <LoadingIndicator color={colors.icon} />
@@ -86,15 +99,27 @@ export function EntryRow({
             <Icon
               accessible={false}
               color={colors.icon}
-              size={tokens.size.icon.entry}
+              size={choice ? tokens.size.icon.lg : tokens.size.icon.entry}
             />
           ) : (
             leading
           )}
         </View>
       )}
-      <View style={[styles.labelGroup, loadingWithoutIcon && styles.hidden]}>
-        <Text style={[styles.label, { color: colors.text }]}>
+      <View
+        style={[
+          styles.labelGroup,
+          choice && styles.choiceGroup,
+          loadingWithoutIcon && styles.hidden,
+        ]}
+      >
+        <Text
+          style={[
+            styles.label,
+            choice && tokens.typography.navigation,
+            { color: colors.text },
+          ]}
+        >
           {labelContent ?? label}
         </Text>
         {labelAccessory}
@@ -126,6 +151,18 @@ export const entryRowStyle = StyleSheet.create({
 }).row;
 
 const styles = StyleSheet.create({
+  choice: {
+    minHeight: tokens.size.control.default,
+    paddingHorizontal: tokens.spacing.xs,
+    paddingVertical: tokens.spacing.xs,
+  },
+  choiceIcon: { width: tokens.size.media.row, height: tokens.size.media.row },
+  choiceGroup: {
+    flexDirection: "column",
+    flexWrap: "nowrap",
+    alignItems: "flex-start",
+    gap: tokens.spacing.optical,
+  },
   icon: {
     width: tokens.size.control.compact,
     height: tokens.size.control.compact,

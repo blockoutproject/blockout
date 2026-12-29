@@ -1,5 +1,6 @@
 import { useQueries } from "@tanstack/react-query";
 import { usePreventRemove } from "expo-router";
+import { Database, Layers, ListChecks } from "lucide-react-native";
 import { useState } from "react";
 import {
   CollectionOutcomeEnum,
@@ -7,10 +8,13 @@ import {
   type CollectionStageEnum,
 } from "../../../../.generated/schemas/index.zod";
 import { AccessFeedback } from "@/features/access/admission";
-import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
-import { ListLoading } from "@/shared/components/list-loading";
+import {
+  FilterChoicesLoading,
+  FilterField,
+  FilterSheetForm,
+  FilterSheetLoading,
+} from "@/shared/components/filter-sheet-form";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import { SelectField } from "@/shared/components/select-field";
 import { SelectionList } from "@/shared/components/selection-list";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
 import {
@@ -81,29 +85,32 @@ export function CollectionBilanFilters({
   const fields = {
     status: {
       label: "Statut",
+      icon: ListChecks,
       all: "Tous les statuts",
       options: statusOptions,
     },
     sourceId: {
       label: "Source",
+      icon: Database,
       all: "Toutes les sources",
       options: sourceChoices.map(({ id, label }) => ({ value: id, label })),
     },
     stage: {
       label: "Étape",
+      icon: Layers,
       all: "Toutes les étapes",
       options: stageOptions,
     },
   };
-  const loading = (
-    <ListLoading
-      label={competition ? "Chargement des sources" : "Chargement des filtres"}
-    />
-  );
 
   function renderContent() {
     if (!authority.enabled) {
-      return <AccessFeedback {...authority} loadingContent={loading} />;
+      return (
+        <AccessFeedback
+          {...authority}
+          loadingContent={<FilterSheetLoading count={competition ? 3 : 1} />}
+        />
+      );
     }
     if (!choice) {
       return (
@@ -111,8 +118,9 @@ export function CollectionBilanFilters({
           onApply={() => onApply({ ...draft, query })}
           onReset={() => setDraft({})}
         >
-          <SelectField
+          <FilterField
             label={fields.status.label}
+            icon={fields.status.icon}
             value={
               draft.status ? outcomeLabels[draft.status] : fields.status.all
             }
@@ -120,8 +128,9 @@ export function CollectionBilanFilters({
           />
           {competition && (
             <>
-              <SelectField
+              <FilterField
                 label={fields.sourceId.label}
+                icon={fields.sourceId.icon}
                 value={
                   draft.sourceId
                     ? (sourceChoices.find(
@@ -131,8 +140,9 @@ export function CollectionBilanFilters({
                 }
                 onPress={() => setChoice("sourceId")}
               />
-              <SelectField
+              <FilterField
                 label={fields.stage.label}
+                icon={fields.stage.icon}
                 value={
                   draft.stage ? stageLabels[draft.stage] : fields.stage.all
                 }
@@ -148,11 +158,20 @@ export function CollectionBilanFilters({
       sources &&
       (!sources.data || hasReadError(sources))
     ) {
-      return <ReadFeedback query={sources} loadingContent={loading} />;
+      return (
+        <ReadFeedback
+          query={sources}
+          loadingContent={
+            <FilterChoicesLoading label="Chargement des sources" />
+          }
+        />
+      );
     }
     const field = fields[choice];
     return (
       <SelectionList
+        variant="open"
+        icon={field.icon}
         options={[{ value: undefined, label: field.all }, ...field.options]}
         selected={draft[choice]}
         onSelect={(value) => {
@@ -165,10 +184,11 @@ export function CollectionBilanFilters({
 
   return (
     <Sheet
+      back={!!choice}
       title={choice ? fields[choice].label : "Filtres"}
       onClose={choice ? closeChoice : onClose}
     >
-      <SheetContent>{renderContent()}</SheetContent>
+      <SheetContent compact>{renderContent()}</SheetContent>
     </Sheet>
   );
 }

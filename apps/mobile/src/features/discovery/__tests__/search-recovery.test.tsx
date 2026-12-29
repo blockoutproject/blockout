@@ -383,7 +383,7 @@ it("opens the existing support form from failed Search without publishing the ed
     screen.getByRole("tab", { name: "Équipes", selected: true }),
   ).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Saisie confidentielle")).toBeOnTheScreen();
-  expect(screen.queryByRole("button", { name: "Filtres actifs" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Filtres" })).toBeNull();
   expect(screen.getByRole("alert")).toBeOnTheScreen();
   expect(mockFetch).toHaveBeenCalledTimes(reads);
 });
@@ -560,11 +560,8 @@ it("does not present a retained empty response as certain absence after a failed
   const user = userEvent.setup();
   await renderSearch();
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
-  await user.paste(
-    screen.getByPlaceholderText("Rechercher un club…"),
-    "Volley",
-  );
-  await screen.findByText("Rien trouvé cette fois");
+  await user.paste(screen.getByPlaceholderText("Rechercher"), "Volley");
+  await screen.findByText("Aucun résultat pour ces critères");
   mockFetch.mockImplementation((url: string) =>
     new URL(url).pathname.endsWith("/clubs")
       ? Promise.reject(new TypeError("offline"))
@@ -584,7 +581,9 @@ it("does not present a retained empty response as certain absence after a failed
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Oups, une erreur est survenue",
   );
-  expect(screen.queryByText("Rien trouvé cette fois")).not.toBeOnTheScreen();
+  expect(
+    screen.queryByText("Aucun résultat pour ces critères"),
+  ).not.toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Réessayer" })).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Volley")).toBeOnTheScreen();
 });
@@ -599,10 +598,7 @@ it("leaves a paused first Clubs read honest without a skeleton, false error or e
   mockFetch.mockClear();
 
   // When
-  await user.paste(
-    screen.getByPlaceholderText("Rechercher un club…"),
-    "Paused context",
-  );
+  await user.paste(screen.getByPlaceholderText("Rechercher"), "Paused context");
 
   // Then
   await waitFor(() =>
@@ -615,7 +611,7 @@ it("leaves a paused first Clubs read honest without a skeleton, false error or e
   expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("progressbar")).toBeNull();
-  expect(screen.queryByText("Rien trouvé cette fois")).toBeNull();
+  expect(screen.queryByText("Aucun résultat pour ces critères")).toBeNull();
   expect(mockFetch).not.toHaveBeenCalled();
 
   // When: native Query reconnection resumes this admitted read.
@@ -803,7 +799,7 @@ it("preserves applied filters and all accepted pages when the second reread page
   expect(screen.queryByText("Première page")).not.toBeOnTheScreen();
   expect(screen.queryByText("Deuxième page")).not.toBeOnTheScreen();
   expect(screen.queryByText("Remplacement incomplet")).not.toBeOnTheScreen();
-  expect(screen.queryByRole("button", { name: "Filtres actifs" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Filtres" })).toBeNull();
   const accepted = client.getQueryData<InfiniteData<DiscoveryPage>>(
     createDiscoveryContext("team", {
       q: "Volley",
@@ -910,7 +906,7 @@ it.each([
     // Then
     await screen.findByRole("alert");
     expect(screen.queryByText(content)).not.toBeOnTheScreen();
-    expect(screen.queryByRole("button", { name: /^Filtres/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Filtres" })).toBeNull();
     expect(
       screen.queryByRole("header", { name: /Exemples|Résultats|chargé/ }),
     ).toBeNull();
@@ -932,6 +928,11 @@ it.each([
       screen.getByRole("button", { name: "Réessayer", busy: true }),
     ).toBeOnTheScreen();
     expect(screen.queryByText(content)).not.toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Filtres" })).toBeNull();
+    expect(
+      screen.queryByRole("header", { name: /Exemples|Résultats|chargé/ }),
+    ).toBeNull();
+    expect(screen.getByPlaceholderText("Rechercher")).toHaveDisplayValue(text);
 
     // When
     await act(async () =>
@@ -1041,18 +1042,21 @@ it.each([
       seasonId: season.id,
     }).queryKey;
     const accepted = client.getQueryData(queryKey);
+    const list = screen.getByLabelText("Résultats de recherche");
+    const filter = screen.getByRole("button", {
+      name: "Filtres",
+      selected: false,
+    });
 
     // When
-    await fireEvent(
-      screen.getByLabelText("Résultats de recherche"),
-      "endReached",
-    );
+    await fireEvent(list, "endReached");
 
     // Then
     await screen.findByText("Une erreur est survenue.");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText(content)).toBeOnTheScreen();
-    expect(screen.getByRole("button", { name: "Filtres" })).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Filtres" })).toBe(filter);
+    expect(screen.getByLabelText("Résultats de recherche")).toBe(list);
     expect(client.getQueryData(queryKey)).toEqual(accepted);
     expect(screen.queryByText(/Aucun résultat|Fin des résultats/)).toBeNull();
     const pending = Promise.withResolvers<Response>();

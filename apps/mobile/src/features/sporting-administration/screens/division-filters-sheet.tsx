@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { ListChecks } from "lucide-react-native";
 import { SelectionList } from "@/shared/components/selection-list";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
 import { divisionStatusFromParam } from "../model/division-status";
@@ -14,8 +15,10 @@ export function DivisionFiltersSheet() {
 
   return (
     <Sheet title="Statut des divisions" onClose={() => router.back()}>
-      <SheetContent>
+      <SheetContent compact>
         <SelectionList
+          variant="open"
+          icon={ListChecks}
           options={statuses}
           selected={divisionStatusFromParam(status)}
           onSelect={(status) =>

@@ -1,38 +1,23 @@
-import {
-  SearchToolbar,
-  searchToolbarMinHeight,
-} from "@/shared/components/search-toolbar";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { hashKey } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
 import { Eraser, Search } from "lucide-react-native";
-import { useSearchVisit } from "../forms/search-visit";
-import { reconcileSearchFilters } from "../model/search-filters";
-import { Page } from "@/shared/components/page";
-import { PagedTabs } from "@/shared/components/paged-tabs";
-import { useContentReveal } from "@/shared/components/content-reveal";
-import { Button } from "@/shared/components/button";
-import { hasReadError } from "@/shared/components/read-feedback";
-
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useState } from "react";
-import { Controller, useForm, useWatch } from "react-hook-form";
-import { View } from "react-native";
-
-import { searchSchema, type SearchValues } from "../schemas/search-schema";
-import { searchValues } from "../forms/search-values";
-import { tokens } from "@/shared/theme/tokens";
-import { SearchField } from "@/shared/components/search-field";
-
+import { useController, useForm } from "react-hook-form";
+import { Button } from "@/shared/components/button";
+import { Page } from "@/shared/components/page";
+import { SearchTabs, SearchToolbar } from "@/shared/components/search-toolbar";
+import { searchLengthError } from "@/shared/forms/use-submitted-search";
 import {
   createDiscoveryContext,
   type DiscoveryResource,
 } from "../api/discovery-context";
-import {
-  useDiscoveryQuery,
-  useSearchExamplesQuery,
-} from "../api/use-discovery-query";
-import { SearchScene } from "../components/search-scene";
 import { SearchResultsPreview } from "../components/search-results";
+import { SearchScene, useSearchTab } from "../components/search-scene";
+import { searchValues } from "../forms/search-values";
+import { useSearchVisit } from "../forms/search-visit";
+import { reconcileSearchFilters } from "../model/search-filters";
+import { searchSchema, type SearchValues } from "../schemas/search-schema";
 
 const searchTabs = [
   { id: "team", label: "Équipes" },
@@ -40,16 +25,7 @@ const searchTabs = [
   { id: "club", label: "Clubs" },
 ] as const;
 
-/**
- * Public discovery with shared text and current examples cached per tab/filter context.
- * Filters retain one selection per sporting tab; empty/whitespace reads explicitly present examples.
- * Native end events continue the selected focused context. Initial/complete read failures use the scoped card;
- * next-page failures retain rows and controls with footer Retry. Query retains accepted pages; an old empty response
- * cannot establish current absence. There is no refresh gesture or additional background read trigger.
- * Generated Unicode validation rejects over-limit text without truncating the user's draft.
- * The existing F10 route receives only Search provenance; RHF text and visit criteria stay local.
- * Voluntary card selection uses F03's UUID navigation and the single F11 transition owner.
- */
+/** One search visit keeps its shared text and both sporting selections across routes. */
 export function SearchScreen() {
   const visit = useSearchVisit();
   const { resetVisit } = visit;
@@ -58,74 +34,29 @@ export function SearchScreen() {
   const router = useRouter();
   const [resource, setResource] = useState<DiscoveryResource>("team");
   const focused = useIsFocused();
-  // A criteria reset replaces the scroller; the tab has only one initial presentation.
-  const reveal = {
-    team: useContentReveal(focused && resource === "team"),
-    pool: useContentReveal(focused && resource === "pool"),
-    club: useContentReveal(focused && resource === "club"),
-  };
   const { control, reset, setFocus } = useForm<SearchValues>({
     defaultValues: searchValues(),
     resolver: zodResolver(searchSchema),
     mode: "onChange",
   });
-  const sporting = resource === "club" ? undefined : visit[resource];
-  const filters = sporting?.filters;
-  const text = useWatch({ control, name: "q" });
+  const { field, fieldState } = useController({ control, name: "q" });
+  const text = field.value;
   const examples = !/[^\p{White_Space}]/u.test(text);
   const searchable = !examples && searchSchema.safeParse({ q: text }).success;
-  // Invalid drafts remain editable; generated request validation receives only a valid inactive input.
-  const queryText = searchable ? text : "";
-  const textKey = searchable
-    ? hashKey(createDiscoveryContext("club", { q: queryText }).queryKey)
-    : undefined;
-  const teamQuery = useDiscoveryQuery(
-    "team",
-    { q: queryText, ...visit.team.filters },
-    resource === "team" && searchable && !!visit.team.filters,
-  );
-  const poolQuery = useDiscoveryQuery(
-    "pool",
-    { q: queryText, ...visit.pool.filters },
-    resource === "pool" && searchable && !!visit.pool.filters,
-  );
-  const clubQuery = useDiscoveryQuery(
-    "club",
-    { q: queryText },
-    resource === "club" && searchable,
-  );
-  const teamExamples = useSearchExamplesQuery(
-    "team",
-    { ...visit.team.filters },
-    resource === "team" && examples && !!visit.team.filters,
-  );
-  const poolExamples = useSearchExamplesQuery(
-    "pool",
-    { ...visit.pool.filters },
-    resource === "pool" && examples && !!visit.pool.filters,
-  );
-  const clubExamples = useSearchExamplesQuery(
-    "club",
-    {},
-    resource === "club" && examples,
-  );
-  const exampleQueries = {
-    team: teamExamples,
-    pool: poolExamples,
-    club: clubExamples,
+  const context = {
+    selected: resource,
+    focused,
+    examples,
+    queryText: searchable ? text : "",
   };
-  const queries = { team: teamQuery, pool: poolQuery, club: clubQuery };
-  const failed =
-    (examples
-      ? hasReadError(exampleQueries[resource])
-      : hasReadError(queries[resource]) &&
-        !queries[resource].isFetchNextPageError) ||
-    (!!sporting && !filters && hasReadError(sporting.query));
-  const placeholder = {
-    club: "Rechercher un club…",
-    team: "Rechercher une équipe…",
-    pool: "Rechercher une poule…",
-  }[resource];
+  const tabs = {
+    team: useSearchTab("team", context),
+    pool: useSearchTab("pool", context),
+    club: useSearchTab("club", context),
+  };
+  const textKey = searchable
+    ? hashKey(createDiscoveryContext("club", { q: text }).queryKey)
+    : undefined;
 
   function hasChangedFilters(target: DiscoveryResource) {
     if (target === "club") {
@@ -157,7 +88,7 @@ export function SearchScreen() {
 
   return (
     <Page fullBleed>
-      <PagedTabs
+      <SearchTabs
         selected={resource}
         onSelect={(id) => {
           if (id === "team" || id === "pool" || id === "club") {
@@ -172,7 +103,10 @@ export function SearchScreen() {
             selection?.listFilterKey,
           ]);
           const canClear = !examples || hasChangedFilters(id);
-          let emptyDescription = "Essayez un autre nom.";
+          let emptyDescription =
+            id === "club"
+              ? "Essayez un autre nom."
+              : "Essayez un autre nom ou ajustez les filtres.";
           if (examples) {
             emptyDescription = canClear
               ? "Effacez les critères pour élargir la recherche."
@@ -188,13 +122,7 @@ export function SearchScreen() {
               ) : undefined,
             content: (
               <SearchScene
-                resource={id}
-                active={resource === id}
-                reveal={reveal[id]}
-                searchable={searchable}
-                query={queries[id]}
-                exampleQuery={exampleQueries[id]}
-                examples={examples}
+                tab={tabs[id]}
                 emptyDescription={emptyDescription}
                 emptyAction={
                   canClear ? (
@@ -217,52 +145,31 @@ export function SearchScreen() {
             ),
           };
         })}
-        tabBarMinHeight={
-          tokens.touch.minimum + tokens.spacing.sm + searchToolbarMinHeight
+        toolbar={
+          <SearchToolbar
+            field={{
+              ref: field.ref,
+              label: "Rechercher",
+              value: field.value,
+              onChangeText: field.onChange,
+              onBlur: field.onBlur,
+              onClear: clearSearch,
+              error: fieldState.invalid ? searchLengthError : undefined,
+            }}
+            filter={
+              resource !== "club" && !tabs[resource].failed
+                ? {
+                    active: hasChangedFilters(resource),
+                    onPress: () => {
+                      visit.setEditing(resource);
+                      void visit[resource].query.refetch();
+                      router.push("/search/filters");
+                    },
+                  }
+                : undefined
+            }
+          />
         }
-        renderTabBar={(tabBar) => (
-          <>
-            <View style={{ paddingTop: tokens.spacing.sm }}>{tabBar}</View>
-            <SearchToolbar
-              filter={
-                resource !== "club" && !failed
-                  ? {
-                      active: hasChangedFilters(resource),
-                      onPress: () => {
-                        visit.setEditing(resource);
-                        visit.draft.reset(visit[resource].filters ?? {});
-                        void visit[resource].query.refetch();
-                        router.push("/search/filters");
-                      },
-                    }
-                  : undefined
-              }
-            >
-              <Controller
-                control={control}
-                name="q"
-                render={({ field, fieldState }) => (
-                  <SearchField
-                    ref={field.ref}
-                    label="Rechercher"
-                    value={field.value}
-                    onChangeText={field.onChange}
-                    onBlur={field.onBlur}
-                    onClear={clearSearch}
-                    placeholder={placeholder}
-                    error={
-                      fieldState.invalid
-                        ? "La recherche est limitée à 200 caractères."
-                        : undefined
-                    }
-                    returnKeyType="search"
-                    autoCorrect={false}
-                  />
-                )}
-              />
-            </SearchToolbar>
-          </>
-        )}
       />
     </Page>
   );

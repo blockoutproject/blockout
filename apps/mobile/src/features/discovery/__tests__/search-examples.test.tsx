@@ -19,6 +19,7 @@ import {
   screen,
   userEvent,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 import { SearchJourneyLayout } from "../test-support/search-journey-layout";
 import { SearchScreen } from "../screens/search-screen";
@@ -79,6 +80,7 @@ jest.mock("react-native-auth0", () => {
   ).mockAuth0;
   return jest.requireActual("react-native-auth0");
 });
+jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));
@@ -333,7 +335,11 @@ it("retains the Exemples heading while initial sporting choices and example card
 
   // Then
   expect(await screen.findByText("Club public")).toBeOnTheScreen();
-  expect(screen.getByRole("header", { name: "Exemples" })).toBe(heading);
+  expect(
+    within(screen.getByLabelText("Exemples")).getByRole("header", {
+      name: "Exemples",
+    }),
+  ).toBe(heading);
   expect(screen.queryByRole("progressbar")).not.toBeOnTheScreen();
 });
 
@@ -389,7 +395,7 @@ it.each([
 
   // Then
   expect(screen.getByRole("header", { name: "Exemples" })).toBeOnTheScreen();
-  expect(screen.getAllByLabelText("Exemples")).toHaveLength(2);
+  expect(screen.getByLabelText("Exemples")).toBeOnTheScreen();
   expect(
     screen.queryByText(/résultats chargés|total|Fin des résultats/),
   ).not.toBeOnTheScreen();
@@ -420,7 +426,10 @@ it("preserves the example context through detail, tabs, whitespace and clearing 
   await user.paste(screen.getByLabelText("Rechercher"), "  \t\u2003");
   await user.clear(screen.getByLabelText("Rechercher"));
   await user.paste(screen.getByLabelText("Rechercher"), "Volley");
-  await screen.findByRole("header", { name: "2 résultats chargés" });
+  const results = await screen.findByLabelText("Résultats de recherche");
+  expect(
+    within(results).getByRole("header", { name: "2 résultats chargés" }),
+  ).toBeOnTheScreen();
   await user.press(
     screen.getByRole("button", { name: "Effacer la recherche" }),
   );
@@ -677,6 +686,8 @@ it("keeps an initial example failure retryable instead of presenting an empty ca
   // Then
   expect(screen.queryByText(/Aucun résultat/)).not.toBeOnTheScreen();
   expect(screen.queryByRole("header", { name: "Exemples" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Filtres" })).toBeNull();
+  expect(screen.getByPlaceholderText("Rechercher")).toBeEnabled();
   expect(collectionCalls("teams")).toHaveLength(1);
   mockFetch.mockImplementation(publicReads);
 
@@ -685,6 +696,9 @@ it("keeps an initial example failure retryable instead of presenting an empty ca
 
   // Then
   expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  ).toBeEnabled();
   expect(collectionCalls("teams")).toHaveLength(2);
 });
 

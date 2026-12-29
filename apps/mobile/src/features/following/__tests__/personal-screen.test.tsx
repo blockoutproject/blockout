@@ -1118,11 +1118,8 @@ it("leaves the actual club-season and search-input owners unchanged", async () =
   await layoutNativeTabs();
   await user.press(clubTeams);
   await screen.findByRole("button", { name: "Saison du club" });
-  await user.type(
-    screen.getByPlaceholderText("Rechercher une équipe…"),
-    "Volleyball",
-  );
-  await screen.findByText("Rien trouvé cette fois");
+  await user.type(screen.getByPlaceholderText("Rechercher"), "Volleyball");
+  await screen.findByText("Aucun résultat pour ces critères");
 
   // When
   await user.press(screen.getByRole("button", { name: "Saison des suivis" }));

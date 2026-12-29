@@ -317,7 +317,9 @@ it("clears Mapping filters and an unsent draft in place, restoring the latest se
   );
   await waitFor(() => expect(reads.at(-1)?.has("search")).toBe(false));
   await screen.findByText("Aucun pack pour ces critères");
-  expect(screen.getByRole("button", { name: "Filtres actifs" })).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: true }),
+  ).toBeEnabled();
   await user.type(search, "brouillon");
   expect(search).toHaveDisplayValue("brouillon");
   expect(reads.at(-1)?.has("search")).toBe(false);
@@ -1347,7 +1349,7 @@ it("hides failed catalogue rows through Retry while retaining criteria and indep
     "inact",
   );
   expect(
-    screen.getByRole("button", { name: "Filtres actifs" }),
+    screen.getByRole("button", { name: "Filtres", selected: true }),
   ).toBeOnTheScreen();
   expect(
     screen.queryByLabelText("Actualiser les données"),
@@ -1395,7 +1397,7 @@ it("hides failed catalogue rows through Retry while retaining criteria and indep
     "inact",
   );
   expect(
-    screen.getByRole("button", { name: "Filtres actifs" }),
+    screen.getByRole("button", { name: "Filtres", selected: true }),
   ).toBeOnTheScreen();
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
 });
@@ -1420,7 +1422,7 @@ it("clears only division text from the field and all criteria from the card with
     "",
   );
   expect(
-    screen.getByRole("button", { name: "Filtres actifs" }),
+    screen.getByRole("button", { name: "Filtres", selected: true }),
   ).toBeOnTheScreen();
   expect(
     await screen.findByRole("link", { name: "Inactive" }),
@@ -1557,7 +1559,7 @@ it("blocks an open selector after an account read fails and restores the same pa
   mockFetch.mockImplementation(respond);
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
   await screen.findByRole("radio", { name: "4 × 4", checked: true });
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await user.press(screen.getByRole("button", { name: "Retour" }));
   expect(
     await screen.findByRole("button", { name: "Format" }),
   ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
@@ -1591,7 +1593,7 @@ it("masks the entire editor after a division selector reload fails", async () =>
   expect(
     screen.queryByRole("header", { name: "Pas de division active" }),
   ).not.toBeOnTheScreen();
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await user.press(screen.getByRole("button", { name: "Retour" }));
   expect(
     screen.queryByRole("radio", { name: "Du pack" }),
   ).not.toBeOnTheScreen();

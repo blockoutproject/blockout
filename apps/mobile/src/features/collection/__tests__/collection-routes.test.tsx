@@ -904,6 +904,7 @@ it("searches the native FFVB reference and applies status and perimeter together
   await user.press(screen.getByRole("tab", { name: "Suivi" }));
   await scrollNativeTabs(0, true);
   expect(screen.queryByLabelText("Rechercher une source")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Filtres" })).toBeNull();
   await user.press(screen.getByRole("tab", { name: "Sources" }));
   await scrollNativeTabs(1, true);
   expect(screen.getByLabelText("Rechercher une source")).toHaveDisplayValue(
@@ -920,6 +921,8 @@ it("searches the native FFVB reference and applies status and perimeter together
   await user.press(await screen.findByRole("button", { name: "Statut" }));
   await user.press(await screen.findByRole("radio", { name: "Partiel" }));
   await user.press(screen.getByRole("button", { name: "Périmètre" }));
+  expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Fermer" })).toBeNull();
   await act(async () => router.back());
   expect(
     await screen.findByRole("button", {
@@ -937,7 +940,7 @@ it("searches the native FFVB reference and applies status and perimeter together
 
   // Then
   expect(
-    await screen.findByRole("button", { name: "Filtres actifs" }),
+    await screen.findByRole("button", { name: "Filtres", selected: true }),
   ).toBeOnTheScreen();
   expect(
     screen.getByRole("link", {
@@ -1113,7 +1116,7 @@ it("opens a club control's dedicated Bilan and applies only the available Status
 
   // Then
   expect(
-    await screen.findByRole("button", { name: "Filtres actifs" }),
+    await screen.findByRole("button", { name: "Filtres", selected: true }),
   ).toBeEnabled();
   expect(await screen.findByText(evidence.scopeLabel)).toBeOnTheScreen();
   expect(screen.getByText("Une observation rejetée.")).toBeOnTheScreen();
@@ -1311,7 +1314,9 @@ it("opens a source-filtered Bilan and returns from the attributed source to the 
     reads.every((url) => url.searchParams.get("sourceId") === sourceId),
   ).toBe(true);
 
-  await user.press(screen.getByRole("button", { name: "Filtres actifs" }));
+  await user.press(
+    screen.getByRole("button", { name: "Filtres", selected: true }),
+  );
   await user.press(
     await screen.findByRole("button", { name: "Réinitialiser les filtres" }),
   );

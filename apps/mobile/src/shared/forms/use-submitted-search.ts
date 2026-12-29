@@ -3,6 +3,8 @@ import { useController, useForm } from "react-hook-form";
 import { z } from "zod";
 import { SearchQueryText } from "../../../.generated/schemas/index.zod";
 
+export const searchLengthError = "La recherche est limitée à 200 caractères.";
+
 const schema = z.object({ search: SearchQueryText });
 
 /** Keeps the draft with the screen and commits valid text only on submit or clear. */
@@ -26,12 +28,8 @@ export function useSubmittedSearch(
   const searchField = {
     ref: field.ref,
     value: field.value,
-    autoCorrect: false,
-    returnKeyType: "search" as const,
     onBlur: field.onBlur,
-    error: fieldState.invalid
-      ? "La recherche est limitée à 200 caractères."
-      : undefined,
+    error: fieldState.invalid ? searchLengthError : undefined,
     onChangeText: field.onChange,
     onSubmitEditing: () =>
       void handleSubmit(({ search }) => onSearch(search))(),

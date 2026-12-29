@@ -1,21 +1,12 @@
-import { BlurTargetView, BlurView } from "expo-blur";
 import {
   createContext,
   useContext,
-  useRef,
   useState,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { Platform, StyleSheet, View, type ViewInstance } from "react-native";
-import Animated, {
-  clamp,
-  useAnimatedProps,
-  useAnimatedStyle,
-  useDerivedValue,
-  useSharedValue,
-  type SharedValue,
-} from "react-native-reanimated";
+import { Platform, StyleSheet, View } from "react-native";
+import { useSharedValue } from "react-native-reanimated";
 import { ScrollViewMarker } from "react-native-screens/experimental";
 import { PageScrollContext } from "./page-scroll-binding";
 import { stackScreenOptions } from "@/shared/native/stack-screen-options";
@@ -49,77 +40,15 @@ export function NavigationScrollMarker({
   );
 }
 
-const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
-const supportsBlur =
-  Platform.OS !== "android" || Number(Platform.Version) >= 31;
-
-/** One continuous background for a fixed toolbar, its search field and any tab rail. */
-export function ToolbarBackdrop({
-  children,
-  height,
-  offset,
-}: Readonly<{
-  children: ReactNode;
-  height: number;
-  offset: Pick<SharedValue<number>, "get">;
-}>) {
-  const { scheme } = useTheme();
-  const target = useRef<ViewInstance>(null);
-  const progress = useDerivedValue(() =>
-    clamp(offset.get() / tokens.layout.header, 0, 1),
-  );
-  // UIKit requires full ancestor alpha. Only the older Android fallback fades as a view.
-  const reveal = useAnimatedStyle(() => ({
-    opacity: supportsBlur ? Number(progress.get() > 0) : progress.get(),
-  }));
-  const material = useAnimatedProps(() => ({
-    intensity: Math.max(
-      1,
-      progress.get() * tokens.blur.navigation.headerIntensity,
-    ),
-  }));
-  return (
-    <>
-      <BlurTargetView ref={target} style={styles.fill}>
-        {children}
-      </BlurTargetView>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.header,
-          { height },
-          !supportsBlur && {
-            backgroundColor: tokens.blur.navigation.headerVeil[scheme],
-          },
-          reveal,
-        ]}
-      >
-        {supportsBlur && (
-          <AnimatedBlurView
-            blurTarget={target}
-            blurMethod="dimezisBlurViewSdk31Plus"
-            tint={tokens.blur.navigation.headerTint[scheme]}
-            animatedProps={material}
-            blurReductionFactor={tokens.blur.navigation.androidReduction}
-            style={StyleSheet.absoluteFill}
-          />
-        )}
-      </Animated.View>
-    </>
-  );
-}
-
 /** Ordinary pages render their scroll content below an independently measured, pinned header. */
 export function PageViewport({
   header,
   children,
   headerMinHeight = tokens.layout.header,
-  blurHeader = false,
 }: Readonly<{
   header: ReactNode;
   children: ReactNode;
   headerMinHeight?: number;
-  blurHeader?: boolean;
 }>) {
   const { colors } = useTheme();
   const top = useContext(NavigationSafeAreaContext);
@@ -129,18 +58,12 @@ export function PageViewport({
   return (
     <View style={styles.fill}>
       <PageScrollContext value={{ offset: scrollOffset, contentInset }}>
-        {blurHeader ? (
-          <ToolbarBackdrop offset={scrollOffset} height={contentInset}>
-            {children}
-          </ToolbarBackdrop>
-        ) : (
-          children
-        )}
+        {children}
         <View
           style={[
             styles.header,
             {
-              backgroundColor: blurHeader ? undefined : colors.canvas,
+              backgroundColor: colors.canvas,
               paddingTop: top,
               minHeight: top + headerMinHeight,
             },

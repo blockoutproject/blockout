@@ -9,19 +9,14 @@ import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { ListContinuation } from "@/shared/components/list-continuation";
 import { ListEmptyState } from "@/shared/components/list-empty-state";
 import { ListSeparator } from "@/shared/components/list-separator";
-import { Page, pageContentStyle } from "@/shared/components/page";
+import { pageContentStyle } from "@/shared/components/page";
 import { PageList } from "@/shared/components/page-list";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
-import { SearchField } from "@/shared/components/search-field";
-import {
-  SearchToolbar,
-  searchToolbarMinHeight,
-} from "@/shared/components/search-toolbar";
+import { SearchPage, SearchToolbar } from "@/shared/components/search-toolbar";
 import { useSubmittedSearch } from "@/shared/forms/use-submitted-search";
 import { fetchNextPageIfReady } from "@/shared/query/infinite-pages";
-import { tokens } from "@/shared/theme/tokens";
 import {
   createCollectionQueries,
   type CollectionResultCriteria,
@@ -102,26 +97,19 @@ export function CollectionBilanScreen({
   }
 
   return (
-    <Page
-      blurHeader
-      header={
-        <>
-          {header}
-          {showCriteria && (
-            <SearchToolbar
-              filter={{ active: filtered, onPress: onOpenFilters }}
-            >
-              <SearchField
-                {...searchField}
-                label="Rechercher dans le bilan"
-                placeholder={searchPlaceholder}
-              />
-            </SearchToolbar>
-          )}
-        </>
-      }
-      headerMinHeight={
-        showCriteria ? tokens.layout.header + searchToolbarMinHeight : undefined
+    <SearchPage
+      header={header}
+      toolbar={
+        showCriteria && (
+          <SearchToolbar
+            field={{
+              ...searchField,
+              label: "Rechercher dans le bilan",
+              placeholder: searchPlaceholder,
+            }}
+            filter={{ active: filtered, onPress: onOpenFilters }}
+          />
+        )
       }
     >
       {failed ? (
@@ -199,6 +187,6 @@ export function CollectionBilanScreen({
           }
         />
       )}
-    </Page>
+    </SearchPage>
   );
 }

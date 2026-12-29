@@ -4,7 +4,11 @@ import {
   useState as useQueryFixtureState,
   type PropsWithChildren as QueryFixtureProps,
 } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  QueryClientProvider,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { layoutNativeTabs } from "@/shared/native/test-support/tab-view-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -15,7 +19,7 @@ import { SearchJourneyLayout } from "../test-support/search-journey-layout";
 import { SearchFilters } from "../components/search-filters";
 import { SearchFilterChoice } from "../components/search-filter-choice";
 import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
-import { QueryClientProvider } from "@tanstack/react-query";
+import type { SportingSearchOptionsResponse } from "../../../../.generated/schemas/index.zod";
 import {
   cleanup,
   act,
@@ -51,6 +55,7 @@ jest.mock("react-native-auth0", () => {
   ).mockAuth0;
   return jest.requireActual("react-native-auth0");
 });
+jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));
@@ -71,9 +76,11 @@ const division = {
   color: "#112233",
   gradient: null,
 };
-let seasons = [season, oldSeason];
-let divisions = [division];
-let choicesFail = false;
+let seasons: SportingSearchOptionsResponse["seasons"];
+let divisions: SportingSearchOptionsResponse["divisions"];
+let formats: SportingSearchOptionsResponse["formats"];
+let genders: SportingSearchOptionsResponse["genders"];
+let choicesFail: boolean;
 let client: QueryClient;
 let publicClient = createQueryClient();
 
@@ -91,8 +98,8 @@ function publicReads(url: string): Promise<Response> {
             resourceType: new URL(url).searchParams.get("resourceType"),
             seasons,
             divisions,
-            formats: ["6x6", "4x4", "2x2"],
-            genders: ["female", "male", "mixed"],
+            formats,
+            genders,
           }),
     );
   }
@@ -156,6 +163,8 @@ beforeEach(() => {
   publicClient = createQueryClient();
   seasons = [season, oldSeason];
   divisions = [division];
+  formats = ["6x6", "4x4", "2x2"];
+  genders = ["female", "male", "mixed"];
   choicesFail = false;
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
   process.env.EXPO_PUBLIC_AUTH0_DOMAIN = "identity.example.invalid";
@@ -229,9 +238,11 @@ async function choose(label: string, value: string) {
 }
 
 /** Opens the current tab's draft and waits for the generated catalogue to be accepted. */
-async function openFilters() {
+async function openFilters(state?: { selected: boolean }) {
   const user = userEvent.setup();
-  await user.press(await screen.findByRole("button", { name: /Filtres/ }));
+  await user.press(
+    await screen.findByRole("button", { name: "Filtres", ...state }),
+  );
   await screen.findByRole("button", { name: "Saison" });
 }
 
@@ -241,6 +252,46 @@ async function applyFilters() {
     .setup()
     .press(screen.getByRole("button", { name: "Appliquer les filtres" }));
 }
+
+it("waits for the initial catalogue before offering a season or requesting teams", async () => {
+  // Given
+  const user = userEvent.setup();
+  const options = Promise.withResolvers<void>();
+  mockFetch.mockImplementation((url: string) =>
+    new URL(url).pathname.endsWith("/sporting-search-options")
+      ? options.promise.then(() => publicReads(url))
+      : publicReads(url),
+  );
+  await renderSearch();
+  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
+
+  // When
+  await user.press(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  );
+
+  // Then
+  expect(screen.queryByRole("button", { name: "Saison" })).toBeNull();
+  expect(screen.queryByText("Toutes les saisons")).toBeNull();
+  expect(lastSearchParams("/teams")).toBeUndefined();
+
+  // When
+  await act(() => options.resolve());
+
+  // Then
+  expect(
+    await screen.findByRole("button", { name: "Saison" }),
+  ).toHaveAccessibilityValue({ text: season.label });
+  await applyFilters();
+  await screen.findByText("Volley professionnel");
+  expect(lastSearchParams("/teams")).toEqual({
+    q: "Volley",
+    seasonId: season.id,
+  });
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  ).toBeEnabled();
+});
 
 it("opens sporting filters and accepts a season while native account restoration is pending", async () => {
   // Given
@@ -270,18 +321,24 @@ it("retains independent team and pool criteria through Clubs with shared text", 
   const user = userEvent.setup();
   await renderSearch();
   await user.paste(await screen.findByLabelText("Rechercher"), "Volley");
-  await openFilters();
+  await openFilters({ selected: false });
   await choose("Genre", "Féminin");
-  await choose("Saison", "2018/2019");
-  await choose("Division", "Nationale");
+  await choose("Saison", oldSeason.label);
+  await choose("Division", division.name);
   await choose("Format", "4 × 4");
   await applyFilters();
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: true }),
+  ).toBeEnabled();
 
   // When
   await user.press(screen.getByRole("tab", { name: "Poules" }));
-  await openFilters();
+  await openFilters({ selected: false });
   await choose("Genre", "Masculin");
   await applyFilters();
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: true }),
+  ).toBeEnabled();
   await waitFor(() =>
     expect(lastSearchParams("/pools")).toEqual({
       q: "Volley",
@@ -291,10 +348,10 @@ it("retains independent team and pool criteria through Clubs with shared text", 
   );
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
   await screen.findByText("Lyon");
-  expect(screen.queryByRole("button", { name: /Filtres/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Filtres" })).toBeNull();
   expect(lastSearchParams("/clubs")).toEqual({ q: "Volley" });
   await user.press(screen.getByRole("tab", { name: "Équipes" }));
-  await openFilters();
+  await openFilters({ selected: true });
 
   // Then
   expect(
@@ -302,8 +359,7 @@ it("retains independent team and pool criteria through Clubs with shared text", 
   ).toHaveAccessibilityValue({ text: "Féminin" });
   expect(
     screen.getByRole("button", { name: "Saison" }),
-  ).toHaveAccessibilityValue({ text: "2018/2019" });
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  ).toHaveAccessibilityValue({ text: oldSeason.label });
   expect(lastSearchParams("/teams")).toEqual({
     q: "Volley",
     seasonId: oldSeason.id,
@@ -311,7 +367,23 @@ it("retains independent team and pool criteria through Clubs with shared text", 
     format: "4x4",
     gender: "female",
   });
-  expect(screen.getByDisplayValue("Volley")).toBeOnTheScreen();
+
+  // When
+  await user.press(
+    screen.getByRole("button", { name: "Réinitialiser les filtres" }),
+  );
+  await applyFilters();
+
+  // Then
+  expect(
+    screen.getByRole("button", { name: "Filtres", selected: false }),
+  ).toBeEnabled();
+  expect(screen.getByDisplayValue("Volley")).toBeVisible();
+  await user.press(screen.getByRole("tab", { name: "Poules" }));
+  await openFilters({ selected: true });
+  expect(
+    screen.getByRole("button", { name: "Genre" }),
+  ).toHaveAccessibilityValue({ text: "Masculin" });
 });
 
 it("discards a closed draft and resets to the newest currently offered season only when applied", async () => {
@@ -319,7 +391,7 @@ it("discards a closed draft and resets to the newest currently offered season on
   const user = userEvent.setup();
   await renderSearch();
   await openFilters();
-  await choose("Saison", "2018/2019");
+  await choose("Saison", oldSeason.label);
   await applyFilters();
   seasons = [futureSeason, season, oldSeason];
 
@@ -337,7 +409,7 @@ it("discards a closed draft and resets to the newest currently offered season on
     screen.getByRole("button", { name: "Saison" }),
   ).toHaveAccessibilityValue({ text: futureSeason.label });
   await user.press(screen.getByRole("button", { name: "Fermer" }));
-  await openFilters();
+  await openFilters({ selected: true });
 
   // Then
   expect(
@@ -347,7 +419,7 @@ it("discards a closed draft and resets to the newest currently offered season on
     screen.getByRole("button", { name: "Réinitialiser les filtres" }),
   );
   await applyFilters();
-  await openFilters();
+  await openFilters({ selected: false });
   expect(
     screen.getByRole("button", { name: "Saison" }),
   ).toHaveAccessibilityValue({ text: futureSeason.label });
@@ -358,15 +430,21 @@ it("reconciles unavailable choices after success while failed catalogue reads pr
   const user = userEvent.setup();
   await renderSearch();
   await openFilters();
-  await choose("Saison", "2018/2019");
-  await choose("Division", "Nationale");
+  await choose("Saison", oldSeason.label);
+  await choose("Division", division.name);
+  await choose("Format", "4 × 4");
+  await choose("Genre", "Mixte");
   await applyFilters();
   seasons = [];
   divisions = [];
+  formats = ["6x6"];
+  genders = ["female"];
   choicesFail = true;
 
-  // When the catalogue fails, the selected IDs still apply to the next search.
-  await user.press(screen.getByRole("button", { name: /Filtres/ }));
+  // When the catalogue fails, the four choices still apply to the next search.
+  await user.press(
+    screen.getByRole("button", { name: "Filtres", selected: true }),
+  );
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Saison" })).toBeNull();
   expect(
@@ -379,10 +457,12 @@ it("reconciles unavailable choices after success while failed catalogue reads pr
       q: "Volley",
       seasonId: oldSeason.id,
       divisionId: division.id,
+      format: "4x4",
+      gender: "mixed",
     }),
   );
 
-  // Then a successful empty catalogue removes both unavailable IDs.
+  // Then only a successful read removes the unavailable choices.
   choicesFail = false;
   await openFilters();
   expect(
@@ -416,10 +496,10 @@ it.each([false, true])(
     seasons = [futureSeason, season, oldSeason];
 
     // When
-    await openFilters();
+    await openFilters({ selected: false });
     await choose("Saison", futureSeason.label);
     await user.press(screen.getByRole("button", { name: "Fermer" }));
-    await openFilters();
+    await openFilters({ selected: true });
 
     // Then
     expect(
@@ -428,30 +508,68 @@ it.each([false, true])(
   },
 );
 
-it("reads current choices for a new visit and accepts All seasons without fallback", async () => {
-  // Given
-  const user = userEvent.setup();
-  await renderSearch();
-  await openFilters();
-  await choose("Saison", "Toutes les saisons");
-  await applyFilters();
-  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
-  await screen.findByText("Volley professionnel");
-  expect(lastSearchParams("/teams")).toEqual({ q: "Volley" });
-  await act(() => router.replace("/detail"));
-  await screen.findByText("Controlled detail destination");
-  seasons = [futureSeason, season, oldSeason];
+it.each(["success", "failure"])(
+  "keeps a cached All seasons %s out of a new visit awaiting its default",
+  async (previous) => {
+    // Given
+    const user = userEvent.setup();
+    await renderSearch();
+    await openFilters();
+    await choose("Saison", "Toutes les saisons");
+    await applyFilters();
+    expect(
+      screen.getByRole("button", { name: "Filtres", selected: true }),
+    ).toBeEnabled();
+    if (previous === "failure") {
+      mockFetch.mockImplementation((url: string) =>
+        new URL(url).searchParams.get("q") === "Volley"
+          ? Promise.reject(new TypeError("offline"))
+          : publicReads(url),
+      );
+    }
+    await user.paste(screen.getByLabelText("Rechercher"), "Volley");
+    if (previous === "failure") {
+      await screen.findByRole("alert");
+    } else {
+      await screen.findByRole("header", { name: "1 résultat chargé" });
+    }
+    expect(lastSearchParams("/teams")).toEqual({ q: "Volley" });
+    await act(() => router.replace("/detail"));
+    await screen.findByText("Controlled detail destination");
+    seasons = [futureSeason, season, oldSeason];
+    const options = Promise.withResolvers<void>();
+    mockFetch.mockImplementation((url: string) =>
+      new URL(url).pathname.endsWith("/sporting-search-options")
+        ? options.promise.then(() => publicReads(url))
+        : publicReads(url),
+    );
 
-  // When
-  await act(() => router.push("/search"));
-  await layoutNativeTabs();
-  await openFilters();
+    // When
+    await act(() => router.push("/search"));
+    await layoutNativeTabs();
+    await user.paste(screen.getByLabelText("Rechercher"), "Volley");
 
-  // Then
-  expect(
-    screen.getByRole("button", { name: "Saison" }),
-  ).toHaveAccessibilityValue({ text: futureSeason.label });
-});
+    // Then
+    expect(screen.getByRole("header", { name: "Résultats" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Filtres", selected: false }),
+    ).toBeEnabled();
+
+    // When
+    await act(() => options.resolve());
+
+    // Then
+    await screen.findByText("Volley professionnel");
+    expect(lastSearchParams("/teams")).toEqual({
+      q: "Volley",
+      seasonId: futureSeason.id,
+    });
+    await openFilters({ selected: false });
+    expect(
+      screen.getByRole("button", { name: "Saison" }),
+    ).toHaveAccessibilityValue({ text: futureSeason.label });
+  },
+);
 
 it("does not relax a strict empty combination or retain another tab's obsolete text results", async () => {
   // Given
@@ -473,8 +591,8 @@ it("does not relax a strict empty combination or retain another tab's obsolete t
   await user.clear(screen.getByLabelText("Rechercher"));
   await user.paste(screen.getByLabelText("Rechercher"), "Absent");
   await user.press(screen.getByRole("tab", { name: "Équipes" }));
-  await screen.findByText("Rien trouvé cette fois");
-  await openFilters();
+  await screen.findByText("Aucun résultat pour ces critères");
+  await openFilters({ selected: true });
 
   // Then
   expect(
@@ -487,12 +605,17 @@ it("does not relax a strict empty combination or retain another tab's obsolete t
   });
 });
 
-it("preserves dirty draft values through a successful background options read", async () => {
+it("clears a withdrawn format in the open selector and retains other draft edits", async () => {
   // Given
+  const user = userEvent.setup();
   await renderSearch();
   await openFilters();
   await choose("Genre", "Mixte");
-  await choose("Saison", "2018/2019");
+  await choose("Saison", oldSeason.label);
+  await choose("Format", "4 × 4");
+  await user.press(screen.getByRole("button", { name: "Format" }));
+  await screen.findByRole("radio", { name: "4 × 4", checked: true });
+  formats = ["6x6"];
   seasons = [futureSeason, season, oldSeason];
 
   // When
@@ -501,6 +624,10 @@ it("preserves dirty draft values through a successful background options read", 
   });
 
   // Then
+  expect(
+    await screen.findByRole("radio", { name: "Tout afficher", checked: true }),
+  ).toBeVisible();
+  await user.press(screen.getByRole("button", { name: "Retour" }));
   expect(
     screen.getByRole("button", { name: "Genre" }),
   ).toHaveAccessibilityValue({ text: "Mixte" });
@@ -514,7 +641,7 @@ it("preserves dirty draft values through a successful background options read", 
   ).toHaveAccessibilityValue({ text: "Mixte" });
 });
 
-it("keeps initial option failure distinct from an empty successful catalogue and retries explicitly", async () => {
+it("retains All when an empty catalogue after Retry later gains seasons", async () => {
   // Given
   choicesFail = true;
   const user = userEvent.setup();
@@ -528,14 +655,23 @@ it("keeps initial option failure distinct from an empty successful catalogue and
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
 
   // Then
-  await user.press(await screen.findByRole("button", { name: "Filtres" }));
+  await openFilters({ selected: false });
   expect(
-    await screen.findByRole("button", { name: "Saison" }),
+    screen.getByRole("button", { name: "Saison" }),
   ).toHaveAccessibilityValue({ text: "Toutes les saisons" });
-  await applyFilters();
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+
+  // When seasons first become available, the initialized All choice still applies.
+  seasons = [futureSeason, season];
+  await act(() =>
+    client.refetchQueries({ queryKey: ["/sporting-search-options"] }),
+  );
+
+  // Then
+  await openFilters({ selected: true });
   expect(
-    screen.getByRole("tab", { name: "Équipes", selected: true }),
-  ).toBeOnTheScreen();
+    screen.getByRole("button", { name: "Saison" }),
+  ).toHaveAccessibilityValue({ text: "Toutes les saisons" });
 });
 
 it("reads options again on a new visit after an initial failure without data", async () => {
@@ -721,7 +857,7 @@ it.each(["Saison", "Division", "Format", "Genre"])(
     // Then
     expect(await screen.findByRole("alert")).toBeOnTheScreen();
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "Fermer" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
     const pending = Promise.withResolvers<Response>();
     mockFetch.mockImplementation((url: string) =>
       new URL(url).pathname.endsWith("/sporting-search-options")
@@ -753,7 +889,7 @@ it.each(["Saison", "Division", "Format", "Genre"])(
     mockFetch.mockImplementation(publicReads);
     await user.press(screen.getByRole("button", { name: "Réessayer" }));
     await screen.findByRole("radio", { checked: true });
-    await user.press(screen.getByRole("button", { name: "Fermer" }));
+    await user.press(screen.getByRole("button", { name: "Retour" }));
 
     // Then
     expect(
@@ -777,7 +913,7 @@ it("keeps invalid choice parameters closable without inventing a retry", async (
   expect(screen.queryAllByRole("radio")).toHaveLength(0);
 
   // When
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await user.press(screen.getByRole("button", { name: "Retour" }));
 
   // Then
   expect(

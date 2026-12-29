@@ -293,7 +293,7 @@ it("keeps the admitted rows and only retries a failed continuation from its foot
   );
   await screen.findByRole("header", { name: "Nationale 2 \u00B7 Poule A" });
   expect(
-    screen.getByRole("button", { name: "Filtres actifs" }),
+    screen.getByRole("button", { name: "Filtres", selected: true }),
   ).toBeOnTheScreen();
 
   // When: a covered route cannot request another page. The first focused edge then fails.
@@ -633,6 +633,8 @@ it("applies the source, stage and status draft together without removing the com
   ).not.toBeOnTheScreen();
   await user.press(choice);
   await user.press(screen.getByRole("button", { name: "Étape" }));
+  expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Fermer" })).toBeNull();
   const [preventRemove, onRemove] =
     jest.mocked(usePreventRemove).mock.lastCall ?? [];
   const repeat = jest.fn();

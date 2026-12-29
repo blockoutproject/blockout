@@ -7,13 +7,8 @@ import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { Page } from "@/shared/components/page";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import { SearchField } from "@/shared/components/search-field";
-import {
-  SearchToolbar,
-  searchToolbarMinHeight,
-} from "@/shared/components/search-toolbar";
+import { SearchPage, SearchToolbar } from "@/shared/components/search-toolbar";
 import { useSubmittedSearch } from "@/shared/forms/use-submitted-search";
-import { tokens } from "@/shared/theme/tokens";
 import { useSportingAuthority } from "../api/classification";
 import { createMappingQueries } from "../api/mapping-queries";
 import { MappingHeader } from "../components/mapping-header";
@@ -88,33 +83,26 @@ export function MappingScreen() {
   }
 
   return (
-    <Page
-      blurHeader
-      header={
-        <>
-          <MappingHeader subtitle={season?.label} />
-          {showCriteria && (
-            <SearchToolbar
-              filter={{
-                active: filtered,
-                onPress: () =>
-                  router.push({
-                    pathname: "/administration/mapping/filters",
-                    params: { ...filters, search },
-                  }),
-              }}
-            >
-              <SearchField
-                {...searchField}
-                label="Rechercher un pack, une poule ou une source"
-                placeholder="Pack, poule, source…"
-              />
-            </SearchToolbar>
-          )}
-        </>
-      }
-      headerMinHeight={
-        showCriteria ? tokens.layout.header + searchToolbarMinHeight : undefined
+    <SearchPage
+      header={<MappingHeader subtitle={season?.label} />}
+      toolbar={
+        showCriteria && (
+          <SearchToolbar
+            field={{
+              ...searchField,
+              label: "Rechercher un pack, une poule ou une source",
+              placeholder: "Pack, poule, source…",
+            }}
+            filter={{
+              active: filtered,
+              onPress: () =>
+                router.push({
+                  pathname: "/administration/mapping/filters",
+                  params: { ...filters, search },
+                }),
+            }}
+          />
+        )
       }
     >
       <MappingList<MappingPackResponse>
@@ -161,6 +149,6 @@ export function MappingScreen() {
           );
         }}
       />
-    </Page>
+    </SearchPage>
   );
 }

@@ -59,9 +59,6 @@ export function SearchResults({
       alwaysBounceVertical={hasItems}
       onEndReached={onEndReached}
       ListHeaderComponent={heading}
-      ListHeaderComponentStyle={
-        hasItems || loading ? styles.listHeading : undefined
-      }
       loadingFeedback={{
         active: loading,
         content: <SearchResultsLoading resource={resource} />,
@@ -79,7 +76,7 @@ export function SearchResults({
       recycleItems
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={styles.listContent}
+      contentContainerStyle={heading ? pageContentStyle : styles.withoutHeading}
       ItemSeparatorComponent={ListSeparator}
       renderItem={({ item }) => (
         <SportingEntityCard {...item} onOpen={onOpen} />
@@ -105,10 +102,8 @@ export function SearchResultsPreview({
   examples,
 }: Readonly<{ resource: SportingEntityCardData["kind"]; examples: boolean }>) {
   return (
-    <View style={styles.listContent}>
-      <View style={styles.listHeading}>
-        <SearchHeading examples={examples} />
-      </View>
+    <View style={pageContentStyle}>
+      <SearchHeading examples={examples} />
       <SearchResultsLoading resource={resource} />
     </View>
   );
@@ -136,7 +131,6 @@ export function SearchHeading({
     <View style={styles.heading}>
       <Text
         accessibilityRole="header"
-        accessibilityLabel={title}
         accessibilityLiveRegion="polite"
         style={[tokens.typography.navigation, { color: colors.text }]}
       >
@@ -147,10 +141,10 @@ export function SearchHeading({
 }
 
 const styles = StyleSheet.create({
-  listContent: { ...pageContentStyle, paddingTop: 0 },
-  listHeading: { paddingBottom: tokens.layout.content.start },
+  withoutHeading: { ...pageContentStyle, paddingTop: 0 },
   heading: {
-    minHeight: tokens.layout.collection.toolbarMinHeight,
+    minHeight: tokens.layout.search.headingMinHeight,
     justifyContent: "center",
+    marginBottom: tokens.layout.content.start,
   },
 });

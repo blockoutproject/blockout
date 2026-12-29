@@ -1,10 +1,13 @@
 import { Check } from "lucide-react-native";
-import { EntryRow } from "./entry-row";
+import { EntryRow, type EntryRowProps } from "./entry-row";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 
 /** Native single choice; callers retain the selected value and any navigation or commit behavior. */
-export interface SelectionRowProps {
+export interface SelectionRowProps extends Pick<
+  EntryRowProps,
+  "icon" | "leading"
+> {
   label: string;
   selected: boolean;
   onPress: () => void;
@@ -17,11 +20,16 @@ export function SelectionRow({
   selected,
   onPress,
   disabled,
+  icon,
+  leading,
 }: Readonly<SelectionRowProps>) {
   const { colors } = useTheme();
   return (
     <EntryRow
       label={label}
+      choice={!!icon || !!leading}
+      icon={icon}
+      leading={leading}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
       onPress={onPress}

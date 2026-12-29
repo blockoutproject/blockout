@@ -1,4 +1,3 @@
-import { fieldBorderColor } from "./control-styles";
 import { Search, X } from "lucide-react-native";
 import { useState, type Ref } from "react";
 import {
@@ -10,8 +9,8 @@ import {
 } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
+import { fieldBorderColor } from "./control-styles";
 import { IconButton } from "./icon-button";
-import { FieldMessage } from "./field-message";
 
 /** Native Search Field; the form owns text, validation and clearing, without truncating its draft. */
 export interface SearchFieldProps extends TextInputProps {
@@ -21,13 +20,21 @@ export interface SearchFieldProps extends TextInputProps {
   onClear: () => void;
 }
 
+/** Native readOnly takes precedence over editable for both the control and its message. */
+export function isSearchDisabled({
+  readOnly,
+  editable,
+}: Pick<SearchFieldProps, "readOnly" | "editable">) {
+  return readOnly ?? editable === false;
+}
+
 /** Projects UI Library Input/Search through the approved search toolbar, including its conditional clear action. */
 export function SearchField({
   label,
   error,
   onClear,
   value,
-  editable = true,
+  editable,
   readOnly,
   onFocus,
   onBlur,
@@ -36,92 +43,98 @@ export function SearchField({
 }: Readonly<SearchFieldProps>) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
-  const isEditable = readOnly !== undefined ? !readOnly : editable;
+  const disabled = isSearchDisabled({ readOnly, editable });
   // The clear action owns its own disabled paint; sibling layers receive the same opacity exactly once.
-  const opacity = isEditable ? 1 : tokens.opacity.disabled;
+  const opacity = disabled ? tokens.opacity.disabled : 1;
   return (
-    <View style={styles.field}>
-      <View style={styles.control}>
-        <View
-          pointerEvents="none"
-          accessible={false}
-          style={[
-            StyleSheet.absoluteFill,
-            styles.edge,
-            {
-              opacity,
-              backgroundColor: colors.surface,
-              borderColor: fieldBorderColor(colors, error, focused),
-            },
-          ]}
-        />
-        <Search
-          accessible={false}
-          color={colors.icon}
-          size={tokens.size.icon.md}
-          opacity={opacity}
-          nonScalingStroke
-        />
-        <TextInput
-          {...input}
-          value={value}
-          editable={isEditable}
-          accessibilityLabel={label}
-          accessibilityHint={error}
-          accessibilityState={{ disabled: !isEditable }}
-          placeholderTextColor={colors.secondaryText}
-          onFocus={(event) => {
-            setFocused(true);
-            onFocus?.(event);
-          }}
-          onBlur={(event) => {
-            setFocused(false);
-            onBlur?.(event);
-          }}
-          style={[styles.input, { color: colors.text, opacity }, style]}
-        />
-        {!!value && (
-          <IconButton
-            label="Effacer la recherche"
-            targetSize={tokens.size.control.default}
-            onPress={onClear}
-            disabled={!isEditable}
-          >
-            <X
-              accessible={false}
-              color={colors.icon}
-              size={tokens.size.icon.md}
-              nonScalingStroke
-            />
-          </IconButton>
-        )}
-      </View>
-      <FieldMessage error={error} disabled={!isEditable} />
+    <View style={styles.control}>
+      <View
+        pointerEvents="none"
+        accessible={false}
+        style={[
+          StyleSheet.absoluteFill,
+          styles.edge,
+          {
+            opacity,
+            backgroundColor: colors.subtle,
+            borderColor:
+              !focused && !error
+                ? "transparent"
+                : fieldBorderColor(colors, error, focused),
+          },
+        ]}
+      />
+      <Search
+        accessible={false}
+        pointerEvents="none"
+        color={colors.icon}
+        size={tokens.size.icon.md}
+        style={styles.icon}
+        opacity={opacity}
+        nonScalingStroke
+      />
+      <TextInput
+        placeholder={label}
+        autoCorrect={false}
+        returnKeyType="search"
+        {...input}
+        value={value}
+        editable={!disabled}
+        accessibilityLabel={label}
+        accessibilityHint={error}
+        accessibilityState={{ disabled }}
+        placeholderTextColor={colors.secondaryText}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
+        style={[styles.input, { color: colors.text, opacity }, style]}
+      />
+      {!!value && (
+        <IconButton
+          label="Effacer la recherche"
+          targetSize={tokens.size.control.default}
+          onPress={onClear}
+          disabled={disabled}
+        >
+          <X
+            accessible={false}
+            color={colors.icon}
+            size={tokens.size.icon.md}
+            nonScalingStroke
+          />
+        </IconButton>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  field: { gap: tokens.layout.form.labelGap },
   control: {
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
-    minHeight: tokens.size.control.default,
-    borderRadius: tokens.radius.control,
-    paddingLeft: tokens.spacing.md,
-    paddingRight: tokens.spacing.xs,
+    borderRadius: tokens.radius.full,
+    paddingEnd: tokens.spacing.xs,
     overflow: "hidden",
   },
   // The inside stroke keeps the field at 48 points when its 48-point clear target appears.
   edge: {
     borderWidth: tokens.border.thin,
-    borderRadius: tokens.radius.control,
+    borderRadius: tokens.radius.full,
   },
+  // Keep the decorative magnifier inside the native input's touch area.
+  icon: { position: "absolute", start: tokens.spacing.md },
   input: {
-    ...tokens.typography.body,
+    ...tokens.typography.input,
     flex: 1,
     minWidth: 0,
+    minHeight: tokens.size.control.default,
+    paddingStart: tokens.spacing.md + tokens.size.icon.md + tokens.spacing.sm,
     paddingVertical: tokens.spacing.md,
   },
 });

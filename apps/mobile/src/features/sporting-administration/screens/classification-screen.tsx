@@ -103,6 +103,7 @@ function ClassificationVisit({
               : "Classification de la poule"))
       }
       message={choice ? undefined : subtitle}
+      back={!!choice}
       onClose={choice ? closeChoice : router.back}
       closeDisabled={save.isPending}
       refreshControl={

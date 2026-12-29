@@ -1044,6 +1044,22 @@ it.each([
   },
 );
 
+it("exposes the moderation search and filters before the queue tabs", async () => {
+  // Given
+  queueEmpty = true;
+
+  // When
+  await mount(<ModerationScreen filters={{}} />);
+
+  // Then
+  const [field, filter, tab] = screen.getAllByLabelText(
+    /^(Rechercher un match, un lien|Filtres|À traiter)$/,
+  );
+  expect(field).toHaveAccessibleName("Rechercher un match, un lien");
+  expect(filter).toHaveAccessibleName("Filtres");
+  expect(tab).toHaveAccessibleName("À traiter");
+});
+
 it("commits unbounded literal moderation text only on submit", async () => {
   // Given
   queueEmpty = true;
@@ -1657,14 +1673,14 @@ it("does not announce a failed continuation after leaving its retained scene", a
 });
 
 it.each([
-  { label: "Filtres", filters: { query: "Club %_", state: "all" } },
+  { active: false, filters: { query: "Club %_", state: "all" } },
   {
-    label: "Filtres actifs",
+    active: true,
     filters: { query: "Club %_", state: "all", platform: "twitch" },
   },
 ] as const)(
-  "opens $label with the committed moderation criteria",
-  async ({ label, filters }) => {
+  "opens moderation with the committed criteria (filters active: $active)",
+  async ({ active, filters }) => {
     // Given
     const user = userEvent.setup();
     await mount(<ModerationScreen filters={filters} />);
@@ -1673,7 +1689,9 @@ it.each([
     });
 
     // When
-    await user.press(screen.getByRole("button", { name: label }));
+    await user.press(
+      screen.getByRole("button", { name: "Filtres", selected: active }),
+    );
 
     // Then
     expect(mockPush).toHaveBeenCalledWith({
@@ -1709,6 +1727,23 @@ it("resets the moderation sheet within the current tab while preserving the lite
   });
 });
 
+it("shows the initial review queue in both the filter summary and the checked choice", async () => {
+  // Given
+  await mount(<ModerationFilters initial={{}} />);
+  const user = userEvent.setup();
+  const state = await screen.findByRole("button", { name: "État du lien" });
+  expect(state).toHaveAccessibilityValue({ text: "À traiter" });
+
+  // When
+  await user.press(state);
+
+  // Then
+  expect(screen.getByRole("radio", { checked: true })).toHaveAccessibleName(
+    "À traiter",
+  );
+  expect(mockDismissTo).not.toHaveBeenCalled();
+});
+
 it("applies the native filter draft only explicitly and retains literal search", async () => {
   // Given
   await mount(
@@ -1723,6 +1758,8 @@ it("applies the native filter draft only explicitly and retains literal search",
   );
   expect(mockDismissTo).not.toHaveBeenCalled();
   await user.press(screen.getByRole("button", { name: "Plateforme" }));
+  expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Fermer" })).toBeNull();
   const [preventRemove, onRemove] =
     jest.mocked(usePreventRemove).mock.lastCall ?? [];
   const repeat = jest.fn();

@@ -62,7 +62,7 @@ In both appearances compare the portrait, identity status, [Pro signature](../00
 
 At compact width and large text, check Back, Close, Edit, grouped controls and sheets. Compare a confirmed logo, fallback and loading state. Check contrast and focus during selection, progress and an appearance change.
 
-In administration compare editors, Sources, Bilan, Divisions, Mapping and moderation. Verify draft retention beneath previews, reflow, simultaneous platform rows, clear versus reset, empty and failed reads, continuation and permission changes.
+Compare administrative editors and [search screens](#paging-chrome-and-navigation). Verify draft retention beneath previews, reflow, simultaneous platform rows, clear versus reset, empty and failed reads, continuation and permission changes.
 
 ### Feedback and read recovery
 
@@ -72,7 +72,13 @@ Exercise loading, missing content, partial failure and Retry on the owning scree
 
 Scroll colored content past the fixed controls on Home, Following, Notifications, the Profile overview and announcement history. Check the system edge where supported and a solid fallback elsewhere, including reduced transparency. Navigation buttons remain opaque in both themes. Return to a scrolled Home without a flash, date shift or position change.
 
-Use the [Club to Pool journey](../007-sporting-consultation/quickstart.md#compact-sporting-headers). Check Back and Edit alignment, status clearance, rail distribution and both scroll limits. Verify equal weight, legible labels and solid selection during swipes with light, dark and missing division colors. Check that Search and sporting headers stay opaque. Scroll Match beyond the score and sets, then back. The compact header contains no score.
+Use the [Club to Pool journey](../007-sporting-consultation/quickstart.md#compact-sporting-headers). Check Back and Edit alignment, status clearance, rail distribution and both scroll limits. Verify equal weight, legible labels and solid selection during swipes with light, dark and missing division colors. Check that sporting headers stay opaque. Scroll Match beyond the score and sets, then back. The compact header contains no score.
+
+Compare [Search](../008-search-discovery/quickstart.md#mobile-journey) with the five administrative search screens in both themes. Scroll and check the same rounded matte field, optional Filters button and solid background up to the status area. At large text sizes, verify that administrative Back, titles, contextual actions and the first result remain accessible.
+
+- Compare the rail and indicator with Search during taps, swipes and cancellations. On Liens vidéo the field stays above À traiter, Actifs and Tous. On Collecte it appears above Suivi and Sources only when Sources is selected and authorized. Verify unchanged criteria and list positions on return.
+- Check the field below navigation without tabs in both Bilan contexts, Mapping des poules and Divisions. Verify the provider and season or club family on Bilan, the selected season on Mapping and authorized creation on Divisions. Exercise each list’s existing input, filter and refresh behavior.
+- Compare Filters on Search, Liens vidéo, Sources, Bilan and Mapping. Check badges for unrestricted values, plain options with one check and Back to the draft. Reset, dismiss and reopen. Only Apply changes the list. At large text sizes, reach both stacked actions. On Divisions, select a status directly and verify that the search text remains.
 
 With [history fixtures](../015-in-app-announcements/quickstart.md#editorial-workflow), compare opening from Annonces and direct entry at `/administration/announcements/history`.
 

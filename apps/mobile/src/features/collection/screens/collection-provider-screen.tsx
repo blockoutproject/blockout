@@ -5,14 +5,8 @@ import type { CollectionProviderEnum } from "../../../../.generated/schemas/inde
 import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { Page, PageContent } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
-import { PagedTabs } from "@/shared/components/paged-tabs";
 import { hasReadError } from "@/shared/components/read-feedback";
-import { SearchField } from "@/shared/components/search-field";
-import {
-  SearchToolbar,
-  searchToolbarMinHeight,
-} from "@/shared/components/search-toolbar";
-import { tokens } from "@/shared/theme/tokens";
+import { SearchTabs, SearchToolbar } from "@/shared/components/search-toolbar";
 import { createCollectionQueries } from "../api/collection-queries";
 import { useCollectionSeason } from "../api/use-collection-season";
 import { CollectionProviderRead } from "../components/collection-control-read";
@@ -62,8 +56,7 @@ export function CollectionProviderScreen({
   const followUpLoading = <CollectionFollowUpLoading />;
   return (
     <Page fullBleed>
-      <PagedTabs
-        blurHeader
+      <SearchTabs
         selected={tab}
         onSelect={(tab) => router.setParams({ tab })}
         header={
@@ -72,39 +65,28 @@ export function CollectionProviderScreen({
             subtitle={collectionProviderSubtitle(provider, season.data?.label)}
           />
         }
-        tabBarMinHeight={
-          showSourceToolbar
-            ? tokens.touch.minimum + searchToolbarMinHeight
-            : undefined
+        toolbar={
+          showSourceToolbar && (
+            <SearchToolbar
+              field={{
+                label: "Rechercher une source",
+                placeholder: "Nom ou référence…",
+                value: search,
+                onChangeText: setSearch,
+                onClear: () => setSearch(""),
+              }}
+              filter={{
+                active: Boolean(filters.status || filters.scope),
+                onPress: () =>
+                  router.push({
+                    pathname:
+                      "/collection/[seasonId]/controls/[provider]/sources-filters",
+                    params: { seasonId, provider, ...filters },
+                  }),
+              }}
+            />
+          )
         }
-        renderTabBar={(tabBar) => (
-          <>
-            {tabBar}
-            {showSourceToolbar && (
-              <SearchToolbar
-                filter={{
-                  active: Boolean(filters.status || filters.scope),
-                  onPress: () =>
-                    router.push({
-                      pathname:
-                        "/collection/[seasonId]/controls/[provider]/sources-filters",
-                      params: { seasonId, provider, ...filters },
-                    }),
-                }}
-              >
-                <SearchField
-                  label="Rechercher une source"
-                  placeholder="Nom ou référence…"
-                  value={search}
-                  onChangeText={setSearch}
-                  onClear={() => setSearch("")}
-                  autoCorrect={false}
-                  returnKeyType="search"
-                />
-              </SearchToolbar>
-            )}
-          </>
-        )}
         tabs={[
           {
             id: "suivi",

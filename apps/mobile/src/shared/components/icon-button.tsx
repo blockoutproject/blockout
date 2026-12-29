@@ -2,7 +2,12 @@ import { actionState, type ActionProps } from "./action";
 import { controlOpacity } from "./control-styles";
 import { useId, type PropsWithChildren } from "react";
 import Svg, { Circle, Defs, LinearGradient, Stop } from "react-native-svg";
-import { Pressable, StyleSheet, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  type AccessibilityState,
+} from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import {
   announcementRim,
@@ -13,9 +18,10 @@ import { LoadingIndicator } from "./loading-indicator";
 
 /** Inline controls stay bare. Isolated navigation actions have an opaque circular face. */
 export interface IconButtonProps extends ActionProps, PropsWithChildren {
-  /** Search actions can match a taller field without enlarging the glyph. */
+  /** Search and sheet actions can use a larger target without enlarging the glyph. */
   targetSize?: number;
   surface?: "header" | "announcement";
+  accessibilityState?: AccessibilityState;
 }
 
 /** Uses the platform's source-owned target; loading replaces the glyph and prevents activation. */
@@ -27,6 +33,7 @@ export function IconButton({
   loading = false,
   targetSize = tokens.touch.minimum,
   surface,
+  accessibilityState,
 }: Readonly<IconButtonProps>) {
   const { colors } = useTheme();
   const size = Math.max(tokens.touch.minimum, targetSize);
@@ -34,7 +41,7 @@ export function IconButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      {...actionState(disabled, loading)}
+      {...actionState(disabled, loading, accessibilityState)}
       onPress={onPress}
       android_ripple={{ foreground: true }}
       style={[
