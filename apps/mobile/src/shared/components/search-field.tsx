@@ -1,4 +1,3 @@
-import { fieldBorderColor } from "./control-styles";
 import { Search, X } from "lucide-react-native";
 import { useState, type Ref } from "react";
 import {
@@ -10,13 +9,13 @@ import {
 } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
+import { fieldBorderColor } from "./control-styles";
 import { IconButton } from "./icon-button";
 
 /** Native Search Field; the form owns text, validation and clearing, without truncating its draft. */
 export interface SearchFieldProps extends TextInputProps {
   ref?: Ref<TextInputInstance>;
   label: string;
-  matte?: boolean;
   error?: string;
   onClear: () => void;
 }
@@ -32,7 +31,6 @@ export function isSearchDisabled({
 /** Projects UI Library Input/Search through the approved search toolbar, including its conditional clear action. */
 export function SearchField({
   label,
-  matte = false,
   error,
   onClear,
   value,
@@ -49,19 +47,18 @@ export function SearchField({
   // The clear action owns its own disabled paint; sibling layers receive the same opacity exactly once.
   const opacity = disabled ? tokens.opacity.disabled : 1;
   return (
-    <View style={[styles.control, matte && styles.matte]}>
+    <View style={styles.control}>
       <View
         pointerEvents="none"
         accessible={false}
         style={[
           StyleSheet.absoluteFill,
           styles.edge,
-          matte && styles.matte,
           {
             opacity,
-            backgroundColor: matte ? colors.subtle : colors.surface,
+            backgroundColor: colors.subtle,
             borderColor:
-              matte && !focused && !error
+              !focused && !error
                 ? "transparent"
                 : fieldBorderColor(colors, error, focused),
           },
@@ -69,8 +66,10 @@ export function SearchField({
       />
       <Search
         accessible={false}
+        pointerEvents="none"
         color={colors.icon}
         size={tokens.size.icon.md}
+        style={styles.icon}
         opacity={opacity}
         nonScalingStroke
       />
@@ -93,12 +92,7 @@ export function SearchField({
           setFocused(false);
           onBlur?.(event);
         }}
-        style={[
-          styles.input,
-          matte ? tokens.typography.input : tokens.typography.body,
-          { color: colors.text, opacity },
-          style,
-        ]}
+        style={[styles.input, { color: colors.text, opacity }, style]}
       />
       {!!value && (
         <IconButton
@@ -120,25 +114,27 @@ export function SearchField({
 }
 
 const styles = StyleSheet.create({
-  matte: { borderRadius: tokens.radius.full },
   control: {
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
-    minHeight: tokens.size.control.default,
-    borderRadius: tokens.radius.control,
-    paddingLeft: tokens.spacing.md,
-    paddingRight: tokens.spacing.xs,
+    borderRadius: tokens.radius.full,
+    paddingEnd: tokens.spacing.xs,
     overflow: "hidden",
   },
   // The inside stroke keeps the field at 48 points when its 48-point clear target appears.
   edge: {
     borderWidth: tokens.border.thin,
-    borderRadius: tokens.radius.control,
+    borderRadius: tokens.radius.full,
   },
+  // Keep the decorative magnifier inside the native input's touch area.
+  icon: { position: "absolute", start: tokens.spacing.md },
   input: {
+    ...tokens.typography.input,
     flex: 1,
     minWidth: 0,
+    minHeight: tokens.size.control.default,
+    paddingStart: tokens.spacing.md + tokens.size.icon.md + tokens.spacing.sm,
     paddingVertical: tokens.spacing.md,
   },
 });

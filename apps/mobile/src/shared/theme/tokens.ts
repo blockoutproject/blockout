@@ -299,19 +299,7 @@ export const tokens = {
   blur: {
     navigation: {
       intensity: 100,
-      headerIntensity: 85,
       androidReduction: 2.8125,
-      headerTint: {
-        light:
-          Platform.OS === "android"
-            ? "default"
-            : "systemUltraThinMaterialLight",
-        dark: "systemUltraThinMaterialDark",
-      } as const,
-      headerVeil: {
-        light: "rgba(255, 255, 255, 0.5)",
-        dark: "rgba(17, 17, 18, 0.5)",
-      },
       tint: {
         light: "systemThickMaterialLight" as const,
         dark: "systemThickMaterialDark" as const,

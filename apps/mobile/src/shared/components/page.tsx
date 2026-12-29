@@ -43,8 +43,6 @@ export interface PageProps extends PropsWithChildren {
   edges?: SafeAreaViewProps["edges"];
   /** Pinned shared chrome overlays the scrolling viewport. */
   header?: ReactNode;
-  /** Only administrative toolbars keep their scroll-dependent background. */
-  blurHeader?: boolean;
   /** Initial height of the pinned chrome before its native layout is reported. */
   headerMinHeight?: number;
   /** The child composition supplies its own header and consumes the shared top safe area. */
@@ -59,7 +57,6 @@ export function Page({
   edges,
   accessibilityViewIsModal,
   header,
-  blurHeader,
   headerMinHeight,
   fullBleed = false,
 }: Readonly<PageProps>) {
@@ -108,11 +105,7 @@ export function Page({
         <PageScrollContext value={null}>
           <BottomContentInsetContext value={inset}>
             {header ? (
-              <PageViewport
-                header={header}
-                blurHeader={blurHeader}
-                headerMinHeight={headerMinHeight}
-              >
+              <PageViewport header={header} headerMinHeight={headerMinHeight}>
                 {children}
               </PageViewport>
             ) : (

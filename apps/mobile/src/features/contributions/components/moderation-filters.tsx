@@ -1,4 +1,5 @@
 import { usePreventRemove, useRouter } from "expo-router";
+import { CalendarDays, Link2, Tv } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Text } from "react-native";
@@ -7,9 +8,13 @@ import {
   StreamPlatformEnum,
 } from "../../../../.generated/schemas/index.zod";
 import { AccountSessionFeedback } from "@/features/accounts/current-account";
-import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
+import {
+  FilterChoicesLoading,
+  FilterField,
+  FilterSheetForm,
+  FilterSheetLoading,
+} from "@/shared/components/filter-sheet-form";
 import { ReadFeedback } from "@/shared/components/read-feedback";
-import { SelectField } from "@/shared/components/select-field";
 import { SelectionList } from "@/shared/components/selection-list";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -23,7 +28,32 @@ import {
   streamPlatformLabels,
 } from "../model/moderation-presentation";
 import { moderationTab } from "../model/moderation-route-filters";
-import { ModerationFiltersLoading } from "./moderation-loading";
+
+const fields = {
+  seasonId: { label: "Saison", icon: CalendarDays },
+  platform: { label: "Plateforme", icon: Tv },
+  state: { label: "État du lien", icon: Link2 },
+};
+
+const stateLabels = {
+  ...contributionStateLabels,
+  "to-review": "À traiter",
+  all: "Tous",
+};
+const stateOptions = (
+  [
+    "to-review",
+    "all",
+    "active",
+    "pending",
+    "hidden",
+    "rejected",
+    "cancelled",
+    "withdrawn",
+    "replaced",
+    "superseded",
+  ] as const
+).map((value) => ({ value, label: stateLabels[value] }));
 
 /** Current committed route criteria initialize only this contextual sheet's local RHF draft. */
 export interface ModerationFiltersProps {
@@ -43,6 +73,7 @@ export function ModerationFilters({
       defaultValues: initial,
     });
   const values = useWatch({ control });
+  const state = values.state ?? "to-review";
   // Like search, reconcile only a disappeared canonical season; other draft criteria survive rereads.
   useEffect(() => {
     if (!reading.query.data) {
@@ -54,21 +85,14 @@ export function ModerationFilters({
       setValue("seasonId", undefined, { shouldDirty: true });
     }
   }, [reading.query.data, getValues, setValue]);
-  const [choice, setChoice] = useState<"seasonId" | "platform" | "state">();
+  const [choice, setChoice] = useState<keyof typeof fields>();
+  const loading = choice ? (
+    <FilterChoicesLoading />
+  ) : (
+    <FilterSheetLoading label="Chargement des filtres des liens" count={3} />
+  );
   const closeChoice = () => setChoice(undefined);
   usePreventRemove(reading.canRetain && choice !== undefined, closeChoice);
-  const stateOptions: [StreamModerationFilterEnum, string][] = [
-    ["to-review", "À traiter"],
-    ["all", "Tous"],
-    ["active", "Publié"],
-    ["pending", "En attente de validation"],
-    ["hidden", "Masqué après signalements"],
-    ["rejected", "Refusé"],
-    ["cancelled", "Annulé"],
-    ["withdrawn", "Retiré"],
-    ["replaced", "Lien remplacé"],
-    ["superseded", "Proposition remplacée"],
-  ];
 
   /** Builds only the selected contextual filter choices. */
   function choiceOptions() {
@@ -90,10 +114,8 @@ export function ModerationFilters({
         })),
       ];
     }
-    return stateOptions.map(([value, label]) => ({ value, label }));
+    return stateOptions;
   }
-
-  const options = choiceOptions();
 
   /** Applies only the user's explicit sheet draft, preserving literal search text. */
   function apply(filters: Filters) {
@@ -108,23 +130,10 @@ export function ModerationFilters({
     });
   }
 
-  /** Keeps default moderation state wording distinct from a specific lifecycle filter. */
-  function stateLabel() {
-    if (values.state === "to-review") {
-      return "À traiter";
-    }
-    if (values.state === "all" || !values.state) {
-      return "Tous les états de la sélection";
-    }
-    return contributionStateLabels[values.state];
-  }
-
   /** Recovers private-read admission before rendering the current filter draft. */
   function renderFilterContent() {
     if (reading.session.status !== "authenticated") {
-      return (
-        <AccountSessionFeedback loadingContent={<ModerationFiltersLoading />} />
-      );
+      return <AccountSessionFeedback loadingContent={loading} />;
     }
     if (!reading.canRetain && reading.account.isSuccess) {
       return (
@@ -145,7 +154,7 @@ export function ModerationFilters({
           : reading.query;
       return (
         <ReadFeedback
-          loadingContent={<ModerationFiltersLoading />}
+          loadingContent={loading}
           query={read}
           onRetry={() => read.refetch({ cancelRefetch: false })}
         />
@@ -154,8 +163,10 @@ export function ModerationFilters({
     if (choice) {
       return (
         <SelectionList
-          options={options}
-          selected={values[choice] ?? ""}
+          variant="open"
+          icon={fields[choice].icon}
+          options={choiceOptions()}
+          selected={choice === "state" ? state : (values[choice] ?? "")}
           onSelect={(value) => {
             if (choice === "platform") {
               setValue(
@@ -179,16 +190,16 @@ export function ModerationFilters({
           reset({ query: initial.query, state: moderationTab(initial.state) })
         }
       >
-        <SelectField
-          label="Saison"
+        <FilterField
+          {...fields.seasonId}
           value={
             seasons.find((season) => season.id === values.seasonId)?.label ??
             "Toutes les saisons"
           }
           onPress={() => setChoice("seasonId")}
         />
-        <SelectField
-          label="Plateforme"
+        <FilterField
+          {...fields.platform}
           value={
             values.platform
               ? streamPlatformLabels[values.platform]
@@ -196,9 +207,13 @@ export function ModerationFilters({
           }
           onPress={() => setChoice("platform")}
         />
-        <SelectField
-          label="État du lien"
-          value={stateLabel()}
+        <FilterField
+          {...fields.state}
+          value={
+            state === "all"
+              ? "Tous les états de la sélection"
+              : stateLabels[state]
+          }
           onPress={() => setChoice("state")}
         />
       </FilterSheetForm>
@@ -207,18 +222,11 @@ export function ModerationFilters({
 
   return (
     <Sheet
-      title={
-        choice
-          ? {
-              seasonId: "Saison",
-              platform: "Plateforme",
-              state: "État du lien",
-            }[choice]
-          : "Filtres"
-      }
+      title={choice ? fields[choice].label : "Filtres"}
+      back={!!choice}
       onClose={choice ? closeChoice : router.back}
     >
-      <SheetContent>{renderFilterContent()}</SheetContent>
+      <SheetContent compact>{renderFilterContent()}</SheetContent>
     </Sheet>
   );
 }

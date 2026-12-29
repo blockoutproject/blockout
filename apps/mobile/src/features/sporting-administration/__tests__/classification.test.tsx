@@ -1559,7 +1559,7 @@ it("blocks an open selector after an account read fails and restores the same pa
   mockFetch.mockImplementation(respond);
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
   await screen.findByRole("radio", { name: "4 × 4", checked: true });
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await user.press(screen.getByRole("button", { name: "Retour" }));
   expect(
     await screen.findByRole("button", { name: "Format" }),
   ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
@@ -1593,7 +1593,7 @@ it("masks the entire editor after a division selector reload fails", async () =>
   expect(
     screen.queryByRole("header", { name: "Pas de division active" }),
   ).not.toBeOnTheScreen();
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await user.press(screen.getByRole("button", { name: "Retour" }));
   expect(
     screen.queryByRole("radio", { name: "Du pack" }),
   ).not.toBeOnTheScreen();

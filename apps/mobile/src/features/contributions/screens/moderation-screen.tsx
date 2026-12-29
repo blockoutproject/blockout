@@ -13,13 +13,9 @@ import { ListSeparator } from "@/shared/components/list-separator";
 import { Page, PageContent, pageContentStyle } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
 import { PageList } from "@/shared/components/page-list";
-import { PagedTabs } from "@/shared/components/paged-tabs";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
-import {
-  SearchToolbar,
-  searchToolbarMinHeight,
-} from "@/shared/components/search-toolbar";
+import { SearchTabs, SearchToolbar } from "@/shared/components/search-toolbar";
 import { StatusBadge } from "@/shared/components/status-badge";
 import { useSubmittedSearch } from "@/shared/forms/use-submitted-search";
 import { uniquePageRows } from "@/shared/query/infinite-pages";
@@ -67,8 +63,7 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
 
   return (
     <Page fullBleed>
-      <PagedTabs
-        blurHeader
+      <SearchTabs
         selected={selected}
         onSelect={(state) => router.setParams({ state })}
         header={<PageHeader title="Liens vidéo" />}
@@ -100,33 +95,24 @@ export function ModerationScreen({ filters }: Readonly<ModerationScreenProps>) {
             ),
           };
         })}
-        tabBarMinHeight={
-          tokens.touch.minimum +
-          searchToolbarMinHeight +
-          tokens.layout.content.start
+        toolbar={
+          <SearchToolbar
+            field={{
+              ...searchField,
+              label: "Rechercher un match, un lien",
+              placeholder: "Rechercher un match, un lien…",
+            }}
+            filter={{
+              active: commonFilter || !!specificState,
+              onPress: () => {
+                router.push({
+                  pathname: "/administration/stream-links/filters",
+                  params: { ...filters },
+                });
+              },
+            }}
+          />
         }
-        renderTabBar={(tabBar) => (
-          <>
-            {tabBar}
-            <SearchToolbar
-              field={{
-                ...searchField,
-                label: "Rechercher un match, un lien",
-                placeholder: "Rechercher un match, un lien…",
-              }}
-              style={styles.toolbar}
-              filter={{
-                active: commonFilter || !!specificState,
-                onPress: () => {
-                  router.push({
-                    pathname: "/administration/stream-links/filters",
-                    params: { ...filters },
-                  });
-                },
-              }}
-            />
-          </>
-        )}
       />
     </Page>
   );
@@ -340,9 +326,6 @@ function ModerationQueueRow({
 const styles = StyleSheet.create({
   centered: { justifyContent: "center" },
   feedback: { paddingHorizontal: 0, paddingTop: tokens.spacing.sm },
-  toolbar: {
-    paddingBottom: tokens.layout.content.start,
-  },
   badges: {
     borderTopWidth: tokens.border.thin,
     paddingTop: tokens.spacing.sm,

@@ -4,16 +4,10 @@ import { useIsFocused, useRouter } from "expo-router";
 import { Eraser, Search } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { useController, useForm } from "react-hook-form";
-import { View } from "react-native";
 import { Button } from "@/shared/components/button";
 import { Page } from "@/shared/components/page";
-import { PagedTabs } from "@/shared/components/paged-tabs";
-import {
-  SearchToolbar,
-  searchToolbarMinHeight,
-} from "@/shared/components/search-toolbar";
+import { SearchTabs, SearchToolbar } from "@/shared/components/search-toolbar";
 import { searchLengthError } from "@/shared/forms/use-submitted-search";
-import { tokens } from "@/shared/theme/tokens";
 import {
   createDiscoveryContext,
   type DiscoveryResource,
@@ -94,7 +88,7 @@ export function SearchScreen() {
 
   return (
     <Page fullBleed>
-      <PagedTabs
+      <SearchTabs
         selected={resource}
         onSelect={(id) => {
           if (id === "team" || id === "pool" || id === "club") {
@@ -121,7 +115,6 @@ export function SearchScreen() {
           return {
             id,
             label,
-            fullHeight: true,
             resetKey: criteria,
             preview:
               searchable || examples ? (
@@ -152,38 +145,31 @@ export function SearchScreen() {
             ),
           };
         })}
-        tabBarMinHeight={
-          tokens.touch.minimum + tokens.spacing.sm + searchToolbarMinHeight
+        toolbar={
+          <SearchToolbar
+            field={{
+              ref: field.ref,
+              label: "Rechercher",
+              value: field.value,
+              onChangeText: field.onChange,
+              onBlur: field.onBlur,
+              onClear: clearSearch,
+              error: fieldState.invalid ? searchLengthError : undefined,
+            }}
+            filter={
+              resource !== "club" && !tabs[resource].failed
+                ? {
+                    active: hasChangedFilters(resource),
+                    onPress: () => {
+                      visit.setEditing(resource);
+                      void visit[resource].query.refetch();
+                      router.push("/search/filters");
+                    },
+                  }
+                : undefined
+            }
+          />
         }
-        renderTabBar={(tabBar) => (
-          <>
-            <SearchToolbar
-              field={{
-                ref: field.ref,
-                label: "Rechercher",
-                value: field.value,
-                onChangeText: field.onChange,
-                onBlur: field.onBlur,
-                onClear: clearSearch,
-                matte: true,
-                error: fieldState.invalid ? searchLengthError : undefined,
-              }}
-              filter={
-                resource !== "club" && !tabs[resource].failed
-                  ? {
-                      active: hasChangedFilters(resource),
-                      onPress: () => {
-                        visit.setEditing(resource);
-                        void visit[resource].query.refetch();
-                        router.push("/search/filters");
-                      },
-                    }
-                  : undefined
-              }
-            />
-            <View style={{ paddingTop: tokens.spacing.sm }}>{tabBar}</View>
-          </>
-        )}
       />
     </Page>
   );

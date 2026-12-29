@@ -2,23 +2,17 @@ import { useRouter } from "expo-router";
 import { CalendarDays, Trophy, Users, Volleyball } from "lucide-react-native";
 import { useEffect, useRef } from "react";
 import { useWatch } from "react-hook-form";
-import { StyleSheet, View } from "react-native";
 import {
   formatLabel,
   genderLabel,
 } from "@/features/sporting/classification-presentation";
-import { ActionGroup } from "@/shared/components/action-group";
-import { Button } from "@/shared/components/button";
-import { ButtonSkeleton } from "@/shared/components/button-skeleton";
-import { EntryRow } from "@/shared/components/entry-row";
-import { EntryRowSkeleton } from "@/shared/components/list-loading";
-import { LoadingGroup } from "@/shared/components/loading-group";
+import {
+  FilterField,
+  FilterSheetForm,
+  FilterSheetLoading,
+} from "@/shared/components/filter-sheet-form";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
-import { StatusBadge } from "@/shared/components/status-badge";
-import { solidForeground } from "@/shared/theme/solid-foreground";
-import { useTheme } from "@/shared/theme/theme-provider";
-import { tokens } from "@/shared/theme/tokens";
 import { useSearchVisit } from "../forms/search-visit";
 import { reconcileSearchFilters } from "../model/search-filters";
 
@@ -42,7 +36,6 @@ export const searchFilterFields = [
 /** The panel owns its initial draft. A selector or a covered visit must not initialize it again. */
 export function SearchFilters() {
   const router = useRouter();
-  const { colors } = useTheme();
   const visit = useSearchVisit();
   const { query, apply, filters } = visit[visit.editing];
   const { reset, getValues, handleSubmit, control } = visit.draft;
@@ -68,7 +61,9 @@ export function SearchFilters() {
 
   function content() {
     if (failed || !options || !filters) {
-      const loadingContent = <SearchFiltersLoading />;
+      const loadingContent = (
+        <FilterSheetLoading count={searchFilterFields.length} />
+      );
       return !filters && !failed && query.isFetching ? (
         loadingContent
       ) : (
@@ -87,61 +82,28 @@ export function SearchFilters() {
     };
 
     return (
-      <>
-        <View>
-          {searchFilterFields.map(({ field, label, icon, all }) => {
-            const value = labels[field] ?? all;
-            const fill = field === "divisionId" ? division?.color : undefined;
-            const paint = fill
-              ? { backgroundColor: fill, color: solidForeground(fill) }
-              : { color: colors.text };
-            return (
-              <EntryRow
-                key={field}
-                choice
-                icon={icon}
-                label={label}
-                accessibilityValue={{ text: value }}
-                labelAccessory={
-                  <StatusBadge
-                    label={value}
-                    tone="neutral"
-                    outlined={false}
-                    style={[styles.badge, paint]}
-                  />
-                }
-                disclosure
-                onPress={() =>
-                  router.push({
-                    pathname: "/search/choice",
-                    params: { field },
-                  })
-                }
-              />
-            );
-          })}
-        </View>
-        <ActionGroup adaptive="spread">
-          <Button
-            label="Réinitialiser"
-            accessibilityLabel="Réinitialiser les filtres"
-            fullWidth
-            variant="secondary"
-            onPress={() => reset(reconcileSearchFilters(undefined, options))}
-          />
-          <Button
-            label="Appliquer"
-            accessibilityLabel="Appliquer les filtres"
-            fullWidth
+      <FilterSheetForm
+        onReset={() => reset(reconcileSearchFilters(undefined, options))}
+        onApply={() =>
+          void handleSubmit((draft) => {
+            apply(reconcileSearchFilters(draft, options));
+            router.back();
+          })()
+        }
+      >
+        {searchFilterFields.map(({ field, label, icon, all }) => (
+          <FilterField
+            key={field}
+            icon={icon}
+            label={label}
+            value={labels[field] ?? all}
+            fill={field === "divisionId" ? division?.color : undefined}
             onPress={() =>
-              void handleSubmit((draft) => {
-                apply(reconcileSearchFilters(draft, options));
-                router.back();
-              })()
+              router.push({ pathname: "/search/choice", params: { field } })
             }
           />
-        </ActionGroup>
-      </>
+        ))}
+      </FilterSheetForm>
     );
   }
 
@@ -154,29 +116,3 @@ export function SearchFilters() {
     </Sheet>
   );
 }
-
-function SearchFiltersLoading() {
-  return (
-    <LoadingGroup label="Chargement des filtres" style={styles.loading}>
-      <View>
-        {searchFilterFields.map(({ field }) => (
-          <EntryRowSkeleton key={field} />
-        ))}
-      </View>
-      <ActionGroup adaptive="spread">
-        <View style={styles.action}>
-          <ButtonSkeleton />
-        </View>
-        <View style={styles.action}>
-          <ButtonSkeleton />
-        </View>
-      </ActionGroup>
-    </LoadingGroup>
-  );
-}
-
-const styles = StyleSheet.create({
-  badge: { borderWidth: 0, paddingHorizontal: tokens.spacing.tight },
-  loading: { gap: tokens.layout.section.gap },
-  action: { minWidth: tokens.layout.actions.minColumnWidth },
-});

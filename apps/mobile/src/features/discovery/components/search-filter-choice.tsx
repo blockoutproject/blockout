@@ -11,8 +11,7 @@ import {
   sportingGenderLabels,
 } from "@/features/sporting/classification-presentation";
 import { SportingLogo } from "@/features/sporting/match-consultation";
-import { EntryRowSkeleton } from "@/shared/components/list-loading";
-import { LoadingGroup } from "@/shared/components/loading-group";
+import { FilterChoicesLoading } from "@/shared/components/filter-sheet-form";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { SelectionRow } from "@/shared/components/selection-row";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
@@ -64,13 +63,7 @@ export function SearchFilterChoice() {
   const criterion = searchFilterFields.find((entry) => entry.field === field);
   const options = filters ? query.data : undefined;
   const failed = hasReadError(query);
-  const loadingContent = (
-    <LoadingGroup label="Chargement des choix">
-      {Array.from({ length: 3 }, (_, index) => (
-        <EntryRowSkeleton key={index} trailing={false} />
-      ))}
-    </LoadingGroup>
-  );
+  const loadingContent = <FilterChoicesLoading />;
 
   function content() {
     if (!criterion) {

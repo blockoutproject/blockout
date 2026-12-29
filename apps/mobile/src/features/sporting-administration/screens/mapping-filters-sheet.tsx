@@ -1,13 +1,17 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigation, usePreventRemove, useRouter } from "expo-router";
+import { CalendarDays, Database, ListChecks } from "lucide-react-native";
 import { useState } from "react";
 import { MappingStatusEnum } from "../../../../.generated/schemas/index.zod";
 import { AccessFeedback } from "@/features/access/admission";
-import { FilterSheetForm } from "@/shared/components/filter-sheet-form";
+import {
+  FilterChoicesLoading,
+  FilterField,
+  FilterSheetForm,
+  FilterSheetLoading,
+} from "@/shared/components/filter-sheet-form";
 import { ListContinuation } from "@/shared/components/list-continuation";
-import { ListLoading } from "@/shared/components/list-loading";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import { SelectField } from "@/shared/components/select-field";
 import { SelectionList } from "@/shared/components/selection-list";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
 import { useSportingAuthority } from "../api/classification";
@@ -30,16 +34,24 @@ const mappingStatusLabels = {
   none: "À classer",
 } satisfies Record<MappingStatusEnum, string>;
 const allSources = "Toutes les sources";
-const loading = <ListLoading label="Chargement des choix" />;
 
-const choiceTitles = { status: "Statut", source: "Source", season: "Saison" };
+const fields = {
+  status: { label: "Statut", icon: ListChecks },
+  source: { label: "Source", icon: Database },
+  season: { label: "Saison", icon: CalendarDays },
+};
 
 export function MappingFiltersSheet() {
   const router = useRouter();
   const navigation = useNavigation();
   const { filters, search } = useMappingRouteParams();
   const [draft, setDraft] = useState<MappingFilters>(filters);
-  const [choice, setChoice] = useState<keyof typeof choiceTitles>();
+  const [choice, setChoice] = useState<keyof typeof fields>();
+  const loading = choice ? (
+    <FilterChoicesLoading />
+  ) : (
+    <FilterSheetLoading count={3} />
+  );
   const authority = useSportingAuthority("classification");
   usePreventRemove(authority.enabled && !!choice, () => setChoice(undefined));
   const queries = createMappingQueries(authority);
@@ -77,7 +89,8 @@ export function MappingFiltersSheet() {
 
   return (
     <Sheet
-      title={choice ? choiceTitles[choice] : "Filtres"}
+      back={!!choice}
+      title={choice ? fields[choice].label : "Filtres"}
       onClose={choice ? () => setChoice(undefined) : () => router.back()}
       onScroll={
         authority.enabled &&
@@ -97,7 +110,7 @@ export function MappingFiltersSheet() {
           : undefined
       }
     >
-      <SheetContent>
+      <SheetContent compact>
         {!authority.enabled ? (
           <AccessFeedback {...authority} loadingContent={loading} />
         ) : required &&
@@ -110,6 +123,8 @@ export function MappingFiltersSheet() {
           />
         ) : choice === "status" ? (
           <SelectionList
+            variant="open"
+            icon={fields.status.icon}
             options={[
               { value: undefined, label: allStatuses },
               ...MappingStatusEnum.options.map((value) => ({
@@ -126,6 +141,8 @@ export function MappingFiltersSheet() {
         ) : remoteChoice && required ? (
           <>
             <SelectionList
+              variant="open"
+              icon={fields[remoteChoice].icon}
               options={[
                 choice === "source"
                   ? { value: undefined, label: allSources }
@@ -159,15 +176,15 @@ export function MappingFiltersSheet() {
           </>
         ) : (
           <FilterSheetForm onApply={apply} onReset={() => setDraft({})}>
-            <SelectField
-              label="Statut"
+            <FilterField
+              {...fields.status}
               value={
                 draft.status ? mappingStatusLabels[draft.status] : allStatuses
               }
               onPress={() => setChoice("status")}
             />
-            <SelectField
-              label="Source"
+            <FilterField
+              {...fields.source}
               value={
                 draft.sourceId
                   ? (draft.sourceLabel ?? "Source sélectionnée")
@@ -175,8 +192,8 @@ export function MappingFiltersSheet() {
               }
               onPress={() => setChoice("source")}
             />
-            <SelectField
-              label="Saison"
+            <FilterField
+              {...fields.season}
               value={season?.label ?? allMappingSeasons}
               onPress={() => setChoice("season")}
             />

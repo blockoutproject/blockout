@@ -21,6 +21,7 @@ import {
 } from "@testing-library/react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { PagedTabs } from "../paged-tabs";
+import { SearchTabs } from "../search-toolbar";
 
 /** A retained feature draft exposes scene lifetime without observing component internals. */
 function Draft() {
@@ -145,19 +146,13 @@ it("keeps a fitted rail and its input in place through a reversed swipe and a se
   const onSelect = jest.fn();
   await render(
     <ThemeProvider>
-      <PagedTabs
+      <SearchTabs
         selected="Équipes"
         onSelect={onSelect}
-        renderTabBar={(rail) => (
-          <>
-            <Draft />
-            {rail}
-          </>
-        )}
+        toolbar={<Draft />}
         tabs={["Équipes", "Poules", "Clubs"].map((label) => ({
           id: label,
           label,
-          fullHeight: true,
           content: <Text>Résultats {label}</Text>,
           preview: <Text>Aperçu {label}</Text>,
         }))}

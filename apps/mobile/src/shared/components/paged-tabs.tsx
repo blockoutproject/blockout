@@ -29,7 +29,6 @@ import { scheduleOnRN } from "react-native-worklets";
 import {
   NavigationSafeAreaContext,
   NavigationScrollMarker,
-  ToolbarBackdrop,
 } from "./navigation-backdrop";
 import { NavigationTabBar } from "./navigation-tab-bar";
 import { PageScrollContext } from "./page-scroll-binding";
@@ -57,7 +56,6 @@ export interface PagedTabsProps {
   onSelect: (id: string) => void;
   contextColor?: string;
   header?: ReactNode;
-  blurHeader?: boolean;
   collapsibleHeader?: ReactNode;
   tabBarMinHeight?: number;
   /** The Home brand fades while it folds; sporting cards clip below fixed navigation. */
@@ -85,7 +83,6 @@ export function PagedTabs({
   onSelect,
   contextColor,
   header,
-  blurHeader = false,
   collapsibleHeader,
   tabBarMinHeight = tokens.touch.minimum,
   fadeHeaderOnScroll = false,
@@ -179,18 +176,15 @@ export function PagedTabs({
       "collapse",
     ),
   );
-  const headerOffset = useDerivedValue(() => {
-    const page = position.get();
-    const request = command.get();
-    const limit = blurHeader
-      ? tokens.layout.header
-      : tokens.motion.navigation.headerRevealDistance;
-    const projected = projectedOffset(scenes, page, request, limit, "header");
-    // A passing scrolled page still needs backing during a direct jump.
-    return blurHeader && request?.jump
-      ? Math.max(projected, visibleOffset(scenes, page, limit))
-      : projected;
-  });
+  const headerOffset = useDerivedValue(() =>
+    projectedOffset(
+      scenes,
+      position.get(),
+      command.get(),
+      tokens.motion.navigation.headerRevealDistance,
+      "header",
+    ),
+  );
   const collapseProgress = useDerivedValue(() =>
     headerHeight > 0 ? chromeOffset.get() / headerHeight : 0,
   );
@@ -431,19 +425,11 @@ export function PagedTabs({
         )
       }
     >
-      {blurHeader ? (
-        <ToolbarBackdrop offset={headerOffset} height={contentInset}>
-          {pager}
-        </ToolbarBackdrop>
-      ) : (
-        <>
-          {pager}
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.top, { backgroundColor }, backingStyle]}
-          />
-        </>
-      )}
+      {pager}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.top, { backgroundColor }, backingStyle]}
+      />
       <View
         pointerEvents="box-none"
         style={[styles.top, { top: topInset }]}

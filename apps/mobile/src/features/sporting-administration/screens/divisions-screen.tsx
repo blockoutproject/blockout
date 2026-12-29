@@ -14,10 +14,7 @@ import { PageFlatList } from "@/shared/components/page-list";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
-import {
-  SearchToolbar,
-  searchToolbarMinHeight,
-} from "@/shared/components/search-toolbar";
+import { SearchPage, SearchToolbar } from "@/shared/components/search-toolbar";
 import { searchKey } from "@/shared/forms/search-key";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -104,34 +101,30 @@ export function DivisionsScreen() {
   const hasCriteria = !!search || !active;
 
   return (
-    <Page
-      header={
-        <>
-          {header}
-          <SearchToolbar
-            field={{
-              ref: field.ref,
-              label: "Rechercher une division",
-              placeholder: "Rechercher une division…",
-              value: field.value,
-
-              onChangeText: field.onChange,
-              onBlur: field.onBlur,
-              onClear: clearSearch,
-              error: fieldState.error?.message,
-            }}
-            filter={{
-              active: !active,
-              onPress: () =>
-                router.push({
-                  pathname: "/administration/divisions/filters",
-                  params: { status },
-                }),
-            }}
-          />
-        </>
+    <SearchPage
+      header={header}
+      toolbar={
+        <SearchToolbar
+          field={{
+            ref: field.ref,
+            label: "Rechercher une division",
+            placeholder: "Rechercher une division…",
+            value: field.value,
+            onChangeText: field.onChange,
+            onBlur: field.onBlur,
+            onClear: clearSearch,
+            error: fieldState.error?.message,
+          }}
+          filter={{
+            active: !active,
+            onPress: () =>
+              router.push({
+                pathname: "/administration/divisions/filters",
+                params: { status },
+              }),
+          }}
+        />
       }
-      headerMinHeight={tokens.layout.header + searchToolbarMinHeight}
     >
       {failed || query.isPending ? (
         <PageReadState pending={!failed}>
@@ -185,6 +178,6 @@ export function DivisionsScreen() {
           )}
         />
       )}
-    </Page>
+    </SearchPage>
   );
 }
