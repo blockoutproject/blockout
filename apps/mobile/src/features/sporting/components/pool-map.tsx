@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Image } from "expo-image";
 import {
   ChevronRight,
+  Focus,
   Minus,
   Plus,
   RefreshCw,
@@ -434,10 +434,10 @@ function ParticipantMap({
                   fit();
                 }}
               >
-                <Image
-                  source={require("../../../../assets/sporting/map-fit.svg")}
-                  tintColor={colors.icon}
-                  style={styles.glyph}
+                <Focus
+                  accessible={false}
+                  color={colors.icon}
+                  size={tokens.size.icon.lg}
                 />
               </IconButton>
             </View>
@@ -691,7 +691,6 @@ const styles = StyleSheet.create({
     borderRadius: tokens.radius.full,
   },
   fitControl: { marginBottom: tokens.spacing.xs },
-  glyph: { width: tokens.size.icon.lg, height: tokens.size.icon.lg },
   selection: {
     marginTop: "auto",
     minHeight: 0,
