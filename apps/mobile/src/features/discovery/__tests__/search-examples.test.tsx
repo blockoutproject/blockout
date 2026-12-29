@@ -140,7 +140,7 @@ function publicReads(url: string): Promise<Response> {
       Response.json({
         teams: [
           {
-            team: { id: firstId, name: "Volley" },
+            team: { id: firstId, name: "Volley des Rives" },
             club: { id: secondId, name: "Club public" },
             season,
             classification: { format: "6x6", gender: "female" },
@@ -285,7 +285,7 @@ function collectionCalls(collection: string) {
   );
 }
 
-it("retains the Exemples heading while initial sporting choices and example cards load", async () => {
+it("retains the Exemples heading while initial sporting choices and example rows load", async () => {
   // Given: real visit and Query owners wait independently on the two HTTP responses.
   const options = Promise.withResolvers<Response>();
   const examples = Promise.withResolvers<Response>();
@@ -334,7 +334,7 @@ it("retains the Exemples heading while initial sporting choices and example card
   );
 
   // Then
-  expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(await screen.findByText("Volley des Rives")).toBeOnTheScreen();
   expect(
     within(screen.getByLabelText("Exemples")).getByRole("header", {
       name: "Exemples",
@@ -369,7 +369,7 @@ it.each([
   }
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley des Rives");
   await waitFor(() =>
     expect(session.status).toBe(access === "guest" ? "guest" : "authenticated"),
   );
@@ -485,7 +485,7 @@ it.each(["tab", "text"])(
       );
     }
 
-    // Then: useful cached cards remain visible while the current read is pending.
+    // Then: useful cached rows remain visible while the current read is pending.
     expect(await screen.findByText("Niort")).toBeOnTheScreen();
     await waitFor(() => expect(read).toBeDefined());
     expect(read?.search).toBe("");
@@ -572,7 +572,7 @@ it("reloads examples for changed filters within the default season", async () =>
   // Given
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley des Rives");
   expect(collectionCalls("teams").map(([url]) => url)).toEqual([
     expect.stringContaining("seasonId=" + season.id),
   ]);
@@ -584,9 +584,14 @@ it("reloads examples for changed filters within the default season", async () =>
   await user.press(
     await screen.findByRole("button", { name: "Appliquer les filtres" }),
   );
-  await screen.findByText("Club public");
 
   // Then
+  expect(
+    await screen.findByRole("link", {
+      name: "Volley des Rives, Féminin, 6 × 6, 2026/2027",
+    }),
+  ).toBeOnTheScreen();
+  expect(screen.queryByText("Club public")).toBeNull();
   const filtered = new URL(collectionCalls("teams").at(-1)![0]);
   expect(filtered.searchParams.get("gender")).toBe("female");
   expect(filtered.searchParams.get("seasonId")).toBe(season.id);
@@ -607,7 +612,7 @@ it("explains empty filtered examples and clears their existing criteria", async 
   });
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley des Rives");
   await user.press(screen.getByRole("button", { name: "Filtres" }));
   await user.press(await screen.findByRole("button", { name: "Genre" }));
   await user.press(await screen.findByRole("radio", { name: "Féminin" }));
@@ -625,7 +630,7 @@ it("explains empty filtered examples and clears their existing criteria", async 
   );
 
   // Then
-  expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(await screen.findByText("Volley des Rives")).toBeOnTheScreen();
   expect(
     screen.getByRole("tab", { name: "Équipes", selected: true }),
   ).toBeOnTheScreen();
@@ -635,7 +640,7 @@ it("explains empty filtered examples and clears their existing criteria", async 
   );
 });
 
-it("retains benign example cards after a detail refusal until their own refresh", async () => {
+it("retains benign example rows after a detail refusal until their own refresh", async () => {
   // Given
   const user = userEvent.setup();
   await renderSearch();
@@ -695,7 +700,7 @@ it("keeps an initial example failure retryable instead of presenting an empty ca
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
 
   // Then
-  expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(await screen.findByText("Volley des Rives")).toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Filtres", selected: false }),
   ).toBeEnabled();
@@ -706,7 +711,7 @@ it("keeps an explicitly reselected default season in the same example mode", asy
   // Given
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley des Rives");
   const reads = collectionCalls("teams").length;
 
   // When
@@ -718,7 +723,7 @@ it("keeps an explicitly reselected default season in the same example mode", asy
   );
 
   // Then
-  expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(await screen.findByText("Volley des Rives")).toBeOnTheScreen();
   expect(screen.getByRole("header", { name: "Exemples" })).toBeOnTheScreen();
   expect(collectionCalls("teams")).toHaveLength(reads);
 });

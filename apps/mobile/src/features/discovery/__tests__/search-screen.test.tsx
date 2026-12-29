@@ -301,7 +301,7 @@ it.each(["guest", "unresolved"])(
       await user.press(screen.getByRole("tab", { name: "Clubs" }));
       await screen.findByText("Lyon");
       await user.press(screen.getByRole("tab", { name: "Poules" }));
-      await screen.findByText("Championnat public - Phase finale");
+      await screen.findByRole("link", { name: "Poule A, 2026/2027" });
       await user.press(screen.getByRole("tab", { name: "Équipes" }));
 
       // Then
@@ -334,7 +334,7 @@ it("names each search result with its available public context without logo read
 
   // Then
   const team = await screen.findByRole("link", {
-    name: "Volley professionnel, 2026/2027, 6 × 6, Féminin",
+    name: "Volley professionnel, Féminin, 6 × 6, 2026/2027",
   });
   expect(within(team).getByText("2026/2027")).toBeOnTheScreen();
   expect(within(team).getByText("6 × 6")).toBeOnTheScreen();
@@ -361,9 +361,10 @@ it("names each search result with its available public context without logo read
   // Then
   expect(
     await screen.findByRole("link", {
-      name: "Poule A, Championnat public - Phase finale, 2026/2027",
+      name: "Poule A, 2026/2027",
     }),
   ).toBeOnTheScreen();
+  expect(screen.queryByText(/Championnat public|Phase finale/)).toBeNull();
   expect(
     mockFetch.mock.calls.some(([url]) => String(url).includes("/logo")),
   ).toBe(false);
@@ -430,7 +431,7 @@ it("reads changed text only for the selected resource and preserves equivalent n
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
   await screen.findByText("Niort");
   await user.press(screen.getByRole("tab", { name: "Poules" }));
-  await screen.findByText("Championnat public - Phase finale");
+  await screen.findByRole("link", { name: "Poule A, 2026/2027" });
   await user.press(screen.getByRole("tab", { name: "Équipes" }));
   await screen.findByText("Volley professionnel");
   const results = screen.getByLabelText("Résultats de recherche");
@@ -1406,7 +1407,9 @@ it("ends an inactive Clubs retry with its bypass context before ordinary public 
   await user.press(screen.getByRole("tab", { name: "Clubs" }));
 
   // Then
-  expect(await screen.findByText("Club public actuel")).toBeOnTheScreen();
+  expect(
+    await screen.findByRole("link", { name: "Club public actuel" }),
+  ).toBeOnTheScreen();
   expect(screen.queryByText("Ancien résultat bypass")).not.toBeOnTheScreen();
   expect(screen.queryByText("Club en bypass")).not.toBeOnTheScreen();
   const clubs = mockFetch.mock.calls.filter(([url]) =>
@@ -1590,7 +1593,7 @@ it("cancels pending pagination before a background read and rejects its late res
 });
 
 it.each([401, 403, 404])(
-  "masks retained cards with an explicit retry after a current HTTP refusal (%s)",
+  "masks retained rows with an explicit retry after a current HTTP refusal (%s)",
   async (status) => {
     // Given
     const user = userEvent.setup();

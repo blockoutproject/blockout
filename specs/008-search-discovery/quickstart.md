@@ -43,7 +43,7 @@ Restrict a previously indexed resource and verify that current access rules win,
 
 ### Result rows and traversal
 
-Run the [shared row checks](../003-shared-quality/quickstart.md#sporting-rows) for examples and results. Filter by season. Teams and pools retain the season. Find a team by club without adding it to the row or accessible name. Include missing divisions, optional cities and an unavailable target.
+Run the [shared row checks](../003-shared-quality/quickstart.md#sporting-rows) for examples and typed results. Filter by season. Teams and pools retain the season. Find a team by club without adding it to the row or accessible name. Include missing divisions, optional cities and an unavailable target. Check keyboard dismissal on drag and on a single tap to open a result. Return, cancel a tab swipe and verify the same list and position.
 
 ### Read-failure recovery
 

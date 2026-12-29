@@ -25,7 +25,7 @@ import {
 import { ScreenState } from "@/shared/components/screen-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { CalendarLoading } from "@/features/sporting/calendar";
-import { SportingEntityCardLoading } from "@/features/sporting/entity-card";
+import { SportingRowsLoading } from "@/features/sporting/sporting-row";
 import { Button } from "@/shared/components/button";
 import { tokens } from "@/shared/theme/tokens";
 import { safeWebsite } from "@/shared/native/safe-website";
@@ -218,7 +218,7 @@ function PersonalSpace({
                       }}
                       loadingContent={
                         id === "following" ? (
-                          <SportingEntityCardLoading label="Chargement des suivis" />
+                          <SportingRowsLoading label="Chargement des suivis" />
                         ) : (
                           <CalendarLoading
                             category={id}

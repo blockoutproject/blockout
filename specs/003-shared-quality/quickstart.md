@@ -54,7 +54,10 @@ Fix shared discrepancies at their owner and recheck affected callers. Include a 
 
 ### Sporting rows
 
-Use synthetic data across [Search](../008-search-discovery/quickstart.md#result-rows-and-traversal), [Following](../009-following-personal-feed/quickstart.md#personal-team-and-pool-lists) and [Club](../007-sporting-consultation/quickstart.md#sporting-surfaces). Check all six uses. At compact width with enlarged text compare distinguishing final digits, long badges and missing details. Delay and fail logos during recycling. Verify stable text, correct crest, wrapping, one accessible link to each exact resource and a retained return position. Include identical names, reduced motion and the last row.
+Compare teams, pools and clubs in [Search](../008-search-discovery/quickstart.md#result-rows-and-traversal), both [Following lists](../009-following-personal-feed/quickstart.md#personal-team-and-pool-lists) and [Club teams](../007-sporting-consultation/quickstart.md#sporting-surfaces) with synthetic data.
+
+- Check the same row silhouettes during initial loading, a Search swipe preview and the Following account wait. Delay, fail or omit logos as rows recycle. Once text appears, the round slot keeps its neutral glyph until the correct logo appears without moving the text or list. Check that calendar and notification artwork is unchanged.
+- At compact width with enlarged text, check that full names and badges wrap in [display order](spec.md#platforms-accessibility-and-bounded-continuity). Include distinguishing final digits and missing details. Verify one accessible link per row, including two identical-looking rows with distinct destinations. Check the return position with unchanged data. Include reduced motion and the last row.
 
 ### Controls, appearance and accessibility
 

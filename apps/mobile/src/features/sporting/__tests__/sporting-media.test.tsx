@@ -250,6 +250,9 @@ it("retains caller content and ignores former events when an image source return
     busy: true,
   });
   expect(screen.queryByText("Logo indisponible")).not.toBeOnTheScreen();
+  expect(
+    within(currentSlot).getByTestId("sporting-logo-fallback"),
+  ).toBeVisible();
   expect(screen.getByTestId("sporting-logo-atmosphere")).toHaveProp("source", {
     uri: firstUri,
     cache: "reload",
@@ -266,6 +269,9 @@ it("retains caller content and ignores former events when an image source return
   expect(
     screen.getByRole("image", { name: `Logo : ${identity.name}`, busy: false }),
   ).toBeOnTheScreen();
+  expect(
+    within(currentSlot).queryByTestId("sporting-logo-fallback"),
+  ).toBeNull();
 });
 
 it("removes decorative artwork after a native decoding error event", async () => {

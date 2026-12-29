@@ -32,6 +32,8 @@ export interface SportingMediaProps {
   nativeSize?: number;
   /** Non-card presentations can retain their active media skeleton. */
   pendingPlaceholder?: "fallback" | "skeleton";
+  /** A neutral plate follows the page theme until the artwork is visible. */
+  themedFallback?: boolean;
   /** A native map marker snapshots its child after the fallback or decoded image is committed. */
   onArtworkSettled?: () => void;
   /** The owner places both layers. A failed sharp source withdraws its decoration as well. */
@@ -58,6 +60,7 @@ export function SportingMedia({
   size = tokens.size.media.row,
   nativeSize = size,
   pendingPlaceholder = "fallback",
+  themedFallback = false,
   onArtworkSettled,
   renderWithAtmosphere,
   atmosphere,
@@ -129,13 +132,15 @@ export function SportingMedia({
             {
               backgroundColor: showSkeleton
                 ? colors.skeleton
-                : colors.logoSurface,
+                : themedFallback
+                  ? colors.neutralSelection
+                  : colors.logoSurface,
             },
           ]}
         >
           {!showSkeleton && (
             <ImageFallback
-              color={colors.logoInk}
+              color={themedFallback ? colors.icon : colors.logoInk}
               size={
                 size <= tokens.size.media.row
                   ? tokens.size.icon.md

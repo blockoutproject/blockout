@@ -70,7 +70,7 @@ import { MatchScreen } from "../screens/match-screen";
 import { MatchSummary } from "../components/match-summary";
 import { MatchSetScores } from "../components/match-set-scores";
 import { MatchLogo } from "../components/sporting-identity";
-import { SportingEntityCard } from "../entity-card";
+import { SportingRow } from "../sporting-row";
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("react-native-keyboard-controller", () =>
@@ -2693,57 +2693,125 @@ it("reuses one versioned download for a crest and its halo when reopening a card
     `https://api.example.invalid${replacementUrl}`,
   ]);
 });
+
 it.each([
-  { kind: "team", resource: "teams", background: teamDivision.logoUrl },
-  { kind: "pool", resource: "pools", background: teamDivision.logoUrl },
-  { kind: "club", resource: "clubs", background: `/clubs/${sportingId}/logo` },
+  { kind: "team", logo: `/teams/${sportingId}/logo` },
+  { kind: "pool", logo: teamDivision.logoUrl },
+  { kind: "club", logo: `/clubs/${sportingId}/logo` },
 ] as const)(
-  "draws the admitted background behind a $kind result",
-  async ({ kind, resource, background }) => {
-    // Given: the foreground entity and its division have distinguishable sources.
+  "keeps one exact $kind link while its own logo loads",
+  async ({ kind, logo }) => {
+    // Given
+    const name = "Volley des Rives";
+    const onOpen = jest.fn();
+    const user = userEvent.setup();
     const identity = {
       id: sportingId,
-      name: "Volley des Rives",
-      logoUrl: `/${resource}/${sportingId}/logo`,
+      name,
+      logoUrl: kind === "pool" ? undefined : logo,
     };
-
-    // When
     await renderPage(
-      <SportingEntityCard
+      <SportingRow
         identity={identity}
         kind={kind}
         classification={
-          kind === "club" ? undefined : { division: teamDivision }
+          kind === "club"
+            ? undefined
+            : { division: teamDivision, gender: "female", format: "6x6" }
         }
-        onOpen={jest.fn()}
+        season={kind === "club" ? undefined : season.label}
+        city={kind === "club" ? "Reims" : undefined}
+        onOpen={onOpen}
       />,
     );
+    const link = screen.getByRole("link");
+    expect(link).toHaveAccessibleName(
+      kind === "club"
+        ? "Volley des Rives, Reims"
+        : "Volley des Rives, Division des Deux Rives, Féminin, 6 × 6, 2027/2028",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByTestId("sporting-logo-atmosphere")).toBeNull();
+    const image = within(link).getByRole("image", { busy: true });
+    expect(within(image).getByTestId("sporting-logo-fallback")).toBeVisible();
+    const nativeLogo = within(image).getByTestId("sporting-logo-image");
+    expect(nativeLogo).toHaveProp(
+      "source",
+      expect.arrayContaining([{ uri: `https://api.example.invalid${logo}` }]),
+    );
+
+    // When
+    await user.press(link);
+    await fireEvent(nativeLogo, "display");
 
     // Then
-    const link = screen.getByRole("link", { name: /Volley des Rives/ });
-    const card = within(link);
-    const halo = card.getByTestId("sporting-logo-atmosphere");
-    expect(halo).toHaveProp("source", {
-      uri: `https://api.example.invalid${background}`,
-      cache: "reload",
-    });
-    expect(card.getByTestId("sporting-logo-fallback")).toBeVisible();
-    expect(halo).not.toBeVisible();
-    await fireEvent(halo, "load");
-    if (kind === "team") {
-      await waitFor(() => expect(halo).toBeVisible());
-    } else {
-      expect(halo).not.toBeVisible();
-    }
-
-    // When the foreground reaches the native surface, same-source halos may appear.
-    await fireEvent(card.getByTestId("sporting-logo-image"), "display");
-
-    // Then
-    expect(card.queryByTestId("sporting-logo-fallback")).not.toBeOnTheScreen();
-    await waitFor(() => expect(halo).toBeVisible());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith(kind, sportingId);
+    expect(within(link).getByRole("image", { busy: false })).toBeVisible();
+    expect(within(link).queryByTestId("sporting-logo-fallback")).toBeNull();
   },
 );
+
+it("distinguishes club teams by their full final number without repeating the selected season", async () => {
+  // Given
+  const name =
+    "Association sportive de la Vallée des Deux Rives - Équipe régionale";
+  const first = {
+    id: "00000000-0000-4000-8000-000000000081",
+    name: `${name} 1`,
+  };
+  const secondId = "00000000-0000-4000-8000-000000000082";
+  const second = {
+    id: secondId,
+    name: `${name} 2`,
+    logoUrl: `/teams/${secondId}/logo`,
+  };
+  mockFetch.mockImplementation((url: string, request?: RequestInit) =>
+    new URL(url).pathname === `/clubs/${sportingId}/teams`
+      ? Promise.resolve(
+          Response.json({
+            seasonId: season.id,
+            items: [first, second].map((identity) => ({
+              ...team.team,
+              team: identity,
+            })),
+          }),
+        )
+      : reads(url, request),
+  );
+  const user = userEvent.setup();
+  await renderPage(<ClubScreen clubId={sportingId} />);
+  await layoutSportingPage();
+  await user.press(await screen.findByRole("tab", { name: "Équipes" }));
+  const target = await screen.findByRole("link", { name: second.name });
+  await fireEvent(within(target).getByTestId("sporting-logo-image"), "error", {
+    nativeEvent: { error: "Native decoder rejected the image" },
+  });
+  expect(screen.getByText(first.name)).toBeOnTheScreen();
+  expect(
+    screen.getByRole("image", { name: `Logo absent : ${first.name}` }),
+  ).toBeOnTheScreen();
+  expect(
+    within(target).getByRole("image", {
+      name: `Logo indisponible : ${second.name}`,
+    }),
+  ).toBeOnTheScreen();
+  expect(
+    within(target).getByTestId("sporting-logo-fallback"),
+  ).toBeOnTheScreen();
+  expect(within(target).getByText(second.name)).toBeOnTheScreen();
+  expect(within(target).queryByText(season.label)).toBeNull();
+
+  // When
+  await user.press(target);
+
+  // Then
+  expect(mockPush).toHaveBeenCalledTimes(1);
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: "/teams/[teamId]",
+    params: { teamId: second.id },
+  });
+});
 
 it("retains the club teams when returning to a visited tab without an implicit reread", async () => {
   // Given

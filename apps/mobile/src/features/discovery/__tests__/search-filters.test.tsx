@@ -86,7 +86,7 @@ let publicClient = createQueryClient();
 
 /** Controls HTTP only; generation, response validation, Query, session and admission stay real. */
 function publicReads(url: string): Promise<Response> {
-  const path = new URL(url).pathname;
+  const { pathname: path, searchParams } = new URL(url);
   if (path.endsWith("/application-access")) {
     return Promise.resolve(Response.json(applicationAccessResponse()));
   }
@@ -95,7 +95,7 @@ function publicReads(url: string): Promise<Response> {
       choicesFail
         ? Response.json({ status: 503 }, { status: 503 })
         : Response.json({
-            resourceType: new URL(url).searchParams.get("resourceType"),
+            resourceType: searchParams.get("resourceType"),
             seasons,
             divisions,
             formats,
@@ -119,8 +119,15 @@ function publicReads(url: string): Promise<Response> {
         teams: [
           {
             team: { id: firstId, name: "Volley professionnel" },
-            season,
-            classification: { format: "6x6", gender: "female" },
+            season:
+              searchParams.get("seasonId") === oldSeason.id
+                ? oldSeason
+                : season,
+            classification: {
+              division: searchParams.has("divisionId") ? division : undefined,
+              format: searchParams.get("format") ?? "6x6",
+              gender: "female",
+            },
             professional: true,
           },
         ],
@@ -327,6 +334,11 @@ it("retains independent team and pool criteria through Clubs with shared text", 
   await choose("Division", division.name);
   await choose("Format", "4 × 4");
   await applyFilters();
+  expect(
+    await screen.findByRole("link", {
+      name: "Volley professionnel, Nationale, Féminin, 4 × 4, 2018/2019",
+    }),
+  ).toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Filtres", selected: true }),
   ).toBeEnabled();
@@ -753,7 +765,7 @@ it("restores the current tab text and filters after an ordinary detail-route ret
   await openFilters();
   await choose("Genre", "Masculin");
   await applyFilters();
-  await screen.findByText("Championnat public - Phase finale");
+  await screen.findByRole("link", { name: "Poule A, 2026/2027" });
 
   // When
   await act(() => router.push("/detail"));
@@ -766,7 +778,7 @@ it("restores the current tab text and filters after an ordinary detail-route ret
   ).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Volley")).toBeOnTheScreen();
   expect(
-    screen.getByText("Championnat public - Phase finale"),
+    screen.getByRole("link", { name: "Poule A, 2026/2027" }),
   ).toBeOnTheScreen();
   await openFilters();
   expect(

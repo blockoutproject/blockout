@@ -412,20 +412,25 @@ it("dismisses the keyboard and keeps edits local through choice selection and Ba
   expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
 });
 
-it("dismisses the search keyboard before opening the exact team with its club shown as context", async () => {
+it("searches by club and dismisses the keyboard before opening the exact team without appending its club", async () => {
   // Given: the native keyboard is controlled while Search and sporting navigation remain real.
   const user = userEvent.setup();
   const open = jest.spyOn(privacy, "openSportingDestination");
   await renderSearch();
   await user.press(screen.getByRole("tab", { name: "Équipes" }));
-  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
+  await user.paste(screen.getByLabelText("Rechercher"), "Club public");
   const results = await screen.findByLabelText("Résultats de recherche");
-  const cards = within(results);
-  const team = cards.getByRole("link", {
-    name: "Volley, Club public, 2026/2027, 6 × 6, Féminin",
+  const rows = within(results);
+  const team = rows.getByRole("link", {
+    name: "Volley, Féminin, 6 × 6, 2026/2027",
   });
-  expect(within(team).getByText("Club public")).toBeOnTheScreen();
-  expect(cards.getAllByRole("link")).toHaveLength(1);
+  expect(rows.queryByText("Club public")).toBeNull();
+  expect(
+    mockFetch.mock.calls.some(
+      ([url]) => new URL(url).searchParams.get("q") === "Club public",
+    ),
+  ).toBe(true);
+  expect(rows.getAllByRole("link")).toHaveLength(1);
   const dismiss = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
 
   // When
@@ -635,9 +640,7 @@ it.each(["criteria", "tab"])(
       await screen.findByText("Niort");
     } else {
       await user.press(screen.getByRole("tab", { name: "Équipes" }));
-      await screen.findByLabelText(
-        "Volley, Club public, 2026/2027, 6 × 6, Féminin",
-      );
+      await screen.findByLabelText("Volley, Féminin, 6 × 6, 2026/2027");
     }
     await act(async () =>
       pending.resolve(Response.json({ status: 500 }, { status: 500 })),
@@ -654,34 +657,65 @@ it.each(["criteria", "tab"])(
   },
 );
 
-it("opens the selected namesake and retains context and loaded pages on return", async () => {
-  // Given: actual card selection exercises Router/F03, without claiming native offset geometry.
-  const user = userEvent.setup();
-  await renderSearch();
-  await user.press(screen.getByRole("tab", { name: "Clubs" }));
-  await user.paste(screen.getByLabelText("Rechercher"), "Volley");
-  await screen.findByText("Niort");
-  const queryKey = createDiscoveryContext("club", { q: "Volley" }).queryKey;
-  const accepted = client.getQueryData<InfiniteData<DiscoveryPage>>(queryKey);
+it.each([
+  { index: 0, id: firstId },
+  { index: 1, id: secondId },
+])(
+  "opens the exact UUID of identical club row $index and retains the list on Back",
+  async ({ index, id }) => {
+    // Given
+    mockFetch.mockImplementation(async (url: string) => {
+      const path = new URL(url).pathname;
+      if (path === "/clubs") {
+        return Response.json({
+          clubs: [firstId, secondId].map((clubId) => ({
+            club: { id: clubId, name: "Volley" },
+          })),
+        });
+      }
+      if (path === `/clubs/${id}`) {
+        return Response.json({
+          club: { id, name: "Club sélectionné" },
+          contacts: {},
+          seasons: [],
+        });
+      }
+      return publicReads(url);
+    });
+    const user = userEvent.setup();
+    await renderSearch();
+    await user.press(screen.getByRole("tab", { name: "Clubs" }));
+    await user.paste(screen.getByLabelText("Rechercher"), "Volley");
+    const results = await screen.findByLabelText("Résultats de recherche");
+    const links = within(results).getAllByRole("link", { name: "Volley" });
+    expect(links).toHaveLength(2);
+    const queryKey = createDiscoveryContext("club", { q: "Volley" }).queryKey;
+    const accepted = client.getQueryData<InfiniteData<DiscoveryPage>>(queryKey);
 
-  // When
-  await user.press(screen.getByRole("link", { name: "Volley, Niort" }));
-  await screen.findByText("Volley Niort");
-  mockFetch.mockClear();
-  await act(async () => router.back());
+    // When
+    await user.press(links[index]);
+    await screen.findByText("Club sélectionné");
 
-  // Then
-  expect(
-    await screen.findByRole("tab", { name: "Clubs", selected: true }),
-  ).toBeOnTheScreen();
-  expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
-  expect(screen.getByText("Niort")).toBeOnTheScreen();
-  expect(
-    screen.getByRole("header", { name: "2 résultats chargés" }),
-  ).toBeOnTheScreen();
-  expect(client.getQueryData(queryKey)).toEqual(accepted);
-  expect(mockFetch).not.toHaveBeenCalled();
-});
+    // Then
+    expect(screen).toHavePathname(`/clubs/${id}`);
+
+    // When
+    mockFetch.mockClear();
+    await act(async () => router.back());
+
+    // Then
+    expect(
+      await screen.findByRole("tab", { name: "Clubs", selected: true }),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText("Rechercher")).toHaveDisplayValue("Volley");
+    expect(screen.getAllByRole("link", { name: "Volley" })).toHaveLength(2);
+    expect(
+      screen.getByRole("header", { name: "2 résultats chargés" }),
+    ).toBeOnTheScreen();
+    expect(client.getQueryData(queryKey)).toEqual(accepted);
+    expect(mockFetch).not.toHaveBeenCalled();
+  },
+);
 
 it.each(["hidden", "network"])(
   "lets F03 distinguish %s while retaining the Search visit",
@@ -744,20 +778,10 @@ async function prepareClubSearch() {
 }
 
 it.each([
-  [
-    "Équipes",
-    "Volley, Club public, 2026/2027, 6 × 6, Féminin",
-    "teams",
-    "Selected team",
-  ],
-  [
-    "Poules",
-    "Poule A, Ligue publique - Finale, 2026/2027",
-    "pools",
-    "Selected pool",
-  ],
+  ["Équipes", "Volley, Féminin, 6 × 6, 2026/2027", "teams", "Selected team"],
+  ["Poules", "Poule A, 2026/2027", "pools", "Selected pool"],
 ])(
-  "opens the exact %s UUID from an example card",
+  "opens the exact %s UUID from an example row",
   async (tab, label, path, title) => {
     // Given
     const user = userEvent.setup();
@@ -779,7 +803,7 @@ it.each([
   },
 );
 
-it("shows the ad on the first card opening and releases only the selected namesake", async () => {
+it("shows the ad on the first row opening and releases only the selected namesake", async () => {
   // Given
   const user = await prepareClubSearch();
 
@@ -807,9 +831,9 @@ it("shows the ad on the first card opening and releases only the selected namesa
     client.refetchQueries({ queryKey: ["/clubs"], type: "active" }),
   );
   expect(ad.show).not.toHaveBeenCalled();
-  const card = await screen.findByRole("link", { name: "Volley, Niort" });
-  await user.press(card);
-  await user.press(card);
+  const link = await screen.findByRole("link", { name: "Volley, Niort" });
+  await user.press(link);
+  await user.press(link);
   await user.press(screen.getByRole("link", { name: "Volley, Lyon" }));
 
   // Then
@@ -917,7 +941,7 @@ it.each([
 );
 
 it.each(["inactive", "active", "unavailable"])(
-  "keeps public card navigation available with current %s Pro rights",
+  "keeps public row navigation available with current %s Pro rights",
   async (status) => {
     // Given: authenticated native identity and actual F09 state, with only store I/O controlled.
     mockAuth0.hasValidCredentials.mockResolvedValue(true);

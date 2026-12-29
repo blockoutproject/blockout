@@ -41,7 +41,7 @@ Verify the labels for an available or missing division and season through the pa
 ### Sporting surfaces
 
 - In Club Infos check website, email and phone in order, wrapping values and chevrons only on actionable rows. A failed handoff keeps Infos usable. Missing contacts yield one passive message after success. A permitted point shows a passive preview and “Ouvrir la carte”. Verify address alone and no location section when both are missing.
-- In [Club Teams](../003-shared-quality/quickstart.md#sporting-rows), check count, empty season, absent selector without seasons and no stale rows on failure.
+- In [Club Teams](../003-shared-quality/quickstart.md#sporting-rows), select another season. Its label appears once above the list. Open a team and return to the same season and position.
 - Compare neutral Club and division gradients, active tabs and badges across appearances. Check contrast and stable press colors. An unreadable contribution ribbon falls back to the primary without changing the saved palette.
 
 ### Participant map checks
@@ -50,7 +50,7 @@ Compare the selected team with its standings row. On Map, verify the same rank o
 
 ### Compact sporting headers
 
-1. Scroll Club Infos partway. From Teams, dismiss then change the season. Teams and both calendars reset together. Infos keeps its position. Open Team on Upcoming, follow “Le club” and return. Without a club the link leaves no gap.
+1. Scroll Club Infos partway. From Teams, dismiss then change the season. Teams and both calendars reset together. Infos keeps its position. Check the current season’s team count, including zero. A failed Teams read keeps the selector and hides stale rows and counts. No available seasons means no selector. Open Team on Upcoming, follow “Le club” and return. Without a club the link leaves no gap.
 2. Open the second participation’s exact Pool. Partly fold Standings, switch to Map, then return. Check full collapse on Map and restoration on Standings. Back restores participation, then Club season and position.
 3. Alternate scrolled and untouched tabs. Jump from first to last, swipe one at a time and cancel a swipe. Check a single centered identity, direct transition, each scene's own position, opaque pinned controls, sticky dates and reduced motion.
 4. At 320 points with enlarged text, check distinguishing final words, badge wrapping, compact accessible names, missing artwork and permitted locality. Verify guest invitations, edit rights, follow and unfollow without losing the tab, and independent count failure. Club has no follow action.
