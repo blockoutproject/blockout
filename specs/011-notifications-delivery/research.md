@@ -172,6 +172,6 @@ The selected Java generator does not enforce the boolean enum, so the F07 bounda
 
 ## Native inbox navigation composition
 
-**Decision.** Use the [shared navigation](../003-shared-quality/plan.md#shared-page-composition) for Home → Notifications → Match. Back unwinds the actual visits. System taps route directly to an authorized Match. Retain the shared scroll edge and single native list. Derive local receipt labels from the existing ordered entries.
+**Decision.** Use the [shared navigation](../003-shared-quality/plan.md#shared-page-composition) for Home → Notifications → Match. Back unwinds the actual visits. System taps route directly to an authorized Match. Keep one native list. Follow [F13 FR-039](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity) for the system scroll edge when available and permitted, with an opaque header otherwise. Derive local receipt labels from the existing ordered entries.
 
 **Rationale.** A separate inbox tab, badge state or mirrored history would duplicate Router and Query. One link per entry keeps navigation independent of acknowledgment. Verify [return behavior](quickstart.md#essential-scenarios) and [period boundaries](quickstart.md#inbox-traversal-qualification) separately.

@@ -135,7 +135,9 @@ Calendars consume [F13’s read and continuation convention](../003-shared-quali
 
 ### Match presentation
 
-Use the existing Match detail and result presenter for the summary, compact `PageHeader` and information rows. Preserve [F13’s scroll reveal](../003-shared-quality/plan.md#native-paging-and-scroll-composition). Share the division gradient, round artwork and score treatment with the sporting identities and calendar. Use equal flexible team columns around the intrinsic center. Keep the two Team links in the summary and the exact Pool link in “Informations”. Reuse Club’s open rows and F13 section spacing. Omit absent sections and their gaps.
+Keep the summary and all set scores in the existing `PageScrollView`. Share the division gradient, round artwork and score treatment with the sporting identities and calendar. Use equal flexible team columns around the intrinsic center. Keep the two Team links in the summary and the exact Pool link in “Informations”. Reuse Club’s open rows and F13 section spacing. Omit absent sections and their gaps.
+
+Use [F13’s opaque sporting header](../003-shared-quality/plan.md#native-paging-and-scroll-composition) with the existing page offset. In the compact `PageHeader`, reuse the summary’s `matchStatusLabel` between the ordered logos and in the accessible title with both team names. Retire the separate `matchHeaderLabel` score formatter.
 
 Place `MatchLinks` at the curved transition, before available sets. Use [F08’s entry](../010-live-contributions-moderation/plan.md#mobile-state-and-failures) for ownership, optional eligibility, report and history. Withhold viewing until indispensable ownership is resolved. A failed required read uses Match recovery. Optional eligibility failure leaves public content usable. Preserve the existing safe URL and native handoff for the displayed version. Guests keep public viewing. Professional links stay independent.
 

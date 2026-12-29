@@ -36,4 +36,4 @@ Check the [Home calendar](../007-sporting-consultation/quickstart.md#home-calend
 
 ### Shared season and native Home presentation
 
-Leave the four tabs at different positions. Switch by tap and swipe, cancel a swipe, then return from Following to Home. Verify the selected tab, date, fixed controls and progressive edge in both themes. Try reduced motion. Check the [Home bell and return path](../011-notifications-delivery/quickstart.md#essential-scenarios).
+Leave the four tabs at different positions. Switch by tap and swipe, cancel a swipe, then return from Following to Home. Verify the selected tab, date and fixed controls in both themes. Check the [F13 FR-039](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity) system scroll edge where available and permitted. Otherwise expect an opaque header with no simulated effect. Try reduced motion. Check the [Home bell and return path](../011-notifications-delivery/quickstart.md#essential-scenarios).

@@ -70,14 +70,14 @@ Exercise loading, missing content, partial failure and Retry on the owning scree
 
 ### Paging, chrome and navigation
 
-Scroll Home and open Notifications. Return to Home, switch to Following and back, and check the edge below the fixed row, the floating date and the retained position. Compare with announcement history on both platforms, including reduced transparency where available.
+Scroll colored content past the fixed controls on Home, Following, Notifications, the Profile overview and announcement history. Check the system edge where supported and a solid fallback elsewhere, including reduced transparency. Navigation buttons remain opaque in both themes. Return to a scrolled Home without a flash, date shift or position change.
 
-Use the [Club to Pool journey](../007-sporting-consultation/quickstart.md#compact-sporting-headers). Check Back and Edit alignment, status clearance, rail distribution and both scroll limits. Verify equal weight, legible labels and solid selection during swipes with light, dark and missing division colors.
+Use the [Club to Pool journey](../007-sporting-consultation/quickstart.md#compact-sporting-headers). Check Back and Edit alignment, status clearance, rail distribution and both scroll limits. Verify equal weight, legible labels and solid selection during swipes with light, dark and missing division colors. Check that Search and sporting headers stay opaque. Scroll Match beyond the score and sets, then back. The compact header contains no score.
 
 With [history fixtures](../015-in-app-announcements/quickstart.md#editorial-workflow), compare opening from Annonces and direct entry at `/administration/announcements/history`.
 
-1. Verify one Back beside “Historique”, the iOS “Annonces” Back menu and Android alignment with the overview. Check system gestures and the actual previous screen, including a parent stack. Without a predecessor Back opens Home once.
-2. Scroll “Heure de Paris” through the soft edge and back. Check empty, refresh, read failure, Retry and last row. A failed next page retains authorized rows without duplicates. Refusal clears rows and totals. Late responses cannot cross accounts.
+1. Verify one Back beside “Historique”, the iOS “Annonces” Back menu where provided and Android alignment with the overview. Check system gestures and the actual previous screen, including a parent stack. Without a predecessor Back opens Home once.
+2. Scroll “Heure de Paris” past the header and back. Check empty, refresh, read failure, Retry and last row. A failed next page retains authorized rows without duplicates. Refusal clears rows and totals. Late responses cannot cross accounts.
 3. Apply the [native matrix](spec.md#platforms-accessibility-and-bounded-continuity). Keep focus, native feedback and clearance through appearance, motion, transparency and text-size changes. Record the [limits](#native-qualification-limits).
 
 ### Profile, forms and contextual sheets

@@ -57,7 +57,8 @@ Compare the selected team with its standings row. On Map, verify the same rank o
 
 ### Match recap and missing facts
 
-- Compare upcoming, provisional, unconfirmed, final, special and unavailable results with the compact recap. Keep time out of the header date when it occupies the center. Check each Team link, then the Pool name above its division in “Informations”. Match the badge color to the summary.
+- Compare upcoming, provisional, unconfirmed, final and unavailable states. At the top, check the time or overall result, including zero, a missing total and exact special notation. Keep time out of the summary date when it occupies the center. Check each Team link, then the Pool name above its division in “Informations”. Match the badge color to the summary.
+- Scroll past the summary and the sets, then return to the top. Verify that neither the overall result nor any row of set scores stays pinned. The opaque compact header shows the same status between the ordered logos, including “Terminé” for a final result. Check both team names and the full status in its accessible title. Verify that Back and permitted actions stay available.
 - Check zero, four and five published sets. Enlarge text until wrapping occurs. Verify team order, four as two pairs and five as three then two when two rows suffice. Missing sets or stream actions leave no gap. Run [F08 role checks](../010-live-contributions-moderation/quickstart.md#reads-and-mobile) on the same Match.
 
 ### Sporting recovery and match rereads
