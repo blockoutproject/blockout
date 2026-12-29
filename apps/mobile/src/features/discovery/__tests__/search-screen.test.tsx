@@ -81,6 +81,7 @@ jest.mock("expo-router", () => ({
   useNavigation: () => ({ isFocused: mockIsFocused }),
 }));
 jest.mock("@/shared/api/binary-image-preview", () => ({
+  ...jest.requireActual("@/shared/api/binary-image-preview"),
   binaryImagePreview: jest
     .fn()
     .mockResolvedValue("data:image/png;base64,c3ludGhldGlj"),

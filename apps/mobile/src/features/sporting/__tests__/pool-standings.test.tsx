@@ -474,12 +474,19 @@ it("numbers Team cards without printed ranks, a standings refetch or team emphas
   expect(requestedPaths).not.toContain(`/pools/${pool.pool.id}/standings`);
 });
 
-it("keeps the displayed versioned podium logo through cards and back to the list", async () => {
+it("resumes a paused podium logo and keeps it across standings layouts", async () => {
   // Given
   const user = userEvent.setup();
   jest
     .spyOn(nativePreview, "binaryImagePreview")
     .mockResolvedValue("data:image/png;base64,Zmlyc3Q=");
+  await open(panel());
+  await screen.findByRole("tab", { name: "Classement" });
+  await layoutNativeTabs();
+  await screen.findByText("Official Z");
+
+  // When the standings gain a versioned logo while its read is paused
+  await act(() => onlineManager.setOnline(false));
   table.rows[0] = {
     ...table.rows[0],
     team: {
@@ -488,9 +495,16 @@ it("keeps the displayed versioned podium logo through cards and back to the list
       logoUrl: `/teams/${sportingId}/logo?v=${"a".repeat(64)}`,
     },
   };
-  await open(panel());
-  await screen.findByRole("tab", { name: "Classement" });
-  await layoutNativeTabs();
+  await act(() => {
+    client.setQueryData(getGetPoolStandingsQueryKey(pool.pool.id), table);
+  });
+
+  // Then the fallback is idle until the read resumes
+  await screen.findByRole("image", {
+    name: "Logo indisponible : Effective Z",
+    busy: false,
+  });
+  await act(() => onlineManager.setOnline(true));
   const name = "Logo : Effective Z";
   const slot = await screen.findByRole("image", { name, busy: true });
   await fireEvent(within(slot).getByTestId("sporting-logo-image"), "display");

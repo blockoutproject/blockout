@@ -20,6 +20,7 @@ import { tokens } from "@/shared/theme/tokens";
 export interface SportingMediaProps {
   identity: Pick<SportingIdentityResponse, "name">;
   uri?: string;
+  readRevision?: number;
   /** Only versioned public URLs can reuse decoded images across native views. */
   cacheInMemory?: boolean;
   loading?: boolean;
@@ -50,6 +51,7 @@ export interface SportingMediaProps {
 export function SportingMedia({
   identity,
   uri,
+  readRevision,
   cacheInMemory = false,
   loading = false,
   error = false,
@@ -61,7 +63,7 @@ export function SportingMedia({
   atmosphere,
 }: Readonly<SportingMediaProps>) {
   const { colors } = useTheme();
-  const image = useNativeImageLifecycle(uri);
+  const image = useNativeImageLifecycle(uri, readRevision);
   const failed = image.status === "failed";
   const available = !!uri && !failed;
   const displayed = available && image.status === "displayed";

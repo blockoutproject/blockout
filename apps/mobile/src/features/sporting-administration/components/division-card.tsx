@@ -36,13 +36,10 @@ export function DivisionCard({
         <>
           <DivisionPaint division={division} />
           <SportingMedia
-            key={artwork?.dataUpdatedAt}
+            {...artwork}
             identity={division}
             pendingPlaceholder="skeleton"
             size={logoSize}
-            uri={artwork?.data ?? undefined}
-            loading={artwork?.isLoading}
-            error={artwork?.isError}
           />
         </>
       }

@@ -1,5 +1,8 @@
 import { StyleSheet, Text, View } from "react-native";
-import { SportingMedia } from "@/features/sporting/media";
+import {
+  SportingMedia,
+  type SportingMediaProps,
+} from "@/features/sporting/media";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 
@@ -8,9 +11,10 @@ export function presentationLogoSize(isDivision: boolean) {
 }
 
 /** The retained draft preview uses current artwork, editable division colors and optional public season context. */
-export interface PresentationIdentityProps {
-  uri?: string | null;
-  loading: boolean;
+export interface PresentationIdentityProps extends Pick<
+  SportingMediaProps,
+  "uri" | "readRevision" | "loading" | "error"
+> {
   isDivision: boolean;
   name: string;
   title: string;
@@ -21,14 +25,13 @@ export interface PresentationIdentityProps {
 
 /** Keeps the form's context logo slot through missing/failed native artwork without changing selection or editable state. */
 export function PresentationIdentity({
-  uri,
-  loading,
   isDivision,
   name,
   title,
   seasonLabel,
   color,
   gradient,
+  ...artwork
 }: Readonly<PresentationIdentityProps>) {
   const { colors } = useTheme();
   const identityName = isDivision ? name.trim() || "Nouvelle division" : title;
@@ -37,8 +40,7 @@ export function PresentationIdentity({
       <SportingMedia
         identity={{ name: identityName }}
         size={presentationLogoSize(isDivision)}
-        uri={uri ?? undefined}
-        loading={loading}
+        {...artwork}
         pendingPlaceholder="skeleton"
       />
       <View style={styles.contextName}>

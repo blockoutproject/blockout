@@ -1749,6 +1749,12 @@ it("keeps optional logo failure at its fallback after explicit refresh while pre
   const user = userEvent.setup();
   await renderEditor();
   await screen.findByRole("image", { name: "Logo indisponible" });
+  expect(
+    screen.getByRole("image", {
+      name: `Logo indisponible : ${names.effectiveName}`,
+      busy: false,
+    }),
+  ).toBeOnTheScreen();
   expect(screen.queryByText(TECHNICAL_ERROR)).not.toBeOnTheScreen();
   await user.clear(screen.getByLabelText("Nom complet personnalisé"));
   await user.type(

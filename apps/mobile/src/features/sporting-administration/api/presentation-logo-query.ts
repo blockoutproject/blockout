@@ -8,7 +8,10 @@ import {
   getGetDivisionLogoQueryKey,
 } from "../../../../.generated/mobile";
 import { ApiError } from "@/shared/api/api-fetch";
-import { binaryImagePreview } from "@/shared/api/binary-image-preview";
+import {
+  binaryImagePreview,
+  imagePreviewState,
+} from "@/shared/api/binary-image-preview";
 import type { PresentationTarget } from "./presentation";
 import { useSportingAuthority } from "./classification";
 import {
@@ -74,7 +77,6 @@ function createPresentationLogoQueryOptions(
 export function usePresentationLogo(
   target: PresentationTarget | undefined,
   selection: LogoSelection,
-  enabled = true,
 ) {
   const authority = useSportingAuthority(
     target?.kind === "division" ? "divisions" : "presentation",
@@ -83,12 +85,13 @@ export function usePresentationLogo(
     target && target.kind !== "pool"
       ? [
           createPresentationLogoQueryOptions(
-            { ...authority, enabled: enabled && authority.enabled },
+            authority,
             target.kind,
             target.id,
             selection,
           ),
         ]
       : [];
-  return useQueries({ queries }).at(0);
+  const logo = useQueries({ queries }).at(0);
+  return logo && imagePreviewState(logo);
 }
