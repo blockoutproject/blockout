@@ -22,6 +22,7 @@ import ProfileRoute from "@/app/(ordinary)/(tabs)/(profile)/profile/index";
 import SignInRoute from "@/app/(recovery)/sign-in";
 import RecoveryLayout from "@/app/(recovery)/_layout";
 import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/matches/[matchId]";
+import ModerationReportsRoute from "@/app/(ordinary)/administration/stream-links/reports";
 import SupportLayout from "@/app/(recovery)/support/_layout";
 import SupportRoute from "@/app/(recovery)/support/index";
 import SupportChoiceRoute from "@/app/(recovery)/support/choice";
@@ -140,7 +141,7 @@ beforeEach(async () => {
     if (path === "/support-requests") {
       return supportHttp(options);
     }
-    if (path === `/matches/${targetId}`) {
+    if (path === `/matches/${targetId}` || path.endsWith("/reports")) {
       return Response.json({}, { status: 404 });
     }
     throw new Error(`Unexpected test destination: ${path}`);
@@ -174,6 +175,7 @@ async function openRoute(path: string) {
       "(ordinary)/profile": ProfileRoute,
       "(recovery)/sign-in": SignInRoute,
       "(ordinary)/matches/[matchId]": MatchRoute,
+      "(ordinary)/administration/stream-links/reports": ModerationReportsRoute,
       "(recovery)/support/_layout": SupportLayout,
       "(recovery)/support/index": SupportRoute,
       "(recovery)/support/choice": SupportChoiceRoute,
@@ -540,6 +542,36 @@ it("sends a suggestion after actual hosted sign-in failure with only safe failur
         (options?.method === "POST" && options?.body instanceof FormData),
     ),
   ).toBe(true);
+});
+
+it("reports a failed moderation read with the Match but without the version", async () => {
+  // Given
+  AppState.currentState = "active";
+  mockAuth0.hasValidCredentials.mockResolvedValue(true);
+  account.permissions = { moderateStreamLinks: true };
+  const versionId = "00000000-0000-4000-8000-000000000311";
+  await openRoute(
+    `/administration/stream-links/reports?matchId=${targetId}&versionId=${versionId}`,
+  );
+  await screen.findByRole("alert", { name: "Oups, une erreur est survenue" });
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+  // When
+  await shake();
+  await act(() => alert.mock.calls[0][2]?.[1].onPress?.());
+  const user = await fillForm();
+  await user.press(screen.getByRole("button", { name: "Envoyer la demande" }));
+
+  // Then
+  await screen.findByRole("header", { name: "Demande reçue" });
+  expect((await sentMetadata()).context).toEqual({
+    screen: "Match",
+    action: "Modération de lien",
+    target: { type: "match", id: targetId },
+    accountId: account.accountId,
+    platform: "ios",
+    appVersion: "2.9.0",
+  });
 });
 
 it("retains the inaccessible match UUID and editable sporting subject without inventing target details", async () => {

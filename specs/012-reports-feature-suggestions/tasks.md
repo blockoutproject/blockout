@@ -151,7 +151,7 @@ description: "Implementation tasks for F10 private support and suggestions"
 - [x] T054 Run affected backend/mobile/generated-contract checks using actual `README.md` workspace targets, plus repository document/OpenAPI checks. Re-run only affected cases after fixes; current documentation verification alone establishes no runtime, native or provider result.
 - [x] T055 Qualify A01–A28, SC-001–006 and F11/F12/F13 integrations using the [quickstart](quickstart.md). Reuse applicable evidence. Track failed and unavailable outcomes separately, including native images and private provider access.
 
-- [ ] T084 Verify [screen reporting on phones](quickstart.md#screen-reporting-on-phones) and [Profile reopening](../015-in-app-announcements/quickstart.md#native-and-release-checks) together. Run the affected [repository checks](../../README.md#verification), inspect native permissions and compare approved controls in both themes. Verify the [F11 SC-007](../004-advertising-privacy-legal/spec.md) data boundary in the same run. Record sensor and undo observations separately from simulated navigation.
+- [ ] T084 Verify [screen reporting on phones](quickstart.md#screen-reporting-on-phones) and [Profile reopening](../015-in-app-announcements/quickstart.md#native-and-release-checks) together. Run the affected [repository checks](../../README.md#verification), inspect native permissions and compare approved controls in both themes. Verify the [F11 SC-007](../004-advertising-privacy-legal/spec.md) data boundary in the same run. Record sensor and undo observations in [#236](https://github.com/blockoutproject/blockout/issues/236) separately from simulated navigation.
 
 ## Dependencies & Execution Order
 

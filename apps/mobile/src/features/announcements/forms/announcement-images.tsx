@@ -77,11 +77,9 @@ export function useAnnouncementImages(form: Editor, canSelect: () => boolean) {
     ...selection,
     fields,
     error,
+    canEdit: () => canSelect() && !selection.isPending(),
     move,
     remove(index: number) {
-      if (!canSelect() || selection.isPending()) {
-        return;
-      }
       files.release(fields[index].file);
       setError(undefined);
       remove(index);
@@ -161,14 +159,17 @@ export function AnnouncementImages({
   }
 
   function toggle() {
-    const { images, title, text } = getValues();
-    if (!individual && images.every((image) => !image.title && !image.text)) {
-      images.forEach((_, i) => {
+    if (!images.canEdit()) {
+      return;
+    }
+    const { images: items, title, text } = getValues();
+    if (!individual && items.every((image) => !image.title && !image.text)) {
+      items.forEach((_, i) => {
         setValue(`images.${i}.title`, title, { shouldDirty: true });
         setValue(`images.${i}.text`, text, { shouldDirty: true });
       });
     } else if (individual && !title && !text) {
-      share(images[0]);
+      share(items[0]);
     }
     setValue("wordingMode", individual ? "shared" : "per-image", {
       shouldDirty: true,
@@ -176,11 +177,17 @@ export function AnnouncementImages({
   }
 
   function move(from: number, to: number) {
+    if (!images.canEdit()) {
+      return;
+    }
     Keyboard.dismiss();
     images.move(from, to);
   }
 
   function remove(index: number) {
+    if (!images.canEdit()) {
+      return;
+    }
     Keyboard.dismiss();
     if (individual && fields.length === 2) {
       share(getValues("images")[1 - index]);

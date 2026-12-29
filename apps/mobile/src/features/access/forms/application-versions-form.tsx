@@ -69,19 +69,20 @@ export function ApplicationVersionsForm({
   const canSave = isDirty && !busy && (!raised || checked);
 
   /** Maps only dirty fields, with null removals, into the generated atomic PATCH. */
-  function submit(draft: ApplicationVersionsValues) {
+  async function submit(draft: ApplicationVersionsValues) {
     if (!canSave) {
       return;
     }
     actionFeedback.clear();
-    editing.content.mutate(toApplicationVersionsRequest(draft, dirtyFields), {
+    const request = toApplicationVersionsRequest(draft, dirtyFields);
+    await editing.content.mutateAsync(request, {
       onSuccess(accepted) {
         actionFeedback.saved(() => {
           reset(applicationVersionsValues(accepted));
           setAcknowledged(undefined);
         });
       },
-      onError: () => actionFeedback.error(),
+      onError: actionFeedback.error,
     });
   }
 
@@ -183,14 +184,12 @@ export function ApplicationVersionsForm({
             storeUrl: valid ? current[platform].storeUrl || null : null,
           });
         }}
-        onSave={() =>
-          void handleSubmit(submit, (errors) =>
-            setExpanded({
-              ios: !!errors.ios || expanded.ios,
-              android: !!errors.android || expanded.android,
-            }),
-          )()
-        }
+        onSave={handleSubmit(submit, (errors) =>
+          setExpanded({
+            ios: !!errors.ios || expanded.ios,
+            android: !!errors.android || expanded.android,
+          }),
+        )}
       >
         <Controller
           control={control}

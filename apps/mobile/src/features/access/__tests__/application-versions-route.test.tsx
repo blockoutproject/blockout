@@ -329,7 +329,7 @@ it.each([
     returnPath: "/administration",
   },
 ])(
-  "returns from an acknowledged $title save opened at $initialUrl with the shared success notice",
+  "saves $title once on simultaneous presses at $initialUrl and returns with the success notice",
   async ({ title, field, endpoint, initialUrl, returnPath }) => {
     // Given
     const restricted = initialUrl === "/access";
@@ -340,13 +340,13 @@ it.each([
       false,
       restricted,
     );
-    const save = Promise.withResolvers<Response>();
+    const save = Promise.withResolvers<void>();
     const reread = Promise.withResolvers<Response>();
     let submitted = false;
     mockFetch.mockImplementation((url, options) => {
       if (options?.method === "PATCH") {
         submitted = true;
-        return save.promise;
+        return save.promise.then(() => serve(url));
       }
       if (submitted && String(url).endsWith(`/administration/${endpoint}`)) {
         return reread.promise;
@@ -366,17 +366,18 @@ it.each([
     const message = await screen.findByLabelText(field);
     await user.clear(message);
     await user.type(message, "Enregistré");
+    const button = screen.getByRole("button", { name: "Enregistrer" });
 
-    // When
-    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    // When both taps arrive before a render can disable the button
+    await act(() => {
+      button.props.onClick({ nativeEvent: {} });
+      button.props.onClick({ nativeEvent: {} });
+    });
     await screen.findByRole("button", { name: "Enregistrer", busy: true });
     expect(
       screen.queryByText("Modifications enregistrées."),
     ).not.toBeOnTheScreen();
-    const response = await serve(
-      `https://api.example.invalid/administration/${endpoint}`,
-    );
-    await act(async () => save.resolve(response));
+    await act(() => save.resolve());
 
     // Then
     expect(

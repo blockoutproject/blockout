@@ -62,16 +62,17 @@ export function MaintenanceForm({
     imageUrl !== "" && maintenanceImageSchema.safeParse(imageUrl).success;
 
   /** Submits supplied dirty content without changing activation. */
-  function submit(draft: MaintenanceValues) {
+  async function submit(draft: MaintenanceValues) {
     if (!canSave) {
       return;
     }
     actionFeedback.clear();
-    editing.content.mutate(toMaintenanceRequest(draft, dirtyFields), {
+    const request = toMaintenanceRequest(draft, dirtyFields);
+    await editing.content.mutateAsync(request, {
       onSuccess(accepted) {
         actionFeedback.saved(() => reset(maintenanceValues(accepted)));
       },
-      onError: () => actionFeedback.error(),
+      onError: actionFeedback.error,
     });
   }
 
@@ -165,7 +166,7 @@ export function MaintenanceForm({
             preview.open({ gate: "maintenance", maintenance }),
           )();
         }}
-        onSave={() => void handleSubmit(submit)()}
+        onSave={handleSubmit(submit)}
       >
         <Controller
           control={control}

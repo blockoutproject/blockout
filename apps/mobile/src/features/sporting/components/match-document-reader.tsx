@@ -15,7 +15,7 @@ import { Page } from "@/shared/components/page";
 import { ScreenState } from "@/shared/components/screen-state";
 import { ErrorState } from "@/shared/components/state-card";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { Skeleton } from "@/shared/components/skeleton";
+import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { IconButton } from "@/shared/components/icon-button";
 import { PageHeader } from "@/shared/components/page-header";
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
@@ -204,9 +204,9 @@ function DocumentAttempt({
 function DocumentLoading() {
   return (
     <LoadingGroup label="Chargement du document" style={styles.loading}>
-      <Skeleton width="64%" height={tokens.typography.heading.lineHeight} />
-      <Skeleton height={tokens.typography.body.lineHeight} />
-      <Skeleton width="76%" height={tokens.typography.body.lineHeight} />
+      <TextSkeleton role="heading" width="64%" />
+      <TextSkeleton />
+      <TextSkeleton width="76%" />
     </LoadingGroup>
   );
 }

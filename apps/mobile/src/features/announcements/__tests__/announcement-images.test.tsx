@@ -48,7 +48,7 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-async function edit() {
+async function edit(canEdit = () => true) {
   let values!: () => AnnouncementValues;
   let retainUntil!: (attempt: Promise<void>) => Promise<void>;
 
@@ -61,7 +61,7 @@ async function edit() {
         images: [{ id: "cover", url: "/cover", width: 800, height: 800 }],
       },
     });
-    const images = useAnnouncementImages(form, () => true);
+    const images = useAnnouncementImages(form, canEdit);
     values = form.getValues;
     retainUntil = images.retainUntil;
     return (
@@ -151,6 +151,32 @@ it("moves individual wording with the selected image, including a return to a si
   expect(screen.queryByText(/première image/)).toBeNull();
   await user.press(screen.getByRole("button", { name: "Retirer l’image 1" }));
   expect(files.get("file:///cache/new.jpg")?.exists).toBe(false);
+});
+
+it("keeps image order and individual wording when edits race a save", async () => {
+  // Given
+  const user = userEvent.setup();
+  let saving = false;
+  const { values } = await edit(() => !saving);
+  picker.launchImageLibraryAsync.mockResolvedValueOnce({
+    canceled: false,
+    assets: [pickedImage()],
+  });
+  await user.press(screen.getByRole("button", { name: "Ajouter des images" }));
+  const mode = screen.getByRole("checkbox", { name: "Un texte par image" });
+  await user.press(mode);
+
+  // When
+  saving = true;
+  await user.press(screen.getByRole("button", { name: "Retirer l’image 1" }));
+  expect(mode).toBeChecked();
+  await user.press(screen.getByRole("button", { name: "Descendre l’image 1" }));
+  await user.press(mode);
+
+  // Then
+  expect(values().wordingMode).toBe("per-image");
+  expect(values().images).toHaveLength(2);
+  expect(values().images[0].id).toBe("cover");
 });
 
 it("rejects a failed batch and caps mixed selections at five", async () => {

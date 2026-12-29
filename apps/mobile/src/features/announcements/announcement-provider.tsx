@@ -88,7 +88,9 @@ export function AnnouncementProvider({
   const discovery = useDiscovery();
   const segments = useSegments();
   const sheet =
-    segments.includes("(sheets)") || segments.includes("sign-in-invitation");
+    segments.includes("(sheets)") ||
+    segments.includes("sign-in-invitation") ||
+    segments.at(-1) === "filters";
   const { active: support } = useSupportAccess();
   const confirming = !!useContext(ConfirmationVisibility)?.visible;
   const [ordinaryVisit, setOrdinaryVisit] = useState(false);

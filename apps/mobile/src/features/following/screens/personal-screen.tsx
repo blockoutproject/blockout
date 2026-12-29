@@ -127,21 +127,15 @@ function PersonalHeader() {
   const { open: openInstagram } = useNativeHandoff(instagram);
   return (
     <BrandHeader pro={proAccent}>
-      <View style={styles.actions}>
-        {instagram && (
-          <IconButton
-            surface="header"
-            label="Instagram"
-            onPress={openInstagram}
-          >
-            <Instagram
-              accessible={false}
-              size={tokens.size.icon.lg}
-              color={colors.icon}
-            />
-          </IconButton>
-        )}
-      </View>
+      {instagram && (
+        <IconButton surface="header" label="Instagram" onPress={openInstagram}>
+          <Instagram
+            accessible={false}
+            size={tokens.size.icon.lg}
+            color={colors.icon}
+          />
+        </IconButton>
+      )}
     </BrandHeader>
   );
 }
@@ -269,7 +263,6 @@ const tabs = [
 ] as const;
 const styles = StyleSheet.create({
   guest: { justifyContent: "center" },
-  actions: { flexDirection: "row", alignItems: "center" },
   controls: {
     paddingTop: tokens.spacing.sm,
     flexDirection: "row",
