@@ -127,7 +127,7 @@ function publicReads(url: string): Promise<Response> {
       Response.json({
         teams: [
           {
-            team: { id: firstId, name: "Volley" },
+            team: { id: firstId, name: "Volley des Rives" },
             club: { id: secondId, name: "Club public" },
             season,
             classification: { format: "6x6", gender: "female" },
@@ -252,7 +252,7 @@ async function renderSearch() {
   return result;
 }
 
-/** Exercises the real F03 child refusal without fabricating a restriction on benign Search cards. */
+/** Exercises the real F03 child refusal without fabricating a restriction on benign Search rows. */
 function PoolChildRead() {
   const queries = useConsultationQueries();
   useQuery({ ...queries.pool(firstId), enabled: false });
@@ -265,7 +265,7 @@ function PoolChildRead() {
 it.each([401, 403, 404, "network"] as const)(
   "keeps the Search-owned failure and cached pages independent of a detail %s outcome",
   async (outcome) => {
-    // Given: the exact F03 route is opened externally; card activation belongs to T031.
+    // Given: the exact F03 route is opened externally; row activation belongs to T031.
     const user = userEvent.setup();
     await renderSearch();
     await user.press(screen.getByRole("tab", { name: "Clubs" }));
@@ -626,7 +626,7 @@ it("keeps cached choices unavailable to a new visit while its current catalogue 
   // Given: a prior visit leaves valid catalogues in the same principal's Query cache.
   const user = userEvent.setup();
   await renderSearch();
-  await screen.findByText("Club public");
+  await screen.findByText("Volley des Rives");
   await act(async () => router.replace(`/clubs/${secondId}`));
   await screen.findByText("Volley Niort");
   await act(async () => onlineManager.setOnline(false));
@@ -690,7 +690,7 @@ it.each(["text", "tab", "filter"])(
         await screen.findByRole("button", { name: "Appliquer les filtres" }),
       );
     }
-    await screen.findByText(change === "tab" ? "Niort" : "Club public");
+    await screen.findByText(change === "tab" ? "Niort" : "Volley des Rives");
     await act(async () =>
       pending.resolve(
         Response.json({
@@ -721,7 +721,7 @@ it("preserves applied filters and all accepted pages when the second reread page
   const user = userEvent.setup();
   await renderSearch();
   await user.paste(screen.getByLabelText("Rechercher"), "Volley");
-  await screen.findByText("Club public");
+  await screen.findByText("Volley des Rives");
   await user.press(screen.getByRole("button", { name: "Filtres" }));
   await user.press(await screen.findByRole("button", { name: "Genre" }));
   await user.press(await screen.findByRole("radio", { name: "Féminin" }));
@@ -873,9 +873,14 @@ it("cancels a pending append when a reread fails without admitting its late page
 });
 
 it.each([
-  { tab: "Équipes", path: "/teams", content: "Club public", text: "Volley" },
+  {
+    tab: "Équipes",
+    path: "/teams",
+    content: "Volley des Rives",
+    text: "Volley",
+  },
   { tab: "Poules", path: "/pools", content: "Poule A", text: "Volley" },
-  { tab: "Équipes", path: "/teams", content: "Club public", text: "" },
+  { tab: "Équipes", path: "/teams", content: "Volley des Rives", text: "" },
   { tab: "Poules", path: "/pools", content: "Poule A", text: "" },
   { tab: "Clubs", path: "/clubs", content: "Niort", text: "" },
 ])(
@@ -969,7 +974,7 @@ it.each([
   async ({ route, loading }) => {
     // Given: cached options do not initialize the new visit before its own read succeeds.
     await renderSearch();
-    await screen.findByText("Club public");
+    await screen.findByText("Volley des Rives");
     await act(async () => router.replace(`/clubs/${secondId}`));
     await screen.findByText("Volley Niort");
     const pending = Promise.withResolvers<void>();
@@ -1007,13 +1012,18 @@ it.each([
         await screen.findByRole("radio", { name: season.label }),
       ).toBeOnTheScreen();
     } else {
-      expect(await screen.findByText("Club public")).toBeOnTheScreen();
+      expect(await screen.findByText("Volley des Rives")).toBeOnTheScreen();
     }
   },
 );
 
 it.each([
-  { tab: "Équipes", resource: "team", path: "/teams", content: "Club public" },
+  {
+    tab: "Équipes",
+    resource: "team",
+    path: "/teams",
+    content: "Volley des Rives",
+  },
   { tab: "Poules", resource: "pool", path: "/pools", content: "Poule A" },
 ] as const)(
   "retries only $tab's failed continuation while retaining its accepted page",
@@ -1134,7 +1144,7 @@ it("retains the initial catalogue Retry while editing the independent shared tex
   );
 
   // Then: the successful catalogue releases the current edited text, not the original empty context.
-  expect(await screen.findByText("Club public")).toBeOnTheScreen();
+  expect(await screen.findByText("Volley des Rives")).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Volley")).toBeOnTheScreen();
   const request = new URL(mockFetch.mock.calls.at(-1)?.[0]);
   expect(request.searchParams.get("q")).toBe("Volley");

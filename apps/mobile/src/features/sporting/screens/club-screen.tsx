@@ -1,4 +1,9 @@
-import { SportingEntityCard, SportingEntityCardLoading } from "../entity-card";
+import { teamRow } from "../sporting-row-data";
+import {
+  SportingRow,
+  SportingRowsLoading,
+  SportingRowSeparator,
+} from "../sporting-row";
 import { useSportingNavigation } from "../navigation";
 import {
   ClubInformationSkeleton,
@@ -17,7 +22,6 @@ import {
   SectionContentReveal,
   useSectionContentReveal,
 } from "@/shared/components/section-content-reveal";
-import { ListSeparator } from "@/shared/components/list-separator";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
@@ -291,12 +295,7 @@ function ClubTabs({
 }
 
 function ClubTeamsLoading() {
-  return (
-    <SportingEntityCardLoading
-      layout="club-team"
-      label="Chargement des équipes du club"
-    />
-  );
+  return <SportingRowsLoading label="Chargement des équipes du club" />;
 }
 
 /** One exact Club season owns its teams read, scoped feedback and native list position; the parent supplies season controls. */
@@ -383,7 +382,7 @@ function ClubTeams({
         />
       }
       contentContainerStyle={pageContentStyle}
-      ItemSeparatorComponent={ListSeparator}
+      ItemSeparatorComponent={SportingRowSeparator}
       ListFooterComponent={BottomContentSpacer}
       ListEmptyComponent={emptyContent}
       loadingFeedback={{
@@ -393,13 +392,7 @@ function ClubTeams({
       data={items}
       keyExtractor={(item) => item.team.id}
       renderItem={({ item }) => (
-        <SportingEntityCard
-          kind="team"
-          layout="club-team"
-          identity={item.team}
-          classification={item.classification}
-          onOpen={(kind, id) => sporting.navigate(kind, id)}
-        />
+        <SportingRow {...teamRow(item)} onOpen={sporting.navigate} />
       )}
       ListHeaderComponent={<View style={styles.seasonHeader}>{children}</View>}
     />

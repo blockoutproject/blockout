@@ -28,6 +28,7 @@ export type SportingLogoProps = Pick<
   | "size"
   | "nativeSize"
   | "pendingPlaceholder"
+  | "themedFallback"
   | "onArtworkSettled"
   | "renderWithAtmosphere"
   | "atmosphere"
@@ -91,7 +92,7 @@ export function SportingCoveredLogo({
 }
 
 /** Resolves the team's division image independently of its foreground crest. */
-export function SportingDivisionAtmosphere({
+function SportingDivisionAtmosphere({
   division,
 }: Readonly<{ division: SportingDivisionResponse }>) {
   const { uri } = useSportingLogo(division, "division", true);

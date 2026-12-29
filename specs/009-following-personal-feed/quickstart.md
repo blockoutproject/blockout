@@ -28,7 +28,9 @@ Choose 2026/2027 on Home, then All seasons from Following. Check both headers (â
 
 ### Personal team and pool lists
 
-Check [shared rows](../003-shared-quality/quickstart.md#sporting-rows) and alphabetical paging with namesakes. Under All seasons every row shows a season, even if all match. For one selected season only the control shows it. Open an exact target and return. Fail Pools first, then its next page. Teams stays usable and only a continuation failure retains visible rows with footer Retry. Empty lists offer Search.
+Check [shared rows](../003-shared-quality/quickstart.md#sporting-rows) and alphabetical paging with namesakes in both lists. Under All seasons every row shows a season, even if all match. For one selected season only the control shows it. Open an exact target and return to the same selection and position.
+
+Check tab recovery separately. Fail the initial Pools read, retry successfully and fail the next page. Teams stays usable and only a continuation failure retains visible rows with footer Retry. Empty lists offer Search.
 
 ### Integrated personal season and calendar
 

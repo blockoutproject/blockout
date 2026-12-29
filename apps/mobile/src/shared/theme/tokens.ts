@@ -57,7 +57,8 @@ export const appearanceColors = {
     // Soft grouped surface approved through the native moderation review; its designated-library projection is tracked by F08.
     insetSurface: "#20212408",
     mediaPlaceholder: "#EDEDEE",
-    // UI Library media/logo-surface stays white in both appearances; fallback content retains neutral ink.
+    neutralSelection: lightSelection,
+    // Loaded artwork stays on the same white surface in both appearances.
     logoSurface: reference.white,
     logoInk: reference.neutral900,
     // UI Library rank/* semantic aliases; only an explicitly published position selects a medal.
@@ -123,6 +124,7 @@ export const appearanceColors = {
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
     mediaPlaceholder: "#2B2B2D",
+    neutralSelection: "#2B2B2D",
     logoSurface: reference.white,
     logoInk: reference.neutral900,
     rank: {
@@ -350,7 +352,16 @@ export const tokens = {
     coverBlur: 20,
     coverOpacity: 0.32,
     coverVeilOpacity: 0.28,
-    clubTeam: { minHeight: 114, railWidth: 66, logoSize: 44 },
+    row: {
+      minHeight: 81,
+      logoSize: 52,
+      ringWidth: 4,
+      ringAlpha: "B5",
+      gap: spacing.xs,
+      badgeInset: 5,
+      primaryBadgeInset: 7,
+      badgeVerticalInset: 2.5,
+    },
     standingsRowMinHeight: 68,
     standingsRankWidth: 28,
     standingsRankHeight: 32,
@@ -399,6 +410,24 @@ export const tokens = {
       textAlign: "center",
     },
     navigation: { fontFamily: "Outfit-Bold", fontSize: 16, lineHeight: 22 },
+    sportingName: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 18,
+      lineHeight: 21,
+      letterSpacing: -0.52,
+    },
+    sportingBadge: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 12.5,
+      lineHeight: 16,
+      letterSpacing: -0.19,
+    },
+    sportingAttribute: {
+      fontFamily: "Outfit-SemiBold",
+      fontSize: 12,
+      lineHeight: 16,
+      letterSpacing: -0.1,
+    },
     tab: {
       fontFamily: "Outfit-Bold",
       fontSize: 13,

@@ -550,12 +550,11 @@ it("shows separate current teams and pools in Following and opens their exact sp
   // When
   await layoutNativeTabs();
   await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
-  const teamLink = await screen.findByRole("link", {
-    name: `Étoile, ${club.name}, ${older.label}`,
-  });
-  const poolLink = await screen.findByRole("link", { name: /Poule A/ });
-  expect(within(teamLink).getByText(club.name)).toBeOnTheScreen();
-  expect(screen.getAllByRole("link", { name: /Club du Port/ })).toHaveLength(1);
+  const teamLink = await screen.findByRole("link", { name: "Étoile" });
+  const poolLink = await screen.findByRole("link", { name: "Poule A" });
+  expect(within(teamLink).queryByText(club.name)).toBeNull();
+  expect(within(teamLink).queryByText(older.label)).toBeNull();
+  expect(within(poolLink).queryByText(older.label)).toBeNull();
   await userEvent.press(teamLink);
   await userEvent.press(poolLink);
 
@@ -2691,6 +2690,32 @@ it.each([false, true])(
   },
 );
 
+it("labels both followed lists under All seasons even when only one season is represented", async () => {
+  // Given
+  await mount();
+  await userEvent.press(
+    await screen.findByRole("button", {
+      name: "Saison des suivis",
+      disabled: false,
+    }),
+  );
+  await userEvent.press(
+    await screen.findByRole("radio", { name: "Toutes les saisons" }),
+  );
+  await layoutNativeTabs();
+
+  // When
+  await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
+
+  // Then
+  for (const name of ["Étoile", "Poule A"]) {
+    const row = await screen.findByRole("link", {
+      name: `${name}, ${older.label}`,
+    });
+    expect(within(row).getByText(older.label)).toBeOnTheScreen();
+  }
+});
+
 it("retains pages on append failure, deduplicates UUIDs and keeps homonyms distinguishable", async () => {
   // Given
   let failAppend = true;
@@ -2704,7 +2729,6 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
   const second = {
     ...first,
     team: { id: otherId, name: "Étoile" },
-    season: newer,
     classification: { format: "4x4" },
   };
   mockFetch.mockImplementation(async (url, request) => {
@@ -2737,7 +2761,7 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
   await layoutNativeTabs();
   await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
   const firstLink = await screen.findByRole("link", {
-    name: /Étoile.*2025\/2026.*6 × 6/,
+    name: "Étoile, 6 × 6",
   });
 
   // When: the native list edge requests the next server page.
@@ -2779,7 +2803,7 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
   failAppend = false;
   await userEvent.press(screen.getByRole("button", { name: "Réessayer" }));
   const secondLink = await screen.findByRole("link", {
-    name: /Étoile.*2026\/2027.*4 × 4/,
+    name: "Étoile, 4 × 4",
   });
   await userEvent.press(secondLink);
 

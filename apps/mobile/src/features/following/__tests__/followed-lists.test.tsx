@@ -175,7 +175,7 @@ it.each([
   },
 );
 
-it("retains followed cards after options omit their season until the list's ordinary refresh", async () => {
+it("retains followed rows after options omit their season until the list's ordinary refresh", async () => {
   // Given: real generated requests share Query; only their HTTP responses are controlled.
   const selected = createFollowListOptions(owner, request, "team", season.id);
   const all = createFollowListOptions(owner, request, "team", undefined);
