@@ -3,6 +3,7 @@ import { cardSurfaces } from "./card-surfaces";
 import {
   lightSelection,
   capsuleFinish,
+  neutralBorder,
   neutralSurface,
   raisedDark,
 } from "./finishes";
@@ -43,7 +44,7 @@ export const appearanceColors = {
   light: {
     command: {
       backgroundColor: reference.white,
-      borderColor: "#20212424",
+      borderColor: neutralBorder.light,
       borderWidth: border.thin,
     },
     scoreShadow: "0px 2px 6px #00000014",
@@ -79,7 +80,7 @@ export const appearanceColors = {
     inverse: reference.neutral900,
     onInverse: "#F7F7F8",
     sportingSurfaceAlpha: "0C",
-    border: "#20212424",
+    border: neutralBorder.light,
     fieldBorder: "#83868D",
     capsuleShadow: "0px 3px 12px #1424412B",
     text: "#1C1C1E",
@@ -110,7 +111,7 @@ export const appearanceColors = {
   dark: {
     command: {
       backgroundColor: "#000000",
-      borderColor: "#FFFFFF2E",
+      borderColor: neutralBorder.dark,
       borderWidth: border.thin,
     },
     scoreShadow: "0px 2px 6px #00000038",
@@ -140,7 +141,7 @@ export const appearanceColors = {
     inverse: "#F7F7F8",
     onInverse: reference.neutral900,
     sportingSurfaceAlpha: "1C",
-    border: "#FFFFFF2E",
+    border: neutralBorder.dark,
     fieldBorder: "#74777F",
     capsuleShadow: "0px 3px 12px #00000073",
     text: "#F7F7F8",
@@ -172,12 +173,12 @@ export const membershipColors = {
   light: {
     fill: neutralContext.light.primary,
     content: reference.white,
-    border: "#20212424",
+    border: neutralBorder.light,
   },
   dark: {
     fill: neutralContext.dark.primary,
     content: reference.neutral900,
-    border: "#FFFFFF2E",
+    border: neutralBorder.dark,
   },
   pro: {
     light: {

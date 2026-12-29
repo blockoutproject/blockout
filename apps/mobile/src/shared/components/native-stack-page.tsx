@@ -3,7 +3,6 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useEffect, useState, type PropsWithChildren } from "react";
 import {
   AccessibilityInfo,
-  Platform,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -69,8 +68,11 @@ export function NativeStackPage({
         accessibilityLabel={title}
         numberOfLines={1}
         adjustsFontSizeToFit
+        maxFontSizeMultiplier={
+          tokens.size.control.compact / tokens.typography.navigation.lineHeight
+        }
         style={[
-          styles.title,
+          tokens.typography.navigation,
           {
             color: colors.text,
             maxWidth: width - 2 * tokens.size.control.default,
@@ -124,10 +126,5 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.md,
-  },
-  title: {
-    fontSize: Platform.OS === "android" ? 22 : 20,
-    fontWeight: Platform.OS === "android" ? "500" : "600",
-    maxHeight: tokens.size.control.compact,
   },
 });

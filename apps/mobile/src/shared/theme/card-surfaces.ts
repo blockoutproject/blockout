@@ -1,4 +1,4 @@
-import { neutralSurface, raisedDark } from "./finishes";
+import { neutralBorder, neutralSurface, raisedDark } from "./finishes";
 import { mixHex } from "./solid-foreground";
 
 /** Keep the artwork halo independent from the tint on the card behind it. */
@@ -31,7 +31,7 @@ export function cardSurfaces(dark: boolean, borderWidth: number) {
   const raised = {
     backgroundColor: neutral,
     borderWidth,
-    borderColor: dark ? "#FFFFFF2E" : "#20212424",
+    borderColor: dark ? neutralBorder.dark : neutralBorder.light,
     boxShadow: `0px 4px 10px ${dark ? "#00000038" : "#0000000F"}`,
   };
 

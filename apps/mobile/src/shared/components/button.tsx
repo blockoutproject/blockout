@@ -40,7 +40,7 @@ export function Button({
   leadingIcon: LeadingIcon,
 }: Readonly<ButtonProps>) {
   const { colors } = useTheme();
-  const { foreground, surface } = buttonPaint(variant, colors);
+  const { foreground, surface, pressedColor } = buttonPaint(variant, colors);
   const compact = size === "compact";
   const width = fullWidth ? styles.container : styles.content;
   const { actions } = tokens.layout;
@@ -60,47 +60,46 @@ export function Button({
       accessibilityHint={accessibilityHint}
       {...actionState(disabled || !onPress, loading, { selected })}
       onPress={onPress}
-      style={({ pressed }) => [
-        width,
-        compact && compactTarget,
-        pressed && styles.pressed,
-      ]}
+      style={[width, compact && compactTarget]}
     >
-      <View
-        // Keep the label's native parent stable during opacity changes and screen removal.
-        collapsable={false}
-        style={[
-          styles.action,
-          width,
-          {
-            minHeight: compact
-              ? tokens.size.control.compact
-              : tokens.size.control.default,
-            paddingHorizontal: inset,
-            paddingVertical: actions.verticalInset,
-            justifyContent: contentAlignment,
-          },
-          surface,
-          { opacity: controlOpacity(disabled, loading) },
-        ]}
-      >
-        {LeadingIcon && icon}
-        <Text
+      {({ pressed }) => (
+        <View
+          // Keep the label's native parent stable during opacity changes and screen removal.
+          collapsable={false}
           style={[
-            styles.label,
-            { color: foreground, opacity: loading && !Icon ? 0 : 1 },
+            styles.action,
+            width,
+            {
+              minHeight: compact
+                ? tokens.size.control.compact
+                : tokens.size.control.default,
+              paddingHorizontal: inset,
+              paddingVertical: actions.verticalInset,
+              justifyContent: contentAlignment,
+            },
+            surface,
+            pressed && { backgroundColor: pressedColor },
+            { opacity: controlOpacity(disabled, loading) },
           ]}
         >
-          {label}
-        </Text>
-        {!LeadingIcon && icon}
-        {loading && !Icon && (
-          <LoadingIndicator
-            color={foreground}
-            style={StyleSheet.absoluteFill}
-          />
-        )}
-      </View>
+          {LeadingIcon && icon}
+          <Text
+            style={[
+              styles.label,
+              { color: foreground, opacity: loading && !Icon ? 0 : 1 },
+            ]}
+          >
+            {label}
+          </Text>
+          {!LeadingIcon && icon}
+          {loading && !Icon && (
+            <LoadingIndicator
+              color={foreground}
+              style={StyleSheet.absoluteFill}
+            />
+          )}
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -112,7 +111,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.layout.actions.iconGap,
   },
-  pressed: { opacity: tokens.opacity.pressed },
   container: { alignSelf: "stretch" },
   content: { alignSelf: "flex-start", maxWidth: "100%" },
   label: { ...tokens.typography.strong, flexShrink: 1, textAlign: "center" },

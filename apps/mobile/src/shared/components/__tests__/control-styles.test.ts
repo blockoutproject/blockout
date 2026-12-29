@@ -43,10 +43,14 @@ it.each(["light", "dark"] as const)(
       "success",
       "destructive",
     ] as const) {
-      const { foreground, surface } = buttonPaint(variant, colors);
-      expect(
-        contrast(foreground, surface.backgroundColor),
-      ).toBeGreaterThanOrEqual(4.5);
+      const { foreground, surface, pressedColor } = buttonPaint(
+        variant,
+        colors,
+      );
+      expect(pressedColor).not.toBe(surface.backgroundColor);
+      for (const fill of [surface.backgroundColor, pressedColor]) {
+        expect(contrast(foreground, fill)).toBeGreaterThanOrEqual(4.5);
+      }
     }
     expect(buttonPaint("success", colors).surface.backgroundColor).toBe(
       colors.successAction,

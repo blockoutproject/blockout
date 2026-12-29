@@ -1,4 +1,5 @@
 import type { ViewStyle } from "react-native";
+import { mixHex } from "@/shared/theme/solid-foreground";
 import { tokens } from "@/shared/theme/tokens";
 import type { Theme } from "@/shared/theme/theme-provider";
 
@@ -11,28 +12,33 @@ export const compactTarget = {
 export type ButtonVariant = "primary" | "success" | "destructive" | "secondary";
 
 export function buttonPaint(variant: ButtonVariant, colors: Theme["colors"]) {
-  switch (variant) {
-    case "primary":
-      return {
-        foreground: colors.onAccent,
-        surface: { backgroundColor: colors.accentPrimary },
-      };
-    case "success":
-      return {
-        foreground: colors.onSuccessAction,
-        surface: { backgroundColor: colors.successAction },
-      };
-    case "destructive":
-      return {
-        foreground: colors.onDangerAction,
-        surface: { backgroundColor: colors.dangerAction },
-      };
-    case "secondary":
-      return {
-        foreground: colors.text,
-        surface: colors.command,
-      };
-  }
+  const { foreground, surface } = {
+    primary: {
+      foreground: colors.onAccent,
+      surface: { backgroundColor: colors.accentPrimary },
+    },
+    success: {
+      foreground: colors.onSuccessAction,
+      surface: { backgroundColor: colors.successAction },
+    },
+    destructive: {
+      foreground: colors.onDangerAction,
+      surface: { backgroundColor: colors.dangerAction },
+    },
+    secondary: { foreground: colors.text, surface: colors.command },
+  }[variant];
+  // Darken colored fills to preserve white text contrast on light surfaces.
+  const tint =
+    variant === "success" || variant === "destructive" ? "#000000" : foreground;
+  return {
+    foreground,
+    surface,
+    pressedColor: mixHex(
+      surface.backgroundColor,
+      tint,
+      1 - tokens.opacity.pressed,
+    ),
+  };
 }
 
 /** Keep progress at full contrast while activation is locked. */
