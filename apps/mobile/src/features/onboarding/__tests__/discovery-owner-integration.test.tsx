@@ -3,10 +3,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   screen,
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
+import { Alert, AppState } from "react-native";
+import { shake } from "@/features/support/test-support/motion";
 import { router } from "expo-router";
 import { getMockContext, renderRouter } from "expo-router/testing-library";
 import { useEffect, type ComponentProps, type ComponentType } from "react";
@@ -32,6 +35,10 @@ import { mockPurchases } from "@/features/pro/test-support/native-purchases";
 import { defaultOffering } from "@/features/pro/test-support/offering";
 import { completeDiscovery, readDiscoveryCompletion } from "../discovery-state";
 
+jest.mock("expo-sensors", () => ({
+  Accelerometer: jest.requireActual("@/features/support/test-support/motion")
+    .mockAccelerometer,
+}));
 jest.mock("@sentry/react-native", () => ({
   init: jest.fn(),
   captureException: jest.fn(),
@@ -114,7 +121,9 @@ let owners: {
   pro: ReturnType<typeof usePro>;
   client: ReturnType<typeof useQueryClient>;
 };
+const originalState = AppState.currentState;
 const environment = { ...process.env };
+const announcementRead = jest.fn<Promise<Response>, []>();
 const initializationMarker = "blockout:v2-initialized";
 
 beforeEach(async () => {
@@ -165,7 +174,16 @@ beforeEach(async () => {
     .mockReset()
     .mockResolvedValue({ current: null, all: { default: defaultOffering } });
   mockMobileAds.initialize.mockClear();
+  announcementRead
+    .mockReset()
+    .mockImplementation(async () => Response.json({}));
   mockFetch.mockReset().mockImplementation(async (url, options) => {
+    if (String(url).endsWith("/announcements/current")) {
+      return announcementRead();
+    }
+    if (String(url).endsWith("/events")) {
+      return new Response(null, { status: 204 });
+    }
     if (String(url).endsWith("/application-access")) {
       return Response.json(applicationAccessResponse());
     }
@@ -181,6 +199,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await cleanup();
+  AppState.currentState = originalState;
   jest.restoreAllMocks();
   jest.useRealTimers();
   process.env = { ...environment };
@@ -351,7 +370,9 @@ it("keeps unknown Pro rights out of free/expired presentation and ads while expl
 
   // When
   await act(() => mockPaywall.onDismiss?.());
-  await user.press(screen.getByRole("button", { name: "Besoin d’aide ?" }));
+  await user.press(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  );
 
   // Then
   expect(
@@ -624,3 +645,57 @@ it("rejects old private reads, Pro callbacks and administrative grants after cha
   expect(screen.queryByText("Compte Pro")).toBeNull();
   expect(mockPurchases.restorePurchases).not.toHaveBeenCalled();
 });
+
+const announcement = {
+  id: "00000000-0000-4000-8000-000000000022",
+  endsAt: "2099-12-01T22:00:00Z",
+  message: { wordingMode: "shared", title: "Annonce de saison", images: [] },
+};
+
+it.each(["guest", "member", "account unavailable"])(
+  "keeps one announcement in Profile and general help after dismissal for %s",
+  async (audience) => {
+    await AsyncStorage.setItem(initializationMarker, "true");
+    await completeDiscovery();
+    AppState.currentState = "active";
+    mockAuth0.hasValidCredentials.mockResolvedValue(audience !== "guest");
+    if (audience === "account unavailable") {
+      const http = mockFetch.getMockImplementation()!;
+      mockFetch.mockImplementation(async (url, options) =>
+        String(url).includes("/accounts/me")
+          ? Response.json({}, { status: 503 })
+          : http(url, options),
+      );
+    }
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    announcementRead.mockImplementation(async () =>
+      Response.json({ announcement }),
+    );
+    await openInstallation("/search");
+    const modal = await screen.findByTestId("announcement-modal");
+    const dismiss = modal.props.onDismiss;
+    await fireEvent(modal, "show");
+    await shake();
+    expect(alert).not.toHaveBeenCalled();
+    await userEvent.press(screen.getByLabelText("Fermer l’annonce"));
+    await act(() => dismiss());
+    expect(screen.queryByLabelText("Annonce du moment")).toBeNull();
+    await act(() => router.push("/(ordinary)/(tabs)/(home)/(personal)"));
+    expect(screen.queryByLabelText("Annonce du moment")).toBeNull();
+    await act(() => router.push("/profile"));
+    const badge = "Annonce du moment";
+    expect(await screen.findAllByLabelText(badge)).toHaveLength(1);
+    await userEvent.press(screen.getByLabelText(badge));
+    const reopened = await screen.findByTestId("announcement-modal");
+    const close = reopened.props.onDismiss;
+    await fireEvent(reopened, "show");
+    await userEvent.press(screen.getByLabelText("Fermer l’annonce"));
+    await act(() => close());
+    expect(screen.getAllByLabelText(badge)).toHaveLength(1);
+    await userEvent.press(screen.getByLabelText("Signaler un problème"));
+    await screen.findByLabelText("Titre");
+    expect(screen.getByText("Profil")).toBeOnTheScreen();
+    expect(screen.queryByText(announcement.message.title)).toBeNull();
+    expect(screen).toHaveSearchParams({});
+  },
+);

@@ -1,5 +1,6 @@
 import { Globe, Play } from "lucide-react-native";
 import { useNavigation } from "expo-router";
+import { useSupportOrigin } from "@/features/support";
 import { StyleSheet, Text, View } from "react-native";
 import type { MatchDetailResponse } from "../../../../.generated/schemas/index.zod";
 import {
@@ -50,6 +51,7 @@ export function MatchLinks({
     primary = (
       <OpenStreamButton
         key={`${detail.match.id}:${detail.streamContributionId ?? "professional"}:${url}`}
+        matchId={detail.match.id}
         url={url}
         label={
           detail.match.category === "completed"
@@ -103,7 +105,7 @@ export function MatchLinks({
         )}
         {contribution.report && (
           <ContributionActionLink
-            label="Signaler le lien"
+            label="Signaler ce lien"
             onPress={contribution.report}
           />
         )}
@@ -114,11 +116,19 @@ export function MatchLinks({
 
 /** Changing the published target unmounts its native handoff and feedback. */
 function OpenStreamButton({
+  matchId,
   url,
   label,
-}: Readonly<{ label: string; url: string }>) {
+}: Readonly<{ matchId: string; label: string; url: string }>) {
   const navigation = useNavigation();
-  const handoff = useNativeHandoff(url, () => navigation.isFocused());
+  const { open, pending, failed } = useNativeHandoff(url, () =>
+    navigation.isFocused(),
+  );
+  useSupportOrigin(
+    failed
+      ? { screen: "match", targetId: matchId, action: "stream" }
+      : undefined,
+  );
   return (
     <Button
       label={label}
@@ -126,8 +136,8 @@ function OpenStreamButton({
       accessibilityHint="Ouvrir le lien de diffusion en dehors de Blockout"
       leadingIcon={Play}
       fullWidth
-      loading={handoff.pending}
-      onPress={handoff.open}
+      loading={pending}
+      onPress={open}
     />
   );
 }

@@ -119,10 +119,10 @@ it("allows the announcement as soon as the native consent form closes", async ()
   await Promise.resolve();
 
   // Then
-  expect(privacy.getSnapshot().presentingConsent).toBe(true);
+  expect(privacy.getSnapshot().presentingAdOrConsent).toBe(true);
   form.resolve(consent);
   await preparing;
-  expect(privacy.getSnapshot().presentingConsent).toBe(false);
+  expect(privacy.getSnapshot().presentingAdOrConsent).toBe(false);
 });
 
 it.each([true, false])(
@@ -204,10 +204,10 @@ it("keeps explicit privacy choices available while an announcement is loading", 
   const opening = privacy.showPrivacyOptions();
 
   // Then the explicit form owns presentation until it closes.
-  expect(privacy.getSnapshot().presentingConsent).toBe(true);
+  expect(privacy.getSnapshot().presentingAdOrConsent).toBe(true);
   form.resolve(consent);
   await opening;
-  expect(privacy.getSnapshot().presentingConsent).toBe(false);
+  expect(privacy.getSnapshot().presentingAdOrConsent).toBe(false);
   expect(AdsConsent.loadAndShowConsentFormIfRequired).not.toHaveBeenCalled();
 });
 
@@ -412,6 +412,7 @@ it("does not open a previous account's retained sporting destination", async () 
   ad.emit(AdEventType.LOADED);
   const oldDestination = jest.fn();
   privacy.openSportingDestination(oldDestination, () => true);
+  expect(privacy.getSnapshot().presentingAdOrConsent).toBe(true);
   ad.emit(AdEventType.OPENED);
 
   // When
@@ -420,5 +421,6 @@ it("does not open a previous account's retained sporting destination", async () 
 
   // Then
   expect(ad.show).toHaveBeenCalledTimes(1);
+  expect(privacy.getSnapshot().presentingAdOrConsent).toBe(false);
   expect(oldDestination).not.toHaveBeenCalled();
 });

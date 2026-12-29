@@ -3,6 +3,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { deleteOwnedImage } from "./delete-owned-image";
 import { useActionFeedback } from "@/shared/components/action-feedback";
+import { useNativePresentation } from "@/shared/native/content-modal";
 
 /**
  * Native selection and the caller's preparation share one operation. Delivered app-cache copies
@@ -40,6 +41,7 @@ export function useImageSelection({
   selectionLimit = 1,
 }: ImageSelectionOptions): ImageSelection {
   const feedback = useActionFeedback();
+  const present = useNativePresentation();
   const active = useRef(false);
   const current = useRef({ canSelect, onSelect });
   useLayoutEffect(() => {
@@ -62,7 +64,7 @@ export function useImageSelection({
       const allowsMultipleSelection =
         mode === "multiple" && replaceId === undefined;
       // The image-only system library requires no broad photo permission request.
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const picker = ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         preferredAssetRepresentationMode:
           ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
@@ -71,6 +73,7 @@ export function useImageSelection({
         allowsMultipleSelection,
         selectionLimit: allowsMultipleSelection ? selectionLimit : undefined,
       });
+      const result = await present(picker);
       assets = result.assets ?? [];
       if (
         active.current &&

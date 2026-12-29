@@ -192,7 +192,7 @@ function MatchProbe() {
   return <Text>Match destination {matchId}</Text>;
 }
 
-it("opens the actual shared support route as a guest without acquiring credentials", async () => {
+it("opens guest support without accepting a URL origin or acquiring credentials", async () => {
   // Given
   mockFetch.mockResolvedValue(Response.json(applicationAccessResponse()));
 
@@ -204,7 +204,7 @@ it("opens the actual shared support route as a guest without acquiring credentia
     await screen.findByRole("header", { name: "Assistance et suggestions" }),
   ).toBeOnTheScreen();
   expect(screen.getByLabelText("E-mail de réponse")).toHaveDisplayValue("");
-  expect(screen.getByText("Profil")).toBeOnTheScreen();
+  expect(screen.queryByText("DEPUIS CET ÉCRAN")).toBeNull();
   expect(mockAuth0.getCredentials).not.toHaveBeenCalled();
 });
 

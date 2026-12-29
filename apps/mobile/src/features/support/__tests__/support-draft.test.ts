@@ -1,7 +1,7 @@
 import { supportSchema, type SupportValues } from "../schemas/support-schema";
 import { supportValues } from "../forms/support-values";
 import { toSupportRequest } from "../api/support-request";
-import { supportContext, supportHref } from "../model/support-context";
+import { supportContext, routeOrigin } from "../model/support-context";
 
 /** Builds valid editing values independently of transport-only context metadata. */
 function validSupportValues(): SupportValues {
@@ -127,98 +127,94 @@ it("accepts exactly 254 email code units and refuses 255", () => {
   expect(oversized.success).toBe(false);
 });
 
-it("retains the attempted UUID after failed loading and omits unrelated payloads", () => {
-  // Given
-  const origin = {
-    screen: "match",
-    targetType: "match",
-    targetId: "00000000-0000-4000-8000-000000000239",
-    name: "Unknown",
-    token: "secret",
-    query: "private",
-    accountId: "untrusted",
-  };
+const id = "00000000-0000-4000-8000-000000000298";
 
-  // When
-  const context = supportContext(origin);
-  const href = supportHref(origin);
+it.each(["match", "club", "team", "pool", "division"] as const)(
+  "derives the attempted %s identity from the screen even on read failure",
+  (screen) => {
+    const origin = {
+      screen,
+      targetType: "team",
+      targetId: id,
+      error: "private",
+    };
+    expect(supportContext(origin)).toEqual({
+      screen: expect.any(String),
+      action: "Consultation de la cible",
+      target: { type: screen, id },
+    });
+    expect(
+      supportContext({ ...origin, targetId: "invalid" }).target,
+    ).toBeUndefined();
+  },
+);
 
-  // Then
-  expect(context).toEqual({
+it.each([
+  ["document", "Ouverture du document"],
+  ["stream", "Ouverture du lien de diffusion"],
+] as const)(
+  "identifies the failed %s action without a URL or payload",
+  (action, label) => {
+    const origin = {
+      screen: "match",
+      targetId: id,
+      action,
+      url: "https://example.invalid",
+      bytes: "private",
+    } as const;
+    expect(supportContext(origin)).toEqual({
+      screen: "Match",
+      action: label,
+      target: { type: "match", id },
+    });
+  },
+);
+
+it.each([
+  ["contribution", "Proposition de lien"],
+  ["contributions", "Gestion des liens"],
+  ["report-contribution", "Signalement de lien"],
+] as const)("uses the match for %s and omits the version", (path, action) => {
+  expect(supportContext(routeOrigin(`/matches/${id}/${path}`))).toEqual({
     screen: "Match",
-    action: "Consultation de la cible",
-    target: { type: "match", id: origin.targetId },
+    action,
+    target: { type: "match", id },
   });
-  expect(href.params).toEqual({
-    originScreen: "match",
-    targetType: "match",
-    targetId: origin.targetId,
-  });
-  expect(supportValues(context).subject).toBe("sporting-data");
 });
 
-it("drops obsolete announcement details from general support", () => {
-  const targetId = "00000000-0000-4000-8000-000000000240";
-  const origin = {
-    screen: "announcement",
-    targetType: "announcement",
-    targetId,
-  };
-
-  expect(supportHref(origin).params).toEqual({});
-  expect(supportContext(origin)).toEqual({});
-  expect(supportContext({ ...origin, screen: "home" })).toEqual({
-    screen: "Accueil",
-  });
-  expect(supportContext({ ...origin, screen: "search" })).toEqual({
+it("limits Search and general help to the current screen", () => {
+  const extra = {
+    targetId: id,
+    action: "stream",
+    query: "private",
+    filter: "private",
+    publication: id,
+  } as const;
+  expect(supportContext({ ...extra, screen: "search" })).toEqual({
     screen: "Recherche",
   });
-});
-
-it("keeps the Bilan origin without transferring collection criteria", () => {
-  const origin = {
-    screen: "collection-bilan",
-    provider: "ffvb",
-    sourceId: "00000000-0000-4000-8000-000000000242",
-    query: "Recherche opérateur",
-  };
-
-  expect(supportContext(origin)).toEqual({ screen: "Bilan" });
-  expect(supportHref(origin).params).toEqual({
-    originScreen: "collection-bilan",
+  expect(supportContext(routeOrigin("/search/choice"))).toEqual({
+    screen: "Recherche",
   });
+  expect(supportContext({ ...extra, screen: "collection-bilan" })).toEqual({
+    screen: "Bilan",
+  });
+  const profile = supportContext({ ...extra, screen: "profile" });
+  expect(profile).toEqual({ screen: "Profil" });
+  expect(supportValues(profile).subject).toBe("");
+  expect(supportContext({})).toEqual({});
 });
 
-it("omits unknown routes and malformed targets", () => {
-  // Given
-  const origin = {
-    screen: "/private?token=secret",
-    targetType: "ticket",
-    targetId: "invalid",
-    failureReason: "provider payload",
-  };
-
-  // When
-  const context = supportContext(origin);
-
-  // Then
-  expect(context).toEqual({});
-});
-
-it.each(["authentication", "account-establishment"])(
+it.each(["authentication", "account-establishment"] as const)(
   "retains only safe sign-in stage %s",
   (failureStage) => {
-    // Given
     const origin = {
       screen: "sign-in",
       failureStage,
       failureReason: "unavailable",
-    };
-
-    // When
+      error: "private",
+    } as const;
     const context = supportContext(origin);
-
-    // Then
     expect(context.signInFailure).toEqual({
       method: "hosted",
       stage: failureStage,
@@ -228,30 +224,26 @@ it.each(["authentication", "account-establishment"])(
   },
 );
 
-it("admits only Search provenance and a valid attempted target without free query or diagnostics", () => {
-  // Given
-  const origin = {
-    screen: "search",
-    targetType: "club",
-    targetId: "00000000-0000-4000-8000-000000000242",
-    q: "private query",
-    filters: { gender: "female" },
-    error: "raw diagnostic",
-  };
-
-  // When
-  const context = supportContext(origin);
-  const href = supportHref(origin);
-
-  // Then
-  expect(context).toEqual({
-    screen: "Recherche",
-    action: "Consultation de la cible",
-    target: { type: "club", id: origin.targetId },
-  });
-  expect(href.params).toEqual({
-    originScreen: "search",
-    targetType: "club",
-    targetId: origin.targetId,
-  });
+it("limits administrative targets to the kinds handled by their editor", () => {
+  expect(
+    supportContext(routeOrigin(`/administration/classification/pack/${id}`)),
+  ).toEqual({ screen: "Classification" });
+  expect(
+    supportContext(routeOrigin(`/administration/presentation/match/${id}`))
+      .target,
+  ).toBeUndefined();
+  expect(
+    supportContext(routeOrigin(`/administration/classification/pool/${id}`)),
+  ).toMatchObject({ action: "Classification", target: { type: "pool", id } });
 });
+
+it.each(["follow", "unfollow"] as const)(
+  "identifies the current %s action without an account declaration",
+  (action) => {
+    expect(supportContext({ screen: "team", targetId: id, action })).toEqual({
+      screen: "Équipe",
+      action: action === "follow" ? "Suivre" : "Ne plus suivre",
+      target: { type: "team", id },
+    });
+  },
+);

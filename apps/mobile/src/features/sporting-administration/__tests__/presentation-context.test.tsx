@@ -3,7 +3,7 @@ import {
   type ComponentType,
   type PropsWithChildren,
 } from "react";
-import { Text } from "react-native";
+import { Alert, AppState, Text } from "react-native";
 import { Stack } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import {
@@ -30,6 +30,8 @@ import RecoveryLayout from "@/app/(recovery)/_layout";
 import SupportLayout from "@/app/(recovery)/support/_layout";
 import SupportRoute from "@/app/(recovery)/support/index";
 import SupportChoiceRoute from "@/app/(recovery)/support/choice";
+import { shake } from "@/features/support/test-support/motion";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import {
@@ -43,6 +45,10 @@ import { emptyClubContacts } from "../test-support/club-contacts";
 
 // Root, F05/F12 admission, F03 reads, F02 fields and F10 navigation remain real.
 // Only native SDK/storage/file boundaries and HTTP are controlled.
+jest.mock("expo-sensors", () => ({
+  Accelerometer: jest.requireActual("@/features/support/test-support/motion")
+    .mockAccelerometer,
+}));
 jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );
@@ -101,6 +107,7 @@ let pool: PoolDetailResponse;
 let access = applicationAccessResponse();
 let client: QueryClient;
 const environment = { ...process.env };
+const originalState = AppState.currentState;
 const mockFetch = jest.fn<
   Promise<Response>,
   [RequestInfo | URL, RequestInit?]
@@ -144,6 +151,9 @@ beforeEach(async () => {
     );
   mockFetch.mockReset().mockImplementation(async (url, options) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/application-openings") {
+      return new Response(null, { status: 204 });
+    }
     if (options?.method && options.method !== "GET") {
       throw new Error(`Unexpected write in navigation-only scenario: ${path}`);
     }
@@ -190,6 +200,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await cleanup();
+  AppState.currentState = originalState;
   client?.clear();
   jest.clearAllTimers();
   jest.useRealTimers();
@@ -213,6 +224,7 @@ async function openRoute(path: string) {
   await renderRouter(
     {
       _layout: () => <RootLayout />,
+      index: () => null,
       onboarding: OnboardingRoute,
       access: () => <Text>Access gate</Text>,
       "(ordinary)/_layout": () => (
@@ -221,6 +233,7 @@ async function openRoute(path: string) {
         </PrivateQueries>
       ),
       "(recovery)/_layout": RecoveryLayout,
+      "(recovery)/sign-in": () => null,
       "(ordinary)/index": () => <Text>Home</Text>,
       "(ordinary)/teams/[teamId]": () => <TeamScreen teamId={resourceId} />,
       "(ordinary)/pools/[poolId]": () => <PoolScreen poolId={resourceId} />,
@@ -360,33 +373,38 @@ it.each([
   { kind: "team", context: "Équipe" },
   { kind: "pool", context: "Poule" },
 ] as const)(
-  "navigates from the $kind editor to the real F10 form without sending anything",
+  "returns to the same unsaved $kind editor after reporting by shake",
   async ({ kind, context }) => {
     // Given
+    AppState.currentState = "active";
+    jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const user = userEvent.setup();
     await openRoute(`/administration/presentation/${kind}/${resourceId}`);
-    await screen.findByDisplayValue("Current name");
+    await user.type(await screen.findByDisplayValue("Current name"), " edited");
+    expect(
+      screen.queryByRole("button", { name: "Signaler un problème" }),
+    ).not.toBeOnTheScreen();
+    mockFetch.mockClear();
 
     // When
-    await user.press(
-      screen.getByRole("button", { name: "Signaler un problème" }),
-    );
+    await shake();
+    await act(nativeAlertAction("Ouvrir"));
 
     // Then
     await screen.findByRole("header", { name: "Assistance et suggestions" });
     expect(screen).toHavePathname("/support");
-    expect(screen).toHaveSearchParams({
-      originScreen: kind,
-      targetType: kind,
-      targetId: resourceId,
-    });
+    expect(screen).toHaveSearchParams({});
     expect(screen.getByText(context)).toBeOnTheScreen();
     expect(screen.getByLabelText("Titre")).toBeEnabled();
+    await user.press(screen.getByRole("button", { name: "Fermer" }));
     expect(
-      mockFetch.mock.calls.every(
-        ([, options]) =>
-          options?.method === undefined || options.method === "GET",
-      ),
-    ).toBe(true);
+      await screen.findByDisplayValue("Current name edited"),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
+    expect(
+      mockFetch.mock.calls
+        .filter(([, options]) => options?.method && options.method !== "GET")
+        .map(([url]) => new URL(String(url)).pathname),
+    ).toEqual([]);
   },
 );

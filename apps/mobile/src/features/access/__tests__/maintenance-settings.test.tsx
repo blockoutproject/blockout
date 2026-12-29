@@ -14,7 +14,6 @@ import {
   userEvent,
   waitFor,
   fireEvent,
-  within,
 } from "@testing-library/react-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
@@ -828,11 +827,9 @@ it("keeps the maintenance preview usable after an image failure and preserves th
       name: "Blockout est en cours de maintenance",
     }),
   ).toBeOnTheScreen();
-  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
-  const preview = within(modal);
-  expect(preview.getByText("Travaux en cours")).toBeVisible();
-  expect(preview.getByText("APERÇU")).toBeVisible();
-  const [illustration] = modal.queryAll(
+  expect(screen.getByText("Travaux en cours")).toBeVisible();
+  expect(screen.getByText("APERÇU")).toBeVisible();
+  const [illustration] = screen.container.queryAll(
     (node) => node.props.cachePolicy === "memory",
   );
   expect(illustration).toHaveProp(
@@ -851,8 +848,8 @@ it("keeps the maintenance preview usable after an image failure and preserves th
     nativeEvent: { error: "Decode failed" },
   });
   expect(illustration).not.toBeOnTheScreen();
-  expect(preview.getByText("Travaux en cours")).toBeVisible();
-  await user.press(preview.getByRole("button", { name: "Fermer" }));
+  expect(screen.getByText("Travaux en cours")).toBeVisible();
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
 
   // Then
   expect(screen.queryByText("APERÇU")).not.toBeOnTheScreen();

@@ -74,7 +74,11 @@ F10 uses the accepted native UTF-16 counting rule for text bounds, without chang
 
 ## Detect a deliberate shake
 
-The mobile app has no production shake input. The [Expo SDK 58 accelerometer](https://docs.expo.dev/versions/v58.0.0/sdk/accelerometer/) is one candidate. It provides acceleration and timestamps, so the app would have to distinguish deliberate motion from putting down the phone. Assess the supported options and required permissions on both platforms before choosing a dependency. Check the [iOS purpose text](https://docs.expo.dev/versions/v58.0.0/sdk/sensors/) and [merged Android permissions](https://docs.expo.dev/guides/permissions/#android) for the selected approach.
+Use the [Expo SDK 58 accelerometer](https://docs.expo.dev/versions/v58.0.0/sdk/accelerometer/) on iOS and Android. It supplies acceleration in g and native timestamps in seconds, exposes availability and lets the foreground owner remove its subscription. Reanimated's animation sensor exposes a current vector without the sample timestamp. Delayed JavaScript callbacks could otherwise make separate movements look simultaneous.
+
+Request a 50 ms interval and use sensor time because actual delivery varies. Count three impulses of at least 2 g, separated by 100 to 500 ms, as one shake. Ignore closely spaced samples from a single impact and require a gap over 500 ms to start another burst. Keep only the count and last impulse time during the subscription. These starting thresholds need [phone checks](quickstart.md#screen-reporting-on-phones).
+
+The [Expo Sensors plugin](https://docs.expo.dev/versions/v58.0.0/sdk/sensors/) supplies the French iOS purpose text. The Android package declares activity recognition for its step counter. [Block that permission](https://docs.expo.dev/guides/permissions/#android) and check the merged manifest. The accelerometer needs no high-rate permission at this interval.
 
 Verify recognition on [physical phones](quickstart.md#screen-reporting-on-phones) with the development menu off. Include interrupted motion and [iOS shake to undo](https://developer.apple.com/documentation/uikit/uiapplication/applicationsupportsshaketoedit) with an edited field. Preserve system editing behavior and return a reproducible conflict for review before changing the gesture. A simulated prompt cannot establish recognition.
 

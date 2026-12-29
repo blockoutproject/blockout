@@ -5,8 +5,6 @@ import {
 import { hashKey } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
 import { Eraser, Search } from "lucide-react-native";
-import { SupportFlagAction } from "@/features/support";
-import { useAnnouncementEntry } from "@/features/announcements/announcement-provider";
 import { useSearchVisit } from "../forms/search-visit";
 import { reconcileSearchFilters } from "../model/search-filters";
 import { Page } from "@/shared/components/page";
@@ -18,7 +16,7 @@ import { hasReadError } from "@/shared/components/read-feedback";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { Keyboard, StyleSheet, View } from "react-native";
+import { View } from "react-native";
 
 import { searchSchema, type SearchValues } from "../schemas/search-schema";
 import { searchValues } from "../forms/search-values";
@@ -60,7 +58,6 @@ export function SearchScreen() {
   const router = useRouter();
   const [resource, setResource] = useState<DiscoveryResource>("team");
   const focused = useIsFocused();
-  const announcement = useAnnouncementEntry("search", focused);
   // A criteria reset replaces the scroller; the tab has only one initial presentation.
   const reveal = {
     team: useContentReveal(focused && resource === "team"),
@@ -225,14 +222,7 @@ export function SearchScreen() {
         }
         renderTabBar={(tabBar) => (
           <>
-            <View style={styles.navigation}>
-              <View style={styles.tabs}>{tabBar}</View>
-              {announcement.badge}
-              <SupportFlagAction
-                origin={{ screen: "search" }}
-                beforeOpen={() => Keyboard.dismiss()}
-              />
-            </View>
+            <View style={{ paddingTop: tokens.spacing.sm }}>{tabBar}</View>
             <SearchToolbar
               filter={
                 resource !== "club" && !failed
@@ -277,14 +267,3 @@ export function SearchScreen() {
     </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  // The shared reporting action sits beside the resource tabs.
-  navigation: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingTop: tokens.spacing.sm,
-    paddingRight: tokens.spacing.screen,
-  },
-  tabs: { flex: 1, minWidth: 0, marginRight: tokens.spacing.sm },
-});

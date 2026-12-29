@@ -1,105 +1,82 @@
 import { useLayoutEffect, useState, useEffectEvent } from "react";
-import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigation } from "expo-router";
 import Pdf from "react-native-pdf";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { X } from "lucide-react-native";
 import type { File } from "expo-file-system";
 import type { MatchDocumentKindEnum } from "../../../../.generated/schemas/index.zod";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { useOrdinaryRequest } from "@/features/access/ordinary-request";
-import { SupportFlagAction } from "@/features/support";
+import { useSupportOrigin } from "@/features/support";
 import { ApiError } from "@/shared/api/api-fetch";
 import { Page } from "@/shared/components/page";
 import { ScreenState } from "@/shared/components/screen-state";
 import { ErrorState } from "@/shared/components/state-card";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { Skeleton } from "@/shared/components/skeleton";
+import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { IconButton } from "@/shared/components/icon-button";
-import { useContentModalVisibility } from "@/shared/native/content-modal";
+import { PageHeader } from "@/shared/components/page-header";
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
+import { useConsultationQueries } from "../api/use-consultation-queries";
 import {
   downloadMatchDocument,
   matchDocumentLabels,
   releaseMatchDocument,
 } from "../api/match-document";
 
-/** One explicit opening of an eligible match document; closing preserves the underlying match. */
-export interface MatchDocumentReaderProps {
-  matchId: string;
-  kind: MatchDocumentKindEnum;
-  onClose(): void;
-}
-
-/** Full-screen local-file reading; the file owner keeps Retry feedback through download and native decoding. */
+/** Observe the authorized Match without issuing another read or dismissing it on focus loss. */
 export function MatchDocumentReader({
   matchId,
   kind,
-  onClose,
-}: Readonly<MatchDocumentReaderProps>) {
+}: Readonly<{ matchId: string; kind: string }>) {
+  const navigation = useNavigation();
   const admission = useOrdinaryRequest();
-  useContentModalVisibility(true);
   const [openingBypass] = useState(admission.bypass);
-  const current = admission.admitted && openingBypass === admission.bypass;
+  const queries = useConsultationQueries();
+  const { data } = useQuery({ ...queries.match(matchId), enabled: false });
+  const document = data?.documents.find((item) => item.kind === kind);
+  const current =
+    admission.admitted && openingBypass === admission.bypass && !!document;
+  const { colors } = useTheme();
   useLayoutEffect(() => {
     if (!current) {
-      onClose();
+      navigation.goBack();
     }
-  }, [current, onClose]);
-  const { colors, reducedMotion } = useTheme();
+  }, [current, navigation]);
+  if (!current) {
+    return null;
+  }
   return (
-    <Modal
-      visible
-      presentationStyle="fullScreen"
-      animationType={reducedMotion ? "none" : "slide"}
-      onRequestClose={onClose}
-    >
-      <SafeAreaProvider>
-        <Page accessibilityViewIsModal>
-          <View style={styles.header}>
-            <IconButton
-              surface="header"
-              label="Fermer le document"
-              onPress={onClose}
-            >
-              <X
-                accessible={false}
-                size={tokens.size.icon.lg}
-                color={colors.icon}
-              />
-            </IconButton>
-            <Text
-              accessibilityRole="header"
-              accessibilityLabel={matchDocumentLabels[kind]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-              style={[styles.title, { color: colors.text }]}
-            >
-              {matchDocumentLabels[kind]}
-            </Text>
-            <SupportFlagAction
-              label="Signaler un problème avec le document"
-              beforeOpen={onClose}
-              origin={{
-                screen: "match",
-                targetType: "match",
-                targetId: matchId,
-              }}
+    <Page>
+      <PageHeader
+        title={matchDocumentLabels[document.kind]}
+        back={false}
+        action={
+          <IconButton
+            surface="header"
+            label="Fermer le document"
+            onPress={navigation.goBack}
+          >
+            <X
+              accessible={false}
+              size={tokens.size.icon.lg}
+              color={colors.icon}
             />
-          </View>
-          <SafeAreaView edges={["bottom"]} style={styles.pdf}>
-            {current && (
-              <DocumentAttempt
-                key={`${matchId}:${kind}`}
-                matchId={matchId}
-                kind={kind}
-              />
-            )}
-          </SafeAreaView>
-        </Page>
-      </SafeAreaProvider>
-    </Modal>
+          </IconButton>
+        }
+      />
+      <SafeAreaView edges={["bottom"]} style={styles.pdf}>
+        <DocumentAttempt
+          key={`${matchId}:${document.kind}`}
+          matchId={matchId}
+          kind={document.kind}
+        />
+      </SafeAreaView>
+    </Page>
   );
 }
 
@@ -107,7 +84,8 @@ export function MatchDocumentReader({
 function DocumentAttempt({
   matchId,
   kind,
-}: Readonly<Omit<MatchDocumentReaderProps, "onClose">>) {
+}: Readonly<{ matchId: string; kind: MatchDocumentKindEnum }>) {
+  useSupportOrigin({ screen: "match", targetId: matchId, action: "document" });
   const session = useAccountSession();
   const admission = useOrdinaryRequest();
   const [attempt, setAttempt] = useState(0);
@@ -226,21 +204,14 @@ function DocumentAttempt({
 function DocumentLoading() {
   return (
     <LoadingGroup label="Chargement du document" style={styles.loading}>
-      <Skeleton width="64%" height={tokens.typography.heading.lineHeight} />
-      <Skeleton height={tokens.typography.body.lineHeight} />
-      <Skeleton width="76%" height={tokens.typography.body.lineHeight} />
+      <TextSkeleton role="heading" width="64%" />
+      <TextSkeleton />
+      <TextSkeleton width="76%" />
     </LoadingGroup>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: tokens.spacing.lg,
-    minHeight: tokens.layout.header,
-  },
-  title: { ...tokens.typography.navigation, flex: 1, textAlign: "center" },
   pdf: { flex: 1 },
   hiddenReader: { opacity: 0 },
   stateOverlay: StyleSheet.absoluteFill,

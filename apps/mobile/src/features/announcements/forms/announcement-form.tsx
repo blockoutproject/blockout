@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useNavigation, useRouter } from "expo-router";
+import { useNavigation } from "expo-router";
 import { Eye, Users } from "lucide-react-native";
 import { useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -27,6 +27,7 @@ import { ScreenState } from "@/shared/components/screen-state";
 import { Surface } from "@/shared/components/surface";
 import { TextAction } from "@/shared/components/text-action";
 import { useActionConfirmation } from "@/shared/forms/use-action-confirmation";
+import { useCloseEditor } from "@/shared/forms/use-close-editor";
 import { useDiscardChanges } from "@/shared/forms/use-discard-changes";
 import { hiddenScrollIndicators } from "@/shared/native/scroll-indicators";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -75,8 +76,8 @@ export function AnnouncementForm({
   refresh,
 }: Readonly<FormProps>) {
   const { colors } = useTheme();
-  const router = useRouter();
   const navigation = useNavigation();
+  const close = useCloseEditor();
   const confirm = useActionConfirmation();
   const feedback = useActionFeedback({ retainSuccessOnUnmount: true });
   const { save, publish, discard, change } = useAnnouncementActions();
@@ -99,7 +100,7 @@ export function AnnouncementForm({
     control,
     getValues,
     reset,
-    formState: { isDirty, errors },
+    formState: { isDirty, errors, isSubmitting },
   } = form;
   const disablePrevention = useDiscardChanges(isDirty, () => reset());
   const images = useAnnouncementImages(
@@ -109,25 +110,17 @@ export function AnnouncementForm({
   const [url, start] = useWatch({ control, name: ["url", "startDate"] });
   const hasLink = !!url.trim();
   const startDay = isoDate(start);
-  const busy =
-    save.isPending ||
-    discard.isPending ||
-    publish.isPending ||
-    change.isPending ||
-    images.pending ||
-    !!failed;
+  const busy = isSubmitting || discard.isPending || images.pending || !!failed;
   const heading = [tokens.typography.headingSm, { color: colors.text }];
   if (failed && preview) {
     setPreview(undefined);
   }
 
   function accepted(message: string) {
-    if (navigation.isFocused()) {
-      reset(getValues());
-      disablePrevention();
-      feedback.success(message);
-      router.dismissTo("/administration/announcements");
-    }
+    reset(getValues());
+    disablePrevention();
+    feedback.success(message);
+    close();
   }
 
   function refused(error: unknown) {
@@ -142,8 +135,7 @@ export function AnnouncementForm({
         onSuccess: () => accepted("Brouillon enregistré."),
         onError: refused,
       });
-      images.retainUntil(attempt);
-      return attempt;
+      return images.retainUntil(attempt);
     }
     const body = publicationBody(values);
     const now = !live && body.metadata.startDate === overview.today;
@@ -176,8 +168,7 @@ export function AnnouncementForm({
           callbacks,
         )
       : publish.mutateAsync(body, callbacks);
-    images.retainUntil(attempt);
-    return attempt;
+    return images.retainUntil(attempt);
   }
 
   /** Lock from the initial press through validation, the native question and the one explicit write. */

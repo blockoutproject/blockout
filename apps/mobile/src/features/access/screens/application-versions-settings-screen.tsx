@@ -14,11 +14,12 @@ export function ApplicationVersionsSettingsScreen() {
       query={editing.query}
       saving={editing.content.isPending}
       loadingContent={<ApplicationVersionsLoading />}
-      renderForm={(settings, disabled) => (
+      renderForm={(settings, disabled, preview) => (
         <ApplicationVersionsForm
           settings={settings}
           editing={editing}
           disabled={disabled}
+          preview={preview}
         />
       )}
     />

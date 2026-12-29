@@ -4,7 +4,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import { TECHNICAL_ERROR } from "@/shared/components/error-copy";
 import { applicationAccessResponse as mockApplicationAccessResponse } from "@/shared/api/test-support/application-access";
-import { AccessibilityInfo, Alert, Dimensions, Linking } from "react-native";
+import { Alert, Dimensions, Linking } from "react-native";
 import { type QueryClient } from "@tanstack/react-query";
 import {
   cleanup,
@@ -14,7 +14,6 @@ import {
   userEvent,
   waitFor,
   fireEvent,
-  within,
 } from "@testing-library/react-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
@@ -27,11 +26,6 @@ import type { ApplicationVersionsResponse } from "../../../../.generated/schemas
 import { ApplicationVersionsSettingsScreen } from "../screens/application-versions-settings-screen";
 import ApplicationVersionsRoute from "@/app/(operations)/administration/application-versions";
 
-// The upstream native-insets double gives the modal its own real React contexts in Jest.
-jest.mock(
-  "react-native-safe-area-context",
-  () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
-);
 jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );
@@ -811,20 +805,18 @@ it("previews absent optional copy with the same fallback and preserves the draft
   const heading = await screen.findByRole("header", {
     name: "Place à la nouvelle version",
   });
-  // The form underneath also displays the fallback as field guidance.
-  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
-  const preview = within(modal);
+  expect(screen.queryByLabelText("Message commun")).toBeNull();
   expect(
-    preview.getByText(
+    screen.getByText(
       "Pour continuer, installez la dernière version de Blockout.",
     ),
   ).toBeVisible();
   expect(
-    preview.getByRole("button", { name: "Mettre à jour l’application" }),
+    screen.getByRole("button", { name: "Mettre à jour l’application" }),
   ).toBeDisabled();
 
   // When
-  await user.press(preview.getByRole("button", { name: "Fermer" }));
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
 
   // Then
   expect(heading).not.toBeOnTheScreen();
@@ -833,35 +825,7 @@ it("previews absent optional copy with the same fallback and preserves the draft
   expect(expoFetch).not.toHaveBeenCalled();
 });
 
-it.each([
-  { reducedMotion: false, animation: "slide" },
-  { reducedMotion: true, animation: "none" },
-])(
-  "requests the native version preview animation $animation",
-  async ({ reducedMotion, animation }) => {
-    // Given
-    jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockResolvedValue(reducedMotion);
-    await renderSettings();
-    await screen.findByDisplayValue(initial.message);
-
-    // When
-    await userEvent.press(screen.getByRole("button", { name: "Aperçu" }));
-
-    // Then: the native host owns the transition.
-    expect(
-      await screen.findByRole("header", {
-        name: "Place à la nouvelle version",
-      }),
-    ).toBeOnTheScreen();
-    const previews = screen.container.queryAll((node) => node.type === "Modal");
-    expect(previews).toHaveLength(1);
-    expect(previews[0]).toHaveProp("animationType", animation);
-  },
-);
-
-it("opens the edited store link and keeps the unsaved draft after a native close", async () => {
+it("opens the edited store link and keeps the unsaved draft on close", async () => {
   // Given
   const user = userEvent.setup();
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
@@ -887,15 +851,13 @@ it("opens the edited store link and keeps the unsaved draft after a native close
     "Mise à jour requise",
   );
   await user.press(screen.getByRole("button", { name: "Aperçu" }));
-  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
-  const preview = within(modal);
-  expect(preview.getByText("Mise à jour requise")).toBeVisible();
+  expect(screen.getByText("Mise à jour requise")).toBeVisible();
   expect(open).not.toHaveBeenCalled();
   await user.press(
-    preview.getByRole("button", { name: "Mettre à jour l’application" }),
+    screen.getByRole("button", { name: "Mettre à jour l’application" }),
   );
   expect(open.mock.calls).toEqual([[link]]);
-  await fireEvent(modal, "requestClose");
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
 
   // Then
   expect(screen.queryByText("APERÇU")).toBeNull();
@@ -907,7 +869,7 @@ it("opens the edited store link and keeps the unsaved draft after a native close
   expect(expoFetch).not.toHaveBeenCalled();
 });
 
-it("shows a store failure in the native preview and retires it when the preview closes", async () => {
+it("shows a store failure in the preview and retires it when the preview closes", async () => {
   // Given
   const open = jest
     .spyOn(Linking, "openURL")
@@ -923,9 +885,8 @@ it("shows a store failure in the native preview and retires it when the preview 
   );
 
   // Then
-  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
   expect(
-    await within(modal).findByRole("alert", { name: TECHNICAL_ERROR }),
+    await screen.findByRole("alert", { name: TECHNICAL_ERROR }),
   ).toBeVisible();
   expect(open.mock.calls).toEqual([[initial.ios.storeUrl]]);
   expect(
@@ -946,7 +907,7 @@ it("shows a store failure in the native preview and retires it when the preview 
   ).toBe(false);
 });
 
-it("ignores a late store failure from a previously closed native preview", async () => {
+it("ignores a late store failure from a previously closed preview", async () => {
   // Given
   const opening = Promise.withResolvers<void>();
   const open = jest.spyOn(Linking, "openURL").mockReturnValue(opening.promise);

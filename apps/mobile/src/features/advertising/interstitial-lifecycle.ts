@@ -15,10 +15,12 @@ export function createInterstitialLifecycle({
   adUnitId,
   isFree,
   canLoad,
+  onPresentationChange,
 }: {
   adUnitId?: string;
   isFree: () => boolean;
   canLoad: () => boolean;
+  onPresentationChange: (presenting: boolean) => void;
 }) {
   let navigationCount: number | null = null;
   let prepared: Preparation | null = null;
@@ -56,6 +58,9 @@ export function createInterstitialLifecycle({
       );
     }
     remove(entry);
+    if (destination) {
+      onPresentationChange(false);
+    }
     if (destination?.isCurrent()) {
       destination.open();
     }
@@ -132,6 +137,7 @@ export function createInterstitialLifecycle({
       !prepared.destination
     ) {
       prepared.destination = { open, isCurrent };
+      onPresentationChange(true);
       void present(prepared);
       return;
     }

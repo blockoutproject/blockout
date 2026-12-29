@@ -12,7 +12,7 @@ import {
 import { CredentialsManagerErrorCodes } from "react-native-auth0";
 import { Link, Stack, router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
-import { Alert, Text, Pressable } from "react-native";
+import { Alert, AppState, Text, Pressable } from "react-native";
 import type { ComponentType } from "react";
 import { AccessGateScreen } from "../screens/access-gate-screen";
 import NotFoundRoute from "@/app/+not-found";
@@ -31,6 +31,8 @@ import {
 } from "@/features/accounts/test-support/native-auth0";
 import { useCurrentAccount } from "@/features/accounts/current-account";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
+import { useSupportAccess } from "@/features/support";
+import { shake } from "@/features/support/test-support/motion";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 
 // Native manifest projection of the documented expo-router plugin option in app.config.ts.
@@ -55,6 +57,10 @@ jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.0" }));
+jest.mock("expo-sensors", () => ({
+  Accelerometer: jest.requireActual("@/features/support/test-support/motion")
+    .mockAccelerometer,
+}));
 jest.mock("@sentry/react-native", () => ({
   init: jest.fn(),
   captureException: jest.fn(),
@@ -83,6 +89,7 @@ const mockFetch = jest.fn<
   [RequestInfo | URL, RequestInit?]
 >();
 const environment = { ...process.env };
+const appState = AppState.currentState;
 const operatorId = "00000000-0000-4000-8000-000000000185";
 
 // These route scenarios start after common discovery has been explicitly completed.
@@ -110,9 +117,18 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await cleanup();
+  AppState.currentState = appState;
   process.env = { ...environment };
   jest.restoreAllMocks();
 });
+
+const receivedOrigin = jest.fn();
+
+function SupportRoute() {
+  const { origin } = useSupportAccess();
+  receivedOrigin(origin);
+  return <Text>Support route</Text>;
+}
 
 /** Mounts real public/operational root guards; unrelated ordinary business destinations remain route probes. */
 async function openRoute(path: string) {
@@ -130,13 +146,14 @@ async function openRoute(path: string) {
       ),
       access: AccessGateScreen,
       "+not-found": NotFoundRoute,
-      "(ordinary)/index": () => <Text>Ordinary home</Text>,
+      index: () => <Text>Ordinary home</Text>,
       "(ordinary)/profile": () => (
         <Link href="/administration/application-versions">
           Versions minimales
         </Link>
       ),
-      "(recovery)/support": () => <Text>Support route</Text>,
+      "(recovery)/sign-in": () => null,
+      "(recovery)/support": SupportRoute,
       "(ordinary)/legal": () => <Text>Legal route</Text>,
 
       "(operations)/collection": () => null,
@@ -145,6 +162,7 @@ async function openRoute(path: string) {
       "(operations)/administration/mapping/[packId]": () => null,
       "(operations)/administration/mapping/filters": () => null,
       "(operations)/administration/divisions/index": () => null,
+      "(operations)/administration/divisions/filters": () => null,
       "(operations)/administration/divisions/[id]": () => null,
       "(operations)/administration/divisions/new": () => null,
       "(operations)/administration/presentation/[kind]/[id]": () => null,
@@ -219,6 +237,7 @@ function accessResponses(
 
 it("admits the current versions manager during maintenance without personal bypass or maintenance rights", async () => {
   // Given
+  AppState.currentState = "active";
   mockFetch.mockImplementation(
     accessResponses({ manageApplicationVersions: true }),
   );
@@ -236,6 +255,15 @@ it("admits the current versions manager during maintenance without personal bypa
       String(url).endsWith("/administration/maintenance"),
     ),
   ).toBe(false);
+
+  // When
+  await userEvent.setup().press(screen.getByRole("button", { name: "Aperçu" }));
+  await screen.findByText("APERÇU");
+  await shake();
+
+  // Then
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(screen.getByText("APERÇU")).toBeVisible();
 });
 it("refuses version editing when only maintenance management and personal bypass are granted", async () => {
   // Given
@@ -301,7 +329,7 @@ it.each([
     returnPath: "/administration",
   },
 ])(
-  "returns from an acknowledged $title save opened at $initialUrl with the shared success notice",
+  "saves $title once on simultaneous presses at $initialUrl and returns with the success notice",
   async ({ title, field, endpoint, initialUrl, returnPath }) => {
     // Given
     const restricted = initialUrl === "/access";
@@ -312,13 +340,13 @@ it.each([
       false,
       restricted,
     );
-    const save = Promise.withResolvers<Response>();
+    const save = Promise.withResolvers<void>();
     const reread = Promise.withResolvers<Response>();
     let submitted = false;
     mockFetch.mockImplementation((url, options) => {
       if (options?.method === "PATCH") {
         submitted = true;
-        return save.promise;
+        return save.promise.then(() => serve(url));
       }
       if (submitted && String(url).endsWith(`/administration/${endpoint}`)) {
         return reread.promise;
@@ -338,17 +366,18 @@ it.each([
     const message = await screen.findByLabelText(field);
     await user.clear(message);
     await user.type(message, "Enregistré");
+    const button = screen.getByRole("button", { name: "Enregistrer" });
 
-    // When
-    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    // When both taps arrive before a render can disable the button
+    await act(() => {
+      button.props.onClick({ nativeEvent: {} });
+      button.props.onClick({ nativeEvent: {} });
+    });
     await screen.findByRole("button", { name: "Enregistrer", busy: true });
     expect(
       screen.queryByText("Modifications enregistrées."),
     ).not.toBeOnTheScreen();
-    const response = await serve(
-      `https://api.example.invalid/administration/${endpoint}`,
-    );
-    await act(async () => save.resolve(response));
+    await act(() => save.resolve());
 
     // Then
     expect(
@@ -552,14 +581,109 @@ it.each(["account replacement", "grant loss", "offline"])(
   },
 );
 
-it.each([
+const settingsEditors = [
   {
     endpoint: "maintenance",
     field: "Message de maintenance",
     initial: "Maintenance demo",
   },
   { endpoint: "application-versions", field: "Message commun", initial: "" },
-])(
+];
+
+async function editMessage(
+  endpoint: string,
+  field: string,
+  save?: Promise<Response>,
+) {
+  AppState.currentState = "active";
+  const serve = accessResponses(
+    { manageMaintenance: true, manageApplicationVersions: true },
+    false,
+    false,
+  );
+  mockFetch.mockImplementation((url, options) =>
+    save && options?.method === "PATCH" ? save : serve(url),
+  );
+  const user = userEvent.setup();
+  await openRoute("/profile");
+  await screen.findByText("Versions minimales");
+  await act(() => router.push(`/administration/${endpoint}`));
+  const message = await screen.findByLabelText(field);
+  await user.clear(message);
+  await user.type(message, "Mon brouillon");
+  return { user, message, serve };
+}
+
+async function openSupport(endpoint: string, action: "preview" | "edit") {
+  await shake();
+  await act(() => nativeAlertAction("Ouvrir")());
+  await screen.findByText("Support route");
+  expect(screen).toHavePathnameWithParams("/support");
+  expect(receivedOrigin).toHaveBeenLastCalledWith({ screen: endpoint, action });
+}
+
+it.each(settingsEditors)(
+  "returns from support to the $endpoint preview and closes only the preview on Back",
+  async ({ endpoint, field }) => {
+    // Given
+    const { user, message } = await editMessage(endpoint, field);
+    await user.press(screen.getByRole("button", { name: "Aperçu" }));
+    await screen.findByText("APERÇU");
+    expect(screen.queryByLabelText(field)).toBeNull();
+
+    // When
+    await openSupport(endpoint, "preview");
+    await act(() => router.back());
+
+    // Then
+    expect(await screen.findByText("APERÇU")).toBeVisible();
+    expect(screen.getByText("Mon brouillon")).toBeVisible();
+    await act(() => router.back());
+    expect(screen.queryByText("APERÇU")).toBeNull();
+    expect(screen.getByLabelText(field)).toBe(message);
+    expect(message).toHaveDisplayValue("Mon brouillon");
+    expect(screen).toHavePathnameWithParams(`/administration/${endpoint}`);
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(
+      mockFetch.mock.calls.some(([, request]) => request?.method === "PATCH"),
+    ).toBe(false);
+    await act(() => router.back());
+    await act(() => nativeAlertAction("Continuer la saisie")());
+    expect(message).toHaveDisplayValue("Mon brouillon");
+  },
+);
+
+it.each(settingsEditors)(
+  "updates only the $endpoint draft when a save completes under support",
+  async ({ endpoint, field }) => {
+    // Given
+    const save = Promise.withResolvers<Response>();
+    const { user, serve } = await editMessage(endpoint, field, save.promise);
+    await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+    await screen.findByRole("button", { name: "Enregistrer", busy: true });
+    await openSupport(endpoint, "edit");
+
+    // When
+    const original = await serve(
+      `https://api.example.invalid/administration/${endpoint}`,
+    );
+    const accepted = { ...(await original.json()), message: "Enregistré" };
+    await act(() => save.resolve(Response.json(accepted)));
+
+    // Then
+    await screen.findByDisplayValue("Enregistré", {
+      includeHiddenElements: true,
+    });
+    expect(screen.getByText("Support route")).toBeVisible();
+    expect(screen.queryByText("Modifications enregistrées.")).toBeNull();
+    await act(() => router.back());
+    expect(screen.getByLabelText(field)).toHaveDisplayValue("Enregistré");
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each(settingsEditors)(
   "keeps the new account's $endpoint editor independent of a pending save under the same subject",
   async ({ endpoint, field, initial }) => {
     // Given

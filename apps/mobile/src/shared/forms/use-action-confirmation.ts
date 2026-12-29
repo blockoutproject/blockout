@@ -1,5 +1,11 @@
-import { useEffect, useRef } from "react";
+import { createContext, use, useEffect, useRef } from "react";
 import { Alert } from "react-native";
+
+/** Lets foreground presentations wait for a native dialog, including one whose owner became stale. */
+export const ConfirmationVisibility = createContext<{
+  visible: boolean;
+  setVisible(visible: boolean): void;
+} | null>(null);
 
 /** Native action copy; callers retain validation, authority, dispatch and outcome ownership. */
 export interface ActionConfirmation {
@@ -16,6 +22,7 @@ export interface ActionConfirmation {
  * Callers must recheck their session/resource authority after acceptance and before dispatch.
  */
 export function useActionConfirmation() {
+  const dialog = use(ConfirmationVisibility);
   const mounted = useRef(false);
   const dismiss = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
@@ -34,25 +41,32 @@ export function useActionConfirmation() {
     cancelLabel = "Annuler",
     destructive = false,
   }: ActionConfirmation): Promise<boolean> {
-    if (!mounted.current || dismiss.current) {
+    if (!mounted.current || dismiss.current || dialog?.visible) {
       return Promise.resolve(false);
     }
     return new Promise((resolve) => {
       /** Releases this dialog only; a retained callback cannot affect a later confirmation. */
       function finish(accepted: boolean) {
-        if (dismiss.current !== cancel) {
+        if (dismiss.current !== decline) {
           return;
         }
         dismiss.current = undefined;
+        dialog?.setVisible(false);
         resolve(accepted);
       }
 
-      /** Treats native dismissal and owner disposal as an explicit non-confirmation. */
+      // Disposal invalidates the answer. Only a native callback releases the visible dialog.
+      function decline() {
+        resolve(false);
+      }
+
+      /** A native dismissal has the same outcome as the Cancel button. */
       function cancel() {
         finish(false);
       }
 
-      dismiss.current = cancel;
+      dismiss.current = decline;
+      dialog?.setVisible(true);
       Alert.alert(
         title,
         message,

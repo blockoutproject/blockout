@@ -1,3 +1,9 @@
+import {
+  SupportGesture,
+  SupportProvider,
+  useSupportAccess,
+} from "@/features/support";
+import { ConfirmationVisibility } from "@/shared/forms/use-action-confirmation";
 import { useStackScreenOptions } from "@/shared/native/stack-screen-options";
 import { createInstallationAdvertisingPrivacy } from "@/features/advertising/advertising-privacy";
 import { AdvertisingProvider } from "@/features/advertising/advertising-provider";
@@ -60,6 +66,7 @@ function Navigation({
   const access = useAccessAdmission();
   const discovery = useDiscovery();
   const session = useAccountSession();
+  const { origin } = useSupportAccess();
   const waiting =
     (!access.snapshot.complete && !hasReadError(access.query)) ||
     (access.ordinary && (discovery.loading || session.status === "restoring"));
@@ -90,7 +97,15 @@ function Navigation({
         >
           <Stack.Screen name="index" />
           <Stack.Screen name="(ordinary)" />
-          <Stack.Screen name="(recovery)" />
+        </Stack.Protected>
+        <Stack.Protected
+          guard={access.ordinary && (discovery.complete || !!origin)}
+          redirectTo={access.ordinary ? "/onboarding" : "/access"}
+        >
+          <Stack.Screen
+            name="(recovery)"
+            options={{ presentation: "fullScreenModal" }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={access.operations}>
           <Stack.Screen name="(operations)" />
@@ -113,17 +128,34 @@ function ThemedNavigation({
   const discovery = useDiscovery();
   const [rootGroup] = useSegments();
   const presentation = useAnnouncementPresentation();
+  const access = useAccessAdmission();
   return (
     <ThemeProvider proAccent={state.status === "active"}>
       <ActionFeedbackProvider scopeKey={session.subject ?? "guest"}>
         <AdvertisingProvider
           enabled={discovery.complete && rootGroup === "(ordinary)"}
           privacy={privacy}
-          deferConsent={presentation?.priority || !!presentation?.reader}
+          deferConsent={
+            presentation?.priority ||
+            !!presentation?.reader ||
+            presentation?.confirming
+          }
         >
+          <SupportGesture
+            enabled={
+              access.ordinary && !session.operation && !presentation?.blocked
+            }
+            subject={session.subject}
+            accountId={session.accountId}
+            confirming={presentation?.confirming}
+          />
           <Navigation
             registration={registration}
-            deferRegistration={!rootGroup || !!presentation?.priority}
+            deferRegistration={
+              !rootGroup ||
+              !!presentation?.priority ||
+              !!presentation?.confirming
+            }
           />
           {presentation?.reader}
         </AdvertisingProvider>
@@ -151,6 +183,7 @@ function ProNavigation({
 function RootLayout() {
   useAppOpenings();
   useEffect(cleanupMatchDocuments, []);
+  const [visible, setVisible] = useState(false);
   const [queryClient] = useState(createQueryClient);
   const [registration] = useState(createPushRegistration);
   const [privacy] = useState(createInstallationAdvertisingPrivacy);
@@ -166,26 +199,30 @@ function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <ApplicationAccessProvider>
             <DiscoveryProvider>
-              <AccountSessionProvider
-                removePushRegistration={registration.remove}
-                abandonPushRegistration={registration.abandon}
-                fallback={
-                  <ThemeProvider>
-                    <ActionFeedbackProvider scopeKey="startup">
-                      <StartupAccessGate />
-                    </ActionFeedbackProvider>
-                  </ThemeProvider>
-                }
-              >
-                <AccessAdmissionProvider>
-                  <AnnouncementProvider privacy={privacy}>
-                    <ProNavigation
-                      registration={registration}
-                      privacy={privacy}
-                    />
-                  </AnnouncementProvider>
-                </AccessAdmissionProvider>
-              </AccountSessionProvider>
+              <ConfirmationVisibility value={{ visible, setVisible }}>
+                <AccountSessionProvider
+                  removePushRegistration={registration.remove}
+                  abandonPushRegistration={registration.abandon}
+                  fallback={
+                    <ThemeProvider>
+                      <ActionFeedbackProvider scopeKey="startup">
+                        <StartupAccessGate />
+                      </ActionFeedbackProvider>
+                    </ThemeProvider>
+                  }
+                >
+                  <AccessAdmissionProvider>
+                    <SupportProvider>
+                      <AnnouncementProvider privacy={privacy}>
+                        <ProNavigation
+                          registration={registration}
+                          privacy={privacy}
+                        />
+                      </AnnouncementProvider>
+                    </SupportProvider>
+                  </AccessAdmissionProvider>
+                </AccountSessionProvider>
+              </ConfirmationVisibility>
             </DiscoveryProvider>
           </ApplicationAccessProvider>
         </QueryClientProvider>

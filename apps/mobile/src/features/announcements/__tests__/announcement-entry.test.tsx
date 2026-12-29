@@ -48,13 +48,13 @@ const mockDiscovery = { complete: true, loading: false };
 let consent = {
   privacyOptionsRequired: false,
   privacyOptionsPending: false,
-  presentingConsent: false,
+  presentingAdOrConsent: false,
 };
 const privacy = {
   getSnapshot: () => consent,
   subscribe: () => () => undefined,
 };
-let mockPath = "/";
+let mockPath: string;
 const id = "00000000-0000-4000-8000-000000000022";
 const imageId = "00000000-0000-4000-8000-000000000023";
 const cover = {
@@ -73,7 +73,9 @@ const client = createQueryClient();
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useSegments: () =>
-    mockPath === "/sign-in" ? ["(recovery)"] : ["(ordinary)", mockPath],
+    mockPath === "/sign-in"
+      ? ["(recovery)"]
+      : ["(ordinary)", ...mockPath.split("/").filter(Boolean)],
   useRouter: () => mockRouter,
 }));
 jest.mock("@/shared/api/binary-image-preview", () => ({
@@ -114,16 +116,13 @@ jest.mock("../api/administration", () => ({}));
 function Host({ focused }: Readonly<{ focused: boolean }>) {
   const guest = useGuestNavigation();
   const presentation = useAnnouncementPresentation();
-  const entry = useAnnouncementEntry(
-    mockSession.status === "guest" ? "search" : "home",
-    focused,
-  );
+  const entry = useAnnouncementEntry(focused);
   return (
     <>
       <Text accessibilityRole="button" onPress={guest.continueAsGuest}>
         Continuer
       </Text>
-      {entry.badge}
+      {entry}
       {presentation?.reader}
       {!presentation?.priority && <Text>Autres demandes</Text>}
     </>
@@ -168,8 +167,8 @@ beforeEach(async () => {
   mockAccess.ordinary = true;
   mockAccess.gate = "ordinary";
   mockAccess.bypass = undefined;
-  consent = { ...consent, presentingConsent: false };
-  mockPath = "/";
+  consent = { ...consent, presentingAdOrConsent: false };
+  mockPath = "/profile";
   AppState.currentState = "active";
   mockRead
     .mockReset()
@@ -183,7 +182,7 @@ afterEach(async () => {
   process.env.EXPO_PUBLIC_API_URL = api;
 });
 
-const badge = "Annonce du moment";
+const shortcutLabel = "Annonce du moment";
 const modal = "announcement-modal";
 
 it("opens once across account changes and a restart with a live correction", async () => {
@@ -194,7 +193,9 @@ it("opens once across account changes and a restart with a live correction", asy
   expect(mockRead).toHaveBeenCalledTimes(1);
   mockSession.subject = "other";
   await screen.rerender(<App focused />);
-  expect(await screen.findByRole("button", { name: badge })).toBeEnabled();
+  expect(
+    await screen.findByRole("button", { name: shortcutLabel }),
+  ).toBeEnabled();
   expect(screen.queryByTestId(modal)).toBeNull();
   await screen.unmount();
   client.clear();
@@ -213,7 +214,7 @@ it("opens once across account changes and a restart with a live correction", asy
   );
   await render(<App />);
   await screen.rerender(<App focused />);
-  const reopen = await screen.findByRole("button", { name: badge });
+  const reopen = await screen.findByRole("button", { name: shortcutLabel });
   expect(screen.queryByTestId(modal)).toBeNull();
   expect(mockImage).toHaveBeenCalledTimes(1);
 
@@ -247,7 +248,7 @@ it("opens once across account changes and a restart with a live correction", asy
   await userEvent.press(
     screen.getByRole("button", { name: "Fermer l’annonce" }),
   );
-  await userEvent.press(screen.getByRole("button", { name: badge }));
+  await userEvent.press(screen.getByRole("button", { name: shortcutLabel }));
   expect(await screen.findByTestId("announcement-image")).toBeOnTheScreen();
   expect(mockRead).toHaveBeenCalledTimes(4);
   expect(mockImage).toHaveBeenCalledTimes(1);
@@ -266,13 +267,13 @@ it.each(["guest", "authenticated"])(
       await userEvent.press(screen.getByRole("button", { name: "Continuer" }));
       mockPath = "/search";
     }
-    await screen.rerender(<App focused />);
+    await screen.rerender(<App />);
     expect(screen.queryByTestId(modal)).toBeNull();
     expect(screen.queryByText("Autres demandes")).toBeNull();
 
     // When the user navigates before the response arrives.
     mockPath = "/profile";
-    await screen.rerender(<App />);
+    await screen.rerender(<App focused />);
     await act(async () =>
       response.resolve(Response.json({ announcement: active })),
     );
@@ -300,7 +301,7 @@ it("starts the guest check only on entering ordinary navigation", async () => {
   await userEvent.press(screen.getByRole("button", { name: "Continuer" }));
   expect(mockRouter.replace).toHaveBeenCalledWith(homeHref);
   mockPath = "/search";
-  await screen.rerender(<App focused />);
+  await screen.rerender(<App />);
 
   // Then
   expect(
@@ -333,7 +334,7 @@ it("shares an unfinished read and keeps the shortcut through rapid screen transi
   await act(async () =>
     initial.resolve(Response.json({ announcement: active })),
   );
-  const shortcut = await screen.findByRole("button", { name: badge });
+  const shortcut = await screen.findByRole("button", { name: shortcutLabel });
 
   await screen.rerender(<App />);
   expect(shortcut).toBeOnTheScreen();
@@ -348,7 +349,7 @@ it("checks a voluntary opening after a background refresh has already started", 
   await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
   const change = trackAppState();
   await render(<App focused />);
-  const shortcut = await screen.findByRole("button", { name: badge });
+  const shortcut = await screen.findByRole("button", { name: shortcutLabel });
   const late = Promise.withResolvers<Response>();
   mockRead
     .mockReturnValueOnce(late.promise)
@@ -360,7 +361,7 @@ it("checks a voluntary opening after a background refresh has already started", 
   await act(async () => late.resolve(Response.json({ announcement: active })));
 
   expect(mockRead).toHaveBeenCalledTimes(3);
-  expect(screen.queryByLabelText(badge)).toBeNull();
+  expect(screen.queryByLabelText(shortcutLabel)).toBeNull();
   expect(screen.queryByTestId(modal)).toBeNull();
 });
 
@@ -372,9 +373,11 @@ it("shows a replacement automatically when navigation interrupts a voluntary che
   const replacement = { ...active, id: "00000000-0000-4000-8000-000000000033" };
   mockRead.mockReturnValueOnce(pending.promise);
 
-  // When the reader leaves Home before the shortcut discovers a new publication.
-  await userEvent.press(await screen.findByRole("button", { name: badge }));
-  mockPath = "/profile";
+  // When the reader leaves Profile before the shortcut discovers a new publication.
+  await userEvent.press(
+    await screen.findByRole("button", { name: shortcutLabel }),
+  );
+  mockPath = "/";
   await screen.rerender(<App />);
   await act(async () =>
     pending.resolve(Response.json({ announcement: replacement })),
@@ -401,13 +404,13 @@ it("checks an expired shortcut even on a short trip", async () => {
     )
     .mockResolvedValueOnce(Response.json({}));
   await render(<App focused />);
-  await screen.findByLabelText(badge);
+  await screen.findByLabelText(shortcutLabel);
   await screen.rerender(<App />);
 
   clock.mockReturnValue(now + 6000);
   await screen.rerender(<App focused />);
   expect(mockRead).toHaveBeenCalledTimes(2);
-  expect(screen.queryByLabelText(badge)).toBeNull();
+  expect(screen.queryByLabelText(shortcutLabel)).toBeNull();
 });
 
 it("replaces a pre-background read without accepting its late result", async () => {
@@ -418,9 +421,9 @@ it("replaces a pre-background read without accepting its late result", async () 
   await change("background");
   await change("active");
   expect(mockRead).toHaveBeenCalledTimes(2);
-  await screen.findByLabelText(badge);
+  await screen.findByLabelText(shortcutLabel);
   await act(async () => initial.resolve(Response.json({})));
-  expect(screen.getByLabelText(badge)).toBeOnTheScreen();
+  expect(screen.getByLabelText(shortcutLabel)).toBeOnTheScreen();
   expect(await screen.findByTestId(modal)).toBeOnTheScreen();
 });
 
@@ -448,7 +451,9 @@ it.each([false, true])(
     await change("active");
 
     // Then the original destination and event attribution survive only on the open card.
-    await waitFor(() => expect(screen.queryByLabelText(badge)).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByLabelText(shortcutLabel)).toBeNull(),
+    );
     expect(mockRead).toHaveBeenCalledTimes(2);
     expect(
       mockAdvertising.automaticAnnouncementDisplayed,
@@ -478,7 +483,7 @@ it.each([false, true])(
   },
 );
 
-it("starts the member read when access finishes checking before Home receives focus", async () => {
+it("starts the member read when access finishes checking before Profile receives focus", async () => {
   mockAccess.ordinary = false;
   mockAccess.gate = "checking";
   await render(<App />);
@@ -515,7 +520,7 @@ it("keeps the voluntary reader open when maintenance ends and ordinary access co
   mockAccess.ordinary = true;
   mockAccess.gate = "ordinary";
   await screen.rerender(<App focused />);
-  const shortcut = await screen.findByRole("button", { name: badge });
+  const shortcut = await screen.findByRole("button", { name: shortcutLabel });
   expect(mockImage).not.toHaveBeenCalled();
   await userEvent.press(shortcut);
   await fireEvent(await screen.findByTestId(modal), "show");
@@ -530,8 +535,8 @@ it("keeps the voluntary reader open when maintenance ends and ordinary access co
   mockAccess.bypass = undefined;
   await screen.rerender(<App focused />);
 
-  // Then the new ordinary read updates the badge without replacing the open card.
-  await screen.findByRole("button", { name: badge });
+  // Then the new ordinary read updates the shortcut without replacing the open card.
+  await screen.findByRole("button", { name: shortcutLabel });
   expect(mockRead).toHaveBeenCalledTimes(3);
   expect(
     screen.getByRole("header", { name: active.message.title }),
@@ -567,28 +572,44 @@ it.each<[string, () => void]>([
     },
   ],
   [
+    "the moderation filters sheet",
+    () => {
+      mockPath = "/administration/stream-links/filters";
+    },
+  ],
+  [
+    "a match document",
+    () => {
+      mockPath = "match-document";
+    },
+  ],
+  [
     "an existing native consent form",
     () => {
-      consent = { ...consent, presentingConsent: true };
+      consent = { ...consent, presentingAdOrConsent: true };
     },
   ],
 ])("presents the announcement once after %s ends", async (_, arrange) => {
   // Given
   arrange();
   await render(<App focused />);
+  if (mockPath !== "/profile") {
+    await screen.findByLabelText(shortcutLabel);
+  }
   expect(screen.queryByTestId(modal)).toBeNull();
 
   // When
   mockDiscovery.complete = true;
   mockSession.status = "authenticated";
   mockAccess.ordinary = true;
-  mockPath = "/";
-  consent = { ...consent, presentingConsent: false };
+  mockPath = "/profile";
+  consent = { ...consent, presentingAdOrConsent: false };
   await screen.rerender(<App focused />);
 
   // Then
   expect(await screen.findByTestId(modal)).toBeOnTheScreen();
   expect(screen.getAllByTestId(modal)).toHaveLength(1);
+  expect(mockRead).toHaveBeenCalledTimes(1);
 });
 
 it("keeps an expired result out of the reader and releases other prompts", async () => {
@@ -605,7 +626,7 @@ it("keeps an expired result out of the reader and releases other prompts", async
   // Then
   expect(await screen.findByText("Autres demandes")).toBeVisible();
   expect(screen.queryByTestId(modal)).toBeNull();
-  expect(screen.queryByLabelText(badge)).toBeNull();
+  expect(screen.queryByLabelText(shortcutLabel)).toBeNull();
 });
 
 it("keeps a manually discovered publication eligible on the next launch", async () => {
@@ -613,7 +634,7 @@ it("keeps a manually discovered publication eligible on the next launch", async 
   const user = userEvent.setup();
   await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
   await render(<App focused />);
-  const reopen = await screen.findByRole("button", { name: badge });
+  const reopen = await screen.findByRole("button", { name: shortcutLabel });
   mockRead.mockRejectedValueOnce(new Error("offline"));
   await user.press(reopen);
   expect(await screen.findByRole("alert")).toBeVisible();
@@ -646,7 +667,7 @@ it("keeps a manually discovered publication eligible on the next launch", async 
   await act(() => onDismiss());
   expect(screen.queryByTestId(modal)).toBeNull();
   mockRead.mockResolvedValueOnce(Response.json({ announcement: next }));
-  await user.press(screen.getByRole("button", { name: badge }));
+  await user.press(screen.getByRole("button", { name: shortcutLabel }));
   expect(
     await screen.findByRole("header", { name: active.message.title }),
   ).toBeVisible();
@@ -665,14 +686,14 @@ it("handles empty reads, failed refreshes and departure during a voluntary read"
   const change = trackAppState();
   mockRead.mockResolvedValueOnce(Response.json({}));
   await render(<App focused />);
-  expect(screen.queryByLabelText(badge)).toBeNull();
+  expect(screen.queryByLabelText(shortcutLabel)).toBeNull();
   await screen.rerender(<App />);
   await screen.rerender(<App focused />);
   expect(mockRead).toHaveBeenCalledTimes(1);
   clock.mockReturnValue(now + 61_000);
   await screen.rerender(<App />);
   await screen.rerender(<App focused />);
-  await screen.findByRole("button", { name: badge });
+  await screen.findByRole("button", { name: shortcutLabel });
   mockRead.mockRejectedValueOnce(new Error());
   await change("background");
   await change("active");
@@ -681,8 +702,11 @@ it("handles empty reads, failed refreshes and departure during a voluntary read"
   // When the reader taps twice and leaves while the voluntary request is pending.
   const late = Promise.withResolvers<Response>();
   mockRead.mockReturnValueOnce(late.promise);
-  await userEvent.press(screen.getByRole("button", { name: badge }));
-  const shortcut = screen.getByRole("button", { name: badge, busy: false });
+  await userEvent.press(screen.getByRole("button", { name: shortcutLabel }));
+  const shortcut = screen.getByRole("button", {
+    name: shortcutLabel,
+    busy: false,
+  });
   expect(shortcut).toBeEnabled();
   await userEvent.press(shortcut);
   expect(mockRead).toHaveBeenCalledTimes(4);
@@ -693,7 +717,9 @@ it("handles empty reads, failed refreshes and departure during a voluntary read"
   mockRead.mockResolvedValueOnce(Response.json({}));
   clock.mockReturnValue(now + 122_000);
   await screen.rerender(<App focused />);
-  await waitFor(() => expect(screen.queryByLabelText(badge)).toBeNull());
+  await waitFor(() =>
+    expect(screen.queryByLabelText(shortcutLabel)).toBeNull(),
+  );
 });
 
 it("waits for the local marker and ignores the former mixed viewing history", async () => {
@@ -702,7 +728,7 @@ it("waits for the local marker and ignores the former mixed viewing history", as
   await AsyncStorage.setItem("blockout:last-announcement", id);
   jest.spyOn(AsyncStorage, "getItem").mockReturnValueOnce(stored.promise);
   await render(<App focused />);
-  await screen.findByLabelText(badge);
+  await screen.findByLabelText(shortcutLabel);
   expect(screen.queryByTestId(modal)).toBeNull();
 
   // When
@@ -793,7 +819,7 @@ it("waits for native preview dismissal before showing the public announcement", 
   await act(async () =>
     response.resolve(Response.json({ announcement: active })),
   );
-  await screen.findByLabelText(badge);
+  await screen.findByLabelText(shortcutLabel);
   expect(screen.getAllByTestId(modal)).toHaveLength(1);
   expect(mockEvent).not.toHaveBeenCalled();
   const { onDismiss } = preview.props;
@@ -810,4 +836,26 @@ it("waits for native preview dismissal before showing the public announcement", 
   expect(await screen.findByText(active.message.title)).toBeVisible();
   expect(mockRead).toHaveBeenCalledTimes(1);
   expect(mockEvent).not.toHaveBeenCalled();
+});
+
+it("removes the shortcut at expiry while Profile stays focused without another read", async () => {
+  jest.useFakeTimers();
+  try {
+    await AsyncStorage.setItem("blockout:last-automatic-announcement", id);
+    mockRead.mockResolvedValueOnce(
+      Response.json({
+        announcement: {
+          ...active,
+          endsAt: new Date(Date.now() + 5000).toISOString(),
+        },
+      }),
+    );
+    await render(<App focused />);
+    await screen.findByLabelText(shortcutLabel);
+    await act(async () => jest.advanceTimersByTimeAsync(5000));
+    expect(screen.queryByLabelText(shortcutLabel)).toBeNull();
+    expect(mockRead).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });

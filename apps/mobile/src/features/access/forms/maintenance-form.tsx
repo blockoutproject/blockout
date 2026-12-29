@@ -18,6 +18,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { toMaintenanceRequest } from "../api/maintenance-request";
 import { type useMaintenanceSettings } from "../api/use-maintenance-settings";
+import type { SettingsPreview } from "../components/administration-settings-page";
 import { SettingsContent } from "../components/settings-content";
 import {
   maintenanceImageSchema,
@@ -31,6 +32,7 @@ import { useSettingsSaveFeedback } from "./use-settings-save-feedback";
 export interface MaintenanceFormProps {
   settings: MaintenanceSettingsResponse;
   editing: ReturnType<typeof useMaintenanceSettings>;
+  preview: SettingsPreview;
   disabled?: boolean;
 }
 
@@ -38,6 +40,7 @@ export interface MaintenanceFormProps {
 export function MaintenanceForm({
   settings,
   editing,
+  preview,
   disabled = false,
 }: Readonly<MaintenanceFormProps>) {
   const { colors } = useTheme();
@@ -47,7 +50,9 @@ export function MaintenanceForm({
     defaultValues: maintenanceValues(settings),
   });
   const { isDirty, dirtyFields } = useFormState({ control });
-  const disablePrevention = useDiscardChanges(isDirty, () => reset());
+  const disablePrevention = useDiscardChanges(isDirty && !preview.visible, () =>
+    reset(),
+  );
   const actionFeedback = useSettingsSaveFeedback(disablePrevention);
   const imageUrl = useWatch({ control, name: "imageUrl" });
   const busy =
@@ -57,16 +62,17 @@ export function MaintenanceForm({
     imageUrl !== "" && maintenanceImageSchema.safeParse(imageUrl).success;
 
   /** Submits supplied dirty content without changing activation. */
-  function submit(draft: MaintenanceValues) {
+  async function submit(draft: MaintenanceValues) {
     if (!canSave) {
       return;
     }
     actionFeedback.clear();
-    editing.content.mutate(toMaintenanceRequest(draft, dirtyFields), {
+    const request = toMaintenanceRequest(draft, dirtyFields);
+    await editing.content.mutateAsync(request, {
       onSuccess(accepted) {
         actionFeedback.saved(() => reset(maintenanceValues(accepted)));
       },
-      onError: () => actionFeedback.error(),
+      onError: actionFeedback.error,
     });
   }
 
@@ -154,13 +160,13 @@ export function MaintenanceForm({
         busy={busy}
         canSave={canSave}
         saving={editing.content.isPending}
-        onPreview={(open) => {
+        onPreview={() => {
           actionFeedback.clear();
           void handleSubmit((maintenance) =>
-            open({ gate: "maintenance", maintenance }),
+            preview.open({ gate: "maintenance", maintenance }),
           )();
         }}
-        onSave={() => void handleSubmit(submit)()}
+        onSave={handleSubmit(submit)}
       >
         <Controller
           control={control}

@@ -11,6 +11,7 @@ import {
 import * as ImagePicker from "expo-image-picker";
 import type { PropsWithChildren } from "react";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
+import { ContentModalVisibility } from "@/shared/native/content-modal";
 import {
   ImageField as ImageFieldControl,
   type ImageFieldProps,
@@ -45,6 +46,7 @@ jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 const mockDeletedFiles = new Set<string>();
 const mockDeleteFile = jest.fn<void, [string]>();
 const launch = jest.mocked(ImagePicker.launchImageLibraryAsync);
+const modalVisibility = jest.fn();
 const logo = {
   id: "club-logo",
   uri: "file:///logo.png",
@@ -227,6 +229,7 @@ it("keeps selection usable after native permission refusal without disclosing pr
 
   // Then
   expect(await screen.findByRole("alert")).toHaveTextContent(TECHNICAL_ERROR);
+  expect(modalVisibility).toHaveBeenLastCalledWith(false);
   expect(screen.queryByText(/private path/)).not.toBeOnTheScreen();
   expect(onSelect).not.toHaveBeenCalled();
   expect(
@@ -358,11 +361,13 @@ it.each(["Ajouter des captures", "Changer l’image : Image 2"])(
       name,
     );
     expect(screen.queryByRole("button", { disabled: false })).toBeNull();
+    expect(modalVisibility).toHaveBeenLastCalledWith(true);
 
     // When
     await act(async () => picker.resolve({ canceled: true, assets: null }));
 
     // Then
+    expect(modalVisibility).toHaveBeenLastCalledWith(false);
     expect(screen.queryByRole("button", { busy: true })).toBeNull();
     expect(screen.getByRole("button", { name })).toBeEnabled();
   },
@@ -431,6 +436,7 @@ it("blocks reselection during owner preparation and recovers safely from rejecti
   );
 
   // Then
+  expect(modalVisibility).toHaveBeenLastCalledWith(false);
   expect(
     screen.getByRole("button", {
       name: "Changer l’image : Logo du club",
@@ -613,7 +619,9 @@ function MediaProviders({ children }: Readonly<PropsWithChildren>) {
   return (
     <ThemeProvider>
       <ActionFeedbackProvider scopeKey="image-selection-test">
-        {children}
+        <ContentModalVisibility value={modalVisibility}>
+          {children}
+        </ContentModalVisibility>
       </ActionFeedbackProvider>
     </ThemeProvider>
   );

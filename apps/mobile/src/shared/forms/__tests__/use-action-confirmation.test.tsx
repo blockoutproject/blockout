@@ -1,7 +1,10 @@
 import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { cleanup, act, renderHook } from "@testing-library/react-native";
 import { Alert } from "react-native";
-import { useActionConfirmation } from "../use-action-confirmation";
+import {
+  ConfirmationVisibility,
+  useActionConfirmation,
+} from "../use-action-confirmation";
 
 const question = {
   title: "Enregistrer ?",
@@ -50,16 +53,25 @@ it("presents one question and accepts its result once despite repeated native ca
 
 it("declines a held question when its owner leaves", async () => {
   // Given
-  const { result, unmount } = await renderHook(useActionConfirmation);
+  const setVisible = jest.fn();
+  const { result, unmount } = await renderHook(useActionConfirmation, {
+    wrapper: ({ children }) => (
+      <ConfirmationVisibility value={{ visible: false, setVisible }}>
+        {children}
+      </ConfirmationVisibility>
+    ),
+  });
   const decision = result.current(question);
   const choice = nativeAlertAction(question.confirmLabel);
 
   // When
   await unmount();
+  expect(await decision).toBe(false);
+  expect(setVisible.mock.calls).toEqual([[true]]);
   choice();
 
   // Then
-  expect(await decision).toBe(false);
+  expect(setVisible.mock.calls).toEqual([[true], [false]]);
 });
 
 it("keeps a new question independent of a cancelled dialog's retained callback", async () => {

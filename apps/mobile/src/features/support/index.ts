@@ -1,3 +1,8 @@
-export { SupportFlagAction } from "./components/support-flag-action";
+export {
+  SupportProvider,
+  SupportGesture,
+  useSupportAccess,
+  useSupportOrigin,
+} from "./support-provider";
 
-export { supportHref, type SupportOrigin } from "./model/support-context";
+export type { SupportOrigin } from "./model/support-context";

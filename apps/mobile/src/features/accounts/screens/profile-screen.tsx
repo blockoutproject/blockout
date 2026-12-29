@@ -1,15 +1,12 @@
 import { homeHref } from "@/shared/native/home-href";
-import {
-  Page,
-  PageContent,
-  PageScrollView,
-  type PageScrollViewProps,
-} from "@/shared/components/page";
-import { useRouter } from "expo-router";
-import { SquarePen } from "lucide-react-native";
+import { Page, PageContent, PageScrollView } from "@/shared/components/page";
+import { useAnnouncementEntry } from "@/features/announcements/announcement-provider";
+import { useSupportAccess } from "@/features/support";
+import { EntryRow } from "@/shared/components/entry-row";
+import { useIsFocused, useRouter } from "expo-router";
+import { Flag, SquarePen } from "lucide-react-native";
 import { IconButton } from "@/shared/components/icon-button";
 import type { ReactNode } from "react";
-import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
 import { useProfilePhoto } from "../api/use-profile-editing";
 import { EntrySection } from "@/shared/components/entry-group";
 import { useActionFeedback } from "@/shared/components/action-feedback";
@@ -25,7 +22,6 @@ import { profileReadFeedback } from "../components/profile-read-feedback";
 import { ProfileIdentity } from "../components/profile-identity";
 import { useContextualSignIn } from "../hooks/use-contextual-sign-in";
 import { ProfileSignIn } from "../components/profile-sign-in";
-import { ProfileSupportAction } from "../components/profile-support-action";
 import { useAccountSession } from "../session/account-session-provider";
 import { PageHeader } from "@/shared/components/page-header";
 
@@ -72,123 +68,94 @@ export function ProfileScreen({
         account,
         loadingContent: <ProfileLoading />,
       });
-  if (blockingContent) {
-    return (
-      <Page
-        header={
-          <ProfileHeader
-            onEdit={
-              admitted && connected && account.data
-                ? () => router.push("/profile/edit")
-                : undefined
-            }
-          />
-        }
-      >
-        <PageScrollView>{blockingContent}</PageScrollView>
-      </Page>
-    );
-  }
-  return (
-    <ProfileContent
-      key={`${session.subject}:${account.data?.accountId ?? "guest"}`}
-      refreshControl={
-        connected ? (
-          <DataRefreshControl
-            enabled={!saving}
-            fetching={account.isFetching}
-            onRefresh={refresh}
-          />
-        ) : undefined
-      }
-      account={connected ? (account.data ?? undefined) : undefined}
-      disabled={!account.isSuccess}
-      onEdit={() => router.push("/profile/edit")}
-      onSignIn={signIn.start}
-      signingIn={signIn.pending}
-    >
-      <AdministrationEntry />
-      <EntrySection title="Informations légales">
-        <ProfileLegalLinks />
-      </EntrySection>
-      <EntrySection title="Mon compte">{proEntry}</EntrySection>
-      {connected && (
-        <ActionGroup>
-          <Button
-            label="Se déconnecter"
-            variant="secondary"
-            fullWidth
-            onPress={() => void signOut()}
-            loading={session.operation === "signing-out"}
-          />
-          <Button
-            label="Supprimer mon compte"
-            variant="destructive"
-            fullWidth
-            disabled={!account.isSuccess}
-            onPress={() => router.push("/profile/erase")}
-          />
-        </ActionGroup>
-      )}
-      <AppVersionLabel />
-    </ProfileContent>
+  const support = useSupportAccess();
+  const help = admitted && (
+    <EntrySection title="Aide">
+      <EntryRow
+        icon={Flag}
+        label="Signaler un problème"
+        disclosure
+        onPress={() => support.open({ screen: "profile" })}
+      />
+    </EntrySection>
   );
-}
-
-/** Keeps known account content and native refresh usable while its independent photo read loads or fails. */
-function ProfileContent({
-  refreshControl,
-  account,
-  disabled,
-  onEdit,
-  onSignIn,
-  signingIn,
-  children,
-}: Readonly<{
-  refreshControl: PageScrollViewProps["refreshControl"];
-  account?: AccountResponse;
-  disabled: boolean;
-  onEdit: () => void;
-  onSignIn: () => void;
-  signingIn: boolean;
-  children: ReactNode;
-}>) {
+  const member = connected && admitted ? account.data : undefined;
   const photo = useProfilePhoto(
-    account?.accountId ?? "",
-    !!account?.hasPhoto && !disabled,
+    member?.accountId ?? "",
+    !!member?.hasPhoto && account.isSuccess,
+  );
+  const accountSection = (
+    <EntrySection title="Mon compte">{proEntry}</EntrySection>
   );
   return (
     <Page
       header={
         <ProfileHeader
-          onEdit={account ? onEdit : undefined}
-          disabled={disabled}
+          onEdit={member ? () => router.push("/profile/edit") : undefined}
         />
       }
     >
-      <PageScrollView refreshControl={refreshControl}>
-        <PageContent style={{ gap: tokens.layout.section.gap }}>
-          {account ? (
-            <ProfileIdentity account={account} photo={photo} />
-          ) : (
-            <ProfileSignIn onSignIn={onSignIn} loading={signingIn} />
-          )}
-          {children}
-        </PageContent>
+      <PageScrollView
+        key={`${session.subject}:${member?.accountId ?? "guest"}`}
+        refreshControl={
+          connected && !blockingContent ? (
+            <DataRefreshControl
+              enabled={!saving}
+              fetching={account.isFetching}
+              onRefresh={refresh}
+            />
+          ) : undefined
+        }
+      >
+        {blockingContent || (
+          <PageContent style={{ gap: tokens.layout.section.gap }}>
+            {member ? (
+              <ProfileIdentity account={member} photo={photo} />
+            ) : (
+              <ProfileSignIn onSignIn={signIn.start} loading={signIn.pending} />
+            )}
+            {connected && accountSection}
+            {help}
+            <AdministrationEntry />
+            <EntrySection title="Informations légales">
+              <ProfileLegalLinks />
+            </EntrySection>
+            {!connected && accountSection}
+            {connected && (
+              <ActionGroup>
+                <Button
+                  label="Se déconnecter"
+                  variant="secondary"
+                  fullWidth
+                  onPress={() => void signOut()}
+                  loading={session.operation === "signing-out"}
+                />
+                <Button
+                  label="Supprimer mon compte"
+                  variant="destructive"
+                  fullWidth
+                  disabled={!account.isSuccess}
+                  onPress={() => router.push("/profile/erase")}
+                />
+              </ActionGroup>
+            )}
+            <AppVersionLabel />
+          </PageContent>
+        )}
+        {blockingContent && help && <PageContent>{help}</PageContent>}
       </PageScrollView>
     </Page>
   );
 }
 
-/** Shared profile chrome keeps authorized account editing beside support, independently of optional media readiness. */
+/** Shared profile chrome keeps authorized account editing beside the active announcement, independently of optional media readiness. */
 function ProfileHeader({
   onEdit,
-  disabled = false,
 }: Readonly<{
   onEdit?: () => void;
-  disabled?: boolean;
 }>) {
   const { colors } = useTheme();
+  const announcement = useAnnouncementEntry(useIsFocused());
   return (
     <PageHeader
       title="Mon profil"
@@ -200,7 +167,6 @@ function ProfileHeader({
               surface="header"
               label="Modifier mon profil"
               onPress={onEdit}
-              disabled={disabled}
             >
               <SquarePen
                 accessible={false}
@@ -209,7 +175,7 @@ function ProfileHeader({
               />
             </IconButton>
           )}
-          <ProfileSupportAction />
+          {announcement}
         </>
       }
     />

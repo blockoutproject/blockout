@@ -295,43 +295,49 @@ it("requires explicit removal of an oversized image, retains other files after t
   );
 });
 
-it("retains the sent bytes until settlement after unmount, without restoring a receipt", async () => {
-  // Given
-  const { user, view } = await openSupport();
-  picker.launchImageLibraryAsync.mockResolvedValueOnce({
-    canceled: false,
-    assets: [pickedImage()],
-  });
-  await user.press(screen.getByRole("button", { name: "Ajouter des images" }));
-  const prepared = [...files.values()][0];
-  let accept!: (response: Response) => void;
-  supportHttp.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        accept = resolve;
-      }),
-  );
-  await user.press(screen.getByRole("button", { name: "Envoyer la demande" }));
-  await waitFor(() => expect(supportHttp).toHaveBeenCalledTimes(1));
+it.each([201, 503])(
+  "releases the sent file once after unmount and a late %i response",
+  async (status) => {
+    // Given
+    const { user, view } = await openSupport();
+    picker.launchImageLibraryAsync.mockResolvedValueOnce({
+      canceled: false,
+      assets: [pickedImage()],
+    });
+    await user.press(
+      screen.getByRole("button", { name: "Ajouter des images" }),
+    );
+    const prepared = [...files.values()][0];
+    const response = Promise.withResolvers<Response>();
+    supportHttp.mockReturnValueOnce(response.promise);
+    await user.press(
+      screen.getByRole("button", { name: "Envoyer la demande" }),
+    );
+    await waitFor(() => expect(supportHttp).toHaveBeenCalledTimes(1));
 
-  // When
-  await view.unmount();
+    // When
+    await view.unmount();
 
-  // Then
-  expect(prepared.exists).toBe(true);
-  await act(() =>
-    accept(
-      Response.json(
-        { requestId: "00000000-0000-4000-8000-000000000307" },
-        { status: 201 },
+    // Then
+    expect(prepared.exists).toBe(true);
+    await act(() =>
+      response.resolve(
+        Response.json(
+          status === 201
+            ? { requestId: "00000000-0000-4000-8000-000000000307" }
+            : { status },
+          { status },
+        ),
       ),
-    ),
-  );
-  expect(prepared.exists).toBe(false);
-  await openSupport();
-  expect(screen.queryByRole("image", { name: /Miniature : Image/ })).toBeNull();
-  expect(screen.queryByText("Demande reçue")).toBeNull();
-});
+    );
+    expect(prepared.delete).toHaveBeenCalledTimes(1);
+    await openSupport();
+    expect(
+      screen.queryByRole("image", { name: /Miniature : Image/ }),
+    ).toBeNull();
+    expect(screen.queryByText("Demande reçue")).toBeNull();
+  },
+);
 
 it("reserves sent files before a queued remove event can delete the native bytes", async () => {
   // Given
