@@ -31,4 +31,5 @@
 
 ## Notes
 
-- FR-008 owns exact sporting opening, ordinary history/Back and direct-link Search default under F13’s shared main-navigation rule. FR-018 specifies which visible data refreshes and what survives failure without assigning an endpoint per tab. A17/A29 and SC-004 retain refresh, stale-response and context guarantees. API boundaries remain technical-planning choices.
+- A01–A05 and A16–A23 cover identities, eight calendar views, list standings, Map and exact match actions. F08 retains contribution authority.
+- FR-018 and FR-021 describe retained data and business unavailability. Read mechanics belong to the [plan](../plan.md#mobile-state-and-navigation). Native checks remain in [tasks](../tasks.md#phase-dependencies).

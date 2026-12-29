@@ -36,7 +36,7 @@ the allocation instant. Repeatable read keeps eligibility consistent across quer
 the next batch to see changes.
 
 The [SDK listed by Expo](https://docs.expo.dev/push-notifications/sending-notifications/#send-push-notifications-using-a-server)
-is [published on Maven Central](https://github.com/hlspablo/expo-server-sdk-java#installation). Version 3.1.6
+is published on Maven Central. Version 3.1.6
 accepts a `CloseableHttpClient`, base URI and access token through its public builder. Its native
 optional badge/TTL/expiration values remain null and are omitted by its own serializer. Expo owns
 payload-size admission; no second application serialization pass measures the 4 KiB provider bound.
@@ -172,21 +172,6 @@ The selected Java generator does not enforce the boolean enum, so the F07 bounda
 
 ## Native inbox navigation composition
 
-**Decision.** Use the installed `expo-router/ui` Tabs, TabSlot, TabList and TabTrigger
-for the ordinary tab group. Native flex wrapping supplies the enlarged-text
-rows; the Router supplies selection, focus, history and trigger events. Query remains the sole
-inbox-data owner; the navigation entry has no counter. No navigation state mirror, event dispatcher or scroll mechanism is introduced.
+**Decision.** Use the [shared navigation](../003-shared-quality/plan.md#shared-page-composition) for Home → Notifications → Match. Back unwinds the actual visits. System taps route directly to an authorized Match. Keep one native list. Follow [F13 FR-039](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity) for the system scroll edge when available and permitted, with an opaque header otherwise. Derive local receipt labels from the existing ordered entries.
 
-**Rationale and alternative.** The standard styled tab bar fits the ordinary single row, but its
-public styles do not expose wrapping of its inner item container. The approved notification composition
-and its enlarged-text behavior require reachable navigation, including two-row cases. The documented headless composition provides
-that layout without a second navigation implementation or dependency. It also preserves the
-two-entry guest variant.
-Keep route definitions for hidden personal triggers so guest initial entry still reaches the
-existing independent age/discovery gates before public search.
-
-**Evidence and limits.** [Expo's custom tab documentation](https://docs.expo.dev/router/advanced/custom-tabs/)
-documents these components and their focus/press forwarding, and labels the API experimental.
-The SDK 58 declarations define the consumed API;
-qualify its integration through the actual Router without changing the selected dependency or accepted behavior. Native layout, safe-area and accessibility
-inspection remain separate from those tests. Existing UI Library navigation labels supply the semantic token values.
+**Rationale.** A separate inbox tab, badge state or mirrored history would duplicate Router and Query. One link per entry keeps navigation independent of acknowledgment. Verify [return behavior](quickstart.md#essential-scenarios) and [period boundaries](quickstart.md#inbox-traversal-qualification) separately.

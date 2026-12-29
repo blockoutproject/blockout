@@ -25,7 +25,9 @@ Use fixtures with reordered terms, ambiguous names and multiple pages. Check use
 
 ### Current options and retained filters
 
-Change the searchable fixtures after a selection. Verify current options and preserve valid filters across a failed refresh.
+Use distinct team and pool catalogues, an empty list and a published future season. Check newest or All by default. Keep an older selection when a new season arrives. Compare the marker for explicit All, the default and a fresh visit.
+
+Remove a selected season and division during editing. Fail each options read. Keep dismissal and Retry, hiding dependent controls. On success replace only missing choices in applied and draft values. An invalid field offers Back without Retry.
 
 ## Projection and privacy
 
@@ -33,23 +35,23 @@ Restrict a previously indexed resource and verify that current access rules win,
 
 ## Mobile journey
 
-On a compatible development client, open Search, type a query, change a filter, open a result and return to the same context.
+1. As guest and member, scroll Search, change appearance, jump tabs and cancel a swipe. The field and tabs stay fixed. Examples, pending results and the loaded count scroll. Check the neutral indicator, no root Back or shortcut and no Filters on Clubs. Verify administrative Back and scrolling separately.
+2. Open Filters while typing. The keyboard closes. Check fitted summary badges and plain choices, including the unrestricted value. Select a division without changing format or gender. Back from another choice preserves edits.
+3. Reset and dismiss by Close, Back or supported gesture. Reopen without confirmation. Only Apply commits. Keep a no-match combination and verify independent filters through Clubs and text clearing. Apply Reset and check the [current default](#current-options-and-retained-filters).
+4. Cover a choice with [support](contracts/README.md#existing-support-navigation-boundary) and return. Open a result and go back. Preserve position without an extra options request.
+5. Under [F13](../003-shared-quality/quickstart.md#profile-forms-and-contextual-sheets), compare short and long lists. Choose the last season, open Division and return. Check focus, wrapping, missing logos, the single check and the action pair on a compact phone with large text.
 
-### Result cards and traversal
+### Result rows and traversal
 
-Exercise multiple result types and a continuation failure. Keep the loaded results and retry only the failed read.
-
-### Result activation
-
-Verify exact identity and destination on activation. An unavailable item follows the existing recovery path.
+Run the [shared row checks](../003-shared-quality/quickstart.md#sporting-rows) for examples and results. Filter by season. Teams and pools retain the season. Find a team by club without adding it to the row or accessible name. Include missing divisions, optional cities and an unavailable target.
 
 ### Read-failure recovery
 
-Check explicit Retry after an isolated engine failure and successful empty results separately.
+Force an initial or full failure, then a next-page-only failure. The first hides the affected heading, rows and Filters while leaving the field and tabs usable. The second keeps the controls and position with Retry at the end. Verify recovery separately from a successful empty result.
 
 ### Current session, restriction and support integration
 
-Change access or session while a synthetic request is pending. Verify that stale results grant no access and support remains available through its normal path.
+Change session during a pending read. Stale results grant no access. While ordinary access remains valid, general support is available in Profile. A blocking F12 gate removes the visit and prevents every support entry.
 
 ### Current examples
 

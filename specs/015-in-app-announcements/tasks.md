@@ -37,7 +37,7 @@ description: "Implementation tasks for in-app announcements"
 
 **Purpose**: Make the generated interfaces, storage and media handling available to the stories.
 
-- [x] T004 [P] Move the repeated-file adapter from `apps/mobile/src/features/support/api/support-form-data.ts` to `apps/mobile/src/shared/api/repeated-image-form-data.ts`. In `apps/mobile/orval.config.ts` use it for F10 and the three F15 writes. Configure both image reads as blobs. Run the [generation and multipart checks](quickstart.md#prerequisites-and-commands). Compile both consumers and check that a missing grant gives no access. Exercise incomplete drafts, title-only and per-image content and optional `actionLabel` with and without `url` in `apps/mobile/src/features/announcements/__tests__/announcement-contract.test.ts`.
+- [x] T004 [P] Use `apps/mobile/src/shared/api/repeated-image-form-data.ts` for F10 and the three F15 writes in `apps/mobile/orval.config.ts`. Configure both image reads as blobs. Run the [generation and multipart checks](quickstart.md#prerequisites-and-commands). Compile both consumers and check that a missing grant gives no access. Exercise incomplete drafts, title-only and per-image content and optional `actionLabel` with and without `url` in `apps/mobile/src/features/announcements/__tests__/announcement-contract.test.ts`.
 - [x] T005 [P] Append `apps/backend/src/main/resources/db/changelog/announcements.xml` to `apps/backend/src/main/resources/db/changelog/db.changelog-master.xml` for the [draft slot, publications, ordered media and indexes](data-model.md#consistency-and-files). Extend `apps/backend/src/test/java/com/blockout/backend/config/DatabaseConfigurationIntegrationTest.java` for the empty slot and absence of seeded grants. Exercise both [migration paths](../003-shared-quality/quickstart.md#restore-into-the-new-baseline).
 - [x] T006 Map [data-model.md](data-model.md#editorial-content) fields `Draft.message`, `Draft.startDate` and `Draft.endDate` in `apps/backend/src/main/java/com/blockout/backend/announcements/infrastructure/SharedDraftEntity.java` and `Announcement.id`, `Announcement.message`, `Announcement.startsAt`, `Announcement.endsAt`, `Announcement.automaticDisplays`, `Announcement.voluntaryOpenings` and `Announcement.linkClicks` in `apps/backend/src/main/java/com/blockout/backend/announcements/infrastructure/AnnouncementEntity.java`. Share the [message mapping](../../apps/backend/src/main/resources/META-INF/orm.xml) between drafts and publications. Require a wording mode on publications. Support draft locking and period lookups. Keep counters out of editorial updates and validate mappings against the migrated schema.
 
@@ -60,10 +60,12 @@ description: "Implementation tasks for in-app announcements"
 - [x] T011 [US1] Implement `apps/backend/src/main/java/com/blockout/backend/announcements/application/PublishAnnouncement.java` using the same transaction order. Confirm the submitted snapshot and expected replacement at acceptance, transfer retained images and clear the draft together. In `apps/backend/src/test/java/com/blockout/backend/announcements/application/PublishAnnouncementIntegrationTest.java` verify a changed target, overlapping writes into an empty calendar and preservation on refusal.
 - [x] T012 [US1] Serve the authorized overview, draft, publication, editable target read and private image operations in `apps/backend/src/main/java/com/blockout/backend/announcements/api/PublishingController.java`. Use one clock and snapshot for the overview. Exercise the generated bindings in `apps/backend/src/test/java/com/blockout/backend/announcements/api/PublishingIntegrationTest.java` for current permissions, successive saves to one draft, explicit bypass, refusal, mixed uploads and a successful read at the created resource location. Verify title validation and the label returned after saving and reopening. Distinguish the schedule conflict type from a stale replacement target.
 - [x] T013 [P] [US1] Bind generated operator calls in `apps/mobile/src/features/announcements/api/administration.ts` to ordinary admission and the account query client. Load retained images as private blobs from the backend origin. Use [existing mutation and read recovery](research.md#one-operator-workflow) for invalidation, retained input and files, manual retry and withdrawal of private data on refusal or account change.
-- [x] T014 [P] [US1] Share only the proportional preparation function from `apps/mobile/src/features/support/model/support-images.ts` through `apps/mobile/src/shared/images/prepare-image.ts`. In `apps/mobile/src/features/announcements/forms/announcement-images.tsx` combine retained and new files, preserve wording through reorder and remove, and release discarded local files. Verify F10 still prepares its own attachments.
+- [x] T014 [P] [US1] Reuse `apps/mobile/src/shared/images/prepare-image.ts` for proportional image preparation. In `apps/mobile/src/features/announcements/forms/announcement-images.tsx` combine retained and new files, preserve wording through reorder and remove, and release discarded local files. Verify F10 still prepares its own attachments.
 - [x] T015 [P] [US1] Build the approved centered card in `apps/mobile/src/features/announcements/components/announcement-card.tsx`. Reuse shared controls and Expo Image with the [media cache rules](research.md#media). Preserve left alignment, [first-image framing and media fallback](data-model.md#editorial-content). Place animated gallery arrows beside the title or on a separate row and respect reduced motion. Page the frame across the full card width over the dimmed screen and retain its loading indicator until display or failure. Keep the [FR-004 button](spec.md#functional-requirements) below the scrolling content. Preview the same card with an inert button and no administrative controls or public effects.
 - [x] T016 [US1] Compose the shared editor in `apps/mobile/src/features/announcements/forms/announcement-form.tsx` and its route in `apps/mobile/src/app/(ordinary)/administration/announcements/editor.tsx`. Support incomplete saves, discard, resume, shared or per-image titles, optional supporting text, sponsor, link, custom button label, dates and preview. Let operators edit the label without a link. Keep defaults out of form values. Preserve the mounted form, dirty-exit prompt and scroll position. Check future conflicts in the displayed schedule before prompting. Only include the live UUID after explicit confirmation. Block duplicate submission while sending the confirmed values.
 - [x] T017 [US1] Open Annonces directly from `apps/mobile/src/features/access/components/administration-entry.tsx` only for an explicit grant, including an announcement-only operator. Keep maintenance access separate. Guard the ordinary routes in `apps/mobile/src/app/(ordinary)/administration/announcements/_layout.tsx`. Connect `apps/mobile/src/app/(ordinary)/administration/announcements/index.tsx` to `apps/mobile/src/features/announcements/screens/overview-screen.tsx` with live or empty state, audience, dates, upcoming items, one create or resume action and ordinary refresh. Verify direct entry, revocation during preview and account replacement.
+
+- [ ] T041 [US1] Verify covered saves in `apps/mobile/src/features/announcements/forms/announcement-form.tsx` and `announcement-images.tsx`. A successful save dismisses only the original editor. Keep support open and preserve a replacement visit. Extend the form and image tests for rapid repeat taps and late exit confirmations. Release each prepared file exactly once after any active upload settles.
 
 **Checkpoint**: Verify the publishing calendar and operator access in SC-001. US4 covers access to history and results.
 
@@ -73,7 +75,7 @@ description: "Implementation tasks for in-app announcements"
 
 **Goal**: Readers see each active publication automatically once per installation, dismiss immediately and return voluntarily without losing their place.
 
-**Independent Test**: Use a known live publication. Compare guest Search with member Home for free, paid, gifted and unresolved rights. Exercise direct entry, slow reads, account changes, a failed link and the [navigation interval](quickstart.md#reader-and-results).
+**Independent Test**: Use a known live publication. Start on guest Search and member Home, then reopen from Profile for free, paid, gifted and unresolved rights. Exercise direct entry, slow reads, account changes, a failed link and the [navigation interval](quickstart.md#reader-and-results).
 
 ### Implementation for User Story 2
 
@@ -86,7 +88,10 @@ description: "Implementation tasks for in-app announcements"
 - [x] T024 [US2] Present the shared card in `apps/mobile/src/features/announcements/components/announcement-reader.tsx` with the opening snapshot. On first native visibility send the matching opening event once. Only automatic display updates the [installation marker](data-model.md#reading-and-results) and signals F11. Preserve the original content, button and ID through dismissal. Check the [dismissal and gallery cases](quickstart.md#reader-and-results) without losing scroll position. Verify no count on dismissal, a slide change, preview, failed presentation or return from a handoff.
 - [x] T025 [US2] Let `apps/mobile/src/shared/native/use-native-handoff.ts` notify `apps/mobile/src/features/announcements/components/announcement-reader.tsx` of each accepted link press after the existing guard and before native opening. Count it even if opening fails. Without a link, dismiss without handoff or counting. Show failures inside the modal with retry and dismissal.
 - [x] T026 [US2] Coordinate [automatic display](research.md#startup-and-voluntary-reading) above ordinary navigation in `apps/mobile/src/app/_layout.tsx` and `apps/mobile/src/features/announcements/announcement-provider.tsx`. Read the installation marker independently. Apply [FR-011 and FR-012](spec.md#functional-requirements) at startup, on later checks and on foreground return. Preserve eligibility across touches, navigation, an open preview, match document or Pro paywall, and temporary restrictions. Never delay navigation or wait for images.
-- [x] T027 [US2] Keep the [FR-013 shortcut](spec.md#functional-requirements) in `apps/mobile/src/features/following/screens/personal-screen.tsx` and `apps/mobile/src/features/discovery/screens/search-screen.tsx` for members and guests respectively. Preserve support, the shortcut and scroll position through native transitions. Verify [delayed guest and member reads, foreground returns on other screens and voluntary viewing first](quickstart.md#reader-and-results), expiry and competing reads. Apply the [return and tap rules](research.md#presentation-and-recovery) and discard stale results [before opening](contracts/README.md#ordinary-reading). Exercise background failure without blocking the host, in-place retry on a failed tap and confirmed absence in `apps/mobile/src/features/announcements/__tests__/announcement-entry.test.tsx`.
+- [x] T027 [US2] Exercise [voluntary reopening](research.md#presentation-and-recovery) in `apps/mobile/src/features/announcements/__tests__/announcement-entry.test.tsx`. Cover [delayed reads, foreground returns and voluntary viewing first](quickstart.md#reader-and-results), competing reads, expiry and confirmed absence. Ignore [stale results](contracts/README.md#ordinary-reading). Preserve the shortcut and scroll position through navigation. Background failure leaves the page usable and a failed tap permits retry in place.
+
+- [ ] T039 [P] [US2] Preserve ordinary eligibility in `apps/mobile/src/features/announcements/announcement-provider.tsx` while a document or support covers the screen. Retain the [opening snapshot and automatic marker](data-model.md#reading-and-results). In `apps/mobile/src/features/announcements/__tests__/announcement-reader.test.tsx`, check foreground return and deferral during a pending or invalidated prompt, support, consent, filter sheets, a document, preview or paywall. Expect one display after dismissal without an extra read.
+- [ ] T040 [US2] Place the only [FR-013 shortcut](spec.md#functional-requirements) in the header of `apps/mobile/src/features/accounts/screens/profile-screen.tsx` until the active [publication](data-model.md#editorial-content) reaches `Announcement.endsAt`. In `apps/mobile/src/features/onboarding/__tests__/discovery-owner-integration.test.tsx`, verify access for guests and members even after account read failure, absence on Home and Search, and general help after dismissal without announcement context. F10 T084 covers the [native rim and return checks](quickstart.md#native-and-release-checks).
 
 **Checkpoint**: Validate SC-002 and SC-005. The controlled reading sequence produces events for SC-004 before the history UI exists.
 
@@ -138,9 +143,11 @@ description: "Implementation tasks for in-app announcements"
 
 ## Dependencies & Execution Order
 
+T039–T041 cover the current mobile changes. Coordinate the Profile shortcut with [F10 T081](../012-reports-feature-suggestions/tasks.md#dependencies--execution-order). Verify report deferral, covered saves and reopening together in F10 T084. T037 and T038 retain their separate native, provider and sponsored release checks.
+
 ### Phase Dependencies
 
-- Setup → Foundational → US1 → US2 → US3 → US4 → Polish is the proposed review order.
+- The original review order was Setup → Foundational → US1 → US2 → US3 → US4 → Polish.
 - Finish Setup before T004 and T005. T006 uses the migrated schema. Complete the foundation before story work. Apply the migration and deploy the compatible provider before mobile rollout.
 
 ### User Story Dependencies
@@ -156,6 +163,8 @@ description: "Implementation tasks for in-app announcements"
 - Complete each story's independent check before accepting its increment. Run integrated checks after all four stories.
 
 ### Parallel Opportunities
+
+The Profile shortcut can be prepared independently of gesture detection. T039 and T040 both affect announcement entry. Coordinate changes to the provider and its tests.
 
 T004 and T005 touch separate files. Run their checks in sequence when sharing a build directory. In US1 and US2, mobile work can use generated clients and synthetic responses until the API is ready.
 
@@ -191,29 +200,25 @@ T032 History reads | T033 Private results and queries
 
 ## Implementation Strategy
 
-### MVP First (User Story 1 Only)
+### Current mobile work
 
-Complete T001–T017 and demonstrate publication and scheduling through the operator overview. The public reader and the remaining acceptance checks are still required for delivery.
+Check the editor, reader and Profile entry at their affected boundaries. Follow the [PR workflow](../../CONTRIBUTING.md#open-your-first-pull-request). Reuse earlier checks while their boundaries remain unchanged.
 
-### Incremental Delivery
+### Original implementation
 
-Stack each review on its predecessor. Once that predecessor merges, target `main` and follow the [PR workflow](../../CONTRIBUTING.md#open-your-first-pull-request) to run `verify` before merging.
+T001–T036 established these capabilities.
 
 1. Contract, generation and migration (T001–T005).
 2. Persistence and operator API for preparing and publishing (T006–T012).
 3. Operator editor, preview and overview (T013–T017).
 4. Public reads, images and aggregate events (T018–T020).
-5. Mobile reading and navigation interval (T021–T027).
+5. Mobile reading, reopening and navigation interval (T021–T027).
 6. Live and scheduled changes (T028–T031).
-7. Results, history and integrated verification (T032–T037).
-
-### Parallel Team Strategy
-
-Integrate changes to the common editor, overview and reader in story order. Reuse earlier checks while their boundaries remain unchanged.
+7. Results, history and integrated verification (T032–T036).
 
 ---
 
 ## Notes
 
-- Track T038 on [#39](https://github.com/blockoutproject/blockout/issues/39) before sponsored release. Record evidence and limits in the existing review.
+- Complete T038 before sponsored release. Record evidence and limits in the existing review.
 - Use the existing owner-managed permission procedure and isolated services. Keep private design references and provider data outside Git.

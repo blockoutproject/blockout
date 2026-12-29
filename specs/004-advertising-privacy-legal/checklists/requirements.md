@@ -31,7 +31,7 @@
 
 ## Notes
 
-- A29 and SC-003 cover general support after dismissal. FR-038 leaves the assessment of this route against store rules open until sponsored release checks.
+- A21, FR-030 and SC-007 distinguish context from a confirmed screen report and a general request. A29 and SC-003 cover general support after dismissal. FR-038 leaves the assessment of this route against store rules open until sponsored release checks.
 
 - The specification integrates sporting access without age collection, an advertising interval that starts with the first display, native provider choices, EU27 distribution with existing-user continuity, integrated-browser reading and club-field restrictions. Existing support, privacy and restoration protections remain applicable.
 - Implementation-independence items remain unchecked: the accepted RevenueCat SDK state and native advertising/permission limitations are deliberate constraints. This checklist is not legal, provider, native or visual approval.

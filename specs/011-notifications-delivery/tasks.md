@@ -18,7 +18,7 @@ description: "Implementation tasks for F07 notifications, inbox and push"
 
 - `[P]` marks separate files with no unfinished dependency between those tasks, after stated prerequisites.
 - `[USn]` maps to the specification's story, not phase number; setup/foundation/polish have no story label.
-- Checkboxes track implementation and qualification completion. Cross-feature task references name their owner explicitly.
+- Checked tasks describe their original implementation and evidence. Carry forward only missing behavior after comparing the integration baseline. Cross-feature references name their owner.
 
 ## Path Conventions
 
@@ -100,7 +100,7 @@ description: "Implementation tasks for F07 notifications, inbox and push"
 - [x] T021 [US3] Implement generated owner collection/member/PATCH in `apps/backend/src/main/java/com/blockout/backend/notifications/api/NotificationsController.java` and `NotificationApiMapper.java`, making T003/T015 pass. Keep canonical no-store/errors/Accept-Patch, reused F03 semantics and exact omission behavior. No direct old video URL, private moderation information, delivery-status endpoint or manual inbox deletion.
 - [x] T022 Implement `apps/mobile/src/features/notifications/api/inbox-queries.ts` and `inbox-mutations.ts` with generated functions, direct native keys in the current private client and ordinary useMutation. Combine F05 account availability with ordinary F12 admission in the shared inbox hook. Keep the focused inbox observer enabled when admitted so required mutation-level invalidation refetches it. Mounting the screen reuses the current account read. Reads/refresh own the next representation. Later explicit true repetition is safe; no automatic write replay or unread aggregate.
 - [x] T023 [US3] Implement original-createdAt 29-day filtering in `apps/mobile/src/features/notifications/state/inbox-expiry.ts` for incoming responses and ordinary inbox reading/opening/foreground events, including offline. An unchanged active page may retain its prior projection until that event; use no exact-deadline timer, polling or replacement scheduler. Older responses cannot restore expired entries or data withdrawn after an actual private refusal or account departure; public sporting projections follow FR-031.
-- [x] T024 [US3] Build `apps/mobile/src/features/notifications/screens/notifications-screen.tsx`, `components/notification-item.tsx` and thin `apps/mobile/src/app/(ordinary)/(tabs)/(notifications)/notifications.tsx`, using the existing counter-free navigation entry in `apps/mobile/src/app/(ordinary)/(tabs)/_layout.tsx`. Use F13 controls/current F05 admission, French read/unread accessibility, normal empty/errors/pagination and no delete/archive/restore UI. On tap request exact owner read and F03 match navigation independently; list display alone never marks read and navigation failure never undoes confirmed read. Push taps integrate the same boundary in US4.
+- [x] T024 [US3] Build `apps/mobile/src/features/notifications/screens/notifications-screen.tsx`, `components/notification-item.tsx` and the thin inbox route with its counter-free entry. Use F13 controls/current F05 admission, French read/unread accessibility, normal empty/errors/pagination and no delete/archive/restore UI. On tap request exact owner read and F03 match navigation independently; list display alone never marks read and navigation failure never undoes confirmed read. Push taps integrate the same boundary in US4.
 - [x] T025 [US3] Execute A18–A25 via `specs/011-notifications-delivery/quickstart.md#essential-scenarios` with actual generated consumers, PostgreSQL and F03 target navigation. Verify removed cursor anchors, ordinary-event offline age filtering, read/refresh races and correct account scope. Actual SDK/provider behavior is T041; full purge/restore proof is US7, without deferring T019/T023's logical cutoff.
 
 - [x] T075 [US3] After design review and [F13 T206](../003-shared-quality/tasks.md#page-layout-and-feedback), adopt [F13 FR-031/FR-036–FR-038](../003-shared-quality/spec.md#functional-requirements) in `apps/mobile/src/features/notifications/screens/notifications-screen.tsx` and its existing inbox Query/component suites. Cover initial/full-reread final failure and same-card active/suspended Retry, background reads, and next-page-only failure retaining the native list/controls with shared compact footer Retry of the exact failed cursor. An accepted page set remains continuation context when filtering renders no rows. Consume F13 T218/T219’s bounded continuation implementation/evidence without a new prototype/Figma round; retain this task’s broader adoption/qualification and applicable design prerequisites. Preserve original-account isolation, immediate known-refusal withdrawal and ordinary-event expiry filtering, true-only read effects, confirmed acknowledgements and independent F03 navigation. Review tests, run affected README checks and qualify representative native iOS/Android inbox recovery through `quickstart.md#qualification-boundaries`; F13 T207 owns only the foundation and three references, while actual push/provider qualification remains separate. Include the exposed first-account boundary in notifications-screen: first account failure → delayed explicit Retry → repeated failure keeps the same scoped card and native container; only the actual explicit read animates its button, and success restores applicable content in that container. Disabled, suspended and background account reads produce no renewed skeleton or false progress. Reuse the existing Inbox suite and F05 T081 native evidence, without another state machine or route matrix.
@@ -230,7 +230,7 @@ description: "Implementation tasks for F07 notifications, inbox and push"
 
 **Scope**: A38–A43; FR-015–016, FR-036, FR-039–042; SC-006.
 
-**Independent Test**: Verify family wording and missing/special/corrected facts at the backend message owner. Then verify those facts in the inbox alongside local time and actual inbox/push navigation, retaining the feature’s sporting and broadcast limits.
+**Independent Test**: Verify family wording and missing/special/corrected facts at the backend message owner. Check [receipt periods across pages](quickstart.md#inbox-traversal-qualification), the [team names and receipt label](quickstart.md#sporting-copy) and actual inbox and push navigation. T060 and T081 cover the earlier layout. The revised layout still needs native verification.
 
 ### Tests for User Story 6
 
@@ -241,10 +241,10 @@ description: "Implementation tasks for F07 notifications, inbox and push"
 ### Implementation and qualification for User Story 6
 
 - [x] T059 [US6] Complete `apps/mobile/src/features/notifications/components/notification-item.tsx` and `screens/notifications-screen.tsx` using F03 local-time formatting/F13 UI and actual four-family responses, making T058 pass. Retain backend variant/facts, accessible French content and original creation order; display changes cannot trigger announcements. Reuse [approved inbox/match/guest design](plan.md#design-and-qualification), with no new foreground alert, deletion-progress screen, LNV TV collector or code-to-video inference.
-- [x] T060 [US6] Execute A38–A43 and the shared inbox presentation in A23–A25/A48–A49 via `specs/011-notifications-delivery/quickstart.md#qualification-boundaries` on compatible native iOS/Android builds. Observe all four families across representative inbox/Match/guest compositions, distributing light/dark/system appearance, narrow layout, enlarged text, read/unread distinctions and ordinary names/roles/states under F13 FR-030 without a family × state × appearance × device product. Include initial skeleton, final initial/full-read card with same-card Retry showing only actual active progress, first account failure without data and next-page failure retaining rows with footer Retry, consuming T075/F05 T081 evidence where unchanged. Reuse T008/T012 for stable variants and truthful missing/corrected/delayed facts, T058 for actual message/time rendering, controlled-clock elapsed-age/ordinary-event filtering and unchanged server-purge proofs. An entry crossing 29 days on an unchanged view may stay until the next ordinary read/opening/foreground event; verify exclusion then without a timer. Observe no app-controlled tab/icon badge, one short native displayed-time adapter check and one ordinary guest/changed-account return, reusing applicable F05/F13 evidence and naming controlled I/O/identities. Actual delayed push/receipt and global SDK/provider behavior remain T041; presentation requires no purchase, physical device or signed production binary. Keep Figma/prototype approval distinct from native presentation and provider evidence.
+- [x] T060 [US6] Verify the original inbox, Match and guest presentation on iOS and Android through the [qualification boundaries](quickstart.md#qualification-boundaries). Include all four families, read state, local time, expiry and ordinary account change. Actual device delivery remains T041.
 
-- [x] T080 [US6] Implement the compact FR-018/FR-041 card and skeleton in `apps/mobile/src/features/notifications/components/notification-item.tsx` and `notification-loading.tsx`. Use the shared sporting halo and existing logo fallbacks. Extend `apps/mobile/src/features/notifications/__tests__/notification-presentation.test.tsx` to verify score and distinct event information, the Match action without header progress and independent pool/team links. Preserve the read mutation and existing push wording.
-- [x] T081 [US6] Qualify the changed [inbox presentation](quickstart.md#qualification-boundaries) on compatible iOS and Android clients using representative light/dark, narrow or enlarged-text and initial loading states. Check result/score availability, team artwork, distinct event information and independent navigation while the read acknowledgment is pending. Reuse T060 evidence within its existing scope. T041 retains actual push-delivery qualification.
+- [x] T080 [US6] Implement the inbox item and skeleton in `apps/mobile/src/features/notifications/components/notification-item.tsx` and `notification-loading.tsx`. Keep the existing logo fallbacks. Extend `apps/mobile/src/features/notifications/__tests__/notification-presentation.test.tsx` to verify score and event information and Match navigation without read progress in the header. Preserve the read mutation and existing push wording.
+- [x] T081 [US6] Qualify the initial [inbox presentation](quickstart.md#qualification-boundaries) on compatible iOS and Android clients using representative light/dark, narrow or enlarged-text and initial loading states. Check result/score availability, team artwork, distinct event information and Match navigation while the read acknowledgment is pending. Reuse T060 evidence within its existing scope. T041 retains actual push-delivery qualification.
 
 ### Sporting copy revision
 
@@ -267,9 +267,20 @@ description: "Implementation tasks for F07 notifications, inbox and push"
 
 ---
 
+## Notifications from Home
+
+The approved [inbox](spec.md#functional-requirements) changes presentation and entry only. Earlier T025, T060 and T081 evidence does not qualify this journey. Keep delivery, retention and server contracts unchanged.
+
+- [ ] T142 [P] [US3] Update `apps/mobile/src/features/notifications/__tests__/inbox-navigation.test.tsx` and `inbox-screen.test.tsx` for Home → Notifications → Match and Back. Test guest fallback, one action per row, denied push permission, unread versus confirmed read, acknowledgment failure, owner changes and independent system taps. Remove separate team and pool actions from expectations.
+- [ ] T143 [P] [US6] Extend `apps/mobile/src/features/notifications/__tests__/notification-presentation.test.tsx` with local day boundaries across pages and a clock change, skipped periods, read styling, accessible dates, official scores and current video labels. Keep expiry checks in `inbox-expiry.test.tsx` independent of calendar days.
+- [ ] T144 [US3] In `apps/mobile/src/features/notifications/screens/notifications-screen.tsx` use the shared Back header without a support shortcut and group retained rows by FR-041. Replace nested links and decoration in `components/notification-item.tsx` with one Match link. Align the names and receipt label, reuse the sporting score and logos, update `notification-loading.tsx` and trim unused `notification-card-layout.tsx` helpers. Keep read, continuation and expiry guards. Run the inbox suites.
+- [ ] T145 [US6] Run the affected [repository checks](../../README.md#verification) and [inbox journeys](quickstart.md#essential-scenarios) on iOS and Android. Check [presentation](quickstart.md#sporting-copy), paging, enlarged text, read state and return to the same Home context. Record native limits independently of provider evidence.
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
+
+Prepare T142 and T143 in parallel after the shared calendars. Integrate T144 with [F13 T292](../003-shared-quality/tasks.md) and [F06 T067](../009-following-personal-feed/tasks.md#home-and-following-destinations) in one route change. F13 owns route declarations and shared fixture paths. Run T145 with F13 T293 and F06 T068.
 
 Setup and foundation block every story. Tests precede associated behavior; shared models/transactions precede services/endpoints and real integration follows its inputs. P1 order is US1 → US3 → US4 → US5 → US7; P2 US2/US6 remain required. Smaller independently ready boundaries may proceed as below without waiting for whole features.
 
@@ -316,19 +327,6 @@ US1 T013/T014 needs only F08's public-link/transaction boundary, not complete mo
 
 Marked tests occupy separate files after prerequisites. Serialize shared `notifications.xml`, `JpaNotificationStore.java`, `JpaInboxReadStore.java`, `NotificationApiMapper.java`, native query/lifecycle/screen files, F02/F08 producer wiring, F05 root/session composition, operation runbooks and quickstart.
 
-## Parallel Examples by User Story
-
-- **US1**: T006 policy + T007 transactions + T008 messages; persistence/services then consume them.
-- **US3**: T015 HTTP + T016 PostgreSQL + T017 Query/UI + T018 ordinary-event age cases before implementation.
-- **US4**: T026 persistence + T027 HTTP + T028 provider + T029 SDK + T030 native preparation; actual native execution remains T041.
-- **US5**: T042 real-owner backend + T043 mobile restrictions; serialize shared adapters/cache edits.
-- **US7**: T047 purge tests + T048 restore preparation; T051 uses disposable older PostgreSQL fixtures and the current obligation owners.
-- **US2**: T053 timing policy + T054 producer/due-pass integration; both precede T055/T056.
-- **US6**: T058 is independent presentation-test preparation after real family inputs; no second backend editorial engine.
-
 ## Implementation Strategy
 
-1. **MVP first**: Complete setup/foundation and US1, including real transactional rollback/composition and recipient identity. This proves a result-inbox backend increment, not push delivery or public launch readiness.
-2. **Incremental P1 work**: Add current inbox/read and ordinary-event expiry, associations and best-effort push, restriction integration and daily purge; validate each story independently. Keep provider/device/restore evidence pending until its actual prerequisites exist.
-3. **Complete V2 scope**: Add ordinary due/live/later-link processing and native editorial qualification. These P2 stories are not optional launch omissions; early shared integrity already protects their consumers.
-4. **Finish evidence**: Run generated consumers, concurrency/native/restore cases and final quickstart. Preserve ordinary daily/minute passes, manual intervention and accepted delivery/offline limits without replay, a persistent queue or stronger guarantees.
+Keep the existing inbox lifecycle and navigation owners. Replace presentation and its tests together. Reuse the provider and persistence evidence only where behavior is unchanged.

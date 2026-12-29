@@ -1,46 +1,39 @@
 # Quickstart: validate following and the personal feed
 
-Use the [local development setup](../../README.md#local-development), fictional accounts and synthetic sporting fixtures. Run the focused backend and mobile tests:
-
-```sh
-./mvnw -B -ntp -pl apps/backend verify \
-  -Dtest=FollowStateWebMvcTest,FollowerCountWebMvcTest,PersonalCalendarWebMvcTest \
-  -Dit.test=FollowRelationsIntegrationTest,PersonalCalendarIntegrationTest
-npm run test --workspace=@blockout/mobile -- --runInBand src/features/following
-```
+Use [local setup](../../README.md#local-development), fictional accounts and synthetic matches. Run [affected checks](../../README.md#verification) and `npm run test --workspace=@blockout/mobile -- --runInBand src/features/following`. Keep database and native evidence separate.
 
 ## Contracts and access
 
-Start with the [following contract](contracts/README.md). Check current ownership and visibility, signed-out access and the distinction between public counts and private follow state.
+Check the [contract](contracts/README.md) with two accounts and a guest. A public count reveals no private state. A refusal withdraws affected data. A replacement account retains no prior choice or response.
 
 ## Relationships and calendar
 
-Follow a match through multiple origins and remove them one at a time. The match appears once while any valid origin remains. Exercise current visibility, historical seasons and complete-day pagination.
+Follow both teams and their pool. The match appears once while any eligible origin remains. Check hidden targets, complete days and historical seasons. Distinct matches at the same time stay separate.
 
 ## Mobile journeys
 
-Use the real local follow action, Home and personal lists. Observe explicit follow and unfollow, confirmed feedback and application of the current account and target.
+Check representative iOS and Android journeys against the [shared accessibility scope](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity).
 
 ### Native recovery and accessibility
 
-Exercise a failed follow read and explicit Retry. A lost write acknowledgement leaves deliberate recovery with the original action and must never replay on navigation or account change. Check reachable controls and safe retained content against the [shared accessibility scope](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity).
+Follow and unfollow the exact target. Retry a failed relationship read. Lose a write acknowledgment and navigate away. Neither a return nor an account change replays it. An unavailable public count leaves the action usable.
 
 ### Home pager with an unavailable common read
 
-Fail the shared Home read. Observe the common recovery surface, retained selections and the same tabs returning after recovery.
+Delay and fail account and season reads separately. Tap and swipe in both destinations. No extra shared read starts and dependent reads wait. Retry progress stays in the initiating tab. Recovery preserves a valid season and tab for the same account.
 
 ### Shared personal season boundary
 
-Change the season in one personal view. Other personal views share the selection and previous-season requests cannot replace the current result.
+Choose 2026/2027 on Home, then All seasons from Following. Check both headers (“2026/27”, “Toutes”, then icon only at compact width) and all four tabs. Exercise short and overflowing choices with enlarged text. Failed reads retain the choice. Successful omission reapplies the default. Search, Club and Notifications remain independent.
 
 ### Personal team and pool lists
 
-Check visible relationships, independent loading and continuation, complete labels and ordinary navigation to the sporting destination.
+Check [shared rows](../003-shared-quality/quickstart.md#sporting-rows) and alphabetical paging with namesakes. Under All seasons every row shows a season, even if all match. For one selected season only the control shows it. Open an exact target and return. Fail Pools first, then its next page. Teams stays usable and only a continuation failure retains visible rows with footer Retry. Empty lists offer Search.
 
 ### Integrated personal season and calendar
 
-Use the shared seasonal selection through the calendar and lists. Check complete days, absence versus read failure, and safe owner or season changes during delayed work.
+Check the [Home calendar](../007-sporting-consultation/quickstart.md#home-calendar) against the same selection as Following. Distinguish no follows, no matches and failure. Switch season or account during a delayed read and check that stale results stay out.
 
 ### Shared season and native Home presentation
 
-Observe one representative Home flow on compatible iOS and Android clients. Check the [FR-008 action order](spec.md#shared-season-and-navigation) with each optional shortcut present or absent. Scroll to collapse and restore the whole brand row. Check refresh and ordinary back navigation without losing the selected season or accepted rows.
+Leave the four tabs at different positions. Switch by tap and swipe, cancel a swipe, then return from Following to Home. Verify the selected tab, date and fixed controls in both themes. Check the [F13 FR-039](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity) system scroll edge where available and permitted. Otherwise expect an opaque header with no simulated effect. Try reduced motion. Check the [Home bell and return path](../011-notifications-delivery/quickstart.md#essential-scenarios).

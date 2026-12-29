@@ -48,19 +48,21 @@ Exercise omitted values, explicit clears, failed submissions and draft retention
 
 ## Native UI and approved design
 
-Compare the changed flow with the [approved design scope](spec.md#evidence-scope) using a compatible native build.
+Compare a representative use of each changed role with its [approved design](spec.md#evidence-scope) on native iOS and Android builds. Match viewport width, text scale, theme, data and interaction state. Compare content bounds, insets, baselines, line breaks, shape and color. Check linked values in the design source before adjusting a token.
+
+Fix shared discrepancies at their owner and recheck affected callers. Include a compact layout with larger text. Keep the reference, matching captures and any justified system differences in the existing delivery evidence.
+
+### Sporting rows
+
+Use synthetic data across [Search](../008-search-discovery/quickstart.md#result-rows-and-traversal), [Following](../009-following-personal-feed/quickstart.md#personal-team-and-pool-lists) and [Club](../007-sporting-consultation/quickstart.md#sporting-surfaces). Check all six uses. At compact width with enlarged text compare distinguishing final digits, long badges and missing details. Delay and fail logos during recycling. Verify stable text, correct crest, wrapping, one accessible link to each exact resource and a retained return position. Include identical names, reduced motion and the last row.
 
 ### Controls, appearance and accessibility
 
-Compare the Profile identity with its neutral grouped rows in both appearances. Compare the outer edge of Profile groups, Match panels, collection destinations and mapping cards. Check that internal rows keep only their separators. Enlarge the text in collection follow-up and verify that a multi-digit count stays with its label while long labels can wrap. Check the quiet identity tint, unchanged artwork bounds, Pro accent where eligible and the single rim around the announcement shortcut.
+In both appearances compare the portrait, identity status, [Pro signature](../006-pro-subscriptions/quickstart.md#current-account-appearance-comparison), announcement shortcut and contact rows. Compare Match, Team and Pool with the same division. Check one primary across badges and scores, equal tab weight and neutral follow and navigation.
 
-Check single and grouped header actions on both sides in light and dark appearances at compact widths. Include Back, Close, filters, an administration screen, a sheet and a document viewer. Hold each shared action and verify that its appearance stays unchanged. Check the system Back control on announcement history separately under [navigation](#paging-chrome-and-navigation). Check pending states, functional indicators, the centered Match score and touch targets (44 pt on iOS, 48 dp on Android, retaining larger controls). Check that passive artwork and content actions are unchanged.
+At compact width and large text, check Back, Close, Edit, grouped controls and sheets. Compare a confirmed logo, fallback and loading state. Check contrast and focus during selection, progress and an appearance change.
 
-Compare the administration editors, season status, Suivi, Sources, Bilan, Divisions, Mapping and moderation in both appearances at compact widths and with enlarged text. Check that the local preview keeps the draft, both platform rows can stay open and the action pairs reflow. Contrast field clear, criteria reset, true empty, required read failure and failed continuation. Check Back, current grants and the initial loading layout. Separate synthetic screen checks from authenticated saves and provider evidence.
-
-Compare Login, filters, Profile, a team, a match and operator controls in both appearances. Check subtle neutral highlights, secondary controls, the satin season trigger, plain text actions, checked classification and contextual sporting contrast. Compare the public announcement action with its inert preview. Hold and cancel presses on buttons, links and both tab bars. Opacity, outlines, shadows and selection should stay unchanged. Verify visible focus and that the bottom indicator follows the destination as soon as it gains focus. Compare green and dark accents on both bars and “Suivre” for a single vertical fade or a readable solid fill. Compare dark Profile and sporting identities against the neutral surface and more colorful calendar groups. Check that the selected tab stays readable during a swipe, the bottom bar stays frosted behind its separate indicator and that a theme change retains the current view. At 320 logical points and enlarged text, check collection, moderation and version actions for stacking and reachable labels. Increase and restore the system text size with the form mounted. Check both the current layout and a fresh launch. Exercise disabled and pending controls, including image changes and safe Retry. Keep provider screens outside this comparison.
-
-Check light and dark appearance, enlarged text, reachable controls and the accessibility settings relevant to the change.
+In administration compare editors, Sources, Bilan, Divisions, Mapping and moderation. Verify draft retention beneath previews, reflow, simultaneous platform rows, clear versus reset, empty and failed reads, continuation and permission changes.
 
 ### Feedback and read recovery
 
@@ -68,19 +70,21 @@ Exercise loading, missing content, partial failure and Retry on the owning scree
 
 ### Paging, chrome and navigation
 
-Check native scrolling, pagination, return context and tab or header behavior in the screens affected by the change.
+Scroll colored content past the fixed controls on Home, Following, Notifications, the Profile overview and announcement history. Check the system edge where supported and a solid fallback elsewhere, including reduced transparency. Navigation buttons remain opaque in both themes. Return to a scrolled Home without a flash, date shift or position change.
 
-For announcement history, use the [local mobile setup](../../README.md#mobile), a synthetic operator with `manageAnnouncements` and the [F15 history fixtures](../015-in-app-announcements/quickstart.md#editorial-workflow). Run `npx nx run mobile:test` and start Metro with `npx nx run mobile:serve` for compatible iOS and Android development builds.
+Use the [Club to Pool journey](../007-sporting-consultation/quickstart.md#compact-sporting-headers). Check Back and Edit alignment, status clearance, rail distribution and both scroll limits. Verify equal weight, legible labels and solid selection during swipes with light, dark and missing division colors. Check that Search and sporting headers stay opaque. Scroll Match beyond the score and sets, then back. The compact header contains no score.
 
-1. Open Profil → Administration → Annonces → Historique. Check one “Retour” and a left-aligned “Historique”. Return to the overview with the button and separately with each supported system gesture or hardware Back. On iOS, long-press Back and confirm the overview is named “Annonces” rather than a route key. Confirm the overview keeps its shared header.
-2. Open `/administration/announcements/history` directly at launch and while running. Inspect the actual stack. Check Back with a previous destination in a parent stack and no earlier announcement route. With no previous destination, press the header button and confirm Home opens without an extra overview or a return loop.
-3. Exercise loading, empty results and “Actualiser”, a full read error and “Réessayer”, then a populated list. Scroll “Heure de Paris” behind the bar and back to the top. Check initial clearance, the progressive fade, sharp controls, the visible refresh indicator and the last row. Expect no jump, flash or duplicate header after retry. Fail the next page temporarily, retain authorized rows, retry and check for duplicates.
-4. Without permission, verify the existing access gate prevents entry. If the next page is forbidden, verify the history rows and totals disappear. Switch accounts during a read and confirm a late response cannot expose the previous account’s history.
-5. Apply the [FR-029 and FR-030 matrix](spec.md#platforms-accessibility-and-bounded-continuity). Switch appearance with the screen open and confirm navigation is preserved. Compare compact width, enlarged text, reduced motion and supported transparency settings. Verify the full heading name, usable targets and native press feedback. Check the iOS chevron and title together, including the soft edge on iOS 26 and later. On the same Android device, compare the overview with both history entry paths in each theme. Check that the 48 dp Back target and title start at the same horizontal positions. Verify the circle, outline and arrow remain visible without clipping or tint changes. Record actual versions, any unavailable runtime and the native result separately from the design preview.
+With [history fixtures](../015-in-app-announcements/quickstart.md#editorial-workflow), compare opening from Annonces and direct entry at `/administration/announcements/history`.
+
+1. Verify one Back beside “Historique”, the iOS “Annonces” Back menu where provided and Android alignment with the overview. Check system gestures and the actual previous screen, including a parent stack. Without a predecessor Back opens Home once.
+2. Scroll “Heure de Paris” past the header and back. Check empty, refresh, read failure, Retry and last row. A failed next page retains authorized rows without duplicates. Refusal clears rows and totals. Late responses cannot cross accounts.
+3. Apply the [native matrix](spec.md#platforms-accessibility-and-bounded-continuity). Keep focus, native feedback and clearance through appearance, motion, transparency and text-size changes. Record the [limits](#native-qualification-limits).
 
 ### Profile, forms and contextual sheets
 
-Check keyboard behavior, draft retention and dismissal in a representative field or sheet.
+Compare Profile and Club Infos with an optional section present and absent. Verify one gap between visible sections and a smaller gap below each heading, including with enlarged text.
+
+Compare [Search](../008-search-discovery/quickstart.md#mobile-journey), personal and Club selectors. Confirm consistent open rows, a visible check with long text and equal treatment of global and individual choices in each context. Reach the final option and actions, dismiss and reopen, checking the draft.
 
 ### Single-image fields
 

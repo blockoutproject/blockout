@@ -1,30 +1,34 @@
 # Quickstart: Verify notifications
 
-Follow the [local setup](../../README.md#local-development) and [repository checks](../../README.md#verification). Use fictional accounts, follows and match events on disposable PostgreSQL. Read the [specification](spec.md) for the notification rules and the [contracts](contracts/README.md) for the API.
+Use [local setup](../../README.md#local-development) and [repository checks](../../README.md#verification) with fictional accounts and disposable sporting data. Run `npm run test --workspace=@blockout/mobile -- --runInBand src/features/notifications`.
 
 ## Qualification boundaries
 
-Use controlled provider responses in local tests. On a compatible native client, check a representative inbox, Match navigation and guest fallback, including enlarged text and failed reads. Reserve real push delivery and badge qualification for authorized test devices.
+Use controlled inputs locally. On native iOS and Android, verify the inbox, Match and guest fallback. Record build, appearance, text scale, controlled inputs and limits. Actual push delivery and badge effects require authorized devices.
 
 ## Essential scenarios
 
 - Verify that one eligible match event produces one entry for a follower with overlapping follows. Include an ineligible event and a follower who joins after selection.
-- Open an unread card, then reopen it once confirmed read. Expect two Match navigations, one PATCH and one inbox invalidation. Check navigation after a failed acknowledgement and system taps with and without a matching account.
+- Open the Home bell with push permission denied. Check that the selected season does not filter entries. The bell has no count. Opening the list marks nothing read. Guest entry leads to Search.
+- Tap an unread team name, return, then tap the same entry’s score or video label after confirmation. Expect two visits to Match, one PATCH and one invalidation. Back restores the list, then Home’s tab, season and position.
+- Check that a failed acknowledgment leaves Match accessible. A system tap opens the authorized Match directly, without adding the inbox to the return path or marking another account’s entry.
 - Change accounts with an inbox request in flight and verify that the previous account's entries never appear under the new account.
 
 ## Sporting copy
 
-Use the existing message, inbox API and push delivery tests to check the [four fixed messages](spec.md#sporting-notification-wording) and the official special score `F/P`. Verify that missing team names or the required official score skip only the affected push, with a preparation warning identifying the family and reason. Verify that link withdrawal, a corrected start or final result preserves the previously selected push family if the other delivery requirements hold. Refresh the inbox to verify that withdrawn video wording disappears and a final result removes the live wording.
+Check the [four families](spec.md#sporting-notification-wording) and official `F/P`. Missing required facts suppress only the push and record the reason. A corrected start, final result or link withdrawal preserves the selected push family. Refresh hides withdrawn video labels and removes “Direct” after a final result.
 
-Use the four examples from the wording table on iOS and Android with compatible native clients and fictional matches. Also check `Score final : F/P.` in the push and `F/P` on the card.
+Compare collapsed and expanded system messages with the inbox. The push identifies the event, then the match. Verify `Score final : F/P.` in the push and `F/P` in the inbox.
 
-Observe all four families in the Notifications tab and the collapsed and expanded system views. Repeat with two long team names and enlarged text. Check that the collapsed title identifies the event, the expanded view identifies the match and its status, and the card shows only the additional facts. Record the platform, client build, accessibility setting and observed results. Distinguish a controlled system presentation from actual physical receipt through the push provider.
+Check two long names and enlarged text in both themes. The receipt label aligns left beneath both names. The block stays vertically centered between round logos and the score or “Direct”/“Replay”. Compare the score color with Match. Only unread names are bold. Each row has one accessible Match link announcing the state and full local date, year and time. Check loading, empty and failed reads.
 
 ## Inbox traversal qualification
 
 On PostgreSQL, keep one mark uncommitted. A second account must be able to commit its own mark for the same match or another in that pool. Check that repeated PATCH requests return 200 while authorized and that a waiting mark respects concurrent loss of visibility, purge and erasure.
 
-Page through entries with equal timestamps and retry a failed continuation. Verify that accepted entries and scroll position survive and that Retry loads only the failed page.
+Use local days 0, 1, 2, 6 and 7 across a clock change. Expect “Aujourd’hui” with a short age, “Hier” without a line or gap, “7 derniers jours” for 2 and 6, and “Plus tôt” for 7. Both older groups show short dates. Omit empty periods.
+
+Page across a period and equal timestamps. Keep one heading and stable order. Retry a failed continuation without losing entries, moving position or marking anything read.
 
 ## Atomic producer and link qualification
 
@@ -36,7 +40,7 @@ Hide a match or withdraw its link. Match shows current availability on entry and
 
 ## Retention and current-obligation reconciliation
 
-Use a controlled clock for the age boundary and disposable fixtures for older data. Verify that expiry still excludes rows after a failed cleanup and that reinstated data respects current erasure and visibility.
+Use a controlled clock just before and at 29 elapsed days. Exclude expired entries on opening and resume, including offline or after cleanup failure. Restored data respects erasure and visibility.
 
 ## After-commit push
 

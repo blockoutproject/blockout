@@ -137,7 +137,7 @@ The quoted data-model constraints below remain literal. Concrete Java classes gr
 
 - [x] T259 [US3] Record accepted FFVB changes in `apps/backend/src/main/java/com/blockout/backend/sporting/`, append the nullable pool column under `apps/backend/src/main/resources/db/changelog/` and return bounded scheduling evidence in `JpaSportingStore.java` (FR-022).
 
-- [x] T260 [US3] Verify F01 #165 division reads against existing pool identities, retained catalogue links, corrections and per-pool completeness in the backend admission and collector observation tests.
+- [x] T260 [US3] Verify F01 division reads against existing pool identities, retained catalogue links, corrections and per-pool completeness in the backend admission and collector observation tests.
 
 **Checkpoint**: Useful partial success and stale-work protection have database evidence. F01 integration and US5 absence effects remain explicit dependencies of the full acceptance, not permission to install permissive production doubles.
 

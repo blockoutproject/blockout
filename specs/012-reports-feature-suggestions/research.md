@@ -71,3 +71,15 @@ The operation-scoped Orval `formData` mutator supplies object-valued metadata as
 Support configuration uses Spring Boot. The destination remains unset until authorized. US4 verifies the private destination and attachment access before activation.
 
 F10 uses the accepted native UTF-16 counting rule for text bounds, without changing their numeric values. Java `@Size` and the support form's explicit length checks count a supplementary emoji as two units. This is an explicit additional application restriction beyond JSON Schema `maxLength` code-point semantics, stated in the canonical request description; it avoids replacing generator validation or maintaining templates. Qualify exact/over-limit supplementary-character cases.
+
+## Detect a deliberate shake
+
+The mobile app has no production shake input. The [Expo SDK 58 accelerometer](https://docs.expo.dev/versions/v58.0.0/sdk/accelerometer/) is one candidate. It provides acceleration and timestamps, so the app would have to distinguish deliberate motion from putting down the phone. Assess the supported options and required permissions on both platforms before choosing a dependency. Check the [iOS purpose text](https://docs.expo.dev/versions/v58.0.0/sdk/sensors/) and [merged Android permissions](https://docs.expo.dev/guides/permissions/#android) for the selected approach.
+
+Verify recognition on [physical phones](quickstart.md#screen-reporting-on-phones) with the development menu off. Include interrupted motion and [iOS shake to undo](https://developer.apple.com/documentation/uikit/uiapplication/applicationsupportsshaketoedit) with an edited field. Preserve system editing behavior and return a reproducible conflict for review before changing the gesture. A simulated prompt cannot establish recognition.
+
+## Present support over the current visit
+
+The support form and its choices share a visit under `(recovery)`. The Match reader and settings previews use native modals. In an isolated iOS exercise a modal could obscure support. A common stack allowed return to the reader and to an edited sheet in that exercise. Verify [presentation](https://docs.expo.dev/router/advanced/modals/) and return in the app before deciding whether any route needs to move.
+
+Check [protected navigation](https://docs.expo.dev/router/advanced/protected/) during discovery, after account changes and on access loss. The onboarding exception lasts only for the confirmed report. Keep confirmation local to the current visit. External route parameters cannot establish a trusted origin, and the last resource viewed may be unrelated to a general request.

@@ -6,13 +6,11 @@ Follow the [local development setup](../../README.md#local-development) and [ver
 
 ## Scenarios and expected outcomes
 
-- Open Club, Team, Pool and Match with a public session. Hidden resources remain unavailable and missing optional information leaves independent sections usable.
-- Change a season or tab, then return. The selected resource, ordinary navigation and scene positions follow the [specification](spec.md).
-- Read a calendar and standings from the same fixture. Calendar order and published numbers and statistics remain consistent with the accepted facts.
+Open public Club, Team, Pool and Match pages as a guest and a member. Check missing data, restrictions, authorized actions and ordinary Back. Use both themes on iOS and Android, including a compact width with enlarged text.
 
 ### Native map cases
 
-Test no location, partial locations and colocated teams on a compatible local client. Verify selectable teams, reachable controls and available attribution.
+Test missing, partial and shared locations. Check marker selection, team cards, missing records, participant Retry and reachable attribution. Only an interactive map captures horizontal gestures.
 
 ## Validation scope
 
@@ -24,40 +22,49 @@ Compare date-only and timed matches across time zones and a daylight-saving boun
 
 ### Complete-day calendar qualification
 
-Use gaps and more than one page of dates. Verify complete days, stable order and no duplicated matches. Retry a failed continuation from the retained list.
+- In both categories on Home, Club, Team and Pool, scroll through two pools on the same day and across a page boundary. Check the sticky date with italic day number, accessible year, stable order, complete days, gaps and no duplicates. Fail and retry continuation without losing the list.
+- Open simultaneous matches from different areas of each card. Each opens only its own Match. Same-name pools on Team open distinct destinations. On Pool, its heading is passive. Club keeps its own season. Check return and the last card above navigation.
+- At compact width, verify full pool and team names, aligned round logos, independent badges, a centered score with a thin separator, a continuous group tint and the neutral fallback. Check missing times, missing results, `3–0`, `3/F`, provisional and unconfirmed results against the [decision table](spec.md#match-presentation-decision). Announce qualifications once.
+
+### Home calendar
+
+In [one season](../009-following-personal-feed/quickstart.md#integrated-personal-season-and-calendar), follow a pool and one of its teams. Check a single occurrence per match. Delay account, season and calendar reads separately. Verify a consistent placeholder, no invented status, one loading announcement, reduced motion and return to the same selection.
 
 ### Official standings and participant reads
 
-Compare a published row, an unmatched row and a known team without an official row. Keep published statistics and separate participant reads. At default and enlarged text sizes, compare 10 J, 7 G and 3 P in the list and below the podium. Each value stays beside its label, including when a pair moves to the next line. Check two-digit ranks and the vertical podium statistics separately.
+Compare the Pool list and Team participation from loading to results. Check official order, ties, a two-digit rank beside the crest, an unlinked row and a participant without a published row. The Team marker preserves rank alignment. Verify the full accessible team name, wrapping J/G/P and “Pts” under the value. Compare non-publication, empty, declared unavailable and technical failure (A19).
 
 ### Participation titles
 
-Verify the labels for an available or missing division and season through the participant view. Open a long, wrapping pool name at enlarged text size and return to the same standings. The link stays neutral and the layout controls remain reachable.
+Verify the labels for an available or missing division and season through the participant view. Open a long, wrapping pool name at enlarged text size and return to the same standings. Check the neutral link, its full touch target and the exact pool destination.
 
 ### Sporting surfaces
 
-On iOS and Android in both appearances, use synthetic divisions with light, dark and mixed gradient stops, plus a case without a division.
-
-- Scroll a multi-match pool in Home and Team calendars. Check the continuous tint, single heading halo, quieter identity tint, even match spacing, a fine perimeter on the group only and neutral team separators. Check that the softer shadow under each match remains continuous at cell joins and during loading. Hold a match, entity card, linked standings entry and Match summary row. Their appearance should stay unchanged.
-- Hold and cancel each layout option without an extra frame or a layout change. Switch Team and Pool standings between Cards and List with and without reduced motion. Check that the indicator starts moving on activation, slides smoothly and settles immediately under reduced motion. Reverse a slide before it finishes and check the final selection. Start with visible versioned logos. On iOS with a three-column podium, switch List to Cards and back at least twice without leaving the screen. Verify that every switch preserves the logos without placeholders or extra downloads. Check that the card shadow remains outside and each halo stays inside its rounded edge. Check the selected radio state, heavier checked glyph even on white or black, the borderless division indicator with a subtle vertical gradient where contrast permits and the thin outline when no division is available.
-- Compare the division sample with the contribution and moderation ribbons. Verify readable text with artwork present and absent. An unsafe gradient should yield the primary fill under text while the sample preserves all authored stops.
+- In Club Infos check website, email and phone in order, wrapping values and chevrons only on actionable rows. A failed handoff keeps Infos usable. Missing contacts yield one passive message after success. A permitted point shows a passive preview and “Ouvrir la carte”. Verify address alone and no location section when both are missing.
+- In [Club Teams](../003-shared-quality/quickstart.md#sporting-rows), check count, empty season, absent selector without seasons and no stale rows on failure.
+- Compare neutral Club and division gradients, active tabs and badges across appearances. Check contrast and stable press colors. An unreadable contribution ribbon falls back to the primary without changing the saved palette.
 
 ### Participant map checks
 
-Check that selecting a marker links to the intended team and preserves the current scene on return.
+Compare the selected team with its standings row. On Map, verify the same rank over the lower left of the crest, plain points and the grouped record. With large text and a missing crest, check the full name, Close and “Voir l’équipe”. Try a missing loss count and confirm no proportion is invented. Return from the exact team to the retained scene.
 
 ### Compact sporting headers
 
-Scroll a sporting detail with normal and enlarged text. Keep relevant identity, tabs and actions readable across collapse and return.
+1. Scroll Club Infos partway. From Teams, dismiss then change the season. Teams and both calendars reset together. Infos keeps its position. Open Team on Upcoming, follow “Le club” and return. Without a club the link leaves no gap.
+2. Open the second participation’s exact Pool. Partly fold Standings, switch to Map, then return. Check full collapse on Map and restoration on Standings. Back restores participation, then Club season and position.
+3. Alternate scrolled and untouched tabs. Jump from first to last, swipe one at a time and cancel a swipe. Check a single centered identity, direct transition, each scene's own position, opaque pinned controls, sticky dates and reduced motion.
+4. At 320 points with enlarged text, check distinguishing final words, badge wrapping, compact accessible names, missing artwork and permitted locality. Verify guest invitations, edit rights, follow and unfollow without losing the tab, and independent count failure. Club has no follow action.
 
 ### Match recap and missing facts
 
-Cover upcoming, provisional, final, special and unavailable results. Verify that the compact header and recap agree without inventing a score or time.
+- Compare upcoming, provisional, unconfirmed, final and unavailable states. At the top, check the time or overall result, including zero, a missing total and exact special notation. Keep time out of the summary date when it occupies the center. Check each Team link, then the Pool name above its division in “Informations”. Match the badge color to the summary.
+- Scroll past the summary and the sets, then return to the top. Verify that neither the overall result nor any row of set scores stays pinned. The opaque compact header shows the same status between the ordered logos, including “Terminé” for a final result. Check both team names and the full status in its accessible title. Verify that Back and permitted actions stay available.
+- Check zero, four and five published sets. Enlarge text until wrapping occurs. Verify team order, four as two pairs and five as three then two when two rows suffice. Missing sets or stream actions leave no gap. Run [F08 role checks](../010-live-contributions-moderation/quickstart.md#reads-and-mobile) on the same Match.
 
 ### Sporting recovery and match rereads
 
-Fail an initial read and a continuation separately. Confirm that Retry affects the failed read and preserves current authorization and navigation context.
+Compare refusal and network failure. Fail the common detail, a single tab and the mandatory ownership read separately. Verify Back, sibling access where applicable and scoped Retry without command replay. On Match, verify focus, foreground and manual rereads, including withdrawal of restricted details.
 
 ### Match document cases
 
-Use synthetic eligible, missing, invalid and interrupted PDF responses. Verify safe refusal or retry, native opening and return to the same Match.
+Check all three document kinds before and after a confirmed result, including withdrawal. Verify opening, scrolling, zoom, failure, Retry, Close, interruption and temporary-file cleanup. Missing references grant no action. Return to the same Match.
