@@ -14,7 +14,7 @@ import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { SportingLink } from "../link";
 import { SportingLogo } from "./sporting-identity";
-import { calendarStyles } from "./calendar-styles";
+import { calendarStyles, teamNameLines } from "./calendar-styles";
 
 /** A calendar card is one target. Match gives each team its own link around the same ordered pair. */
 export function MatchTeams({
@@ -61,19 +61,21 @@ export function MatchTeams({
           />
         </View>
         <View style={layout.teamName}>
-          <Text
-            android_hyphenationFrequency="full"
-            textBreakStrategy="balanced"
-            style={[
-              linkTeams
-                ? tokens.typography.strong
-                : tokens.typography.calendarTeam,
-              styles.name,
-              { color: colors.text },
-            ]}
-          >
-            {identity.name}
-          </Text>
+          {linkTeams ? (
+            <Text
+              android_hyphenationFrequency="full"
+              textBreakStrategy="balanced"
+              style={[
+                tokens.typography.strong,
+                styles.name,
+                { color: colors.text },
+              ]}
+            >
+              {identity.name}
+            </Text>
+          ) : (
+            <CalendarTeamName name={identity.name} color={colors.text} />
+          )}
         </View>
       </>
     );
@@ -119,6 +121,44 @@ export function MatchTeams({
   );
 }
 
+const minimumScale = 0.7;
+
+/** Android disables ellipsis during fitting. Measure one extra line at the floor to choose between them. */
+function CalendarTeamName({
+  name,
+  color,
+}: Readonly<{ name: string; color: string }>) {
+  const [truncate, setTruncate] = useState(false);
+  return (
+    <>
+      <Text
+        aria-hidden
+        numberOfLines={teamNameLines + 1}
+        textBreakStrategy="simple"
+        style={[styles.minimumName, styles.measure]}
+        onTextLayout={({ nativeEvent }) =>
+          setTruncate(nativeEvent.lines.length > teamNameLines)
+        }
+      >
+        {name}
+      </Text>
+      <Text
+        numberOfLines={teamNameLines}
+        textBreakStrategy="simple"
+        adjustsFontSizeToFit={!truncate}
+        minimumFontScale={minimumScale}
+        style={[
+          truncate ? styles.minimumName : tokens.typography.calendarTeam,
+          styles.name,
+          { color },
+        ]}
+      >
+        {name}
+      </Text>
+    </>
+  );
+}
+
 export const matchTeamStyles = StyleSheet.create({
   matchContent: {
     flexDirection: "row",
@@ -127,7 +167,8 @@ export const matchTeamStyles = StyleSheet.create({
   },
   team: calendarStyles.team,
   teamName: {
-    ...calendarStyles.teamName,
+    flexGrow: 1,
+    justifyContent: "center",
     alignSelf: "stretch",
     alignItems: "center",
     minHeight: 2 * tokens.typography.strong.lineHeight,
@@ -138,4 +179,9 @@ const styles = StyleSheet.create({
   tight: { paddingHorizontal: tokens.spacing.xs },
   crest: { justifyContent: "center" },
   name: { textAlign: "center", flexShrink: 1 },
+  minimumName: {
+    ...tokens.typography.calendarTeam,
+    fontSize: tokens.typography.calendarTeam.fontSize * minimumScale,
+  },
+  measure: { position: "absolute", left: 0, right: 0, opacity: 0 },
 });

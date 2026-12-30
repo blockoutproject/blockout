@@ -70,7 +70,7 @@ function TeamSkeleton() {
   return (
     <View style={calendarStyles.team}>
       <LogoSkeleton size={calendar.teamLogo} />
-      <View style={calendarStyles.teamName}>
+      <View style={[calendarStyles.teamName, styles.name]}>
         <Skeleton width={84} height={13} />
       </View>
     </View>
@@ -78,6 +78,7 @@ function TeamSkeleton() {
 }
 
 const styles = StyleSheet.create({
+  name: { alignItems: "center" },
   date: { width: 168 },
   group: { borderColor: "transparent" },
   heading: {

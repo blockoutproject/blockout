@@ -88,7 +88,13 @@ export function CalendarMatch({
             size={tokens.size.icon.sm}
             color={colors.onInverse}
           />
-          <Text style={[styles.note, { color: colors.onInverse }]}>
+          <Text
+            style={[
+              tokens.typography.metadata,
+              styles.center,
+              { color: colors.onInverse },
+            ]}
+          >
             {status}
           </Text>
         </View>
@@ -135,11 +141,11 @@ const styles = StyleSheet.create({
   status: {
     flexDirection: "row",
     gap: tokens.spacing.tight,
+    justifyContent: "center",
     alignItems: "center",
     minHeight: calendar.statusHeight,
     padding: tokens.spacing.xs,
   },
-  note: { ...tokens.typography.strong, flexShrink: 1 },
   textBadge: { maxWidth: "44%" },
   center: { textAlign: "center", flexShrink: 1 },
   compact: { paddingHorizontal: tokens.spacing.xs },
