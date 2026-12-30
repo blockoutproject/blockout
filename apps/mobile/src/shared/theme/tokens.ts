@@ -1,6 +1,7 @@
 import { Platform, type TextStyle, type ViewStyle } from "react-native";
 import { cardSurfaces } from "./card-surfaces";
 import {
+  darkSelection,
   lightSelection,
   capsuleFinish,
   neutralBorder,
@@ -138,7 +139,7 @@ export const appearanceColors = {
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
     mediaPlaceholder: "#2B2B2D",
-    neutralSelection: "#2B2B2D",
+    neutralSelection: darkSelection,
     logoSurface: reference.white,
     logoInk: reference.neutral900,
     rank: {
@@ -352,8 +353,20 @@ export const tokens = {
       justifyContent: "center",
       alignItems: "center",
     } satisfies ViewStyle,
-    calendarShadowGutter: 12,
-    calendarMatch: { teamMinHeight: 56, timeWidth: 56 },
+    calendar: {
+      dateHeight: 34,
+      poolLogo: 58,
+      poolInset: 13,
+      poolRadius: 21,
+      poolGap: 22,
+      teamLogo: 44,
+      badgeWidth: 69,
+      badgeHeight: 35,
+      badgeVerticalInset: 5,
+      statusWidth: 84,
+      scoreDigit: 15,
+      statusHeight: 28,
+    },
     dateMinWidth: 120,
     statusDot: 4,
     informationLabelWidth: 76,
@@ -417,6 +430,14 @@ export const tokens = {
       fontSize: 32,
       lineHeight: 38,
       letterSpacing: -0.32,
+    },
+    calendarDay: { fontFamily: "Outfit-Bold", fontSize: 18, lineHeight: 22 },
+    calendarStatus: { fontFamily: "Outfit-Bold", fontSize: 12, lineHeight: 15 },
+    calendarTeam: {
+      fontFamily: "Outfit-SemiBold",
+      fontSize: 14,
+      lineHeight: 17,
+      letterSpacing: -0.224,
     },
     score: {
       fontFamily: "Outfit-Bold",

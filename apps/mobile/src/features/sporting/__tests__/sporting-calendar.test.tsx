@@ -29,6 +29,7 @@ import { applicationAccessResponse } from "@/shared/api/test-support/application
 import {
   clubDetail,
   matchDetail,
+  simultaneousMatchDay,
   sportingId,
 } from "../test-support/consultation-data";
 import { CalendarMatch } from "../components/calendar-match";
@@ -143,49 +144,76 @@ function CalendarTab({ children }: Readonly<PropsWithChildren>) {
   );
 }
 
+function renderMatch(match: MatchSummaryResponse) {
+  return render(
+    <CalendarMatch match={match} displayTimeZone="Europe/Paris" active />,
+    { wrapper: Providers },
+  );
+}
+
 it.each([
-  [undefined, "Résultat indisponible"],
-  [
-    {
-      state: "provisional",
-      homeSets: 1,
-      awaySets: 0,
-      observedAt: "2026-09-19T12:00:00Z",
-    },
-    "Résultat définitif indisponible",
-  ],
-  [
-    {
-      state: "unconfirmed",
-      specialLabel: "Forfait à confirmer",
-      observedAt: "2026-09-19T12:00:00Z",
-    },
-    "Résultat définitif indisponible",
-  ],
+  ["upcoming", undefined, "Heure à confirmer"],
+  ["upcoming", "2026-10-17T12:00:00Z", "14h00"],
+  ["completed", "2026-10-17T12:00:00Z", "Résultat indisponible"],
 ] as const)(
-  "explains a completed result without inventing a score or sporting finality: %j",
-  async (result, label) => {
+  "shows and announces a single value without a result in %s at %s",
+  async (category, instant, label) => {
     // Given
-    const match: MatchSummaryResponse = {
-      ...matchDetail().match,
-      category: "completed",
-      ...(result ? { result } : {}),
-    };
+    const match = matchDetail().match;
+    match.category = category;
+    match.schedule = { ...match.schedule, localDate: "2026-10-17", instant };
 
     // When
-    await render(
-      <CalendarMatch match={match} displayTimeZone="Europe/Paris" />,
-      { wrapper: Providers },
-    );
-    await layoutNativeTabs();
+    await renderMatch(match);
 
     // Then
+    expect(screen.getByText(label)).toBeOnTheScreen();
     expect(
-      screen.getByRole("link", { name: new RegExp(label) }),
+      screen.getByRole("link", {
+        name: `Ouvrir le match Home - Away, ${label}`,
+      }),
     ).toBeOnTheScreen();
-    if (!result || !("homeSets" in result)) {
-      expect(screen.queryByText("0")).not.toBeOnTheScreen();
+  },
+);
+
+it.each([
+  ["upcoming", "provisional", { homeSets: 1, awaySets: 0 }, "Score provisoire"],
+  ["upcoming", "unconfirmed", { specialLabel: "3/F" }, "Résultat non confirmé"],
+  [
+    "completed",
+    "provisional",
+    { specialLabel: "3/F" },
+    "Score provisoire - Résultat définitif indisponible",
+  ],
+  [
+    "completed",
+    "unconfirmed",
+    { homeSets: 1, awaySets: 0 },
+    "Résultat non confirmé - Résultat définitif indisponible",
+  ],
+] as const)(
+  "qualifies the published result once in %s for %s",
+  async (category, state, score, qualification) => {
+    // Given
+    const match = matchDetail().match;
+    match.category = category;
+    match.schedule.instant = "2026-10-25T13:00:00Z";
+    match.result = { state, ...score, observedAt: "2026-10-25T14:00:00Z" };
+
+    // When
+    await renderMatch(match);
+
+    // Then
+    const notation = "specialLabel" in score;
+    for (const value of notation ? ["3/F"] : ["1", "0"]) {
+      expect(screen.getByText(value)).toBeOnTheScreen();
     }
+    expect(screen.getByText(qualification)).toBeOnTheScreen();
+    expect(
+      screen.getByRole("link", {
+        name: `Ouvrir le match Home - Away, ${notation ? "3/F" : "1 à 0"}, ${qualification}`,
+      }),
+    ).toBeOnTheScreen();
   },
 );
 
@@ -202,21 +230,24 @@ it("opens the exact match from either team, either score and the final notation"
       observedAt: "2026-09-19T12:00:00Z",
     },
   };
-  await render(<CalendarMatch match={match} displayTimeZone="Europe/Paris" />, {
-    wrapper: Providers,
-  });
+  await renderMatch(match);
 
-  const surfaces = ["Home", "Away", "3", "0", "Forfait"];
+  const surfaces = [
+    screen.getByRole("image", { name: "Logo absent : Home" }),
+    ...["Home", "Away", "3", "0", "Forfait"].map((text) =>
+      screen.getByText(text),
+    ),
+  ];
   const user = userEvent.setup();
 
   // When
   for (const surface of surfaces) {
-    await user.press(screen.getByText(surface));
+    await user.press(surface);
   }
 
   // Then
   const link = screen.getByRole("link", {
-    name: /Ouvrir le match Home - Away, 3 à 0, Forfait/,
+    name: "Ouvrir le match Home - Away, 3 à 0, Forfait",
   });
   expect(screen.getAllByRole("link")).toEqual([link]);
   expect(mockPush.mock.calls).toEqual(
@@ -228,11 +259,23 @@ it("opens the exact match from either team, either score and the final notation"
   expect(screen.queryByText("Résultat indisponible")).not.toBeOnTheScreen();
 });
 
-it("keeps a nominal calendar logo without inventing a missing division or reading its media", async () => {
-  // Given: this accepted calendar group has neither a division nor gender metadata.
-  const pool = calendar.days[0].pools[0].matches[0].pool;
+it("keeps same-name pools distinct without inventing a division or reading its media", async () => {
+  // Given
+  const { pools } = calendar.days[0];
+  const first = pools[0].matches[0];
+  const { pool } = first;
   pool.pool.name = "Poule sans division";
-  pool.classification = {};
+  const poolId = "00000000-0000-4000-8000-000000000005";
+  pools.push({
+    poolId,
+    matches: [
+      {
+        ...first,
+        id: "00000000-0000-4000-8000-000000000006",
+        pool: { ...pool, pool: { id: poolId, name: pool.pool.name } },
+      },
+    ],
+  });
 
   // When
   await render(
@@ -244,23 +287,23 @@ it("keeps a nominal calendar logo without inventing a missing division or readin
     { wrapper: Providers },
   );
   await layoutNativeTabs();
-  await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
-  await userEvent.press(
-    screen.getByRole("link", { name: "Poule sans division" }),
-  );
+  const user = userEvent.setup();
+  for (const link of await screen.findAllByRole("link", {
+    name: "Poule sans division",
+  })) {
+    await user.press(link);
+  }
 
   // Then: the shared media slot remains meaningful without a fabricated classification or logo read.
   expect(
-    screen.getByRole("image", { name: "Logo absent : Poule sans division" }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("header", { name: "Poule sans division" }),
-  ).toBeOnTheScreen();
+    screen.getAllByRole("image", { name: "Logo absent : Poule sans division" }),
+  ).toHaveLength(2);
   expect(screen.queryByText(/Féminin|Masculin|Mixte/)).toBeNull();
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/pools/[poolId]",
-    params: { poolId: pool.pool.id },
-  });
+  expect(mockPush.mock.calls).toEqual(
+    pools.map(({ poolId }) => [
+      { pathname: "/pools/[poolId]", params: { poolId } },
+    ]),
+  );
   expect(
     mockFetch.mock.calls
       .map(([url]) => new URL(url).pathname)
@@ -268,77 +311,69 @@ it("keeps a nominal calendar logo without inventing a missing division or readin
   ).toEqual(["/matches"]);
 });
 
-it("keeps the current Pool heading readable without linking back to the same destination", async () => {
-  // Given
-  const group = calendar.days[0].pools[0];
-  const { pool } = group.matches[0].pool;
-  pool.id = "00000000-0000-4000-8000-abcdefabcdef";
-  group.poolId = pool.id;
-
-  // When
-  await render(
-    <CalendarTab>
-      <SportingCalendar
-        selection={{ poolId: pool.id.toUpperCase(), category: "upcoming" }}
-      />
-    </CalendarTab>,
-    { wrapper: Providers },
-  );
-  await layoutNativeTabs();
-
-  // Then
-  expect(
-    await screen.findByRole("header", { name: pool.name }),
-  ).toBeOnTheScreen();
-  expect(screen.queryByRole("link", { name: pool.name })).not.toBeOnTheScreen();
-  expect(
-    screen.getByRole("link", { name: /Ouvrir le match Home - Away/ }),
-  ).toBeOnTheScreen();
-});
-
-it.each(["upcoming", "completed"] as const)(
-  "keeps both teams in the match link and the separate pool link in the Team %s calendar",
-  async (category) => {
+it.each([
+  ["team", "upcoming"],
+  ["team", "completed"],
+  ["club", "upcoming"],
+  ["club", "completed"],
+  ["pool", "upcoming"],
+  ["pool", "completed"],
+] as const)(
+  "keeps one pool heading and exact simultaneous match links on %s / %s",
+  async (kind, category) => {
     // Given
-    const match = calendar.days[0].pools[0].matches[0];
     calendar.category = category;
-    match.category = category;
-    match.pool.classification = {
-      gender: "male",
-      division: {
-        id: sportingId,
-        name: "Prénationale",
-        color: "#C74750",
-        gradient: null,
-      },
-    };
-
-    // When
+    calendar.days = [simultaneousMatchDay(category)];
+    const [group] = calendar.days[0].pools;
+    const [first] = group.matches;
+    const selection =
+      kind === "pool"
+        ? { poolId: group.poolId.toUpperCase() }
+        : kind === "club"
+          ? { clubId: sportingId, seasonId: first.pool.season.id }
+          : { teamId: first.home.id };
     await render(
       <CalendarTab>
-        <SportingCalendar selection={{ teamId: match.home.id, category }} />
+        <SportingCalendar selection={{ ...selection, category }} />
       </CalendarTab>,
       { wrapper: Providers },
     );
     await layoutNativeTabs();
 
+    // When
+    const user = userEvent.setup();
+    const links = await screen.findAllByRole("link", {
+      name: /Ouvrir le match/,
+    });
+    for (const link of links) {
+      await user.press(link);
+    }
+
     // Then
-    expect(await screen.findByText("Home")).toBeOnTheScreen();
+    expect(mockPush.mock.calls).toEqual(
+      group.matches.map(({ id }) => [
+        { pathname: "/matches/[matchId]", params: { matchId: id } },
+      ]),
+    );
+    expect(screen.getAllByRole("link")).toHaveLength(kind === "pool" ? 2 : 3);
     expect(
-      screen.getByRole("image", { name: "Logo absent : Home" }),
-    ).toBeOnTheScreen();
-    expect(
-      screen.queryByRole("link", { name: "Ouvrir l’équipe Home" }),
-    ).not.toBeOnTheScreen();
-    expect(
-      screen.queryByRole("link", { name: "Ouvrir l’équipe Away" }),
-    ).not.toBeOnTheScreen();
-    expect(
-      screen.getByRole("link", { name: "Pool - Prénationale Masculin" }),
-    ).toBeOnTheScreen();
-    expect(
-      screen.getByRole("link", { name: /Ouvrir le match Home - Away/ }),
-    ).toBeOnTheScreen();
+      screen.getByRole("header", { name: "Samedi 17 octobre 2026" }),
+    ).toHaveTextContent(/Samedi\s*17\s*octobre/);
+    expect(screen.getByRole("header", { name: "Pool" })).toBeOnTheScreen();
+    expect(screen.getByText("Prénationale")).toBeOnTheScreen();
+    expect(screen.getByText("Masculin")).toBeOnTheScreen();
+    expect(screen.getByText("6 × 6")).toBeOnTheScreen();
+    if (kind !== "pool") {
+      await user.press(
+        screen.getByRole("link", {
+          name: "Pool, Prénationale, Masculin, 6 × 6",
+        }),
+      );
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: "/pools/[poolId]",
+        params: { poolId: group.poolId },
+      });
+    }
   },
 );
 
@@ -366,7 +401,7 @@ it("retains loaded calendar data and its active context through native font-size
     await layoutNativeTabs();
     await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
 
-    // When: the native Dimensions change event enters the stacked layout, then restores ordinary text.
+    // When: increase native text size, then restore it.
     for (const fontScale of [1.7, 1]) {
       await act(async () => {
         Dimensions.set({

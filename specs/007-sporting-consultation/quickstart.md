@@ -22,7 +22,7 @@ Compare date-only and timed matches across time zones and a daylight-saving boun
 
 ### Complete-day calendar qualification
 
-- In both categories on Home, Club, Team and Pool, scroll through two pools on the same day and across a page boundary. Check the sticky date with italic day number, accessible year, stable order, complete days, gaps and no duplicates. Fail and retry continuation without losing the list.
+- In both categories on Home, Club, Team and Pool, scroll through two pools on the same day and across a page boundary. Check the sticky date with italic day number, accessible year, stable order, complete days, gaps and no duplicates. At the bottom of the first page, fail and retry continuation. Compare the pinned date and the last visible match during failure, loading and successful append. Both must stay in place until the next gesture.
 - Open simultaneous matches from different areas of each card. Each opens only its own Match. Same-name pools on Team open distinct destinations. On Pool, its heading is passive. Club keeps its own season. Check return and the last card above navigation.
 - At compact width, verify full pool and team names, aligned round logos, independent badges, a centered score with a thin separator, a continuous group tint and the neutral fallback. Check missing times, missing results, `3–0`, `3/F`, provisional and unconfirmed results against the [decision table](spec.md#match-presentation-decision). Announce qualifications once.
 

@@ -70,29 +70,15 @@ it("preserves a readable authored gradient under white text", () => {
 });
 
 it.each(["light", "dark"] as const)(
-  "keeps the division wash continuous after the first calendar cell in %s mode",
+  "keeps the match heading neutral without a division in %s mode",
   (scheme) => {
     // Given
     const { card } = appearanceColors[scheme];
-    const division = "#345678";
 
     // When
-    const first = card.pool(division, true, false);
-    const middle = card.pool(division, false, false);
-    const last = card.pool(division, false, true);
+    const heading = card.heading(undefined);
 
     // Then
-    expect(last).toEqual(middle);
-    expect(first.boxShadow).toBe(middle.boxShadow);
-    expect(first.backgroundImage).not.toEqual(middle.backgroundImage);
-    expect(first.backgroundImage).toContain(division);
-    expect(card.pool(division, true, true).backgroundImage).not.toEqual(
-      card.identity().backgroundImage,
-    );
-    expect(card.pool(undefined, true, true).backgroundImage).toBeDefined();
-    expect(card.pool(undefined, true, true).backgroundImage).not.toEqual(
-      card.match.backgroundImage,
-    );
-    expect(card.heading(undefined)).toBeUndefined();
+    expect(heading).toBeUndefined();
   },
 );

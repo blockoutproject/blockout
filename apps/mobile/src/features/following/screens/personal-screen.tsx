@@ -201,7 +201,7 @@ function PersonalSpace({
               <FollowedListsPreview />
             ) : (
               <PageContent>
-                <CalendarLoading category={id} />
+                <CalendarLoading />
               </PageContent>
             )
           ) : undefined,
@@ -221,7 +221,6 @@ function PersonalSpace({
                           <SportingRowsLoading label="Chargement des suivis" />
                         ) : (
                           <CalendarLoading
-                            category={id}
                             label={
                               scope ? undefined : "Chargement de l'accueil"
                             }

@@ -1,179 +1,100 @@
-import { ScoreSkeleton } from "@/shared/components/score-cell";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
-import type { CalendarCategoryEnum } from "../../../../.generated/schemas/index.zod";
+import { StyleSheet, View } from "react-native";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { LogoSkeleton } from "@/shared/components/skeleton";
-import { TextSkeleton } from "@/shared/components/text-skeleton";
+import { LogoSkeleton, Skeleton } from "@/shared/components/skeleton";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { useCalendarLayout } from "../hooks/use-calendar-layout";
-import { calendarStyles, calendarTimeWidth } from "./calendar-styles";
+import { calendarStyles } from "./calendar-styles";
 
-/** Two initial dated groups use the owning calendar's measured native geometry. */
-export interface CalendarLoadingProps {
-  category?: CalendarCategoryEnum;
-  columns?: number;
-  stacked?: boolean;
-  label?: string;
-}
+const { calendar } = tokens.sporting;
 
-/** One accessible announcement surrounds the decorative initial calendar. */
 export function CalendarLoading({
   label = "Chargement des matchs",
-  ...props
-}: Readonly<CalendarLoadingProps>) {
+}: Readonly<{ label?: string }>) {
   return (
     <LoadingGroup label={label}>
-      <CalendarSkeleton {...props} />
+      <CalendarSkeleton />
     </LoadingGroup>
   );
 }
 
-/** Reserves the date rail, pool heading and one fixture per group for the initial read or preview. */
-export function CalendarSkeleton({
-  category = "upcoming",
-  columns,
-  stacked,
-}: Readonly<Omit<CalendarLoadingProps, "label">>) {
-  const viewport = useCalendarLayout();
-  const layout =
-    columns === undefined || stacked === undefined
-      ? viewport
-      : { columns, stacked };
-  const { fontScale } = useWindowDimensions();
+/** Both tabs reserve one day, a pool heading and two fixtures, without optional banners. */
+export function CalendarSkeleton() {
+  const { colors } = useTheme();
+  const surface = { backgroundColor: colors.surface };
   return (
     <View>
-      {Array.from({ length: 2 }, (_, index) => (
-        <View
-          key={index}
-          style={[styles.group, layout.stacked && styles.stackedGroup]}
-        >
-          <View
-            style={[
-              calendarStyles.dateHeading,
-              layout.stacked
-                ? calendarStyles.stackedDate
-                : { width: `${100 / layout.columns}%` },
-            ]}
-          >
-            <TextSkeleton role="date" width={32 * fontScale} />
-            <View>
-              <TextSkeleton role="metadata" width={24 * fontScale} />
-              <TextSkeleton role="metadata" width={20 * fontScale} />
-            </View>
-          </View>
-          <PoolGroupSkeleton
-            completed={category === "completed"}
-            stacked={layout.stacked}
-          />
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/** Only the shared fixture structure is known before a calendar result arrives. */
-function PoolGroupSkeleton({
-  completed,
-  stacked,
-}: Readonly<{
-  completed: boolean;
-  stacked: boolean;
-}>) {
-  const { colors } = useTheme();
-  const { fontScale } = useWindowDimensions();
-  return (
-    <View
-      style={[
-        styles.pool,
-        stacked ? styles.fullWidth : styles.fillColumn,
-        colors.card.raised,
-      ]}
-    >
-      <View style={calendarStyles.poolHeading}>
-        <LogoSkeleton size={tokens.size.media.row} />
-        <View style={calendarStyles.poolCopy}>
-          <TextSkeleton width="85%" />
-          <TextSkeleton role="metadata" width="84%" />
-        </View>
+      <View style={[calendarStyles.date, colors.card.date, styles.date]}>
+        <Skeleton width={118} height={13} />
       </View>
       <View
         style={[
-          calendarStyles.matchInset,
-          calendarStyles.firstMatch,
-          calendarStyles.lastMatch,
+          calendarStyles.groupPart,
+          calendarStyles.groupStart,
+          calendarStyles.groupEnd,
+          styles.group,
+          { backgroundColor: colors.neutralSelection },
         ]}
       >
-        <View style={[calendarStyles.matchCard, colors.card.match]}>
-          <View style={calendarStyles.matchContent}>
-            <View style={calendarStyles.matchTeams}>
-              <TeamSkeleton completed={completed} />
-              <TeamSkeleton divided completed={completed} />
-            </View>
-            {!completed && (
-              <View
-                style={[
-                  calendarStyles.matchTime,
-                  styles.time,
-                  {
-                    width: calendarTimeWidth(fontScale),
-                  },
-                ]}
-              >
-                <TextSkeleton width={34 * fontScale} />
-              </View>
-            )}
+        <View style={[calendarStyles.poolHeading, styles.heading]}>
+          <View style={[styles.crest, surface]} />
+          <View style={[calendarStyles.poolCopy, styles.copy]}>
+            <View style={[styles.line, surface, { width: 143, height: 17 }]} />
+            <View style={[styles.line, surface, { width: 119, height: 15 }]} />
+            <View style={[styles.line, surface, { width: 91, height: 13 }]} />
           </View>
+        </View>
+        <View style={styles.matches}>
+          {[0, 1].map((index) => (
+            <View
+              key={index}
+              style={[
+                calendarStyles.matchCard,
+                calendarStyles.matchContent,
+                surface,
+              ]}
+            >
+              <TeamSkeleton />
+              <View style={styles.badge}>
+                <Skeleton width={54} height={28} />
+              </View>
+              <TeamSkeleton />
+            </View>
+          ))}
         </View>
       </View>
     </View>
   );
 }
 
-/** Actual 32-point logos and line boxes determine each row's height as text scales. */
-function TeamSkeleton({
-  divided = false,
-  completed,
-}: Readonly<{
-  divided?: boolean;
-  completed: boolean;
-}>) {
-  const { colors } = useTheme();
+function TeamSkeleton() {
   return (
-    <View
-      style={[
-        calendarStyles.matchTeam,
-        divided && {
-          borderTopWidth: tokens.border.thin,
-          borderColor: colors.border,
-        },
-      ]}
-    >
-      <View style={calendarStyles.teamIdentity}>
-        <LogoSkeleton size={tokens.size.media.match} />
-        <View style={styles.teamCopy}>
-          <TextSkeleton width="90%" />
-        </View>
+    <View style={calendarStyles.team}>
+      <LogoSkeleton size={calendar.teamLogo} />
+      <View style={calendarStyles.teamName}>
+        <Skeleton width={84} height={13} />
       </View>
-      {completed && (
-        <View style={calendarStyles.scoreSlot}>
-          <ScoreSkeleton />
-        </View>
-      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  pool: { overflow: "hidden", borderRadius: tokens.radius.panel },
-  group: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    marginBottom: tokens.layout.list.gap,
+  date: { width: 168 },
+  group: { borderColor: "transparent" },
+  heading: {
+    paddingTop: tokens.spacing.xl - tokens.border.thin,
+    paddingBottom: tokens.spacing.xl,
   },
-  stackedGroup: { flexDirection: "column" },
-  fillColumn: { flex: 1, minWidth: 0 },
-  fullWidth: { width: "100%", minWidth: 0 },
-  time: { alignItems: "center" },
-  teamCopy: { flex: 1, minWidth: 0 },
+  crest: {
+    width: calendar.poolLogo,
+    height: calendar.poolLogo,
+    borderRadius: tokens.radius.full,
+  },
+  copy: { gap: 9 },
+  line: { maxWidth: "100%", borderRadius: tokens.radius.badge },
+  matches: { gap: tokens.layout.list.gap },
+  badge: {
+    width: calendar.badgeWidth,
+    alignItems: "center",
+    transform: tokens.slant,
+  },
 });

@@ -11,7 +11,6 @@ const textRoles = {
   title: { font: tokens.typography.title, ink: 13 },
   heading: { font: tokens.typography.heading, ink: 14 },
   sportingTitle: { font: tokens.typography.sportingTitle, ink: 26 },
-  date: { font: tokens.typography.headingXl, ink: 23 },
 };
 
 /** A nonbreaking space lets native text handle pixel rounding and nonlinear font scaling. */

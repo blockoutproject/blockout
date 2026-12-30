@@ -62,6 +62,7 @@ import { MatchScreen } from "@/features/sporting/screens/match-screen";
 import {
   clubDetail,
   matchDetail,
+  simultaneousMatchDay,
 } from "@/features/sporting/test-support/consultation-data";
 import { PersonalScreen } from "../screens/personal-screen";
 import { FollowTarget } from "../test-support/follow-target";
@@ -1273,6 +1274,7 @@ it("keeps initial account recovery local and active only for its explicit Retry 
   });
   await layoutNativeTabs();
   await screen.findByRole("progressbar", { name: "Chargement de l'accueil" });
+  expect(screen.getAllByRole("progressbar")).toHaveLength(1);
   expect(screen.getAllByRole("tab")).toHaveLength(3);
   expect(
     screen.getByRole("button", { name: "Saison des suivis", disabled: true }),
@@ -1363,6 +1365,7 @@ it("keeps all Home pages during the first common read, failure and active Retry 
     expect(
       screen.getByRole("progressbar", { name: "Chargement des matchs" }),
     ).toBeOnTheScreen();
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
     expect(
       mockFetch.mock.calls.filter(([url]) =>
         /\/(matches|team-follows|pool-follows)\?/.test(url),
@@ -1665,35 +1668,61 @@ it.each([403, 404])(
   },
 );
 
-it("opens each personal encounter through the existing sporting navigation after native paging", async () => {
+it("opens each personal encounter and its pool in both Home tabs after native paging", async () => {
   // Given
+  const days = {
+    upcoming: simultaneousMatchDay("upcoming"),
+    completed: simultaneousMatchDay("completed"),
+  };
+  mockFetch.mockImplementation(async (url, request) => {
+    const response = await transport(url, request);
+    if (new URL(url).pathname !== `/accounts/${accountId}/matches`) {
+      return response;
+    }
+    const envelope: PersonalMatchCalendarResponse = await response.json();
+    envelope.calendar.days = [days[envelope.calendar.category]];
+    return Response.json(envelope);
+  });
   await mount();
   await screen.findByRole("button", {
     name: "Saison des suivis",
     disabled: false,
   });
   await layoutNativeTabs();
-  const match = await screen.findByRole("link", {
-    name: /Ouvrir le match Home - Away/,
-  });
+  const user = userEvent.setup();
 
-  // When
-  await userEvent.press(match);
-  await scrollNativeTabs(1, true);
+  for (const category of ["upcoming", "completed"] as const) {
+    // When
+    if (category === "completed") {
+      await scrollNativeTabs(1, true);
+    }
+    const links = await screen.findAllByRole("link", {
+      name: /Ouvrir le match/,
+    });
+    await user.press(screen.getByRole("link", { name: /^Pool.*Prénationale/ }));
+    for (const link of links) {
+      await user.press(link);
+    }
 
-  // Then
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/matches/[matchId]",
-    params: { matchId: matchDetail().match.id },
-  });
+    // Then
+    const [{ poolId, matches }] = days[category].pools;
+    expect(screen.queryAllByText("Résultat indisponible")).toHaveLength(
+      category === "completed" ? matches.length : 0,
+    );
+    expect(mockPush.mock.calls).toEqual([
+      [{ pathname: "/pools/[poolId]", params: { poolId } }],
+      ...matches.map(({ id }) => [
+        { pathname: "/matches/[matchId]", params: { matchId: id } },
+      ]),
+    ]);
+    mockPush.mockClear();
+  }
   await screen.findByRole("tab", { name: "Terminés", selected: true });
-  await waitFor(() =>
-    expect(
-      mockFetch.mock.calls.filter(
-        ([url]) => new URL(url).searchParams.get("category") === "completed",
-      ),
-    ).toHaveLength(1),
-  );
+  expect(
+    mockFetch.mock.calls.filter(
+      ([url]) => new URL(url).searchParams.get("category") === "completed",
+    ),
+  ).toHaveLength(1);
 });
 
 it.each([false, true])(

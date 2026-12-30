@@ -56,7 +56,6 @@ export function PersonalCalendar({
     <SportingCalendarView
       queryKey={options.queryKey}
       calendar={calendar}
-      category={category}
       active={active}
       timeZone={timeZone}
       onTimeZoneChange={setTimeZone}

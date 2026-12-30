@@ -8,24 +8,15 @@ import { tokens } from "@/shared/theme/tokens";
 import { StandingsSkeleton } from "./standings-loading";
 import { CalendarSkeleton } from "./calendar-loading";
 
-/** One initial announcement combines the team's identity with its first applicable content. */
-export function SportingTeamLoading({
-  calendar = false,
-}: Readonly<{ calendar?: boolean }>) {
+/** Keep the selected calendar when an identity or Follow read becomes pending again. */
+export function SportingTabsLoading({
+  label,
+  calendar,
+}: Readonly<{ label: string; calendar: boolean }>) {
   return (
-    <LoadingGroup label="Chargement de l’équipe" style={styles.body}>
+    <LoadingGroup label={label} style={styles.body}>
       <IdentitySkeleton />
       {calendar ? <CalendarSkeleton /> : <StandingsSkeleton />}
-    </LoadingGroup>
-  );
-}
-
-/** A pool opens its standings tab; identity and the row block share one read announcement. */
-export function SportingPoolLoading() {
-  return (
-    <LoadingGroup label="Chargement de la poule" style={styles.body}>
-      <IdentitySkeleton />
-      <StandingsSkeleton />
     </LoadingGroup>
   );
 }

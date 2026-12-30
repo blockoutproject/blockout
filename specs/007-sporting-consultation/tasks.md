@@ -284,9 +284,9 @@ Checked tasks above cover their original scope. The following work uses [F13 fou
 
 ### All calendars
 
-- [ ] T276 [US3] Extend `apps/mobile/src/features/sporting/__tests__/sporting-calendar.test.tsx` for both categories across all four contexts. Cover equal times, missing values, qualified and special results, accessible day headings, exact links and the passive current Pool (A07, A13, A16–A17).
-- [ ] T277 [US3] Update the shared calendar and loading states in `apps/mobile/src/features/sporting/` for all eight views under [FR-016](spec.md#time-visibility-and-calendar-classification). Replace the lateral date rail and its grid calculations with the single-column layout. Verify the Home integration with [F06 T070](../009-following-personal-feed/tasks.md). Keep grouping, pagination, reveal keys and season ownership intact.
-- [ ] T278 [US3] Run the affected mobile checks and [calendar cases](quickstart.md#complete-day-calendar-qualification) on iOS and Android. Verify SC-004 in both themes, large text, sticky dates, full names, refresh and return. Record untested cases.
+- [x] T276 [US3] Extend `apps/mobile/src/features/sporting/__tests__/sporting-calendar.test.tsx` for both categories across all four contexts. Cover equal times, missing values, qualified and special results, accessible day headings, exact links and the passive current Pool (A07, A13, A16–A17).
+- [x] T277 [US3] Update the shared calendar and loading states in `apps/mobile/src/features/sporting/` for all eight views under [FR-016](spec.md#time-visibility-and-calendar-classification). Replace the lateral date rail and its grid calculations with the single-column layout. Verify the Home integration with [F06 T070](../009-following-personal-feed/tasks.md). Keep grouping, pagination, reveal keys and season ownership intact.
+- [x] T278 [US3] Run the affected mobile checks and [calendar cases](quickstart.md#complete-day-calendar-qualification) on iOS and Android. Verify SC-004 in both themes, large text, sticky dates, full names, refresh and return. Record untested cases.
 
 ### Match and broadcast access
 

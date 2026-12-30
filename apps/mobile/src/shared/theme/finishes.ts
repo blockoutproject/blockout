@@ -6,6 +6,7 @@ export const neutralSurface = { light: "#FFFFFF", dark: "#181819" };
 export const neutralBorder = { light: "#20212424", dark: "#FFFFFF2E" };
 
 export const lightSelection = "#F1F1F2";
+export const darkSelection = "#2B2B2D";
 
 export const raisedDark = neutralSurface.dark + "F5";
 

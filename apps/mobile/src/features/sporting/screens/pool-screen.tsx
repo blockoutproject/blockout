@@ -1,4 +1,4 @@
-import { SportingPoolLoading } from "../components/sporting-loading";
+import { SportingTabsLoading } from "../components/sporting-loading";
 import {
   PoolMap,
   PoolMapLoading,
@@ -73,7 +73,12 @@ function PoolPage({
       follow={initialFollow}
       accent={divisionColor}
       header={<PageHeader title="La poule" />}
-      loading={<SportingPoolLoading />}
+      loading={
+        <SportingTabsLoading
+          label="Chargement de la poule"
+          calendar={tab === "upcoming" || tab === "completed"}
+        />
+      }
     >
       {data && (
         <SportingTabs
@@ -116,7 +121,7 @@ function PoolPage({
                   <PoolMapLoading />
                 ) : category ? (
                   <PageContent>
-                    <CalendarLoading category={category} />
+                    <CalendarLoading />
                   </PageContent>
                 ) : (
                   <StandingsContent />
