@@ -1,4 +1,4 @@
-import { SportingTeamLoading } from "../components/sporting-loading";
+import { SportingTabsLoading } from "../components/sporting-loading";
 import { PoolParticipationLink } from "../components/pool-participation-link";
 import { PoolStandings, StandingsContent } from "../components/pool-standings";
 import { SportingCalendar } from "../components/sporting-calendar";
@@ -66,7 +66,12 @@ function TeamPage({
       follow={initialFollow}
       accent={divisionColor}
       header={<PageHeader title="L’équipe" />}
-      loading={<SportingTeamLoading calendar={tab.id === "upcoming"} />}
+      loading={
+        <SportingTabsLoading
+          label="Chargement de l’équipe"
+          calendar={!("participation" in tab)}
+        />
+      }
     >
       {data && (
         <SportingTabs
@@ -110,7 +115,7 @@ function TeamPage({
                 />
               ) : (
                 <PageContent>
-                  <CalendarLoading category={item.id} />
+                  <CalendarLoading />
                 </PageContent>
               ),
             };

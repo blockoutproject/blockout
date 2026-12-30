@@ -1,73 +1,60 @@
-import type { MatchDayResponse } from "../../../../.generated/schemas/index.zod";
 import { calendarRows } from "../model/calendar-rows";
-import { matchDetail, sportingId } from "../test-support/consultation-data";
+import { simultaneousMatchDay } from "../test-support/consultation-data";
 
-it("keeps encounters addressable and joins each date-local pool card under its sticky date", () => {
+it("keeps server day order, tied and untimed matches and each pool's date-local reveal key", () => {
   // Given
-  const first = matchDetail().match;
-  const second = { ...first, id: "00000000-0000-4000-8000-000000000002" };
-  const third = { ...first, id: "00000000-0000-4000-8000-000000000003" };
-  const otherPoolId = "00000000-0000-4000-8000-000000000005";
+  const day = simultaneousMatchDay("completed");
+  const [group] = day.pools;
+  const [first, second] = group.matches;
+  const untimed = {
+    ...first,
+    id: "00000000-0000-4000-8000-000000000005",
+    schedule: { ...first.schedule, instant: undefined },
+  };
+  group.matches.push(untimed);
+  const poolId = "00000000-0000-4000-8000-bcdefabcdefa";
   const otherPoolMatch = {
     ...first,
     id: "00000000-0000-4000-8000-000000000006",
-    pool: { ...first.pool, pool: { ...first.pool.pool, id: otherPoolId } },
+    pool: { ...first.pool, pool: { ...first.pool.pool, id: poolId } },
   };
-  const nextDayMatch = { ...first, id: "00000000-0000-4000-8000-000000000004" };
-  const days: MatchDayResponse[] = [
-    {
-      date: "2026-10-26",
-      pools: [
-        { poolId: sportingId, matches: [first, second, third] },
-        { poolId: otherPoolId, matches: [otherPoolMatch] },
-      ],
-    },
-    {
-      date: "2026-10-27",
-      pools: [{ poolId: sportingId, matches: [nextDayMatch] }],
-    },
-  ];
+  day.pools.push({ poolId, matches: [otherPoolMatch] });
+  const earlier = {
+    ...untimed,
+    id: "00000000-0000-4000-8000-000000000007",
+    schedule: { ...untimed.schedule, localDate: "2026-10-15" },
+  };
 
   // When
-  const rows = calendarRows(days, false);
-  const stackedRows = calendarRows(days, true);
+  const rows = calendarRows([
+    day,
+    {
+      date: earlier.schedule.localDate,
+      pools: [{ poolId: group.poolId, matches: [earlier] }],
+    },
+  ]);
 
   // Then
-  expect(rows.map((row) => row.kind)).toEqual([
-    "date",
-    "match",
-    "space",
-    "match",
-    "space",
-    "match",
-    "space",
-    "match",
-    "date",
-    "match",
-  ]);
   expect(
-    rows.filter((row) => row.kind === "match").map((row) => row.match.id),
+    rows.map((row) => (row.kind === "date" ? row.date : row.match.id)),
   ).toEqual([
+    day.date,
     first.id,
     second.id,
-    third.id,
+    untimed.id,
     otherPoolMatch.id,
-    nextDayMatch.id,
+    earlier.schedule.localDate,
+    earlier.id,
   ]);
-  expect(
-    rows
-      .filter((row) => row.kind === "match")
-      .map((row) => [row.first, row.last]),
-  ).toEqual([
+  const matches = rows.filter((row) => row.kind === "match");
+  expect(matches.map((row) => [row.first, row.last])).toEqual([
     [true, false],
     [false, false],
     [false, true],
     [true, true],
     [true, true],
   ]);
-  const cardKeys = rows
-    .filter((row) => row.kind === "match")
-    .map((row) => row.groupKey);
+  const cardKeys = matches.map((row) => row.groupKey);
   expect(cardKeys[0]).toBe(cardKeys[1]);
   expect(cardKeys[1]).toBe(cardKeys[2]);
   expect(new Set(cardKeys).size).toBe(3);
@@ -76,9 +63,8 @@ it("keeps encounters addressable and joins each date-local pool card under its s
       .filter((row) => row.kind === "date")
       .map((row) => [row.date, row.groupKey]),
   ).toEqual([
-    ["2026-10-26", cardKeys[0]],
-    ["2026-10-27", cardKeys[4]],
+    [day.date, cardKeys[0]],
+    [earlier.schedule.localDate, cardKeys[4]],
   ]);
   expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
-  expect(stackedRows).toEqual(rows.filter((row) => row.kind !== "space"));
 });

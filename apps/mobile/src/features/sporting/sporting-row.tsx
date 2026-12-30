@@ -6,9 +6,8 @@ import { LogoSkeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { formatLabel, genderLabel } from "./classification-presentation";
+import { SportingBadges, sportingDetails } from "./components/sporting-badges";
 import { SportingCrest } from "./components/sporting-identity";
-import { divisionTextColor } from "./presentation";
 import type { SportingRowData } from "./sporting-row-data";
 
 const row = tokens.sporting.row;
@@ -27,16 +26,12 @@ export function SportingRow({
   onOpen,
 }: Readonly<SportingRowProps>) {
   const { colors } = useTheme();
-  const division = classification?.division;
-  const details = [
-    { key: "primary", label: division?.name ?? city },
-    { key: "gender", label: genderLabel(classification?.gender) },
-    { key: "format", label: formatLabel(classification?.format) },
-    { key: "season", label: season },
-  ].filter(({ label }) => label);
-  const label = [identity.name, ...details.map((detail) => detail.label)].join(
-    ", ",
-  );
+  const { division, details, label } = sportingDetails({
+    identity,
+    classification,
+    season,
+    city,
+  });
 
   return (
     <Pressable
@@ -68,29 +63,7 @@ export function SportingRow({
         <Text style={[tokens.typography.sportingName, { color: colors.text }]}>
           {identity.name}
         </Text>
-        {details.length > 0 && (
-          <View style={styles.details}>
-            {details.map(({ key, label }) => {
-              const primary = key === "primary";
-              const accent = primary ? division?.color : undefined;
-              return (
-                <Text
-                  key={key}
-                  style={[
-                    styles.badge,
-                    primary && styles.primaryBadge,
-                    {
-                      backgroundColor: accent ?? colors.neutralSelection,
-                      color: accent ? divisionTextColor(accent) : colors.text,
-                    },
-                  ]}
-                >
-                  {label}
-                </Text>
-              );
-            })}
-          </View>
-        )}
+        <SportingBadges details={details} />
       </View>
       <ChevronRight
         accessible={false}
@@ -135,19 +108,5 @@ const styles = StyleSheet.create({
   },
   crest: { borderRadius: tokens.radius.full },
   identity: { flex: 1, gap: tokens.spacing.xs },
-  details: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.xs },
-  badge: {
-    ...tokens.typography.sportingAttribute,
-    maxWidth: "100%",
-    paddingVertical: row.badgeVerticalInset,
-    paddingHorizontal: row.badgeInset,
-    borderRadius: tokens.radius.badge,
-    overflow: "hidden",
-    transform: tokens.slant,
-  },
-  primaryBadge: {
-    ...tokens.typography.sportingBadge,
-    paddingHorizontal: row.primaryBadgeInset,
-  },
   loading: { gap: row.gap },
 });

@@ -5,7 +5,7 @@ export const neutralSurface = { light: "#FFFFFF", dark: "#181819" };
 
 export const neutralBorder = { light: "#20212424", dark: "#FFFFFF2E" };
 
-export const lightSelection = "#F1F1F2";
+export const neutralSelection = { light: "#F1F1F2", dark: "#2B2B2D" };
 
 export const raisedDark = neutralSurface.dark + "F5";
 
@@ -78,7 +78,7 @@ export function accentGradient(fill: string) {
     return undefined;
   }
   const stops =
-    fill === lightSelection
+    fill === neutralSelection.light
       ? ["#FFFFFF", fill]
       : [mixHex(fill, "#FFFFFF", 0.08), mixHex(fill, "#000000", 0.04)];
   return readableGradient(solidForeground(fill), stops)

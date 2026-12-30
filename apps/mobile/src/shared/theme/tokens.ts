@@ -1,7 +1,7 @@
 import { Platform, type TextStyle, type ViewStyle } from "react-native";
 import { cardSurfaces } from "./card-surfaces";
 import {
-  lightSelection,
+  neutralSelection,
   capsuleFinish,
   neutralBorder,
   neutralSurface,
@@ -26,7 +26,7 @@ export const neutralContext: { light: ContextColors; dark: ContextColors } = {
     onAction: reference.white,
   },
   dark: {
-    primary: lightSelection,
+    primary: neutralSelection.light,
     onAction: reference.neutral900,
   },
 };
@@ -64,7 +64,7 @@ export const appearanceColors = {
     // Soft grouped surface approved through the native moderation review; its designated-library projection is tracked by F08.
     insetSurface: "#20212408",
     mediaPlaceholder: "#EDEDEE",
-    neutralSelection: lightSelection,
+    neutralSelection: neutralSelection.light,
     // Loaded artwork stays on the same white surface in both appearances.
     logoSurface: reference.white,
     logoInk: reference.neutral900,
@@ -138,7 +138,7 @@ export const appearanceColors = {
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
     mediaPlaceholder: "#2B2B2D",
-    neutralSelection: "#2B2B2D",
+    neutralSelection: neutralSelection.dark,
     logoSurface: reference.white,
     logoInk: reference.neutral900,
     rank: {
@@ -243,6 +243,7 @@ const radius = {
 
 const slant = [{ skewX: "-6deg" }];
 const scoreSize = 40;
+const tabIndicatorHeight = 40;
 const touch = { minimum: Platform.OS === "android" ? 48 : 44 };
 
 /** Core, Typography, Motion and Platform roles share a typed token structure. */
@@ -272,7 +273,8 @@ export const tokens = {
     selection: {
       tabRadius: radius.scoreCompact,
       tabInset: spacing.md,
-      tabVerticalInset: (touch.minimum - 40) / 2,
+      tabIndicatorHeight,
+      tabVerticalInset: (touch.minimum - tabIndicatorHeight) / 2,
       capsuleRadius: radius.panelInset,
       checkedStroke: 2.75,
     },
@@ -352,8 +354,20 @@ export const tokens = {
       justifyContent: "center",
       alignItems: "center",
     } satisfies ViewStyle,
-    calendarShadowGutter: 12,
-    calendarMatch: { teamMinHeight: 56, timeWidth: 56 },
+    calendar: {
+      dateHeight: 34,
+      poolLogo: 58,
+      poolInset: 13,
+      poolRadius: 21,
+      poolGap: 22,
+      teamLogo: 44,
+      badgeWidth: 69,
+      badgeHeight: 35,
+      badgeVerticalInset: 5,
+      statusWidth: 84,
+      scoreDigit: 15,
+      statusHeight: 28,
+    },
     dateMinWidth: 120,
     statusDot: 4,
     informationLabelWidth: 76,
@@ -363,7 +377,7 @@ export const tokens = {
       headerHeight: 60,
       logo: 96,
       compactLogo: 32,
-      pending: { badgeHeight: 22, tabHeight: 34 },
+      pendingBadgeHeight: 22,
       inset: 14,
       divisionInset: 3,
       linkInset: 5,
@@ -417,6 +431,14 @@ export const tokens = {
       fontSize: 32,
       lineHeight: 38,
       letterSpacing: -0.32,
+    },
+    calendarDay: { fontFamily: "Outfit-Bold", fontSize: 18, lineHeight: 22 },
+    calendarStatus: { fontFamily: "Outfit-Bold", fontSize: 12, lineHeight: 15 },
+    calendarTeam: {
+      fontFamily: "Outfit-SemiBold",
+      fontSize: 14,
+      lineHeight: 17,
+      letterSpacing: -0.224,
     },
     score: {
       fontFamily: "Outfit-Bold",

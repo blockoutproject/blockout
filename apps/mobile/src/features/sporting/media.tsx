@@ -89,7 +89,8 @@ export function SportingMedia({
         {
           width: size,
           height: size,
-          backgroundColor: colors.logoSurface,
+          // Only the visible layer paints the circular edge.
+          backgroundColor: displayed ? colors.logoSurface : undefined,
         },
       ]}
     >

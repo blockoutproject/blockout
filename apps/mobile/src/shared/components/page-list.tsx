@@ -57,7 +57,7 @@ export function PageList<T>(pageProps: Readonly<PageListProps<T>>) {
   const {
     contentContainerStyle,
     ref,
-    // Keep native scroll commands effective when a calendar grid remounts at a new text size.
+    // LegendList requires an animated scroll view for sticky headers.
     renderScrollComponent = (scrollProps) => (
       <Animated.ScrollView {...scrollProps} />
     ),

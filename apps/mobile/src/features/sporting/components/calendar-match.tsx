@@ -1,4 +1,3 @@
-import { ScoreCell } from "@/shared/components/score-cell";
 import { CircleAlert } from "lucide-react-native";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
@@ -6,67 +5,87 @@ import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { divisionTextColor } from "../presentation";
 import { SportingLink } from "../link";
+import { matchStatusLabel } from "../model/match-presentation";
 import { formatSportingTime } from "../model/sporting-time";
 import { SportingLogo } from "./sporting-identity";
-import { calendarStyles, calendarTimeWidth } from "./calendar-styles";
+import { calendarStyles } from "./calendar-styles";
 
-/** Compact calendar row retains server classification and opens the exact encounter. */
 export interface CalendarMatchProps {
   match: MatchSummaryResponse;
   displayTimeZone: string;
-  /** Mounted native tabs retain their rows; only the active tab can continue an accepted opening. */
-  active?: boolean;
+  active: boolean;
 }
 
-/** Approved Match Row: full-width result indication, team rows, then time or supplied scores. */
+const { calendar } = tokens.sporting;
+
+/** Keep the server's result, including zero and official notation, ahead of any time. */
+function matchDetails(match: MatchSummaryResponse, zone: string) {
+  const { result, category, schedule } = match;
+  const completed = category === "completed";
+  const score =
+    result?.homeSets !== undefined && result.awaySets !== undefined
+      ? [result.homeSets, result.awaySets]
+      : undefined;
+  const qualified =
+    result?.state === "provisional" || result?.state === "unconfirmed";
+  const status = qualified
+    ? matchStatusLabel(match) +
+      (completed ? " - Résultat définitif indisponible" : "")
+    : undefined;
+  const primary =
+    score?.join(" à ") ??
+    result?.specialLabel ??
+    (!completed && schedule.instant
+      ? formatSportingTime(schedule.instant, zone)
+      : undefined);
+  const value =
+    primary ?? (completed ? "Résultat indisponible" : "Heure à confirmer");
+  const extra = score && result?.specialLabel;
+  const label = [
+    `Ouvrir le match ${match.home.name} - ${match.away.name}`,
+    value,
+    status,
+    extra,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return {
+    score,
+    value,
+    status,
+    extra,
+    label,
+    missing: !primary,
+  };
+}
+
+/** Both teams, the result and its qualification share one exact destination. */
 export function CalendarMatch({
   match,
   displayTimeZone,
-  active = true,
+  active,
 }: Readonly<CalendarMatchProps>) {
-  const { colors, context } = useTheme();
-  const { fontScale } = useWindowDimensions();
-  const division = match.pool.classification.division;
-  const accent = division?.color ?? context.primary;
-  const foreground = division ? divisionTextColor(accent) : context.onAction;
-  const result = match.result;
-  const hasScore =
-    result?.homeSets !== undefined && result.awaySets !== undefined;
-  const instant = match.schedule.instant;
-  const time =
-    !hasScore && instant
-      ? formatSportingTime(instant, displayTimeZone)
-      : undefined;
-  const scoreOrTime = hasScore
-    ? `${result.homeSets} à ${result.awaySets}`
-    : (time ?? "Heure à définir");
-  const unavailable =
-    match.category === "completed" && result?.state !== "final";
-  let status;
-  if (unavailable) {
-    if (result?.state === "provisional") {
-      status = "Score provisoire - Résultat définitif indisponible";
-    } else if (result?.state === "unconfirmed") {
-      status = "Résultat non confirmé - Résultat définitif indisponible";
-    } else {
-      status = "Résultat indisponible";
-    }
-  } else if (result?.state === "provisional") {
-    status = "Score provisoire";
-  } else if (result?.state === "unconfirmed") {
-    status = "Résultat non confirmé";
-  } else {
-    status = undefined;
-  }
-  const encounter = `${match.home.name} - ${match.away.name}`;
-  const matchLabel = `Ouvrir le match ${encounter}, ${scoreOrTime}${status ? `, ${status}` : ""}${result?.specialLabel ? `, ${result.specialLabel}` : ""}`;
+  const { colors } = useTheme();
+  const { fontScale, width } = useWindowDimensions();
+  const compact = width / fontScale <= tokens.layout.width.compact;
+  const backgroundColor =
+    match.pool.classification.division?.color ?? colors.inverse;
+  const color = divisionTextColor(backgroundColor);
+  const { score, value, status, extra, label, missing } = matchDetails(
+    match,
+    displayTimeZone,
+  );
+  const digit = [
+    tokens.typography.score,
+    { color, minWidth: calendar.scoreDigit * fontScale },
+  ];
   return (
     <SportingLink
       kind="match"
       id={match.id}
-      label={matchLabel}
+      label={label}
       active={active}
-      style={[calendarStyles.matchCard, colors.card.match]}
+      style={[calendarStyles.matchCard, { backgroundColor: colors.surface }]}
     >
       {status && (
         <View style={[styles.status, { backgroundColor: colors.inverse }]}>
@@ -80,62 +99,71 @@ export function CalendarMatch({
           </Text>
         </View>
       )}
-      <View style={calendarStyles.matchContent}>
-        <View style={calendarStyles.matchTeams}>
-          {[
-            { team: match.home, score: result?.homeSets },
-            { team: match.away, score: result?.awaySets },
-          ].map(({ team, score }, index) => (
-            <View
-              key={team.id}
+      <View style={[calendarStyles.matchContent, compact && styles.compact]}>
+        <Team team={match.home} />
+        <View
+          style={[
+            styles.badge,
+            !score && styles.textBadge,
+            compact && styles.compact,
+            missing && { width: calendar.statusWidth * fontScale },
+            { backgroundColor, boxShadow: colors.scoreShadow },
+          ]}
+        >
+          {score ? (
+            <>
+              <Text style={digit}>{score[0]}</Text>
+              <View style={[styles.separator, { backgroundColor: color }]} />
+              <Text style={digit}>{score[1]}</Text>
+            </>
+          ) : (
+            <Text
+              android_hyphenationFrequency="normal"
               style={[
-                calendarStyles.matchTeam,
-                index > 0 && {
-                  borderTopWidth: tokens.border.thin,
-                  borderColor: colors.border,
-                },
+                missing ? tokens.typography.calendarStatus : styles.time,
+                styles.center,
+                { color },
               ]}
             >
-              <View style={calendarStyles.teamIdentity}>
-                <SportingLogo
-                  identity={team}
-                  kind="team"
-                  size={tokens.size.media.match}
-                />
-                <Text style={[styles.name, { color: colors.text }]}>
-                  {team.name}
-                </Text>
-              </View>
-              {hasScore && (
-                <View style={calendarStyles.scoreSlot}>
-                  <ScoreCell primary={accent} value={score} />
-                </View>
-              )}
-            </View>
-          ))}
-        </View>
-        {!hasScore && (
-          <View
-            style={[
-              calendarStyles.matchTime,
-              {
-                backgroundColor: accent,
-                width: calendarTimeWidth(fontScale),
-              },
-            ]}
-          >
-            <Text style={[styles.timeText, { color: foreground }]}>
-              {time ?? "À définir"}
+              {value}
             </Text>
-          </View>
-        )}
+          )}
+        </View>
+        <Team team={match.away} />
       </View>
-      {result?.specialLabel && (
+      {extra && (
         <Text style={[styles.special, { color: colors.secondaryText }]}>
-          {result.specialLabel}
+          {extra}
         </Text>
       )}
     </SportingLink>
+  );
+}
+
+function Team({ team }: Readonly<{ team: MatchSummaryResponse["home"] }>) {
+  const { colors } = useTheme();
+  return (
+    <View style={calendarStyles.team}>
+      <SportingLogo
+        identity={team}
+        kind="team"
+        size={calendar.teamLogo}
+        themedFallback
+      />
+      <View style={calendarStyles.teamName}>
+        <Text
+          android_hyphenationFrequency="full"
+          textBreakStrategy="balanced"
+          style={[
+            tokens.typography.calendarTeam,
+            styles.center,
+            { color: colors.text },
+          ]}
+        >
+          {team.name}
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -144,16 +172,27 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: tokens.spacing.tight,
     alignItems: "center",
-    paddingHorizontal: tokens.spacing.sm,
-    paddingVertical: tokens.spacing.tight,
+    minHeight: calendar.statusHeight,
+    padding: tokens.spacing.xs,
   },
-  note: { ...tokens.typography.metadata, flex: 1 },
-  name: {
-    ...tokens.typography.strong,
-    flex: 1,
-    minWidth: 0,
-    textTransform: "uppercase",
+  note: { ...tokens.typography.strong, flexShrink: 1 },
+  badge: {
+    ...tokens.sporting.scoreCell,
+    flexDirection: "row",
+    gap: tokens.spacing.tight,
+    minWidth: calendar.badgeWidth,
+    minHeight: calendar.badgeHeight,
+    paddingHorizontal: tokens.spacing.tight,
+    paddingVertical: calendar.badgeVerticalInset,
   },
-  timeText: { ...tokens.typography.strong, textAlign: "center" },
-  special: { ...tokens.typography.metadata, padding: tokens.spacing.sm },
+  textBadge: { maxWidth: "44%" },
+  center: { textAlign: "center", flexShrink: 1 },
+  compact: { paddingHorizontal: tokens.spacing.xs },
+  time: { ...tokens.typography.section, letterSpacing: -0.17 },
+  separator: { width: tokens.spacing.sm, height: tokens.border.thin },
+  special: {
+    ...tokens.typography.metadata,
+    textAlign: "center",
+    paddingBottom: tokens.spacing.sm,
+  },
 });

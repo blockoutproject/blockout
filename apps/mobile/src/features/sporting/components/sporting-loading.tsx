@@ -8,24 +8,18 @@ import { tokens } from "@/shared/theme/tokens";
 import { StandingsSkeleton } from "./standings-loading";
 import { CalendarSkeleton } from "./calendar-loading";
 
-/** One initial announcement combines the team's identity with its first applicable content. */
-export function SportingTeamLoading({
-  calendar = false,
-}: Readonly<{ calendar?: boolean }>) {
+/** Keep the selected calendar when an identity or Follow read becomes pending again. */
+export function SportingTabsLoading({
+  label,
+  calendar,
+}: Readonly<{ label: string; calendar: boolean }>) {
   return (
-    <LoadingGroup label="Chargement de l’équipe" style={styles.body}>
+    <LoadingGroup
+      label={label}
+      style={calendar ? styles.calendar : styles.body}
+    >
       <IdentitySkeleton />
       {calendar ? <CalendarSkeleton /> : <StandingsSkeleton />}
-    </LoadingGroup>
-  );
-}
-
-/** A pool opens its standings tab; identity and the row block share one read announcement. */
-export function SportingPoolLoading() {
-  return (
-    <LoadingGroup label="Chargement de la poule" style={styles.body}>
-      <IdentitySkeleton />
-      <StandingsSkeleton />
     </LoadingGroup>
   );
 }
@@ -54,14 +48,14 @@ export function ClubInformationSkeleton() {
 }
 
 function IdentitySkeleton({ club = false }: Readonly<{ club?: boolean }>) {
-  const { logo, pending } = tokens.sporting.identity;
+  const { logo, pendingBadgeHeight } = tokens.sporting.identity;
   const { fontScale } = useWindowDimensions();
   const badge = {
-    height: pending.badgeHeight * fontScale,
+    height: pendingBadgeHeight * fontScale,
     radius: tokens.radius.badge,
   };
   return (
-    <>
+    <View style={styles.body}>
       <View style={styles.identity}>
         <LogoSkeleton size={logo} />
         <TextSkeleton role="sportingTitle" width="62%" />
@@ -82,11 +76,11 @@ function IdentitySkeleton({ club = false }: Readonly<{ club?: boolean }>) {
       <View style={styles.row}>
         {[0, 1, 2, 3].map((key) => (
           <View key={key} style={styles.tab}>
-            <Skeleton height={pending.tabHeight} />
+            <Skeleton height={tokens.layout.selection.tabIndicatorHeight} />
           </View>
         ))}
       </View>
-    </>
+    </View>
   );
 }
 
@@ -98,8 +92,9 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.sm,
     width: "100%",
   },
-  tab: { flex: 1 },
+  tab: { flex: 1, paddingVertical: tokens.layout.selection.tabVerticalInset },
   follow: { width: "46%" },
   body: { gap: tokens.spacing.lg },
+  calendar: { gap: tokens.layout.content.start },
   information: { gap: tokens.layout.section.titleGap },
 });

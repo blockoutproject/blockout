@@ -145,9 +145,11 @@ Use one ordered set sequence and size the groups from available width and enlarg
 
 ### Calendar presentation
 
-Extend the [single-column layout](research.md#home-calendar) used for enlarged text to all eight calendar views and their loading states at every text size. Retire the lateral date rail and its grid calculations. Preserve `calendarRows` keys, the `PageList` inset, the first pool’s reveal key and one recycled cell per match. Format the supplied civil day with French `Intl` in UTC. Keep the year in the accessible heading.
+Use the [single-column layout](research.md#home-calendar) for all eight calendars and their loading states at every text size. Preserve `calendarRows` keys, the `PageList` inset, the first pool’s reveal key and one recycled cell per match. Format the supplied civil day with French `Intl` in UTC. Keep the year in the accessible heading.
 
-Carry `CalendarGroupPart` across cells with the gradient on the heading and a continuous tint between cards. Wrap the name and [available badges](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity) next to the logo. In `CalendarMatch`, keep [qualification](data-model.md#calendar-derivation) above equal flexible team columns around a bounded intrinsic center. Stretch both columns to the taller name and align the logos. Derive the visible and accessible values from the same result or schedule. Announce each qualification once.
+Each `CalendarPoolGroup` cell carries one match. Only the first cell renders the heading gradient. Continue the same tint between cards. Wrap the name and [available badges](../003-shared-quality/spec.md#platforms-accessibility-and-bounded-continuity) next to the logo. In `CalendarMatch`, keep [qualification](data-model.md#calendar-derivation) above equal flexible team columns around a bounded intrinsic center. Stretch both columns to the taller name and align the logos. Derive the visible and accessible values from the same result or schedule. Announce each qualification once.
+
+During pagination, keep loading and retry in a single temporary row outside the reveal sequence. Replace it with the next page in the same list update. Removing a separate footer first can shorten the native scroll range and move the last visible match on Android.
 
 ### Sporting list rows
 

@@ -1,6 +1,8 @@
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import type {
+  CalendarCategoryEnum,
   ClubDetailResponse,
+  MatchDayResponse,
   MatchDetailResponse,
 } from "../../../../.generated/schemas/index.zod";
 
@@ -33,6 +35,38 @@ export function matchDetail(): MatchDetailResponse {
     },
     documents: [],
   };
+}
+
+/** One server-ordered tie for the shared Home, Club, Team and Pool calendar. */
+export function simultaneousMatchDay(
+  category: CalendarCategoryEnum,
+): MatchDayResponse {
+  const first = matchDetail().match;
+  const date = "2026-10-17";
+  const poolId = "00000000-0000-4000-8000-abcdefabcdef";
+  first.category = category;
+  first.schedule = {
+    ...first.schedule,
+    localDate: date,
+    instant: `${date}T12:00:00Z`,
+  };
+  first.pool.pool.id = poolId;
+  first.pool.classification = {
+    gender: "male",
+    format: "6x6",
+    division: {
+      id: sportingId,
+      name: "Prénationale",
+      color: "#C74750",
+      gradient: null,
+    },
+  };
+  const second = {
+    ...first,
+    id: "00000000-0000-4000-8000-000000000003",
+    away: { id: "00000000-0000-4000-8000-000000000004", name: "Rives" },
+  };
+  return { date, pools: [{ poolId, matches: [first, second] }] };
 }
 
 /** Defaults are fictional generated HTTP responses; each test exposes its decisive failure or delay. */

@@ -219,13 +219,9 @@ function ClubTabs({
                 <ClubInformationSkeleton />
               </PageContent>
             ) : season ? (
-              <PageContent>
+              <PageContent style={value !== "teams" && styles.calendarPreview}>
                 <View style={styles.seasonRow}>{seasonControls}</View>
-                {value === "teams" ? (
-                  <ClubTeamsLoading />
-                ) : (
-                  <CalendarLoading category={value} />
-                )}
+                {value === "teams" ? <ClubTeamsLoading /> : <CalendarLoading />}
               </PageContent>
             ) : (
               <ScreenState>
@@ -366,6 +362,7 @@ const styles = StyleSheet.create({
     gap: tokens.layout.section.gap,
   },
   listState: { padding: 0 },
+  calendarPreview: { gap: tokens.layout.content.start },
   count: { flex: 1 },
   seasonRow: {
     paddingTop: tokens.spacing.sm,
