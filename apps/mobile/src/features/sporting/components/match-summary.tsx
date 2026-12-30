@@ -70,7 +70,6 @@ export function MatchSummary({
       </View>
       <MatchTeams
         match={match}
-        linkTeams
         badgeLabel={
           value || (score ? `Score : ${score}` : "Score indisponible")
         }

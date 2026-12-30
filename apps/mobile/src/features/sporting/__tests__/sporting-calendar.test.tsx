@@ -288,6 +288,7 @@ it("opens the exact match from every part of the card and announces both two-lin
   // Then
   for (const name of names) {
     expect(name).toHaveProp("numberOfLines", 2);
+    expect(name).toHaveProp("minimumFontScale", 0.6);
   }
   const link = screen.getByRole("link", {
     name: `Ouvrir le match ${match.home.name} - ${match.away.name}, 3 à 0, Forfait`,

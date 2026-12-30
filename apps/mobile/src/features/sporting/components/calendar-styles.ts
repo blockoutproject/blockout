@@ -4,8 +4,6 @@ import { tokens } from "@/shared/theme/tokens";
 const { calendar } = tokens.sporting;
 const edge = tokens.border.thin;
 
-export const teamNameLines = 2;
-
 /** The list already supplies the page's starting inset. All other gaps belong to the calendar. */
 export const calendarStyles = StyleSheet.create({
   date: {
@@ -67,12 +65,7 @@ export const calendarStyles = StyleSheet.create({
   },
   team: {
     flex: 1,
-    alignSelf: "stretch",
     alignItems: "center",
     gap: tokens.spacing.tight,
-  },
-  teamName: {
-    alignSelf: "stretch",
-    minHeight: teamNameLines * tokens.typography.calendarTeam.lineHeight,
   },
 });

@@ -14,36 +14,36 @@ import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { SportingLink } from "../link";
 import { SportingLogo } from "./sporting-identity";
-import { calendarStyles, teamNameLines } from "./calendar-styles";
+import { calendarStyles } from "./calendar-styles";
 
-/** A calendar card is one target. Match gives each team its own link around the same ordered pair. */
+/** Match gives each team its own link and enough room for the full name. */
 export function MatchTeams({
   match,
-  linkTeams = false,
   badgeStyle,
   badgeLabel,
   children,
 }: Readonly<{
   match: MatchSummaryResponse;
-  linkTeams?: boolean;
   badgeStyle: ViewProps["style"];
-  badgeLabel?: string;
+  badgeLabel: string;
   children: ReactNode;
 }>) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale <= tokens.layout.width.compact;
-  const { teamLogo, badgeWidth } = linkTeams
-    ? tokens.sporting.match
-    : tokens.sporting.calendar;
+  const { teamLogo, badgeWidth } = tokens.sporting.match;
   const [badgeHeight, setBadgeHeight] = useState<number>(teamLogo);
-  const layout = linkTeams ? matchTeamStyles : calendarStyles;
   // At enlarged sizes, share the space under the score between the two names.
   const inset = compact ? badgeWidth / 2 : 0;
 
   function team(identity: SportingIdentityResponse, home: boolean) {
-    const content = (
-      <>
+    return (
+      <SportingLink
+        kind="team"
+        id={identity.id}
+        label={identity.name}
+        style={matchTeamStyles.team}
+      >
         <View
           style={
             compact && [
@@ -60,44 +60,28 @@ export function MatchTeams({
             themedFallback
           />
         </View>
-        <View style={layout.teamName}>
-          {linkTeams ? (
-            <Text
-              android_hyphenationFrequency="full"
-              textBreakStrategy="balanced"
-              style={[
-                tokens.typography.strong,
-                styles.name,
-                { color: colors.text },
-              ]}
-            >
-              {identity.name}
-            </Text>
-          ) : (
-            <CalendarTeamName name={identity.name} color={colors.text} />
-          )}
+        <View style={matchTeamStyles.teamName}>
+          <Text
+            android_hyphenationFrequency="full"
+            textBreakStrategy="balanced"
+            style={[
+              tokens.typography.strong,
+              styles.name,
+              { color: colors.text },
+            ]}
+          >
+            {identity.name}
+          </Text>
         </View>
-      </>
-    );
-    return linkTeams ? (
-      <SportingLink
-        kind="team"
-        id={identity.id}
-        label={identity.name}
-        style={layout.team}
-      >
-        {content}
       </SportingLink>
-    ) : (
-      <View style={layout.team}>{content}</View>
     );
   }
 
   return (
-    <View style={[layout.matchContent, !linkTeams && compact && styles.tight]}>
+    <View style={matchTeamStyles.matchContent}>
       {team(match.home, true)}
       <View
-        accessible={!!badgeLabel}
+        accessible
         accessibilityLabel={badgeLabel}
         onLayout={
           compact
@@ -121,51 +105,13 @@ export function MatchTeams({
   );
 }
 
-const minimumScale = 0.7;
-
-/** Android disables ellipsis during fitting. Measure one extra line at the floor to choose between them. */
-function CalendarTeamName({
-  name,
-  color,
-}: Readonly<{ name: string; color: string }>) {
-  const [truncate, setTruncate] = useState(false);
-  return (
-    <>
-      <Text
-        aria-hidden
-        numberOfLines={teamNameLines + 1}
-        textBreakStrategy="simple"
-        style={[styles.minimumName, styles.measure]}
-        onTextLayout={({ nativeEvent }) =>
-          setTruncate(nativeEvent.lines.length > teamNameLines)
-        }
-      >
-        {name}
-      </Text>
-      <Text
-        numberOfLines={teamNameLines}
-        textBreakStrategy="simple"
-        adjustsFontSizeToFit={!truncate}
-        minimumFontScale={minimumScale}
-        style={[
-          truncate ? styles.minimumName : tokens.typography.calendarTeam,
-          styles.name,
-          { color },
-        ]}
-      >
-        {name}
-      </Text>
-    </>
-  );
-}
-
 export const matchTeamStyles = StyleSheet.create({
   matchContent: {
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.sm,
   },
-  team: calendarStyles.team,
+  team: { ...calendarStyles.team, alignSelf: "stretch" },
   teamName: {
     flexGrow: 1,
     justifyContent: "center",
@@ -176,12 +122,6 @@ export const matchTeamStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
-  tight: { paddingHorizontal: tokens.spacing.xs },
   crest: { justifyContent: "center" },
   name: { textAlign: "center", flexShrink: 1 },
-  minimumName: {
-    ...tokens.typography.calendarTeam,
-    fontSize: tokens.typography.calendarTeam.fontSize * minimumScale,
-  },
-  measure: { position: "absolute", left: 0, right: 0, opacity: 0 },
 });
