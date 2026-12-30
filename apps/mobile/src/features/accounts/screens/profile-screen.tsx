@@ -85,10 +85,10 @@ export function ProfileScreen({
         account,
         loadingContent: <ProfileLoading help={help} />,
         afterFailure: (
-          <PageContent style={{ gap: tokens.layout.section.gap }}>
+          <>
             {help}
             {advertisingChoices}
-          </PageContent>
+          </>
         ),
       });
   const member = connected && admitted ? account.data : undefined;

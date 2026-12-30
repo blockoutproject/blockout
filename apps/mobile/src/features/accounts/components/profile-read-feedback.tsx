@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
+import { View } from "react-native";
 import { PageContent } from "@/shared/components/page";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
 import { ErrorState } from "@/shared/components/state-card";
+import { tokens } from "@/shared/theme/tokens";
 import type { useCurrentAccount } from "../api/use-current-account";
 import type { AccountSession } from "../session/account-session-provider";
 import { accountSessionRecovery } from "../session/account-session-recovery";
@@ -46,8 +48,8 @@ export function profileReadFeedback({
     (connected && (account.isPending || hasReadError(account)))
   ) {
     return (
-      <>
-        <ScreenState>
+      <ScreenState>
+        <View style={{ width: "100%", gap: tokens.layout.section.gap }}>
           <AccountRecovery error={account.error}>
             {recovery.failed ? (
               <ErrorState onRetry={recovery.onRetry} />
@@ -55,9 +57,9 @@ export function profileReadFeedback({
               <ReadFeedback query={account} loadingContent={null} />
             )}
           </AccountRecovery>
-        </ScreenState>
-        {afterFailure}
-      </>
+          {afterFailure}
+        </View>
+      </ScreenState>
     );
   }
   return null;
