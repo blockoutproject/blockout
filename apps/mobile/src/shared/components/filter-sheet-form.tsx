@@ -87,7 +87,7 @@ export function FilterSheetLoading({
     <LoadingGroup label={label} style={styles.loading}>
       <View>
         {Array.from({ length: count }, (_, index) => (
-          <EntryRowSkeleton key={index} />
+          <EntryRowSkeleton key={index} choice />
         ))}
       </View>
       <ActionGroup adaptive="spread">
@@ -109,7 +109,7 @@ export function FilterChoicesLoading({
   return (
     <LoadingGroup label={label}>
       {Array.from({ length: 3 }, (_, index) => (
-        <EntryRowSkeleton key={index} trailing={false} />
+        <EntryRowSkeleton key={index} choice trailing={false} />
       ))}
     </LoadingGroup>
   );

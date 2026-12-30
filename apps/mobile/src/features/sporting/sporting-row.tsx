@@ -111,7 +111,7 @@ export function SportingRowsLoading({ label }: Readonly<{ label: string }>) {
   return (
     <LoadingGroup label={label} style={styles.loading}>
       {Array.from({ length: 3 }, (_, index) => (
-        <View key={index} style={[styles.row, styles.loadingRow]}>
+        <View key={index} style={styles.row}>
           <LogoSkeleton size={row.logoSize} />
           <View style={styles.identity}>
             <TextSkeleton role="navigation" width="65%" />
@@ -150,5 +150,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: row.primaryBadgeInset,
   },
   loading: { gap: row.gap },
-  loadingRow: { gap: tokens.spacing.lg },
 });

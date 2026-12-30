@@ -9,10 +9,7 @@ import type {
   SportingSeasonResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { PresentationEntry } from "@/features/sporting-administration/entry";
-import {
-  compactButtonTarget,
-  compactTarget,
-} from "@/shared/components/control-styles";
+import { compactButtonTarget } from "@/shared/components/control-styles";
 import { PageHeader } from "@/shared/components/page-header";
 import { PagedTabs, type PagedTabsProps } from "@/shared/components/paged-tabs";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -149,7 +146,7 @@ export function SportingTabs({
               kind="club"
               id={clubId}
               label="Le club"
-              style={[compactTarget, styles.clubTarget]}
+              style={styles.clubTarget}
             >
               <View style={styles.link}>
                 <View
@@ -178,7 +175,7 @@ export function SportingTabs({
           {follow ? (
             <View
               pointerEvents="box-none"
-              style={[styles.follow, clubId && styles.afterClub]}
+              style={[styles.follow, !clubId && styles.beforeFollow]}
             >
               <View
                 pointerEvents="none"
@@ -265,7 +262,13 @@ const styles = StyleSheet.create({
     paddingVertical: tokens.sporting.identity.divisionInset,
   },
   subtitle: { ...tokens.typography.strong, textAlign: "center" },
-  clubTarget: { alignSelf: "center" },
+  // The gaps belong to the touch target so its native minimum never shifts the visible badge.
+  clubTarget: {
+    alignSelf: "center",
+    minHeight: tokens.touch.minimum,
+    paddingTop: tokens.spacing.sm,
+    paddingBottom: tokens.sporting.identity.followGap,
+  },
   link: {
     flexDirection: "row",
     alignItems: "center",
@@ -283,9 +286,8 @@ const styles = StyleSheet.create({
   follow: {
     alignItems: "center",
     paddingHorizontal: tokens.spacing.lg,
-    marginTop: tokens.sporting.identity.followGap,
   },
-  afterClub: { marginTop: tokens.spacing.sm },
+  beforeFollow: { marginTop: tokens.sporting.identity.followGap },
   level: { height: tokens.spacing.lg, marginTop: tokens.spacing.xl },
   join: {
     borderTopLeftRadius: tokens.radius.panel,

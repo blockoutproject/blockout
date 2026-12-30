@@ -363,6 +363,7 @@ export const tokens = {
       headerHeight: 60,
       logo: 96,
       compactLogo: 32,
+      pending: { badgeHeight: 22, tabHeight: 34 },
       inset: 14,
       divisionInset: 3,
       linkInset: 5,
@@ -408,14 +409,8 @@ export const tokens = {
     strong: { fontFamily: "Outfit-SemiBold", fontSize: 14, lineHeight: 20 },
     title: { fontFamily: "Outfit-SemiBold", fontSize: 18, lineHeight: 24 },
     heading: { fontFamily: "Outfit-Bold", fontSize: 20, lineHeight: 26 },
-    // UI Library Heading/S and Heading/L, used by the official standings composition.
+    // UI Library Heading/S, used by the official standings composition.
     headingSm: { fontFamily: "Outfit-Bold", fontSize: 16, lineHeight: 22 },
-    headingLg: {
-      fontFamily: "Outfit-Bold",
-      fontSize: 24,
-      lineHeight: 30,
-      letterSpacing: -0.12,
-    },
     // UI Library Heading/XL supports larger headings across discovery and sporting content.
     headingXl: {
       fontFamily: "Outfit-Bold",

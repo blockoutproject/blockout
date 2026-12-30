@@ -72,8 +72,8 @@ export function EntryRow({
       {...props}
       {...actionState(disabled, loading, props.accessibilityState)}
       style={[
-        entryRowStyle,
-        choice && styles.choice,
+        entryRowLayout.row,
+        choice && entryRowLayout.choice,
         { opacity: controlOpacity(disabled, loading) },
         style,
       ]}
@@ -81,8 +81,8 @@ export function EntryRow({
       {(Icon || leading) && (
         <View
           style={[
-            styles.icon,
-            choice && styles.choiceIcon,
+            entryRowLayout.icon,
+            choice && entryRowLayout.choiceIcon,
             Icon &&
               (choice
                 ? {
@@ -109,7 +109,7 @@ export function EntryRow({
       <View
         style={[
           styles.labelGroup,
-          choice && styles.choiceGroup,
+          choice && entryRowLayout.choiceGroup,
           loadingWithoutIcon && styles.hidden,
         ]}
       >
@@ -140,7 +140,7 @@ export function EntryRow({
   );
 }
 
-export const entryRowStyle = StyleSheet.create({
+export const entryRowLayout = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -148,21 +148,12 @@ export const entryRowStyle = StyleSheet.create({
     paddingVertical: tokens.spacing.sm,
     gap: tokens.spacing.md,
   },
-}).row;
-
-const styles = StyleSheet.create({
   choice: {
     minHeight: tokens.size.control.default,
     paddingHorizontal: tokens.spacing.xs,
     paddingVertical: tokens.spacing.xs,
   },
   choiceIcon: { width: tokens.size.media.row, height: tokens.size.media.row },
-  choiceGroup: {
-    flexDirection: "column",
-    flexWrap: "nowrap",
-    alignItems: "flex-start",
-    gap: tokens.spacing.optical,
-  },
   icon: {
     width: tokens.size.control.compact,
     height: tokens.size.control.compact,
@@ -170,6 +161,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  choiceGroup: {
+    flexDirection: "column",
+    flexWrap: "nowrap",
+    alignItems: "flex-start",
+    gap: tokens.spacing.optical,
+  },
+});
+
+const styles = StyleSheet.create({
   hidden: { opacity: 0 },
   labelGroup: {
     flex: 1,
