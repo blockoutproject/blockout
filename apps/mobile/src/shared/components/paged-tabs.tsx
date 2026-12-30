@@ -14,6 +14,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollViewInstance,
+  type ViewStyle,
 } from "react-native";
 import Animated, {
   clamp,
@@ -32,7 +33,7 @@ import {
 } from "./navigation-backdrop";
 import { NavigationTabBar } from "./navigation-tab-bar";
 import { PageScrollContext } from "./page-scroll-binding";
-import { PagedTabHeaderOffsetContext } from "./paged-tab-context";
+import { PagedTabCollapseContext } from "./paged-tab-context";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 
@@ -57,8 +58,9 @@ export interface PagedTabsProps {
   contextColor?: string;
   header?: ReactNode;
   collapsibleHeader?: ReactNode;
+  expandedBackground?: ViewStyle;
   tabBarMinHeight?: number;
-  /** The Home brand fades while it folds; sporting cards clip below fixed navigation. */
+  /** The Home brand fades while it folds; sporting identities clip below fixed navigation. */
   fadeHeaderOnScroll?: boolean;
   renderTabBar?: (tabBar: ReactNode) => ReactNode;
 }
@@ -73,7 +75,7 @@ interface SceneOffset {
 interface TabCommand {
   target: number;
   instant: boolean;
-  jump?: { start: number; collapse: number; header: number };
+  jump?: { start: number; collapse: number };
 }
 
 /** Settled selection admits each scene context, which owns its reading position. */
@@ -84,6 +86,7 @@ export function PagedTabs({
   contextColor,
   header,
   collapsibleHeader,
+  expandedBackground,
   tabBarMinHeight = tokens.touch.minimum,
   fadeHeaderOnScroll = false,
   renderTabBar,
@@ -132,10 +135,7 @@ export function PagedTabs({
   const sceneLayoutReady =
     !hasSportingIdentity ||
     (chromeHeight !== undefined && collapsibleHeight !== undefined);
-  const minScrollDistance = hasSportingIdentity
-    ? Math.max(headerHeight, tokens.motion.navigation.headerRevealDistance)
-    : headerHeight;
-  const minContentHeight = height ? height + minScrollDistance : 0;
+  const minContentHeight = height ? height + headerHeight : 0;
   const contentInset =
     topInset +
     (chromeHeight ??
@@ -168,35 +168,25 @@ export function PagedTabs({
   }
 
   const chromeOffset = useDerivedValue(() =>
-    projectedOffset(
-      scenes,
-      position.get(),
-      command.get(),
-      headerHeight,
-      "collapse",
-    ),
-  );
-  const headerOffset = useDerivedValue(() =>
-    projectedOffset(
-      scenes,
-      position.get(),
-      command.get(),
-      tokens.motion.navigation.headerRevealDistance,
-      "header",
-    ),
+    projectedOffset(scenes, position.get(), command.get(), headerHeight),
   );
   const collapseProgress = useDerivedValue(() =>
     headerHeight > 0 ? chromeOffset.get() / headerHeight : 0,
   );
+  // The rail owns its opaque surface. End the gradient at the identity's lower edge.
+  const backingHeight = expandedBackground
+    ? contentInset - tabBarMinHeight
+    : contentInset;
   const backingStyle = useAnimatedStyle(() => ({
-    height: contentInset - chromeOffset.get(),
+    height: backingHeight - chromeOffset.get(),
   }));
   const chromeStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: -chromeOffset.get() }],
   }));
-  const brandStyle = useAnimatedStyle(() => {
+  const fadeStyle = useAnimatedStyle(() => {
     const progress = collapseProgress.get();
-    return { opacity: reducedMotion ? Number(progress < 1) : 1 - progress };
+    const collapsed = reducedMotion ? Number(progress >= 1) : progress;
+    return { opacity: fadeHeaderOnScroll ? 1 - collapsed : collapsed };
   });
   const brandAccessibility = useAnimatedProps(() => {
     const hidden = collapseProgress.get() >= 1;
@@ -263,7 +253,6 @@ export function PagedTabs({
             ? {
                 start: from,
                 collapse: chromeOffset.get(),
-                header: headerOffset.get(),
               }
             : undefined,
       });
@@ -273,16 +262,7 @@ export function PagedTabs({
         commit(target);
       }
     },
-    [
-      width,
-      scenes,
-      reducedMotion,
-      command,
-      position,
-      chromeOffset,
-      headerOffset,
-      commit,
-    ],
+    [width, scenes, reducedMotion, command, position, chromeOffset, commit],
   );
 
   const geometry = useRef({ width, ids: scenes.map(({ id }) => id) });
@@ -428,8 +408,20 @@ export function PagedTabs({
       {pager}
       <Animated.View
         pointerEvents="none"
-        style={[styles.top, { backgroundColor }, backingStyle]}
-      />
+        style={[
+          styles.top,
+          { backgroundColor },
+          expandedBackground,
+          backingStyle,
+        ]}
+      >
+        {/* Fade one opaque color over the gradient. Android otherwise fades its two paints separately. */}
+        {expandedBackground && (
+          <Animated.View
+            style={[StyleSheet.absoluteFill, { backgroundColor }, fadeStyle]}
+          />
+        )}
+      </Animated.View>
       <View
         pointerEvents="box-none"
         style={[styles.top, { top: topInset }]}
@@ -438,9 +430,11 @@ export function PagedTabs({
         }
       >
         {header && (
-          <PagedTabHeaderOffsetContext value={headerOffset}>
+          <PagedTabCollapseContext
+            value={hasSportingIdentity ? collapseProgress : null}
+          >
             {header}
-          </PagedTabHeaderOffsetContext>
+          </PagedTabCollapseContext>
         )}
         <View
           pointerEvents="box-none"
@@ -454,12 +448,12 @@ export function PagedTabs({
                 onLayout={({ nativeEvent }) =>
                   setCollapsibleHeight(nativeEvent.layout.height)
                 }
-                style={fadeHeaderOnScroll && brandStyle}
+                style={fadeHeaderOnScroll && fadeStyle}
               >
                 {collapsibleHeader}
               </Animated.View>
             )}
-            <View style={{ minHeight: tabBarMinHeight }}>
+            <View style={{ minHeight: tabBarMinHeight, backgroundColor }}>
               {renderTabBar ? renderTabBar(rail) : rail}
             </View>
           </Animated.View>
@@ -603,14 +597,13 @@ function projectedOffset(
   page: number,
   command: TabCommand | null,
   limit: number,
-  source: "collapse" | "header",
 ) {
   "worklet";
   if (!command?.jump) {
     return visibleOffset(scenes, page, limit);
   }
   return mix(
-    command.jump[source],
+    command.jump.collapse,
     sceneOffset(scenes[command.target], limit),
     jumpProgress(page, command.jump.start, command.target),
   );

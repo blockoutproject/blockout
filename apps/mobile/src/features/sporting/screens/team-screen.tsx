@@ -1,23 +1,21 @@
 import { SportingTeamLoading } from "../components/sporting-loading";
 import { PoolParticipationLink } from "../components/pool-participation-link";
-import { PoolStandings } from "../components/pool-standings";
+import { PoolStandings, StandingsContent } from "../components/pool-standings";
 import { SportingCalendar } from "../components/sporting-calendar";
 import { CalendarLoading } from "../components/calendar-loading";
-import { StandingsLoading } from "../components/standings-loading";
+import { Skeleton } from "@/shared/components/skeleton";
+import { tokens } from "@/shared/theme/tokens";
 import {
   SportingInitialComposition,
   type SportingInitialRead,
 } from "../components/sporting-initial-composition";
-import { SportingPageHeader } from "../components/sporting-page-header";
-import { PagedTabs } from "@/shared/components/paged-tabs";
+import { SportingTabs } from "../components/sporting-tabs";
 import { PageHeader } from "@/shared/components/page-header";
 import { PageContent } from "@/shared/components/page";
 import { hashKey, useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
 import { useConsultationQueries } from "../api/use-consultation-queries";
-
-import { SportingIdentity } from "../components/sporting-identity";
 import { poolLabel } from "../model/resource-sections";
 
 const calendarTabs = [
@@ -71,30 +69,15 @@ function TeamPage({
       loading={<SportingTeamLoading calendar={tab.id === "upcoming"} />}
     >
       {data && (
-        <PagedTabs
+        <SportingTabs
           selected={tab.id}
           onSelect={setSelected}
-          contextColor={divisionColor}
-          header={
-            <SportingPageHeader
-              identity={data.team.team}
-              division={data.team.classification.division}
-              kind="team"
-            />
-          }
-          collapsibleHeader={
-            <PageContent>
-              <SportingIdentity
-                identity={data.team.team}
-                kind="team"
-                classification={data.team.classification}
-                season={data.team.season}
-                clubId={data.team.club?.id}
-              >
-                {renderFollow?.(data.team.season)}
-              </SportingIdentity>
-            </PageContent>
-          }
+          identity={data.team.team}
+          kind="team"
+          classification={data.team.classification}
+          season={data.team.season}
+          clubId={data.team.club?.id}
+          follow={renderFollow?.(data.team.season)}
           tabs={tabs.map((item) => {
             const active = tab.id === item.id;
             const isParticipation = "participation" in item;
@@ -119,13 +102,15 @@ function TeamPage({
                   active={active}
                 />
               ),
-              preview: (
+              preview: isParticipation ? (
+                <StandingsContent
+                  participation={
+                    <Skeleton height={tokens.touch.minimum} shape="rectangle" />
+                  }
+                />
+              ) : (
                 <PageContent>
-                  {isParticipation ? (
-                    <StandingsLoading />
-                  ) : (
-                    <CalendarLoading category={item.id} />
-                  )}
+                  <CalendarLoading category={item.id} />
                 </PageContent>
               ),
             };

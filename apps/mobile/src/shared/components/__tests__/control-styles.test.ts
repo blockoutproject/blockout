@@ -1,4 +1,5 @@
 import { convertToRGBA } from "react-native-reanimated";
+import { solidForeground } from "@/shared/theme/solid-foreground";
 import { accentGradient } from "@/shared/theme/finishes";
 import {
   appearanceColors,
@@ -86,3 +87,12 @@ it("keeps a readable highlight on the light neutral selection", () => {
   const fill = neutralContext.dark.primary;
   expect(accentGradient(fill)).toContain(fill);
 });
+
+it.each(["#C74750", "#F2A900", "#0746AF", "#808080"])(
+  "keeps the selected division legible on a solid %s background",
+  (primary) => {
+    expect(contrast(solidForeground(primary), primary)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+  },
+);

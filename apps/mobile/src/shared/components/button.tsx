@@ -1,7 +1,7 @@
 import { actionState, type LabeledActionProps } from "./action";
 import {
   buttonPaint,
-  compactTarget,
+  compactButtonTarget,
   controlOpacity,
   type ButtonVariant,
 } from "./control-styles";
@@ -45,6 +45,7 @@ export function Button({
   const width = fullWidth ? styles.container : styles.content;
   const { actions } = tokens.layout;
   const inset = compact ? actions.compactInset : actions.inset;
+  const border = "borderWidth" in surface ? surface.borderWidth : 0;
   const Icon = LeadingIcon ?? TrailingIcon;
   const icon =
     Icon &&
@@ -60,7 +61,7 @@ export function Button({
       accessibilityHint={accessibilityHint}
       {...actionState(disabled || !onPress, loading, { selected })}
       onPress={onPress}
-      style={[width, compact && compactTarget]}
+      style={[width, compact && compactButtonTarget]}
     >
       {({ pressed }) => (
         <View
@@ -73,8 +74,8 @@ export function Button({
               minHeight: compact
                 ? tokens.size.control.compact
                 : tokens.size.control.default,
-              paddingHorizontal: inset,
-              paddingVertical: actions.verticalInset,
+              paddingHorizontal: inset - border,
+              paddingVertical: actions.verticalInset - border,
               justifyContent: contentAlignment,
             },
             surface,

@@ -14,7 +14,7 @@ import Animated, {
   useDerivedValue,
   type SharedValue,
 } from "react-native-reanimated";
-import { neutralContext, tokens } from "@/shared/theme/tokens";
+import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { solidForeground } from "@/shared/theme/solid-foreground";
 
@@ -36,34 +36,43 @@ export function NavigationTabBar({
   contextColor,
   edgeInset = tokens.spacing.screen,
 }: Readonly<NavigationTabBarProps>) {
-  const { colors, scheme, reducedMotion } = useTheme();
-  const { primary, onAction } = contextColor
-    ? { primary: contextColor, onAction: solidForeground(contextColor) }
-    : neutralContext[scheme];
+  const { colors, reducedMotion } = useTheme();
+  const primary = contextColor ?? colors.accentPrimary;
+  const onAction = contextColor
+    ? solidForeground(contextColor)
+    : colors.onAccent;
   const selection = [styles.indicator, { backgroundColor: primary }];
   const rail = useRef<ScrollViewInstance>(null);
   const [layouts, setLayouts] = useState<Record<string, LayoutRectangle>>({});
+  const [labelWidths, setLabelWidths] = useState<Record<string, number>>({});
   const [width, setWidth] = useState(0);
-  // A label can outgrow its equal share without shrinking its neighbors.
-  const minWidth = Math.max(
-    tokens.touch.minimum,
-    (width - 2 * edgeInset) / tabs.length,
-  );
+  // When equal cells would crowd a label, share spare space from each natural width.
+  const share = (width - 2 * edgeInset) / tabs.length;
+  const equal =
+    share >= tokens.touch.minimum &&
+    tabs.every(
+      ({ id }) =>
+        (labelWidths[id] ?? 0) + 2 * tokens.layout.selection.tabInset <= share,
+    );
   const rectangles = tabs.map(({ id }) => layouts[id]);
   const last = rectangles[rectangles.length - 1];
   const scrollable =
     width > 0 &&
     !!last &&
-    PixelRatio.roundToNearestPixel(last.x + last.width + edgeInset - width) > 0;
+    PixelRatio.getPixelSizeForLayoutSize(
+      last.x + last.width + edgeInset - width,
+    ) > 1;
   const target = rectangles[selected];
   useEffect(() => {
     if (target && scrollable) {
+      // Start an oversized label at its first word and let the user scroll to the rest.
+      const inset = Math.max(edgeInset, (width - target.width) / 2);
       rail.current?.scrollTo({
-        x: Math.max(0, target.x + (target.width - width) / 2),
+        x: Math.max(0, target.x - inset),
         animated: !reducedMotion,
       });
     }
-  }, [reducedMotion, scrollable, target, width]);
+  }, [edgeInset, reducedMotion, scrollable, target, width]);
 
   const bounds = useDerivedValue(() => {
     const page = reducedMotion ? selected : position.get();
@@ -94,7 +103,7 @@ export function NavigationTabBar({
       scrollEnabled={scrollable}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ paddingHorizontal: edgeInset }}
+      contentContainerStyle={{ flexGrow: 1, paddingHorizontal: edgeInset }}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
     >
       {tabs.map(({ id, label }, index) => {
@@ -114,10 +123,19 @@ export function NavigationTabBar({
                   : { ...current, [id]: layout };
               });
             }}
-            style={[styles.tab, { minWidth }]}
+            style={[styles.tab, equal && { minWidth: share }]}
           >
             {initial && <View style={[selection, styles.initial]} />}
             <Text
+              numberOfLines={1}
+              onLayout={({ nativeEvent: { layout } }) => {
+                const measured = layout.width;
+                setLabelWidths((current) =>
+                  current[id] === measured
+                    ? current
+                    : { ...current, [id]: measured },
+                );
+              }}
               style={[
                 styles.label,
                 styles.slanted,
@@ -144,6 +162,7 @@ export function NavigationTabBar({
               return (
                 <Text
                   key={id}
+                  numberOfLines={1}
                   style={[
                     styles.label,
                     styles.activeLabel,
@@ -163,13 +182,16 @@ export function NavigationTabBar({
 
 const styles = StyleSheet.create({
   tab: {
+    flexGrow: 1,
+    minWidth: tokens.touch.minimum,
     minHeight: tokens.touch.minimum,
+    paddingHorizontal: tokens.layout.selection.tabInset,
     paddingVertical: tokens.spacing.xs,
+    alignItems: "center",
     justifyContent: "center",
   },
   label: {
     ...tokens.typography.tab,
-    paddingHorizontal: tokens.layout.selection.tabInset,
     textAlign: "center",
   },
   slanted: { transform: tokens.slant },

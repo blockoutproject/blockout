@@ -5,10 +5,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { actionState } from "@/shared/components/action";
 import { tokens } from "@/shared/theme/tokens";
 import { LoadingIndicator } from "@/shared/components/loading-indicator";
-import { Skeleton } from "@/shared/components/skeleton";
-import { TextSkeleton } from "@/shared/components/text-skeleton";
-
-const contactIconSize = 40;
+import { EntryRow } from "@/shared/components/entry-row";
 
 /** Preserves the effective phone's digits and leading plus without allowing dial-service instructions. */
 export function phoneDestination(value?: string): string | undefined {
@@ -26,13 +23,13 @@ export function mapDestination(query: string): string {
     : `geo:0,0?q=${encodeURIComponent(query)}`;
 }
 
-/** Known value and its optional safe destination; absent values are explicitly unavailable. */
+/** A published value can be readable without a safe native destination. */
 export interface ContactLinkProps {
   label: string;
   value?: string;
   destination?: string;
   icon?: LucideIcon;
-  /** Match information uses the approved compact label/value row rather than a contact tile. */
+  /** Match information keeps its compact label and value columns. */
   presentation?: "contact" | "information";
 }
 
@@ -138,97 +135,47 @@ export function ContactLink(props: Readonly<ContactLinkProps>) {
   return <ContactHandoff key={props.destination} {...props} />;
 }
 
-/** The contact's optional destination has no action or disclosure until it is known. */
-export function ContactLinkSkeleton() {
-  return (
-    <View style={styles.row}>
-      <Skeleton
-        width={contactIconSize}
-        height={contactIconSize}
-        shape="rectangle"
-      />
-      <View style={styles.value}>
-        <TextSkeleton role="metadata" width="35%" />
-        <TextSkeleton width="70%" />
-      </View>
-    </View>
-  );
-}
-
 /** Keeps native failure with one mounted destination; changing it discards old feedback and late completion. */
 function ContactHandoff({
   label,
   value,
   destination,
-  icon: Icon,
+  icon,
   presentation = "contact",
 }: Readonly<ContactLinkProps>) {
   const { colors } = useTheme();
   const handoff = useNativeHandoff(destination);
+  const onPress = destination ? () => void handoff.open() : undefined;
 
   if (presentation === "information") {
     return (
       <InformationRow
         label={label}
         value={value ?? "-"}
-        icon={Icon}
-        onPress={destination ? () => void handoff.open() : undefined}
+        icon={icon}
+        onPress={onPress}
         pending={handoff.pending}
       />
     );
   }
-  const content = (
-    <>
-      {Icon && (
-        <View style={[styles.icon, { backgroundColor: colors.canvas }]}>
-          <Icon
-            accessible={false}
-            size={tokens.size.icon.md}
-            color={colors.icon}
-          />
-        </View>
-      )}
-      <View style={styles.value}>
-        <Text style={[styles.label, { color: colors.secondaryText }]}>
-          {label}
-        </Text>
-        <Text
-          style={[
-            value ? styles.known : styles.unknown,
-            { color: value ? colors.text : colors.secondaryText },
-          ]}
-        >
-          {value ?? "Non renseigné"}
-        </Text>
-      </View>
-      {destination && (
-        <View style={styles.disclosure}>
-          {handoff.pending ? (
-            <LoadingIndicator color={colors.icon} />
-          ) : (
-            <ChevronRight
-              accessible={false}
-              size={tokens.size.icon.sm}
-              color={colors.icon}
-            />
-          )}
-        </View>
-      )}
-    </>
-  );
-  if (!destination) {
-    return <View style={styles.row}>{content}</View>;
-  }
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={`${label} : ${value}`}
-      onPress={handoff.open}
-      {...actionState(false, handoff.pending)}
-      style={styles.row}
-    >
-      {content}
-    </Pressable>
+    <EntryRow
+      accessibilityRole={destination ? "link" : "text"}
+      label={`${label} : ${value}`}
+      labelContent={
+        <>
+          <Text style={[styles.label, { color: colors.secondaryText }]}>
+            {label}
+          </Text>
+          {"\n"}
+          <Text style={styles.known}>{value}</Text>
+        </>
+      }
+      icon={icon}
+      disclosure={!!destination}
+      onPress={onPress}
+      loading={handoff.pending}
+    />
   );
 }
 
@@ -266,23 +213,7 @@ const styles = StyleSheet.create({
     top: 0,
     height: tokens.border.thin,
   },
-  row: {
-    minHeight: 72,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.md,
-    paddingHorizontal: tokens.spacing.xs,
-    paddingVertical: tokens.spacing.lg,
-  },
-  icon: {
-    width: contactIconSize,
-    height: contactIconSize,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: tokens.radius.control,
-  },
   value: { flex: 1, gap: tokens.spacing.xs },
   known: { ...tokens.typography.strong },
   label: { ...tokens.typography.metadata },
-  unknown: { ...tokens.typography.body },
 });

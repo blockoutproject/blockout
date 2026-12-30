@@ -1,51 +1,37 @@
-import { View, useWindowDimensions, type DimensionValue } from "react-native";
+import { StyleSheet, Text, View, type DimensionValue } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
 import { Skeleton } from "./skeleton";
 
-/** Published text silhouettes keep the loaded typography's line box and native text scale. */
-export interface TextSkeletonProps {
-  role?:
-    | "metadata"
-    | "label"
-    | "section"
-    | "body"
-    | "navigation"
-    | "title"
-    | "heading"
-    | "headingLarge"
-    | "date";
-  width?: DimensionValue;
-}
-
 const textRoles = {
-  metadata: { lineHeight: tokens.typography.metadata.lineHeight, ink: 8 },
-  section: { lineHeight: tokens.typography.section.lineHeight, ink: 12 },
-  label: { lineHeight: tokens.typography.label.lineHeight, ink: 9 },
-  body: { lineHeight: tokens.typography.body.lineHeight, ink: 10 },
-  navigation: { lineHeight: tokens.typography.navigation.lineHeight, ink: 11 },
-  title: { lineHeight: tokens.typography.title.lineHeight, ink: 13 },
-  heading: { lineHeight: tokens.typography.heading.lineHeight, ink: 14 },
-  headingLarge: { lineHeight: tokens.typography.headingLg.lineHeight, ink: 17 },
-  date: { lineHeight: tokens.typography.headingXl.lineHeight, ink: 23 },
+  metadata: { font: tokens.typography.metadata, ink: 8 },
+  section: { font: tokens.typography.section, ink: 12 },
+  label: { font: tokens.typography.label, ink: 9 },
+  body: { font: tokens.typography.body, ink: 10 },
+  navigation: { font: tokens.typography.navigation, ink: 11 },
+  title: { font: tokens.typography.title, ink: 13 },
+  heading: { font: tokens.typography.heading, ink: 14 },
+  sportingTitle: { font: tokens.typography.sportingTitle, ink: 26 },
+  date: { font: tokens.typography.headingXl, ink: 23 },
 };
 
-/** One static ink bar sits inside the corresponding line box; its loading owner supplies the announcement. */
+/** A nonbreaking space lets native text handle pixel rounding and nonlinear font scaling. */
 export function TextSkeleton({
   role = "body",
   width = "100%",
-}: Readonly<TextSkeletonProps>) {
-  const { fontScale } = useWindowDimensions();
-  const { lineHeight, ink } = textRoles[role];
+}: Readonly<{ role?: keyof typeof textRoles; width?: DimensionValue }>) {
+  const { font, ink } = textRoles[role];
   return (
-    <View
-      style={{
-        width,
-        maxWidth: "100%",
-        height: lineHeight * fontScale,
-        justifyContent: "center",
-      }}
-    >
-      <Skeleton height={ink * fontScale} />
+    <View aria-hidden style={{ width, maxWidth: "100%" }}>
+      <Text accessible={false} style={font}>
+        {"\u00a0"}
+      </Text>
+      <View style={styles.bar}>
+        <Skeleton height={`${(ink / font.lineHeight) * 100}%`} />
+      </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  bar: { ...StyleSheet.absoluteFill, justifyContent: "center" },
+});

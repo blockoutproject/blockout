@@ -739,9 +739,6 @@ it("keeps source-unavailable first standings inside their own pool pane", async 
   // Then
   expect(screen.getByRole("tab", { name: "Classement" })).toBeOnTheScreen();
   expect(screen.getByText(pool.pool.pool.name)).toBeOnTheScreen();
-  expect(
-    screen.queryByRole("radio", { name: "Afficher en cartes" }),
-  ).not.toBeOnTheScreen();
 
   // When
   unavailable = false;
@@ -1210,7 +1207,12 @@ it.each(["club", "team", "pool", "match"] as const)(
     }[kind];
     // When
     await renderPage(page);
-    await screen.findByRole("alert", { name: "Oups, une erreur est survenue" });
+    await screen.findByRole("alert", {
+      name:
+        kind === "match"
+          ? "Oups, une erreur est survenue"
+          : "Fiche indisponible",
+    });
 
     // Then
     expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
@@ -1298,7 +1300,7 @@ it("shares the newest/selected club season between teams and both calendar entri
   ).toBe(true);
 });
 
-it("replaces the club's native scroll context on season change while retaining its selected category", async () => {
+it("resets only season-dependent scenes without replacing the Club pager", async () => {
   // Given: a visited calendar belongs to the original season and its native pager.
   const user = userEvent.setup();
   await renderPage(<ClubScreen clubId={sportingId} />, "club-season");
@@ -1320,14 +1322,14 @@ it("replaces the club's native scroll context on season change while retaining i
     screen.getByRole("tab", { name: "Terminés", selected: true }),
   ).toBeVisible();
 
-  // When: applying another season starts a new native context, not a restoration of the old offset.
+  // When the calendar changes season
   await user.press(screen.getByRole("button", { name: "Saison du club" }));
   await user.press(screen.getByRole("radio", { name: olderSeason.label }));
   expect(screen).toHavePathname("/");
   await layoutNativeTabs();
 
-  // Then: native pager disposal is observed at its host boundary; shared scene ownership remains real.
-  expect(originalPager).not.toBeOnTheScreen();
+  // Then the same pager retains Info while the calendar reads the new selection.
+  expect(originalPager).toBeOnTheScreen();
   expect(
     screen.getByRole("tab", { name: "Terminés", selected: true }),
   ).toBeOnTheScreen();
@@ -1444,9 +1446,7 @@ it("retains a valid season through failed retrieval and falls back only after su
       exact: true,
     });
   });
-  // The accepted fallback replaces the old season's native container before its new layout arrives.
-  await waitFor(() => expect(selectedPager).not.toBeOnTheScreen());
-  await layoutNativeTabs();
+  expect(selectedPager).toBeOnTheScreen();
   // Then
   await waitFor(() =>
     expect(
@@ -1750,9 +1750,8 @@ it.each(["Équipes", "À venir", "Terminés"])(
 
     // Then
     expect(await screen.findByText("Coordonnées")).toBeOnTheScreen();
-    expect(
-      screen.getByRole("header", { name: "Localisation" }),
-    ).toBeOnTheScreen();
+    expect(screen.queryByRole("header", { name: "Localisation" })).toBeNull();
+    expect(screen.getByText("Aucune coordonnée disponible")).toBeOnTheScreen();
     expect(
       screen.queryByText("Pas de saison à afficher"),
     ).not.toBeOnTheScreen();
@@ -1760,9 +1759,12 @@ it.each(["Équipes", "À venir", "Terminés"])(
   },
 );
 
-it.each([404, 503])(
-  "presents unavailable and failed initial reads with opaque copy (%s)",
-  async (status) => {
+it.each([
+  [404, "Fiche indisponible"],
+  [503, "Oups, une erreur est survenue"],
+] as const)(
+  "distinguishes an unavailable detail from a technical failure (%s)",
+  async (status, title) => {
     // Given
     mockFetch.mockImplementation((url: string) =>
       url.includes("/teams/")
@@ -1780,7 +1782,7 @@ it.each([404, 503])(
     const error = await screen.findByRole("alert");
 
     // Then
-    expect(error).toHaveTextContent("Oups, une erreur est survenue");
+    expect(error).toHaveTextContent(title);
     expect(screen.queryByText(team.team.team.name)).not.toBeOnTheScreen();
     expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
   },
@@ -1896,6 +1898,8 @@ it("opens only effective safe contacts and labels the club municipality separate
   club = {
     ...club,
     contacts: {
+      city: "Niort",
+      postalCode: "79000",
       phone: "+33 1 23 45 67 89",
       email: "club@example.invalid",
       website,
@@ -1921,9 +1925,7 @@ it("opens only effective safe contacts and labels the club municipality separate
     }),
   );
 
-  await user.press(
-    screen.getByRole("link", { name: "Ouvrir la commune sur la carte" }),
-  );
+  await user.press(screen.getByRole("link", { name: "Ouvrir la carte" }));
 
   // Then
   expect(open.mock.calls.map(([url]) => url)).toEqual([
@@ -1935,7 +1937,7 @@ it("opens only effective safe contacts and labels the club municipality separate
   expect(
     screen.getByRole("header", { name: "Localisation" }),
   ).toBeOnTheScreen();
-  expect(screen.getByText("Niort")).toBeOnTheScreen();
+  expect(screen.getByText("Niort (79000)")).toBeOnTheScreen();
   expect(
     screen.getByLabelText("Localisation du club : Niort"),
   ).toBeOnTheScreen();
@@ -2250,13 +2252,14 @@ it("keeps missing or unusable contacts inert", async () => {
   // Then
   expect(links).toHaveLength(0);
   expect(
-    screen.queryByRole("link", { name: "Ouvrir la commune sur la carte" }),
+    screen.queryByRole("link", { name: "Ouvrir la carte" }),
   ).not.toBeOnTheScreen();
   expect(
     screen.queryByLabelText(/^Localisation du club :/),
   ).not.toBeOnTheScreen();
-  expect(screen.getByText("Commune non renseignée")).toBeOnTheScreen();
-  expect(screen.getByText("Non renseigné")).toBeOnTheScreen();
+  expect(screen.queryByText("Localisation")).toBeNull();
+  expect(screen.queryByText("E-mail du club")).toBeNull();
+  expect(screen.getByText("*123#")).toBeOnTheScreen();
 });
 
 it("reports a refused external opening while keeping club information usable", async () => {
@@ -2305,9 +2308,39 @@ it("hides retained club teams when their parent becomes unavailable", async () =
 
   // Then
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Oups, une erreur est survenue",
+    "Fiche indisponible",
   );
   expect(screen.queryByText(team.team.team.name)).not.toBeOnTheScreen();
+});
+
+it("changes the Club season from a failed calendar without retrying the former season", async () => {
+  // Given
+  const user = userEvent.setup();
+  mockFetch.mockImplementation((url: string) =>
+    url.includes("/matches?") && url.includes(season.id)
+      ? Promise.reject(new TypeError("offline"))
+      : reads(url),
+  );
+  await renderPage(<ClubScreen clubId={sportingId} />, "club-season");
+  await layoutSportingPage();
+  await user.press(await screen.findByRole("tab", { name: "À venir" }));
+  await screen.findByRole("alert");
+
+  // When
+  await user.press(screen.getByRole("button", { name: "Saison du club" }));
+  await user.press(screen.getByRole("radio", { name: olderSeason.label }));
+
+  // Then
+  await screen.findByText("Pas de match pour cette sélection");
+  expect(
+    screen.getByRole("tab", { name: "À venir", selected: true }),
+  ).toBeOnTheScreen();
+  expect(
+    mockFetch.mock.calls
+      .map(([url]) => new URL(url))
+      .filter((url) => url.pathname === "/matches")
+      .map((url) => url.searchParams.get("seasonId")),
+  ).toEqual([season.id, olderSeason.id]);
 });
 
 it("distinguishes an empty club season from a failed team read", async () => {
@@ -2352,6 +2385,7 @@ it("distinguishes an empty club season from a failed team read", async () => {
   expect(
     await screen.findByText("Pas d’équipe à afficher cette saison"),
   ).toBeOnTheScreen();
+  expect(screen.getByRole("header", { name: "Équipes (0)" })).toBeVisible();
   expect(screen.getByLabelText("Actualiser les données")).toBeDisabled();
   await user.press(screen.getByRole("button", { name: "Actualiser" }));
   expect(
@@ -2367,6 +2401,7 @@ it("masks a failed club-team catalogue and retries only that season while siblin
   await screen.findByRole("tab", { name: "À venir" });
   await user.press(screen.getByRole("tab", { name: "Équipes" }));
   await screen.findByRole("link", { name: team.team.team.name });
+  expect(screen.getByRole("header", { name: "Équipes (1)" })).toBeVisible();
   mockFetch
     .mockClear()
     .mockImplementation((url: string) =>
@@ -2379,7 +2414,11 @@ it("masks a failed club-team catalogue and retries only that season while siblin
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
   await screen.findByRole("alert", { name: "Oups, une erreur est survenue" });
 
-  // Then: Query retains the catalogue while its card replaces the failed tab content.
+  // Then the selector remains usable while the failed read hides the old count and rows.
+  expect(
+    screen.getByRole("button", { name: "Saison du club" }),
+  ).toHaveAccessibilityValue({ text: season.label });
+  expect(screen.queryByRole("header", { name: /^Équipes/ })).toBeNull();
   expect(
     screen.queryByRole("link", { name: team.team.team.name }),
   ).not.toBeOnTheScreen();
@@ -2433,7 +2472,7 @@ it("suppresses a retained team after a current visibility refusal", async () => 
 
   // Then
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Oups, une erreur est survenue",
+    "Fiche indisponible",
   );
   await waitFor(() =>
     expect(screen.queryByText(team.team.team.name)).not.toBeOnTheScreen(),
@@ -2453,7 +2492,7 @@ const teamDivision = {
   logoUrl: `/divisions/${teamDivisionId}/logo`,
 };
 
-it("keeps the team's own division artwork when its foreground team logo fails", async () => {
+it("keeps the team and its division without requesting a decorative logo when the crest fails", async () => {
   // Given: the team and its pool belong to the same division, with separate crest and division images.
   team.team.team.logoUrl = `/teams/${sportingId}/logo`;
   team.team.classification.division = teamDivision;
@@ -2474,16 +2513,14 @@ it("keeps the team's own division artwork when its foreground team logo fails", 
   await screen.findByRole("image", {
     name: `Logo indisponible : ${team.team.team.name}`,
   });
-  expect(screen.getByTestId("sporting-logo-atmosphere")).toHaveProp("source", {
-    uri: `https://api.example.invalid${teamDivision.logoUrl}`,
-    cache: "reload",
-  });
+  expect(screen.queryByTestId("sporting-logo-atmosphere")).toBeNull();
+  expect(screen.getByText(teamDivision.name)).toBeOnTheScreen();
   expect(screen.getByText(team.team.team.name)).toBeOnTheScreen();
   expect(
     mockFetch.mock.calls.filter(([url]) => String(url).includes("/logo")),
   ).toHaveLength(0);
 });
-it("keeps sharp artwork, classification and the follow action usable when the decorative image fails", async () => {
+it("shows the effective crest, classification and follow action without decorative artwork", async () => {
   // Given: only HTTP and native image events are controlled; the page keeps its actual read owners.
   const user = userEvent.setup();
   const follow = jest.fn();
@@ -2506,12 +2543,8 @@ it("keeps sharp artwork, classification and the follow action usable when the de
   const slot = await screen.findByRole("image", {
     name: `Logo : ${team.team.team.name}`,
   });
-  await fireEvent(within(slot).getByTestId("sporting-logo-image"), "display");
-
   // When
-  await fireEvent(screen.getByTestId("sporting-logo-atmosphere"), "error", {
-    nativeEvent: { error: "Decorative image decoding failed" },
-  });
+  await fireEvent(within(slot).getByTestId("sporting-logo-image"), "display");
 
   // Then
   expect(
@@ -2538,7 +2571,7 @@ it("keeps sharp artwork, classification and the follow action usable when the de
     mockFetch.mock.calls.filter(([url]) => String(url).includes("/logo")),
   ).toHaveLength(0);
 });
-it("keeps versioned public artwork in native memory and withdraws both layers after refusal", async () => {
+it("keeps the versioned crest in native memory and withdraws it after refusal", async () => {
   // Given
   const logoUrl = `/teams/${sportingId}/logo?v=${"a".repeat(64)}`;
   team.team.team.logoUrl = logoUrl;
@@ -2555,7 +2588,6 @@ it("keeps versioned public artwork in native memory and withdraws both layers af
     expect.arrayContaining([{ uri: `https://api.example.invalid${logoUrl}` }]),
   );
   expect(image).toHaveProp("cachePolicy", "memory");
-  expect(screen.getByTestId("sporting-logo-atmosphere")).toBeOnTheScreen();
   mockFetch.mockImplementation((url: string) =>
     new URL(url).pathname.endsWith(`/teams/${sportingId}`)
       ? Promise.resolve(Response.json({}, { status: 403 }))
@@ -2573,9 +2605,6 @@ it("keeps versioned public artwork in native memory and withdraws both layers af
       screen.queryByRole("image", { name: `Logo : ${team.team.team.name}` }),
     ).not.toBeOnTheScreen(),
   );
-  expect(
-    screen.queryByTestId("sporting-logo-atmosphere"),
-  ).not.toBeOnTheScreen();
   expect(
     mockFetch.mock.calls.filter(([url]) => String(url).includes("/logo")),
   ).toHaveLength(0);

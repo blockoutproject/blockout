@@ -270,9 +270,6 @@ it("opens independent participants lazily after the admitted standings pane fail
     screen.queryByRole("button", { name: "Actualiser" }),
   ).not.toBeOnTheScreen();
   expect(
-    screen.queryByRole("radio", { name: "Afficher en cartes" }),
-  ).not.toBeOnTheScreen();
-  expect(
     mockFetch.mock.calls.some(([url]) =>
       new URL(url).pathname.endsWith("/participants"),
     ),
@@ -338,7 +335,14 @@ it.each(["success", "known error", "in flight", "never loaded"] as const)(
     if (state === "known error") {
       await screen.findByRole("button", { name: "Réessayer" });
     } else if (state === "success") {
-      await screen.findByRole("radio", { name: "Afficher en cartes" });
+      await screen.findByRole("link", { name: /^Rives\. Rang 1/ });
+    } else if (state === "in flight") {
+      expect(
+        await screen.findByRole("progressbar", {
+          name: "Chargement du classement",
+        }),
+      ).toBeBusy();
+      expect(screen.queryByRole("radio")).toBeNull();
     }
 
     // When
@@ -817,6 +821,7 @@ it("matches optional standings by exact team UUID without borrowing a source-nam
   expect(screen.getAllByRole("link")).toHaveLength(1);
   expect(screen.getByLabelText("Rang 3")).toBeOnTheScreen();
   expect(screen.getByLabelText("18 points")).toBeOnTheScreen();
+  expect(screen.getByText("Pts")).toBeOnTheScreen();
   expect(screen.queryByLabelText("Rang 7")).toBeNull();
   expect(screen.queryByText("999")).toBeNull();
   expect(screen.queryByText("Official Rives")).toBeNull();
@@ -824,6 +829,38 @@ it("matches optional standings by exact team UUID without borrowing a source-nam
     screen.getByRole("button", { name: "Commune publiée: Rives" }).props
       .coordinate,
   ).toEqual({ latitude: 0, longitude: 0 });
+});
+
+it("keeps the published rank and zero points on Map without inventing match counts", async () => {
+  // Given
+  participants.items = [
+    participant(sportingId, "Rives", {
+      latitude: 0,
+      longitude: 0,
+      label: "Commune publiée",
+    }),
+  ];
+  table = publishedTable({ Points: "0" }, ["Points"]);
+  await open();
+  await screen.findByRole("tab", { name: "Carte" });
+  await layoutNativeTabs();
+
+  // When
+  await fireEvent(
+    await screen.findByRole("button", { name: "Commune publiée: Rives" }),
+    "press",
+    { stopPropagation: jest.fn() },
+  );
+
+  // Then
+  expect(await screen.findByLabelText("0 points")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Rang 1")).toBeOnTheScreen();
+  expect(
+    screen.queryByText(/Joués|Gagnés|Perdus|Bilan indisponible/),
+  ).toBeNull();
+  expect(
+    screen.getByRole("link", { name: "Voir l’équipe : Rives" }),
+  ).toBeEnabled();
 });
 
 it("opens participant identity and navigation while the optional standings response is still pending", async () => {
@@ -1119,6 +1156,7 @@ it("refreshes both resources and drops a selected invalidated locality", async (
   );
   await screen.findByRole("link", { name: "Voir l’équipe : Rives" });
   await waitFor(() => expect(client.isFetching()).toBe(0));
+  const located = participants.items;
   participants.items = [
     participant(sportingId, "Rives"),
     participants.items[1],
@@ -1150,6 +1188,16 @@ it("refreshes both resources and drops a selected invalidated locality", async (
     `/pools/${pool.pool.id}/participants`,
     `/pools/${pool.pool.id}/standings`,
   ]);
+
+  // When the location returns, its marker is available for a new selection.
+  participants.items = located;
+  await userEvent.press(
+    screen.getByRole("button", { name: "Actualiser la carte" }),
+  );
+  await screen.findByRole("button", { name: "La Rochelle: Rives" });
+  expect(
+    screen.queryByRole("link", { name: "Voir l’équipe : Rives" }),
+  ).toBeNull();
 });
 
 it("keeps markers and selection usable with a simple unavailable record after a standings refresh failure", async () => {

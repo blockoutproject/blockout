@@ -28,8 +28,6 @@ export interface SportingMediaProps {
   error?: boolean;
   /** Diameter of the circular logo slot. */
   size?: number;
-  /** Keep Expo Image's bounds fixed when the same artwork slot is visually resized. */
-  nativeSize?: number;
   /** Non-card presentations can retain their active media skeleton. */
   pendingPlaceholder?: "fallback" | "skeleton";
   /** A neutral plate follows the page theme until the artwork is visible. */
@@ -38,15 +36,7 @@ export interface SportingMediaProps {
   onArtworkSettled?: () => void;
   /** The owner places both layers. A failed sharp source withdraws its decoration as well. */
   renderWithAtmosphere?: (logo: ReactNode, atmosphere: ReactNode) => ReactNode;
-  /** False keeps the foreground composition mounted with no decorative image. */
-  atmosphere?:
-    | false
-    | Readonly<{
-        treatment?: ArtworkHaloTreatment;
-        testID?: string;
-        /** Standings retain their paired fallback if either native image fails. */
-        withdrawLogoOnError?: boolean;
-      }>;
+  atmosphere?: Readonly<{ treatment?: ArtworkHaloTreatment; testID?: string }>;
 }
 
 /** Keeps the readable plate in place until the native foreground has drawn. */
@@ -58,7 +48,6 @@ export function SportingMedia({
   loading = false,
   error = false,
   size = tokens.size.media.row,
-  nativeSize = size,
   pendingPlaceholder = "fallback",
   themedFallback = false,
   onArtworkSettled,
@@ -86,7 +75,7 @@ export function SportingMedia({
         ? "Logo indisponible"
         : "Logo absent";
   // An inscribed square keeps even the corners of a square logo inside the circle.
-  const imageSize = nativeSize / Math.SQRT2;
+  const imageSize = size / Math.SQRT2;
   const showSkeleton = busy && pendingPlaceholder === "skeleton";
   // Updating the slot's accessibility state keeps Expo Image's native props stable after display.
   const logo = (
@@ -117,8 +106,6 @@ export function SportingMedia({
           style={{
             width: imageSize,
             height: imageSize,
-            transform:
-              nativeSize === size ? undefined : [{ scale: size / nativeSize }],
           }}
         />
       )}
@@ -155,16 +142,14 @@ export function SportingMedia({
   if (!renderWithAtmosphere) {
     return logo;
   }
-  const halo =
-    available && atmosphere !== false ? (
-      <ArtworkHalo
-        treatment={atmosphere?.treatment}
-        testID={atmosphere?.testID}
-        uri={uri}
-        visible={displayed}
-        onError={atmosphere?.withdrawLogoOnError ? image.onError : undefined}
-      />
-    ) : null;
+  const halo = available ? (
+    <ArtworkHalo
+      treatment={atmosphere?.treatment}
+      testID={atmosphere?.testID}
+      uri={uri}
+      visible={displayed}
+    />
+  ) : null;
   return renderWithAtmosphere(logo, halo);
 }
 
