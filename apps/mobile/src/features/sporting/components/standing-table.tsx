@@ -184,7 +184,6 @@ const styles = StyleSheet.create({
   count: {
     maxWidth: "100%",
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
     columnGap: tokens.spacing.xs,
     paddingHorizontal: tokens.spacing.sm,
