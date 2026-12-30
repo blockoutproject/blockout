@@ -1,6 +1,5 @@
 import {
-  darkSelection,
-  lightSelection,
+  neutralSelection,
   neutralBorder,
   neutralSurface,
   raisedDark,
@@ -60,8 +59,8 @@ export function cardSurfaces(dark: boolean, borderWidth: number) {
       const backgroundColor = tone
         ? mixHex(tone, neutral, dark ? 0.64 : 0.75)
         : dark
-          ? darkSelection
-          : lightSelection;
+          ? neutralSelection.dark
+          : neutralSelection.light;
       return {
         backgroundColor,
         borderColor: tone ? tone + (dark ? "61" : "3B") : raised.borderColor,

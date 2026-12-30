@@ -1,8 +1,7 @@
 import { Platform, type TextStyle, type ViewStyle } from "react-native";
 import { cardSurfaces } from "./card-surfaces";
 import {
-  darkSelection,
-  lightSelection,
+  neutralSelection,
   capsuleFinish,
   neutralBorder,
   neutralSurface,
@@ -27,7 +26,7 @@ export const neutralContext: { light: ContextColors; dark: ContextColors } = {
     onAction: reference.white,
   },
   dark: {
-    primary: lightSelection,
+    primary: neutralSelection.light,
     onAction: reference.neutral900,
   },
 };
@@ -65,7 +64,7 @@ export const appearanceColors = {
     // Soft grouped surface approved through the native moderation review; its designated-library projection is tracked by F08.
     insetSurface: "#20212408",
     mediaPlaceholder: "#EDEDEE",
-    neutralSelection: lightSelection,
+    neutralSelection: neutralSelection.light,
     // Loaded artwork stays on the same white surface in both appearances.
     logoSurface: reference.white,
     logoInk: reference.neutral900,
@@ -139,7 +138,7 @@ export const appearanceColors = {
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
     mediaPlaceholder: "#2B2B2D",
-    neutralSelection: darkSelection,
+    neutralSelection: neutralSelection.dark,
     logoSurface: reference.white,
     logoInk: reference.neutral900,
     rank: {
