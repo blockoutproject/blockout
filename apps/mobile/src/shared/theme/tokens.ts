@@ -352,6 +352,7 @@ export const tokens = {
   },
   sporting: {
     stream: {
+      youtubeSize: 22,
       youtube: "#DF0025",
       twitch: "#6522C0",
       facebook: "#0866D5",
@@ -400,7 +401,8 @@ export const tokens = {
       divisionInset: 3,
       linkInset: 5,
       followGap: 18,
-      followRim: spacing.sm,
+      actionRim: spacing.sm,
+      joinRadius: spacing["2xl"],
       followLabelWidth: 42,
       countWidth: 62,
     },

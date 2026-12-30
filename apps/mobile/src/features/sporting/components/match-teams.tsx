@@ -32,7 +32,7 @@ export function MatchTeams({
 }>) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
-  const compact = width / fontScale < tokens.layout.width.compact;
+  const compact = width / fontScale <= tokens.layout.width.compact;
   const { teamLogo, badgeWidth } = linkTeams
     ? tokens.sporting.match
     : tokens.sporting.calendar;
@@ -92,14 +92,7 @@ export function MatchTeams({
   }
 
   return (
-    <View
-      style={[
-        layout.matchContent,
-        !linkTeams &&
-          width / fontScale <= tokens.layout.width.compact &&
-          styles.tight,
-      ]}
-    >
+    <View style={[layout.matchContent, !linkTeams && compact && styles.tight]}>
       {team(match.home, true)}
       <View
         accessible={!!badgeLabel}

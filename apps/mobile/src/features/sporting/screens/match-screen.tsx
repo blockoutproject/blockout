@@ -15,13 +15,13 @@ import { useEffect, useState } from "react";
 import { sportingReadMessage } from "../components/sporting-read-error";
 import { useSharedValue } from "react-native-reanimated";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { AppState, StyleSheet } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { useConsultationQueries } from "../api/use-consultation-queries";
 import { MatchSummary, MatchSummaryLoading } from "../components/match-summary";
 import { MatchPageHeader } from "../components/match-page-header";
 import { MatchSetScores } from "../components/match-set-scores";
 import { MatchInformation } from "../components/match-information";
-import { MatchLinks } from "../components/match-links";
+import { MatchLinkActions, MatchStreamAction } from "../components/match-links";
 import { currentSportingTimeZone } from "../model/sporting-time";
 
 /** Exact dated public match identity; contextual actions remain with their feature owners. */
@@ -118,23 +118,28 @@ export function MatchScreen({
       >
         {data && (
           <>
-            <RevealSection
-              sectionKey="summary"
-              style={
-                division && {
-                  backgroundColor: division.color,
-                  backgroundImage: colors.sporting.division,
+            <RevealSection sectionKey="summary">
+              <View
+                style={
+                  division && {
+                    backgroundColor: division.color,
+                    backgroundImage: colors.sporting.division,
+                  }
                 }
-              }
-            >
-              <MatchSummary
-                match={data.match}
-                displayTimeZone={displayTimeZone}
-                onLayout={({ nativeEvent }) =>
-                  summaryHeight.set(nativeEvent.layout.height)
-                }
+              >
+                <MatchSummary
+                  match={data.match}
+                  displayTimeZone={displayTimeZone}
+                  onLayout={({ nativeEvent }) =>
+                    summaryHeight.set(nativeEvent.layout.height)
+                  }
+                />
+                <MatchStreamAction detail={data} contribution={contribution} />
+              </View>
+              <MatchLinkActions
+                manage={contribution.manage}
+                report={contribution.report}
               />
-              <MatchLinks detail={data} contribution={contribution} />
             </RevealSection>
             {data.sets?.items.length ? (
               <MatchSetScores sets={data.sets.items} />

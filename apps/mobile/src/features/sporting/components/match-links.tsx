@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 import { useNavigation } from "expo-router";
 import {
   ArrowUpRight,
@@ -6,7 +7,10 @@ import {
   type LucideIcon,
 } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { MatchDetailResponse } from "../../../../.generated/schemas/index.zod";
+import type {
+  MatchDetailResponse,
+  StreamPlatformEnum,
+} from "../../../../.generated/schemas/index.zod";
 import {
   ContributionEntryLoading,
   streamPlatform,
@@ -23,22 +27,23 @@ import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { SportingAction } from "./sporting-action";
 
+const streamLogos: Record<StreamPlatformEnum, number> = {
+  youtube: require("../../../../assets/streams/youtube.svg"),
+  twitch: require("../../../../assets/streams/twitch.svg"),
+  facebook: require("../../../../assets/streams/facebook.svg"),
+};
+
+type Contribution = ReturnType<typeof useContributionEntry>;
+
 /** One primary action at the identity edge. History and reporting keep separate destinations. */
-export function MatchLinks({
+export function MatchStreamAction({
   detail,
   contribution,
 }: Readonly<{
   detail: MatchDetailResponse;
-  contribution: ReturnType<typeof useContributionEntry>;
+  contribution: Contribution;
 }>) {
-  const { colors } = useTheme();
-  const {
-    personalRead,
-    publicOwnershipUnknown,
-    primaryAction,
-    manage,
-    report,
-  } = contribution;
+  const { personalRead, publicOwnershipUnknown, primaryAction } = contribution;
   const url = safeWebsite(detail.streamUrl);
   let primary;
   if (publicOwnershipUnknown) {
@@ -65,28 +70,34 @@ export function MatchLinks({
       />
     );
   }
+  return <SportingAction>{primary}</SportingAction>;
+}
+
+/** Keep secondary links outside the gradient regardless of how many are available. */
+export function MatchLinkActions({
+  manage,
+  report,
+}: Readonly<Pick<Contribution, "manage" | "report">>) {
+  if (!manage && !report) {
+    return null;
+  }
   return (
-    <>
-      <SportingAction>{primary}</SportingAction>
-      {(manage || report) && (
-        <View style={[styles.secondary, { backgroundColor: colors.page }]}>
-          {manage && (
-            <TextAction
-              label="Gérer mes propositions"
-              onPress={manage}
-              trailingIcon={ChevronRight}
-            />
-          )}
-          {report && (
-            <TextAction
-              label="Signaler ce lien"
-              onPress={report}
-              trailingIcon={ChevronRight}
-            />
-          )}
-        </View>
+    <View style={styles.secondary}>
+      {manage && (
+        <TextAction
+          label="Gérer mes propositions"
+          onPress={manage}
+          trailingIcon={ChevronRight}
+        />
       )}
-    </>
+      {report && (
+        <TextAction
+          label="Signaler ce lien"
+          onPress={report}
+          trailingIcon={ChevronRight}
+        />
+      )}
+    </View>
   );
 }
 
@@ -106,32 +117,28 @@ function OpenStreamButton({
       : undefined,
   );
   return (
-    <StreamButton
-      label={label}
-      leadingIcon={Play}
-      url={url}
-      onPress={open}
-      loading={pending}
-    />
+    <StreamButton label={label} url={url} onPress={open} loading={pending} />
   );
 }
 
 /** Only an external destination carries provider colors and the outgoing arrow. */
 function StreamButton({
   label,
-  leadingIcon: Icon,
+  leadingIcon: Icon = Play,
   onPress,
   url,
   loading = false,
 }: Readonly<
   Pick<ActionProps, "label" | "onPress" | "loading"> & {
-    leadingIcon: LucideIcon;
+    leadingIcon?: LucideIcon;
     url?: string;
   }
 >) {
   const { colors } = useTheme();
   const { stream } = tokens.sporting;
   const platform = url && streamPlatform(new URL(url).hostname);
+  const logoSize =
+    platform === "youtube" ? stream.youtubeSize : tokens.size.icon.md;
   const backgroundColor = platform ? stream[platform] : colors.accentPrimary;
   const color = platform ? stream.foreground : colors.onAccent;
   const provider = platform ? ` sur ${streamPlatformLabels[platform]}` : "";
@@ -152,7 +159,16 @@ function StreamButton({
         { backgroundColor, opacity: pressed ? tokens.opacity.pressed : 1 },
       ]}
     >
-      <Icon accessible={false} color={color} size={tokens.size.icon.md} />
+      {platform ? (
+        <Image
+          accessible={false}
+          source={streamLogos[platform]}
+          contentFit="contain"
+          style={{ width: logoSize, height: logoSize }}
+        />
+      ) : (
+        <Icon accessible={false} color={color} size={tokens.size.icon.entry} />
+      )}
       <Text style={[styles.label, { color }]}>{label}</Text>
       {url && (
         <View style={[styles.arrow, { backgroundColor: color }]}>

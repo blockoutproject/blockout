@@ -236,5 +236,5 @@ const styles = StyleSheet.create({
   },
   linkLabel: { flexShrink: 1, transform: tokens.slant },
   beforeFollow: { marginTop: tokens.sporting.identity.followGap },
-  level: { marginTop: tokens.spacing.xl },
+  level: { marginTop: tokens.spacing["2xl"] },
 });

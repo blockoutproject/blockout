@@ -5,6 +5,9 @@ import { compactButtonTarget } from "@/shared/components/control-styles";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 
+const { actionRim, joinRadius } = tokens.sporting.identity;
+const shoulderOverlap = 7;
+
 /** Join the identity to the page around its action, or leave a level curve when none is available. */
 export function SportingAction({
   children,
@@ -18,10 +21,7 @@ export function SportingAction({
     );
   }
   return (
-    <View
-      pointerEvents="box-none"
-      style={[styles.action, compact && styles.follow]}
-    >
+    <View pointerEvents="box-none" style={styles.action}>
       <View
         pointerEvents="none"
         style={[styles.join, styles.lowerHalf, surface]}
@@ -55,19 +55,15 @@ function Shoulder({
 
 const styles = StyleSheet.create({
   // The shoulder must meet the top edge inside both rounded page corners.
-  action: { alignItems: "center", paddingHorizontal: tokens.spacing["2xl"] },
-  follow: { paddingHorizontal: tokens.spacing.lg },
-  level: { height: tokens.spacing.lg },
-  inset: { padding: tokens.spacing.tight, maxWidth: "100%" },
-  compact: {
-    paddingHorizontal: tokens.sporting.identity.followRim,
-    paddingVertical:
-      tokens.sporting.identity.followRim - compactButtonTarget.paddingVertical,
+  action: {
+    alignItems: "center",
+    paddingHorizontal: joinRadius + shoulderOverlap,
   },
-  join: {
-    borderTopLeftRadius: tokens.radius.panel,
-    borderTopRightRadius: tokens.radius.panel,
-  },
+  level: { height: joinRadius },
+  inset: { padding: actionRim, maxWidth: "100%" },
+  // Follow already reserves some of the rim for its native touch target.
+  compact: { paddingVertical: actionRim - compactButtonTarget.paddingVertical },
+  join: { borderTopLeftRadius: joinRadius, borderTopRightRadius: joinRadius },
   lowerHalf: {
     position: "absolute",
     left: 0,
@@ -77,6 +73,6 @@ const styles = StyleSheet.create({
   },
   curve: { ...StyleSheet.absoluteFill, borderRadius: tokens.radius.full },
   shoulder: { position: "absolute", top: "50%", marginTop: -14 },
-  left: { left: -7 },
-  right: { right: -7, transform: [{ scaleX: -1 }] },
+  left: { left: -shoulderOverlap },
+  right: { right: -shoulderOverlap, transform: [{ scaleX: -1 }] },
 });

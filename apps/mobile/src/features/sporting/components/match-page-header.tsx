@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import Animated, {
   clamp,
   useAnimatedStyle,
+  useDerivedValue,
   type SharedValue,
 } from "react-native-reanimated";
 import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
@@ -13,6 +14,8 @@ import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { matchStatusLabel } from "../model/match-presentation";
 import { SportingLogo } from "./sporting-identity";
+
+const crestSize = tokens.sporting.identity.compactLogo;
 
 /** The status stays centered. The two crests replace the expanded teams as the summary leaves the viewport. */
 export function MatchPageHeader({
@@ -27,13 +30,34 @@ export function MatchPageHeader({
   const { colors, reducedMotion } = useTheme();
   const division = match.pool.classification.division;
   const label = matchStatusLabel(match);
-  const collapsed = useAnimatedStyle(() => {
+  const reveal = useDerivedValue(() => {
     const height = summaryHeight.get();
     const progress = height ? clamp((offset?.get() ?? 0) / height, 0, 1) : 0;
-    const opacity = reducedMotion ? Number(progress >= 1) : progress;
-    // Leave the entire title width to longer statuses before the logos appear.
-    return { opacity, display: opacity ? "flex" : "none" };
+    return reducedMotion ? Number(progress >= 1) : progress;
   });
+  const backdrop = useAnimatedStyle(() => ({ opacity: reveal.get() }));
+  const gap = useAnimatedStyle(() => ({
+    gap: tokens.spacing.sm * reveal.get(),
+  }));
+  // Reserve space as the crests appear so a long status does not jump on the first scroll.
+  const crest = useAnimatedStyle(() => ({
+    opacity: reveal.get(),
+    width: crestSize * reveal.get(),
+    transform: [{ scale: reveal.get() }],
+  }));
+
+  function teamCrest(identity: MatchSummaryResponse["home"]) {
+    return (
+      <Animated.View style={[styles.crest, crest]}>
+        <SportingLogo
+          kind="team"
+          identity={identity}
+          size={crestSize}
+          themedFallback
+        />
+      </Animated.View>
+    );
+  }
 
   return (
     <View>
@@ -56,7 +80,7 @@ export function MatchPageHeader({
           style={[
             StyleSheet.absoluteFill,
             { backgroundColor: colors.page },
-            collapsed,
+            backdrop,
           ]}
         />
       </View>
@@ -64,15 +88,12 @@ export function MatchPageHeader({
         title={`${match.home.name} - ${label} - ${match.away.name}`}
         titleAlignment="center"
       >
-        <View pointerEvents="none" aria-hidden style={styles.recap}>
-          <Animated.View style={collapsed}>
-            <SportingLogo
-              kind="team"
-              identity={match.home}
-              size={tokens.sporting.identity.compactLogo}
-              themedFallback
-            />
-          </Animated.View>
+        <Animated.View
+          pointerEvents="none"
+          aria-hidden
+          style={[styles.recap, gap]}
+        >
+          {teamCrest(match.home)}
           <View style={[styles.status, { backgroundColor: colors.surface }]}>
             <Text
               numberOfLines={1}
@@ -81,15 +102,8 @@ export function MatchPageHeader({
               {label}
             </Text>
           </View>
-          <Animated.View style={collapsed}>
-            <SportingLogo
-              kind="team"
-              identity={match.away}
-              size={tokens.sporting.identity.compactLogo}
-              themedFallback
-            />
-          </Animated.View>
-        </View>
+          {teamCrest(match.away)}
+        </Animated.View>
       </PageHeader>
     </View>
   );
@@ -100,9 +114,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: tokens.spacing.sm,
     maxWidth: "100%",
   },
+  crest: { alignItems: "center" },
   status: {
     flexShrink: 1,
     justifyContent: "center",
